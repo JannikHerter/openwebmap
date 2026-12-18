@@ -2,6 +2,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { OccupancyHistory } from "../src/occupancy-history.ts";
 import {
   applyRdwDynamic,
+  MOBIDATA_MAX_PAGES,
   ParkingStore,
   parseGent,
   parseMobiData,
@@ -161,6 +162,38 @@ describe("parking", () => {
         source: "mobidata-bw",
       },
     ]);
+  });
+  it("reads MobiData BW's whole list, past 30 pages, and says when the ceiling cuts it", async () => {
+    // a list of `pages` pages of one site each; only the last site has a live count
+    const mobiData = (pages: number) =>
+      (async (url: string) => {
+        if (String(url).includes("/sources"))
+          return Response.json({
+            items: [{ id: 7, uid: "open", attribution_license: "CC BY 4.0" }],
+          });
+        const start = Number(new URL(String(url)).searchParams.get("start") ?? 0);
+        const site = {
+          id: start,
+          name: `Parkhaus ${start}`,
+          lat: 48.7,
+          lon: 9.3,
+          capacity: 100,
+          has_realtime_data: start === pages - 1,
+          realtime_free_capacity: 40,
+          source_id: 7,
+        };
+        return Response.json({
+          items: [site],
+          ...(start < pages - 1 ? { next_id: start + 1 } : {}),
+        });
+      }) as unknown as typeof fetch;
+    const store = new ParkingStore("test", mobiData(35));
+    const read = await store.refreshGermany();
+    expect((await store.inBbox(9, 48, 10, 49)).sites.map((s) => s.id)).toEqual(["mobidata-bw:34"]);
+    expect(read).toEqual({ cut: false });
+    const endless = new ParkingStore("test", mobiData(MOBIDATA_MAX_PAGES + 1));
+    expect(await endless.refreshGermany()).toEqual({ cut: true });
+    expect((await endless.inBbox(9, 48, 10, 49)).sites).toEqual([]);
   });
   it("fetches Dutch live counts only for the area asked, and caches them", async () => {
     let calls = 0;
