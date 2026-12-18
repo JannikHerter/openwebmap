@@ -11,6 +11,7 @@ type DevMap = {
   getLayoutProperty: (id: string, p: string) => unknown;
   getTerrain: () => { source: string } | null;
   getPitch: () => number;
+  isMoving: () => boolean;
   isSourceLoaded: (id: string) => boolean;
   querySourceFeatures: (id: string, o: { sourceLayer: string }) => unknown[];
 };
@@ -38,6 +39,20 @@ function hasLayer(page: Page, id: string) {
     (layer) => Boolean((window as unknown as { __owmMap?: DevMap }).__owmMap?.getLayer(layer)),
     id,
   );
+}
+
+/**
+ * Waits until the camera has stopped, bounded only by the test's timeout: a button's camera
+ * animation (MapLibre's easeTo) is moving from the click on, until its last frame.
+ */
+function cameraAtRest(page: Page) {
+  return page.waitForFunction(
+    () => !(window as unknown as { __owmMap: DevMap }).__owmMap.isMoving(),
+  );
+}
+
+function pitch(page: Page) {
+  return page.evaluate(() => (window as unknown as { __owmMap: DevMap }).__owmMap.getPitch());
 }
 
 async function openLayers(page: Page) {
@@ -456,31 +471,32 @@ test("3D view with terrain tilts the map onto the relief", async ({ page }) => {
   await mapReady(page);
   await openLayers(page);
   await page.getByRole("button", { name: "Terrain", exact: true }).click();
-  // the terrain in the style first: a style change in the middle of the 3D button's animation
-  // stops it half-way (src/map/MapView.tsx)
   await expect.poll(() => hasLayer(page, "owm-hillshade")).toBe(true);
   await page.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "3D view" }).click();
-  await expect(page.getByRole("button", { name: "3D view" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
+  const button3d = page.getByRole("button", { name: "3D view" });
+  // The button only shows the tilt once the camera got there, and the 3D terrain comes after
+  // that (src/map/MapView.tsx). The animation's frames alone could outlast an assertion's 5 s
+  // on a busy machine, so wait for the camera and then for the terrain, not for a time.
+  await button3d.click();
+  await cameraAtRest(page);
+  expect(await pitch(page)).toBeGreaterThan(60);
+  await page.waitForFunction(
+    () =>
+      (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain()?.source === "owm-terrain",
   );
-  await expect
-    .poll(() =>
-      page.evaluate(() => (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain()),
-    )
-    .toEqual(expect.objectContaining({ source: "owm-terrain" }));
+  await expect(button3d).toHaveAttribute("aria-pressed", "true");
   // without terrain the 3D button zooms to street level for the buildings; with it, not
   const zoom = await page.evaluate(() =>
     Number(window.location.hash.match(/map=([\d.]+)/)?.[1] ?? 0),
   );
   expect(zoom).toBeLessThan(14);
-  await page.getByRole("button", { name: "3D view" }).click();
-  await expect
-    .poll(() =>
-      page.evaluate(() => (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain()),
-    )
-    .toBeNull();
+  await button3d.click();
+  await cameraAtRest(page);
+  expect(await pitch(page)).toBe(0);
+  await page.waitForFunction(
+    () => (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain() === null,
+  );
+  await expect(button3d).toHaveAttribute("aria-pressed", "false");
 });
 
 test("tilted, the POIs behind 3D buildings hide; on their own building they stay", async ({
