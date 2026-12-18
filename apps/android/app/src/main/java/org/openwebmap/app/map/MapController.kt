@@ -226,6 +226,7 @@ private const val LAYER_RADAR = "owm-radar"
 /** One frame of the rain radar: an image over the radar's area (web: weather/RadarLayer.tsx). */
 data class RadarImage(val url: String, val bounds: BBox, val minZoom: Float)
 private const val IMG_CONE = "owm-me-cone"
+private const val IMG_SIGNAL = "owm-sketch-signal"
 /**
  * The transit layer's badge (the style's `owm-pt-badge`): pixel ratio 2, the SDF falling over
  * 8 px as MapLibre expects, but only 2 px of it around the box: the whole image is fitted to the
@@ -1129,13 +1130,14 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 circleStrokeWidth(3f),
             ).withFilter(Expression.all(eq(Expression.geometryType(), literal("Point")), Expression.neq(get("kind"), literal("signal")))),
         )
-        // traffic lights as the web app's: small red dots ringed in yellow, from zoom 13
+        // traffic lights as the web app's: small traffic-light icons, from zoom 13
+        style.addImage(IMG_SIGNAL, signalBitmap())
         drawing.above(
-            CircleLayer("owm-sketch-signals", SRC_SKETCH).withProperties(
-                circleColor("#dc2626"),
-                circleRadius(interpolate(linear(), zoom(), stop(13, 3f), stop(17, 6f))),
-                circleStrokeColor("#fde047"),
-                circleStrokeWidth(interpolate(linear(), zoom(), stop(13, 1f), stop(17, 2f))),
+            SymbolLayer("owm-sketch-signals", SRC_SKETCH).withProperties(
+                iconImage(IMG_SIGNAL),
+                PropertyFactory.iconSize(interpolate(linear(), zoom(), stop(13, 0.5f), stop(17, 0.9f))),
+                iconAllowOverlap(true),
+                iconIgnorePlacement(true),
             ).withFilter(eq(get("kind"), literal("signal"))).apply { minZoom = 13f },
         )
         val pins = overlay(SRC_MARKERS, markerFeatures())
@@ -1241,6 +1243,30 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         // MapLibre reads the pixel ratio from the bitmap. On Android Auto the drawable is
         // sized for the car display, but toBitmap() gives it the phone's density by default.
         return drawable.toBitmap().apply { density = context.resources.displayMetrics.densityDpi }
+    }
+
+    /**
+     * A traffic light, 12 × 24 dp: dark housing in a white rim (seen on light and dark maps) with
+     * red, amber and green lamps. A dot looked like the route's destination pin
+     * (web: RoadBreakdown.tsx `addSignalImage`).
+     */
+    private fun signalBitmap(): Bitmap {
+        val metrics = context.resources.displayMetrics
+        val d = metrics.density
+        val bitmap = createBitmap((12 * d).roundToInt(), (24 * d).roundToInt())
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = "#ffffff".toColorInt()
+        canvas.drawRoundRect(RectF(0f, 0f, 12 * d, 24 * d), 4 * d, 4 * d, paint)
+        paint.color = "#1f2937".toColorInt()
+        canvas.drawRoundRect(RectF(1.5f * d, 1.5f * d, 10.5f * d, 22.5f * d), 3 * d, 3 * d, paint)
+        for ((color, y) in listOf("#ef4444" to 6f, "#facc15" to 12f, "#22c55e" to 18f)) {
+            paint.color = color.toColorInt()
+            canvas.drawCircle(6 * d, y * d, 2.6f * d, paint)
+        }
+        // MapLibre takes the image's pixel ratio from its density
+        bitmap.density = metrics.densityDpi
+        return bitmap
     }
 
     /** A beam fading outwards from the middle, pointing up: the middle is the position. */

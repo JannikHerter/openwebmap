@@ -1,4 +1,4 @@
-import type { GeoJSONSource } from "maplibre-gl";
+import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useState } from "react";
 import { formatDistance } from "../lib/format.ts";
 import { cumulative, pointAlong } from "../lib/geo.ts";
@@ -149,8 +149,46 @@ function Difficulty({ hardest, parts }: { hardest: number; parts: Breakdown }) {
 }
 
 const SIGNALS_SOURCE = "owm-route-signals";
+const SIGNAL_IMAGE = "owm-route-signal";
+const SIGNAL_RATIO = 2;
+/** The routes' travel-time pills (RouteLayer.tsx). */
+const ROUTE_TIME_LAYER = "owm-route-time";
 
-/** The traffic lights of the selected route as small dots on the map (from zoom 13). */
+/**
+ * A traffic light, 12 × 24 px: dark housing in a white rim (seen on light and dark maps) with
+ * red, amber and green lamps. A dot looked like the route's destination pin (Android:
+ * MapController `signalBitmap`).
+ */
+function addSignalImage(map: MapLibreMap) {
+  if (map.hasImage(SIGNAL_IMAGE)) return;
+  const r = SIGNAL_RATIO;
+  const canvas = document.createElement("canvas");
+  canvas.width = 12 * r;
+  canvas.height = 24 * r;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.roundRect(0, 0, 12 * r, 24 * r, 4 * r);
+  ctx.fill();
+  ctx.fillStyle = "#1f2937";
+  ctx.beginPath();
+  ctx.roundRect(1.5 * r, 1.5 * r, 9 * r, 21 * r, 3 * r);
+  ctx.fill();
+  for (const [color, y] of [
+    ["#ef4444", 6],
+    ["#facc15", 12],
+    ["#22c55e", 18],
+  ] as const) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(6 * r, y * r, 2.6 * r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  map.addImage(SIGNAL_IMAGE, ctx.getImageData(0, 0, 12 * r, 24 * r), { pixelRatio: r });
+}
+
+/** The traffic lights of the selected route as small traffic-light icons on the map (from zoom 13). */
 function useRouteSignals(route: Route, signals: number[] | undefined) {
   const map = useMap();
   useEffect(() => {
@@ -174,19 +212,25 @@ function useRouteSignals(route: Route, signals: number[] | undefined) {
     const add = () => {
       const source = map.getSource(SIGNALS_SOURCE) as GeoJSONSource | undefined;
       if (source) return source.setData(data);
+      addSignalImage(map);
       map.addSource(SIGNALS_SOURCE, { type: "geojson", data });
-      map.addLayer({
-        id: SIGNALS_SOURCE,
-        type: "circle",
-        source: SIGNALS_SOURCE,
-        minzoom: 13,
-        paint: {
-          "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 3, 17, 6],
-          "circle-color": "#dc2626",
-          "circle-stroke-color": "#fde047",
-          "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 13, 1, 17, 2],
+      // under the routes' travel-time pills, which would otherwise be hidden behind a light
+      const before = map.getLayer(ROUTE_TIME_LAYER) ? ROUTE_TIME_LAYER : undefined;
+      map.addLayer(
+        {
+          id: SIGNALS_SOURCE,
+          type: "symbol",
+          source: SIGNALS_SOURCE,
+          minzoom: 13,
+          layout: {
+            "icon-image": SIGNAL_IMAGE,
+            "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.5, 17, 0.9],
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
         },
-      });
+        before,
+      );
     };
     add();
     map.on("style.load", add);
