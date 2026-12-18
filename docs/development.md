@@ -91,6 +91,46 @@ worktree recreates that same stack, compose project `openwebmap`, from the workt
 Your shell keeps its own Node: `nvm use` in the worktree when `node -v` isn't the version in
 `.nvmrc`.
 
+## The Docker stack
+
+Every checkout on a machine shares one Docker stack, which runs from the main checkout. Nothing
+updated it on its own: on 2026-12-18 the desktop's ran images built a week earlier, from a
+main checkout 1,164 commits behind, and every agent tested against week-old search, places and
+traffic. Now it runs the images CI built and tested for a commit of main
+(`infra/compose.images.yml`, as on openwebmap.org, [hosting.md](hosting.md#deploying)):
+
+```bash
+scripts/dev/update-stack.sh     # from any checkout: the stack to origin/main (a no-op when current)
+scripts/dev/stack-version.sh    # which commit each service runs, and how far that is behind
+```
+
+`update-stack.sh` fast-forwards the main checkout (it refuses one with changes or off `main`,
+or while a data script of it runs), pulls CI's images for its commit (or builds them through
+`heavy-lock.sh` when CI hasn't pushed them yet, ~10 min after a merge), writes `OWM_IMAGES`,
+`OWM_VERSION` and, if missing, the dev `PLACES_OSM_API` into `infra/.env`, and recreates the
+services that run with the memory limits the stack had (else by RAM: 32 GB → `compose.16gb.yml`,
+16 GB → `compose.12gb.yml`). The switch takes every slot of the heavy-lock queue, so running
+e2e tests and builds finish first; it takes ~1 min. When the new version needs data the
+machine lacks (a search index the new geocoder can't read, no routing graph …) the stack keeps
+the old version and the script prints the data script to run in the main checkout (exit 3);
+data only a feature needs (road shields, Overture places) is printed as `data:` lines after the
+update. When the new version doesn't answer `wait-stack.sh`, the services get their previous
+images and settings back (exit 2). A service that doesn't run (stopped for `pnpm
+dev:traffic`) is left alone. Its log: `data/logs/update-stack.log` in the main checkout.
+
+Run it after merging a pull request that changes `apps/geocoder`, `apps/places`,
+`apps/traffic`, `apps/transit`, `infra` or `packages`; a T3 scheduled task runs it every
+evening on the desktop. `wait-stack.sh` and the e2e tests print a notice when the stack is
+behind origin/main there (as of the last fetch), or runs images of unknown version: ones that
+`pnpm infra:up` or a data script built (`import-geocoder.sh` recreates the geocoder from the
+checkout with `docker-compose.yml` alone); the next `update-stack.sh` replaces them. A service
+needs new data, or data in a new format? Add its check to `update-stack.sh`'s data list in
+the same pull request.
+
+To recreate a service with a setting of your own in `infra/.env`, use the files the stack runs
+with: `docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f
+infra/compose.images.yml up -d places` in the main checkout.
+
 ## Shared machine
 
 Several agent threads often work on one machine at once, each in its own worktree, next to
@@ -550,6 +590,7 @@ path; `pnpm --filter @openwebmap/web dev-url` prints it, `OWM_WEB_PORT` sets it)
 servers and e2e runs of several worktrees don't mix (`vite preview`: 4173, in a worktree the
 path's dev port + 1000, even with `OWM_WEB_PORT`; `vite preview --port` sets it). `test:e2e` refuses a dev server that
 serves another checkout. `test:e2e:prod` goes through the gateway, which serves the
+web app built into its image ([The Docker stack](#the-docker-stack): main's), or the
 `apps/web/dist` of the checkout that ran `pnpm infra:up`: from a worktree it tests that
 build, not the worktree's.
 
@@ -575,8 +616,8 @@ every visitor (docs/hosting.md). Still limited: live shares, `LIVE_SHARES_PER_HO
 default; raise it in `infra/.env` when the machine runs the whole suite more than five times
 an hour, all worktrees together: the live-location test starts two shares per run), notes and
 reviews. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
-recreate the containers afterwards (`docker compose -f infra/docker-compose.yml up -d traffic
-places transit`, with the same `-f` files the stack runs with, e.g. `-f infra/compose.16gb.yml`).
+recreate the containers afterwards with the `-f` files the stack runs with
+([The Docker stack](#the-docker-stack)).
 
 ## Troubleshooting
 

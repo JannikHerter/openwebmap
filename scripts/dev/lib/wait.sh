@@ -70,6 +70,8 @@ wait_until() {
     case $rc in
       0)
         echo "ready after $((SECONDS - start))s: $what${STATE:+ ($STATE)}"
+        # a script's own last words when ready (wait-stack.sh: whether the stack is old)
+        if declare -F on_ready >/dev/null; then on_ready || true; fi
         exit 0
         ;;
       2)
