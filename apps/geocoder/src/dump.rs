@@ -307,6 +307,25 @@ fn translations_of_another_street(street: &str, translations: &[String], other: 
     })
 }
 
+/// What a building is when it is more than a building: its `historic` or `healthcare` tag, or
+/// `tourism=attraction`. Nominatim counts these and `building` as equal "fallback" main tags
+/// (presets.lua), and the dump keeps one class per object, which is often the building's: of
+/// the German dump of 2026-12-13, 2,300 castles and 2,100 attractions, the Brandenburg Gate
+/// among them (`building=gate`, `tourism=attraction` in the dump of a week before). A lookup of
+/// sights (osm_tag=historic:castle) then misses them. `historic=building` and `=heritage` say
+/// that the building is old, not what it is, as in venues.rs; `yes` is no class in Nominatim.
+fn class_beside_building(extra: &HashMap<String, Value>) -> Option<(&'static str, String)> {
+    let tag = |k: &str| extra.get(k).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+    let telling = |v: &&str| !matches!(*v, "yes" | "no" | "building" | "heritage");
+    if let Some(v) = tag("historic").filter(telling) {
+        return Some(("historic", v.into()));
+    }
+    if tag("tourism") == Some("attraction") {
+        return Some(("tourism", "attraction".into()));
+    }
+    tag("healthcare").filter(telling).map(|v| ("healthcare", v.into()))
+}
+
 fn convert(d: PlaceJson, cfg: &Config) -> Place {
     let linked = d
         .extra
@@ -429,6 +448,12 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         p.context.dedup();
     }
     if let Some(extra) = d.extra {
+        if p.key == "building"
+            && let Some((k, v)) = class_beside_building(&extra)
+        {
+            p.key = k.into();
+            p.value = v;
+        }
         let aerodrome_tag = extra.get("aeroway").and_then(Value::as_str) == Some("aerodrome");
         // an airport mapped on a place's area (Luxembourg Airport: place=locality) is the
         // airport: found by the apps' airport lookup (osm_tag=aeroway:aerodrome), with its card
@@ -602,6 +627,29 @@ mod tests {
         // an airport mapped on a place=locality area (Luxembourg Airport) is the airport
         let lux = place("place", r#""aeroway":"aerodrome","iata":"LUX""#);
         assert_eq!((lux.key.as_str(), lux.value.as_str(), lux.names["iata"].as_str()), ("aeroway", "aerodrome", "LUX"));
+    }
+
+    #[test]
+    fn a_building_that_is_a_sight_is_the_sight() {
+        let class = |key: &str, value: &str, extra: &str| {
+            let line = format!(
+                r#"{{"type":"Place","content":[{{"object_type":"W","object_id":518071791,"osm_key":"{key}","osm_value":"{value}","categories":["osm.{key}.{value}"],"address_type":"house","name":{{"name":"Brandenburger Tor"}},"country_code":"de","centroid":[13.3777,52.5163],"extra":{{{extra}}}}}]}}"#
+            );
+            let Item::Place(p) = &parse_line(&line, &cfg()).unwrap()[0] else { panic!() };
+            format!("{}={}", p.key, p.value)
+        };
+        // the Brandenburg Gate in the dump of 2026-12-13
+        let gate = r#""tourism":"attraction","historic":"monument","wikidata":"Q82425""#;
+        assert_eq!(class("building", "gate", gate), "historic=monument");
+        assert_eq!(class("building", "yes", r#""historic":"castle""#), "historic=castle");
+        assert_eq!(class("building", "yes", r#""historic":"building","tourism":"attraction""#), "tourism=attraction");
+        assert_eq!(class("building", "yes", r#""healthcare":"clinic""#), "healthcare=clinic");
+        // an old building, not a sight; a sign of what it is not
+        assert_eq!(class("building", "yes", r#""historic":"heritage","healthcare":"yes""#), "building=yes");
+        assert_eq!(class("building", "yes", r#""tourism":"yes""#), "building=yes");
+        // a class of its own is the dump's choice
+        assert_eq!(class("tourism", "attraction", r#""historic":"castle""#), "tourism=attraction");
+        assert_eq!(class("amenity", "place_of_worship", r#""historic":"church""#), "amenity=place_of_worship");
     }
 
     #[test]
