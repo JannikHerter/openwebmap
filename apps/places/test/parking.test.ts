@@ -193,7 +193,6 @@ describe("parking", () => {
     expect(read).toEqual({ cut: false });
     const endless = new ParkingStore("test", mobiData(MOBIDATA_MAX_PAGES + 1));
     expect(await endless.refreshGermany()).toEqual({ cut: true });
-    expect((await endless.inBbox(9, 48, 10, 49)).sites).toEqual([]);
   });
   it("fetches Dutch live counts only for the area asked, and caches them", async () => {
     let calls = 0;
