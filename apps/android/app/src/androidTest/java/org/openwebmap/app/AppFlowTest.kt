@@ -894,14 +894,28 @@ class AppFlowTest {
                 readySince?.let { now - it >= 500 } == true
             }
         }
-        waitForMapFocus(20_000)
-        val button = compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
-        val point = compose.runOnIdle {
-            val origin = IntArray(2).also(root::getLocationOnScreen)
-            val center = button.boundsInWindow.center
-            android.graphics.PointF(origin[0] + center.x, origin[1] + center.y)
+        // A slow keyboard, the search field's own (Gboard on CI's Android 11 phone), can still put
+        // its window over Start for a moment after the app looked free for 500 ms, without the
+        // app's insets ever showing it. Android refuses a touch injected into the keyboard's
+        // window and drops it, so wait for the app again and tap once more. A keyboard that stays
+        // fails the wait (MainActivity.closeStrayKeyboard closes one the insets show) or is
+        // refused a third time.
+        var refused = 0
+        while (true) {
+            waitForMapFocus(20_000)
+            val button = compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled().fetchSemanticsNode()
+            val point = compose.runOnIdle {
+                val origin = IntArray(2).also(root::getLocationOnScreen)
+                val center = button.boundsInWindow.center
+                android.graphics.PointF(origin[0] + center.x, origin[1] + center.y)
+            }
+            try {
+                tapScreen(point)
+                break
+            } catch (e: SecurityException) {
+                if (++refused == 3) throw e
+            }
         }
-        tapScreen(point)
         compose.runOnIdle { assertNotNull("Start should begin guidance", app.container.navigation.state.value) }
         waitForTag("navFooter")
         // The window can get a second keyboard show request on entry to guidance.
