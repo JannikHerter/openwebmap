@@ -641,6 +641,23 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `a reroute through a closure with no way round is taken, and said`() = navTest {
+        // from here the router only finds a way when it may pass live closures
+        http.on("/api/route/route") { request ->
+            if ("\"ignore_closures\":true" !in request.body.orEmpty()) HttpResponse(400, fixture("route/error-442.json"))
+            else ok(fixture("route/koeln-car-reroute.json"))
+        }
+        session.start(route, trip, RouteOptions())
+        repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
+        settle()
+        assertEquals(RouteStatus.READY, state.status)
+        assertTrue(state.route.passesClosure)
+        assertFalse(state.route.timeRestricted)
+        assertEquals("There is no way round a road closure: this route passes it.", voice.said.last().text)
+        assertFalse(voice.said.last().interrupt)
+    }
+
+    @Test
     fun `after a reroute that worked the next failure is tried again after 5 seconds`() = navTest {
         var connected = false
         http.on("/api/route/route") {
@@ -1133,6 +1150,21 @@ class NavigationSessionTest {
         // the router only finds the other way when it ignores the time of day
         http.on("/api/route/route") { request ->
             if (request.json["date_time"] != null) HttpResponse(400, fixture("route/error-442.json"))
+            else ok(otherWay(timeS = 600.0))
+        }
+        http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(180_000)
+        assertSame(route, state.route)
+        assertNull(state.notice)
+    }
+
+    @Test
+    fun `a faster way through a closure does not replace the route`() = navTest {
+        // the router only finds the other way when it may pass live closures
+        http.on("/api/route/route") { request ->
+            if ("\"ignore_closures\":true" !in request.body.orEmpty()) HttpResponse(400, fixture("route/error-442.json"))
             else ok(otherWay(timeS = 600.0))
         }
         http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }

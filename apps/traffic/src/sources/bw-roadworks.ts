@@ -191,12 +191,14 @@ export function parseBwSituation(situation: XmlNode, now: number): NdwClosure[] 
     const spec = path(child(first, "validity"), "validityTimeSpecification");
     const startsAt = textOf(child(spec, "overallStartTime"));
     const endsAt = textOf(child(spec, "overallEndTime"));
+    // (a German road authority's: real however long)
     const trust = trustOf(
       base,
       undefined,
       undefined,
       Date.parse(startsAt ?? ""),
       Date.parse(endsAt ?? ""),
+      true,
     );
     const carriageways = ordered
       .flatMap((r) => descendants(child(r, "groupOfLocations"), "carriageway"))

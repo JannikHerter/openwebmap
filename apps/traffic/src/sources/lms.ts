@@ -79,10 +79,22 @@ const PART_TIME =
 export const partTime = (text: string) => PART_TIME.test(text);
 
 /**
- * How far a closure is trusted for routing: NDW's rules (a year or more, or an event of a
- * week or more, only gets the penalty; a report without an end counts until now), and also
- * only the penalty when the text limits it to
- * certain times, or leaves one direction open without saying up front which one is closed.
+ * One lane closed, traffic taking turns through the other ("halbseitig gesperrt,
+ * Blockabfertigung", "… wechselseitig mit Ampel"): roadworks in the way, no closure.
+ */
+const ONE_LANE_ALTERNATING =
+  /\bhalbseitig\b[^\n]*(gesperrt|Sperrung)|\b(Blockabfertigung|wechselseitig|einspurig\w* (befahrbar|Verkehrsführung))\b/i;
+
+export const oneLaneAlternating = (text: string) =>
+  ONE_LANE_ALTERNATING.test(text) && !bothDirections(text) && !/\bVollsperrung\b/i.test(text);
+
+/**
+ * How far a closure is trusted for routing: as the German road authorities' closures are
+ * (docs/research/2026-12-long-closures.md), however long its planned period (an event of a
+ * week or more only gets the penalty; a report without an end counts until now, and a year of
+ * that only gets the penalty too), but only the penalty when the
+ * text limits it to certain times, or leaves one direction open without saying up front which
+ * one is closed.
  */
 export function lmsTrust(
   id: string,
@@ -97,6 +109,8 @@ export function lmsTrust(
   // which way stays open can't be told from the line
   const [title = ""] = text.split(/\r?\n/);
   if (/Einbahnstraßenregelung/i.test(text) && !oneDirection(title)) return "soft";
-  // open-ended reports (an accident, until the police clear it) count from their start
-  return trustOf(id, undefined, cause, start, Number.isFinite(end) ? end : now);
+  // open-ended reports (an accident, until the police clear it) count from their start: one
+  // still open after a year was forgotten, while planned works of a year are real
+  const planned = Number.isFinite(end);
+  return trustOf(id, undefined, cause, start, planned ? end : now, planned);
 }

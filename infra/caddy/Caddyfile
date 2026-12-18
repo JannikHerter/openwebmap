@@ -194,8 +194,21 @@ http://:8080 {$OWM_SITE} {
 		# are removed: a list from a cache would name files that are gone
 		@regions path /offline/regions.json
 		header @regions Cache-Control "no-cache"
-		@tiles not path /offline/regions.json
+		# … and so does what the area around a route is made of now (its files are of one build)
+		@corridorInfo path_regexp ^/offline/corridor/[^/]+\.json$
+		header @corridorInfo Cache-Control "no-cache"
+		@tiles {
+			not path /offline/regions.json
+			not path_regexp ^/offline/corridor/[^/]+\.json$
+		}
 		header @tiles Cache-Control "public, max-age=86400"
+		# the area around a route, for the Android app: assembled by the places service from the
+		# archives the regions are cut from (apps/places/src/offline-corridor.ts)
+		@corridor path /offline/corridor/*
+		handle @corridor {
+			rewrite * /v1{path}
+			reverse_proxy {$PLACES_UPSTREAM}
+		}
 		# an offline region's file that is a recipe (<file>.virtual, ADR 0018): the places service
 		# assembles it from the main archives, Range requests included
 		@virtual {

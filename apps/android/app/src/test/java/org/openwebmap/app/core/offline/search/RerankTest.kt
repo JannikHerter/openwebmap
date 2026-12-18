@@ -25,4 +25,12 @@ class RerankTest {
         // the street's number alone isn't the house's
         assertTrue(rerank(RerankQuery("Rue du 9 mai 1944"), house("9")) < rerank(RerankQuery("Rue du 9 mai 1944"), street))
     }
+
+    @Test
+    fun `old names`() {
+        val v = View(name = normPhrase("Institut für theatrale Zukunftsforschung"), old = listOf(normPhrase("Löwen")))
+        // below an exact match (0.95 and up), as a current name that starts with the query
+        assertEquals(0.9, rerank(RerankQuery("Löwen"), v), 0.0)
+        assertEquals(0.75, rerank(RerankQuery("Löw"), v), 0.0)
+    }
 }

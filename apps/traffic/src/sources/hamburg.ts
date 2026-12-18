@@ -6,6 +6,7 @@ import {
   lmsText,
   lmsTrust,
   oneDirection,
+  oneLaneAlternating,
   rampText,
 } from "./lms.ts";
 import { BLOCKING_TYPES } from "./ndw-closures.ts";
@@ -119,15 +120,18 @@ export function parseHamburgFeatures(features: HamburgFeature[], now: number): C
     const end = utc(p.end);
     const active =
       (!Number.isFinite(start) || start <= now) && (!Number.isFinite(end) || now < end);
-    const closure =
+    const closing =
       type === "RoadOrCarriagewayOrLaneManagement" && BLOCKING_TYPES.has(subtype ?? "");
+    // one lane closed, traffic taking turns through the other: works in the way, the road open
+    const alternating = closing && oneLaneAlternating(raw);
+    const closure = closing && !alternating;
     const cause = LMS_CAUSES[type];
     const id = `hamburg:${reportId}`;
 
     const event: TrafficEvent = {
       id,
       source: "hamburg",
-      kind: closure ? "closure" : lmsKind(type, subtype),
+      kind: closure ? "closure" : alternating ? "roadworks" : lmsKind(type, subtype),
       title: text.title || "Verkehrsmeldung",
       description: text.description,
       active,

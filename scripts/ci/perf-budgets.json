@@ -1,0 +1,61 @@
+{
+  "$comment": "Performance budgets, checked by CI's budgets job (scripts/ci/perf-budgets.ts, docs/development.md#performance-budgets). A metric fails when it's more than its budget plus the tolerance (a fraction of the budget). Raise a budget only in a commit of its own, with the reason in the PR.",
+  "tolerance": 0.02,
+  "metrics": {
+    "web.initial.js": {
+      "budget": 597000,
+      "unit": "bytes",
+      "what": "JavaScript of the first load, Brotli: the page's scripts and preloads, MapLibre and its worker included"
+    },
+    "web.initial.css": {
+      "budget": 24000,
+      "unit": "bytes",
+      "what": "Stylesheets of the first load, Brotli"
+    },
+    "web.initial.files": {
+      "budget": 12,
+      "unit": "count",
+      "tolerance": 0,
+      "what": "JS and CSS files of the first load: requests before the map can start"
+    },
+    "web.app.total": {
+      "budget": 1427000,
+      "unit": "bytes",
+      "what": "All the app's files, Brotli: every view and language and the sprite, which the service worker keeps once an area is saved for offline use"
+    },
+    "web.embed.initial": {
+      "budget": 434000,
+      "unit": "bytes",
+      "what": "JS and CSS of the embedded map (embed.html), Brotli: none of the app's UI"
+    },
+    "map.style.bytes": {
+      "budget": 140000,
+      "unit": "bytes",
+      "tolerance": 0,
+      "what": "The web map's style JSON: MapLibre parses and compiles it in every worker before the first tile"
+    },
+    "map.style.android.bytes": {
+      "budget": 681000,
+      "unit": "bytes",
+      "tolerance": 0,
+      "what": "The Android app's style JSON (shields as expressions, docs/map-style.md#changing-the-style): ~60 ms to compile"
+    },
+    "map.style.layers": {
+      "budget": 88,
+      "unit": "count",
+      "tolerance": 0,
+      "what": "Layers of the light map, every one evaluated per tile"
+    },
+    "map.style.layers.all": {
+      "budget": 111,
+      "unit": "count",
+      "tolerance": 0,
+      "what": "Layers with every map layer switched on (hiking, cycling, indoor, public transport)"
+    },
+    "android.apk.debug": {
+      "budget": 86900000,
+      "unit": "bytes",
+      "what": "The Android app's debug APK (CI's android job): not minified, three processors' native code"
+    }
+  }
+}

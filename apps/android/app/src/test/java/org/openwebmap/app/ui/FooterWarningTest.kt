@@ -14,7 +14,8 @@ class FooterWarningTest {
         evStops: Int? = null,
         reports: Int = 0,
         zone: Boolean = false,
-    ) = pickFooterWarning(timeRestricted, steps, plannedImpossible, closure, evLoad, evStops, reports, zone)
+        passesClosure: Boolean = false,
+    ) = pickFooterWarning(timeRestricted, passesClosure, steps, plannedImpossible, closure, evLoad, evStops, reports, zone)
 
     @Test
     fun `nothing to say`() {
@@ -25,6 +26,8 @@ class FooterWarningTest {
     fun `what keeps the route from being taken comes first`() {
         val all = pick(true, true, true, true, Load.DONE, null, 3, true)
         assertEquals(FooterKind.TIME_RESTRICTED, all)
+        // the route through a closure, before the reports that name that closure
+        assertEquals(FooterKind.PASSES_CLOSURE, pick(passesClosure = true, steps = true, closure = true, reports = 1))
         assertEquals(FooterKind.STEPS, pick(steps = true, plannedImpossible = true, closure = true))
         assertEquals(FooterKind.PLANNED_IMPOSSIBLE, pick(plannedImpossible = true, closure = true, reports = 2))
         assertEquals(FooterKind.CLOSURE, pick(closure = true, evLoad = Load.DONE, reports = 2))

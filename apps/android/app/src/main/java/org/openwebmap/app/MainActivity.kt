@@ -46,6 +46,7 @@ import org.openwebmap.app.core.text.placeLinkIn
 import org.openwebmap.app.core.text.directionsLinkIn
 import org.openwebmap.app.core.text.sharedListIn
 import org.openwebmap.app.core.text.transferIn
+import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.resolvesToLan
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.Fold
@@ -162,9 +163,16 @@ class MainActivity : ComponentActivity() {
     /** Once per trip. */
     private var askedForNotifications = false
 
+    private val offline get() = (application as OwmApp).container.offline
+    private fun isDownloading(download: OfflineDownload?) = download != null && download.problem == null
+
+    /** Whether a region is downloading (the service shows it in a notification). */
+    private fun downloading() = offline.download.map(::isDownloading).distinctUntilChanged()
+
     private fun askForNotifications() = ask {
         val needed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedForNotifications &&
-            (vm.nav.value != null || vm.prefs.value.timeline) && (application as OwmApp).container.askForNotifications &&
+            (vm.nav.value != null || vm.prefs.value.timeline || isDownloading(offline.download.value)) &&
+            (application as OwmApp).container.askForNotifications &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (needed) {
             askedForNotifications = true
@@ -266,6 +274,11 @@ class MainActivity : ComponentActivity() {
             // once per trip: the notification with the next turn (Android 13+ asks)
             androidx.compose.runtime.LaunchedEffect(navigating) {
                 if (navigating) askForNotifications() else askedForNotifications = false
+            }
+            // a region downloading: its notification shows how far it is, also with the app closed
+            val downloading by remember { downloading() }.collectAsStateWithLifecycle(initialValue = false)
+            androidx.compose.runtime.LaunchedEffect(downloading) {
+                if (downloading) askForNotifications()
             }
             // the app's own theme can differ from the system's: the status bar icons follow
             // the app (dark icons over the light map, light ones over the dark map)

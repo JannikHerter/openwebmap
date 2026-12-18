@@ -273,6 +273,24 @@ describe("heavy-lock.sh", () => {
     expect(r.out).toContain("hello");
   });
 
+  it("knows the web tests behind own-network.sh (`test:e2e`)", async () => {
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "playwright"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const ownNetwork = resolve(import.meta.dirname, "../own-network.sh");
+    for (const workers of ["1", "3"]) {
+      const extra = { PATH: `${bin}:${process.env.PATH}`, OWM_E2E_WORKERS: workers };
+      // OWM_OWN_NETWORK=0: the command as it is, without a namespace
+      const r = await run(["--", ownNetwork, "playwright", "test"], {
+        ...extra,
+        OWM_OWN_NETWORK: "0",
+      });
+      expect(r.code).toBe(0);
+    }
+    const rows = readFileSync(join(dir, "heavy.tsv"), "utf8").trim().split("\n");
+    expect(rows.map((row) => row.split("\t")[1])).toEqual(["focused", "web"]);
+  });
+
   it("gives up after --timeout when all slots are busy, naming the job that holds them", async () => {
     const holder = await holdSlot();
     try {

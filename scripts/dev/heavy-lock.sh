@@ -108,7 +108,10 @@ done
 # of a shell batch. A nested call inherits its outer job's limits and ticket.
 if [[ $profile == auto ]]; then
   profile=batch
-  if [[ $1 == playwright && ${2:-} == test ]]; then
+  # (own-network.sh changes only the network the command sees: `test:e2e`)
+  inner=("$@")
+  [[ ${inner[0]##*/} == own-network.sh ]] && inner=("${inner[@]:1}")
+  if [[ ${inner[0]:-} == playwright && ${inner[1]:-} == test ]]; then
     profile=web
     [[ ${OWM_E2E_WORKERS:-} == 1 ]] && profile=focused
   fi

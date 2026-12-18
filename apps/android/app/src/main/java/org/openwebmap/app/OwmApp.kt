@@ -266,6 +266,13 @@ class AppContainer(
         scope.launch { live.state.map { it?.running == true }.distinctUntilChanged().collect(navigation::setLiveSharing) }
         // another server set: whose begun downloads are whose changes
         scope.launch { settings.prefs.map { it.serverUrl }.distinctUntilChanged().drop(1).collect { offline.refreshBegun() } }
+        // a region's download goes on with the app in the background: the service keeps the
+        // process running (begun by a tap on the screen, from where Android allows the start)
+        scope.launch {
+            offline.download.map { it != null && it.problem == null }.distinctUntilChanged().collect { running ->
+                if (running) org.openwebmap.app.offline.OfflineDownloadService.start(context)
+            }
+        }
         // offline mode switched, the connection gone: navigation's traffic goes with it at once
         scope.launch {
             combine(settings.prefs.map { it.offline }.distinctUntilChanged(), connectivity.online) { _, _ -> }.collect {

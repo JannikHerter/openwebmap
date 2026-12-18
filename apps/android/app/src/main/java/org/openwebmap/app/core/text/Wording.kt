@@ -36,6 +36,9 @@ interface AppStrings {
 
     /** "Part of this route is closed to cars at this time …", shown and spoken. */
     val routeTimeRestricted: String
+
+    /** "There is no way round a road closure: this route passes it …", shown and spoken. */
+    val routePassesClosure: String
     val measureRamp: String
 
     fun arriveAtStop(n: Int): String

@@ -20,6 +20,7 @@ app/src/main/java/org/openwebmap/app
   data/        Settings (SharedPreferences), PlaceStore (JSON file), OkHttp client, strings
   location/    LocationProvider: the platform's LocationManager; HeadingSource: the compass
   nav/         NavigationController, the foreground service, text-to-speech
+  offline/     the service that keeps a region's download going in the background
   map/         MapController: our layers on a MapLibre map (phone and car)
   ui/          Compose screens, AppViewModel, the layout rules for phones/tablets/foldables
   car/         Android Auto: session, screens, the map on the car's surface
@@ -111,6 +112,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   only finds such a route when it ignores the time. The previews warn; navigation never
   switches to one as a "faster way"; if a reroute has no other way, it takes it, says so and
   keeps the warning on the screen. The web app has the same rule for faster ways.
+- **Closures with no way round** (roadworks on the only road into a village): before
+  ignoring the time, the router is asked again with `ignore_closures` (still timed, so the
+  jams count) and the route is marked `passesClosure`. It is handled like the above, with its
+  own warning ("There is no way round a road closure"). The first answer had no path, so
+  the route passes at least one closure. With closures ignored it may also cross one that a
+  detour would have avoided (as the try without the time always could).
 - **Where the web app differs for now:** it does not call a reroute off when the driver is
   back on the route (its routes are loaded by the directions state, not by navigation), so
   its banner keeps the old route's next turn while a new route is on its way; it asks for a
@@ -707,6 +714,26 @@ posture (`adb emu posture 1|2|3`: closed, half-opened, opened).
 Emulators without GPS (the Pixel Tablet profile has `hw.gps=no`) never get a position: the app
 then asks for a start. That is the behaviour of a Wi-Fi tablet, not a bug.
 
+### Writing a device test
+
+`AppFlowTest` failed now and then for three reasons, fixed one test at a time until they were
+fixed where every test goes through (the helpers at the top of the class):
+
+- **No keyboard.** A real keyboard is another app: on an emulator drawing in software it opens
+  seconds late and resizes the window under a tap the test aimed elsewhere, or takes the tap
+  itself. `KeyboardRule` selects `NoKeyboard`, a keyboard of the test APK that never opens, and
+  gives the device its own back afterwards. Text goes in through the fields' semantics
+  (`enterText`). Only a test about the keyboard asks for the device's with `@RealKeyboard`.
+- **Every screen size.** On a phone the sheet clips what lies below its edge, so a control CI's
+  phone shows can be out of reach on a taller or shorter one. Click with `tap(tag)` and assert
+  with `scrollToInSheet(tag)`: they scroll to the control and open the sheet when needed, as a
+  user would. Not `performScrollTo().performClick()`.
+- **Time.** Compose's clock moves only while the test waits through Compose: `Thread.sleep`
+  stops the app's frames and effects. Wait for a condition (`waitForTag`, `compose.waitUntil`),
+  or let time pass with `settle(ms)`. Tap the map through the system (`tapScreen`, as MapLibre
+  gets touches) at `dotOnScreen`, which waits until the map has drawn the feature and stopped
+  moving there.
+
 ### When a device test fails
 
 Things that cost runs before:
@@ -728,6 +755,9 @@ Things that cost runs before:
   (`androidx.compose.ui.test.junit4.v2.*`): they run it on the main thread, as the app does.
 - **A test fails only on the small phone**: suspect a snackbar first. They sit at the bottom
   edge, where `performScrollTo()` leaves the target, and swallow the click.
+- **"keyboard … not selected"** at a test's start: the device wouldn't select the test APK's
+  keyboard (`ime set`, `KeyboardRule`). Check `adb shell ime list -a` for
+  `org.openwebmap.app.debug.test/org.openwebmap.app.NoKeyboard`.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
   the same time: rerun them on an otherwise idle machine before believing the failure. Emulators
   rendering in software cause most of that load: start them with `-gpu host`, and run heavy
@@ -863,7 +893,7 @@ install it from the track's opt-in link on the phone.
 - Devices in the network (Android 17+): only asked when the server is in the home network
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
-  next turn. Navigation works without.
+  next turn, and when a region starts downloading, for its progress. Both work without.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
@@ -1005,6 +1035,15 @@ that turns out to be of another size than `regions.json` says is not written bey
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
 
+A download goes on with the app in the background: `offline/OfflineDownloadService`, a
+foreground service of type `dataSync`, runs while it does (started by the tap on the app's
+screen; without it Android freezes the process soon after the app leaves the screen). Its
+notification shows the progress and a "Stop"; when the download arrives or fails, a
+notification says so. Android 15+ gives such services 6 hours a day (`onTimeout`): after that
+the download goes on only while the app is open. If Android ends the process anyway, what
+arrived stays and the next tap goes on from there. Google Play asks for the `dataSync` type to
+be declared (App content → Foreground service types), as for `location`.
+
 When they are used: in offline mode (a switch), or by itself while Android reports no
 connection. Offline mode covers the map and routes by car, bike and on foot; a trip that no
 downloaded region covers is still asked of the server while there is a connection (and
@@ -1040,7 +1079,8 @@ one. Navigation reroutes the same way, so a trip that began online goes on in a 
 The map's traffic layer (phone and car) is still empty while offline. When the map centre falls outside the downloaded regions
 while offline, the badge explains the gap for five seconds (longer if requested in Android's
 accessibility settings), then shrinks to "Offline". It explains again after coverage returns
-and is lost or a new offline session starts.
+and is lost or a new offline session starts. With offline mode on and a connection, the
+badge adds "Go online": a tap switches offline mode off, and a snackbar can undo it.
 
 Sizes: routing tiles are large (a city region ~250 MB, a federal state 1–2 GB with its map).
 Downloads resume where they stopped but run only while the app is open. Valhalla maps a
@@ -1140,6 +1180,35 @@ Unpacking keeps up with ~440 Mbit/s, more than a phone's network, so on a real n
 hides behind the download, and what counts is the 1077 MB not downloaded: 7.2 min at
 20 Mbit/s, 2.9 min at 50 Mbit/s, 1.4 min at 100 Mbit/s for Bayern (all regions: about 9 GB less,
 of 15 GB). Both downloads gave the same file (same SHA-256).
+
+### The area around a route
+
+A trip that no downloaded region covers is lost when the connection goes: the phone can't
+find a way round a closure, nor back to the route. The places service therefore also makes
+the files of the area around a route, from the same archives as the regions
+(`apps/places/src/offline-corridor.ts`, served under `/tiles/offline/corridor/`):
+
+- **Cells.** The area is a set of 0.25° cells, Valhalla's level-2 tiles (about 28 × 18 km
+  here; at most 256: a straight route with the cells within 5 km of it takes one about
+  every 12 km, so some 2,500 km). Their file name is
+  their ids in base 36, ascending, joined by `-` (one name per set of cells).
+- **`<cells>.json`** says what they are made of now: `built` (a hash of the archives'
+  names, sizes and times: another graph or map is another build), the cells' box, and
+  `mapBytes`, `routingBytes` (the tar) and `routingGzBytes`. Never from a cache.
+- **`<built>/<cells>.pmtiles`**, the basemap's tiles over the cells up to zoom 14: the same
+  tiles, in the same order, as `offline-virtual.py map` takes for a box (a port of it; Node's
+  zlib packs the directories into other bytes). About 4.5 MB per cell (Ehingen's four cells:
+  17.9 MB, 1,145 tiles).
+- **`<built>/<cells>.routing.tar.gz`**, the cells' routing tiles and the level-0 and level-1
+  tiles over them (motorways and main roads are only there, 27 and 18 MB unpacked near
+  Ulm), taken from the packed store as they are (each tile is a gzip member there, with its
+  tar header), then the tar's end. It unpacks to the tar `offline-virtual.py routing` would
+  write for the same tiles; only the packed file is offered.
+
+A build's files never change; once the archives are replaced, a download of the old build
+ends with 404 and starts over with the new one (as a region's does). Range requests,
+If-Range and HEAD work as for the regions' files. The recipes are made on request (the map's
+reads the basemap's directories, ~20 ms) and the last 16 maps' are kept.
 
 ## Not in the app yet
 

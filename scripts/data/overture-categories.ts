@@ -5,9 +5,11 @@
  * goes into the search index as the place's tag. A place takes the deepest category of its
  * taxonomy hierarchy that is listed here; `null` drops it (a hospital is too important to take
  * from a guess, a holiday flat isn't a place to go to). A place none of whose categories
- * is listed is left out (factories, trades that come to your home, schools, churches,
- * transport, parks: OSM covers those well, or they aren't worth a map); an unlisted
- * category under a listed one takes its parent's (`dental_clinic` → `dentist`) (docs/data-sources/overture-places.md).
+ * is listed is left out (schools, churches, transport, parks, fuel: OSM covers those well;
+ * events, clubs, parcel lockers: no place to go to, or a junk drawer like the bare
+ * `shopping`); an unlisted category under a listed one takes its parent's (`dental_clinic` →
+ * `dentist`). Firms and trades are listed since 2026-12: people search for them by name
+ * (the broad ones only in search, SEARCH_ONLY) (docs/data-sources/overture-places.md).
  *
  * `node scripts/data/overture-categories.ts` prints the table as CSV for overture-places.sql.
  */
@@ -247,7 +249,88 @@ export const CATEGORIES: Record<string, string | null> = {
   holiday_rental_home: null,
   campground: "tourism=camp_site",
   rv_park: "tourism=caravan_site",
+
+  // Trades: people look up the electrician or the joiner by name, and many have a workshop
+  contractor: "craft=builder",
+  building_contractor: "craft=builder",
+  masonry_contractor: "craft=builder",
+  drywall_service: "craft=builder",
+  electrician: "craft=electrician",
+  carpenter: "craft=carpenter",
+  painting: "craft=painter",
+  hvac_service: "craft=hvac",
+  roofing: "craft=roofer",
+  plumbing: "craft=plumber",
+  bathroom_remodeling: "craft=plumber",
+  tiling: "craft=tiler",
+  flooring_contractor: "craft=tiler",
+  gardener: "craft=gardener",
+  landscaping: "craft=gardener",
+  landscape_architect: "office=architect",
+  interior_design: "shop=interior_decoration",
+  cabinet_sales_service: "shop=kitchen",
+
+  // Firms and offices: employers, suppliers, the firm a delivery or a job interview goes to
+  wholesaler: "shop=wholesale",
+  b2b_transportation_and_storage_service: "office=logistics",
+  freight_and_cargo_service: "office=logistics",
+  information_technology_company: "office=it",
+  it_service_and_computer_repair: "office=it",
+  software_development: "office=it",
+  telecommunications_company: "office=telecommunication",
+  energy_company: "office=energy_supplier",
+  engineering_service: "office=engineer",
+  mechanical_engineer: "office=engineer",
+  civil_engineer: "office=engineer",
+  architect: "office=architect",
+  architectural_designer: "office=architect",
+  web_designer: "office=graphic_design",
+  graphic_designer: "office=graphic_design",
+  advertising_agency: "office=advertising_agency",
+  marketing_agency: "office=advertising_agency",
+  internet_marketing_service: "office=advertising_agency",
+  business_consulting: "office=consulting",
+  // (a temp agency, not the state's: office=employment_agency is the Arbeitsagentur's kind)
+  employment_agency: "office=company",
+  translation_service: "office=translator",
+  property_management: "office=property_management",
+  land_surveying: "office=surveyor",
+  publisher: "office=publisher",
+  // The broad ones (SEARCH_ONLY): a manufacturer, a supplier, a firm of no narrower category
+  b2b_service: "office=company",
+  manufacturer: "office=company",
+  commercial_industrial: "office=company",
+  supplier_or_distributor: "office=company",
+  corporate_or_business_office: "office=company",
+  professional_service: "office=company",
+  building_or_construction_service: "office=construction_company",
+  financial_service: "office=financial",
+  // (process servers, detectives, developers, cooperatives: no lawyers or estate agents, who
+  // have categories of their own above)
+  legal_service: "office=company",
+  real_estate_service: "office=company",
 };
+
+/**
+ * Categories whose places go into search but not on the map: broad ones that hold every kind
+ * of firm, from a factory ("Sailer GmbH", industrial_equipment_manufacturer under
+ * manufacturer) to a one-person business registered at home, with more wrongly filed ones
+ * than the narrow categories. Found by name, they help; as briefcases all over industrial
+ * estates and housing they wouldn't. A narrower category listed in CATEGORIES wins (a
+ * place's deepest listed category decides), and so does its map.
+ */
+export const SEARCH_ONLY: ReadonlySet<string> = new Set([
+  "b2b_service",
+  "manufacturer",
+  "commercial_industrial",
+  "supplier_or_distributor",
+  "corporate_or_business_office",
+  "professional_service",
+  "building_or_construction_service",
+  "financial_service",
+  "legal_service",
+  "real_estate_service",
+]);
 
 export interface Category {
   key: string;
@@ -263,14 +346,17 @@ export function parseCategory(tag: string): Category {
   return { key, value, ...(detail ? { detail } : {}) };
 }
 
-/** CSV `category,key,value,detail`; a dropped category has no key. */
-export function categoriesCsv(table: Record<string, string | null> = CATEGORIES): string {
+/** CSV `category,key,value,detail,search_only`; a dropped category has no key. */
+export function categoriesCsv(
+  table: Record<string, string | null> = CATEGORIES,
+  searchOnly: ReadonlySet<string> = SEARCH_ONLY,
+): string {
   const rows = Object.entries(table).map(([category, tag]) => {
-    if (tag === null) return `${category},,,`;
+    if (tag === null) return `${category},,,,false`;
     const { key, value, detail } = parseCategory(tag);
-    return [category, key, value, detail ?? ""].join(",");
+    return [category, key, value, detail ?? "", searchOnly.has(category)].join(",");
   });
-  return `${["category,key,value,detail", ...rows].join("\n")}\n`;
+  return `${["category,key,value,detail,search_only", ...rows].join("\n")}\n`;
 }
 
 if (import.meta.main) process.stdout.write(categoriesCsv());

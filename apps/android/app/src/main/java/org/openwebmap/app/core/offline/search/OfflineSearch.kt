@@ -406,6 +406,11 @@ internal object W {
      * place otherwise: as exact, only a tie goes to the name in the request language (search.rs)
      */
     const val LOCAL_EXACT = 0.999
+    /**
+     * reranker score of a query that is a former name (old_name): as a current name that starts
+     * with it, below 0.95, so without the bonuses of an exact name (search.rs)
+     */
+    const val OLD_EXACT = 0.9
     const val SPLIT = 0.2
     const val POSTCODE = 0.3
     val PRE = doubleArrayOf(0.0, 3.0, 6.0, 10.0)
@@ -1067,14 +1072,16 @@ class OfflineSearch(val index: RegionIndex) {
         val name = raw?.let(::normPhrase)
         val others = ArrayList<String>()
         for ((k, v) in info.names.entries.sortedBy { it.key }) {
-            if (k == "default" || k == "alt" || v == raw) continue
+            if (k == "default" || k == "alt" || k == "old" || v == raw) continue
             val n = normPhrase(v)
             if (n != name && n !in secondary && n !in others) others += n
         }
+        val old = info.names["old"]?.split(';')?.map(::normPhrase).orEmpty()
         return View(
             name = name,
             secondary = secondary,
             others = others,
+            old = old,
             housenumber = info.housenumber?.let(::normPhrase),
             street = info.street?.let { localized(it, lang, false) }?.let(::normPhrase),
             terms = terms,
@@ -1304,7 +1311,7 @@ class OfflineSearch(val index: RegionIndex) {
             val nameN = vw.local.orEmpty()
             val all = m.all { it == Match.NAME_WORD || it == Match.NAME_PREFIX || it == Match.CTX_WORD || it == Match.CTX_PREFIX }
             val rr = if (pcHit) rr0 + W.POSTCODE else rr0
-            val starts = q.norm.isNotEmpty() && (listOfNotNull(vw.name) + vw.secondary + vw.others).any { it.startsWith(q.norm) }
+            val starts = q.norm.isNotEmpty() && (listOfNotNull(vw.name) + vw.secondary + vw.others + vw.old).any { it.startsWith(q.norm) }
             cands += Cand(
                 Target(id), lon, lat, imp, cov, textDone, rr,
                 sel(textSel, rr, imp, lon, lat, other) + (if (starts) W.SEL_START else 0.0) + (if (rr >= 0.95) W.SEL_EXACT else 0.0),

@@ -12,6 +12,13 @@ const stackVersion = fileURLToPath(
  * Docker stack the tests ask may run old code: a notice then (stack-version.sh), no failure.
  */
 export default async function globalSetup(): Promise<void> {
+  if (!process.env.CI && process.platform === "linux" && !process.env.OWM_OWN_NETWORK) {
+    console.warn(
+      "Not started through `pnpm test:e2e`: the tests share the machine's network, where a " +
+        "Docker container starting or stopping makes Chrome drop requests " +
+        "(scripts/dev/own-network.sh).",
+    );
+  }
   if (!process.env.CI) {
     // stderr goes straight to the terminal; a hung docker doesn't hold up the tests
     spawnSync(stackVersion, ["--warn"], {
