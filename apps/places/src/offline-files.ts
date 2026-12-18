@@ -192,6 +192,8 @@ export class OfflineFiles {
   async head(
     name: string,
     req: Pick<IncomingMessage, "headers">,
+    /** A recipe made on request (a route's corridor, offline-corridor.ts) instead of a file's. */
+    recipe?: Recipe,
   ): Promise<{ status: number; headers: Record<string, string> }> {
     let status = 200;
     const headers: Record<string, string> = {};
@@ -203,11 +205,9 @@ export class OfflineFiles {
       },
       end() {},
     };
-    await this.serve(
-      name,
-      { method: "HEAD", headers: req.headers },
-      res as unknown as ServerResponse,
-    );
+    const asked = { method: "HEAD", headers: req.headers };
+    if (recipe) await this.serveRecipe(name, recipe, asked, res as unknown as ServerResponse);
+    else await this.serve(name, asked, res as unknown as ServerResponse);
     return { status, headers };
   }
 
@@ -222,6 +222,29 @@ export class OfflineFiles {
       res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
       return;
     }
+    await this.serveLoaded(name, loaded, req, res);
+  }
+
+  /**
+   * Answers a GET or HEAD of a file made from `recipe` (sources in this folder), called `name`
+   * (its kind: what follows its second dot). ETag and Last-Modified are of its newest source.
+   */
+  async serveRecipe(
+    name: string,
+    recipe: Recipe,
+    req: Pick<IncomingMessage, "method" | "headers">,
+    res: ServerResponse,
+  ): Promise<void> {
+    const mtimeMs = Math.max(0, ...recipe.sources.map((s) => s.mtimeMs));
+    await this.serveLoaded(name, { recipe, mtimeMs, fileSize: recipe.size }, req, res);
+  }
+
+  private async serveLoaded(
+    name: string,
+    loaded: Loaded,
+    req: Pick<IncomingMessage, "method" | "headers">,
+    res: ServerResponse,
+  ): Promise<void> {
     const { recipe } = loaded;
     // the sources, opened now: what a running download reads stays the file it started with
     const handles: FileHandle[] = [];

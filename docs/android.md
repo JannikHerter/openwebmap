@@ -1143,6 +1143,35 @@ hides behind the download, and what counts is the 1077 MB not downloaded: 7.2 mi
 20 Mbit/s, 2.9 min at 50 Mbit/s, 1.4 min at 100 Mbit/s for Bayern (all regions: about 9 GB less,
 of 15 GB). Both downloads gave the same file (same SHA-256).
 
+### The area around a route
+
+A trip that no downloaded region covers is lost when the connection goes: the phone can't
+find a way round a closure, nor back to the route. The places service therefore also makes
+the files of the area around a route, from the same archives as the regions
+(`apps/places/src/offline-corridor.ts`, served under `/tiles/offline/corridor/`):
+
+- **Cells.** The area is a set of 0.25° cells, Valhalla's level-2 tiles (about 28 × 18 km
+  here; at most 256: a straight route with the cells within 5 km of it takes one about
+  every 12 km, so some 2,500 km). Their file name is
+  their ids in base 36, ascending, joined by `-` (one name per set of cells).
+- **`<cells>.json`** says what they are made of now: `built` (a hash of the archives'
+  names, sizes and times: another graph or map is another build), the cells' box, and
+  `mapBytes`, `routingBytes` (the tar) and `routingGzBytes`. Never from a cache.
+- **`<built>/<cells>.pmtiles`**, the basemap's tiles over the cells up to zoom 14: the same
+  tiles, in the same order, as `offline-virtual.py map` takes for a box (a port of it; Node's
+  zlib packs the directories into other bytes). About 4.5 MB per cell (Ehingen's four cells:
+  17.9 MB, 1,145 tiles).
+- **`<built>/<cells>.routing.tar.gz`**, the cells' routing tiles and the level-0 and level-1
+  tiles over them (motorways and main roads are only there, 27 and 18 MB unpacked near
+  Ulm), taken from the packed store as they are (each tile is a gzip member there, with its
+  tar header), then the tar's end. It unpacks to the tar `offline-virtual.py routing` would
+  write for the same tiles; only the packed file is offered.
+
+A build's files never change; once the archives are replaced, a download of the old build
+ends with 404 and starts over with the new one (as a region's does). Range requests,
+If-Range and HEAD work as for the regions' files. The recipes are made on request (the map's
+reads the basemap's directories, ~20 ms) and the last 16 maps' are kept.
+
 ## Not in the app yet
 
 Nothing the web app has, apart from what is left out on purpose.
