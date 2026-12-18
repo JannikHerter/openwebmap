@@ -107,9 +107,10 @@ jobs:
       # downloaded dependencies and Gradle itself instead: main saves once per change of
       # those, and other pushes restore that entry exactly and save nothing. Dependencies are
       # declared in the version catalog, so app/build.gradle.kts (version bumps) stays out.
-      # android-ui.yml uses the same key and only reads it. Keep the two in step. An entry is
-      # saved only under a new key: when this job starts downloading more without a change of
-      # those files (a new task below), raise the number in front (ui1: the UI tests' downloads).
+      # android-ui.yml and android-perf.yml use the same key and only read it. Keep them in
+      # step. An entry is saved only under a new key: when this job starts downloading more
+      # without a change of those files (a new task below), raise the number in front (ui1:
+      # the UI tests' downloads).
       - uses: gradle/actions/setup-gradle@v5
         env:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android

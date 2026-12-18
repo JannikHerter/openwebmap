@@ -183,7 +183,9 @@ then every thread pays for reruns and a fix of its own.
   your PR. Run the whole suite here only when the change needs a backend that isn't deployed
   yet. CI's `web-perf` job ("Web speed", `web-perf.yml`, advisory) times the PR's build
   against main's on one runner and fails when it is clearly slower. Its summary has the table
-  (docs/development.md#measuring-speed). In dev builds the map
+  (docs/development.md#measuring-speed). CI's `android-perf` job ("Android speed",
+  `android-perf.yml`, advisory) does the same for the Android app's host benchmarks of
+  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). In dev builds the map
   instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
