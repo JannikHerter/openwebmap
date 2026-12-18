@@ -138,7 +138,10 @@ memory after a job releases its slot.
   with 12–16 GiB and a systemd user manager enforcing cgroup v2 limits, two bounded
   jobs can overlap. Each reserves up to 4 GiB and four CPUs. Android, Docker and
   arbitrary commands take both locks here. Two simultaneous Android sessions
-  exhausted RAM and swap. A snapshot of free RAM can't predict their peak.
+  exhausted RAM and swap. A snapshot of free RAM can't predict their peak. A
+  focused e2e run (`OWM_E2E_WORKERS=1`) can still start beside that one job, in a
+  side slot: on a 15.3 GiB laptop focused runs peaked below 1 GB, Android jobs at
+  4–7.3 GB and batches at 7.9 GB (`heavy.tsv`, 2026-12-17/18). A full e2e run waits.
 
   | Command or profile | Memory ceiling | CPU ceiling | Queue order |
   | --- | --- | --- | --- |
@@ -146,6 +149,16 @@ memory after a job releases its slot.
   | `pnpm --filter @openwebmap/web test:e2e` | 4 GiB | 4 | arrival |
   | `scripts/dev/heavy-lock.sh --profile background -- <command>` | 4 GiB | 3 | 60 s later |
   | `scripts/dev/heavy-lock.sh -- <batch>`, Android | unrestricted | unrestricted | arrival |
+  | `scripts/dev/heavy-lock.sh --profile research -- <command>` | unrestricted | unrestricted | 60 s later |
+
+  Research data builds (a country's routing or transit graph, osmium runs over a
+  region) and long benchmarks (`light-avd.sh … bench` and `connected-test.sh … bench`
+  choose this profile themselves) don't start on hosts with 16 GiB or less: exit 69,
+  even inside another job's slot. On the laptop such jobs held the only slot for 3–7 h,
+  and a country build beside a benchmark and an Android job ran out of RAM and zram.
+  Use the dev-routing workflow or a build host (below), or a larger machine.
+  `OWM_HEAVY_RESEARCH=1` overrides it when nobody else uses the host. Elsewhere one
+  research job runs at a time, and other jobs pass a research job that waits for it.
 
   Use `background` only for self-contained processes. Docker containers, existing daemons
   and already running devices live outside the scope. Run those jobs with the default
@@ -155,6 +168,8 @@ memory after a job releases its slot.
 
   Below 12 GiB or without enforced limits the small-machine default remains one job.
   Above 16 GiB the default remains two. Older one-job checkouts hold both locks.
+  Checkouts from before the side slot don't count a job in it: until they are rebased,
+  three capped jobs can run for a while.
   Explicit `--slots N` or `OWM_HEAVY_SLOTS` overrides the slot count across profiles.
   Keep the same setting across worktrees.
 

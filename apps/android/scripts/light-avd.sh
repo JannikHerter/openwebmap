@@ -36,7 +36,10 @@ port=${serial#emulator-}
 
 # Get a slot before starting the emulator. Only stop the process we started, even on failure.
 if [[ ${OWM_HEAVY_LOCKED:-} != 1 ]]; then
-  exec ../../scripts/dev/heavy-lock.sh --profile android -- scripts/light-avd.sh "$@"
+  # A benchmark runs for hours on a quiet machine: not on small hosts (docs/development.md).
+  profile=android
+  [[ ${2:-} == bench ]] && profile=research
+  exec ../../scripts/dev/heavy-lock.sh --profile "$profile" -- scripts/light-avd.sh "$@"
 fi
 prepare
 devices="$(adb devices)"

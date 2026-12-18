@@ -6,7 +6,9 @@
 #   scripts/dev/heavy-lock.sh [--profile NAME] [--slots N] [--timeout S] -- <command> [args …]
 #
 # By default run one unrestricted job at a time on Linux with up to 16 GiB of RAM, two otherwise
-# (OWM_HEAVY_SLOTS). The one-job default reserves both locks for older checkouts.
+# (OWM_HEAVY_SLOTS). The one-job default reserves both locks for older checkouts. Beside it a
+# capped focused e2e run may take a side slot. Research builds and long benchmarks
+# (--profile research) don't start on such hosts and elsewhere run one at a time.
 # The locks in $XDG_RUNTIME_DIR/openwebmap-heavy are shared by every checkout of the user.
 # Each flock is free again when the job ends or is killed. The folder is emptied on reboot.
 # Jobs queue with an entry per lock they need (see below). A job never takes a slot an
@@ -29,7 +31,7 @@
 # 15 min (OWM_HEAVY_KEEP, seconds): a job started again from the same checkout in that time
 # queues where the first one stood, not at the back (kept/, see below).
 # Exit status: the command's; 75 no slot was free within --timeout (default 3600 s,
-# OWM_HEAVY_TIMEOUT); 64 wrong usage.
+# OWM_HEAVY_TIMEOUT); 69 a research job on a host with 16 GiB of RAM or less; 64 wrong usage.
 set -uo pipefail
 
 usage() {
@@ -54,6 +56,20 @@ done
 (($#)) || usage "no command"
 
 [[ $timeout =~ ^[0-9]+$ ]] || usage "--timeout needs whole seconds, got '$timeout'"
+
+# Up to 16 GiB is a small host. On a 15.3 GiB laptop an Android job peaked at 4-8 GB, and a
+# country build beside a benchmark and an Android job used up RAM and zram. A research job
+# there would also hold the queue for hours: refuse it, even inside another job's slot.
+ram_kib=$(awk '/^MemTotal:/ {print $2; exit}' "${OWM_HEAVY_MEMINFO:-/proc/meminfo}" 2>/dev/null)
+small=0
+[[ $ram_kib =~ ^[1-9][0-9]*$ ]] && ((ram_kib <= 16 * 1024 * 1024)) && small=1
+if [[ $profile == research ]] && ((small)) && [[ ${OWM_HEAVY_RESEARCH:-} != 1 ]]; then
+  echo "heavy-lock: not started: research builds and long benchmarks need more than 16 GiB" \
+    "of RAM ($((ram_kib / 1024)) MiB here). Use the dev-routing workflow, a build host" \
+    "(scripts/data/remote-build.sh) or a larger machine (docs/development.md#shared-machine)." >&2
+  echo "heavy-lock: OWM_HEAVY_RESEARCH=1 runs it anyway, when nobody else uses this machine" >&2
+  exit 69
+fi
 
 [[ ${OWM_HEAVY_LOCKED:-} == 1 ]] && exec "$@"
 
@@ -91,6 +107,7 @@ case $profile in
   focused) limit=3072 cpu=300 offset=-60 ;;
   web) limit=4096 cpu=400 ;;
   background) limit=4096 cpu=300 offset=60 ;;
+  research) offset=60 ;;
   android|batch) ;;
   *) usage "unknown profile: $profile" ;;
 esac
@@ -117,18 +134,24 @@ if [[ -r /proc/self/cgroup ]]; then
       "${props[@]}" -- bash "$0" "${original[@]}"
   fi
 fi
-paired=0
+# big.lock is held exclusively by the unrestricted job of a small host and by a research job.
+# A focused run takes the side slot only while it is held. Others pass a research job that
+# waits for it.
+paired=0 big=0 side=0 count_side=0
 if [[ -z $slots ]]; then
   slots=2
-  ram_kib=$(awk '/^MemTotal:/ {print $2; exit}' "${OWM_HEAVY_MEMINFO:-/proc/meminfo}" 2>/dev/null)
-  if [[ $ram_kib =~ ^[1-9][0-9]*$ ]] && ((ram_kib <= 16 * 1024 * 1024)); then
-    slots=1 paired=1
+  if ((small)); then
+    slots=1 paired=1 big=1
     if ((limit && ram_kib >= 12 * 1024 * 1024)) && [[ -n $cg && -r $cg/memory.max && -r $cg/cpu.max ]] &&
         [[ $(<"$cg/memory.max") == "$((limit * 1024 * 1024))" && $(<"$cg/cpu.max") != max* ]]; then
-      slots=2 paired=0
+      # A capped job in the side slot counts as one of the two jobs.
+      slots=2 paired=0 big=0 count_side=1
+      # Measured peaks of focused runs stayed below 1 GB, inside the 3 GiB cap.
+      [[ $profile == focused ]] && side=1
     fi
   fi
 fi
+[[ $profile == research ]] && big=1
 [[ $slots =~ ^[0-9]+$ && $slots -gt 0 ]] || usage "--slots needs a number > 0, got '$slots'"
 
 # The queue: each waiter has a ticket, queue/<arrival in ns>-<pid>, that it holds a flock on
@@ -170,8 +193,9 @@ echo "$arrival" >"$mine" || usage "cannot write $mine"
 
 # Keep the real arrival for retries. Older checkouts also sort by this key.
 ticket="$queue/$((arrival + offset * 1000000000))-$$" tfd=""
-exec {tfd}>"$queue/.new-$$" && flock -n "$tfd" && mv -f "$queue/.new-$$" "$ticket" ||
-  usage "cannot queue in $queue"
+# The ticket's content is the profile (older checkouts leave it empty).
+exec {tfd}>"$queue/.new-$$" && flock -n "$tfd" && echo "$profile" >&"$tfd" &&
+  mv -f "$queue/.new-$$" "$ticket" || usage "cannot queue in $queue"
 # leaving without a slot: the kept place counts from now
 leave_queue() {
   rm -f "$ticket" "$ticket-pair-$$"
@@ -182,9 +206,12 @@ trap leave_queue EXIT
 # inode and one retry record. Both names end in our pid for stale-ticket cleanup.
 if ((paired)); then ln "$ticket" "$ticket-pair-$$" || usage "cannot queue in $queue"; fi
 
-# Count live tickets for admission, jobs for the progress message.
+one_running() { ! flock -n "$dir/big.lock" true 2>/dev/null; }
+
+# Count live tickets for admission, jobs for the progress message, side for the focused runs
+# that wait for the side slot too.
 ahead() {
-  local t n=0 checked=""
+  local t n=0 checked="" kind busy=""
   for t in "$queue"/[0-9]*; do
     [[ -e $t && $t < $ticket ]] || continue
     [[ ${1:-} == jobs && $t == "$queue"/*-pair-* ]] && continue
@@ -198,16 +225,32 @@ ahead() {
       rm -f "$t"
       continue
     fi
-    checked=1 n=$((n + 1))
+    checked=1 kind=""
+    read -r kind <"$t" 2>/dev/null
+    if [[ ${1:-} == side ]]; then
+      [[ $kind == focused ]] || continue
+    elif ((!big)) && [[ $kind == research ]]; then
+      # It waits for the research job that runs: don't wait behind it for hours. (A job
+      # that takes big.lock itself can't run beside that job anyway.)
+      [[ -n $busy ]] || { one_running && busy=1 || busy=0; }
+      ((busy)) && continue
+    fi
+    n=$((n + 1))
   done
   echo "$n"
 }
 
+# Free slots. Where a capped job in the side slot counts, it takes one of them
+# (not for `units`, the free locks alone).
 free_slots() {
   local i n=0
   for ((i = 1; i <= slots; i++)); do
     flock -n "$dir/slot-$i.lock" true 2>/dev/null && n=$((n + 1))
   done
+  if [[ ${1:-} != units ]] && ((count_side && n)) &&
+      ! flock -n "$dir/slot-side.lock" true 2>/dev/null; then
+    n=$((n - 1))
+  fi
   echo "$n"
 }
 
@@ -215,8 +258,13 @@ fd="" slot=""
 if ((paired)); then
   exec {second}>>"$dir/slot-2.lock" || usage "cannot open $dir/slot-2.lock"
 fi
+if ((big)); then
+  exec {bigfd}>>"$dir/big.lock" || usage "cannot open $dir/big.lock"
+fi
 take_slot() {
   local i waiting
+  # Don't hold a slot lock for nothing while another research job runs.
+  if ((big && !paired)) && one_running; then return 1; fi
   for ((i = 1; i <= slots; i++)); do
     exec {fd}>>"$dir/slot-$i.lock" || continue
     if flock -n "$fd"; then
@@ -224,10 +272,19 @@ take_slot() {
         exec {fd}>&-
         return 1
       fi
+      if ((big)) && ! flock -n "$bigfd"; then
+        if ((paired)); then flock -u "$second"; fi
+        exec {fd}>&-
+        return 1
+      fi
       # A waiter can reclaim an earlier place between our poll and this lock. Keep the
-      # slot only if the other free slots still leave room for everyone ahead.
+      # slot only if the other free slots still leave room for everyone ahead. A focused
+      # run can have taken the side slot meanwhile: two jobs at most.
       waiting=$(ahead)
-      if ((waiting > 0)) && ((waiting > $(free_slots))); then
+      if { ((waiting > 0)) && ((waiting > $(free_slots))); } ||
+          { ((count_side)) && (($(free_slots units) == 0)) &&
+            ! flock -n "$dir/slot-side.lock" true 2>/dev/null; }; then
+        if ((big)); then flock -u "$bigfd"; fi
         if ((paired)); then flock -u "$second"; fi
         exec {fd}>&-
         return 1
@@ -238,6 +295,19 @@ take_slot() {
     exec {fd}>&-
   done
   return 1
+}
+
+# The side slot: a focused run beside the one unrestricted job of a small host, in the order
+# focused runs came. Back off when that job has ended and two others hold the slots.
+take_side() {
+  ((side)) && one_running || return 1
+  (($(ahead side) == 0)) || return 1
+  exec {fd}>>"$dir/slot-side.lock" || return 1
+  if ! flock -n "$fd" || { ! one_running && (($(free_slots units) == 0)); }; then
+    exec {fd}>&-
+    return 1
+  fi
+  slot=side
 }
 
 # whether process $1 has the file $2 open
@@ -262,9 +332,13 @@ lock_pid() {
 # the jobs in the slots now. A slot's .info names the last heavy-lock.sh job in it: shown only
 # while that job is in the slot. A plain `flock` of a slot file writes no .info.
 holders() {
-  local i pid info
-  if ((paired)); then echo "  $((ram_kib / 1024)) MiB RAM: one job uses both slot locks"; fi
-  for ((i = 1; i <= slots + paired; i++)); do
+  local i pid info ids=(side)
+  if ((paired)); then
+    echo "  $((ram_kib / 1024)) MiB RAM: one unrestricted job uses both slot locks" \
+      "(a focused e2e run can take the side slot beside it)"
+  fi
+  for ((i = slots + paired; i >= 1; i--)); do ids=("$i" "${ids[@]}"); done
+  for i in "${ids[@]}"; do
     flock -n "$dir/slot-$i.lock" true 2>/dev/null && continue
     info=$(cat "$dir/slot-$i.info" 2>/dev/null)
     pid=${info#pid } pid=${pid%% *}
@@ -306,7 +380,7 @@ record() {
     "$((SECONDS-began))" "$peak" "$cpu_us" "$1" >>"$metrics"
 }
 start=$SECONDS next_report=$SECONDS
-until (($(ahead) < $(free_slots))) && take_slot; do
+until { (($(ahead) < $(free_slots))) && take_slot; } || take_side; do
   touch "$mine" 2>/dev/null
   if ((SECONDS - start >= timeout)); then
     echo "heavy-lock: no free slot after ${timeout}s, not started: $*" >&2
@@ -355,11 +429,10 @@ trap 'pending+=(INT)' INT
 # a command killed by SIGTERM ("Terminated") from one that called exit 143 ("Exit 143").
 status_file="$dir/slot-$slot.status"
 trap 'LC_ALL=C jobs -l >"$status_file"' CHLD
-if ((paired)); then
-  "${pdeath[@]}" "$@" {fd}>&- {second}>&- </dev/null &
-else
-  "${pdeath[@]}" "$@" {fd}>&- </dev/null &
-fi
+# Close each lock (an unused one names the slot's fd again).
+((paired)) || second=$fd
+((big)) || bigfd=$fd
+"${pdeath[@]}" "$@" {fd}>&- {second}>&- {bigfd}>&- </dev/null &
 job=$!
 trap '' TSTP
 # A harness can kill the caller's whole group with SIGKILL when its shell exits.

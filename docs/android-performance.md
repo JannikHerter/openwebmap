@@ -19,7 +19,9 @@ recorded responses in `app/src/test/resources` match in both builds. Verify that
 
 Run the following at the repository root on the first revision, then repeat on the
 other revision with a different log name. Use the same emulator, graphics driver, data
-and thermal conditions. Stop other heavy work while measuring.
+and thermal conditions. Stop other heavy work while measuring. The `bench` runs take the
+`research` slot profile: they don't start on hosts with 16 GiB of RAM or less
+(docs/development.md#shared-machine).
 
 ```bash
 mkdir -p .bench
