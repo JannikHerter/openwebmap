@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.ExcludedSpot
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.ValidatedRouteResponse
@@ -578,5 +579,71 @@ class OfflineRegionsTest {
         assertEquals("{}", routing.postJson("/api/traffic/v1/events/along", request).body)
         assertEquals("{}", routing.get("/api/search/api", listOf("q" to "x")).body)
         assertEquals(emptyList<String>(), asked)
+    }
+
+    /** The phone's router, which writes down the bodies it was asked with and answers as `answer` says. */
+    private fun phoneWith(avoid: List<ExcludedSpot>, answer: (String) -> HttpResponse): Pair<RoutingHttp, List<String>> {
+        val bodies = ArrayList<String>()
+        val routing = RoutingHttp(
+            http,
+            regions = { listOf(koeln) },
+            tilesOf = { File("koeln.routing.tar") },
+            engine = { _, _, body ->
+                bodies += body
+                answer(body)
+            },
+            offlineFirst = { true },
+            avoid = { from ->
+                // asked from where the route starts
+                assertEquals(dom, from)
+                avoid
+            },
+        )
+        return routing to bodies
+    }
+
+    private fun excluded(body: String): List<LngLat> =
+        (kotlinx.serialization.json.Json.parseToJsonElement(body).let { it as kotlinx.serialization.json.JsonObject }["exclude_locations"] as? kotlinx.serialization.json.JsonArray)
+            .orEmpty().map { e ->
+                val o = e as kotlinx.serialization.json.JsonObject
+                LngLat(o["lon"].toString().toDouble(), o["lat"].toString().toDouble())
+            }
+
+    private val closed = listOf(ExcludedSpot(6.95, 50.94), ExcludedSpot(6.951, 50.941))
+
+    @Test
+    fun `the phone's router avoids the closures known of, beside a request's own spots`() = runTest {
+        val (routing, bodies) = phoneWith(closed) { HttpResponse(200, "round") }
+        val own = """{"locations":[{"lon":6.9583,"lat":50.9413},{"lon":6.94,"lat":50.936}],"costing":"auto","exclude_locations":[{"lon":6.9,"lat":50.9}]}"""
+        assertEquals("round", routing.postJson("/api/route/route", own).body)
+        assertEquals(listOf(LngLat(6.9, 50.9), LngLat(6.95, 50.94), LngLat(6.951, 50.941)), excluded(bodies.single()))
+    }
+
+    @Test
+    fun `with no way round the closures known of, the phone's router gives the way through`() = runTest {
+        // the destination lies behind one
+        val (routing, bodies) = phoneWith(closed) { body ->
+            if ("exclude_locations" in body) HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
+            else HttpResponse(200, "through")
+        }
+        val response = routing.postJson("/api/route/route", request)
+        assertEquals("through", response.body)
+        assertTrue(response.local)
+        assertEquals(2, bodies.size)
+        assertEquals(emptyList<LngLat>(), excluded(bodies.last()))
+    }
+
+    @Test
+    fun `closures for cars are no matter for bikes, walkers and traces`() = runTest {
+        val (routing, bodies) = phoneWith(closed) { HttpResponse(200, "ok") }
+        routing.postJson("/api/route/route", request.replace("\"auto\"", "\"bicycle\""))
+        routing.postJson("/api/route/route", request.replace("\"auto\"", "\"pedestrian\""))
+        routing.postJson("/api/route/trace_route", """{"shape":[{"lon":6.9583,"lat":50.9413},{"lon":6.94,"lat":50.936}],"costing":"auto"}""")
+        assertEquals(3, bodies.size)
+        assertTrue(bodies.none { "exclude_locations" in it })
+        // a truck and a motorcycle: as a car
+        routing.postJson("/api/route/route", request.replace("\"auto\"", "\"truck\""))
+        routing.postJson("/api/route/route", request.replace("\"auto\"", "\"motorcycle\""))
+        assertEquals(2, bodies.drop(3).count { "exclude_locations" in it })
     }
 }
