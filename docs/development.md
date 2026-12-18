@@ -168,6 +168,8 @@ memory after a job releases its slot.
 
   Below 12 GiB or without enforced limits the small-machine default remains one job.
   Above 16 GiB the default remains two. Older one-job checkouts hold both locks.
+  Checkouts from before the side slot don't count a job in it: until they are rebased,
+  three capped jobs can run for a while.
   Explicit `--slots N` or `OWM_HEAVY_SLOTS` overrides the slot count across profiles.
   Keep the same setting across worktrees.
 

@@ -229,8 +229,9 @@ ahead() {
     read -r kind <"$t" 2>/dev/null
     if [[ ${1:-} == side ]]; then
       [[ $kind == focused ]] || continue
-    elif [[ $kind == research && $profile != research ]]; then
-      # It waits for the research job that runs: don't wait behind it for hours.
+    elif ((!big)) && [[ $kind == research ]]; then
+      # It waits for the research job that runs: don't wait behind it for hours. (A job
+      # that takes big.lock itself can't run beside that job anyway.)
       [[ -n $busy ]] || { one_running && busy=1 || busy=0; }
       ((busy)) && continue
     fi
@@ -338,7 +339,6 @@ holders() {
   fi
   for ((i = slots + paired; i >= 1; i--)); do ids=("$i" "${ids[@]}"); done
   for i in "${ids[@]}"; do
-    [[ -e $dir/slot-$i.lock ]] || continue
     flock -n "$dir/slot-$i.lock" true 2>/dev/null && continue
     info=$(cat "$dir/slot-$i.info" 2>/dev/null)
     pid=${info#pid } pid=${pid%% *}
