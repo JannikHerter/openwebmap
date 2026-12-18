@@ -52,6 +52,9 @@ export default defineConfig({
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     { name: "mobile", use: { ...devices["Pixel 7"] } },
   ],
+  // after webServer has started (or found) the server: is it this checkout's? And does the
+  // Docker stack run old code (a notice)?
+  globalSetup: "./e2e/global-setup.ts",
   ...(devServer
     ? {
         webServer: {
@@ -60,8 +63,6 @@ export default defineConfig({
           reuseExistingServer: true,
           timeout: 180_000,
         },
-        // after webServer has started (or found) the server: is it this checkout's?
-        globalSetup: "./e2e/global-setup.ts",
       }
     : {}),
 });

@@ -16,6 +16,8 @@
 # --timeout: default 600 s.
 # Environment: OWM_GATEWAY_URL (http://127.0.0.1:8080), HEALTH_QUERY (Berlin), HEALTH_FROM /
 # HEALTH_TO (lat,lon; Berlin Hbf / Potsdam Hbf), as scripts/monitor/check.sh.
+# Ready, it adds a notice when the stack runs code older than origin/main, or of unknown
+# version (scripts/dev/stack-version.sh; a warning, the exit status stays 0).
 # Exit status: 0 ready, 1 timed out, 2 failed for sure, 64 wrong usage (scripts/dev/lib/wait.sh).
 set -uo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib/wait.sh
@@ -175,6 +177,13 @@ check() {
     return 1
   fi
   STATE="${ready[*]}"
+}
+
+# Ready, but maybe on old code: a notice when the stack is behind origin/main (stack-version.sh)
+on_ready() {
+  # shellcheck source-path=SCRIPTDIR source=lib/stack.sh
+  source "$(dirname "$0")/lib/stack.sh"
+  stack_notice "$(dirname "$0")" 2>&1
 }
 
 wait_until "the stack"

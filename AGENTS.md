@@ -93,6 +93,8 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
 scripts/dev/heavy-lock.sh -- <command>   # shared queue, bounded web jobs may overlap (docs/development.md)
 scripts/dev/wait-stack.sh [service …]    # wait until the Docker stack answers (exit 0/1 timeout/2 failed)
+scripts/dev/update-stack.sh              # the shared Docker stack to origin/main, CI's images (docs/development.md#the-docker-stack)
+scripts/dev/stack-version.sh             # which commit the stack runs, how far behind origin/main
 scripts/dev/wait-device.sh <serial>      # wait until an emulator/device has booted
 scripts/dev/wait-log.sh <file> <regex>   # wait for a line in a running job's log (--fail, --pid)
 scripts/dev/wait-http.sh <url>           # wait until a dev server answers
@@ -183,6 +185,10 @@ an up-to-date branch. If main changed the code your PR builds on since its CI ra
 `gh pr update-branch <n>` and wait for CI before merging. While main is red, merge nothing
 but its fix. Never `--admin` (docs/development.md#merging).
 
+After merging a PR that touches `apps/geocoder`, `apps/places`, `apps/traffic`,
+`apps/transit`, `infra` or `packages`, run `scripts/dev/update-stack.sh` (from any checkout;
+it waits for the heavy-lock queue), so the shared stack doesn't run old code.
+
 ## Adding a traffic source
 
 1. Add a fixture of the real feed to `apps/traffic/test/fixtures/` (hand-written if the licence
@@ -213,8 +219,9 @@ but its fix. Never `--admin` (docs/development.md#merging).
   `test:e2e`, `screenshot`, `reference-views` and `perf` use it and refuse another checkout's
   server (a URL given to a script isn't checked). `vite preview` likewise: 4173, in a worktree
   the path's dev port + 1000 (`--port` overrides). The gateway on :8080 is shared: it serves
-  the `apps/web/dist` of the checkout that started it (normally the main one), so
-  **`test:e2e:prod` from a worktree tests main's build, not yours**.
+  the web app built into its image (`update-stack.sh`: main's), or the `apps/web/dist` of the
+  checkout that started it without `compose.images.yml`, so **`test:e2e:prod` from a worktree
+  tests main's build, not yours**.
 - **The machine is shared** with other agent threads (docs/development.md#shared-machine).
   Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
   `scripts/dev/heavy-lock.sh --`, never a `flock` of your own; `test:e2e` and
