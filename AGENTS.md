@@ -164,9 +164,10 @@ then every thread pays for reruns and a fix of its own.
   own (60 s, like `basemap.test.ts` and the scripts project) instead of Vitest's 5 s default.
 - Web e2e specs import `test` and `expect` from `./fixtures.ts`, never `@playwright/test`:
   the fixture waits until the dev build's lazily loaded code is there (#189).
-- Android UI tests: close the keyboard before scrolling or tapping in a form, because it
-  resizes the form under the tap (#351, #377). Don't assume a control is on screen: the phone
-  and tablet emulators lay out the sheet differently (#115).
+- Android UI tests: a keyboard resizes the form under the tap (#351, #377), so `AppFlowTest`
+  runs with one that never opens (`KeyboardRule`) and types with `enterText`. Don't assume a
+  control is on screen: the phone and tablet emulators lay out the sheet differently (#115);
+  tap panel controls with `tap`, which scrolls and opens the sheet first (docs/android.md#writing-a-device-test).
 
 ## Verifying changes
 

@@ -708,6 +708,26 @@ posture (`adb emu posture 1|2|3`: closed, half-opened, opened).
 Emulators without GPS (the Pixel Tablet profile has `hw.gps=no`) never get a position: the app
 then asks for a start. That is the behaviour of a Wi-Fi tablet, not a bug.
 
+### Writing a device test
+
+`AppFlowTest` failed now and then for three reasons, fixed one test at a time until they were
+fixed where every test goes through (the helpers at the top of the class):
+
+- **No keyboard.** A real keyboard is another app: on an emulator drawing in software it opens
+  seconds late and resizes the window under a tap the test aimed elsewhere, or takes the tap
+  itself. `KeyboardRule` selects `NoKeyboard`, a keyboard of the test APK that never opens, and
+  gives the device its own back afterwards. Text goes in through the fields' semantics
+  (`enterText`). Only a test about the keyboard asks for the device's with `@RealKeyboard`.
+- **Every screen size.** On a phone the sheet clips what lies below its edge, so a control CI's
+  phone shows can be out of reach on a taller or shorter one. Click with `tap(tag)` and assert
+  with `scrollToInSheet(tag)`: they scroll to the control and open the sheet when needed, as a
+  user would. Not `performScrollTo().performClick()`.
+- **Time.** Compose's clock moves only while the test waits through Compose: `Thread.sleep`
+  stops the app's frames and effects. Wait for a condition (`waitForTag`, `compose.waitUntil`),
+  or let time pass with `settle(ms)`. Tap the map through the system (`tapScreen`, as MapLibre
+  gets touches) at `dotOnScreen`, which waits until the map has drawn the feature and stopped
+  moving there.
+
 ### When a device test fails
 
 Things that cost runs before:
@@ -729,6 +749,9 @@ Things that cost runs before:
   (`androidx.compose.ui.test.junit4.v2.*`): they run it on the main thread, as the app does.
 - **A test fails only on the small phone**: suspect a snackbar first. They sit at the bottom
   edge, where `performScrollTo()` leaves the target, and swallow the click.
+- **"keyboard … not selected"** at a test's start: the device wouldn't select the test APK's
+  keyboard (`ime set`, `KeyboardRule`). Check `adb shell ime list -a` for
+  `org.openwebmap.app.debug.test/org.openwebmap.app.NoKeyboard`.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
   the same time: rerun them on an otherwise idle machine before believing the failure. Emulators
   rendering in software cause most of that load: start them with `-gpu host`, and run heavy
