@@ -100,6 +100,36 @@ describe("GIPOD parser", () => {
     expect(later?.event).toMatchObject({ active: false, blocking: false });
   });
 
+  it("penalizes a year-long zone hardest where it is probably closed for real", () => {
+    const now = at("2026-11-25T12:00:00Z");
+    // the works zone, entered for two years
+    const base = features[1];
+    const long = (props: Record<string, unknown>) =>
+      parseGipodFeature(
+        {
+          ...base,
+          properties: {
+            ...base.properties,
+            HindranceStart: "2026-01-01T00:00:00Z",
+            HindranceEnd: "2028-01-01T00:00:00Z",
+            ...props,
+          },
+        },
+        now,
+      );
+    const recent = long({ HindranceLastModifiedOn: "2026-10-01T00:00:00Z" });
+    expect(recent?.event).toMatchObject({ blocking: false, penalized: true });
+    expect(recent?.penaltyKph).toBe(2);
+    // not changed for half a year, or the text a permit's window: the usual penalty
+    expect(long({ HindranceLastModifiedOn: "2026-03-01T00:00:00Z" })?.penaltyKph).toBeUndefined();
+    expect(
+      long({
+        HindranceLastModifiedOn: "2026-10-01T00:00:00Z",
+        HindranceDescription: "Werken in fases, de hinder zal korter zijn",
+      })?.penaltyKph,
+    ).toBeUndefined();
+  });
+
   it("asks the WFS only for closures in force now", () => {
     const url = new URL(gipodQuery(at("2026-11-25T12:00:00.123Z")));
     expect(url.searchParams.get("typeNames")).toBe("GIPOD:HINDERGEVOLG");
