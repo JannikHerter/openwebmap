@@ -74,10 +74,12 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
@@ -1231,7 +1233,33 @@ class AppFlowTest {
         }
         assertEquals(fullHeight.toFloat(), field.assertIsFocused().fetchSemanticsNode().boundsInRoot.height, 1f)
         compose.onNodeWithText(app.getString(R.string.fuelReportHint)).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText(app.getString(R.string.cancel)).performClick()
+
+        // A landscape phone's keyboard leaves about 200 dp: the title and buttons scroll too,
+        // else the body's viewport would be 32 dp, half the field.
+        val short = with(compose.density) { 200.dp.roundToPx() }
+        compose.runOnIdle { window.setLayout(window.attributes.width, top + short) }
+        compose.waitUntil("dialog shortened", 5_000) {
+            compose.onNodeWithTag("fuelReportDialog").fetchSemanticsNode().size.height <= short
+        }
+        compose.waitUntil("whole field in view", 5_000) {
+            abs(field.fetchSemanticsNode().boundsInRoot.height - fullHeight) < 1f
+        }
+        field.assertIsFocused()
+        compose.onNodeWithTag("fuelReportSend").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        // … and the keyboard's action key sends without scrolling to the button. A failure shows
+        // though the message is below the field, which the keyboard leaves at the bottom edge.
+        compose.onNode(hasText(app.getString(R.string.fuelReport)) and hasAnyAncestor(hasTestTag("fuelReportDialog"))).performScrollTo()
+        field.performScrollTo()
+        fakeHttp().fuelReportFails = true
+        field.performImeAction()
+        waitForText(app.getString(R.string.fuelReportFailed))
+        compose.onNodeWithText(app.getString(R.string.fuelReportFailed)).assertIsDisplayed()
+        fakeHttp().fuelReportFails = false
+        field.performImeAction()
+        waitForTag("fuelReportSent")
+        assertEquals(2, fakeHttp().fuelReports.size)
+        assertTrue(fakeHttp().fuelReports.last().endsWith(""""type":"wrongPriceE10","price":1.709}"""))
+        compose.onNodeWithText(app.getString(R.string.close)).performScrollTo().performClick()
     }
 
     @Test
