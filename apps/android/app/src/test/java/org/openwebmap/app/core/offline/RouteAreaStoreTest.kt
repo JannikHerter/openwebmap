@@ -212,6 +212,23 @@ class RouteAreaStoreTest {
     }
 
     @Test
+    fun `a download begun on Wi-Fi asks for the rest on mobile data`() = runTest {
+        serve(ehingen)
+        val store = store()
+        files.cutAfter = 3
+        assertTrue(store.prepare(ehingen, emptyList()))
+        // out of the Wi-Fi: the 2 bytes of map and all of the packed routing tiles left
+        unmetered = false
+        files.cutAfter = null
+        val again = async { store.prepare(ehingen, emptyList()) }
+        advanceUntilIdle()
+        assertEquals(2 + 4L, store.offer.value!!.bytes)
+        store.accept()
+        assertFalse(again.await())
+        assertEquals(1, store.areas.value.size)
+    }
+
+    @Test
     fun `a server without areas leaves everything as it is`() = runTest {
         val store = store()
         // (and isn't asked again: nothing will come)

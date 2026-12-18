@@ -304,14 +304,16 @@ class AppContainer(
             }.distinctUntilChanged().collectLatest { trip ->
                 routeAreas.tripEnded()
                 if (trip == null) return@collectLatest
+                // the route as the trip began: a reroute starts where the car is, and would make
+                // another (smaller) area of it
+                val shape = navigationSession.state.value?.route?.shape ?: return@collectLatest
                 combine(connectivity.online, settings.prefs.map { it.offline }) { online, offlineMode -> online && !offlineMode }
                     .distinctUntilChanged()
                     .collectLatest { can ->
                         // a server that didn't answer, a download cut off in a dead zone Android
                         // counts as connected: again in a minute
                         while (can) {
-                            val route = navigationSession.state.value?.route ?: break
-                            if (!routeAreas.prepare(route.shape, offline.installed.value)) break
+                            if (!routeAreas.prepare(shape, offline.installed.value)) break
                             delay(AREA_RETRY_MS)
                         }
                     }

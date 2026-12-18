@@ -83,6 +83,9 @@ class RouteAreaStore(
     /** The cells of this trip's area the user said no to, or stopped: not asked for again in this trip. */
     @Volatile private var declined: List<Int>? = null
 
+    /** The cells of this trip's area the user said yes to on mobile data. */
+    @Volatile private var accepted: List<Int>? = null
+
     init {
         dir.mkdirs()
         _areas = MutableStateFlow(read())
@@ -168,12 +171,15 @@ class RouteAreaStore(
         } catch (_: ApiException) {
             return true
         }
+        // a gateway whose places service is down (a deploy): later
+        if (res.status >= 500) return true
         // (a server without areas, or with no routing tiles there: nothing to download)
         if (!res.ok || server != serverOf()) return false
         val info = runCatching { json.decodeFromString(AreaInfo.serializer(), res.body) }.getOrNull() ?: return false
         val area = areaRegion(cells, info) ?: return false
-        // (a download that failed was wanted: it goes on without asking again)
-        if (unmetered() || running != null) {
+        // on mobile data only what the user said yes to in this trip (a download begun on Wi-Fi
+        // asks for the rest once the phone has left the Wi-Fi)
+        if (unmetered() || cells == accepted) {
             start(area)
         } else {
             val offer = AreaOffer(area, missingBytes(area))
@@ -194,6 +200,7 @@ class RouteAreaStore(
     /** A trip ended or another began: what was asked or said no to in the last one is over. */
     fun tripEnded() {
         declined = null
+        accepted = null
         _offer.value = null
     }
 
@@ -208,13 +215,15 @@ class RouteAreaStore(
     /** The trip took the area that was offered: downloaded now. */
     fun accept() {
         val offer = _offer.value ?: return
-        _offer.value = null
+        accepted = offer.area.cells
+        // (takes the offer away once the download is there: what waits for the answer sees it)
         start(offer.area)
     }
 
     /** Not now: the area isn't downloaded (asked again on the next trip). */
     fun decline() {
-        declined = _offer.value?.area?.cells
+        val offer = _offer.value ?: return
+        declined = offer.area.cells
         _offer.value = null
     }
 
@@ -228,10 +237,15 @@ class RouteAreaStore(
 
     /** Downloads an area (one at a time: a newer trip's replaces an older one's on its way). */
     fun start(area: OfflineRegion) {
-        val downloads = files ?: return
+        val downloads = files
+        if (downloads == null) {
+            _offer.value = null
+            return
+        }
         job?.cancel()
-        _offer.value = null
+        // (the download first: what waits for the offer's answer finds it there)
         _download.value = AreaDownload(area)
+        _offer.value = null
         val server = serverOf()
         // (started once it is `job`: a failure at once is then still shown)
         val next = scope.launch(io, CoroutineStart.LAZY) {
@@ -289,7 +303,7 @@ class RouteAreaStore(
      * started again in this trip.
      */
     fun cancel() {
-        declined = _download.value?.area?.cells
+        _download.value?.let { declined = it.area.cells }
         job?.cancel()
         job = null
         _download.value = null

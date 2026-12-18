@@ -1123,8 +1123,10 @@ that is some 2,500 km; a longer route gets the area of its first part). The serv
 - **Not resumed across restarts.** A download runs while the app does (navigation keeps the
   process alive). The next start of the app deletes what was begun. During the trip, a
   download that was cut off (or a server that didn't answer) is tried again every minute
-  and when the connection comes back, from where it stopped and without asking again: in a
-  dead zone, Android often still reports a connection.
+  and when the connection comes back, from where it stopped (in a dead zone, Android often
+  still reports a connection). What the user said yes to goes on without asking again; a
+  download begun on Wi-Fi asks for the rest once the phone is on mobile data. The trip's
+  first route decides the area: a reroute doesn't make another one.
 
 Not with areas: offline search (areas have no index) and public transport. The car's
 "offline map" notice goes by the area's box, not its cells.
