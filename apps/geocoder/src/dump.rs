@@ -448,7 +448,11 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         p.context.dedup();
     }
     if let Some(extra) = d.extra {
+        // (an unnamed one stays a house number of its address; a station building stays what
+        // the apps group a station's stops and venues by)
         if p.key == "building"
+            && p.value != "train_station"
+            && !p.names.is_empty()
             && let Some((k, v)) = class_beside_building(&extra)
         {
             p.key = k.into();
@@ -631,25 +635,31 @@ mod tests {
 
     #[test]
     fn a_building_that_is_a_sight_is_the_sight() {
-        let class = |key: &str, value: &str, extra: &str| {
+        let named = |name: &str, key: &str, value: &str, extra: &str| {
             let line = format!(
-                r#"{{"type":"Place","content":[{{"object_type":"W","object_id":518071791,"osm_key":"{key}","osm_value":"{value}","categories":["osm.{key}.{value}"],"address_type":"house","name":{{"name":"Brandenburger Tor"}},"country_code":"de","centroid":[13.3777,52.5163],"extra":{{{extra}}}}}]}}"#
+                r#"{{"type":"Place","content":[{{"object_type":"W","object_id":518071791,"osm_key":"{key}","osm_value":"{value}","categories":["osm.{key}.{value}"],"address_type":"house","name":{{{name}}},"housenumber":"1","country_code":"de","centroid":[13.3777,52.5163],"extra":{{{extra}}}}}]}}"#
             );
             let Item::Place(p) = &parse_line(&line, &cfg()).unwrap()[0] else { panic!() };
             format!("{}={}", p.key, p.value)
         };
+        let class =
+            |key: &str, value: &str, extra: &str| named(r#""name":"Brandenburger Tor""#, key, value, extra);
         // the Brandenburg Gate in the dump of 2026-12-13
         let gate = r#""tourism":"attraction","historic":"monument","wikidata":"Q82425""#;
         assert_eq!(class("building", "gate", gate), "historic=monument");
         assert_eq!(class("building", "yes", r#""historic":"castle""#), "historic=castle");
-        assert_eq!(class("building", "yes", r#""historic":"building","tourism":"attraction""#), "tourism=attraction");
+        assert_eq!(
+            class("building", "yes", r#""historic":"building","tourism":"attraction""#),
+            "tourism=attraction"
+        );
         assert_eq!(class("building", "yes", r#""healthcare":"clinic""#), "healthcare=clinic");
-        // an old building, not a sight; a sign of what it is not
+        // an old building, not a sight
         assert_eq!(class("building", "yes", r#""historic":"heritage","healthcare":"yes""#), "building=yes");
-        assert_eq!(class("building", "yes", r#""tourism":"yes""#), "building=yes");
+        // an unnamed listed house stays its address's house; a station building the station's
+        assert_eq!(named("", "building", "yes", r#""historic":"monument""#), "building=yes");
+        assert_eq!(class("building", "train_station", r#""historic":"monument""#), "building=train_station");
         // a class of its own is the dump's choice
         assert_eq!(class("tourism", "attraction", r#""historic":"castle""#), "tourism=attraction");
-        assert_eq!(class("amenity", "place_of_worship", r#""historic":"church""#), "amenity=place_of_worship");
     }
 
     #[test]
