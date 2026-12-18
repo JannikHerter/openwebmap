@@ -218,7 +218,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   were found for, as the web app's `key`, so a moved pin or another mode hides them) and following a GPX file (`Router.trackRoute`, map matching).
 - **What a route is made of** (`Router.roadBreakdown`, `core/api/RoadBreakdown.kt`, the web
   app's `directions/RoadBreakdown.tsx`): way types (and surfaces by bike and on foot) as a bar
-  with a legend, and the traffic lights on the way, as dots on the map from zoom 13
+  with a legend, and the traffic lights on the way, as traffic-light icons on the map from zoom 13
   (`map/Sketch.kt`, what tools draw on the map). A car route names the low-emission zones it
   passes through and what they ask (`core/api/Lez.kt`, the web app's `lez/`: the server's
   `/tiles/lez.geojson`, German sticker zones not counted on motorways).

@@ -150,7 +150,6 @@ function Difficulty({ hardest, parts }: { hardest: number; parts: Breakdown }) {
 
 const SIGNALS_SOURCE = "owm-route-signals";
 const SIGNAL_IMAGE = "owm-route-signal";
-const SIGNAL_RATIO = 2;
 /** The routes' travel-time pills (RouteLayer.tsx). */
 const ROUTE_TIME_LAYER = "owm-route-time";
 
@@ -161,7 +160,7 @@ const ROUTE_TIME_LAYER = "owm-route-time";
  */
 function addSignalImage(map: MapLibreMap) {
   if (map.hasImage(SIGNAL_IMAGE)) return;
-  const r = SIGNAL_RATIO;
+  const r = 2; // pixel ratio
   const canvas = document.createElement("canvas");
   canvas.width = 12 * r;
   canvas.height = 24 * r;
@@ -210,9 +209,9 @@ function useRouteSignals(route: Route, signals: number[] | undefined) {
       }),
     };
     const add = () => {
+      addSignalImage(map);
       const source = map.getSource(SIGNALS_SOURCE) as GeoJSONSource | undefined;
       if (source) return source.setData(data);
-      addSignalImage(map);
       map.addSource(SIGNALS_SOURCE, { type: "geojson", data });
       // under the routes' travel-time pills, which would otherwise be hidden behind a light
       const before = map.getLayer(ROUTE_TIME_LAYER) ? ROUTE_TIME_LAYER : undefined;

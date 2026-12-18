@@ -143,7 +143,7 @@ fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: S
         produceState<RoadBreakdown?>(null) { value = vm.roadBreakdown(route, server, hikeDifficulty) }
     }
     val walking = route.costing == "pedestrian"
-    // the lights as small dots on the map (from zoom 13), while the route is shown
+    // the lights as small traffic-light icons on the map (from zoom 13), while the route is shown
     DisposableEffect(data, line, walking) {
         val signals = data?.signals.orEmpty()
         if (signals.isNotEmpty() && !walking) {
