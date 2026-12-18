@@ -263,21 +263,25 @@ files=(-f "$main/infra/docker-compose.yml" -f "$main/infra/compose.$size.yml" -f
 
 # The new version's services: one that runs but is gone from the compose files stays as it
 # is, one that is new is named (not started: a stack without traffic/places is deliberate).
-mapfile -t known < <(OWM_IMAGES=${OWM_IMAGES:-x} OWM_VERSION=$target docker compose -p "$STACK_PROJECT" \
-  "${files[@]}" --profile '*' config --services 2>/dev/null)
-((${#known[@]})) || fail "docker compose config fails with the new compose files (nothing changed)"
+out=$(OWM_IMAGES=${OWM_IMAGES:-x} OWM_VERSION=$target docker compose -p "$STACK_PROJECT" \
+  "${files[@]}" --profile '*' config --services 2>&1) ||
+  fail "docker compose config fails with the new compose files: ${out##*$'\n'} (the stack runs what it ran)"
+mapfile -t known <<<"$out"
 kept=()
 for svc in "${up[@]}"; do
   if [[ " ${known[*]} " == *" $svc "* ]]; then kept+=("$svc"); else say "$svc runs but the new version has no such service: left as it is"; fi
 done
 up=("${kept[@]}")
+# (no names would start every service of the profiles)
+((${#up[@]})) || fail "none of the services that run is in the new compose files (the stack runs what it ran)"
 existing=$(docker ps -a --filter "label=com.docker.compose.project=$STACK_PROJECT" --format '{{.Label "com.docker.compose.service"}}')
+new_services=()
 for svc in "${known[@]}"; do
   [[ " ${up[*]} " == *" $svc "* || $svc == photon ]] && continue
   if [[ $'\n'$existing$'\n' == *$'\n'$svc$'\n'* ]]; then
     say "$svc is stopped (for a dev process?): left as it is"
   else
-    say "$svc is new or was never started here: start it in $main/infra with docker compose -f docker-compose.yml -f compose.$size.yml -f compose.images.yml up -d $svc"
+    new_services+=("$svc")
   fi
 done
 
@@ -334,7 +338,7 @@ if ((${#missing[@]} == 0 && ${#pull[@]})); then
   say "pulled ${#pull[@]} images in $((SECONDS - started)) s"
 fi
 if ((${#missing[@]})); then
-  say "CI hasn't pushed images for $short yet (${missing[*]}; its images job runs ~10 min after a merge): building them here"
+  say "CI hasn't pushed images for $short yet (${missing[*]}; its images job runs ~10 min after a merge, or ghcr.io denied access: docker login?): building them here"
   started=$SECONDS
   (cd "$main" && "$here/heavy-lock.sh" -- scripts/ci/build-images.sh "$OWM_IMAGES" "$target") >"$DATA/logs/update-stack-build.log" 2>&1 ||
     fail "building the images failed ($DATA/logs/update-stack-build.log); the old version runs"
@@ -416,5 +420,9 @@ while read -r ref; do
 done < <(docker images --filter "reference=$OWM_IMAGES/*" --format '{{.Repository}}:{{.Tag}}')
 
 say "done in $((SECONDS - started)) s: the stack runs origin/main $short ($(git -C "$main" log -1 --format='%cd' --date=format:'%Y-%m-%d %H:%M' "$target")), memory limits compose.$size.yml"
+for svc in "${new_services[@]}"; do
+  say "$svc is new or was never started here: start it in $main/infra with"
+  say "  docker compose -p $STACK_PROJECT -f docker-compose.yml -f compose.$size.yml -f compose.images.yml up -d --no-build $svc"
+done
 for r in "${recommended[@]}"; do echo "data: $r"; done
 exit 0
