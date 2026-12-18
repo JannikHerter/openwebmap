@@ -758,6 +758,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val offlineRegions = c.offline.installed
     val offlineDownload = c.offline.download
 
+    /** The areas around recent routes, the one on its way, and the one asked about (mobile data). */
+    val routeAreas = c.routeAreas.areas
+    val routeAreaDownload = c.routeAreas.download
+    val routeAreaOffer = c.routeAreas.offer
+
+    fun acceptRouteArea() = c.routeAreas.accept()
+    fun declineRouteArea() = c.routeAreas.decline()
+    fun cancelRouteArea() = c.routeAreas.cancel()
+    fun deleteRouteArea(area: OfflineRegion) {
+        c.routeAreas.delete(area)
+    }
+
     /** What is on the phone of downloads that were stopped, by region id (bytes). */
     val offlineBegun = c.offline.begun
 
@@ -3318,6 +3330,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch { c.offline.download.collect { refreshOffer() } }
+        // an area around a route arrived or went: the map follows as for a region
+        viewModelScope.launch { c.routeAreas.areas.collect { refreshOffline() } }
         viewModelScope.launch { c.settings.prefs.collect { refreshOffline() } }
     }
 
@@ -3361,8 +3375,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val at = viewCenter ?: c.location.anyFix()?.lngLat
         // the region under the middle of the view, or the nearest one: looking just past a
         // region's edge must not take its map away
-        val region = if (active && at != null) regionNear(c.offline.installed.value, at) else null
-        val file = region?.let { c.offline.mapFile(it).path }
+        val region = if (active && at != null) regionNear(c.offlineAll(), at) else null
+        val file = region?.let { c.mapFileOf(it).path }
         val covered = region != null && at != null && region.contains(at)
         _ui.update {
             if (it.offline == active && it.offlineMap == file && it.offlineCovered == covered) it

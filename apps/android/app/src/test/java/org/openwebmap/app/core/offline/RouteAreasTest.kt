@@ -1,0 +1,100 @@
+package org.openwebmap.app.core.offline
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.openwebmap.app.core.geo.LngLat
+
+class RouteAreasTest {
+    private val ehingen = LngLat(9.75, 48.3)
+    private val luxembourg = LngLat(6.1, 49.6)
+
+    @Test
+    fun `cells are named as the server names them`() {
+        // (apps/places/src/offline-corridor.ts cellsName of the same three points)
+        assertEquals("b3fz-h313-h8ko", cellsName(listOf(cellAt(luxembourg), cellAt(ehingen), cellAt(LngLat(-0.1, -0.1)))))
+        val box = cellBox(cellAt(ehingen))
+        assertEquals(9.75, box.west, 1e-9)
+        assertEquals(48.25, box.south, 1e-9)
+        assertEquals(10.0, box.east, 1e-9)
+        assertEquals(48.5, box.north, 1e-9)
+    }
+
+    @Test
+    fun `the cells within 5 km of the route`() {
+        // 9.6 → 10.0 E along 48.3 N: 5 km either way reaches 9.53 and 10.07 E, 48.255 and 48.345 N
+        val cells = cellsAlong(listOf(LngLat(9.6, 48.3), LngLat(10.0, 48.3)))
+        val row = cellAt(ehingen) / 1440
+        assertEquals(listOf(758, 759, 760).map { row * 1440 + it }, cells)
+        // 4 km from the cell's southern edge: the cells south of it too
+        assertEquals(6, cellsAlong(listOf(LngLat(9.6, 48.29), LngLat(10.0, 48.29))).size)
+    }
+
+    @Test
+    fun `a route too long for one area gets the cells of its beginning`() {
+        val long = listOf(LngLat(6.0, 48.3), LngLat(14.0, 48.3))
+        val cells = cellsAlong(long, max = 10)
+        assertTrue(cells.size <= 10)
+        assertTrue(cells.all { cellBox(it).east < 9.0 })
+        assertEquals(cells.sorted(), cells)
+    }
+
+    @Test
+    fun `an area holds what its cells hold, not its box`() {
+        // two cells on a diagonal: their box holds the other two cells as well
+        val a = cellAt(ehingen)
+        val b = cellAt(LngLat(10.1, 48.6))
+        val area = areaRegion(listOf(b, a), info())!!
+        assertTrue(area.isArea)
+        assertEquals(listOf(a, b), area.cells)
+        assertTrue(area.contains(ehingen))
+        assertFalse(area.contains(LngLat(10.1, 48.3)))
+        assertEquals(areaId(listOf(a, b)), area.id)
+        assertTrue(isRegionId(area.id))
+    }
+
+    @Test
+    fun `an answer that is no area is none`() {
+        val cells = listOf(cellAt(ehingen))
+        assertNull(areaRegion(cells, info().copy(built = "../x")))
+        assertNull(areaRegion(cells, info().copy(mapBytes = 0)))
+        assertNull(areaRegion(cells, info().copy(routingGzBytes = 0)))
+        assertNull(areaRegion(cells, info().copy(bbox = emptyList())))
+        assertNull(areaRegion(emptyList(), info()))
+    }
+
+    @Test
+    fun `the route is held by a region or an area that has all of it`() {
+        val route = listOf(LngLat(9.6, 48.3), LngLat(9.9, 48.3))
+        val bw = OfflineRegion("bw", "BW", listOf(7.5, 47.5, 10.5, 49.8), mapBytes = 1, routingBytes = 1, built = "b1")
+        val area = areaRegion(cellsAlong(route), info())!!
+        assertSame(area, coveredBy(listOf(bw, area), route))
+        assertSame(bw, coveredBy(listOf(bw, area), route + LngLat(10.4, 49.0)))
+        assertNull(coveredBy(listOf(area), route + LngLat(10.4, 49.0)))
+        assertNull(coveredBy(listOf(bw), emptyList()))
+    }
+
+    @Test
+    fun `three areas are kept, none unused for 8 days`() {
+        val day = 24 * 60 * 60 * 1000L
+        val now = 100 * day
+        fun used(daysAgo: Double, n: Int) = RouteArea(areaRegion(listOf(n), info())!!, now - (daysAgo * day).toLong())
+        val areas = listOf(used(1.0, 1), used(7.9, 2), used(8.1, 3), used(0.0, 4), used(3.0, 5))
+        assertEquals(listOf(4, 1, 5), areasKept(areas, now).map { it.region.cells.single() })
+        assertEquals(listOf(4, 1, 5, 2), areasKept(areas, now, kept = 9).map { it.region.cells.single() })
+    }
+
+    @Test
+    fun `a region of the server's list is never an area`() {
+        val list = parseRegionList(
+            """{"regions":[{"id":"bw","name":"BW","bbox":[7.5,47.5,10.5,49.8],"mapBytes":1,"routingBytes":1,"built":"b1","cells":[1,2]}]}""",
+        )!!
+        assertFalse(list.single().isArea)
+        assertTrue(list.single().contains(ehingen))
+    }
+
+    private fun info() = AreaInfo(built = "0123456789abcdef", bbox = listOf(9.75, 48.25, 10.25, 48.75), mapBytes = 10, routingBytes = 20, routingGzBytes = 8)
+}

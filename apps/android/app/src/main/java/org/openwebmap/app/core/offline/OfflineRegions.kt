@@ -49,7 +49,15 @@ data class OfflineRegion(
      * from before them).
      */
     val poisBytes: Long = 0,
+    /**
+     * The area around a route (`RouteAreas.kt`) rather than a region: the 0.25° cells it covers,
+     * ascending (`bbox` is the box around them). Empty for a region of the server's list.
+     */
+    val cells: List<Int> = emptyList(),
 ) {
+    /** The area around a route, not a region of the server's list. */
+    val isArea: Boolean get() = cells.isNotEmpty()
+
     /**
      * What its files are called, on the server and on the phone: `<files>.pmtiles`,
      * `<files>.pois.pmtiles`, `<files>.routing.tar`, `<files>.search.sqlite`.
@@ -92,7 +100,7 @@ data class OfflineRegion(
 
     /** What the phone downloads of it. */
     val bytes: Long get() = mapBytes + poisBytes + routingBytes + (if (searchReadable) searchBytes else 0)
-    fun contains(p: LngLat): Boolean = bounds?.contains(p) == true
+    fun contains(p: LngLat): Boolean = if (isArea) cells.binarySearch(cellAt(p)) >= 0 else bounds?.contains(p) == true
 }
 
 /** The file of a region's extra POIs beside the file of its map. */
@@ -134,11 +142,13 @@ private fun usable(list: RegionList): List<OfflineRegion> = list.regions.filter 
     val b = r.bounds
     isRegionId(r.id) && isBuildStamp(r.built) && b != null && b.west < b.east && b.south < b.north && r.mapBytes > 0 && r.routingBytes > 0 &&
         r.searchBytes >= 0 && r.searchFormat >= 0 && r.routingGzBytes >= 0
-}.map { it.copy(name = it.name.take(80).ifBlank { it.id }) }
+    // (cells are the phone's own areas': a region of a list is never one)
+}.map { it.copy(name = it.name.take(80).ifBlank { it.id }, cells = emptyList()) }
 
 fun encodeRegions(regions: List<OfflineRegion>): String = lenient.encodeToString(RegionList.serializer(), RegionList(regions))
 
-private fun area(r: OfflineRegion): Double = r.bounds?.let { (it.east - it.west) * (it.north - it.south) } ?: Double.MAX_VALUE
+private fun area(r: OfflineRegion): Double = if (r.isArea) r.cells.size * CELL_DEG * CELL_DEG
+else r.bounds?.let { (it.east - it.west) * (it.north - it.south) } ?: Double.MAX_VALUE
 
 /** The region to draw the map from at a point: the smallest downloaded one that contains it. */
 fun regionAt(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regions.filter { it.contains(at) }.minByOrNull(::area)

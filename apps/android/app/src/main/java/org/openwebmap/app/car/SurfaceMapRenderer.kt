@@ -187,8 +187,8 @@ class SurfaceMapRenderer(
 
     override fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String?, offline: Boolean) {
         val current = controller ?: return
-        val store = (carContext.applicationContext as OwmApp).container.offline
-        val region = offlineMap?.let { path -> store.installed.value.find { store.mapFile(it).path == path } }
+        val container = (carContext.applicationContext as OwmApp).container
+        val region = offlineMap?.let { path -> container.offlineAll().find { container.mapFileOf(it).path == path } }
         notice?.setRegion(region?.bounds, carContext.getString(R.string.carNoOfflineMap))
         updateNotice()
         current.setStyle(if (dark) MapStyleKind.DARK else MapStyleKind.LIGHT, serverUrl, language, offlineMap, offline = offline)

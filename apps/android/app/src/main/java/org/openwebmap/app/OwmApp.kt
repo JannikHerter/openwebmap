@@ -21,7 +21,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import okhttp3.Call
 import org.openwebmap.app.core.api.FileDownloads
+import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
+import org.openwebmap.app.core.offline.RouteAreaStore
 import org.openwebmap.app.location.anyFix
 import org.openwebmap.app.location.ageMs
 import org.openwebmap.app.data.Connectivity
@@ -134,6 +137,27 @@ class AppContainer(
     val offline: OfflineStore = offlineDirOverride?.let { OfflineStore(context, http, http as? FileDownloads, scope, it, onRemoved = onRegionRemoved) { settings.serverUrl } }
         ?: OfflineStore(context, http, http as? FileDownloads, scope, onRemoved = onRegionRemoved) { settings.serverUrl }
 
+    /**
+     * The areas around recent routes (`core/offline/RouteAreaStore.kt`): downloaded when a trip by car
+     * starts that no region holds, for its detours without a connection.
+     */
+    val routeAreas = RouteAreaStore(
+        http,
+        http as? FileDownloads,
+        scope,
+        offlineDirOverride?.let { java.io.File(it.parentFile, "${it.name}-areas") }
+            ?: java.io.File(context.getExternalFilesDir(null) ?: context.filesDir, "areas"),
+        onRemoved = { offlineEngine.closeIfGone() },
+        serverOf = { settings.serverUrl },
+        unmetered = connectivity::unmetered,
+    )
+
+    /** What the phone can draw maps and find routes from: the regions and the route areas. */
+    fun offlineAll(): List<OfflineRegion> = offline.installed.value + routeAreas.areas.value.map { it.region }
+
+    /** The map file of a region or area. */
+    fun mapFileOf(region: OfflineRegion): java.io.File = if (region.isArea) routeAreas.mapFile(region) else offline.mapFile(region)
+
     /** Offline mode is on, or the phone has no connection: maps and routes come from the phone. */
     val offlineActive: Boolean get() = settings.prefs.value.offline || !connectivity.online.value
 
@@ -142,7 +166,7 @@ class AppContainer(
         if (!offlineActive) return null
         val at = location.anyFix()?.lngLat ?: return null
         // the region the phone is in, or the nearest one (the server's map shows nothing now)
-        return regionNear(offline.installed.value, at)?.let { offline.mapFile(it).path }
+        return regionNear(offlineAll(), at)?.let { mapFileOf(it).path }
     }
 
     /**
@@ -154,9 +178,9 @@ class AppContainer(
         combine(
             settings.prefs.map { it.offline }.distinctUntilChanged(),
             connectivity.online,
-            offline.installed,
+            combine(offline.installed, routeAreas.areas) { _, _ -> },
             // which region the position is in, not every position
-            location.fixes.map { fix -> regionNear(offline.installed.value, fix.lngLat)?.files }.onStart { emit(null) }.distinctUntilChanged(),
+            location.fixes.map { fix -> regionNear(offlineAll(), fix.lngLat)?.files }.onStart { emit(null) }.distinctUntilChanged(),
         ) { _, _, _, _ -> offlineMapHere() }.distinctUntilChanged()
     }
 
@@ -181,8 +205,8 @@ class AppContainer(
     val router = Router(
         RoutingHttp(
             http,
-            regions = { offline.installed.value },
-            tilesOf = { offline.routingFile(it).takeIf(java.io.File::isFile) },
+            regions = ::offlineAll,
+            tilesOf = { (if (it.isArea) routeAreas.routingFile(it) else offline.routingFile(it)).takeIf(java.io.File::isFile) },
             engine = offlineEngine,
             offlineFirst = { offlineActive },
             serverOf = { settings.serverUrl },
@@ -266,6 +290,23 @@ class AppContainer(
             offline.download.map { it != null && it.problem == null }.distinctUntilChanged().collect { running ->
                 if (running) org.openwebmap.app.offline.OfflineDownloadService.start(context)
             }
+        }
+        // a trip by car starts, or the connection comes back during one: the area around its
+        // route, if no region or area on the phone holds it (not for a simulated drive, nor
+        // in offline mode: the user wants nothing from the server then)
+        scope.launch {
+            combine(
+                navigationSession.state.map { s ->
+                    s?.takeIf { !it.simulated && it.route.mode == TravelMode.CAR }?.waypoints?.drop(1)?.map { it.lngLat }
+                }.distinctUntilChanged(),
+                connectivity.online,
+                settings.prefs.map { it.offline }.distinctUntilChanged(),
+            ) { trip, online, offlineMode -> trip?.takeIf { online && !offlineMode } }
+                .distinctUntilChanged()
+                .collect { trip ->
+                    val route = navigationSession.state.value?.route ?: return@collect
+                    if (trip != null) routeAreas.prepare(route.shape, offline.installed.value)
+                }
         }
         // offline mode switched, the connection gone: navigation's traffic goes with it at once
         scope.launch {
