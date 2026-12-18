@@ -113,7 +113,7 @@ class OfflineDownloadServiceTest {
     @Test
     fun `its Stop stops the download, and nothing more is shown`() {
         val service = begin()
-        service.withIntent(Intent(app, OfflineDownloadService::class.java).setAction(ACTION_STOP_DOWNLOAD)).startCommand(0, 2)
+        service.get().onStartCommand(Intent(app, OfflineDownloadService::class.java).setAction(ACTION_STOP_DOWNLOAD), 0, 2)
         idle()
         assertEquals(null, container.offline.download.value)
         assertEquals(0, manager.activeNotifications.size)
