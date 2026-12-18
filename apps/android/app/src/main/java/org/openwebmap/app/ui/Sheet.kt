@@ -197,6 +197,8 @@ private fun SheetBody(
     }
 
     fun moveTo(target: Float, velocity: Float = 0f) {
+        // Choosing a stop (including with the grip) ends any unfinished scroll of the sheet.
+        dragging = false
         moving?.cancel()
         moving = scope.launch {
             animate(heightPx, target, velocity, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { v, _ ->
@@ -208,7 +210,6 @@ private fun SheetBody(
 
     /** Lets go: to the nearest stop, or after a flick to the next one in its direction. */
     fun settle(heightVelocity: Float) {
-        dragging = false
         val stops = SheetStop.entries.map { it to anchor(it) }
         val h = heightPx
         val (_, value) = when {
@@ -262,6 +263,9 @@ private fun SheetBody(
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput || available.y >= 0) return Offset.Zero
+                // At FULL the list can scroll on its own. An accessibility scroll has no
+                // fling to end a drag, which would freeze the sheet when the keyboard closes.
+                if (!dragging && stop == SheetStop.FULL) return Offset.Zero
                 return Offset(0f, -dragBy(-available.y))
             }
 
