@@ -149,11 +149,12 @@ build, update-region) only there: through the links they change what the Docker 
 - Linux worktrees share successful package checks and test bundles. Keep cross-package test
   inputs in `scripts/dev/check.ts` current when adding one. Use `OWM_CACHE=0 pnpm check` to
   diagnose a cache issue. CI and standalone `pnpm test` always run the tests.
-- Web app changes: run the e2e tests (desktop + mobile). CI runs only two keyboard flows, so this machine
-  does, one run at a time per slot: while you work and between review rounds, only the specs
-  your change touches (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`); the whole suite once, on
-  the head you hand off. In dev builds the map instance is available as `window.__owmMap`
-  for debugging.
+- Web app changes: run only the e2e specs your change touches here
+  (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`).
+  The whole suite (desktop + mobile) is CI's `web-e2e` job, against openwebmap.org's backend:
+  read its result and its `web-e2e-report` artifact (traces) on your PR. Run the whole suite
+  here only when the change needs a backend that isn't deployed yet. In dev builds the map
+  instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
   times and earliest arrivals must stay at least as good.
