@@ -18,6 +18,7 @@ on:
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
+      - tsconfig.base.json
       - scripts/dev/heavy-lock.sh
       - scripts/dev/cache.ts
       - .github/workflows/web-e2e.yml
@@ -65,8 +66,8 @@ jobs:
             <alias><family>system-ui</family><prefer><family>Noto Sans</family></prefer></alias>
           </fontconfig>
           EOF
-          fc-match system-ui
-          fc-match sans-serif
+          fc-match system-ui | grep 'Noto Sans'
+          fc-match sans-serif | grep 'Noto Sans'
       # --fully-parallel: shards split by test, not by file (features.e2e.ts alone is a third).
       # A retry records a trace: every failure has one in the report.
       - run: |
