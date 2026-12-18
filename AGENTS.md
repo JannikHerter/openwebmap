@@ -115,7 +115,8 @@ build, update-region) only there: through the links they change what the Docker 
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
 - The one exception is `apps/geocoder` (Rust, ADR 0011). It builds in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`), no local toolchain needed. After a
-  ranking change, rerun its eval against Photon: every category must stay at least as good.
+  ranking change, rerun its eval against Photon: every category must stay at least as good
+  (Photon's index isn't kept locally: build it first, docs/development.md#search-geocoder).
   The Android app's offline search is a port of `search.rs` (ADR 0014,
   `core/offline/search`): port a ranking change there too, and compare the two on a region
   (`OfflineEvalServer`, docs/android.md#offline).
@@ -160,7 +161,8 @@ build, update-region) only there: through the links they change what the Docker 
   instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
-  times and earliest arrivals must stay at least as good.
+  times and earliest arrivals must stay at least as good. The old setup isn't kept: see
+  that section before building it.
 - Traffic service: run it against a local Valhalla (`pnpm infra:up`, then `pnpm dev:traffic`)
   and look at `GET http://localhost:8090/v1/sources` (per-source status, match counts, live
   traffic write stats).

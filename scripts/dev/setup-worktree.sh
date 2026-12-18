@@ -33,7 +33,6 @@ SHARED=(
   valhalla             # routing graph + traffic.tar (and traffic.tar.lock)
   valhalla-elevation   # elevation tiles
   transit              # timetables, MOTIS' data (and the transit lock, data/transit/.lock)
-  transit.street-graph # the old MOTIS setup with its own street graph, for comparisons
 )
 # Per worktree, created empty: the traffic service's state (match cache) and the places
 # service's cache. A branch may change what is written there, and the Docker services of
