@@ -2109,26 +2109,29 @@ class AppFlowTest {
         compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
         compose.onNodeWithTag("layerTerrain").performScrollTo().performClick()
 
-        // Each style gets its own contour source. Keep its workers busy until the next
-        // switch replaces the style, then check the new map requests contours too.
-        val workers = java.util.concurrent.CopyOnWriteArraySet<Thread>()
+        // Keep the contour tiles loading while the next switch replaces the style, then check
+        // the new style has contours too, and that turning them off ends every read.
+        val reads = java.util.concurrent.atomic.AtomicInteger()
         fakeHttp().onTerrainRequest = {
-            val worker = Thread.currentThread()
-            workers.add(worker)
+            reads.incrementAndGet()
             try {
                 kotlinx.coroutines.awaitCancellation()
             } finally {
-                workers.remove(worker)
+                reads.decrementAndGet()
             }
         }
+        var previous: org.maplibre.android.maps.Style? = null
         for (tag in listOf("layerContours", "layerTransit", "layerHiking")) {
-            val previous = workers.toTypedArray()
             compose.onNodeWithTag(tag).performScrollTo().performClick()
             compose.waitUntil(15_000) {
-                val current = workers.toTypedArray()
-                current.isNotEmpty() && previous.none { it in current }
+                reads.get() > 0 && onMap { map, _ ->
+                    val style = map.style?.takeIf { it.isFullyLoaded && it !== previous }
+                    (style?.getSource("owm-contours") != null).also { if (it) previous = style }
+                }
             }
         }
+        compose.onNodeWithTag("layerContours").performScrollTo().performClick()
+        compose.waitUntil(15_000) { reads.get() == 0 }
         Espresso.pressBack()
         compose.onNodeWithContentDescription(app.getString(R.string.layers)).assertIsDisplayed()
     }

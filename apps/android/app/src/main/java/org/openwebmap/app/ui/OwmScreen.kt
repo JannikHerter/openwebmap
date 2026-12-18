@@ -349,7 +349,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
-        MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, vm::contourTiles)
+        MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
         // the map no panel covers: the floors in view are those drawn there (web: freeBoxes)
         val freeMap = freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, navigating, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx)
         // the levels come with the tiles, which go on loading after the map stopped moving (and
@@ -771,7 +771,6 @@ private fun MapEffects(
     sketch: Map<String, List<org.openwebmap.app.map.Sketch>>,
     // the shared list that was opened (web: SharedList.tsx's store)
     sharedList: org.openwebmap.app.core.text.SharedList?,
-    contourTiles: (server: String) -> org.openwebmap.app.core.contours.ContourTiles,
 ) {
     val c = controller ?: return
     val route by remember(nav) { derivedStateOf { nav.value?.route } }
@@ -799,7 +798,7 @@ private fun MapEffects(
     // contour lines from the server's terrain tiles (not offline: the regions carry no terrain)
     LaunchedEffect(c, prefs.layers.contours, prefs.serverUrl, ui.offline) {
         val on = prefs.layers.contours && !ui.offline && prefs.serverUrl.isNotEmpty()
-        c.setContours(if (on) contourTiles(prefs.serverUrl) else null)
+        c.setContours(if (on) org.openwebmap.app.map.contourTilesUrl(prefs.serverUrl) else null)
     }
     // offline the traffic of before is not of now: not shown as if it were
     LaunchedEffect(c, flow, ui.offline) { c.setFlow(if (ui.offline) emptyList() else flow) }

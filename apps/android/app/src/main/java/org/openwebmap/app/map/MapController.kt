@@ -29,7 +29,7 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.module.http.HttpRequestUtil
 import org.openwebmap.app.data.ARCHIVE_TOKEN
-import okhttp3.OkHttpClient
+import okhttp3.Call
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -51,13 +51,11 @@ import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.android.style.sources.TileSet
-import org.maplibre.android.style.sources.CustomGeometrySource
-import org.maplibre.android.style.sources.CustomGeometrySourceOptions
 import org.openwebmap.app.core.model.WaymarkedRoute
 import org.openwebmap.app.core.model.waymarkedRoutes
+import org.openwebmap.app.core.contours.CONTOUR_LAYER
 import org.openwebmap.app.core.contours.CONTOUR_MAX_ZOOM
 import org.openwebmap.app.core.contours.CONTOUR_MIN_ZOOM
-import org.openwebmap.app.core.contours.ContourTiles
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -254,7 +252,7 @@ private val PLACE_LABELS = arrayOf("places_locality", "places_subplace", "places
  * Starts MapLibre for a map view (the phone's or the car's), with its requests under the same
  * rule as ours: only to the configured server, no redirects (`AppContainer.mapHttp`).
  */
-fun startMapLibre(context: Context, client: OkHttpClient) {
+fun startMapLibre(context: Context, client: Call.Factory) {
     MapLibre.getInstance(context.applicationContext)
     HttpRequestUtil.setOkHttpClient(client)
 }
@@ -419,7 +417,6 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         restyle = null
         styleKey = null
         styleRequest++
-        style?.let(::removeContours)
         overlays.clear()
         style = null
         partsScan++
@@ -497,7 +494,6 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         styleLoading = true
         styleKind = kind
         labelLanguage = language
-        style?.let(::removeContours)
         overlays.clear()
         style = null
         // MapLibre asks for nothing while Android reports no network. A server on this device
@@ -535,7 +531,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 if (radar != null) syncRadar(loaded)
                 if (airStations != null) syncAir(loaded)
                 if (streetTiles != null) syncStreetPhotos(loaded)
-                if (contours != null) syncContours(loaded)
+                if (contourTiles != null) syncContours(loaded)
                 syncBackdrop()
                 syncBuildings()
             }
@@ -790,40 +786,31 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     }
 
     private var styleKind = MapStyleKind.LIGHT
-    private var contours: ContourTiles? = null
+    private var contourTiles: String? = null
 
-    /** Contour lines from these tiles (web: the layers panel's "Contour lines"); null: none. */
-    fun setContours(tiles: ContourTiles?) {
-        if (tiles === contours) return
-        contours = tiles
+    /** Contour lines (web: the layers panel's "Contour lines") from this tile URL; null: none. */
+    fun setContours(tilesUrl: String?) {
+        if (tilesUrl == contourTiles) return
+        contourTiles = tilesUrl
         style?.let(::syncContours)
     }
 
-    // Letting MapLibre destroy the style also clears the contour source's native pointer
-    // while a worker can still call setTileData. Explicit removal hands ownership back
-    // to the Java source and stops its workers before the style goes away.
-    private fun removeContours(style: Style) {
-        val source = style.getSourceAs<CustomGeometrySource>(SRC_CONTOURS) ?: return
+    private fun syncContours(style: Style) {
         style.removeLayer(LAYER_CONTOUR_LABELS)
         style.removeLayer(LAYER_CONTOUR_LINES)
-        style.removeSource(source)
-    }
-
-    private fun syncContours(style: Style) {
-        removeContours(style)
-        val tiles = contours ?: return
+        style.removeSource(SRC_CONTOURS)
+        val tiles = contourTiles ?: return
         val satellite = styleKind == MapStyleKind.SATELLITE || styleKind == MapStyleKind.SATELLITE_DARK
         val dark = styleKind == MapStyleKind.DARK
         val color = if (satellite) "rgba(255,255,255,0.55)" else if (dark) "#8a7a62" else "#a0835a"
-        style.addSource(
-            CustomGeometrySource(
-                SRC_CONTOURS,
-                CustomGeometrySourceOptions().withMinZoom(CONTOUR_MIN_ZOOM).withMaxZoom(CONTOUR_MAX_ZOOM).withClip(true).withBuffer(16).withTolerance(0.5f),
-                ContourProvider(tiles),
-            ),
-        )
+        val set = TileSet("2.2.0", tiles).apply {
+            minZoom = CONTOUR_MIN_ZOOM.toFloat()
+            maxZoom = CONTOUR_MAX_ZOOM.toFloat()
+        }
+        // (computed here: not for MapLibre's cache, which would keep them after a terrain update)
+        style.addSource(VectorSource(SRC_CONTOURS, set).apply { setVolatile(true) })
         // with the ground, over the hillshade or the aerial photos, under the roads (web: `ground`)
-        val lines = LineLayer(LAYER_CONTOUR_LINES, SRC_CONTOURS).withProperties(
+        val lines = LineLayer(LAYER_CONTOUR_LINES, SRC_CONTOURS).withSourceLayer(CONTOUR_LAYER).withProperties(
             lineColor(color),
             lineOpacity(interpolate(linear(), zoom(), stop(11, 0.25f), stop(14, 0.55f))),
             // level 1 = every 5th line (index contour)
@@ -832,7 +819,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         val anchor = listOf("owm-hillshade", "owm-imagery", "landuse_pier").firstOrNull { style.getLayer(it) != null }
         if (anchor != null) style.addLayerAbove(lines, anchor) else if (style.getLayer(LABELS_START_LAYER) != null) style.addLayerBelow(lines, LABELS_START_LAYER) else style.addLayer(lines)
         style.addLayerAbove(
-            SymbolLayer(LAYER_CONTOUR_LABELS, SRC_CONTOURS).withProperties(
+            SymbolLayer(LAYER_CONTOUR_LABELS, SRC_CONTOURS).withSourceLayer(CONTOUR_LAYER).withProperties(
                 PropertyFactory.symbolPlacement(Property.SYMBOL_PLACEMENT_LINE),
                 PropertyFactory.textField(Expression.concat(Expression.numberFormat(get("ele")), literal(" m"))),
                 PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
