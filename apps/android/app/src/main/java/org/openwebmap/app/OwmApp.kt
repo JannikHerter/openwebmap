@@ -300,7 +300,8 @@ class AppContainer(
         // in offline mode: the user wants nothing from the server then)
         scope.launch {
             navigationSession.state.map { s ->
-                s?.takeIf { !it.simulated && it.route.mode == TravelMode.CAR }?.waypoints?.drop(1)?.map { it.lngLat }
+                // (the destination: a stop reached drops out of the waypoints, the trip goes on)
+                s?.takeIf { !it.simulated && it.route.mode == TravelMode.CAR }?.waypoints?.lastOrNull()?.lngLat
             }.distinctUntilChanged().collectLatest { trip ->
                 routeAreas.tripEnded()
                 if (trip == null) return@collectLatest

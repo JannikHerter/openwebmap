@@ -224,6 +224,8 @@ class RouteAreaStore(
     fun decline() {
         val offer = _offer.value ?: return
         declined = offer.area.cells
+        // (what was begun on Wi-Fi doesn't go on now)
+        _download.update { d -> d?.takeUnless { it.failed && it.area.cells == offer.area.cells } }
         _offer.value = null
     }
 
