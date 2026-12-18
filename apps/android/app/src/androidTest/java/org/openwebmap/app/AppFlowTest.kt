@@ -1,6 +1,7 @@
 package org.openwebmap.app
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -536,9 +537,35 @@ class AppFlowTest {
     /** Keep the phone and tablet layouts in the managed devices' test reports. */
     private fun saveScreen(name: String) {
         val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        val screen = compose.onNodeWithTag("root").captureToImage().asAndroidBitmap()
+        val screen = settledScreen(name) { compose.onNodeWithTag("root").captureToImage().asAndroidBitmap() }
         File(dir).mkdirs()
-        File(dir, "$name.png").outputStream().use { screen.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        File(dir, "$name.png").outputStream().use { screen.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    /**
+     * With the map's SurfaceView on it, captureToImage takes a screenshot of the display. Right
+     * after a launch that can still be the starting window, only the window's background colour,
+     * or its fade into the app, while the activity's semantics are all there and its clicks work.
+     * Capture until two in a row are the same and more than one colour.
+     */
+    private fun settledScreen(name: String, capture: () -> Bitmap): Bitmap {
+        var last: Bitmap? = null
+        lateinit var screen: Bitmap
+        compose.waitUntil("$name: the app settled on the display", 10_000) {
+            screen = capture().copy(Bitmap.Config.ARGB_8888, false)
+            val settled = !isBlank(screen) && last?.sameAs(screen) == true
+            last = screen
+            settled
+        }
+        return screen
+    }
+
+    /** One colour between the system bars (the 10 % at the top and bottom), as a starting window. */
+    private fun isBlank(screen: Bitmap): Boolean {
+        val top = screen.height / 10
+        val pixels = IntArray(screen.width * (screen.height - 2 * top))
+        screen.getPixels(pixels, 0, screen.width, 0, top, screen.width, screen.height - 2 * top)
+        return pixels.all { it == pixels[0] }
     }
 
     /** Resize just this activity's map, with a status bar and three-button navigation. */
@@ -1487,7 +1514,7 @@ class AppFlowTest {
                     language.value = lang
                     size.value = window
                 }
-                saveMap("place-$lang-${window.width.value.toInt()}-layers-$layers")
+                saveScreen("place-$lang-${window.width.value.toInt()}-layers-$layers")
                 for (label in listOf(home, work)) {
                     val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
                     val layouts = mutableListOf<TextLayoutResult>()
@@ -2635,10 +2662,10 @@ class AppFlowTest {
         pressBack()
         compose.waitUntil(10_000) { shown("offlineBadge") == 1 }
         waitForText(app.getString(R.string.offlineNoMapHere))
-        saveMap("missing-region")
+        saveScreen("missing-region")
         // Still offline and still outside any download, but the explanation gives the map back.
         waitForOfflineBadge()
-        saveMap("offline-badge")
+        saveScreen("offline-badge")
 
         // With a connection, switching back to automatic clears the badge and resets the hint.
         app.container.settings.update { it.copy(offline = false) }
@@ -2675,13 +2702,6 @@ class AppFlowTest {
         val badge = app.getString(R.string.offlineBadge)
         compose.waitUntil(15_000) { compose.onAllNodesWithText(badge).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(app.getString(R.string.offlineNoMapHere)).assertDoesNotExist()
-    }
-
-    private fun saveMap(name: String) {
-        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        val image = compose.onNodeWithTag("root").captureToImage().asAndroidBitmap()
-        File(dir).mkdirs()
-        File(dir, "$name.png").outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     /** The fold the window has right now, as the activity reads it. */
