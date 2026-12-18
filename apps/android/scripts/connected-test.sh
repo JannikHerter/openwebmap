@@ -14,9 +14,12 @@ cd "$(dirname "$0")/.."
 
 args=()
 port=8080
+profile=android
 if [[ "${2:-}" == "live" ]]; then
   args+=("-Pandroid.testInstrumentationRunnerArguments.owmLive=true")
 elif [[ "${2:-}" == "bench" ]]; then
+  # hours on a quiet machine: not on small hosts (docs/development.md#shared-machine)
+  profile=research
   port=${OWM_BENCH_PORT:-8080}
   rounds=${OWM_BENCH_RUNS:-7}
   [[ $rounds =~ ^[1-9][0-9]*$ ]] || { echo "OWM_BENCH_RUNS needs a positive integer" >&2; exit 64; }
@@ -29,7 +32,7 @@ fi
 adb -s "$serial" reverse tcp:8080 "tcp:$port" >/dev/null
 
 # a heavy job: waits for one of the machine's slots (docs/development.md#shared-machine)
-ANDROID_SERIAL="$serial" ../../scripts/dev/heavy-lock.sh --profile android -- ./gradlew :app:connectedDebugAndroidTest "${args[@]}"
+ANDROID_SERIAL="$serial" ../../scripts/dev/heavy-lock.sh --profile "$profile" -- ./gradlew :app:connectedDebugAndroidTest "${args[@]}"
 if [[ "${2:-}" == "bench" ]]; then
   # Old results from a different emulator can still be in the output directory.
   mapfile -d '' -t logs < <(find app/build/outputs/androidTest-results/connected/debug \

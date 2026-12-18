@@ -221,7 +221,9 @@ but its fix. Never `--admin` (docs/development.md#merging).
   `connected-test.sh` take a slot by themselves. Run focused web tests directly with
   `OWM_E2E_WORKERS=1`. Never classify Android, Docker or mixed batches as bounded jobs.
   Prefer the dev-routing workflow for data trials or a separate build host for full regions
-  (docs/development.md#shared-machine). Batch related checks that need the same device into one
+  (docs/development.md#shared-machine). Research data builds and long benchmarks go through
+  `heavy-lock.sh --profile research`, which refuses on hosts with 16 GiB of RAM or less:
+  never start them there another way (a `systemd-run` unit, a container). Batch related checks that need the same device into one
   script and one slot. If the script starts an emulator, keep startup and shutdown inside
   that slot. Leave to CI what CI runs. `pnpm check`, Biome and single Vitest files need
   no slot. A job that ends with 75 (no slot within the hour) or is killed while

@@ -14,7 +14,7 @@
 # default_speeds.json copied from $OWM_DATA/valhalla and the elevation tiles of
 # $OWM_DATA/valhalla-elevation mounted read-only (a tile missing there is not downloaded:
 # its edges get no elevation). Never writes to $OWM_DATA. Run it through
-# scripts/dev/heavy-lock.sh on a shared machine.
+# scripts/dev/heavy-lock.sh --profile research on a shared machine.
 #
 # Env: CONFIG_EXTRA='{"mjolnir":{"max_cache_size":200000000}}' merged into the config;
 #      STAGES="initialize parseways ..." only these stages, no extract; KEEP_BINS=1 keeps the

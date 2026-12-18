@@ -200,6 +200,72 @@ describe("heavy-lock.sh", () => {
     }
   });
 
+  it("lets a capped focused run share a 16 GiB machine with one Android job", async () => {
+    const small = machine(15629);
+    // The side slot needs enforced limits (a systemd user scope), optional on CI.
+    const memoryMax = "cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max";
+    const limits = await run(["--profile", "focused", "--", "bash", "-c", memoryMax], small);
+    const capped = limits.out.trim() === String(3072 * 1024 ** 2);
+    const attempt = ["--timeout", "0", "--", "true"];
+    const android = await holdSlot(small, "android");
+    let side: Awaited<ReturnType<typeof holdSlot>> | undefined;
+    try {
+      expect((await run(["--profile", "web", ...attempt], small)).code).toBe(75);
+      expect((await run(["--profile", "batch", ...attempt], small)).code).toBe(75);
+      expect((await run(["--profile", "focused", ...attempt], small)).code).toBe(capped ? 0 : 75);
+      if (capped) {
+        side = await holdSlot(small, "focused");
+        const full = await run(["--profile", "focused", ...attempt], small);
+        expect(full.code).toBe(75);
+        expect(full.out).toContain("slot side: pid");
+      }
+    } finally {
+      await android.release();
+    }
+    if (!side) return;
+    // The Android job has ended. The focused run in the side slot counts: one more job.
+    const web = await holdSlot(small, "web");
+    try {
+      expect((await run(["--profile", "web", ...attempt], small)).code).toBe(75);
+    } finally {
+      await web.release();
+      await side.release();
+    }
+  });
+
+  it("refuses research jobs on machines with 16 GiB or less, even inside a job", async () => {
+    const small = machine(15629);
+    const marker = join(dir, "ran");
+    const attempt = ["--profile", "research", "--", "touch", marker];
+    const refused = await run(attempt, small);
+    expect(refused.code).toBe(69);
+    expect(refused.out).toContain("15629 MiB");
+    expect(refused.out).toContain("remote-build.sh");
+    expect((await run(["--", SCRIPT, ...attempt], small)).code).toBe(69);
+    expect(existsSync(marker)).toBe(false);
+    expect((await run(attempt, { ...small, OWM_HEAVY_RESEARCH: "1" })).code).toBe(0);
+    rmSync(marker);
+    expect((await run(attempt, machine(32768))).code).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  it("runs one research job at a time and lets other jobs pass one that waits", async () => {
+    const large = machine(32768);
+    const first = await holdSlot(large, "research");
+    const second = spawn(SCRIPT, ["--profile", "research", "--timeout", "20", "--", "true"], {
+      env: env(large),
+      stdio: "ignore",
+    });
+    const secondExit = exitOf(second);
+    try {
+      await waitUntil(() => tickets().length === 1, "the second research job didn't queue");
+      expect((await run(["--timeout", "0", "--", "true"], large)).code).toBe(0);
+    } finally {
+      await first.release();
+    }
+    expect(await secondExit).toBe(0);
+  });
+
   it("runs the command and passes on its exit status and output", async () => {
     const r = await run(["--", "bash", "-c", "echo hello; exit 3"]);
     expect(r.code).toBe(3);
