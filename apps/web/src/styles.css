@@ -5965,6 +5965,7 @@ body:has(.measure-bar) .offline-notice {
     align-items: center;
     flex-wrap: wrap;
     column-gap: 6px;
+    min-width: 0;
     font-size: 0.9em;
   }
   /* (hours and a long distance: cut, rather than a third line) */
