@@ -580,6 +580,87 @@ off then, as Chrome can't slow down its requests. The URL can be the live site
 (`https://openwebmap.org`), its numbers are the ones users see. Results go to
 `apps/web/.bench/` (git-ignored).
 
+### On CI: the web-perf job
+
+`.github/workflows/web-perf.yml` (“Web speed”) times a PR's web app against main's and
+fails when it is clearly slower. It is advisory, not a required check. It runs on PRs that
+change the app (`apps/web`, `packages/shared`, the lockfile) once they are ready for review,
+on a draft with the `perf` label, and by hand (Actions → Web speed → Run workflow: a branch
+against its merge base with main). A run takes about 15 minutes on one runner. The repository
+is public, so the minutes are free, and a newer push cancels the older run.
+
+How it measures (`scripts/ci/bench-ab.sh`):
+
+- **One runner, both builds.** CI's runners differ by up to 70 % in absolute times (load
+  until the map is drawn: 1.7–3.0 s on six runners), so there are no absolute limits. The
+  job builds main (the merge commit's first parent) and the PR, and `bench` times them in
+  turns, 10 rounds each with the same city and query for both, so a slow moment of the
+  runner slows both alike.
+- **Recorded backend.** `apps/web/scripts/bench-server.ts` serves both builds the way the
+  gateway does (HTTP/2 over TLS, the Brotli copies, the same cache headers, the service
+  worker) with 40 ms before every answer as the network's round trip. It answers every
+  `/api`, `/tiles` and `/map-assets` request from one cache. A warm-up pass of the same
+  bench fills that cache from openwebmap.org. The measured pass then compares the builds
+  and not production's load or the internet. 2–3 % of its requests are new and go to
+  openwebmap.org. Most of them are tile ranges and search prefixes that depend on when a
+  frame or a key came. Whichever build asks first in a round waits for openwebmap.org, and
+  the order alternates by round. The job's summary counts them, and
+  `server.log` in the artifact lists them. A PR that needs a backend change that isn't
+  deployed yet is timed against the deployed backend, as in `web-e2e`.
+- **Software rendering.** The runners have no GPU, so the map is drawn by SwiftShader on the
+  CPU. The job uses the full map (`bench --full-map`, as the e2e tests do), not the lite map
+  the app would pick there. Frame times say little without a GPU: 4–8 frames a second, in
+  steps of 16.7 ms, dominated by SwiftShader. So pan and zoom aren't run. The job times
+  load (cold and warm: first paint, search box, map drawn, long tasks), a jump to another
+  city, search (first suggestion, place card, map there) and a click on a place (its card).
+- **Verdict** (`apps/web/scripts/bench-verdict.ts`). Per metric, the rounds are compared in
+  pairs. A gated metric is *slower* only when the median of the paired differences is above
+  both its limit in percent and its limit in ms, and the PR was slower in enough rounds
+  (one-sided sign test, p < 0.05: 9 of 10). The other metrics are shown but never fail
+  the job.
+
+The limits come from 12 A/A jobs: main against a second build of main, 10 rounds each,
+2026-12-18. The first six also ran pan and zoom. The table shows the largest paired change of
+any of the 12 jobs:
+
+| metric | A/A max | limit |
+| --- | ---: | ---: |
+| load-cold fcp | 6.2 %, 8 ms | 10 % and 25 ms |
+| load-cold searchBox | 3.3 %, 7 ms | 10 % and 25 ms |
+| load-cold mapDrawn | 5.2 %, 98 ms | 10 % and 150 ms |
+| load-cold longTaskMs | 8.0 %, 155 ms | 15 % and 200 ms |
+| load-warm fcp | 11.1 %, 12 ms | 10 % and 25 ms |
+| load-warm searchBox | 2.8 %, 4 ms | 10 % and 25 ms |
+| load-warm mapDrawn | 2.1 %, 33 ms | 10 % and 150 ms |
+| load-warm longTaskMs | 3.6 %, 64 ms | 10 % and 200 ms |
+| jump toSharpMs | 14.1 %, 263 ms | 20 % and 300 ms |
+| search firstSuggestMs | 7.7 %, 13 ms | 15 % and 30 ms |
+| search cardMs | 1.7 %, 0 ms | 25 % and 30 ms |
+| search mapThereMs | 2.8 %, 56 ms | 10 % and 150 ms |
+| click placeCardMs | 34.3 %, 7 ms | 25 % and 30 ms |
+
+None of the A/A jobs called a metric slower. Most paired changes stay within a few percent.
+The large relative ones are short times (the place card) or noisy ones (the jump), and those
+were never slower in most rounds.
+
+In the proof run (PR #414), a 250 ms block at the app's start failed all three jobs. In
+every job the search box (cold and warm) was about 250 ms slower in 10 of 10 rounds. Long
+tasks and the drawn map were slower in most jobs too. A change well below the limits passes
+unnoticed, for example 50 ms more on a 2 s load.
+
+The job's summary shows the table for main and the PR. The artifact `web-perf-<n>` holds the
+raw rounds of both passes (`warmup.json`, `measured.json`), the logs, the backend cache's
+counts and the requests that went to openwebmap.org (`server.log`).
+
+To measure the noise again, for example after a change to `bench`, run the workflow by hand
+with `aa` checked and `repeats` set to `[1,2,3,4,5,6]`. Download the `web-perf-*` artifacts
+and run `node apps/web/scripts/bench-compare.ts web-perf-*/measured.json`. It prints the
+table above for those runs.
+
+Locally the same script compares two builds on a quiet machine:
+`scripts/ci/bench-ab.sh <dist A> <dist B> <out folder>`. Its timings on a busy machine say
+nothing.
+
 ### Performance budgets
 
 CI's `budgets` job guards what can be counted instead of timed: the same commit gives the

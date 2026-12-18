@@ -181,7 +181,9 @@ then every thread pays for reruns and a fix of its own.
   The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against
   openwebmap.org's backend: read its result and its `web-e2e-report` artifact (traces) on
   your PR. Run the whole suite here only when the change needs a backend that isn't deployed
-  yet. In dev builds the map
+  yet. CI's `web-perf` job ("Web speed", `web-perf.yml`, advisory) times the PR's build
+  against main's on one runner and fails when it is clearly slower. Its summary has the table
+  (docs/development.md#measuring-speed). In dev builds the map
   instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
