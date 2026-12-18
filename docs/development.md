@@ -591,11 +591,14 @@ budget and the change against main's commit the PR builds on.
 |---|---|
 | `web.initial.js`, `web.initial.css` | what the app's page loads before anything else (its scripts, preloads and stylesheets, MapLibre and its worker included), in Brotli as the gateway sends it |
 | `web.initial.files` | the number of those files: requests before the map can start |
-| `web.app.total` | everything the service worker downloads after the first visit: every view, every language, the sprite |
+| `web.app.total` | all the app's files: every view, every language, the sprite (the service worker keeps them all once an area is saved for offline use) |
 | `web.embed.initial` | the embedded map's page (`embed.html`), which should load none of the app's UI |
 | `map.style.bytes`, `map.style.android.bytes` | the style MapLibre parses and compiles in every worker, the web map's and the Android app's (docs/map-style.md) |
 | `map.style.layers`, `map.style.layers.all` | the style's layers, by default and with every map layer switched on |
 | `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't) |
+
+The first load is an English visitor's: in another language the app also waits for that
+language's dictionary (about 15 kB more), which grows in step with the English texts.
 
 The job builds nothing itself: it measures the web build of the `check` job and the APK size
 of the `android` job, so it ends shortly after `android`. Main's numbers come from the cache,

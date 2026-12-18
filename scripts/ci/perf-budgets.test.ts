@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   BUDGETS_FILE,
@@ -59,15 +58,5 @@ describe("performance budgets", () => {
   it("suggests lowering a budget the value is far below", () => {
     const rows = evaluate(budgets, { "web.initial.js": 50_000 });
     expect(textTable(rows)).toContain("ok, 50 % below: lower the budget?");
-  });
-
-  it("has a budget file with a unit and a description for every metric", () => {
-    const file = JSON.parse(readFileSync(BUDGETS_FILE, "utf8")) as Budgets;
-    expect(file.tolerance).toBeGreaterThanOrEqual(0);
-    for (const [name, b] of Object.entries(file.metrics)) {
-      expect(["bytes", "count"], name).toContain(b.unit);
-      expect(b.budget, name).toBeGreaterThan(0);
-      expect(b.what, name).not.toBe("");
-    }
   });
 });

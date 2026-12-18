@@ -21,7 +21,7 @@
     "web.app.total": {
       "budget": 1427000,
       "unit": "bytes",
-      "what": "Everything the service worker downloads after the first visit (every view and language, the sprite), Brotli"
+      "what": "All the app's files, Brotli: every view and language and the sprite, which the service worker keeps once an area is saved for offline use"
     },
     "web.embed.initial": {
       "budget": 434000,
@@ -43,11 +43,13 @@
     "map.style.layers": {
       "budget": 88,
       "unit": "count",
+      "tolerance": 0,
       "what": "Layers of the light map, every one evaluated per tile"
     },
     "map.style.layers.all": {
       "budget": 111,
       "unit": "count",
+      "tolerance": 0,
       "what": "Layers with every map layer switched on (hiking, cycling, indoor, public transport)"
     },
     "android.apk.debug": {

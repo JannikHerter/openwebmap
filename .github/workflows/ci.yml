@@ -154,9 +154,10 @@ jobs:
           node scripts/ci/perf-budgets.ts --all --apk-bytes "$APK_BYTES" --baseline .perf/main.json --out .perf/metrics.json
         env:
           APK_BYTES: ${{ needs.android.outputs.apk-bytes }}
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      # main's numbers, also when over a budget: the PR that fixes it compares with them
+      - if: ${{ !cancelled() && github.event_name == 'push' }}
         run: cp .perf/metrics.json .perf/main.json
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - if: ${{ !cancelled() && github.event_name == 'push' }}
         uses: actions/cache/save@v6
         with:
           path: .perf/main.json

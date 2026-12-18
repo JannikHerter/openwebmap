@@ -55,8 +55,7 @@ export function evaluate(budgets: Budgets, metrics: Metrics, main: Metrics = {})
   return names.map((name) => {
     const b = budgets.metrics[name];
     const value = metrics[name];
-    const limit =
-      b && Math.floor(b.budget * (1 + (b.tolerance ?? budgets.tolerance)) + Number.EPSILON);
+    const limit = b && Math.floor(b.budget * (1 + (b.tolerance ?? budgets.tolerance)));
     return {
       name,
       what: b?.what ?? "",
@@ -182,7 +181,8 @@ async function main() {
     );
   const metrics: Metrics = { ...webMetrics(values.dist), ...styleMetrics() };
   const apk = values["apk-bytes"];
-  if (apk !== undefined) {
+  // empty when the android job failed: --all then reports it below the table
+  if (apk) {
     if (!/^\d+$/.test(apk))
       throw new Error(`no APK size ("${apk}"): in CI, did the android job fail before its APK?`);
     metrics["android.apk.debug"] = Number(apk);

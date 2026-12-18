@@ -58,8 +58,8 @@ export function pageFiles(dist: string, page: string): string[] {
     if (file.endsWith(".css")) return;
     const code = readFileSync(join(dist, file), "utf8");
     const dir = file.slice(0, file.lastIndexOf("/") + 1);
-    for (const m of code.matchAll(/\bimport\s*(?:[\w$*{}\s,]+from\s*)?"\.\/([^"]+)"/g))
-      add(`${dir}${m[1]}`);
+    // `import"./x.js"`, `import{a}from"./x.js"`, `export{a}from"./x.js"`; not `import("./x.js")`
+    for (const m of code.matchAll(/\b(?:import|from)\s*"\.\/([^"]+)"/g)) add(`${dir}${m[1]}`);
   };
   for (const tag of html.matchAll(/<(?:script|link)\b[^>]*>/g)) {
     const text = tag[0];
