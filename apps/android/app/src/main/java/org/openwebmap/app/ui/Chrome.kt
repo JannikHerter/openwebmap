@@ -52,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -384,7 +385,7 @@ fun MapButtons(
             tappable = onGoOnline != null
         }
         AnimatedVisibility(visible = offlineNote != null, enter = fadeIn(), exit = fadeOut()) {
-            val modifier = Modifier.widthIn(max = 220.dp).testTag("offlineBadge")
+            val badge = Modifier.widthIn(max = 220.dp).testTag("offlineBadge")
             val content: @Composable () -> Unit = {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(note.orEmpty(), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium)
@@ -402,18 +403,25 @@ fun MapButtons(
             }
             val color = MaterialTheme.colorScheme.inverseSurface
             val contentColor = MaterialTheme.colorScheme.inverseOnSurface
-            // (while it fades away after the tap the action still shows, but is done)
+            // (while it fades away after the tap the action still shows, but is done; it keeps
+            // the clickable one's touch size, or it would jump)
             if (onGoOnline != null) {
                 Surface(
                     onClick = onGoOnline,
-                    modifier = modifier,
+                    modifier = badge,
                     shape = LabelShape,
                     color = color,
                     contentColor = contentColor,
                     shadowElevation = 2.dp,
                 ) { content() }
             } else {
-                Surface(modifier, shape = LabelShape, color = color, contentColor = contentColor, shadowElevation = 2.dp) { content() }
+                Surface(
+                    if (tappable) badge.minimumInteractiveComponentSize() else badge,
+                    shape = LabelShape,
+                    color = color,
+                    contentColor = contentColor,
+                    shadowElevation = 2.dp,
+                ) { content() }
             }
         }
     }

@@ -1041,7 +1041,8 @@ before (on the map, and ahead on the route) is hidden: it is not of now. Navigat
 online goes on in a dead zone. When the map centre falls outside the downloaded regions
 while offline, the badge explains the gap for five seconds (longer if requested in Android's
 accessibility settings), then shrinks to "Offline". It explains again after coverage returns
-and is lost or a new offline session starts.
+and is lost or a new offline session starts. With offline mode on and a connection, the
+badge adds "Go online": a tap switches offline mode off, and a snackbar can undo it.
 
 Sizes: routing tiles are large (a city region ~250 MB, a federal state 1–2 GB with its map).
 Downloads resume where they stopped but run only while the app is open. Valhalla maps a
