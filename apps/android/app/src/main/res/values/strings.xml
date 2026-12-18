@@ -208,6 +208,15 @@
     <string name="offlineUpdate">Update</string>
     <string name="offlineUpdateSize">%1$s · update: %2$s</string>
     <string name="offlineWhat">Works offline: the map of a region, routes by car, bike and on foot within it, navigation and search. Public transport and live traffic need a connection.</string>
+    <string name="routeAreaAsk">Download the area around your route?</string>
+    <string name="routeAreaAskText">Without a connection, the app can then still find a way round a closure, or back to the route. %1$s over mobile data.</string>
+    <string name="routeAreaNotNow">Not now</string>
+    <string name="routeAreasTitle">Around recent routes</string>
+    <string name="routeAreasHint">When a trip by car starts outside your regions, the area around its route is downloaded: by itself on Wi-Fi, after asking on mobile data. Kept for 8 days after its last trip, three at most.</string>
+    <string name="routeArea">Area around a route</string>
+    <string name="routeAreaKept">%1$s · kept until %2$s</string>
+    <string name="routeAreaFailed">Interrupted. It goes on during the trip once the connection is back.</string>
+    <string name="routeAreaDelete">Delete the area around a route</string>
     <string name="openingHours">Opening hours</string>
     <string name="openNow">Open now</string>
     <string name="opensAt">opens %1$s</string>

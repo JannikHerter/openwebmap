@@ -1128,6 +1128,49 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
   -Pandroid.testInstrumentationRunnerArguments.owmOffline=true
 ```
 
+### Areas around routes
+
+A trip by car that no downloaded region covers would be lost once the connection goes: no
+way round a closure, no way back to the route. So when such a trip starts (navigation, not a
+simulated drive, not in offline mode), or the connection comes back during one, the app
+downloads the area around its route: the map and routing tiles of the 0.25° cells within
+5 km of the route, at most 256 cells (a straight route crosses a cell about every 12 km, so
+that is some 2,500 km; a longer route gets the area of its first part). The server makes the files from its archives
+([the area around a route](#the-area-around-a-route)). The code is in
+`core/offline/RouteAreas.kt` (cells, which areas are kept) and `core/offline/RouteAreaStore.kt`
+(downloads, the list).
+
+- **Wi-Fi or mobile data.** On a connection Android calls unmetered (Wi-Fi), the area is
+  downloaded without asking. On mobile data the app asks first and shows the size, which is
+  the map plus the packed routing tiles: about 4.5 MB of map per cell, and near Ulm about
+  18 MB for the main roads' tiles over the cells alone. The app asks once per trip: after
+  "Not now" (or "Stop" on a download) it asks again on the next trip, not when the
+  connection comes back. A trip of 600 km is some 46 cells: about 200 MB of map, downloaded
+  without asking on Wi-Fi.
+- **Used like a region.** An area counts as a downloaded region for the map and the phone's
+  routes (`AppContainer.offlineAll`), but it covers only its cells, not its box
+  (`OfflineRegion.cells`). So a reroute without a connection works only while the detour
+  stays near the route. Where a region and an area overlap, the region is used (all its
+  roads, its extra POIs). A trip that a region or an area on the phone covers downloads
+  nothing; an area counts as used then.
+- **Kept: 3 areas, 8 days.** At most three areas are kept (a holiday's trips there and back
+  home), each until 8 days after the last trip that used it. A fourth area replaces the one
+  used longest ago. Settings → Offline maps lists them under "Around recent routes", with a
+  "Delete" for each and a "Stop" for the download in progress. They live in their own folder
+  (`areas/` beside the regions, with `areas.json`); the regions' store and list know nothing
+  of them.
+- **Not resumed across restarts.** A download runs while the app does (navigation keeps the
+  process alive). The next start of the app deletes what was begun. During the trip, a
+  download that was cut off (or a server that didn't answer) is tried again every minute
+  and when the connection comes back, from where it stopped (in a dead zone, Android often
+  still reports a connection). What the user said yes to goes on without asking again; a
+  download begun on Wi-Fi asks for the rest once the phone is on mobile data. The trip's
+  first route decides the area: a reroute doesn't make another one.
+
+Not with areas: offline search (areas have no index) and public transport. The car's
+"No offline map here" goes by the area's cells, not its box: on a diagonal route, much of the
+box has no map.
+
 ### Packed routing tiles
 
 Valhalla's tiles pack well (gzip: Bayern's 1,864 MB tar is 787 MB, 2.37×; the 17 regions'

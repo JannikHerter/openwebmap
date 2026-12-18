@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
+import org.openwebmap.app.core.offline.AREA_KEEP_MS
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.Prefs
@@ -70,6 +72,8 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 }
             }
         }
+
+        RouteAreasSection(vm, ::size)
 
         val available = ui.offlineAvailable
         // downloads that were stopped or cut off (a new region, or the update of one that is
@@ -136,6 +140,49 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             }
         }
         Gap(24.dp)
+    }
+}
+
+/**
+ * The areas around recent routes (`core/offline/RouteAreaStore.kt`): how large, until when they are kept,
+ * delete; and the one on its way.
+ */
+@Composable
+private fun RouteAreasSection(vm: AppViewModel, size: (Long) -> String) {
+    val areas by vm.routeAreas.collectAsStateWithLifecycle()
+    val download by vm.routeAreaDownload.collectAsStateWithLifecycle()
+    Title(stringResource(R.string.routeAreasTitle))
+    Text(
+        stringResource(R.string.routeAreasHint),
+        Modifier.padding(horizontal = 16.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    download?.let { d ->
+        val total = (d.area.mapBytes + d.area.routingBytes).coerceAtLeast(1)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("routeAreaDownload")) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.routeArea))
+                    Text(
+                        if (d.failed) stringResource(R.string.routeAreaFailed) else stringResource(R.string.offlineDownloading, size(d.doneBytes), size(total)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (d.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(onClick = vm::cancelRouteArea) { Text(stringResource(R.string.offlineCancel)) }
+            }
+            if (!d.failed) LinearProgressIndicator(progress = { (d.doneBytes.toFloat() / total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp))
+        }
+    }
+    val dates = remember { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) }
+    for (area in areas) {
+        val until = dates.format(java.util.Date(area.usedAtMs + AREA_KEEP_MS))
+        RegionRow(stringResource(R.string.routeArea), stringResource(R.string.routeAreaKept, size(area.region.bytes), until), "area-${area.region.id}") {
+            IconButton(onClick = { vm.deleteRouteArea(area.region) }, Modifier.testTag("deleteArea-${area.region.id}")) {
+                OwmIcon(R.drawable.ic_trash, stringResource(R.string.routeAreaDelete))
+            }
+        }
     }
 }
 

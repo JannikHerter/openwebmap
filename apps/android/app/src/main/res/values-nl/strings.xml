@@ -202,6 +202,15 @@
     <string name="offlineUpdate">Bijwerken</string>
     <string name="offlineUpdateSize">%1$s · update: %2$s</string>
     <string name="offlineWhat">Offline werkt: de kaart van een regio, routes met de auto, de fiets en te voet binnen de regio, navigatie en zoeken. Openbaar vervoer en live verkeer hebben verbinding nodig.</string>
+    <string name="routeAreaAsk">Het gebied rond je route downloaden?</string>
+    <string name="routeAreaAskText">Zonder verbinding vindt de app dan toch een weg om een afsluiting heen of terug naar de route. %1$s via mobiele data.</string>
+    <string name="routeAreaNotNow">Niet nu</string>
+    <string name="routeAreasTitle">Rond recente routes</string>
+    <string name="routeAreasHint">Begint een autorit buiten je regio\'s, dan wordt het gebied rond de route gedownload: op wifi vanzelf, met mobiele data na het vragen. Het blijft 8 dagen na de laatste rit, hooguit drie.</string>
+    <string name="routeArea">Gebied rond een route</string>
+    <string name="routeAreaKept">%1$s · blijft tot %2$s</string>
+    <string name="routeAreaFailed">Onderbroken. Gaat tijdens de rit verder zodra de verbinding terug is.</string>
+    <string name="routeAreaDelete">Gebied rond een route verwijderen</string>
     <string name="openingHours">Openingstijden</string>
     <string name="openNow">Nu geopend</string>
     <string name="opensAt">opent om %1$s</string>

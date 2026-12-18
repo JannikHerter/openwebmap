@@ -698,6 +698,23 @@ private fun BoxScope.TripOverlay(
 ) {
     val currentNav = nav.value ?: return
     val voiceUnavailable by vm.voiceUnavailable.collectAsStateWithLifecycle()
+    // the area around the route, on mobile data: asked once, as the trip starts
+    val areaOffer by vm.routeAreaOffer.collectAsStateWithLifecycle()
+    if (!currentNav.arrived) areaOffer?.let { offer ->
+        val size = android.text.format.Formatter.formatShortFileSize(LocalContext.current, offer.bytes)
+        AlertDialog(
+            onDismissRequest = vm::declineRouteArea,
+            title = { Text(stringResource(R.string.routeAreaAsk)) },
+            text = { Text(stringResource(R.string.routeAreaAskText, size)) },
+            confirmButton = {
+                TextButton(vm::acceptRouteArea, Modifier.testTag("routeAreaDownload")) { Text(stringResource(R.string.offlineDownload)) }
+            },
+            dismissButton = {
+                TextButton(vm::declineRouteArea, Modifier.testTag("routeAreaNotNow")) { Text(stringResource(R.string.routeAreaNotNow)) }
+            },
+            modifier = Modifier.testTag("routeAreaOffer"),
+        )
+    }
     if (currentNav.arrived) ui.nextTrip?.let { trip ->
         AlertDialog(
             onDismissRequest = vm::dismissNextTrip,

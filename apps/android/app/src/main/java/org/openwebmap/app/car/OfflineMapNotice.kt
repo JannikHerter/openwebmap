@@ -8,8 +8,8 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
 import android.widget.TextView
-import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.offline.OfflineRegion
 import kotlin.math.roundToInt
 
 /** Leave wide route overviews alone. From city zoom the driver expects local streets. */
@@ -45,18 +45,19 @@ internal class OfflineMapNotice(map: FrameLayout) {
         free.setPadding(area.left + margin, area.top, width - area.right + margin, height - area.bottom + margin)
     }
 
-    /** The bounds of the file actually on screen. Null for the server's map. */
-    var bounds: BBox? = null
+    /** The region or area whose file is on screen. Null for the server's map. */
+    var region: OfflineRegion? = null
         private set
 
-    fun setRegion(bounds: BBox?, message: String) {
-        this.bounds = bounds
+    fun setRegion(region: OfflineRegion?, message: String) {
+        this.region = region
         label.text = message
-        if (bounds == null) label.visibility = View.GONE
+        if (region == null) label.visibility = View.GONE
     }
 
     fun onCamera(center: LngLat, zoom: Double) {
-        val region = bounds ?: return
+        // (an area around a route has streets only in its cells, not in all of its box)
+        val region = region ?: return
         label.visibility = if (zoom >= DETAIL_ZOOM && !region.contains(center)) View.VISIBLE else View.GONE
     }
 }

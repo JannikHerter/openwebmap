@@ -202,6 +202,15 @@
     <string name="offlineUpdate">Aktualisieren</string>
     <string name="offlineUpdateSize">%1$s · Aktualisierung: %2$s</string>
     <string name="offlineWhat">Offline funktionieren: die Karte einer Region, Routen mit Auto, Rad und zu Fuß innerhalb der Region, die Navigation und die Suche. ÖPNV und Live-Verkehr brauchen eine Verbindung.</string>
+    <string name="routeAreaAsk">Gebiet um deine Route herunterladen?</string>
+    <string name="routeAreaAskText">Ohne Verbindung findet die App dann trotzdem einen Weg um eine Sperrung herum oder zurück zur Route. %1$s über mobile Daten.</string>
+    <string name="routeAreaNotNow">Jetzt nicht</string>
+    <string name="routeAreasTitle">Um letzte Routen</string>
+    <string name="routeAreasHint">Beginnt eine Fahrt mit dem Auto außerhalb deiner Regionen, wird das Gebiet um ihre Route heruntergeladen: im WLAN von selbst, mit mobilen Daten nach Rückfrage. Es bleibt 8 Tage nach seiner letzten Fahrt, höchstens drei.</string>
+    <string name="routeArea">Gebiet um eine Route</string>
+    <string name="routeAreaKept">%1$s · bleibt bis %2$s</string>
+    <string name="routeAreaFailed">Unterbrochen. Geht während der Fahrt weiter, sobald die Verbindung zurück ist.</string>
+    <string name="routeAreaDelete">Gebiet um eine Route löschen</string>
     <string name="openingHours">Öffnungszeiten</string>
     <string name="openNow">Jetzt geöffnet</string>
     <string name="opensAt">öffnet um %1$s</string>

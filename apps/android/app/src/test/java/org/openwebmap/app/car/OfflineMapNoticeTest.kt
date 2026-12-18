@@ -9,8 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.openwebmap.app.R
-import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.cellAt
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -24,7 +25,7 @@ class OfflineMapNoticeTest {
         val message = map.context.getString(R.string.carNoOfflineMap)
         val here = LngLat(9.055, 48.52)
         val away = LngLat(9.9937, 48.3984)
-        notice.setRegion(BBox(8.95, 48.45, 9.15, 48.6), message)
+        notice.setRegion(OfflineRegion("tue", "Tübingen", listOf(8.95, 48.45, 9.15, 48.6)), message)
         notice.place(800, 480, Rect(300, 0, 720, 410))
         notice.onCamera(away, 15.0)
         val label = ArrayList<View>().also { map.findViewsWithText(it, message, View.FIND_VIEWS_WITH_TEXT) }.single()
@@ -44,6 +45,24 @@ class OfflineMapNoticeTest {
         // Switching offline mode off must clear it without waiting for another camera move.
         notice.onCamera(away, 15.0)
         notice.setRegion(null, message)
+        assertEquals(View.GONE, label.visibility)
+    }
+
+    @Test
+    fun `an area around a route has streets only in its cells, not in all of its box`() {
+        val map = FrameLayout(ApplicationProvider.getApplicationContext())
+        val notice = OfflineMapNotice(map)
+        val message = map.context.getString(R.string.carNoOfflineMap)
+        // a diagonal route: its two cells' box also holds two cells without a map
+        val onRoute = LngLat(9.1, 48.1)
+        val gap = LngLat(9.1, 48.4)
+        val area = OfflineRegion("area-1", bbox = listOf(9.0, 48.0, 9.5, 48.5), cells = listOf(cellAt(onRoute), cellAt(LngLat(9.4, 48.4))).sorted())
+        notice.setRegion(area, message)
+        // (the label is found only while it shows)
+        notice.onCamera(gap, 15.0)
+        val label = ArrayList<View>().also { map.findViewsWithText(it, message, View.FIND_VIEWS_WITH_TEXT) }.single()
+        assertEquals(View.VISIBLE, label.visibility)
+        notice.onCamera(onRoute, 15.0)
         assertEquals(View.GONE, label.visibility)
     }
 }
