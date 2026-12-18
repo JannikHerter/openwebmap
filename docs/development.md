@@ -532,8 +532,8 @@ every visitor (docs/hosting.md). Still limited: live shares, `LIVE_SHARES_PER_HO
 default; raise it in `infra/.env` when the machine runs the whole suite more than five times
 an hour, all worktrees together: the live-location test starts two shares per run), notes and
 reviews. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
-recreate the containers afterwards (`docker compose -f infra/docker-compose.yml up -d places
-transit`, with the same `-f` files the stack runs with, e.g. `-f infra/compose.16gb.yml`).
+recreate the containers afterwards (`docker compose -f infra/docker-compose.yml up -d traffic
+places transit`, with the same `-f` files the stack runs with, e.g. `-f infra/compose.16gb.yml`).
 
 ## Troubleshooting
 

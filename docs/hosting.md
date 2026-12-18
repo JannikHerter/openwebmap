@@ -575,9 +575,9 @@ of the static files is the answer.
   own to 60 then 1 / s, so map moves don't take the panel's list away.
 - These per-client limits (places, traffic, transit) count clients on the local or private
   network too. Never set `RATE_LIMIT_PRIVATE_CLIENTS=0` on a server: it is for development
-  machines, whose e2e tests are all one client. On a box, every IPv6 visitor reaches the
-  gateway as the Docker bridge's address (below), and behind a proxy the gateway doesn't
-  trust every visitor has the proxy's address.
+  machines, whose e2e tests are all one client. On a box with Docker's userland proxy, every
+  IPv6 visitor reaches the gateway as the Docker bridge's address (below), and behind a proxy
+  the gateway doesn't trust every visitor has the proxy's address.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
   build (defaults allow 5,000 km car routes with 20 stops; we set 1,500 km / 10 stops, 300 km
   by bike and on foot, measured as the crow flies). The web and Android apps keep a copy of these
