@@ -12,6 +12,8 @@ class View(
     val secondary: List<String> = emptyList(),
     /** the names in the other indexed languages (normalized) */
     val others: List<String> = emptyList(),
+    /** former names (old_name, normalized, split at ';') */
+    val old: List<String> = emptyList(),
     val housenumber: String? = null,
     val street: String? = null,
     /** city, state, county, district names, postcode (+ without space), country: normalized */
@@ -137,6 +139,9 @@ fun rerank(q: RerankQuery, r: View): Double {
     // start of another one ("BER", the airport's code, before its English name "Berlin Brandenburg …")
     if (!q.multiTerm) {
         if (query in r.secondary || query in r.others) return 0.95
+        // a name the place no longer has: not an exact match, or a well-known place far away
+        // once called "Löwen" comes before the hotel "Löwen" next to the map
+        if (query in r.old) return W.OLD_EXACT
         fun prefix(names: List<String>): Double? {
             for (n in names) {
                 if (!n.startsWith(query)) continue
@@ -147,6 +152,7 @@ fun rerank(q: RerankQuery, r: View): Double {
         }
         prefix(r.secondary)?.let { return it }
         prefix(r.others)?.let { return it }
+        prefix(r.old)?.let { return it }
     }
     val qlen = len(query)
     var matches = 0.0
