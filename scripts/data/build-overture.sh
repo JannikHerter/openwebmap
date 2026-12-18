@@ -15,7 +15,7 @@
 #   scripts/data/build-overture.sh      (~5 min, ~4 GB RAM; reads ~1 GB of Overture's files
 #                                        from S3; needs data/valhalla/region.osm.pbf)
 #
-# Env: OVERTURE_RELEASE (default: the latest on S3, e.g. 2026-11-18.0), OVERTURE_PLACES (the
+# Env: OVERTURE_RELEASE (default: RELEASE below, e.g. to try a newer one), OVERTURE_PLACES (the
 #      place files, a parquet glob; default the release's on S3), OVERTURE_MEMORY (DuckDB's
 #      limit, default 4GB), OVERTURE_ALLOW_SHRINK=1 (take a result with < 80 % of the last
 #      one's places), OWM_DATA (another data folder).
@@ -27,6 +27,11 @@ source "$ROOT/scripts/data/regions.sh"
 OUT="$DATA/overture"
 WORK="$DATA/overture-build"
 IMAGE="openwebmap/datatools:local"
+# The release we take, not simply the latest: a release can change a source's data a lot
+# (2026-12-16.0: Foursquare's places in our region ×4, all at the confidence our threshold lets
+# through), and someone looks at a new one before it goes on the map
+# (docs/data-sources/overture-places.md#a-new-release)
+RELEASE="2026-11-18.0"
 DUCKDB_VERSION="2.0.1"
 DUCKDB_SHA256="b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca"
 DUCKDB="$DATA/bin/duckdb"
@@ -51,11 +56,24 @@ fi
 
 # ---- the release ----
 if [[ -z ${OVERTURE_PLACES:-} ]]; then
-  release="${OVERTURE_RELEASE:-$(curl -fsS "$BUCKET/?list-type=2&prefix=release/&delimiter=/" |
-    grep -o 'release/[0-9][0-9.-]*/' | sort -V | tail -1 | cut -d/ -f2)}"
-  [[ -n $release ]] || { echo "no Overture release found on S3" >&2; exit 1; }
+  release="${OVERTURE_RELEASE:-$RELEASE}"
+  releases="$(curl -fsS "$BUCKET/?list-type=2&prefix=release/&delimiter=/" |
+    grep -o 'release/[0-9][0-9.-]*/' | cut -d/ -f2 | sort -V)" ||
+    { echo "Overture's bucket doesn't answer" >&2; exit 1; }
+  if ! grep -qxF "$release" <<<"$releases"; then
+    # (S3 keeps a release for about 60 days, two releases)
+    echo "Overture release $release isn't on S3 (there: $(tr '\n' ' ' <<<"$releases")):" \
+      "look at a newer one and put it into RELEASE" \
+      "(docs/data-sources/overture-places.md#a-new-release)" >&2
+    exit 1
+  fi
   OVERTURE_PLACES="s3://overturemaps-us-west-2/release/$release/theme=places/type=place/*"
-  log "Overture release $release"
+  newest="$(tail -1 <<<"$releases")"
+  newer=""
+  if [[ $newest != "$release" ]]; then
+    newer=" (newer: $newest, docs/data-sources/overture-places.md#a-new-release)"
+  fi
+  log "Overture release $release$newer"
 fi
 
 # ---- OSM's named places, to leave out what OSM has ----

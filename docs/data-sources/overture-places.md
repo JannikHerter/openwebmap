@@ -8,7 +8,7 @@ the **Overture Maps Foundation**'s places theme, without the ones OSM has (ADR 0
 |---|---|
 | Publisher | Overture Maps Foundation, https://overturemaps.org |
 | Data | the places theme, `s3://overturemaps-us-west-2/release/<release>/theme=places/type=place/*` (GeoParquet, public, read anonymously; ~1 GB read for our region) |
-| Refresh | monthly releases (2026-11-18.0 at the time of writing); `build-overture.sh` takes the latest, once a month with the other data (`update-region.sh` step `overture`) |
+| Refresh | monthly releases; `build-overture.sh` takes the one in its `RELEASE` (2026-11-18.0), which a person moves on after a look at the new one ([below](#a-new-release)), once a month with the other data (`update-region.sh` step `overture`) |
 | Licence | per source: CDLA-Permissive-2.0 (Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel …), Apache-2.0 (Foursquare), CC0 1.0 (All the Places); what we publish is ODbL (below) |
 | Attribution | map: "© OpenStreetMap, Overture Maps Foundation" (the overlays source); place card: "Overture Maps Foundation · <source> (<licence>)"; legal notice and the Android app's About: the sources, the licences, the Foursquare NOTICE (`apps/web/public/foursquare-places-notice.txt`; the app links it on GitHub) |
 
@@ -125,9 +125,9 @@ ones people look up by name, now listed:
   `office=financial` and `building_or_construction_service` as `office=construction_company`.
   They hold factories like Sailer, but also one-person businesses registered at home and
   more wrongly filed places ("Wirhd"); as briefcases all over industrial estates and housing
-  they would clutter the map. A narrower listed category
-  under them wins, with its map, and so does a place of a narrower category over the same
-  place from another source in a broad one.
+  they would clutter the map. A narrower listed category under them wins, with its map,
+  and so does a place of a narrower category over the same place from another source in a
+  broad one.
 
 Left out still: `printing_service` (mostly clubs and associations in a sample), event
 planning, the bare `shopping` (closed department stores among real shops), farms.
@@ -148,16 +148,46 @@ OSM's (382k of them for the map, 349k search only), so an estimate of ~0.55–0.
 search and ~0.3M more on the map once 75–85 % of them remain, the search index ~0.35 GB
 bigger (going by the first Overture places' +0.6 GB for +0.95M). The first full build
 tells; check there too that `in_osm` of the kinds listed before doesn't drop (a word in
-more names stops counting as rare). Of the 87 places left out as
-OSM's factory site or land in Ehingen, Ulm and Wels, nearly all were right (Liebherr-Werk,
-Uzin Utz, ZwickRoell, Fronius); one was wrong ("Ulrich Werbeagentur" next to "ulrich
-medical"). Named buildings would leave out
-~4 % more (the firm's building, "Werz Zerspanungstechnik"), but taking every building into
+more names stops counting as rare).
+
+Of the 87 places left out as OSM's factory site or land in Ehingen, Ulm and Wels, nearly all
+were right (Liebherr-Werk, Uzin Utz, ZwickRoell, Fronius); one was wrong ("Ulrich
+Werbeagentur" next to "ulrich medical"). Named buildings would leave out ~4 % more (the
+firm's building, "Werz Zerspanungstechnik"), but taking every building into
 the OSM pass is too heavy (osmium would write out all the region's buildings): a firm and
 its named building can both come up in search. So can a big works whose middle is more than
 200 m from Overture's point (Liebherr-Werk Ehingen: OSM's area and Overture's
 "Liebherr-Werk Ehingen GmbH" at the gate); comparing with the area itself instead of its
 middle would catch them.
+
+## A new release
+
+The build takes the release in `RELEASE` (`build-overture.sh`), not the latest. A release
+can change a source's data a lot: in 2026-12-16.0 Foursquare's places in our region grew
+from 380k to 1.46M, of any category (around Ehingen 221 → 1,031), all with the one
+confidence Overture gives every Foursquare place, 0.77, which our threshold lets through.
+Most of the new ones are real local businesses from directory-style listings ("Bader Jürgen
+Schreinerei"), but with more wrong categories (a mosque association as a country club, a
+pharmacy with a hairdresser's website). Taking the latest release would have put them on the
+map unseen.
+
+The log names a newer release when there is one. To take it:
+
+1. Build with `OVERTURE_RELEASE=<new> scripts/data/build-overture.sh` and compare
+   `data/overture/stats.csv` with the table under Numbers below: a source that grew or shrank
+   by more than a few percent changed its data.
+2. Look at a sample of such a source's new places (name, category, address) and decide whether
+   the threshold or the category table needs a change for it.
+3. Put the release into `RELEASE`, with the new numbers here, in a pull request.
+
+Step 1 replaces the places in `data/overture`, which the next search import and overlays build
+read. Not taking the release: `OVERTURE_ALLOW_SHRINK=1 scripts/data/build-overture.sh` brings
+the pinned release's places back (a source that shrinks back would trip the 80 % check).
+
+S3 keeps a release for about 60 days (two releases), so a pinned release lasts until about two
+months after its date: look at each new one within a month. Once `RELEASE` is gone, the build
+fails with a message saying so, and the last places stay (STALE above) until a newer one is
+taken.
 
 ## Numbers (release 2026-11-18.0, OSM extract 2026-12-11)
 
