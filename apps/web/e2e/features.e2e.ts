@@ -79,9 +79,10 @@ test("short landscape screens keep both turns, speed and position in view", asyn
     begin_shape_index: i,
     end_shape_index: Math.min(i + 1, 3),
     length: 0.4,
-    time: 40,
+    time: 400,
   }));
-  const trip = { summary: { length: 1.3, time: 130 }, legs: [{ shape, maneuvers }] };
+  // 22 minutes, like real trips: from 10 minutes the arrival time takes a line of its own.
+  const trip = { summary: { length: 1.3, time: 1300 }, legs: [{ shape, maneuvers }] };
   await page.route("**/api/route/route", (route) => route.fulfill({ json: { trip } }));
   await page.route("**/api/route/trace_attributes", (route) =>
     route.fulfill({ json: { edges: [{ speed_limit: 50, length: 1.3 }] } }),

@@ -5813,7 +5813,9 @@ body:has(.measure-bar) .offline-notice {
   }
 
   /* The marker needs the middle of the bottom row. Stack the warnings
-     above both the turn and map buttons, sized to the translated text. */
+     above both the turn and map buttons, sized to the translated text. Their
+     height comes out of the turn's: two lines for live traffic at most, one
+     for street photos, whatever the language or font. */
   .view-navigating:has(> .traffic-alert, > .street-alert) {
     display: grid;
     grid-template-rows: auto auto minmax(0, 1fr);
@@ -5827,14 +5829,36 @@ body:has(.measure-bar) .offline-notice {
     padding-block: 2px;
     font-size: 13px;
   }
+  .view-navigating .traffic-alert > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+  .view-navigating .traffic-alert button {
+    min-height: 28px;
+  }
   .view-navigating .radar-bar.street-alert {
+    /* (without min-width the unwrapped text widens the page's grid column) */
+    min-width: 0;
+    max-width: calc(100% - 16px);
     margin: 4px 8px 0;
     padding-inline: 6px;
     font-size: 12px;
+    white-space: nowrap;
+  }
+  .view-navigating .traffic-alert ~ .radar-bar.street-alert {
+    margin-top: 2px;
+  }
+  .view-navigating .street-alert > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .view-navigating:has(> .traffic-alert, > .street-alert) .navigation {
     grid-row: 3 / 4;
-    padding-block-start: 4px;
+    padding-block-start: 2px;
   }
   .view-navigating:has(> .traffic-alert, > .street-alert) .map-controls {
     grid-row: 3 / 4;
@@ -5913,19 +5937,28 @@ body:has(.measure-bar) .offline-notice {
     width: 26px;
     height: 26px;
   }
+  .nav-sign {
+    margin-top: 2px;
+  }
   .nav-then {
     white-space: nowrap;
-    margin-top: 4px;
-    padding-top: 4px;
+    margin-top: 2px;
+    padding-top: 2px;
   }
+  /* The arrival time takes a line of its own above the buttons on most trips:
+     keep the trip bar within the marker's row, so the turn keeps its room. */
   .navigation > .nav-footer {
     grid-row: 2;
-    padding: 4px 8px;
-    gap: 4px;
+    padding: 2px 8px;
+    gap: 0 4px;
+  }
+  .nav-footer .icon-button {
+    width: 32px;
+    height: 32px;
   }
   /* Keep re-centre, mute and stop on one row after a map drag. */
   .nav-footer .action {
-    padding-inline: 6px;
+    padding: 4px 6px;
   }
   .navigation .nav-eta {
     flex-direction: row;
@@ -5933,6 +5966,13 @@ body:has(.measure-bar) .offline-notice {
     flex-wrap: wrap;
     column-gap: 6px;
     font-size: 0.9em;
+  }
+  /* (hours and a long distance: cut, rather than a third line) */
+  .navigation .nav-eta > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 
