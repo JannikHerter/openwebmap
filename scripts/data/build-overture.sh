@@ -4,8 +4,10 @@
 # (docs/data-sources/overture-places.md, ADR 0020). Writes
 #   data/overture/search/places.jsonl  Photon dump lines for the search index
 #                                       (import-geocoder.sh; remote-build.sh ships this folder)
-#   data/overture/places.geojsonl       points for the map's extra POI layer (build-overlays.sh)
-#   data/overture/stats.csv             per source: places, already in OSM, doubles, added
+#   data/overture/places.geojsonl       points for the map's extra POI layer (build-overlays.sh),
+#                                       without the search-only ones (SEARCH_ONLY)
+#   data/overture/stats.csv             per source: places, already in OSM, doubles, added,
+#                                       of them search only
 # Licence: the result is a derivative database of OSM (it is what OSM lacks), so ODbL, with
 # the sources' credits (Overture: CDLA-Permissive-2.0, Foursquare Apache-2.0, AllThePlaces
 # CC0); this script is the "method of making" ODbL 4.6 asks to offer.
@@ -63,10 +65,13 @@ run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" -w /data/overture-build "$IMAGE" "$@"
 }
 # (disused:*: a closed shop OSM still knows of isn't Overture's open one either; its name is
-# often disused:name or old_name by then. The name tags: NAME_KEYS in overture-osm.ts.)
+# often disused:name or old_name by then. Factory sites and industrial land: a firm Overture
+# lists is often OSM's "Liebherr-Werk Ehingen" as man_made=works or a named landuse area. The
+# name tags: NAME_KEYS in overture-osm.ts.)
 run osmium tags-filter /data/valhalla/region.osm.pbf nwr/shop nwr/amenity nwr/office \
   nwr/healthcare nwr/craft nwr/tourism nwr/leisure nwr/club nwr/disused:shop \
-  nwr/disused:amenity -o pois.osm.pbf --overwrite
+  nwr/disused:amenity nwr/man_made=works nwr/industrial \
+  nwr/landuse=industrial,commercial,retail -o pois.osm.pbf --overwrite
 run osmium tags-filter pois.osm.pbf nwr/name nwr/alt_name nwr/official_name nwr/short_name \
   nwr/old_name nwr/disused:name nwr/brand -o named.osm.pbf --overwrite
 run osmium export named.osm.pbf -f geojsonseq --geometry-types=point,polygon \
@@ -112,4 +117,4 @@ mv "$WORK/out/places.geojsonl" "$WORK/out/stats.csv" "$OUT/"
 rm -rf "$WORK"
 # (the places are out already: a host without column only prints the table plainer)
 column -s, -t <"$OUT/stats.csv" || cat "$OUT/stats.csv"
-log "$added Overture places OSM doesn't have: $OUT"
+log "$(wc -l <"$OUT/search/places.jsonl") Overture places OSM doesn't have, $added of them on the map: $OUT"
