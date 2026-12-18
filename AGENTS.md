@@ -74,6 +74,7 @@ pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real Firefox-engine browser
 pnpm --filter @openwebmap/web bench <urlA> <urlB>   # load, zoom, search, click times, A/B (docs/development.md#measuring-speed)
 scripts/dev/bench-gateway.sh start [--dist <dir>]   # a production gateway for a build, to bench it
+pnpm --filter @openwebmap/web build && pnpm budgets   # bundle sizes, style size/layers vs. their budgets (CI's budgets job)
 scripts/data/update-region.sh   # refresh/extend map data: tiles + search + routing in parallel
 scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder/index)
 scripts/data/build-shields.sh   # the road shields' tiles from the basemap (download.sh tiles runs it)
@@ -200,6 +201,10 @@ then every thread pays for reruns and a fix of its own.
   `apps/android` changes; on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
+- Performance budgets: CI's `budgets` job compares sizes and counts (web bundle, map style,
+  APK) with `scripts/ci/perf-budgets.json` and lists each against main. Over budget: shrink
+  it, or raise the budget in a commit of its own with the reason in the PR
+  (docs/development.md#performance-budgets).
 - Run `test:e2e` directly. It starts and stops its own server inside the slot. For manual
   agent work use `pnpm dev:web:agent`, close it when done, and open http://localhost:5173 (in a worktree: the URL `dev-url`
   prints). Add `?simulate=1` to the URL to simulate driving along a route in navigation mode.

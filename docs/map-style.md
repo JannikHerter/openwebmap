@@ -230,7 +230,9 @@ their look. The Android app ships `satellite.json` and `satellite-dark.json`.
    tile: for an expensive expression, also open a dense area (Köln at zoom 12) and see that
    the map finishes loading.
 
-The style must stay valid (`validateStyleMin`, tested) and under 681 kB (tested). It is built
+The style must stay valid (`validateStyleMin`, tested) and within its budgets: 140 kB for the
+web map, 681 kB for the Android app's, and its layer counts (`map.style.*` in
+`scripts/ci/perf-budgets.json`, CI's `budgets` job, development.md#performance-budgets). It is built
 in the browser, not downloaded, so the size is what MapLibre parses and compiles, once per
 worker (~60 ms for the shields), and what the Android app ships per look (50 kB gzipped).
 
