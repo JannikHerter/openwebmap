@@ -96,9 +96,10 @@ test("short landscape screens keep both turns, speed and position in view", asyn
   await expect(page.locator(".nav-then")).toBeVisible();
   const alert = page.locator(".traffic-alert");
   if (isMobile) await expect(alert).toBeVisible();
-  // `?simulate=1` reaches the exit ~12 s after Start, and its sign goes. A CPU-rendered
-  // browser (CI) took longer than that for the viewports below: the page's time stops here
-  // and goes on by a second (one step of the drive, 40 m) for the map to follow each size.
+  // `?simulate=1` drives 4 m a second here (4× the trip's pace), and the exit's sign goes
+  // once it is passed. So that a slow, CPU-rendered browser (CI) can't get there during the
+  // viewports below, the page's time stops here and goes on by a second (one step of the
+  // drive, 4 m) for the map to follow each size.
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   for (const viewport of [
     { width: 750, height: 338 },
