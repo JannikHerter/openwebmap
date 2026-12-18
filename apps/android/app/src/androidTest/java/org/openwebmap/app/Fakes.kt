@@ -197,6 +197,10 @@ class FakeHttp(private val context: Context) : Http {
     /** The "wrong data" reports sent, in order (the JSON bodies). */
     val fuelReports = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    /** Answer the "wrong data" reports with 503. */
+    @Volatile
+    var fuelReportFails = false
+
     /** The OpenStreetMap notes sent, in order (the JSON bodies): answered here, never sent to OSM. */
     val notes = java.util.concurrent.CopyOnWriteArrayList<String>()
 
@@ -222,7 +226,7 @@ class FakeHttp(private val context: Context) : Http {
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
             "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
-            "/api/places/v1/fuel/complaints" -> HttpResponse(200, """{"ok":true}""")
+            "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")
             "/api/places/v1/notes" -> HttpResponse(201, """{"id":7,"url":"https://www.openstreetmap.org/note/7"}""")
             else -> HttpResponse(404, "Not found")
         }
