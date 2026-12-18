@@ -1165,10 +1165,11 @@ class AppFlowTest {
         }
         field.performTextInput("1,709")
 
-        // The keyboard leaves 336 dp below the status bar. The window starts at the top of the
-        // screen, so it is taller by the status bar, which the dialog keeps clear: on a phone
-        // emulator resized to a tablet (wm density 160) its camera cutout makes it 136 dp tall.
-        val available = with(compose.density) { 336.dp.roundToPx() }
+        // The keyboard leaves 260 dp below the status bar: the body has to scroll to the field.
+        // The window starts at the top of the screen, so it is taller by the status bar, which
+        // the dialog keeps clear: on a phone emulator resized to a tablet (wm density 160) its
+        // camera cutout makes it 136 dp tall.
+        val available = with(compose.density) { 260.dp.roundToPx() }
         var top = 0
         scenario!!.onActivity {
             val insets = ViewCompat.getRootWindowInsets(it.window.decorView)!!
