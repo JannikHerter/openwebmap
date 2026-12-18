@@ -184,6 +184,9 @@ services:
       # Belgian charge points (docs/data-sources/charging.md#belgium): Eco-Movement's API token,
       # a secret in .env; empty leaves them out
       PLACES_ECOMOVEMENT_TOKEN: "${PLACES_ECOMOVEMENT_TOKEN:-}"
+      # what the data publishers see; they ask for a way to contact the operator (MobiData BW:
+      # an address). Empty: the project's page on GitHub
+      PLACES_USER_AGENT: "${PLACES_USER_AGENT:-}"
       # V8 heap cap (MB). Live heap ~210 MB, mostly the charging feeds, ~300 MB while the
       # German live charging snapshot downloads (every 6 h; docs/hosting.md); the Swiss charge
       # points add ~5 MB, and ~40 MB for the second their file (every 6 h) is parsed

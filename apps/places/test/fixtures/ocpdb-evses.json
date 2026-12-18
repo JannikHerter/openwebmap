@@ -1,0 +1,663 @@
+{
+  "items": [
+    {
+      "uid": "262966877",
+      "evse_id": "DE*MV2*E00061*R1",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2020-11-06T08:45:19Z",
+      "status_last_updated": "2026-12-07T16:35:27Z",
+      "original_uid": "DE*MV2*E00061*R1",
+      "modified_at": "2026-12-08T02:28:14Z",
+      "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2",
+          "format": "SOCKET",
+          "power_type": "AC_3_PHASE",
+          "max_voltage": 400,
+          "max_amperage": 55,
+          "max_electric_power": 22000,
+          "last_updated": "2020-11-06T08:45:19Z",
+          "id": "263754984",
+          "tariff_ids": ["aaabd9310cba7ec73cf3c7a142270ee0"],
+          "original_id": "0",
+          "modified_at": "2026-10-30T02:13:22Z"
+        }
+      ]
+    },
+    {
+      "uid": "262966878",
+      "evse_id": "DE*MV2*E00061*L1",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2020-11-06T08:45:19Z",
+      "status_last_updated": "2026-12-07T07:35:36Z",
+      "original_uid": "DE*MV2*E00061*L1",
+      "modified_at": "2026-12-08T02:28:14Z",
+      "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2",
+          "format": "SOCKET",
+          "power_type": "AC_3_PHASE",
+          "max_voltage": 400,
+          "max_amperage": 55,
+          "max_electric_power": 22000,
+          "last_updated": "2020-11-06T08:45:19Z",
+          "id": "263754985",
+          "tariff_ids": ["aaabd9310cba7ec73cf3c7a142270ee0"],
+          "original_id": "0",
+          "modified_at": "2026-10-30T02:13:22Z"
+        }
+      ]
+    },
+    {
+      "uid": "262398733",
+      "evse_id": "DE*EWB*E00061*001",
+      "status": "UNKNOWN",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T05:07:45Z",
+      "status_last_updated": "2026-12-17T05:07:45Z",
+      "original_uid": "DE*EWB*E00061*001",
+      "modified_at": "2026-12-17T05:07:45Z",
+      "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2",
+          "format": "SOCKET",
+          "power_type": "AC_3_PHASE",
+          "max_voltage": 400,
+          "max_amperage": 27,
+          "max_electric_power": 11000,
+          "last_updated": "2024-02-01T13:25:00Z",
+          "id": "263185702",
+          "tariff_ids": ["b57a24b09ec07c132a635829c6a4438d"],
+          "original_id": "0",
+          "modified_at": "2026-06-29T05:06:20Z"
+        }
+      ]
+    },
+    {
+      "uid": "262398734",
+      "evse_id": "DE*EWB*E00061*002",
+      "status": "UNKNOWN",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T05:07:45Z",
+      "status_last_updated": "2026-12-17T05:07:45Z",
+      "original_uid": "DE*EWB*E00061*002",
+      "modified_at": "2026-12-17T05:07:45Z",
+      "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2",
+          "format": "SOCKET",
+          "power_type": "AC_3_PHASE",
+          "max_voltage": 400,
+          "max_amperage": 27,
+          "max_electric_power": 11000,
+          "last_updated": "2024-02-01T13:25:00Z",
+          "id": "263185703",
+          "tariff_ids": ["b57a24b09ec07c132a635829c6a4438d"],
+          "original_id": "0",
+          "modified_at": "2026-06-29T05:06:20Z"
+        }
+      ]
+    },
+    {
+      "uid": "262398735",
+      "evse_id": "DE*EWB*E00097*001",
+      "status": "UNKNOWN",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T05:07:45Z",
+      "status_last_updated": "2026-12-17T05:07:45Z",
+      "original_uid": "DE*EWB*E00097*001",
+      "modified_at": "2026-12-17T05:07:45Z",
+      "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2",
+          "format": "SOCKET",
+          "power_type": "AC_3_PHASE",
+          "max_voltage": 400,
+          "max_amperage": 27,
+          "max_electric_power": 11000,
+          "last_updated": "2024-02-01T13:20:19Z",
+          "id": "263185704",
+          "tariff_ids": ["b57a24b09ec07c132a635829c6a4438d"],
+          "original_id": "0",
+          "modified_at": "2026-06-29T05:06:20Z"
+        }
+      ]
+    },
+    {
+      "uid": "262398736",
+      "evse_id": "DE*EWB*E00097*002",
+      "status": "UNKNOWN",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T05:07:45Z",
+      "status_last_updated": "2026-12-17T05:07:45Z",
+      "original_uid": "DE*EWB*E00097*002",
+      "modified_at": "2026-12-17T05:07:45Z",
+      "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2",
+          "format": "SOCKET",
+          "power_type": "AC_3_PHASE",
+          "max_voltage": 400,
+          "max_amperage": 27,
+          "max_electric_power": 11000,
+          "last_updated": "2024-02-01T13:20:19Z",
+          "id": "263185705",
+          "tariff_ids": ["b57a24b09ec07c132a635829c6a4438d"],
+          "original_id": "0",
+          "modified_at": "2026-06-29T05:06:20Z"
+        }
+      ]
+    },
+    {
+      "uid": "262966879",
+      "evse_id": "DE*MV2*E00233*01",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T11:10:48Z",
+      "status_last_updated": "2026-12-17T11:10:48Z",
+      "original_uid": "DE*MV2*E00233*01",
+      "modified_at": "2026-12-17T11:10:48Z",
+      "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 400,
+          "max_amperage": 437,
+          "max_electric_power": 175000,
+          "last_updated": "2020-09-30T08:23:56Z",
+          "id": "263754986",
+          "tariff_ids": ["bc4397bf6e78c5fefb833d38b5da58d9"],
+          "original_id": "0",
+          "modified_at": "2026-10-30T02:13:22Z"
+        }
+      ]
+    },
+    {
+      "uid": "262966880",
+      "evse_id": "DE*MV2*E00234*01",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T11:51:04Z",
+      "status_last_updated": "2026-12-17T11:51:04Z",
+      "original_uid": "DE*MV2*E00234*01",
+      "modified_at": "2026-12-17T11:51:04Z",
+      "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 400,
+          "max_amperage": 437,
+          "max_electric_power": 175000,
+          "last_updated": "2020-09-30T08:24:10Z",
+          "id": "263754987",
+          "tariff_ids": ["bc4397bf6e78c5fefb833d38b5da58d9"],
+          "original_id": "0",
+          "modified_at": "2026-10-30T02:13:22Z"
+        }
+      ]
+    },
+    {
+      "uid": "262966881",
+      "evse_id": "DE*MV2*E00330*01",
+      "status": "CHARGING",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T11:53:11Z",
+      "status_last_updated": "2026-12-17T11:53:11Z",
+      "original_uid": "DE*MV2*E00330*01",
+      "modified_at": "2026-12-17T11:53:11Z",
+      "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2",
+          "format": "SOCKET",
+          "power_type": "AC_3_PHASE",
+          "max_voltage": 400,
+          "max_amperage": 107,
+          "max_electric_power": 43000,
+          "last_updated": "2020-09-30T08:24:32Z",
+          "id": "263754988",
+          "tariff_ids": ["aaabd9310cba7ec73cf3c7a142270ee0"],
+          "original_id": "0",
+          "modified_at": "2026-10-30T02:13:22Z"
+        }
+      ]
+    },
+    {
+      "uid": "262966882",
+      "evse_id": "DE*MV2*E00330*02",
+      "status": "CHARGING",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T11:53:06Z",
+      "status_last_updated": "2026-12-17T11:53:06Z",
+      "original_uid": "DE*MV2*E00330*02",
+      "modified_at": "2026-12-17T11:53:11Z",
+      "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 400,
+          "max_amperage": 375,
+          "max_electric_power": 150000,
+          "last_updated": "2020-09-30T08:24:32Z",
+          "id": "263754989",
+          "tariff_ids": ["bc4397bf6e78c5fefb833d38b5da58d9"],
+          "original_id": "0",
+          "modified_at": "2026-10-30T02:13:22Z"
+        }
+      ]
+    },
+    {
+      "uid": "262966883",
+      "evse_id": "DE*MV2*E00330*03",
+      "status": "CHARGING",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T11:53:11Z",
+      "status_last_updated": "2026-12-17T11:53:11Z",
+      "original_uid": "DE*MV2*E00330*03",
+      "modified_at": "2026-12-17T11:53:11Z",
+      "capabilities": ["CREDIT_CARD_PAYABLE", "REMOTE_START_STOP_CAPABLE", "RFID_READER"],
+      "connectors": [
+        {
+          "standard": "CHADEMO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 400,
+          "max_amperage": 125,
+          "max_electric_power": 50000,
+          "last_updated": "2020-09-30T08:24:32Z",
+          "id": "263754990",
+          "tariff_ids": ["bc4397bf6e78c5fefb833d38b5da58d9"],
+          "original_id": "0",
+          "modified_at": "2026-10-30T02:13:22Z"
+        }
+      ]
+    },
+    {
+      "uid": "262347500",
+      "evse_id": "DE*EBW*E914081*1",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T08:11:20Z",
+      "status_last_updated": "2026-12-17T08:11:20Z",
+      "original_uid": "DE*EBW*E914081*1",
+      "modified_at": "2026-12-17T12:31:31Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 1000,
+          "max_amperage": 150,
+          "max_electric_power": 150000,
+          "last_updated": "2026-12-17T01:03:48Z",
+          "id": "263132792",
+          "tariff_ids": ["fcbcf66bf9e648ad0996e4c1ce835dee"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:03:48Z"
+        }
+      ]
+    },
+    {
+      "uid": "262347501",
+      "evse_id": "DE*EBW*E914081*2",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T08:53:23Z",
+      "status_last_updated": "2026-12-17T08:53:23Z",
+      "original_uid": "DE*EBW*E914081*2",
+      "modified_at": "2026-12-17T12:31:31Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 1000,
+          "max_amperage": 150,
+          "max_electric_power": 150000,
+          "last_updated": "2026-12-17T01:03:48Z",
+          "id": "263132793",
+          "tariff_ids": ["fcbcf66bf9e648ad0996e4c1ce835dee"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:03:48Z"
+        }
+      ]
+    },
+    {
+      "uid": "262347502",
+      "evse_id": "DE*EBW*E914082*2",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T08:29:02Z",
+      "status_last_updated": "2026-12-17T08:29:02Z",
+      "original_uid": "DE*EBW*E914082*2",
+      "modified_at": "2026-12-17T12:31:32Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 1000,
+          "max_amperage": 150,
+          "max_electric_power": 150000,
+          "last_updated": "2026-12-17T01:03:48Z",
+          "id": "263132794",
+          "tariff_ids": ["fcbcf66bf9e648ad0996e4c1ce835dee"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:03:48Z"
+        }
+      ]
+    },
+    {
+      "uid": "262347503",
+      "evse_id": "DE*EBW*E914082*1",
+      "status": "OUTOFORDER",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T09:10:08Z",
+      "status_last_updated": "2026-12-17T09:10:08Z",
+      "original_uid": "DE*EBW*E914082*1",
+      "modified_at": "2026-12-17T12:31:32Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 1000,
+          "max_amperage": 150,
+          "max_electric_power": 150000,
+          "last_updated": "2026-12-17T01:03:48Z",
+          "id": "263132795",
+          "tariff_ids": ["fcbcf66bf9e648ad0996e4c1ce835dee"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:03:48Z"
+        }
+      ]
+    },
+    {
+      "uid": "262456523",
+      "evse_id": "DE*TSL*E0P16X9",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T11:06:26Z",
+      "status_last_updated": "2026-12-17T11:06:26Z",
+      "original_uid": "DE*TSL*E0P16X9",
+      "modified_at": "2026-12-17T12:31:59Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 470,
+          "max_amperage": 1000,
+          "max_electric_power": 250000,
+          "last_updated": "2026-12-15T18:20:44Z",
+          "id": "263243926",
+          "tariff_ids": ["db9da0ce7120475d93d2c64d70c77316"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:10:59Z"
+        }
+      ]
+    },
+    {
+      "uid": "262456524",
+      "evse_id": "DE*TSL*E0P169N",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T10:52:21Z",
+      "status_last_updated": "2026-12-17T10:52:21Z",
+      "original_uid": "DE*TSL*E0P169N",
+      "modified_at": "2026-12-17T12:31:59Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 470,
+          "max_amperage": 1000,
+          "max_electric_power": 250000,
+          "last_updated": "2026-12-15T18:20:44Z",
+          "id": "263243927",
+          "tariff_ids": ["db9da0ce7120475d93d2c64d70c77316"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:10:59Z"
+        }
+      ]
+    },
+    {
+      "uid": "262456525",
+      "evse_id": "DE*TSL*E0P179Q",
+      "status": "CHARGING",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T11:06:12Z",
+      "status_last_updated": "2026-12-17T11:06:12Z",
+      "original_uid": "DE*TSL*E0P179Q",
+      "modified_at": "2026-12-17T12:31:59Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 470,
+          "max_amperage": 1000,
+          "max_electric_power": 250000,
+          "last_updated": "2026-12-15T18:20:44Z",
+          "id": "263243928",
+          "tariff_ids": ["db9da0ce7120475d93d2c64d70c77316"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:10:59Z"
+        }
+      ]
+    },
+    {
+      "uid": "262456526",
+      "evse_id": "DE*TSL*E0P16H5",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T08:52:27Z",
+      "status_last_updated": "2026-12-17T08:52:27Z",
+      "original_uid": "DE*TSL*E0P16H5",
+      "modified_at": "2026-12-17T12:31:59Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 470,
+          "max_amperage": 1000,
+          "max_electric_power": 250000,
+          "last_updated": "2026-12-15T18:20:44Z",
+          "id": "263243929",
+          "tariff_ids": ["db9da0ce7120475d93d2c64d70c77316"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:10:59Z"
+        }
+      ]
+    },
+    {
+      "uid": "262456527",
+      "evse_id": "DE*TSL*E0P15C8",
+      "status": "CHARGING",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T11:04:33Z",
+      "status_last_updated": "2026-12-17T11:04:33Z",
+      "original_uid": "DE*TSL*E0P15C8",
+      "modified_at": "2026-12-17T12:31:59Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 470,
+          "max_amperage": 1000,
+          "max_electric_power": 250000,
+          "last_updated": "2026-12-15T18:20:44Z",
+          "id": "263243930",
+          "tariff_ids": ["db9da0ce7120475d93d2c64d70c77316"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:10:59Z"
+        }
+      ]
+    },
+    {
+      "uid": "262456528",
+      "evse_id": "DE*TSL*E0P15U1",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T10:47:28Z",
+      "status_last_updated": "2026-12-17T10:47:28Z",
+      "original_uid": "DE*TSL*E0P15U1",
+      "modified_at": "2026-12-17T12:31:59Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 470,
+          "max_amperage": 1000,
+          "max_electric_power": 250000,
+          "last_updated": "2026-12-15T18:20:44Z",
+          "id": "263243931",
+          "tariff_ids": ["db9da0ce7120475d93d2c64d70c77316"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:10:59Z"
+        }
+      ]
+    },
+    {
+      "uid": "262456529",
+      "evse_id": "DE*TSL*E0P171O",
+      "status": "AVAILABLE",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-15T18:20:44Z",
+      "status_last_updated": "2026-12-16T15:59:18Z",
+      "original_uid": "DE*TSL*E0P171O",
+      "modified_at": "2026-12-17T12:31:59Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 470,
+          "max_amperage": 1000,
+          "max_electric_power": 250000,
+          "last_updated": "2026-12-15T18:20:44Z",
+          "id": "263243932",
+          "tariff_ids": ["db9da0ce7120475d93d2c64d70c77316"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:10:59Z"
+        }
+      ]
+    },
+    {
+      "uid": "262456530",
+      "evse_id": "DE*TSL*E0P15WV",
+      "status": "CHARGING",
+      "presence": "PRESENT",
+      "last_updated": "2026-12-17T10:52:21Z",
+      "status_last_updated": "2026-12-17T10:52:21Z",
+      "original_uid": "DE*TSL*E0P15WV",
+      "modified_at": "2026-12-17T12:31:59Z",
+      "capabilities": [
+        "CREDIT_CARD_PAYABLE",
+        "DEBIT_CARD_PAYABLE",
+        "REMOTE_START_STOP_CAPABLE",
+        "RFID_READER"
+      ],
+      "connectors": [
+        {
+          "standard": "IEC_62196_T2_COMBO",
+          "format": "CABLE",
+          "power_type": "DC",
+          "max_voltage": 470,
+          "max_amperage": 1000,
+          "max_electric_power": 250000,
+          "last_updated": "2026-12-15T18:20:44Z",
+          "id": "263243933",
+          "tariff_ids": ["db9da0ce7120475d93d2c64d70c77316"],
+          "original_id": "0",
+          "modified_at": "2026-12-17T01:10:59Z"
+        }
+      ]
+    }
+  ],
+  "total_count": 23
+}

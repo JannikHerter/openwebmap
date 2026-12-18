@@ -18,7 +18,6 @@ are not kept here.
 | Polling interval and pass-through licences of the free GTFS-RT stream | gtfs.de (Patrick Brosi), `info@gtfs.de` | Not asked: only needed if the Mobilithek feed doesn't work out | Fallback for German delays |
 | Licence of the open OCPI locations file (live EVSE states, Belgium) | Road (E-Flux), `roaming-dev@road.io` | Sent 2026-12-10, no answer yet. Road's German AFIR feed on Mobilithek is open data: ask for the same terms in Belgium | Live charging for 3,580 Belgian locations (charging.md#belgium) |
 | Terms of the AFIR endpoint (redistribution in a public app) | Monta, `datacompliance@monta.com` (needs an app in the Monta portal) | Sent 2026-12-10, no answer yet. Monta's German dynamic AFIR offer on Mobilithek is CC0 (its static offer names no licence) | Live Monta chargers in Belgium |
-| Recommended polling for the OCPDB; a status filter on the time the OCPDB received a state (or a bulk status feed); adding the open AFIR offers it lacks ([list](#afir-charging-offers)); EnBW's and Tesla's states stopped | MobiData BW, `mobidata-bw@nvbw.de` | Sent 2026-12-10, no answer yet | No missed late reports (3 % now); more German live coverage without our own Mobilithek subscriptions |
 | Dott, Zeus GBFS outside Baden-Württemberg | — | **Not asked.** Dott's partner API terms forbid passing data on; Zeus publishes no feed or terms. Wait for their feeds on Mobilithek (EU 2024/490 obliges operators to publish on the national access point) | — |
 | Publishing the 360° panoramas of the 2025 street survey (and of 2021/22) under an open licence, or importing them into Panoramax | SenMVKU Berlin, `post@senmvku.berlin.de` (answered by Abt. IV D) | Sent 2026-12-10, answered the same day: **not a no, nothing soon.** The Senate holds the rights, but publishing a city-wide survey needs a legal check first (privacy, a duty of care; Street View's backlash). The data sits with a contractor and is huge. Berlin works with other cities on a common data standard for mobile-mapping surveys, with publication as a goal. If published, then first on Berlin's own platform (raw data, maybe without a viewer), not straight into Panoramax. Our follow-up (2026-12-10) pointed to the 2025 agreement that OSM contributors may use the 2021/22 images (OSM wiki "Berlin/Straßenbefahrungsbilder-Freigabe") | Street photos in Berlin ([street imagery](../research/2026-12-street-imagery.md)) |
 | Licence of the live pool and sauna occupancy (swm.de/baeder/auslastung) | Stadtwerke München (M-Bäder contact form, cc `data.opengov@muenchen.de`) | Drafted 2026-12-09, not sent | Live and usual occupancy of Munich's pools ([popular times](../research/2026-12-popular-times.md)) |
@@ -61,6 +60,17 @@ Answered:
   on 2026-12-10 and is a secret in the server's `.env` (`PLACES_ECOMOVEMENT_TOKEN`). Charging
   source `ecomovement`: Belgium's sites, plugs, power and ad-hoc prices, without live state
   (charging.md#belgium).
+- **MobiData BW** (OCPDB, 2026-12-15, `mobidata-bw@nvbw.de`): all data in the bundled dataset is
+  under **Datenlizenz Deutschland 2.0 with attribution**; the sources' own licences needn't be
+  named, "MobiData BW ®" is enough. That answered our question about the five sources without a
+  licence in the API (Eulektro, Midorion, PBW, Heilbronn Neckarbogen, Albwerk): they're on now.
+  Our polling is fine (limit: 600 requests a minute), their
+  [access guide](https://github.com/binary-butterfly/ocpdb/blob/main/docs/access_strategies.md)
+  is the recommendation, and they ask for a contact address in the User-Agent (ours is also on
+  their list for breaking changes). e-clearing.net's prices are probably net, as we read them.
+  **No new sources for now** (load problems, also at Mobilithek; the focus is
+  Baden-Württemberg), and they don't know where E.ON and others publish: the AFIR offers below
+  need our own Mobilithek subscriptions. Details: charging.md#germany-live.
 
 Settled without asking:
 
@@ -104,8 +114,8 @@ Mobilithek's public search, no login: `POST https://mobilithek.info/mdp-api/mdp-
 with `{"searchString": "AFIR-recharging-dyn"}`, then `GET …/v2/offers/<id>` for
 `standardLicense` and `contractOffer.providerApprovalRequired`). Each
 operator has a dynamic offer (states, prices) and a static one (locations); both are needed.
-If MobiData BW adds them to the OCPDB, we get them without our own subscription (asked in the
-MobiData BW request above). Otherwise subscribe once the organisation is approved:
+MobiData BW adds no sources for now (2026-12-15, above), so subscribe once the organisation is
+approved:
 
 | Operator | Dynamic / static offer id | Licence | Approval | Register points |
 |---|---|---|---|---|
@@ -139,4 +149,4 @@ Mercedes-Benz (3,300), Shell (2,500; Shell Recharge is partly in Eco-Movement's 
 Pfalzwerke (2,500), ALDI (2,500), eze.network (2,300), TankE (1,900), Westenergie (1,900),
 Servipark (1,500), Kaufland (1,100).
 They may publish through a platform that has its own offer. A Mobilithek subscription doesn't
-bring them; ask MobiData BW whether they know where these feeds are.
+bring them, and MobiData BW doesn't know where these feeds are either (2026-12-15).

@@ -19,7 +19,7 @@ credit line.
 |---|---|---|---|---|
 | NL | NDW DOT-NL (national access point under AFIR): `https://opendata.ndw.nu/charging_point_locations.geojson.gz` | CC0 | ✅ per connector type: `total` / `available`, `power_max`, `connector_type` | ~85,000 locations, ~5 MB gz, refreshed every few minutes. A bbox API exists too (`dotnl.ndw.nu/…/charge-point-data/v1/features`, ≤ 1 deg², 10 req/s), still "under development". OCPI 2.2.1 locations/tariffs snapshots on the same host. |
 | LU | Chargy KML (data.public.lu "Bornes de chargement publiques pour voitures électriques") | CC0 | ✅ per connector: `AVAILABLE` / `CHARGING` / `FAULT` … | ~520 stations, 0.7 MB. The URL contains an API key, published on the open data portal. Chargy calls its fast chargers "Type 2" too; ≥ 50 kW is treated as DC (CCS). |
-| DE | MobiData BW **OCPDB** (Open ChargePoint DataBase, `api.mobidata-bw.de/ocpdb`): the operators' AFIR feeds from Mobilithek, republished without registration | per source: CC0 or CC BY 4.0 (the card names each source's contributor with its licence, e.g. "EnBW AG (CC BY 4.0)") | ✅ per charge point, and ad-hoc prices | See [Germany](#germany-live). ~46,500 locations, ~130,000 charge points. |
+| DE | MobiData BW **OCPDB** (Open ChargePoint DataBase, `api.mobidata-bw.de/ocpdb`): the operators' AFIR feeds from Mobilithek, republished without registration | per source: CC0 or CC BY 4.0, the others Datenlizenz Deutschland 2.0 (the card names each source's contributor with its licence, e.g. "EnBW AG (CC BY 4.0)") | ✅ per charge point, and ad-hoc prices | See [Germany](#germany-live). ~46,500 locations, ~130,000 charge points. |
 | DE | Bundesnetzagentur **Ladesäulenregister** (CSV, UTF-8 with BOM, older files Windows-1252, `;`) | CC BY 4.0, attribution "Bundesnetzagentur" | ❌ static | ~119,000 rows in operation (67,000 sites after merging) with operator, plugs and power. The file's URL changes with each release, so the service reads it from the BNetzA "Ladesäulenkarte" page; fetched daily, cached on disk for 30 days. Entries that the OCPDB has live are left out (see below). |
 | CH | Swiss Federal Office of Energy (SFOE/BFE), "ich-tanke-strom.ch": OICP files on `data.geo.admin.ch/ch.bfe.ladestellen-elektromobilitaet/` (`data/oicp/…json` charge points, `status/oicp/…json` states) | "Opendata BY ASK": free use, name the source (author, title, link to the dataset), **commercial use only with the SFOE's permission** | ✅ per charge point: `Available` / `Occupied` / `Reserved` / `OutOfService` / `Unknown` / `EvseNotFound` | See [Switzerland](#switzerland). ~20,000 charge points, ~5,200 public sites. |
 | BE | Eco-Movement's AFIR API for transportdata.be (`nap-be.eco-movement.com/datex2/v1/locations`, bearer token) | CC BY 4.0, attribution "Eco-Movement" | ❌ static: plugs, power, ad-hoc prices | See [Belgium](#belgium). 17,100 sites, 71,000 charge points (2026-12-14). |
@@ -41,45 +41,51 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
 
 - **Sources**: the live sources with `cc-zero` or `cc-by/4.0`, read from `/v1/sources` at
   each snapshot (2026-12-06: chargecloud, e-clearing.net, Eco-Movement, EnBW, EWE, inergia,
-  SMATRICS, Taubert, Tesla, Wirelane). Left out: sources without a licence (Eulektro,
-  Midorion, PBW, Heilbronn Neckarbogen, Albwerk) and `bnetza_api` (we read the register
-  directly).
+  SMATRICS, Taubert, Tesla, Wirelane), and five the API names no licence for: Eulektro,
+  Midorion, PBW, Heilbronn Neckarbogen and Albwerk (`MOBIDATA_LICENSED`). MobiData BW wrote on
+  2026-12-15 that all data in its dataset is under **Datenlizenz Deutschland – Namensnennung –
+  2.0** and naming "MobiData BW ®" is enough ([licence-requests.md](licence-requests.md)). The
+  card still names every source with its own licence (EnBW's and Eco-Movement's CC BY 4.0 asks
+  for it) next to "MobiData BW (OCPDB)". Left out: `bnetza_api` (we read the register directly),
+  `opendata_swiss` (BFE's data with its own terms, also read directly) and any new source
+  without a licence until somebody has looked at it.
 - **Snapshot**, every 6 hours: `/v1/locations?source_uid=…&country=DEU` and `/ocpi/3.0/tariffs` (2.2
   has other tariff ids than the connectors' `tariff_ids`), pages of 1000, one at a time, each
   parsed as it arrives (only one raw page in memory). The API limits bulk requests (`limit` ≥
   500 or any `offset`) to about one a minute per client and answers 429 beyond that ("fetch
   pages sequentially and retry later"): the feed sends at most one bulk request every 65 s
-  (and waits as long, or `Retry-After`, after a 429). A snapshot is ~55 pages (~110 MB JSON,
-  gzip on the wire), so about an hour. Charge points that two hubs carry (Eco-Movement and
+  (and waits as long, or `Retry-After`, after a 429). A snapshot is ~67 pages (gzip on the
+  wire), so about an hour and a half (almost two hours on 2026-12-17, with 31 waits after a 429);
+  a broken network or a server error is retried for 10 minutes. Charge points that two hubs carry (Eco-Movement and
   e-clearing.net, ~100 sites on 2026-12-09) are shown once: a live one with prices first. A
   later site that shares only some of them keeps its own and has no state for the shared ones
   (the polls update the first). It is kept on disk
-  (`charging-ocpdb.json`, ~30 MB) and saved again every 15 minutes; where a status poll
+  (`charging-ocpdb.json`, 38 MB, written in pieces to save memory) and saved again every 15 minutes; where a status poll
   brought a newer state during the download, that one is kept.
-- **States**, every 70 s (above the 65 s between bulk requests): `/datex/v3.5/json/realtime?source_uids=…&evse_status_last_updated_since=…&limit=499`
-  (DATEX II status publication; below the bulk threshold; ~30 kB gzip). It returns every
-  site with a charge point reported since then, at most 499 (more needs `offset`, a bulk
-  request). The report times are the operators': most sources arrive within 1–2 minutes,
-  **EnBW in batches 3–7 minutes late** (measured with a fixed window queried again and
-  again). On a Sunday afternoon ~400 sites changed a minute (Eco-Movement ~190, chargecloud
-  ~120, e-clearing.net ~70; ~140 in the morning), so one window for all overflows. The big and
-  late sources are asked for on their own: EnBW with a 10-minute look-back, Eco-Movement 1,
-  chargecloud 2, all others together 2 (`LOOKBACK_S`). A second page is tried once, without
-  waiting for the bulk limit; what doesn't fit comes with the next snapshot. Eco-Movement's
-  window still needs that page on busy afternoons, and while a snapshot runs (an hour every 6
-  hours) the snapshot holds the one bulk slot, so most of those pages are refused (12 refused
-  pages in 10 of 19 polls on 2026-12-09, polling every 60 s then), and when several groups
-  overflow in one poll only the first gets its second page. Those charge points can
-  keep their state until they change again or until the next snapshot. A filter by when the
-  OCPDB received a state would remove the overlap that fills the window (asked MobiData BW).
-  `v1`
-  `last_updated_since` doesn't work for this: chargecloud's and Tesla's state changes don't
-  move `last_updated`.
-- **Checked** against the live API on 2026-12-06 (Berlin, 244 sites, `compare.py`): 232 the
-  same, 5 changed after our last poll, 7 (3 %) missed: reports that reached the OCPDB later
-  than their window (mostly Eco-Movement). The next snapshot corrects those. A filter on the
-  time the OCPDB *received* a state would fix this; ask MobiData BW
-  ([licence-requests.md](licence-requests.md)).
+- **States**, every minute: `/v1/evses?source_uids=…&modified_since=…&sorted_by=last_updated&limit=499`,
+  the charge points the OCPDB **changed** since the last poll (the filter exists since OCPDB
+  2.18.0, 2026-12-15; we had asked for it). `modified_at` is the OCPDB's time, so a report that
+  arrives late isn't missed, as it was with the filter by report time that we used before
+  (`evse_status_last_updated_since`): of 9,000 points that changed within ten minutes on
+  2026-12-17, 23 % had another state in our data, and 45 % of those were reports more than an
+  hour old. The OCPDB's record replaces ours, whatever the operator's report time says.
+  - The pages follow the report time: the next one asks for `last_updated_since` the last entry
+    (a second earlier: the filter is "later than"). An `offset` or a `limit` ≥ 500 would be a
+    bulk request, and the snapshot needs those. Paging by `modified_at` doesn't work: the OCPDB
+    writes up to ~1,000 points in one second (Eco-Movement's imports), more than a page, while
+    at most ~100 share a report second.
+  - Changes show when their transaction is done: 0.7 % of them more than a minute after
+    `modified_at`, at most 4 minutes (measured over 5 minutes). So a poll looks back a minute
+    from the newest change it has seen, and every half hour one goes back to the last such look
+    and 5 minutes more. The first poll after a snapshot gets everything since the download
+    began: points that are new in it have missed the polls meanwhile.
+  - About 2,000 points change a minute in the daytime: ~10 requests of ~25 kB gzip a minute
+    (an hour's changes: ~110 requests). MobiData BW's limit is 600 requests a minute over all
+    endpoints, next to the bulk limit (counted from the end of the last bulk request); its own
+    [access guide](https://github.com/binary-butterfly/ocpdb/blob/main/docs/access_strategies.md)
+    recommends the EVSE list every minute with a look-back of 5–15 minutes.
+  - MobiData BW asks for a User-Agent with a contact address: set `PLACES_USER_AGENT` in
+    `infra/.env` ([hosting.md](../hosting.md#deploying)).
 - **Counting**: each charge point counts once per plug group with its state (as in DOT-NL; two
   identical sockets on one charge point are one place to charge, and Eco-Movement's charge
   points listed twice in one site count once, with the newer report);
@@ -92,10 +98,16 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
   hold: Eco-Movement writes its normal price with `min_duration: 0`), as €/kWh, €/min and per
   session.
   - VAT is added where `tax_included` is false (some Eco-Movement tariffs write 19 % as
-    "0.19"). A net price without a VAT rate (e-clearing.net) isn't shown: the consumer price
-    is unknown.
-  - The OCPDB gives `TIME` prices per minute, not per hour as in OCPI 2.2 (Eco-Movement's
-    0.08333333 and 0.03333333 are €5 and €2 an hour). Of the time and session prices that
+    "0.19"). e-clearing.net's tariffs are net without a rate; MobiData BW takes them as net too,
+    but only knows what the source says (2026-12-15). 19 % is added where that makes every price
+    of the tariff a whole number of cents (0.378 → €0.45, 0.832 → €0.99), true for 70 of its 100
+    energy prices. The others stay without a price: most are round before VAT (0.52 → €0.6188),
+    probably gross prices entered as net ones.
+  - `TIME` prices are **per hour**, as OCPI says, since OCPDB 2.18.1 (2026-12-15); before they
+    were per minute, so for some days the site showed them 60 times too high (€7.14/min in
+    Fellbach). A price above €2 a minute isn't believed any more (no price), in case a unit
+    changes again. EnBW's blocking fees are 60 times too high at the OCPDB itself (€726 an
+    hour); they're restricted, so not shown. Of the time and session prices that
     always apply, the first counts (OCPI's first match): chargecloud often sends "TIME 0"
     first and an unrestricted parking fee further down. That fee's condition isn't known (the
     OCPDB's tariffs have only `min_duration`/`max_duration` restrictions, no times of day), so
@@ -140,7 +152,8 @@ own names (checked 2026-12-09; the list is in
 [licence-requests.md](licence-requests.md#afir-charging-offers)).
 
 Quirks: Tesla's states stopped on 2026-12-05 and EnBW's on 2026-12-06 (`/v1/sources`,
-`realtime_data_updated_at`, still so on 2026-12-09). A source that sent no states for a day
+`realtime_data_updated_at`) for some days; both send again (2026-12-17, EnBW with gaps of
+hours). MobiData BW's explanation: Mobilithek has load problems too. A source that sent no states for a day
 shows its sites with plugs and prices but no live count (`forgetStates` at each snapshot) until
 the first snapshot after it sends states again (single reports in between would read as "0 of
 4 free"). `realtime_data_updated_at` is the last state *change* received, so a small source whose

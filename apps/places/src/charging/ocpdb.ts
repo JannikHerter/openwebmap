@@ -26,7 +26,7 @@ export function newer(a: string, b: string): boolean {
 export interface OcpdbSource {
   uid: string;
   publisher: string;
-  licence: "CC0" | "CC BY 4.0";
+  licence: "CC0" | "CC BY 4.0" | "dl-de/by-2-0";
   /** When the OCPDB last got states from this source. */
   realtimeAt?: string;
 }
@@ -41,8 +41,22 @@ interface RawSource {
 }
 
 /**
- * The live sources with an open licence. Sources without a stated licence are left out, and
- * so is the Bundesnetzagentur's register (we read it directly, `source: "bnetza"`).
+ * Sources the API states no licence for. MobiData BW publishes the OCPDB's data as a whole
+ * under Datenlizenz Deutschland – Namensnennung – 2.0 (their answer to our question about these
+ * five, 2026-12-15; docs/data-sources/licence-requests.md). Listed by name: a new source without
+ * a licence can be one with its own terms, as `opendata_swiss` (BFE's, which we read directly).
+ */
+const MOBIDATA_LICENSED = new Set([
+  "datex2_eulektro",
+  "datex2_midorion",
+  "eaaze_pbw",
+  "heilbronn_neckarbogen",
+  "ochp_albwerk",
+]);
+
+/**
+ * The live sources with an open licence. Other sources without a stated licence are left out,
+ * and so is the Bundesnetzagentur's register (we read it directly, `source: "bnetza"`).
  */
 export function openSources(body: { items?: RawSource[] }): OcpdbSource[] {
   const out: OcpdbSource[] = [];
@@ -53,7 +67,9 @@ export function openSources(body: { items?: RawSource[] }): OcpdbSource[] {
         ? "CC0"
         : s.attribution_license === "cc-by/4.0"
           ? "CC BY 4.0"
-          : undefined;
+          : !s.attribution_license && MOBIDATA_LICENSED.has(s.uid)
+            ? "dl-de/by-2-0"
+            : undefined;
     if (!licence) continue;
     // the contributor the licence asks to name ("EnBW AG"), else the source's name
     const publisher =
@@ -114,8 +130,12 @@ export interface OcpdbEvse {
   id: string;
   /** AVAILABLE, CHARGING, … (OCPI), or undefined: no live state. */
   status?: string;
-  /** When the state was reported (ISO). */
+  /** When the state was reported (ISO): the operator's time. */
   at?: string;
+  /** The OCPDB's id of the record the state is from: status polls find it by this. */
+  uid?: string;
+  /** When the record last changed at the OCPDB (`modified_at`, epoch seconds). */
+  modified?: number;
   /** Indexes into the site's connector groups. */
   groups: number[];
 }
@@ -138,14 +158,37 @@ interface RawConnector {
   tariff_ids?: string[];
 }
 
-interface RawEvse {
+export interface RawEvse {
   evse_id?: string;
   uid?: string;
   status?: string;
   presence?: string;
   status_last_updated?: string;
   last_updated?: string;
+  modified_at?: string;
   connectors?: RawConnector[];
+}
+
+/** The state of a charge point record as the OCPDB has it now. */
+export type OcpdbState = Pick<OcpdbEvse, "status" | "at" | "modified">;
+
+/**
+ * Reads a record's state. An UNKNOWN keeps the time of its report (not of an edit of the record),
+ * other records without a live state have none.
+ */
+export function evseState(e: RawEvse): OcpdbState {
+  const state: OcpdbState = {};
+  const status = e.status?.toUpperCase();
+  if (status && LIVE.has(status) && e.presence !== "ABSENT") state.status = status;
+  const at = state.status
+    ? (e.status_last_updated ?? e.last_updated)
+    : status === "UNKNOWN"
+      ? e.status_last_updated
+      : undefined;
+  if (at) state.at = at;
+  const modified = Math.floor(Date.parse(e.modified_at ?? "") / 1000);
+  if (modified) state.modified = modified;
+  return state;
 }
 
 export interface RawLocation {
@@ -195,13 +238,8 @@ export function parseOcpdbLocation(
   for (const e of present) {
     const id = evseKey(e.evse_id ?? e.uid ?? "");
     if (id && latest.get(id) !== e) continue;
-    const status = e.status?.toUpperCase();
-    const evse: OcpdbEvse = { id, groups: [] };
-    if (status && LIVE.has(status)) evse.status = status;
-    // an UNKNOWN keeps the time of its report (not of an edit of the record): a newer "don't
-    // know" isn't overruled by an older "free"
-    const at = evse.status ? reportedAt(e) : status === "UNKNOWN" ? e.status_last_updated : "";
-    if (at) evse.at = at;
+    const evse: OcpdbEvse = { id, ...evseState(e), groups: [] };
+    if (e.uid) evse.uid = e.uid;
     const connectors = e.connectors ?? [];
     // a household socket next to a Type 2 one is no extra place to charge
     const hasPlug = connectors.some((c) => PLUGS[c.standard ?? ""]);
@@ -330,13 +368,27 @@ function unrestricted(restrictions: object | undefined): boolean {
   );
 }
 
+/** Germany's VAT, for net prices without a rate (we only ask for German locations). */
+const VAT = 19;
+
+/** Whether a gross price is a whole number of cents, give or take a net price's third decimal. */
+const wholeCents = (gross: number) => Math.abs(gross * 100 - Math.round(gross * 100)) <= 0.06;
+
+/**
+ * Above this a price per minute isn't believed: OCPDB 2.18.1 (2026-12-15) changed `TIME` prices
+ * from per minute to per hour, and €0.12 a minute read as €7.14.
+ */
+const MAX_MINUTE = 2;
+
 /**
  * OCPI tariffs (`/ocpi/3.0/tariffs`: 2.2 has other ids) as ad-hoc prices by the id the
  * connectors use (`tariff_ids`). Only elements that always apply count (a blocking fee after 30
  * minutes or a night price is left out), and of those the first time and session price, as
- * OCPI says; net prices get their VAT added, and a tariff with a
- * net price but no VAT rate (e-clearing.net) is left out rather than shown too low. Tariffs for
- * contract customers (`type` other than ad hoc) are skipped.
+ * OCPI says. `TIME` prices are per hour. Net prices get their VAT added. Where the rate is
+ * missing (e-clearing.net) it's 19 % if that makes every price of the tariff a whole number of
+ * cents (0.378 → €0.45); else the tariff is left out, as some operators there seem to enter
+ * gross prices (0.52 → 0.6188). Tariffs for contract customers (`type` other than ad hoc) are
+ * skipped.
  */
 export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, ChargePrice> {
   const out = new Map<string, ChargePrice>();
@@ -344,31 +396,42 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
     if (!t.original_id || (t.type && t.type !== "AD_HOC_PAYMENT")) continue;
     const currency = /^[A-Z]{3}$/.test(t.currency ?? "") ? (t.currency as string) : undefined;
     if (!currency) continue;
-    const price: ChargePrice = { currency };
-    const energy: number[] = [];
-    let minute: number | undefined;
-    let session: number | undefined;
-    let net = false;
-    let tiny = false;
+    const parts: Array<{ type: string | undefined; price: number; vat: number }> = [];
+    const net: number[] = [];
+    let unclear = false;
     for (const el of t.elements ?? []) {
       if (!unrestricted(el.restrictions)) continue;
       for (const pc of el.price_components ?? []) {
         if (typeof pc.price !== "number" || !Number.isFinite(pc.price) || pc.price < 0) continue;
-        const vat = pc.tax_included === false ? vatPercent(pc) : 0;
-        if (pc.tax_included === false && !vat) net = true;
-        const gross = Math.round(pc.price * (1 + vat / 100) * 100) / 100;
-        if (pc.type === "ENERGY") energy.push(gross);
-        // the first one counts, a 0 too (chargecloud: "TIME 0" first, a parking fee later in
-        // the list that never applies). The OCPDB gives time prices per minute (OCPI 2.2 says
-        // per hour: chargecloud's 0.05 and the €0.10 blocking fees after 4 hours are per minute)
-        // a time fee that rounds to €0.00 (ChargePoint: €0.004165/min, €0.25 an hour) would
-        // read as none: no price rather than one too low
-        else if (pc.type === "TIME") {
-          if (minute === undefined && pc.price > 0 && !gross) tiny = true;
-          minute ??= gross;
-        } else if (pc.type === "FLAT") session ??= gross;
+        const price = pc.type === "TIME" ? pc.price / 60 : pc.price;
+        let vat = pc.tax_included === false ? vatPercent(pc) : 0;
+        if (pc.tax_included === false && !vat) {
+          // no rate at all; a rate of 0 % is one we don't understand
+          if (pc.taxes?.length || pc.vat !== undefined) unclear = true;
+          vat = VAT;
+          net.push(price);
+        }
+        parts.push({ type: pc.type, price, vat });
       }
     }
+    if (unclear || !net.every((p) => wholeCents(p * (1 + VAT / 100)))) continue;
+    const price: ChargePrice = { currency };
+    const energy: number[] = [];
+    let minute: number | undefined;
+    let session: number | undefined;
+    let tiny = false;
+    for (const p of parts) {
+      const gross = Math.round(p.price * (1 + p.vat / 100) * 100) / 100;
+      if (p.type === "ENERGY") energy.push(gross);
+      // the first one counts, a 0 too (chargecloud: "TIME 0" first, a parking fee later in
+      // the list that never applies). A time fee that rounds to €0.00 (ChargePoint: €0.25 an
+      // hour) would read as none: no price rather than one too low
+      else if (p.type === "TIME") {
+        if (minute === undefined && p.price > 0 && !gross) tiny = true;
+        minute ??= gross;
+      } else if (p.type === "FLAT") session ??= gross;
+    }
+    if (tiny || (minute ?? 0) > MAX_MINUTE) continue;
     // a time or session price of 0 says nothing ("€0.00/min"); 0 per kWh is free charging
     if (minute) price.minute = minute;
     if (session) price.session = session;
@@ -377,7 +440,6 @@ export function parseOcpdbTariffs(body: { items?: RawTariff[] }): Map<string, Ch
       const max = Math.max(...energy);
       if (max > price.kWh) price.kWhMax = max;
     }
-    if (net || tiny) continue;
     if (price.kWh === undefined && price.minute === undefined && price.session === undefined)
       continue;
     out.set(t.original_id, price);
@@ -390,62 +452,4 @@ function vatPercent(pc: RawPriceComponent): number {
   // some Eco-Movement tariffs write 19 % as "0.19"
   const n = Number(vat) < 1 ? Number(vat) * 100 : Number(vat);
   return Number.isFinite(n) && n >= 1 && n < 50 ? n : 0;
-}
-
-/** One charge point's new state from the DATEX II status publication. */
-export interface OcpdbStatus {
-  id: string;
-  status: string | undefined;
-  at?: string;
-}
-
-const DATEX_STATUS: Record<string, string> = {
-  available: "AVAILABLE",
-  charging: "CHARGING",
-  occupied: "CHARGING",
-  blocked: "BLOCKED",
-  reserved: "RESERVED",
-  outOfOrder: "OUTOFORDER",
-  faulted: "OUTOFORDER",
-  inoperative: "INOPERATIVE",
-  outOfService: "INOPERATIVE",
-};
-
-interface RawDatexStatus {
-  payload?: {
-    aegiEnergyInfrastructureStatusPublication?: {
-      energyInfrastructureSiteStatus?: Array<{
-        energyInfrastructureStationStatus?: Array<{
-          refillPointStatus?: Array<{
-            aegiRefillPointStatus?: {
-              reference?: { idG?: string };
-              lastUpdated?: string;
-              status?: { value?: string };
-            };
-          }>;
-        }>;
-      }>;
-    };
-  };
-}
-
-/**
- * The charge point states of OCPDB's DATEX II status publication
- * (`/datex/v3.5/json/realtime`), and how many sites it had (the API sends at most `limit`).
- */
-export function parseOcpdbRealtime(body: RawDatexStatus): { sites: number; states: OcpdbStatus[] } {
-  const sites =
-    body.payload?.aegiEnergyInfrastructureStatusPublication?.energyInfrastructureSiteStatus ?? [];
-  const states: OcpdbStatus[] = [];
-  for (const site of sites)
-    for (const station of site.energyInfrastructureStationStatus ?? [])
-      for (const p of station.refillPointStatus ?? []) {
-        const s = p.aegiRefillPointStatus;
-        const id = s?.reference?.idG;
-        if (!id) continue;
-        const state: OcpdbStatus = { id: evseKey(id), status: DATEX_STATUS[s.status?.value ?? ""] };
-        if (s.lastUpdated) state.at = s.lastUpdated;
-        states.push(state);
-      }
-  return { sites: sites.length, states };
 }
