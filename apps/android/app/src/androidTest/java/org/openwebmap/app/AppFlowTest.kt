@@ -2448,13 +2448,15 @@ class AppFlowTest {
         app.container.settings.update { it.copy(camera = Triple(middle.lon, middle.lat, 14.0)) }
         launch()
         // The traffic report can arrive after launch. Keep Compose's clock advancing so
-        // MapEffects can pass it to MapLibre while we wait for the line to be drawn.
+        // MapEffects can pass it to MapLibre while we wait for the line and its dot to be drawn.
+        // (Both: a frame drawn before the map reached the line's middle can show the line without
+        // its start, as one CI run on the phone did.)
         lateinit var dots: List<org.maplibre.geojson.Feature>
-        compose.waitUntil("the closure's line is drawn", 20_000) {
+        compose.waitUntil("the closure's line and its dot are drawn", 20_000) {
             onMap { map, view ->
                 val all = android.graphics.RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
                 dots = map.queryRenderedFeatures(all, org.openwebmap.app.map.LAYER_EVENT_POINTS, org.openwebmap.app.map.LAYER_EVENT_POINTS_MINOR)
-                map.queryRenderedFeatures(all, LAYER_EVENT_LINES).isNotEmpty()
+                dots.isNotEmpty() && map.queryRenderedFeatures(all, LAYER_EVENT_LINES).isNotEmpty()
             }
         }
         // one dot, where it starts: none at the line's other points (a circle layer draws one at each)
