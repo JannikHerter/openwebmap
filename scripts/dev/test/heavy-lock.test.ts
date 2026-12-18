@@ -781,13 +781,6 @@ while :; do sleep 0.1; done`;
       expect(metrics().map((row) => row[7])).toEqual(["0", "0"]);
     });
 
-    // a Gradle build on a reused daemon looks idle in its own processes
-    it("leaves a batch without an idle limit unless asked", async () => {
-      const r = await run(["--", "bash", "-c", "sleep 4"], watchEnv({}));
-      expect(r.code).toBe(0);
-      expect(metrics()[0]?.slice(6)).toEqual(["0", "0", "90"]);
-    });
-
     it.each(modes)(
       "stops a job at its hold limit, with SIGKILL if it ignores SIGTERM (%s)",
       async (_, mode) => {

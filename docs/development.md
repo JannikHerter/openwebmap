@@ -192,7 +192,7 @@ memory after a job releases its slot.
     `OWM_HEAVY_MAX_HOLD=300` through a script that calls `heavy-lock.sh` itself
     (`light-avd.sh`). Waiters see each holder's limit: `slot 1: pid … since 18:02:11, at
     most until 19:32, in …`. A `docker run` without `--init` can leave its container
-    running when its job is stopped: run it with `--init`, or `docker kill` it in a trap.
+    running when its job is stopped: run it with `--init`.
   - **Idle:** a web test (`web`, `focused`) is stopped after 20 idle minutes (`--idle MIN`,
     `OWM_HEAVY_IDLE`, 0 = never): minutes in which it used less than 1% of one core, read
     and wrote less than 64 KiB (files and pipes) and started no process. It looks at the
