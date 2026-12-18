@@ -27,8 +27,8 @@ node apps/web/scripts/bench-server.ts "$dist_a" "$dist_b" \
   >>"$out/server.log" 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
-scripts/dev/wait-log.sh "$out/server.log" '^https://' --pid "$server" --timeout 30 >/dev/null
-read -r url_a url_b <"$out/server.log"
+scripts/dev/wait-log.sh "$out/server.log" '^https://' --pid "$server" --timeout 30
+read -r url_a url_b < <(grep -m1 '^https://' "$out/server.log")
 
 bench() { # pass name
   pnpm --silent --filter @openwebmap/web bench "$url_a" "$url_b" --runs="$runs" --only="$only" \

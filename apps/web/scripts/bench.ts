@@ -709,7 +709,9 @@ async function benchSearch() {
             const re = new RegExp(pattern);
             const listed = new Set(before);
             let first = 0;
+            let done = false;
             const check = () => {
+              if (done) return;
               const options = [...document.querySelectorAll('[role="option"]')].filter(
                 (o) => !listed.has(o.textContent ?? ""),
               );
@@ -719,7 +721,11 @@ async function benchSearch() {
               requestAnimationFrame(check);
             };
             requestAnimationFrame(check);
-            setTimeout(() => resolve({ first, match: 0 }), 15_000);
+            setTimeout(() => {
+              // no polling on this page for the rounds after
+              done = true;
+              resolve({ first, match: 0 });
+            }, 15_000);
           }),
         { pattern: query.expect.source, before },
       );
@@ -736,15 +742,13 @@ async function benchSearch() {
       const firstKey = keys[0] ?? 0;
       const lastKey = keys[keys.length - 1] ?? 0;
       const typing = await stopFrames(page);
+      const typed = {
+        firstSuggestMs: seen.first ? seen.first - firstKey : -1,
+        keyInputMax: typing.inputMax,
+      };
       if (!seen.match) {
         console.log(`  ${label(target)} search    no suggestion matched ${query.expect}`);
-        record(target, "search", {
-          firstSuggestMs: seen.first ? seen.first - firstKey : -1,
-          afterLastKeyMs: -1,
-          keyInputMax: typing.inputMax,
-          cardMs: -1,
-          mapThereMs: -1,
-        });
+        record(target, "search", { ...typed, afterLastKeyMs: -1, cardMs: -1, mapThereMs: -1 });
         await page.keyboard.press("Escape");
         return;
       }
@@ -756,9 +760,8 @@ async function benchSearch() {
       const card = await cardShown();
       const flown = await untilIdle(page, clicked);
       record(target, "search", {
-        firstSuggestMs: seen.first ? seen.first - firstKey : -1,
-        afterLastKeyMs: seen.match ? Math.max(0, seen.match - lastKey) : -1,
-        keyInputMax: typing.inputMax,
+        ...typed,
+        afterLastKeyMs: Math.max(0, seen.match - lastKey),
         cardMs: card,
         mapThereMs: flown,
       });
