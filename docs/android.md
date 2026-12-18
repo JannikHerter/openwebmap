@@ -751,7 +751,7 @@ Things that cost runs before:
   edge, where `performScrollTo()` leaves the target, and swallow the click.
 - **"keyboard … not selected"** at a test's start: the device wouldn't select the test APK's
   keyboard (`ime set`, `KeyboardRule`). Check `adb shell ime list -a` for
-  `org.openwebmap.app.test/org.openwebmap.app.NoKeyboard`.
+  `org.openwebmap.app.debug.test/org.openwebmap.app.NoKeyboard`.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
   the same time: rerun them on an otherwise idle machine before believing the failure. Emulators
   rendering in software cause most of that load: start them with `-gpu host`, and run heavy

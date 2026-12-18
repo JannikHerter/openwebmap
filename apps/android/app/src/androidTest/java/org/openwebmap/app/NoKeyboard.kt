@@ -35,7 +35,8 @@ annotation class RealKeyboard(val reason: String)
 /**
  * Selects [NoKeyboard] for each test, or the device's keyboard for a test marked [RealKeyboard],
  * and gives the device its keyboard back afterwards. (If the test process dies in between, Android
- * picks another keyboard when Gradle uninstalls the test APK after the run.)
+ * picks another keyboard when Gradle uninstalls the test APK after the run: on a phone with more
+ * than one, select yours again by hand.)
  */
 class KeyboardRule : TestRule {
     override fun apply(base: Statement, description: Description): Statement = object : Statement() {
@@ -56,8 +57,11 @@ class KeyboardRule : TestRule {
             try {
                 base.evaluate()
             } finally {
-                if (device != null && selected() != device) select(device)
-                shell("ime disable $ours")
+                try {
+                    if (device != null && selected() != device) select(device)
+                } finally {
+                    shell("ime disable $ours")
+                }
             }
         }
     }

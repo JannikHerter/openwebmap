@@ -1341,7 +1341,6 @@ class AppFlowTest {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
         compose.onNodeWithTag("searchBar").performClick()
-        waitForTag("searchField")
         enterText("searchField", "Tankstelle")
         // first, before the places with the word in their name
         waitForTag("searchCategory")
@@ -2079,7 +2078,6 @@ class AppFlowTest {
         launch()
         // "tram" finds the tram stop Rudolfplatz (and nothing else)
         compose.onNodeWithTag("searchBar").performClick()
-        waitForTag("searchField")
         enterText("searchField", "tram")
         waitForText("Rudolfplatz")
         compose.onAllNodesWithText("Rudolfplatz", substring = true).onFirst().performClick()
