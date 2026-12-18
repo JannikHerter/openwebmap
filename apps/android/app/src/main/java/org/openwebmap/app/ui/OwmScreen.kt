@@ -79,6 +79,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
@@ -140,6 +141,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     // Explain a gap once, even when panning around outside the downloaded regions.
     val missingRegion = ui.offline && !ui.offlineCovered
     var coverageHintDone by rememberSaveable(missingRegion) { mutableStateOf(false) }
+    // The photos' credit stands on the map for a moment when the satellite map comes on, then only
+    // behind the ⓘ button (it covered much of a phone's map).
+    var imageryCreditDone by rememberSaveable(prefs.baseLayer) { mutableStateOf(false) }
     // the hiking and cycling routes under a tap (web: RoutePopups.tsx)
     var tappedRoutes by remember { mutableStateOf<MapTap.Routes?>(null) }
     tappedRoutes?.let { tap ->
@@ -446,7 +450,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 if (hasDirectionsFooter(ui, prefs)) ({ DirectionsFooter(vm, ui, prefs) }) else null
             val home = layout == PaneLayout.Sheet && ui.panel == Panel.HOME
             val homeRoom = with(density) { (windowHeightPx - topBarHeightPx - insetBottomPx).toDp() }
-            val buttons: @Composable (Modifier) -> Unit = { modifier ->
+            val buttons: @Composable (Modifier, Boolean) -> Unit = { modifier, covered ->
                 // Give the user time to read it on the map after switching offline in Settings.
                 val explainGap = missingRegion && !coverageHintDone && ui.panel != Panel.OFFLINE && ui.panel != Panel.SETTINGS
                 if (explainGap) {
@@ -456,8 +460,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         coverageHintDone = true
                     }
                 }
+                val imageryCredit = imageryText(imagery).takeIf { imagery is ImageryNote.Credit }
                 MapButtons(
                     modifier = modifier,
+                    covered = covered,
                     prefs = prefs,
                     bearing = bearing,
                     following = ui.following,
@@ -498,7 +504,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
                     // (offline the dots aren't drawn: no legend for them either)
                     airLegend = { if (!ui.offline) AirLegend(air, vm::retryAir) },
-                    imageryNote = imageryText(imagery),
+                    imageryCredit = imageryCredit,
+                    onImageryCreditSeen = { imageryCreditDone = true },
+                    imageryNote = imageryText(imagery).takeUnless { imageryCredit != null && imageryCreditDone },
                     streetHint = {
                         // Leave the map clear for a place, directions or the area reachable from a place.
                         if (showStreetHint && prefs.layers.streetPhotos && !ui.offline && ui.panel == Panel.HOME) {
@@ -538,6 +546,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                 Modifier.align(Alignment.End)
                                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                                     .heightIn(max = homeRoom.coerceAtLeast(72.dp)).padding(12.dp),
+                                false,
                             )
                         } else if (!fullScreen) {
                             // Measure the sheet first. Even invisible controls used to take 184 dp
@@ -558,7 +567,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                         }
                                     }
                                     .then(if (hidden) Modifier.clearAndSetSemantics {}.consumeTouches() else Modifier),
-                            ) { buttons(Modifier.padding(12.dp)) }
+                            ) { buttons(Modifier.padding(12.dp), hidden) }
                         }
                         if (ui.panel != Panel.HOME) {
                             if (fullScreen) {
@@ -595,11 +604,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                             footer?.invoke()
                         }
                     }
-                    buttons(Modifier.align(Alignment.BottomEnd).padding(start = layout.mapStartDp.dp).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp))
+                    buttons(Modifier.align(Alignment.BottomEnd).padding(start = layout.mapStartDp.dp).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), false)
                 }
                 is PaneLayout.Tabletop -> {
                     Box(Modifier.fillMaxWidth().height(layout.mapBottomDp.dp)) {
-                        buttons(Modifier.align(Alignment.BottomEnd).padding(12.dp))
+                        buttons(Modifier.align(Alignment.BottomEnd).padding(12.dp), false)
                     }
                     Surface(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(windowHeight - layout.panelTopDp.dp).testTag("panel"),
