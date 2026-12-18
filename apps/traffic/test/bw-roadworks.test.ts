@@ -99,11 +99,15 @@ describe("BW roadworks (MobiData BW, DATEX II v2)", () => {
     expect(day.lines).toHaveLength(0);
   });
 
-  it("only penalizes closures entered for a year or more", async () => {
+  it("closes closures entered for a year or more too: the works are real", async () => {
     const long = byId(await parseAll("2026-12-01T12:00:00+01:00"), "139945578-139945589");
-    expect(long.event).toMatchObject({ road: "L172", active: true, blocking: false });
-    expect(long.event.penalized).toBe(true);
-    expect(long.event.routable).toBeUndefined();
+    expect(long.event).toMatchObject({
+      road: "L172",
+      active: true,
+      blocking: true,
+      routable: true,
+    });
+    expect(long.event.penalized).toBeUndefined();
     expect(long.lines).toHaveLength(2);
   });
 

@@ -11,7 +11,7 @@ import {
   textOf,
   type XmlNode,
 } from "../xml.ts";
-import { LMS_CAUSES, lmsKind, lmsText, lmsTrust, rampText } from "./lms.ts";
+import { LMS_CAUSES, lmsKind, lmsText, lmsTrust, oneLaneAlternating, rampText } from "./lms.ts";
 import { BLOCKING_TYPES, inPeriods } from "./ndw-closures.ts";
 import { applyItems, type Classified, jamSpeedKph } from "./situations.ts";
 import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts";
@@ -116,17 +116,20 @@ export function parseBwIncident(situation: XmlNode, now: number): Classified | u
     (r) => r.attrs.id && r.attrs.type && !cleared(r),
   );
   if (!records.length) return undefined;
-  const closures = records.filter(
+  const closing = records.filter(
     (r) =>
       typeOf(r) === "RoadOrCarriagewayOrLaneManagement" && BLOCKING_TYPES.has(subtypeOf(r) ?? ""),
   );
   const jamKphOf = (r: XmlNode) => jamSpeedKph({ type: typeOf(r), subtype: subtypeOf(r) });
   const jams = records.filter((r) => jamKphOf(r) !== undefined);
   const behind = records.find((r) => typeOf(r) in LMS_CAUSES);
-  const lead = closures[0] ?? jams[0] ?? behind ?? (records[0] as XmlNode);
+  const lead = closing[0] ?? jams[0] ?? behind ?? (records[0] as XmlNode);
 
   const raw = descriptionOf(lead) ?? records.map(descriptionOf).find(Boolean) ?? "";
   const text = lmsText(raw);
+  // one lane closed, traffic taking turns through the other: works in the way, the road open
+  const alternating = closing.length > 0 && oneLaneAlternating(raw);
+  const closures = alternating ? [] : closing;
   const affecting = closures.length ? closures : jams;
   const shown = [...affecting, ...records].map(lineOf).find((l) => l.length >= 2);
   const point = pointOf(lead);
@@ -139,7 +142,11 @@ export function parseBwIncident(situation: XmlNode, now: number): Classified | u
   const event: TrafficEvent = {
     id,
     source: "bw-incidents",
-    kind: closures.length ? "closure" : lmsKind(typeOf(lead), subtypeOf(lead)),
+    kind: closures.length
+      ? "closure"
+      : alternating
+        ? "roadworks"
+        : lmsKind(typeOf(lead), subtypeOf(lead)),
     title: text.title || "Verkehrsmeldung",
     description: text.description,
     active,
