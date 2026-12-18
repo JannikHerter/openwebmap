@@ -63,6 +63,16 @@ command -v docker >/dev/null || fail "docker isn't on PATH"
 # wait-stack.sh's notice that the stack is behind: this script is what changes that
 export OWM_STACK_NOTICE=0
 
+# this process and its ancestors' pids, " 1 2 3 "
+ancestors() {
+  local pid=$$ list=" "
+  while [[ -n $pid ]] && ((pid > 1)); do
+    list+="$pid "
+    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ') || break
+  done
+  echo "$list"
+}
+
 # env_get <key>: its value in infra/.env (empty if not there)
 env_get() {
   [[ -f $ENV_FILE ]] || return 0
@@ -74,7 +84,14 @@ env_set() {
   if [[ -f $ENV_FILE ]] && grep -q "^$1=" "$ENV_FILE"; then
     awk -v k="$1" -v v="$2" 'index($0, k "=") == 1 { print k "=" v; next } { print }' "$ENV_FILE" >"$tmp"
   else
-    { [[ -f $ENV_FILE ]] && cat "$ENV_FILE"; [[ -n ${3:-} ]] && echo "# $3"; echo "$1=$2"; } >"$tmp"
+    {
+      if [[ -s $ENV_FILE ]]; then
+        cat "$ENV_FILE"
+        [[ $(tail -c 1 "$ENV_FILE") == "" ]] || echo # no newline at its end
+      fi
+      [[ -n ${3:-} ]] && echo "# $3"
+      echo "$1=$2"
+    } >"$tmp"
   fi
   mv "$tmp" "$ENV_FILE"
 }
@@ -89,7 +106,7 @@ else
   fi
   # One update at a time: a second one waits, then finds the stack current. Kept across the
   # re-exec below (the same open file).
-  if ! { true >&9; } 2>/dev/null; then
+  if [[ -z ${OWM_UPDATE_STACK_NEW:-} ]]; then
     exec 9>>"$state/lock"
     flock -n 9 || {
       say "another update runs; waiting for it"
@@ -103,8 +120,11 @@ else
       fail "$main isn't on main ($(git -C "$main" branch --show-current)): the stack's compose files and data scripts come from it"
     [[ -z $(git -C "$main" status --porcelain --untracked-files=no) ]] ||
       fail "$main has uncommitted changes: commit or drop them first"
-    # a data script of the main checkout (download, import, build …) reads its files as it runs
+    # a data script of the main checkout (download, import, build …) reads its files as it runs;
+    # not the shell that started this script (`import-geocoder.sh && update-stack.sh`)
+    mine=$(ancestors)
     for p in /proc/[0-9]*; do
+      [[ $mine == *" ${p#/proc/} "* ]] && continue
       cmd=$(tr '\0' ' ' 2>/dev/null <"$p/cmdline") || continue
       cwd=$(readlink "$p/cwd" 2>/dev/null) || cwd=""
       if [[ $cmd == *"$main/scripts/data/"* || ($cwd == "$main" && $cmd == *" scripts/data/"*) ]]; then
@@ -141,19 +161,14 @@ if ((switch)); then
   # Holds every slot of the queue (heavy-lock.sh gave us one): running jobs finish first,
   # waiting ones start after the switch. Ours are held by an ancestor, heavy-lock.sh.
   heavy="${OWM_HEAVY_DIR:-${XDG_RUNTIME_DIR:-/tmp/owm-$UID}/openwebmap-heavy}"
-  ancestors=" " pid=$$
-  while ((pid > 1)); do
-    ancestors+="$pid "
-    pid=$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ') || break
-    [[ -n $pid ]] || break
-  done
+  mine=$(ancestors)
   mkdir -p "$heavy" && : >>"$heavy/slot-1.lock" && : >>"$heavy/slot-2.lock"
   deadline=$((SECONDS + ${OWM_UPDATE_STACK_SLOT_WAIT:-2700}))
   for f in "$heavy"/slot-*.lock; do
     exec {fd}>>"$f"
     flock -n "$fd" && continue
-    holder=$(sed -n 's/^pid \([0-9]*\).*/\1/p' "${f%.lock}.info" 2>/dev/null)
-    [[ -n $holder && $ancestors == *" $holder "* ]] && continue
+    holder=$(sed -n 's/^pid \([0-9]*\).*/\1/p' "${f%.lock}.info" 2>/dev/null || true)
+    [[ -n $holder && $mine == *" $holder "* ]] && continue
     say "waiting for the heavy job in ${f##*/} to end: $(cat "${f%.lock}.info" 2>/dev/null || echo "?")"
     flock -w $((deadline > SECONDS ? deadline - SECONDS : 1)) "$fd" ||
       fail "heavy jobs held the queue for $((${OWM_UPDATE_STACK_SLOT_WAIT:-2700} / 60)) min: nothing changed, try again later" 75
@@ -216,9 +231,6 @@ say "the stack runs ${before:-?}; updating to origin/main $short (committed $(gi
 # every service that runs (MOTIS, Photon too: their settings may change with the compose files)
 mapfile -t up < <(docker ps --filter "label=com.docker.compose.project=$STACK_PROJECT" \
   --format '{{.Label "com.docker.compose.service"}}' | sort -u)
-for svc in "${STACK_SERVICES[@]}"; do
-  [[ " ${up[*]} " == *" $svc "* ]] || say "$svc doesn't run (stopped for a dev process?): left as it is"
-done
 
 # the files each service runs with now, for a rollback
 files_of() {
@@ -227,7 +239,11 @@ files_of() {
     --filter "label=com.docker.compose.service=$1" \
     --format '{{.Label "com.docker.compose.project.config_files"}}' | head -n 1)
   IFS=, read -ra paths <<<"${label:-$main/infra/docker-compose.yml}"
-  for f in "${paths[@]}"; do printf -- '-f %s ' "$main/infra/${f##*/}"; done
+  # (not an earlier rollback's data/.update-stack/rollback.yml: the new one replaces it)
+  for f in "${paths[@]}"; do
+    [[ -f $main/infra/${f##*/} ]] && printf -- '-f %s ' "$main/infra/${f##*/}"
+  done
+  return 0
 }
 : >"$state/files.before"
 for svc in "${up[@]}"; do printf '%s\t%s\n' "$svc" "$(files_of "$svc")" >>"$state/files.before"; done
@@ -235,7 +251,7 @@ for svc in "${up[@]}"; do printf '%s\t%s\n' "$svc" "$(files_of "$svc")" >>"$stat
 # memory limits: the size file the stack runs with, else by RAM
 size=${OWM_STACK_SIZE:-}
 if [[ -z $size ]]; then
-  size=$(grep -o 'compose\.[0-9]*gb\.yml' "$state/files.before" | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }')
+  size=$({ grep -o 'compose\.[0-9]*gb\.yml' "$state/files.before" || true; } | sort | uniq -c | sort -rn | awk 'NR == 1 { print $2 }')
   size=${size#compose.} size=${size%.yml}
 fi
 if [[ -z $size ]]; then
@@ -244,6 +260,26 @@ if [[ -z $size ]]; then
 fi
 [[ -f $main/infra/compose.$size.yml ]] || fail "no infra/compose.$size.yml (OWM_STACK_SIZE: 8gb, 12gb or 16gb)"
 files=(-f "$main/infra/docker-compose.yml" -f "$main/infra/compose.$size.yml" -f "$main/infra/compose.images.yml")
+
+# The new version's services: one that runs but is gone from the compose files stays as it
+# is, one that is new is named (not started: a stack without traffic/places is deliberate).
+mapfile -t known < <(OWM_IMAGES=${OWM_IMAGES:-x} OWM_VERSION=$target docker compose -p "$STACK_PROJECT" \
+  "${files[@]}" --profile '*' config --services 2>/dev/null)
+((${#known[@]})) || fail "docker compose config fails with the new compose files (nothing changed)"
+kept=()
+for svc in "${up[@]}"; do
+  if [[ " ${known[*]} " == *" $svc "* ]]; then kept+=("$svc"); else say "$svc runs but the new version has no such service: left as it is"; fi
+done
+up=("${kept[@]}")
+existing=$(docker ps -a --filter "label=com.docker.compose.project=$STACK_PROJECT" --format '{{.Label "com.docker.compose.service"}}')
+for svc in "${known[@]}"; do
+  [[ " ${up[*]} " == *" $svc "* || $svc == photon ]] && continue
+  if [[ $'\n'$existing$'\n' == *$'\n'$svc$'\n'* ]]; then
+    say "$svc is stopped (for a dev process?): left as it is"
+  else
+    say "$svc is new or was never started here: start it in $main/infra with docker compose -f docker-compose.yml -f compose.$size.yml -f compose.images.yml up -d $svc"
+  fi
+done
 
 # --- images: CI's, else built here ---------------------------------------------------------
 OWM_IMAGES=${OWM_IMAGES:-$(env_get OWM_IMAGES)}
@@ -261,7 +297,8 @@ find_images() {
     docker image inspect "$img" >/dev/null 2>&1 && continue
     if out=$(timeout 60 docker manifest inspect "$img" 2>&1 >/dev/null); then
       pull+=("$img")
-    elif [[ $out == *"manifest unknown"* || $out == *"not found"* ]]; then
+    # (denied: a service's first image, its package doesn't exist yet)
+    elif [[ $out == *"manifest unknown"* || $out == *"not found"* || $out == *denied* ]]; then
       missing+=("$svc")
     else
       fail "can't reach the registry for $img: ${out##*$'\n'} (nothing changed)"
@@ -348,14 +385,6 @@ if ((${#required[@]})); then
   for r in "${required[@]}"; do echo "data (required): $r"; done
   for r in "${recommended[@]}"; do echo "data: $r"; done
   exit 3
-fi
-
-# --- the web app: only a gateway that mounts the checkout's build needs it --------------------
-if OWM_IMAGES=$OWM_IMAGES OWM_VERSION=$target docker compose -p "$STACK_PROJECT" "${files[@]}" config gateway 2>/dev/null |
-  grep -q 'apps/web/dist'; then
-  say "the gateway mounts apps/web/dist: building the web app in $main"
-  (cd "$main" && "$here/heavy-lock.sh" -- pnpm --filter @openwebmap/web build) >"$DATA/logs/update-stack-web.log" 2>&1 ||
-    fail "the web app's build failed ($DATA/logs/update-stack-web.log); the old version runs"
 fi
 
 # --- rollback: each service's image as it runs now, under a name of its own ------------------

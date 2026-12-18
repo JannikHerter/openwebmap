@@ -46,7 +46,8 @@ function write(path: string, body: string) {
 }
 
 /** The stub docker. State: running (service <tab> revision), images (local image names),
- * registry (pushed image names), calls (one line per call). Flags: index-bad (the geocoder
+ * registry (pushed image names), config_files (the containers' compose files label), calls
+ * (one line per call). Flags: index-bad (the geocoder
  * can't read the index). `compose up` sets the running revision to infra/.env's OWM_VERSION,
  * or back to A with the rollback file. */
 const DOCKER = `#!/usr/bin/env bash
@@ -57,7 +58,7 @@ case $1 in
   ps)
     case $args in
       *'{{.Names}}'*) while IFS=$'\\t' read -r s r; do printf '%s\\topenwebmap-%s-1\\trunning\\tUp 1 minute\\n' "$s" "$s"; done <"$T/running" ;;
-      *config_files*) echo "/elsewhere/infra/docker-compose.yml,/elsewhere/infra/compose.16gb.yml" ;;
+      *config_files*) cat "$T/config_files" 2>/dev/null || echo "/elsewhere/infra/docker-compose.yml,/elsewhere/infra/compose.16gb.yml" ;;
       *'{{.ID}}'*) echo cid ;;
       *image.revision*) cat "$T/running" ;;
       *) cut -f 1 "$T/running" ;;
@@ -71,7 +72,7 @@ case $1 in
   compose)
     case $args in
       *"config --images"*) echo "$IMAGES_PREFIX/places:x" ;;
-      *"config gateway"*) echo "volumes: ../data/tiles" ;;
+      *"config --services"*) printf '%s\n' geocoder traffic places transit valhalla gateway motis photon ;;
       *" up "*)
         if [[ $args == *rollback.yml* ]]; then v=@COMMIT_A@; touch "$T/rolled-back"
         else v=$(sed -n 's/^OWM_VERSION=//p' "@MAIN@/infra/.env"); fi
@@ -209,6 +210,22 @@ describe("update-stack.sh", () => {
     expect(again.code).toBe(0);
     expect(again.out).toContain("nothing to do");
     expect(calls().match(/ up -d/g)).toHaveLength(1);
+  });
+
+  it("takes the size file by RAM for a stack started without one, after an earlier rollback", async () => {
+    // pnpm infra:up's files, and the rollback file an earlier failed update left in the label
+    writeFileSync(
+      join(tmp, "stub/config_files"),
+      `/elsewhere/infra/docker-compose.yml,${main}/data/.update-stack/rollback.yml\n`,
+    );
+    const r = await run();
+    expect(r.code, r.out).toBe(0);
+    expect(calls()).toMatch(
+      /-f \S+\/compose\.(8|12|16)gb\.yml -f \S+\/compose\.images\.yml --profile traffic/,
+    );
+    expect(readFileSync(join(main, "data/.update-stack/files.before"), "utf8")).not.toContain(
+      "rollback.yml",
+    );
   });
 
   it("refuses a main checkout with changes, and changes nothing", async () => {
