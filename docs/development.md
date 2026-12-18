@@ -6,6 +6,8 @@
   Node 25.0.0 crashes the Vite dev server under load ("Lazy deopt after a fast API call…" in
   `Buffer.byteLength`), which e2e runs then see as `ERR_CONNECTION_REFUSED`.
 - Docker with the Compose plugin (`docker compose version`)
+- On Linux, `pasta` (package `passt`, often installed with Podman): the web e2e tests run in
+  a network namespace of their own ([E2e and Docker](#e2e-and-docker))
 - ~75 GB free disk (~100 GB with public transport), 16 GB RAM (32 GB recommended while building the routing graph)
 
 ## First-time setup
@@ -270,7 +272,7 @@ memory after a job releases its slot.
   cat > data/verify.sh <<'EOF'
   #!/usr/bin/env bash
   set -e
-  pnpm --filter @openwebmap/web exec playwright test e2e/features.e2e.ts -g "search"
+  pnpm --filter @openwebmap/web test:e2e e2e/features.e2e.ts -g "search"
   apps/android/scripts/light-avd.sh emulator-5580
   EOF
   chmod +x data/verify.sh
@@ -648,12 +650,11 @@ changes format, refresh the fixture and fix the parser.
 
 The e2e tests import `test` and `expect` from `apps/web/e2e/fixtures.ts`, not from
 `@playwright/test`. After each `page.goto()`/`reload()` it waits until the dev build has
-loaded all of its lazily loaded code (and loads the page again when the network dropped one
-of its modules), so an assertion's 5 s only wait for the app, however busy the machine is. Wait for a condition, never for time: `mapIdle(page)` before reading or
+loaded all of its lazily loaded code, so an assertion's 5 s only wait for the app, however
+busy the machine is. Wait for a condition, never for time: `mapIdle(page)` before reading or
 clicking the map, `waitForResponse`, a count of events. A failure the environment caused is
-tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (seen
-in bursts while other worktrees ran Docker containers), or a service's rate limit answered
-429.
+tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (only
+outside a network of its own, below), or a service's rate limit answered 429.
 
 All tests of all worktrees are one client to the services: the Docker host's address,
 through the gateway. A test got a 429 when the tests before it, or a full run in the other
@@ -667,6 +668,50 @@ an hour, all worktrees together: the live-location test starts two shares per ru
 reviews. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
 recreate the containers afterwards with the `-f` files the stack runs with
 ([The Docker stack](#the-docker-stack)).
+
+### E2e and Docker
+
+Chrome aborts every request still waiting for a connection, with `net::ERR_NETWORK_CHANGED`,
+when any interface of the machine gains or loses an address. Chrome has no switch for it. On
+a machine where other worktrees use Docker, that happens all the time:
+
+- a container that runs for more than a moment, at its start and at its end: its veth gets an
+  IPv6 link-local address (`fe80::…`) and loses it again (one that exits at once doesn't);
+- `docker network create` and `docker network rm` (a bridge's address).
+
+Only the requests queued behind Chrome's six connections per host fail, so the dev server,
+which serves the app as hundreds of modules, was hit hardest: a dropped module that
+`src/main.tsx` imports left the page on its boot screen, a dropped view never appeared.
+`e2e/fixtures.ts` used to load the page again when that happened.
+
+So `test:e2e` and `test:e2e:prod` run Playwright, its test server and Chrome in a network
+namespace of their own (`scripts/dev/own-network.sh`: `unshare`, connected by `pasta`).
+Inside, the network is a copy taken at the start, which nothing on the host changes. The
+host's TCP ports listening on 127.0.0.1 are forwarded in (the gateway on :8080, a dev server
+that runs already: Vite listens there), and the internet works through pasta. Ports that open
+inside aren't forwarded out. Without pasta or
+unprivileged user namespaces the script says so and runs the tests on the machine's network.
+CI needs none: nothing there starts containers during a run. `OWM_OWN_NETWORK=0` turns it off.
+A plain `playwright test` doesn't go through it; the tests warn then.
+
+Measured on 2026-12-18 (`smoke` and `keyboard`, desktop, one worker, while a loop started and
+stopped a container every ~5 s):
+
+| Run | Requests aborted | Tests failed |
+|---|---|---|
+| dev server, the fixture reloading pages (before) | 60, in 5 tests | 0 (5 tests needed a reload) |
+| dev server, no reload, machine's network | 48, in 2 tests | 2 |
+| dev server, own network | 0 | 0 |
+| test bundle, own network | 0 | 0 |
+
+The test bundle (the default on Linux) makes far fewer requests at once: on the machine's
+network it lost none in that run, but a lazy chunk or a tile could still be dropped. A page
+that kept 40 requests in flight lost 34 of them at each container start or stop on the
+machine's network, and none of 1195 in a minute in its own. The whole suite (desktop and
+mobile, 221 containers during the run) had no request dropped in its own network.
+
+The namespace's interface has no IPv6: its link-local address would appear a moment after
+the tests started, and Chrome would drop their first requests for it.
 
 ## Troubleshooting
 

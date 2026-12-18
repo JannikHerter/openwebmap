@@ -205,7 +205,9 @@ then every thread pays for reruns and a fix of its own.
   APK) with `scripts/ci/perf-budgets.json` and lists each against main. Over budget: shrink
   it, or raise the budget in a commit of its own with the reason in the PR
   (docs/development.md#performance-budgets).
-- Run `test:e2e` directly. It starts and stops its own server inside the slot. For manual
+- Run `test:e2e` directly, not `playwright test`: it starts and stops its own server inside
+  the slot, in a network namespace of its own (`scripts/dev/own-network.sh`, needs `pasta`),
+  where other worktrees' Docker containers can't make Chrome drop requests. For manual
   agent work use `pnpm dev:web:agent`, close it when done, and open http://localhost:5173 (in a worktree: the URL `dev-url`
   prints). Add `?simulate=1` to the URL to simulate driving along a route in navigation mode.
 

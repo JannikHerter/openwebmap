@@ -29,9 +29,11 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  *    sources panel) one after a full run in the machine's other e2e slot had used up the
  *    traffic service's limit: mostly on phones, whose tests run after the desktop ones.
  * 5. A failed test says when the environment had a hand in it: Chrome aborted requests with
- *    ERR_NETWORK_CHANGED (it drops every open connection when it sees the machine's network
- *    change; seen in bursts while other worktrees ran Docker containers), or one of our
- *    services refused a request with 429 (its per-client rate limit: all tests are one client).
+ *    ERR_NETWORK_CHANGED (it drops the requests waiting for a connection when an interface of
+ *    the machine gains or loses an address, as a Docker container's does when it starts or
+ *    stops: only where `test:e2e` couldn't run in a network of its own, own-network.sh), or
+ *    one of our services refused a request with 429 (its per-client rate limit: all tests are
+ *    one client).
  *
  * And the `devBuild` fixture: whether the server under test serves the dev build (which has
  * `window.__owmMap` and `__owmLoadAll`), asked from the server, not from OWM_BASE_URL. That
@@ -62,20 +64,12 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
         const { goto, reload } = proto;
         proto.goto = async function (this: Page, ...args: Parameters<Page["goto"]>) {
           const response = await goto.apply(this, args);
-          await codeLoaded(this, async () => {
-            // LiveShare removes the key at startup. Restore the original link in the same
-            // history entry only when the fixture retries a dropped module.
-            const [url] = args;
-            if (url.includes("?live=") && url.includes("#k=")) {
-              await this.evaluate((link) => history.replaceState(history.state, "", link), url);
-            }
-            return reload.call(this);
-          });
+          await codeLoaded(this);
           return response;
         };
         proto.reload = async function (this: Page, ...args: Parameters<Page["reload"]>) {
           const response = await reload.apply(this, args);
-          await codeLoaded(this, () => reload.call(this));
+          await codeLoaded(this);
           return response;
         };
       }
@@ -198,59 +192,40 @@ export async function retryRateLimit(
 }
 
 /**
- * Waits until the dev build has loaded all of its lazily loaded code (src/main.tsx). When the
- * network drops a module request (ERR_NETWORK_CHANGED), the page is loaded again, as the app
- * does itself for its users (src/lib/lazy.ts; that reload ends this page too). The same when
- * a module the entry imports statically was dropped: then src/main.tsx never ran, the page
- * keeps its boot screen for good and has no `__owmLoadAll` to wait for (a test failed on the
- * boot screen that way). The test has done nothing on the page yet.
+ * Waits until the dev build has loaded all of its lazily loaded code (src/main.tsx). The app may
+ * load the page again as it starts (a share of one of its own links, src/lib/shareTarget.ts):
+ * then the wait goes on in the new page. A page that has the app's entry but no `__owmLoadAll`
+ * fails here instead of on the boot screen: src/main.tsx didn't run. The embed and the
+ * production build have neither: nothing to wait for.
  *
- * The app may be loading the page again at the same moment (a dropped view it renders), and
- * then one page load cancels the other: Chrome aborts the older one (ERR_ABORTED), and
- * Playwright's reload fails for either, its own or the app's. The newer one still loads.
+ * Nothing here loads the page again for a module request the network dropped: `test:e2e` runs
+ * in a network of its own (scripts/dev/own-network.sh), where Docker containers starting and
+ * stopping on the machine don't make Chrome drop requests.
  */
-async function codeLoaded(page: Page, reload: () => Promise<unknown>): Promise<void> {
-  const reloadPage = async () => {
-    // armed first: the page load that replaces a cancelled one may be quick
-    const loaded = page.waitForEvent("load");
-    loaded.catch(() => {}); // (unused when the reload fails otherwise: the page closes)
-    try {
-      await reload();
-    } catch (err) {
-      if (!(err instanceof Error && err.message.includes("net::ERR_ABORTED"))) throw err;
-      await loaded;
-    }
-  };
-  let again: (() => Promise<unknown>) | undefined;
+async function codeLoaded(page: Page): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
-      await again?.();
       const entryRan = await page.evaluate(async () => {
         const app = window as unknown as { __owmLoadAll?: () => Promise<unknown> };
         if (app.__owmLoadAll) {
           await app.__owmLoadAll();
           return true;
         }
-        // not the app's page (the embed, the production build) or the entry did not run. A dev
-        // server that saw a file change since it started names it "/src/main.tsx?t=<time>".
+        // A dev server that saw a file change since it started names it "/src/main.tsx?t=<time>".
         return !document.querySelector(
           'script[type="module"][src^="/src/main.tsx"],meta[name="owm-e2e"]',
         );
       });
-      if (entryRan) return;
-      if (attempt === 3)
+      if (!entryRan)
         throw new Error(
-          "src/main.tsx did not run in 3 page loads: a module it imports failed to load, or it threw",
+          "src/main.tsx did not run: a module it imports failed to load, or it threw",
         );
-      again = reloadPage;
+      return;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      const dropped = /Failed to fetch dynamically imported module|ERR_NETWORK_CHANGED/.test(
-        message,
-      );
-      const reloaded = message.includes("Execution context was destroyed");
-      if (attempt === 3 || !(dropped || reloaded)) throw err;
-      again = dropped ? reloadPage : () => page.waitForLoadState();
+      const reloaded =
+        err instanceof Error && err.message.includes("Execution context was destroyed");
+      if (attempt === 3 || !reloaded) throw err;
+      await page.waitForLoadState();
     }
   }
 }
