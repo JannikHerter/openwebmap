@@ -16,7 +16,8 @@
 # - Data: when the new version needs data this machine doesn't have (a search index it can't
 #   read, a missing routing graph …), the stack keeps running the old version and the data
 #   script to run in the main checkout is printed (exit 3). Data that only a feature needs
-#   (road shields, Overture places) is printed as "data:" lines after the update.
+#   (road shields, Overture places, a basemap that covers the whole region) is printed as
+#   "data:" lines after the update.
 # - The switch holds every slot of heavy-lock.sh's queue: running heavy jobs (e2e tests,
 #   builds) finish first, none starts while services restart. Only the services that run
 #   are recreated: one stopped for a dev process (pnpm dev:traffic) stays stopped.
@@ -375,6 +376,31 @@ done < <(OWM_IMAGES=$OWM_IMAGES OWM_VERSION=$target docker compose -p "$STACK_PR
   need recommended "the road shields (data/tiles/shields.pmtiles; the map has none without)" "scripts/data/build-shields.sh"
 [[ -s $DATA/tiles/terrain.pmtiles ]] ||
   need recommended "the terrain (data/tiles/terrain.pmtiles: hillshade, heights)" "scripts/data/download.sh terrain"
+# The basemap and the terrain are cut to the region's box (regions.sh): files from before a
+# country was added still exist, but the map lacks its streets or hills.
+# tiles_lack <file>: prints the file's box when it doesn't cover the region's. Both are
+# west,south,east,north; a PMTiles v3 header has its own as four int32 (degrees × 10^7) at byte
+# 102. Anything else (no such file, another format) prints nothing: the checks above are for that.
+# With TILES_REGION the files follow an outline, not the box: not checked.
+region_box=$(
+  # shellcheck source=/dev/null
+  source "$main/scripts/data/regions.sh" 2>/dev/null && [[ -z ${TILES_REGION:-} ]] && echo "${TILES_BBOX:-}"
+) || region_box=""
+tiles_lack() {
+  [[ -n $region_box && -s $1 && $(head -c 8 "$1" | od -An -t x1 | tr -d ' \n') == 504d54696c657303 ]] || return 0
+  od -An -v -t d4 -j 102 -N 16 "$1" | LC_ALL=C awk -v box="$region_box" '
+    { split(box, r, ","); e = 0.001 # (rounding)
+      for (i = 1; i <= 4; i++) b[i] = $i / 1e7
+      if (b[1] > r[1] + e || b[2] > r[2] + e || b[3] < r[3] - e || b[4] < r[4] - e)
+        printf "%g,%g,%g,%g", b[1], b[2], b[3], b[4] }'
+}
+box=$(tiles_lack "$DATA/tiles/basemap.pmtiles")
+[[ -z $box ]] ||
+  need recommended "the basemap of the whole region (data/tiles/basemap.pmtiles covers $box, the region is $region_box)" "scripts/data/download.sh tiles"
+box=$(tiles_lack "$DATA/tiles/terrain.pmtiles")
+# (FORCE=1: the script keeps a file younger than 90 days, whatever it covers)
+[[ -z $box ]] ||
+  need recommended "the terrain of the whole region (data/tiles/terrain.pmtiles covers $box, the region is $region_box)" "FORCE=1 scripts/data/download.sh terrain"
 [[ -s $DATA/tiles/carparks.json && -s $DATA/tiles/hiking-routes.json ]] ||
   need recommended "park-and-ride car parks and hiking routes (data/tiles/carparks.json, hiking-routes.json)" "scripts/data/build-overlays.sh"
 overture="$DATA/overture/search/places.jsonl"

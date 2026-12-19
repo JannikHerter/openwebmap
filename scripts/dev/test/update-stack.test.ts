@@ -112,7 +112,7 @@ beforeEach(() => {
   write(join(dev, "infra/docker-compose.yml"), "services: {}\n");
   for (const f of ["compose.8gb.yml", "compose.12gb.yml", "compose.16gb.yml", "compose.images.yml"])
     write(join(dev, "infra", f), "services: {}\n");
-  write(join(dev, ".gitignore"), "data/\ninfra/.env\n");
+  write(join(dev, ".gitignore"), "/data/\ninfra/.env\n");
   git(dev, "add", "-A");
   git(dev, "commit", "-qm", "A");
   git(dev, "push", "-q", "origin", "HEAD:main");
@@ -247,6 +247,39 @@ describe("update-stack.sh", () => {
     expect(calls()).not.toContain(" up -d");
     expect(running()).toContain(commitA);
     expect(envFile()).not.toContain("OWM_VERSION");
+  });
+
+  it("says which map files don't cover the whole region, and updates anyway", async () => {
+    // a PMTiles v3 header: its box as int32 degrees × 10^7 at byte 102
+    const tiles = (file: string, ...box: number[]) => {
+      const header = Buffer.alloc(127);
+      header.write("PMTiles");
+      header[7] = 3;
+      box.forEach((deg, i) => {
+        header.writeInt32LE(Math.trunc(deg * 1e7), 102 + 4 * i);
+      });
+      writeFileSync(join(main, "data/tiles", file), header);
+    };
+    write(join(dev, "scripts/data/regions.sh"), 'TILES_BBOX="-2.5,45.8,17.2,55.1"\n');
+    git(dev, "add", "-A");
+    git(dev, "commit", "-qm", "C");
+    git(dev, "push", "-q", "origin", "HEAD:main");
+    const images = ["geocoder", "traffic", "places", "transit", "valhalla", "gateway"];
+    const head = git(dev, "rev-parse", "HEAD");
+    writeFileSync(
+      join(tmp, "stub/registry"),
+      images.map((s) => `${IMAGES}/${s}:${head}`).join("\n"),
+    );
+    // from before a country was added in the south, and one that covers the region
+    tiles("terrain.pmtiles", -2.5, 47.2, 17.2, 55.1);
+    tiles("basemap.pmtiles", -2.5, 45.8, 17.2, 55.1);
+    const r = await run();
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain(
+      "data: the terrain of the whole region (data/tiles/terrain.pmtiles covers -2.5,47.2,17.2,55.1, the region is -2.5,45.8,17.2,55.1) → FORCE=1 scripts/data/download.sh terrain",
+    );
+    expect(r.out).not.toContain("the basemap of the whole region");
+    expect(running()).toContain(head);
   });
 
   it("builds the images here when CI hasn't pushed them yet", async () => {

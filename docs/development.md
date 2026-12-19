@@ -115,7 +115,8 @@ services that run with the memory limits the stack had (else by RAM: 32 GB → `
 e2e tests and builds finish first; it takes ~1 min. When the new version needs data the
 machine lacks (a search index the new geocoder can't read, no routing graph …) the stack keeps
 the old version and the script prints the data script to run in the main checkout (exit 3);
-data only a feature needs (road shields, Overture places) is printed as `data:` lines after the
+data only a feature needs (road shields, Overture places, a basemap or terrain that covers the
+whole region of `regions.sh`) is printed as `data:` lines after the
 update. When the new version doesn't answer `wait-stack.sh`, the services get their previous
 images and settings back (exit 2). A service that doesn't run (stopped for `pnpm
 dev:traffic`) is left alone. Its log: `data/logs/update-stack.log` in the main checkout.
