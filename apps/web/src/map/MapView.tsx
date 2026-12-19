@@ -16,7 +16,7 @@ import { addPill } from "./pill.ts";
 import { pmtilesTile, prepareDirectory } from "./pmtiles.ts";
 import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
 import { retryBusyImagery } from "./retryImagery.ts";
-import { syncPixelRatio } from "./software.ts";
+import { sharpenAtRest, syncPixelRatio } from "./software.ts";
 import {
   BASEMAP_PATH,
   BASEMAP_SOURCE,
@@ -187,14 +187,9 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     };
   }, [map, layers.globe]);
 
-  // Lite resolution, kept up to date with the window size and the setting.
   useEffect(() => {
-    const apply = () => syncPixelRatio(map, lite);
-    apply();
-    map.on("resize", apply);
-    return () => {
-      map.off("resize", apply);
-    };
+    syncPixelRatio(map, lite);
+    return lite ? sharpenAtRest(map) : undefined;
   }, [map, lite]);
 
   return null;

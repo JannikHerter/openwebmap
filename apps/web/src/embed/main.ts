@@ -6,7 +6,12 @@ import { bboxOf, type LngLat } from "../lib/geo.ts";
 import { direction, language, languageReady, t } from "../lib/i18n.ts";
 import { loadGl } from "../map/gl.ts";
 import { pmtilesTile } from "../map/pmtiles.ts";
-import { litePixelRatio, syncPixelRatio, usesSoftwareRendering } from "../map/software.ts";
+import {
+  litePixelRatio,
+  sharpenAtRest,
+  syncPixelRatio,
+  usesSoftwareRendering,
+} from "../map/software.ts";
 import {
   BASEMAP_SOURCE,
   buildStyle,
@@ -218,6 +223,7 @@ async function start() {
   // Use this map's renderer and resolve its full resolution before the first frame.
   const lite = usesSoftwareRendering(map.getCanvas());
   syncPixelRatio(map, lite);
+  if (lite) sharpenAtRest(map);
   const style = () =>
     buildStyle({ dark: isDark(), base: "map", terrain: false, terrain3d: false, lite });
   map.setStyle(style());

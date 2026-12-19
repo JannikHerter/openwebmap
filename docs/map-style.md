@@ -201,6 +201,15 @@ or a curve that starts above 5 cut to its first value), and the ground under the
 imagery (land use, water, earth) and the casings end there. Shields and one-way arrows keep
 their look. The Android app ships `satellite.json` and `satellite-dark.json`.
 
+## The lite map
+
+Where the browser draws WebGL on the CPU (no graphics driver, for example a Flatpak browser
+whose NVIDIA runtime is older than the driver) or with Settings → Map detail → Light, the map
+is simpler (`lite` in `buildStyle`). It is also drawn at Full HD at most while it moves, and
+with the screen's own pixels once it rests (up to 2560 × 1440, `sharpenAtRest` in
+`src/map/software.ts`). If labels look smeared at rest, check that first: Settings says when
+the CPU draws the map.
+
 ## Changing the style
 
 1. Edit `palette.ts`, `layers.ts`, `pois.ts` or `shields.ts`.

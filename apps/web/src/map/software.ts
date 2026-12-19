@@ -9,6 +9,10 @@ const SOFTWARE_RENDERER = /llvmpipe|softpipe|swiftshader|swrast|software|basic r
 /** Full HD: what software WebGL can still move at a usable frame rate. */
 const LITE_MAX_PIXELS = 1920 * 1080;
 const LITE_MIN_RATIO = 0.75;
+/** At rest a frame is drawn once, not 60 times a second: a 1440p screen's own pixels. */
+const RESTING_MAX_PIXELS = 2560 * 1440;
+/** Sharp this long after a move even when the map never goes idle (a slow tile, an animation). */
+const REST_MS = 1000;
 
 export function isSoftwareRenderer(name: string): boolean {
   return SOFTWARE_RENDERER.test(name);
@@ -38,8 +42,9 @@ export function usesSoftwareRendering(canvas?: HTMLCanvasElement): boolean {
 }
 
 /**
- * Canvas resolution for the lite map, or undefined to follow the screen. No high-DPI, and
- * large windows are drawn at up to Full HD (software WebGL slows down with every pixel).
+ * Canvas resolution for the lite map while it moves, or undefined to follow the screen. No
+ * high-DPI, and large windows are drawn at up to Full HD (software WebGL slows down with
+ * every pixel).
  */
 export function litePixelRatio(width: number, height: number, dpr: number): number | undefined {
   const fit = Math.sqrt(LITE_MAX_PIXELS / Math.max(1, width * height));
@@ -47,7 +52,73 @@ export function litePixelRatio(width: number, height: number, dpr: number): numb
   return ratio < dpr ? ratio : undefined;
 }
 
-/** Adjust a live canvas when we know its renderer, on resize and when the setting changes. */
+/**
+ * The lite map's resolution once it has come to rest: the screen's own where a single frame
+ * allows it, and never below one pixel per CSS pixel. Stretching a smaller canvas over the
+ * window smears the labels.
+ */
+export function restingPixelRatio(width: number, height: number, dpr: number): number {
+  const fit = Math.sqrt(RESTING_MAX_PIXELS / Math.max(1, width * height));
+  return Math.min(dpr, Math.max(1, fit));
+}
+
+/**
+ * Draws the lite map coarsely while it moves and sharply at rest. Returns how to stop that.
+ *
+ * Uses MapLibre's internals (6.19): the public setPixelRatio() also stops gestures and sends
+ * movestart, moveend and resize, as if the visitor had moved the map or resized the window.
+ */
+export function sharpenAtRest(map: MapLibreMap): () => void {
+  let coarse = true;
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const draw = () => {
+    if (stopped) return;
+    const { clientWidth, clientHeight } = map.getContainer();
+    const dpr = window.devicePixelRatio;
+    const ratio = coarse
+      ? (litePixelRatio(clientWidth, clientHeight, dpr) ?? dpr)
+      : restingPixelRatio(clientWidth, clientHeight, dpr);
+    if (map.getPixelRatio() === ratio) return;
+    // null follows the screen, as in syncPixelRatio
+    map._overridePixelRatio = ratio === dpr ? null : ratio;
+    map._resizeInternal(false);
+  };
+  const change = (to: boolean) => {
+    coarse = to;
+    // right before the next frame is drawn: resizing a canvas clears it
+    map._requestRenderFrame(draw);
+  };
+  const onMove = () => {
+    clearTimeout(timer);
+    change(true);
+  };
+  const onRest = () => {
+    clearTimeout(timer);
+    // only once: the frame it asks for ends in the next "idle"
+    if (coarse && !map.isMoving()) change(false);
+  };
+  const onMoveEnd = () => {
+    clearTimeout(timer);
+    timer = setTimeout(onRest, REST_MS);
+  };
+
+  // a new window size comes with a movestart and moveend of its own
+  map.on("movestart", onMove);
+  map.on("moveend", onMoveEnd);
+  map.on("idle", onRest);
+  onMoveEnd();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    map.off("movestart", onMove);
+    map.off("moveend", onMoveEnd);
+    map.off("idle", onRest);
+  };
+}
+
+/** Adjust a live canvas when we know its renderer, at startup and when the setting changes. */
 export function syncPixelRatio(map: MapLibreMap, lite: boolean) {
   const container = map.getContainer();
   const ratio = lite
