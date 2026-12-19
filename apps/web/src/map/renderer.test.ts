@@ -155,6 +155,18 @@ describe("sharpenAtRest", () => {
     expect(map.resizes).toBe(0);
   });
 
+  it("stays sharp when the map jumps, as in navigation without animation", () => {
+    const map = fakeMap();
+    attach(map);
+    vi.runAllTimers();
+    map.frame();
+    map.start();
+    map.end();
+    map.frame();
+    expect(map.getPixelRatio()).toBe(1);
+    expect(map.resizes).toBe(1);
+  });
+
   it("gets sharp without an idle map, but not in the middle of the next move", () => {
     const map = fakeMap();
     attach(map);

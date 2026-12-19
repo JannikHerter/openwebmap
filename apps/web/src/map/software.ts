@@ -92,18 +92,20 @@ export function sharpenAtRest(map: MapLibreMap): () => void {
     map._overridePixelRatio = ratio === dpr ? null : ratio;
     map._resizeInternal(false);
   };
-  const change = (to: boolean) => {
-    coarse = to;
-    // right before the next frame is drawn: resizing a canvas clears it
-    map._requestRenderFrame(draw);
-  };
+  // Both change it right before the next frame is drawn: resizing a canvas clears it.
   const onMove = () => {
     clearTimers();
-    change(true);
+    map._requestRenderFrame(() => {
+      // A jump is over by now and stays sharp: navigation without animation makes one per fix.
+      if (map.isMoving()) coarse = true;
+      draw();
+    });
   };
   const onRest = () => {
     clearTimers();
-    if (coarse && !map.isMoving()) change(false);
+    if (!coarse || map.isMoving()) return;
+    coarse = false;
+    map._requestRenderFrame(draw);
   };
   const onMoveEnd = () => {
     clearTimeout(restTimer);
