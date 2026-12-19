@@ -113,15 +113,17 @@ describe("sharpenAtRest", () => {
     const map = fakeMap();
     attach(map);
     map.fire("idle");
+    vi.runAllTimers();
     map.frame();
     expect(map.getPixelRatio()).toBe(1);
     map.start();
     map.frame();
     expect(map.getPixelRatio()).toBeCloseTo(0.75, 2);
     map.end();
+    map.fire("idle");
     map.frame();
     expect(map.getPixelRatio()).toBeCloseTo(0.75, 2);
-    map.fire("idle");
+    vi.runAllTimers();
     map.frame();
     expect(map.getPixelRatio()).toBe(1);
   });
@@ -130,10 +132,27 @@ describe("sharpenAtRest", () => {
     const map = fakeMap();
     attach(map);
     map.fire("idle");
+    vi.runAllTimers();
     expect(map.frame()).toBe(1);
     map.fire("idle");
+    vi.runAllTimers();
     expect(map.frame()).toBe(0);
     expect(map.resizes).toBe(1);
+  });
+
+  it("stays coarse between moves that follow each other, as in navigation", () => {
+    const map = fakeMap();
+    attach(map);
+    for (let fix = 0; fix < 5; fix++) {
+      map.start();
+      map.frame();
+      vi.advanceTimersByTime(900);
+      map.end();
+      map.fire("idle");
+      vi.advanceTimersByTime(100);
+      map.frame();
+    }
+    expect(map.resizes).toBe(0);
   });
 
   it("gets sharp without an idle map, but not in the middle of the next move", () => {
@@ -162,6 +181,7 @@ describe("sharpenAtRest", () => {
     const map = fakeMap();
     const stop = attach(map);
     map.fire("idle");
+    vi.runAllTimers();
     stop();
     map.frame();
     map.fire("movestart");

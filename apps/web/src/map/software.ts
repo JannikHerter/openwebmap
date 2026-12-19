@@ -13,6 +13,8 @@ const LITE_MIN_RATIO = 0.75;
 const RESTING_MAX_PIXELS = 2560 * 1440;
 /** Sharp this long after a move even when the map never goes idle (a slow tile, an animation). */
 const REST_MS = 1000;
+/** An idle map may be between two moves: navigation's follow each other after about 100 ms. */
+const IDLE_MS = 300;
 
 export function isSoftwareRenderer(name: string): boolean {
   return SOFTWARE_RENDERER.test(name);
@@ -71,7 +73,12 @@ export function restingPixelRatio(width: number, height: number, dpr: number): n
 export function sharpenAtRest(map: MapLibreMap): () => void {
   let coarse = true;
   let stopped = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let restTimer: ReturnType<typeof setTimeout> | undefined;
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearTimers = () => {
+    clearTimeout(restTimer);
+    clearTimeout(idleTimer);
+  };
 
   const draw = () => {
     if (stopped) return;
@@ -91,30 +98,34 @@ export function sharpenAtRest(map: MapLibreMap): () => void {
     map._requestRenderFrame(draw);
   };
   const onMove = () => {
-    clearTimeout(timer);
+    clearTimers();
     change(true);
   };
   const onRest = () => {
-    clearTimeout(timer);
-    // only once: the frame it asks for ends in the next "idle"
+    clearTimers();
     if (coarse && !map.isMoving()) change(false);
   };
   const onMoveEnd = () => {
-    clearTimeout(timer);
-    timer = setTimeout(onRest, REST_MS);
+    clearTimeout(restTimer);
+    restTimer = setTimeout(onRest, REST_MS);
+  };
+  const onIdle = () => {
+    clearTimeout(idleTimer);
+    // not when it is sharp already: the sharp frame ends in an "idle" too
+    if (coarse) idleTimer = setTimeout(onRest, IDLE_MS);
   };
 
   // a new window size comes with a movestart and moveend of its own
   map.on("movestart", onMove);
   map.on("moveend", onMoveEnd);
-  map.on("idle", onRest);
+  map.on("idle", onIdle);
   onMoveEnd();
   return () => {
     stopped = true;
-    clearTimeout(timer);
+    clearTimers();
     map.off("movestart", onMove);
     map.off("moveend", onMoveEnd);
-    map.off("idle", onRest);
+    map.off("idle", onIdle);
   };
 }
 
