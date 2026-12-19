@@ -261,22 +261,21 @@ test("the light map is drawn coarsely while it moves and sharply at rest", async
       return map.getCanvas().width / map.getContainer().clientWidth;
     });
   await expect.poll(canvas).toBeGreaterThanOrEqual(1);
-  const drawn = await page.evaluate(async () => {
+  await page.evaluate(async () => {
     const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
     const events: string[] = [];
     Object.assign(window, { __events: events });
     for (const type of ["movestart", "moveend", "resize"] as const)
       map.on(type, () => events.push(type));
-    let drawn = Number.POSITIVE_INFINITY;
-    map.on("render", () => {
-      drawn = Math.min(drawn, map.getCanvas().width / map.getContainer().clientWidth);
+    // longer than any frame takes on a busy machine: stopped once it was drawn coarsely
+    map.panBy([300, 0], { duration: 60_000 });
+    await new Promise<void>((resolve) => {
+      map.on("render", () => {
+        if (map.getCanvas().width < map.getContainer().clientWidth) resolve();
+      });
     });
-    map.panBy([300, 0], { duration: 500 });
-    await map.once("moveend");
-    await map.once("idle");
-    return drawn;
+    map.stop();
   });
-  expect(drawn).toBeLessThan(1);
   await expect.poll(canvas).toBeGreaterThanOrEqual(1);
   // changing the resolution is neither a move nor a new window size
   const events = await page.evaluate(() => (window as unknown as { __events: string[] }).__events);
