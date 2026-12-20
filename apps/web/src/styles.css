@@ -3636,6 +3636,10 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.offline-maps {
+  min-inline-size: 0;
+}
+
 .offline-maps .action {
   white-space: normal;
 }
@@ -3648,7 +3652,7 @@ details[open] > summary:not(.plain)::after {
 
 .offline-progress progress {
   flex: 1;
-  min-width: 0;
+  min-inline-size: 1.5em;
 }
 
 .offline-areas {
