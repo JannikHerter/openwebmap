@@ -1110,14 +1110,6 @@ const ATTRIBUTES = {
     tr: "Sigara içilmez",
     ar: "ممنوع التدخين",
   },
-  accessibleToilet: {
-    en: "Accessible toilet",
-    de: "Rollstuhlgerechtes WC",
-    nl: "Aangepast toilet",
-    fr: "Toilettes accessibles",
-    tr: "Engelli tuvaleti",
-    ar: "دورة مياه مهيأة للكراسي المتحركة",
-  },
   toilets: {
     en: "Toilets",
     de: "Toiletten",
@@ -1234,7 +1226,6 @@ export function placeAttributes(tags: Record<string, string>): Attribute[] {
     add("cashOnly", "card");
   }
   if (tags.smoking === "no") add("nonSmoking", "info");
-  if (yes(tags["toilets:wheelchair"])) add("accessibleToilet", "wheelchair");
   return out;
 }
 
