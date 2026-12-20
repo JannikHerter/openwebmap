@@ -70,10 +70,11 @@ internal fun GuidanceVoiceSetting(preferred: String?, onChoose: (String?) -> Uni
     }
     val voices by preview.choices.collectAsStateWithLifecycle()
     val failed by preview.unavailable.collectAsStateWithLifecycle()
+    val sample = stringResource(R.string.voiceSample)
     VoiceDialog(
         language, voices, preferred, failed,
         onChoose = { preview.stop(); onChoose(it) },
-        onTest = { preview.speak(context.getString(R.string.voiceSample), interrupt = true) },
+        onTest = { preview.speak(sample, interrupt = true) },
         onClose = { open = false },
     )
 }
