@@ -49,11 +49,11 @@ function panelRect(): DOMRect | undefined {
  * desktop, the bottom sheet (and the search bar above it) on mobile. Measured from the DOM,
  * so it is right whatever size the sheet currently has.
  */
-export function mapPadding(extra = 40, avoidScale = false): PaddingOptions {
+export function mapPadding(extra = 40, trip = false): PaddingOptions {
   const rect = panelRect();
   const vh = window.innerHeight;
   // The draggable start marker needs its radius and a gap above the scale.
-  const scale = avoidScale
+  const scale = trip
     ? document.querySelector(".maplibregl-ctrl-scale")?.getBoundingClientRect()
     : undefined;
   const aboveScale = scale?.height ? vh - scale.top + 12 : 0;
@@ -87,7 +87,13 @@ export function mapPadding(extra = 40, avoidScale = false): PaddingOptions {
   // The scale sits on the sheet. Keep its clearance relative to the usual
   // sheet height even while the user has opened a taller card.
   const gap = Math.max(16, aboveScale - (vh - rect.top));
-  return { top, bottom: Math.max(extra, vh - sheetTop + gap), left: 24, right: 60 };
+  // 12 px inset, 42 px button and the pin's 15 px half-width plus a gap.
+  const side = trip ? 72 : 60;
+  return {
+    top,
+    bottom: Math.max(extra, vh - sheetTop + gap),
+    ...(direction === "rtl" ? { left: side, right: 24 } : { left: 24, right: side }),
+  };
 }
 
 /** Show a street or transit trip clear of the directions panel. A place's flyTo

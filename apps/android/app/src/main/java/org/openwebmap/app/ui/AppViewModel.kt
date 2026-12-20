@@ -2650,12 +2650,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The trip's places as far as they are known (my location: where the routes were asked from). */
-    fun tripPoints(): List<LngLat> {
-        val s = _ui.value
-        return listOfNotNull(s.from?.lngLat ?: routesFrom) + s.via.map { it.lngLat } + listOfNotNull(s.to?.lngLat)
-    }
-
     // ---- directions ---------------------------------------------------------------------------
 
     /**
@@ -3733,14 +3727,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Where the connections on the screen start (the position, or the chosen start). */
+    /** The requested start (position or chosen place), even when there was no connection. */
     private var transitFrom: LngLat? = null
 
+    /** MOTIS ignores any intermediate stops left over from driving. */
+    fun transitEndpoints(): List<LngLat> = listOfNotNull(transitFrom, _ui.value.to?.lngLat)
+
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
+        transitFrom = start
         try {
             val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
             val plan = c.computeForServer(server) { c.transit.plan(query) }
-            transitFrom = start
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
             _ui.update {

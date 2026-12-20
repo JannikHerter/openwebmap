@@ -10,17 +10,15 @@
 COUNTRY_CODES=() COUNTRY_RELATIONS=() GEOFABRIK_EXTRACTS=() OSM_INPUTS=()
 PHOTON_COUNTRIES=() PHOTON_INPUTS=()
 region_sources() {
-  local photon=${2:-$1} input=${1#europe/}
-  # Cache names also identify the merge in region.inputs. Keep existing European
-  # filenames and retain subdirectories elsewhere to distinguish e.g. two Georgias.
+  local photon=${2:-$1}
+  # download.sh and import-geocoder.sh use the basename of each source path.
   if [[ " ${GEOFABRIK_EXTRACTS[*]} " != *" $1 "* ]]; then
     GEOFABRIK_EXTRACTS+=("$1")
-    OSM_INPUTS+=("${input//\//__}-latest.osm.pbf")
+    OSM_INPUTS+=("${1##*/}-latest.osm.pbf")
   fi
   if [[ " ${PHOTON_COUNTRIES[*]} " != *" $photon "* ]]; then
     PHOTON_COUNTRIES+=("$photon")
-    input=${photon#europe/}
-    PHOTON_INPUTS+=("${input//\//__}.jsonl.zst")
+    PHOTON_INPUTS+=("${photon##*/}.jsonl.zst")
   fi
 }
 country() {

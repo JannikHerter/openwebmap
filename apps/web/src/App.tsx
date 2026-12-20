@@ -62,7 +62,7 @@ const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlac
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
- * Fetches the views most visits open soon (a place's card, directions) once the map has drawn
+ * Fetches the place, directions and nearby results panels once the map has drawn
  * and the browser is idle. If someone starts searching sooner, SearchBar gets a head start.
  */
 function PreloadViews() {
@@ -75,6 +75,7 @@ function PreloadViews() {
       idleId = whenIdle(() => {
         void PlaceCard.preload();
         void DirectionsPanel.preload();
+        void CategoryPanel.preload();
       });
     };
     map.once("idle", preload);

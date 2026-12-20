@@ -35,8 +35,8 @@ jobs:
           source "$region"
           [[ ${#GEOFABRIK_EXTRACTS[@]} == 1 && ${GEOFABRIK_EXTRACTS[0]} == "europe/$COUNTRY" ]]
           [[ ${#COUNTRY_CODES[@]} == 1 && ${#COUNTRY_RELATIONS[@]} == 1 ]]
-          [[ ${#OSM_INPUTS[@]} == 1 && ${OSM_INPUTS[0]} == "$COUNTRY-latest.osm.pbf" ]]
           scripts/data/download.sh osm
+          [[ $(<data/valhalla/region.inputs) == "${OSM_INPUTS[*]}" ]]
           SWAP=0 BUILD_ELEVATION=0 VALHALLA_BUILD_MEMORY=7g scripts/data/build-routing.sh
           cd data/valhalla-next
           du -h valhalla_tiles.tar traffic.tar

@@ -14,19 +14,17 @@ function corners([w, s, e, n]: readonly [number, number, number, number]): Corne
 export const REGION_BOUNDS = corners(REGION_BOX);
 
 /**
- * How far the camera may go on a desktop: the region with a small margin (a Flensburg →
- * Konstanz route fits; beyond the region the map is empty). Phones: PHONE_CAMERA_BOUNDS.
+ * Desktop browsing allows a small margin around the map. Directions and globe
+ * views lift the camera bounds so the whole trip or globe can fit.
  */
 export const CAMERA_BOUNDS: Corners = [
   [REGION_BOUNDS[0][0] - 1, REGION_BOUNDS[0][1] - 1],
   [REGION_BOUNDS[1][0] + 1, REGION_BOUNDS[1][1] + 1],
 ];
 
-/**
- * On a phone the sheet covers the lower half: a fitted Flensburg → Konstanz trip has its
- * map centre near the Alps and the screen's lower edge at about 33° N, under the sheet.
- */
 const [west, south, east, north] = REGION_BOX;
+/** On phones the sheet covers the lower half of the screen. Allow room for
+ * the map to extend under it, including when returning from directions. */
 export const PHONE_CAMERA_BOUNDS: Corners = [
   [Math.min(-20, west - (east - west)), Math.max(-85, Math.min(25, south - (north - south)))],
   [Math.max(35, east + (east - west)), Math.min(85, Math.max(70, north + (north - south)))],

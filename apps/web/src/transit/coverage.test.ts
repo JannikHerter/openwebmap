@@ -23,13 +23,13 @@ describe("outsideTransitCoverage", () => {
       [12.9, 47.72], // Freilassing (next to Salzburg)
     ] as const)
       expect(outsideTransitCoverage([[p[0], p[1]]])).toBeUndefined();
-  });
-
-  it("adding roads does not imply a timetable for the new country", () => {
     const countries: readonly string[] = REGION_CODES;
     expect(outsideTransitCoverage([[3.0573, 50.6292]])).toBe(
       countries.includes("fr") ? "fr" : undefined, // Lille
     );
+  });
+
+  it("uses a general warning for additional countries until they have local timetables", () => {
     expect(timetableNotice("fr", true)).toBe("transitTimetablesMissing");
     expect(timetableNotice("pl", false)).toBe("transitTimetablesMissing");
     expect(timetableNotice("be", false)).toBe("transitNotInBelgium");

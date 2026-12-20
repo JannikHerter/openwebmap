@@ -258,7 +258,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         when {
             ui.routeLoad == RouteLoad.READY && prefs.transit -> {
                 // some trains of the neighbours' feeds may show: the country's own lines are missing
-                val uncovered = outsideTransitCoverage(vm.tripPoints())
+                val uncovered = outsideTransitCoverage(vm.transitEndpoints())
                 if (uncovered != null) {
                     Text(
                         stringResource(
@@ -282,7 +282,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             ui.routeLoad == RouteLoad.LOADING ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitSearching else R.string.routing), loading = true)
             ui.routeLoad == RouteLoad.NO_ROUTE -> {
-                val uncovered = if (prefs.transit) outsideTransitCoverage(vm.tripPoints()) else null
+                val uncovered = if (prefs.transit) outsideTransitCoverage(vm.transitEndpoints()) else null
                 StatusRow(
                     stringResource(
                         when {

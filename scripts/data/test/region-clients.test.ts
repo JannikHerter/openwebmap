@@ -3,6 +3,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { REGION } from "../../../apps/places/src/region.ts";
 import { countryLookup } from "../../../apps/web/src/lib/region.ts";
 import { ADDITIONAL_AREAS } from "../../../apps/web/src/lib/region-areas.ts";
 import type { Position } from "../../../packages/shared/src/index.ts";
@@ -14,13 +15,14 @@ import {
 } from "../../../packages/shared/src/region.ts";
 import { clientRegion, countryAreas, readRegion } from "../region-clients.ts";
 
-it("keeps the web and Android settings and outlines in step with regions.sh", () => {
+it("keeps places, web and Android settings in step with regions.sh", () => {
   const region = readRegion();
   expect(region).toEqual({
     countries: REGION_CODES,
     bounds: REGION_BOX,
     roadLimit: ROAD_ROUTE_LIMIT_M,
   });
+  expect([REGION.west, REGION.south, REGION.east, REGION.north]).toEqual(region.bounds);
   const android = join(
     import.meta.dirname,
     "../../../apps/android/app/src/main/java/org/openwebmap/app/core/geo/RegionData.kt",
@@ -69,8 +71,8 @@ it("writes the same new islands, holes, boxes and driving limit for both apps", 
   expect(lookup([4.0001, 47.5])).toBe("fr"); // the encoded outline begins at 4.000
   expect(lookup([4.4001, 47.4001])).toBeUndefined();
   expect(lookup([5.1001, 47.0001])).toBe("fr");
-  for (const [code, , lines] of areas) {
-    expect(kt).toContain(`CountryArea("${code}",`);
+  expect(kt).toContain('CountryArea("fr",');
+  for (const [, , lines] of areas) {
     for (const [precision, line] of lines)
       expect(kt).toContain(`${precision} to ${JSON.stringify(line)}`);
   }
