@@ -165,6 +165,11 @@
     <string name="navigationRunning">Navigation läuft</string>
     <string name="noLocalVoice">Keine Sprachansagen: Auf diesem Gerät fehlt eine Stimme für diese Sprache, die ohne Internet funktioniert. Installieren Sie eine in den Einstellungen für Sprachausgabe.</string>
     <string name="noLocalVoiceShort">Keine Stimme für diese Sprache auf dem Handy</string>
+    <string name="placePronunciation">Aussprache · %1$s</string>
+    <string name="playPlaceName">Name vorlesen</string>
+    <string name="playPlaceAddress">Adresse vorlesen</string>
+    <string name="stopPronunciation">Stoppen</string>
+    <string name="placeVoiceError">Wiedergabe fehlgeschlagen. Prüfen Sie in den Einstellungen für die Sprachausgabe, ob eine Offline-Stimme für diese Sprache installiert ist.</string>
     <string name="noResults">Keine Ergebnisse</string>
     <string name="noRoute">Keine Route gefunden.</string>
     <string name="noSavedPlaces">Noch keine gespeicherten Orte.</string>
