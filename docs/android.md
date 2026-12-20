@@ -1067,6 +1067,24 @@ that turns out to be of another size than `regions.json` says is not written bey
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
 
+**A second region can reuse the first one's map and roads.** On Download, the usual list
+refresh can ask for `regions.json?layout=<id>`. Places derives just that build's offsets from
+its virtual recipes and the packed tiles' index. Each file has an identifier for its immutable
+source archive (path, size and time), shared even across different region build stamps.
+The phone keeps the layout and checksums from installation in optional `.parts` files.
+It sends no list of installed regions. It looks locally for matching offsets and lengths
+from the same archive and server, checking each copied block or tile against its checksum.
+The route-area downloader's range planner picks up to ten runs of at least 1 MiB per file.
+Each gap comes from the requested region, with `X-Offline-Layout` binding the response to
+that file, archive and layout. The map header, tar end, extra POIs and search index always
+come from the requested build.
+
+The tap allows the whole region. A missing or damaged source can be replaced from the last
+checked position. A restart can still reuse whole chunks after the ordinary resume point,
+but a file resumed without checksums for its prefix cannot supply another download. Old
+servers, static files and installations without indexes work as before. Room and progress
+still count the full installed files. Deleting either region leaves the other usable.
+
 A download goes on with the app in the background: `offline/OfflineDownloadService`, a
 foreground service of type `dataSync`, runs while it does (started by the tap on the app's
 screen; without it Android freezes the process soon after the app leaves the screen). Its

@@ -369,7 +369,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         return transferring(request) { unpack(it, to, note, at, whole, onProgress) }
     }
 
-    /** A gap in a corridor. Never accept a whole-file fallback for a partial range:
+    /** A gap in an offline file. Never accept a whole-file fallback for a partial range:
      * those bytes may be well beyond what was offered on mobile data. */
     override suspend fun downloadRange(
         path: String,
@@ -387,7 +387,8 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         return transferring(request) { call ->
             try {
                 call.execute().use { response ->
-                    if (response.header("X-Corridor-Layout") != range.tag || server != baseUrl()) return@use false
+                    val header = if (path.startsWith("/tiles/offline/corridor/")) "X-Corridor-Layout" else "X-Offline-Layout"
+                    if (response.header(header) != range.tag || server != baseUrl()) return@use false
                     if (partial) {
                         val expected = ContentRange(range.start, range.end - 1, range.total)
                         if (response.code != 206 || contentRange(response.header("Content-Range")) != expected) return@use false

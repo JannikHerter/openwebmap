@@ -14,6 +14,7 @@
 import { type FileHandle, open, readFile, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve, sep } from "node:path";
+import { type RegionLayout, regionLayout } from "./offline-layout.ts";
 
 export interface RecipeSource {
   /** Relative to the recipe's folder. */
@@ -131,9 +132,21 @@ const TYPES: Record<string, string> = {
 
 interface Loaded {
   recipe: Recipe;
+  /** Calculated once per cached recipe, only for clients asking to reuse ranges. */
+  layout?: ReturnType<typeof regionLayout>;
   /** The recipe file's time and size, for ETag and Last-Modified, and to see a new one. */
   mtimeMs: number;
   fileSize: number;
+}
+
+function layoutOf(dir: string, name: string, loaded: Loaded) {
+  loaded.layout ??= regionLayout(dir, name, loaded.recipe).catch(() => null);
+  return loaded.layout;
+}
+
+// Whole milliseconds, as in the recipe. A double mtimeMs can round up.
+function matches(source: RecipeSource, st: { size: bigint; mtimeNs: bigint }) {
+  return Number(st.size) === source.size && Number(st.mtimeNs / 1_000_000n) === source.mtimeMs;
 }
 
 export class OfflineFiles {
@@ -155,7 +168,7 @@ export class OfflineFiles {
     this.maxCached = maxCached;
   }
 
-  /** The recipe of a region file, or null if it has none (or a broken one, or changed sources). */
+  /** The recipe of a region file, or null if it has none or a broken one. */
   async load(name: string): Promise<Loaded | null> {
     if (!FILE.test(name)) return null;
     const path = resolve(this.dir, `${name}.virtual`);
@@ -185,6 +198,43 @@ export class OfflineFiles {
     return loaded;
   }
 
+  /** The normal list refresh on Download, with just this region's optional layouts.
+   * Never look up a build the list doesn't offer. Static files win at the gateway. */
+  async regions(id: string) {
+    const list = JSON.parse(await readFile(resolve(this.dir, "regions.json"), "utf8")) as {
+      regions: {
+        id: string;
+        built: string;
+        mapBytes: number;
+        routingBytes: number;
+        routingGzBytes?: number;
+      }[];
+    };
+    const region = list.regions.find((r) => r.id === id);
+    if (
+      !region ||
+      !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) ||
+      !/^[0-9A-Za-z]{1,32}$/.test(region.built)
+    )
+      return list;
+    const layouts: RegionLayout[] = [];
+    for (const kind of region.routingGzBytes ? ["pmtiles", "routing.tar.gz"] : ["pmtiles"]) {
+      const name = `${id}.${region.built}.${kind}`;
+      const loaded = await this.load(name);
+      if (!loaded || (await stat(resolve(this.dir, name)).catch(() => null))) continue;
+      const packed = kind === "routing.tar.gz";
+      if (loaded.recipe.size !== (packed ? region.routingGzBytes : region.mapBytes)) continue;
+      const result = await layoutOf(this.dir, name, loaded);
+      if (!result || result.bytes !== (packed ? region.routingBytes : region.mapBytes)) continue;
+      // Check even cached layouts. The file request will check again on its open handle.
+      const st = await stat(resolve(this.dir, result.archive.path), { bigint: true }).catch(
+        () => null,
+      );
+      if (st && matches(result.archive, st)) layouts.push(result.layout);
+    }
+    return { ...list, layouts };
+  }
+
   /**
    * What a HEAD of the region file `name` is answered with (the status and headers `serve`
    * would write), without writing anything: for a caller that sends the answer itself.
@@ -194,6 +244,7 @@ export class OfflineFiles {
     req: Pick<IncomingMessage, "headers">,
     /** A recipe made on request (a route's corridor, offline-corridor.ts) instead of a file's. */
     recipe?: Recipe,
+    withLayout = false,
   ): Promise<{ status: number; headers: Record<string, string> }> {
     let status = 200;
     const headers: Record<string, string> = {};
@@ -207,7 +258,7 @@ export class OfflineFiles {
     };
     const asked = { method: "HEAD", headers: req.headers };
     if (recipe) await this.serveRecipe(name, recipe, asked, res as unknown as ServerResponse);
-    else await this.serve(name, asked, res as unknown as ServerResponse);
+    else await this.serve(name, asked, res as unknown as ServerResponse, withLayout);
     return { status, headers };
   }
 
@@ -216,13 +267,14 @@ export class OfflineFiles {
     name: string,
     req: Pick<IncomingMessage, "method" | "headers">,
     res: ServerResponse,
+    withLayout = false,
   ): Promise<void> {
     const loaded = await this.load(name);
     if (!loaded) {
       res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
       return;
     }
-    await this.serveLoaded(name, loaded, req, res);
+    await this.serveLoaded(name, loaded, req, res, withLayout);
   }
 
   /**
@@ -244,6 +296,7 @@ export class OfflineFiles {
     loaded: Loaded,
     req: Pick<IncomingMessage, "method" | "headers">,
     res: ServerResponse,
+    withLayout = false,
   ): Promise<void> {
     const { recipe } = loaded;
     // the sources, opened now: what a running download reads stays the file it started with
@@ -256,10 +309,8 @@ export class OfflineFiles {
           throw new Error(`${s.path} is outside ${this.dir}`);
         const h = await open(path, "r");
         handles.push(h);
-        // whole milliseconds of the nanoseconds, as the recipe has them (mtimeMs is a double,
-        // which rounds …123.9999 ms up to 124)
         const st = await h.stat({ bigint: true });
-        if (Number(st.size) !== s.size || Number(st.mtimeNs / 1_000_000n) !== s.mtimeMs) {
+        if (!matches(s, st)) {
           this.log(`offline: ${name}: ${s.path} is another file than its recipe was written for`);
           await Promise.all(handles.map((h) => h.close().catch(() => {})));
           res.writeHead(404, { "Content-Type": "text/plain" }).end("Not found");
@@ -273,7 +324,8 @@ export class OfflineFiles {
       return;
     }
     try {
-      await this.send(name, loaded, handles, req, res);
+      const tag = withLayout ? (await layoutOf(this.dir, name, loaded))?.tag : undefined;
+      await this.send(name, loaded, handles, req, res, tag);
     } finally {
       await Promise.all(handles.map((h) => h.close().catch(() => {})));
     }
@@ -285,6 +337,7 @@ export class OfflineFiles {
     handles: FileHandle[],
     req: Pick<IncomingMessage, "method" | "headers">,
     res: ServerResponse,
+    tag?: string,
   ) {
     const { recipe } = loaded;
     const size = recipe.size;
@@ -298,6 +351,7 @@ export class OfflineFiles {
       "Last-Modified": lastModified,
       // (Cache-Control: the gateway's, as for the files beside them)
     };
+    if (tag) headers["X-Offline-Layout"] = tag;
     const inm = req.headers["if-none-match"];
     if (inm?.split(",").some((t) => t.trim() === etag || t.trim() === "*")) {
       res.writeHead(304, headers).end();

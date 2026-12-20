@@ -6,7 +6,7 @@ import java.io.File
 import java.io.OutputStream
 import java.security.MessageDigest
 
-/** One consecutive range of a corridor file. Ends are exclusive, in both coordinate systems. */
+/** One consecutive range of an offline file. Ends are exclusive, in both coordinate systems. */
 data class AreaRange(
     val tag: String,
     val total: Long,
@@ -40,8 +40,7 @@ data class AreaLayout(val map: List<Long>, val routing: List<Long>) {
             validParts(routing, area.routingBytes, area.routingGzBytes, true)
 }
 
-private fun validParts(parts: List<Long>, bytes: Long, wire: Long, packed: Boolean): Boolean {
-    val limit = if (packed) MAX_AREA_CELLS * 3 + 1 else 4096
+internal fun validParts(parts: List<Long>, bytes: Long, wire: Long, packed: Boolean, limit: Int = if (packed) MAX_AREA_CELLS * 3 + 1 else 4096): Boolean {
     if (parts.size !in 3..3 * limit || parts.size % 3 != 0) return false
     var left = bytes
     var remaining = wire
@@ -81,7 +80,7 @@ internal data class AreaIndex(val layout: AreaLayout, val map: List<Long>, val r
     }
 }
 
-/** The same triple in another corridor of this server and build means the same bytes. */
+/** The same triple in another file of this server and immutable source means the same bytes. */
 internal data class AreaPart(val source: Long, val wire: Long, val bytes: Long)
 internal data class CopyFrom(val file: File, val offset: Long, val checksum: Long)
 
