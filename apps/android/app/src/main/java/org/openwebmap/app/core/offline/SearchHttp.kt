@@ -49,6 +49,8 @@ class SearchHttp(
      */
     private val phoneContext: kotlin.coroutines.CoroutineContext = searchThread,
     private val areaSearch: AreaSearch? = null,
+    /** A route map alone can miss an address. Keep the existing server lookup when connected. */
+    private val connected: () -> Boolean = { true },
 ) : Http {
     /**
      * What a server's last answers said, by the order the searches began in (`ticket`): an answer
@@ -92,12 +94,15 @@ class SearchHttp(
         }
         if (labels == null && !hasIndex()) {
             // Don't send a filtered follow-up (e.g. an airport code) while searching a map offline.
-            if (offlineFirst() && areaSearch?.available() == true) return HttpResponse(503, "", local = true)
+            if (path == "/api/search/api" && answersOnPhone()) return HttpResponse(503, "", local = true)
             return online.get(path, query)
         }
-        if (offlineFirst()) return phone(path, query, labels)
         val key = serverOf()
-        if (isDown(key)) return phone(path, query, labels)
+        if (offlineFirst() || isDown(key)) {
+            val local = phone(path, query, labels)
+            if (local.ok || labels == null || hasIndex() || !connected()) return local
+            return server(path, query) ?: local
+        }
         val ticket = tickets.incrementAndGet()
         val response = server(path, query)
         // Photon can refuse the optional wider radii with a plain 400. Let Nearby retry

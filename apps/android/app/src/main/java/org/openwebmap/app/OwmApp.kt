@@ -202,6 +202,7 @@ class AppContainer(
         engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
         hasIndex = { offlineSearch.available().isNotEmpty() },
         areaSearch = AreaSearch({ routeAreas.areas.value.map { it.region } }, routeAreas::mapFile),
+        connected = { connectivity.online.value },
         offlineFirst = { offlineActive },
         serverOf = { settings.serverUrl },
     )

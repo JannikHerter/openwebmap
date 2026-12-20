@@ -43,7 +43,6 @@ class AreaSearch(
         val lat = params["lat"]?.toDoubleOrNull()
         val near = if (lon != null && lat != null) LngLat(lon, lat) else null
         val hits = ArrayList<MapLabel>()
-        var read = false
         for (area in areas()) {
             try {
                 RandomAccessFile(mapFile(area), "r").use { file ->
@@ -53,7 +52,6 @@ class AreaSearch(
                         ByteArray(length).also { file.readFully(it) }
                     }
                     hits += find(area, map, words, near)
-                    read = true
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -61,11 +59,12 @@ class AreaSearch(
                 // Deleted or unreadable map. The other downloads still answer.
             }
         }
-        if (!read || (hits.isEmpty() && regional.ok)) return regional
+        if (hits.isEmpty()) return regional
         val indexed = if (regional.ok) lenientJson.decodeFromString<PhotonResponse>(regional.body).features else emptyList()
         val labels = hits.sortedWith(
             compareByDescending<MapLabel> { it.words == words }
-                .thenByDescending { words.containsAll(it.words) }
+                // A station before a hotel whose longer name includes the station.
+                .thenBy { label -> label.words.count { it !in words } }
                 .thenBy { it.kind in STOP_PARTS }
                 .thenByDescending { it.kind == "pedestrian" }
                 .thenBy { it.distance(near) },
@@ -75,7 +74,7 @@ class AreaSearch(
                 hit.name.equals(f.properties.name, ignoreCase = true) && hit.distance(LngLat(x, y)) < 500
             }
         }
-        if (labels.isEmpty() && regional.ok) return regional
+        if (labels.isEmpty()) return regional
         val points = labels.take(limit).map { label ->
             val station = label.kind == "station"
             PhotonFeature(
@@ -90,12 +89,12 @@ class AreaSearch(
         }
         // Preserve the region's order and rich entries, without letting a full page of distant
         // matches hide the station beside the user.
-        val features = if (near != null && labels.isNotEmpty() && labels.first().distance(near) < 5_000) {
+        val features = if (near != null && labels.first().distance(near) < 5_000) {
             val (local, far) = indexed.partition {
                 val (x, y) = it.geometry.coordinates
                 distanceM(near, LngLat(x, y)) < 5_000
             }
-            local + points + far
+            local + points.first() + far + points.drop(1)
         } else indexed + points
         return HttpResponse(200, lenientJson.encodeToString(PhotonResponse(features.take(limit))), local = true)
     }
@@ -105,6 +104,8 @@ class AreaSearch(
         val hits = cities.filterTo(ArrayList()) { it.matches(words) }
         val city = cities.filter { it.words.isNotEmpty() && words.containsAll(it.words) }
             .minWithOrNull(compareByDescending<MapLabel> { it.words.size }.thenBy { it.distance(near) })
+            // "Frankfurt Hauptbahnhof" for Frankfurt am Main.
+            ?: cities.filter { it.words.firstOrNull() in words }.minByOrNull { it.distance(near) }
         // "Marienplatz München" may match "Marienplatz" only around München itself.
         val rest = words - city?.words.orEmpty().toSet()
         val centers = listOfNotNull(near?.takeIf(area::contains), city?.at).distinct()

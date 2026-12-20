@@ -1187,10 +1187,13 @@ that is some 2,500 km; a longer route gets the area of its first part). The serv
 existing map files. It reads town labels at zoom 9 along the route, then named points in
 the 5 × 5 zoom-14 tiles around the search position and a town named in the query. So
 “Marienplatz München” works even with the map on Nürnberg. Only points in the downloaded
-cells count. The phone keeps recently read labels in memory and needs no extra download,
+cells count. Use the local spelling of the town name. The phone keeps recently read
+labels in memory and needs no extra download,
 including for areas already saved. Try moving the map closer or including the town name.
 This is limited to map labels. Addresses, reverse lookup and category search still need a
-region's search index (`core/offline/search/AreaSearch.kt`).
+region's search index for offline use (`core/offline/search/AreaSearch.kt`). With only a
+route map and a connection, the configured server still answers queries the map cannot,
+even with the offline switch on.
 
 Public transport still needs a connection. The car's
 "No offline map here" goes by the area's cells, not its box: on a diagonal route, much of the
