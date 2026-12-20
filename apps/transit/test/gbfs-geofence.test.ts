@@ -51,6 +51,47 @@ describe("multiPolygonContains", () => {
 });
 
 describe("Geofence", () => {
+  it("checks only nearby edges and keeps the crossing convention at vertices and holes", () => {
+    // A long left edge and 512 short right edges, with vertices exactly on band boundaries.
+    const box = (a: number, b: number) => [
+      [a, a],
+      ...Array.from({ length: 513 }, (_, i) => [b, a + ((b - a) * i) / 512]),
+      [a, b],
+    ];
+    const z = zone([box(0, 1), box(0.25, 0.75)], [rule({ rideEndAllowed: false })]);
+    let reads = 0;
+    for (const p of z.geometry.polygons) {
+      p.rings = p.rings.map(
+        (r) =>
+          new Proxy(r, {
+            get(target, key) {
+              if (key !== "length") reads++;
+              return Reflect.get(target, key);
+            },
+          }),
+      );
+    }
+    const g = new Geofence({ zones: [z], globalRules: [] });
+    const inside = (lat: number, lon: number) => !g.at(lat, lon, "", "NONE", true).rideEndAllowed;
+    reads = 0;
+    expect(inside(0.5, 0.5)).toBe(false);
+    expect(reads).toBeLessThan(100); // scanning both rings reads over 2,000 coordinates
+    expect(inside(0, 0)).toBe(true);
+    expect(inside(1, 0)).toBe(false);
+    expect(inside(0.5, 1)).toBe(false);
+    expect(inside(0.25, 0.25)).toBe(false);
+    expect(inside(0.5, 0.75)).toBe(true);
+    expect(inside(0.75, 0.5)).toBe(true);
+  });
+
+  it("still checks a ring whose edges repeatedly span its entire height", () => {
+    const zigzag = Array.from({ length: 513 }, (_, i) => [i / 512, i % 2]);
+    const z = zone([zigzag], [rule({ rideThroughAllowed: false })]);
+    const g = new Geofence({ zones: [z], globalRules: [] });
+    expect(g.at(0.5, 1 / 512, "", "NONE", true).rideThroughAllowed).toBe(false);
+    expect(g.at(0.5, 2 / 512, "", "NONE", true).rideThroughAllowed).toBe(true);
+  });
+
   it("first containing zone with an applicable rule decides, in feed order", () => {
     const g = new Geofence({
       zones: [

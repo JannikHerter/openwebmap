@@ -36,29 +36,97 @@ export function bboxContains(b: BBox, lat: number, lon: number): boolean {
   return lon >= b[0] && lat >= b[1] && lon <= b[2] && lat <= b[3];
 }
 
-/** Even-odd crossing test over all rings of a polygon (outer + holes). */
-function ringCrossings(r: Float64Array, lat: number, lon: number): boolean {
-  let inside = false;
-  const n = r.length;
-  for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
-    const yi = r[i + 1] as number;
-    const yj = r[j + 1] as number;
-    if (yi > lat !== yj > lat) {
-      const xi = r[i] as number;
-      const xj = r[j] as number;
-      if (lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+const BANDS = 128;
+const MIN_RING_EDGES = 256;
+/** At most 256 KiB of band offsets and edge references per feed. */
+const MAX_BAND_ENTRIES = 65_536;
+type RingIndex = Map<Float64Array, { offsets: Uint32Array; edges: Uint32Array }>;
+
+function band(b: BBox, lat: number): number {
+  // Clamp even for holes extending outside the outer ring.
+  return Math.max(0, Math.min(BANDS - 1, Math.floor(((lat - b[1]) / (b[3] - b[1])) * BANDS)));
+}
+
+/** The zone grid doesn't help inside a city-wide polygon. Only edges spanning the
+ * query latitude can cross the ray. Include both endpoint bands, even at boundaries. */
+function indexRing(index: RingIndex, r: Float64Array, b: BBox, budget: number): number {
+  const n = r.length / 2 - 1;
+  if (n < MIN_RING_EDGES || n + BANDS + 1 > budget || b[1] === b[3]) return 0;
+  const offsets = new Uint32Array(BANDS + 1);
+  // Give up on long zigzags before duplicating every edge across every band.
+  const limit = Math.min(budget - offsets.length, 3 * n);
+  let entries = 0;
+  let prev = band(b, r[1] as number);
+  for (let i = 2; i < r.length; i += 2) {
+    const next = band(b, r[i + 1] as number);
+    entries += Math.abs(next - prev) + 1;
+    if (entries > limit) return 0;
+    for (let k = Math.min(prev, next); k <= Math.max(prev, next); k++) {
+      offsets[k] = (offsets[k] as number) + 1;
     }
+    prev = next;
+  }
+  // Convert counts to end offsets, then fill each band's slice backwards.
+  for (let k = 1; k <= BANDS; k++) {
+    offsets[k] = (offsets[k] as number) + (offsets[k - 1] as number);
+  }
+  const edges = new Uint32Array(entries);
+  prev = band(b, r[1] as number);
+  for (let i = 2; i < r.length; i += 2) {
+    const next = band(b, r[i + 1] as number);
+    for (let k = Math.min(prev, next); k <= Math.max(prev, next); k++) {
+      offsets[k] = (offsets[k] as number) - 1;
+      edges[offsets[k] as number] = i;
+    }
+    prev = next;
+  }
+  index.set(r, { offsets, edges });
+  return entries + offsets.length;
+}
+
+function crosses(r: Float64Array, i: number, lat: number, lon: number): boolean {
+  const yi = r[i + 1] as number;
+  const yj = r[i - 1] as number;
+  if (yi > lat === yj > lat) return false;
+  const xi = r[i] as number;
+  const xj = r[i - 2] as number;
+  return lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi;
+}
+
+function ringCrossings(
+  r: Float64Array,
+  lat: number,
+  lon: number,
+  b: BBox,
+  index?: RingIndex,
+): boolean {
+  let inside = false;
+  const bands = index?.get(r);
+  if (bands) {
+    const k = band(b, lat);
+    const end = bands.offsets[k + 1] as number;
+    for (let j = bands.offsets[k] as number; j < end; j++) {
+      if (crosses(r, bands.edges[j] as number, lat, lon)) inside = !inside;
+    }
+  } else {
+    // Parsed rings are closed: the last vertex repeats the first.
+    for (let i = 2; i < r.length; i += 2) if (crosses(r, i, lat, lon)) inside = !inside;
   }
   return inside;
 }
 
-export function multiPolygonContains(mp: MultiPolygon, lat: number, lon: number): boolean {
+export function multiPolygonContains(
+  mp: MultiPolygon,
+  lat: number,
+  lon: number,
+  index?: RingIndex,
+): boolean {
   if (!bboxContains(mp.bbox, lat, lon)) return false;
   for (const p of mp.polygons) {
     if (!bboxContains(p.bbox, lat, lon)) continue;
     const [outer, ...holes] = p.rings;
-    if (!outer || !ringCrossings(outer, lat, lon)) continue;
-    if (!holes.some((h) => ringCrossings(h, lat, lon))) return true;
+    if (!outer || !ringCrossings(outer, lat, lon, p.bbox, index)) continue;
+    if (!holes.some((h) => ringCrossings(h, lat, lon, p.bbox, index))) return true;
   }
   return false;
 }
@@ -95,6 +163,7 @@ export class Geofence {
   readonly zoneCount: number;
   private readonly cells = new Map<number, number[]>();
   private readonly large: number[] = [];
+  private readonly rings: RingIndex = new Map();
   /** Zone ids stored in the grid cells (all cells together). */
   readonly cellEntries: number;
 
@@ -109,7 +178,11 @@ export class Geofence {
     }
     this.globalRules = [...global, ...(g?.globalRules ?? [])];
     let entries = 0;
+    let budget = MAX_BAND_ENTRIES;
     this.zones.forEach((z, i) => {
+      for (const p of z.geometry.polygons) {
+        for (const r of p.rings) budget -= indexRing(this.rings, r, p.bbox, budget);
+      }
       const [x0, y0, x1, y1] = z.geometry.bbox;
       const r0 = Math.floor(y0 / CELL_DEG);
       const r1 = Math.floor(y1 / CELL_DEG);
@@ -185,7 +258,7 @@ export class Geofence {
         idx = b[j++] as number;
       }
       const z = this.zones[idx] as GeofencingZone;
-      if (!multiPolygonContains(z.geometry, lat, lon)) continue;
+      if (!multiPolygonContains(z.geometry, lat, lon, this.rings)) continue;
       for (const rule of z.rules) {
         if (!ruleApplies(rule, vehicleTypeId)) continue;
         r.rideStartAllowed = rule.rideStartAllowed;
