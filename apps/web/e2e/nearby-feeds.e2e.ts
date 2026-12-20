@@ -38,7 +38,7 @@ async function nearby(page: Page, features: ReturnType<typeof osm>[]) {
     }
     if (path === "reviews/summary" || path === "media") {
       extras.push(path);
-      return route.fulfill({ json: { photos: [], summaries: [] } });
+      return route.fulfill({ json: { photos: [], summary: "By the market", summaries: [] } });
     }
     return route.fulfill({ status: 503 });
   });
@@ -169,7 +169,7 @@ test("an early charging card still gets its own lookup after a truncated answer"
 test("a full charging feed adds rows and addresses but the visible box decides live counts", async ({
   page,
 }) => {
-  const { charging, extras } = await nearby(page, [
+  const { charging, parking, extras } = await nearby(page, [
     osm(2, "West", "charging_station", 0.004, { "socket:type2": "1" }),
     osm(1, "East", "charging_station", 0.0015, { "socket:type2_combo": "1", wikidata: "Q1" }),
   ]);
@@ -209,6 +209,17 @@ test("a full charging feed adds rows and addresses but the visible box decides l
   await all.fulfill({ json: { locations: [station("West", 0.004, 3)], fetched: {} } });
   await expect(badges).toHaveText(["3 of 4 free"]);
   await expect(page.locator(".category .list-item").last()).toContainText("3 of 4 free");
+  // Keep the data on rows that stay while another category is added at the same centre.
+  await page.getByRole("button", { name: "Parking", exact: true }).click();
+  const fresh = await request(charging, 3);
+  await expect(names).toHaveText(["East", "West"]);
+  await expect(badges).toHaveText(["3 of 4 free"]);
+  await expect(page.locator(".category .result-summary")).toHaveText("By the market");
+  // Same final station ids, but only Middle now has a live count.
+  await fresh.fulfill({ json: { locations: [station("Middle", 0, 1)], fetched: {} } });
+  await (await request(parking)).fulfill({ json: { sites: [] } });
+  await expect(badges).toHaveText(["1 of 4 free"]);
+  await expect(page.locator(".category .list-item").first()).toContainText("1 of 4 free");
 });
 
 test("open now replaces a pending lookup and a late answer respects the user's zoom", async ({
@@ -250,6 +261,7 @@ test("open now replaces a pending lookup and a late answer respects the user's z
 
 test("a failed feed leaves the OSM places and the other feed's stations intact", async ({
   page,
+  devBuild,
 }) => {
   const { parking, fuel } = await nearby(page, [garage, osm(2, "West Fuel", "fuel", 0.005)]);
   await page.getByRole("button", { name: "Parking", exact: true }).click();
@@ -259,6 +271,12 @@ test("a failed feed leaves the OSM places and the other feed's stations intact",
   const stations = await request(fuel);
   const names = page.locator(".category .result-name");
   await expect(names).toHaveText(["Market P2", "West Fuel"]);
+  // Closing a phone keyboard resizes the map. The final fit must still bring West into view.
+  const size = page.viewportSize();
+  if (devBuild && size) {
+    await page.setViewportSize({ ...size, height: size.height + 80 });
+    await mapIdle(page);
+  }
   await stations.fulfill({ status: 503 });
   await parks.fulfill({ json: { sites } });
   await expect(names).toHaveText(["Market P1", "Market P2", "West Fuel"]);
@@ -272,6 +290,13 @@ test("a failed feed leaves the OSM places and the other feed's stations intact",
   await prices.fulfill({ status: 503 });
   await expect(page.locator(".category .list-item").last()).toContainText("West Fuel");
   await expect(page.locator(".category .status.error")).toHaveCount(0);
+  if (devBuild && size) {
+    await mapIdle(page);
+    const zoom = await page.evaluate(() =>
+      (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap.getZoom(),
+    );
+    expect(zoom).toBeLessThan(16);
+  }
 });
 
 test("feed-only gas stations appear without a false empty state and sort by price", async ({

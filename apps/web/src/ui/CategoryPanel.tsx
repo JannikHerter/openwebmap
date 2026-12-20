@@ -225,22 +225,24 @@ function removeLayers(map: MapLibreMap) {
   if (map.getSource(SOURCE)) map.removeSource(SOURCE);
 }
 
-/** A new set of stations can't use the previous one's matches, even for one frame. */
-function useListAnswer<T>(key: string, empty: T) {
-  const [answer, setAnswer] = useState<{ key: string; value: T }>();
+/** Match again for a new search (new row objects, even for the same ids) or when a filter
+ * changes the set of stations. Never show the previous matches on the new list. */
+function useListAnswer<T>(stations: Nearby[], empty: T) {
+  const first = stations[0];
+  const ids = stations.map((p) => p.id).join("|");
+  const [answer, setAnswer] = useState<{ first?: Nearby; ids: string; value: T }>();
   const publish = useCallback(
-    (value?: T) => setAnswer(value === undefined ? undefined : { key, value }),
-    [key],
+    (value?: T) => setAnswer(value === undefined ? undefined : { first, ids, value }),
+    [first, ids],
   );
-  return [answer?.key === key ? answer.value : empty, publish] as const;
+  return [answer?.ids === ids && answer.first === first ? answer.value : empty, publish] as const;
 }
 
 /** Live free spaces for the car parks in the list (DE: MobiData BW, NL: RDW, BE: Ghent). */
 function useParkingAvailability(places: Nearby[], tap: PendingTap) {
   const parks = places.filter((p) => p.def?.id === "parking");
-  const key = parks.map((p) => p.id).join("|");
-  const [byId, setById] = useListAnswer(key, new Map<string, { free: number; total?: number }>());
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the car parks
+  const [byId, setById] = useListAnswer(parks, new Map<string, { free: number; total?: number }>());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the car parks
   useEffect(() => {
     setById();
     if (!parks.length) return;
@@ -264,7 +266,7 @@ function useParkingAvailability(places: Nearby[], tap: PendingTap) {
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [key, setById, tap]);
+  }, [setById, tap]);
   return byId;
 }
 
@@ -282,12 +284,11 @@ function stationBounds(stations: Place[]): [number, number, number, number] {
  */
 function useChargingAvailability(places: Nearby[], tap: PendingTap) {
   const chargers = places.filter((p) => p.def?.id === "charging");
-  const key = chargers.map((p) => p.id).join("|");
   const [byId, setById] = useListAnswer(
-    key,
+    chargers,
     new Map<string, { free: number; total: number; source: ChargeLocation["source"] }>(),
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the stations
+  // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the stations
   useEffect(() => {
     setById();
     if (!chargers.length) return;
@@ -332,7 +333,7 @@ function useChargingAvailability(places: Nearby[], tap: PendingTap) {
       document.removeEventListener("visibilitychange", onVisible);
       controller.abort();
     };
-  }, [key, setById, tap]);
+  }, [setById, tap]);
   return byId;
 }
 
@@ -456,12 +457,11 @@ function filterLabel(group: FilterGroup, value: string): string | undefined {
 /** Fuel prices for the stations in the list (DE: MTS-K) and the caps of BE and LU. */
 function useFuelPrices(places: Nearby[], tap: PendingTap) {
   const stations = places.filter((p) => p.def?.id === "fuel");
-  const key = stations.map((p) => p.id).join("|");
-  const [state, setState] = useListAnswer(key, {
+  const [state, setState] = useListAnswer(stations, {
     byId: new Map<string, FuelStation>(),
     max: [] as FuelMaxPrices[],
   });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the stations
+  // biome-ignore lint/correctness/useExhaustiveDependencies: setState changes with the stations
   useEffect(() => {
     setState();
     if (!stations.length) return;
@@ -481,7 +481,7 @@ function useFuelPrices(places: Nearby[], tap: PendingTap) {
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [key, setState, tap]);
+  }, [setState, tap]);
   return state;
 }
 
@@ -770,9 +770,10 @@ export function CategoryPanel() {
   // offer "search this area" after panning away (from a place's card too: Google does)
   useEffect(() => {
     if (!map) return;
-    const onStart = () => {
-      // The map's zoom buttons move it without an originalEvent, too.
-      gestures.current += 1;
+    const onStart = (e: { originalEvent?: unknown }) => {
+      // The +/- buttons animate without an originalEvent. A resize (e.g. closing the
+      // keyboard) also fires movestart, but the camera isn't moving in that case.
+      if (e.originalEvent || map.isMoving()) gestures.current += 1;
     };
     const onMove = (e: { originalEvent?: unknown }) => {
       if (!e.originalEvent) return; // our own moves (fitting the results) don't count
@@ -935,7 +936,6 @@ export function CategoryPanel() {
         if (controller.signal.aborted) return;
         if (statesFirst) setOpenStates(statesFirst);
         else {
-          if (loading) setOpenStates(new Map());
           void hours.then(async (states) => {
             if (loading && tap.current) await tap.current;
             if (!controller.signal.aborted) setOpenStates(states);
@@ -1061,8 +1061,13 @@ export function CategoryPanel() {
       (group, value) => !!filterLabel(group, value),
     ).filter((o) => !asked.has(o.key) || filters.has(o.key));
   }, [results, openOnly, openStates, chargerFilters, filters, nearbyIntent]);
-  // Only the final list decides which boxes, review batches and eight thumbnails to ask for.
-  const complete = status === "ready" ? visible : [];
+  // Only a final list starts lookups. Keep the last answers for rows still on screen
+  // while adding a category. Moving to a new area clears results (and these answers).
+  const lastComplete = useRef<Nearby[]>([]);
+  const complete = status === "ready" || !results.length ? visible : lastComplete.current;
+  useLayoutEffect(() => {
+    lastComplete.current = complete;
+  }, [complete]);
   const media = useRowMedia(complete);
   const charging = useChargingAvailability(complete, tap);
   const parking = useParkingAvailability(complete, tap);
@@ -1070,12 +1075,13 @@ export function CategoryPanel() {
   const ratings = useReviewSummaries(complete);
   const fuel = useFuelPrices(complete, tap);
   // the fuels the list has a price for (a station's own, or the country's cap)
-  const fuelKinds = FUEL_KINDS.filter(
-    (k) =>
-      [...fuel.byId.values()].some((s) => s.prices[k] !== undefined) ||
-      visible.some(
-        (p) => p.def?.id === "fuel" && maxPricesAt(p, fuel.max)?.prices[k] !== undefined,
-      ),
+  const fuelKinds = FUEL_KINDS.filter((k) =>
+    visible.some(
+      (p) =>
+        p.def?.id === "fuel" &&
+        (fuel.byId.get(p.id)?.prices[k] !== undefined ||
+          maxPricesAt(p, fuel.max)?.prices[k] !== undefined),
+    ),
   );
   const kind = fuelKinds.includes(fuelKind) ? fuelKind : fuelKinds[0];
   const shown = cheapestFirst && kind ? sortByPrice(visible, fuel.byId, kind) : visible;
@@ -1294,7 +1300,7 @@ export function CategoryPanel() {
               {FUEL_LABELS[k]}
             </button>
           ))}
-          {fuel.byId.size ? (
+          {visible.some((p) => fuel.byId.has(p.id)) ? (
             <button
               type="button"
               className={`chip-button${cheapestFirst ? " active" : ""}`}
