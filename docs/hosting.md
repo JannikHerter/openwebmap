@@ -374,10 +374,17 @@ tab, every car route, shorter trips, map matching and the transit service.
 - A search whose client hangs up leaves the queue, or is stopped if it runs.
 - An older app sends no mark and an older gateway ignores it: both work as before.
 
-Measured on 2026-12-20 on a development machine (4 threads, three people within three seconds: a
-bike trip Nürnberg–Ulm and two long drives), before → after: somebody else's 3 km car route at
-worst 3.3 → 0.3 s, the two drives with their alternatives 6.3 → 0.6 s. The cyclist's own
-alternatives came later, after 15–19 s instead of 9.5 s, and alone after 8–9 s instead of 6.5–7.5 s.
+Measured on 2026-12-20 on a busy development machine (4 threads), four runs each of three
+people within three seconds: a bike trip Nürnberg–Ulm and two long drives.
+
+| | before | after |
+|---|---|---|
+| Somebody else's 3 km car route, slowest | 3.2–6.0 s | 0.2–0.3 s |
+| The two drives with their alternatives | 0.9–6.9 s, mostly over 4.5 | 0.5–1.0 s |
+| The drives' Bike tab (its time) | 6.2–11.0 s | 5.7–15.5 s |
+| The cyclist's alternatives | 7.4–9.6 s | 14.7–21.5 s |
+| The cyclist's alternatives, nobody else there | 6.4–7.6 s | 8.2–9.0 s |
+
 `scripts/ci/smoke-route-queue.ts` checks the queue on every PR.
 
 ### Places memory
