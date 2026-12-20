@@ -7,6 +7,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,11 +56,14 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.text.AppStrings
+import org.openwebmap.app.core.text.formatDuration
 
 /** A row's field and the gap under it: the step a dragged row moves by. */
 private val FIELD_HEIGHT = 52.dp
@@ -75,6 +79,22 @@ private enum class PointKind { START, STOP, DESTINATION }
 
 private data class Point(val kind: PointKind, val place: Place?, val stopIndex: Int = -1)
 
+internal data class LegLabel(val destination: String, val durationFrom: String?)
+
+/** Match by position, even on a round trip or when the same place is visited twice. */
+@Composable
+internal fun legLabels(ui: UiState, strings: AppStrings): List<LegLabel> {
+    val times = ui.route?.legTimesS ?: return emptyList()
+    val to = ui.to ?: return emptyList()
+    if (ui.routeLoad != RouteLoad.READY || ui.via.isEmpty() || times.size != ui.via.size + 1) return emptyList()
+    val here = stringResource(R.string.myLocation)
+    fun name(place: Place?) = if (place == null || place.isMyLocation) here else place.name
+    return (ui.via + to).mapIndexed { i, destination ->
+        val from = if (i == 0) ui.from else ui.via[i - 1]
+        LegLabel(name(destination), times[i]?.let { stringResource(R.string.legDurationFrom, formatDuration(it, strings), name(from)) })
+    }
+}
+
 /**
  * Start, the stops on the way and the destination, each with the dot of its marker on the map,
  * joined by a dotted line. With three points or more each has a handle: dragged, it moves the
@@ -89,6 +109,7 @@ internal fun WaypointList(
     destination: Place?,
     transit: Boolean,
     canSwap: Boolean,
+    legs: List<LegLabel>,
 ) {
     val points = buildList {
         add(Point(PointKind.START, start))
@@ -100,7 +121,9 @@ internal fun WaypointList(
     // "my location" stays the start (a stop has to be a place): no handle, nothing goes above it
     val first = if (start == null) 1 else 0
     val density = LocalDensity.current
-    val slotPx = with(density) { (FIELD_HEIGHT + ROW_GAP).toPx() }
+    // Keep every drag slot the same height, including the start, as text scales up.
+    val fieldHeight = if (reorderable) FIELD_HEIGHT * density.fontScale.coerceAtLeast(1f) else FIELD_HEIGHT
+    val slotPx = with(density) { (fieldHeight + ROW_GAP).toPx() }
     val haptics = LocalHapticFeedback.current
 
     var dragging by remember { mutableStateOf<Int?>(null) }
@@ -132,7 +155,7 @@ internal fun WaypointList(
                 // the dotted line from the first dot to the last, behind the dots (they move over it):
                 // through their middle, 20 dp in (the middle of each row's 40 dp dot slot)
                 val x = if (rtl) size.width - 20.dp.toPx() else 20.dp.toPx()
-                val top = FIELD_HEIGHT.toPx() / 2
+                val top = fieldHeight.toPx() / 2
                 val bottom = top + (points.size - 1) * slotPx
                 drawLine(
                     lineColor, Offset(x, top), Offset(x, bottom), strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round,
@@ -174,6 +197,8 @@ internal fun WaypointList(
                     WaypointRow(
                         point = point,
                         name = names[i],
+                        durationFrom = if (dragging == null) legs.getOrNull(i - 1)?.durationFrom else null,
+                        height = fieldHeight,
                         lifted = lifted,
                         reorderable = reorderable,
                         movable = i >= first,
@@ -237,6 +262,8 @@ private fun pointName(point: Point): String = when {
 private fun WaypointRow(
     point: Point,
     name: String,
+    durationFrom: String?,
+    height: Dp,
     lifted: Boolean,
     reorderable: Boolean,
     /** Has a handle ("my location" at the start has none). */
@@ -262,22 +289,31 @@ private fun WaypointRow(
         PointKind.DESTINATION -> "toField"
     }
     val me = point.place == null || point.place.isMyLocation
-    Row(Modifier.fillMaxWidth().height(FIELD_HEIGHT), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(40.dp).fillMaxHeight(), contentAlignment = Alignment.Center) { PointDot(point.kind, me) }
         Surface(
             Modifier.weight(1f).fillMaxHeight().testTag(tag)
-                .semantics(mergeDescendants = true) { contentDescription = "$label: ${name.ifEmpty { "–" }}" }
+                .semantics(mergeDescendants = true) {
+                    contentDescription = listOfNotNull("$label: ${name.ifEmpty { "–" }}", durationFrom).joinToString(", ")
+                }
                 .clickable(role = Role.Button, onClickLabel = label, onClick = onPick),
             shape = MaterialTheme.shapes.medium,
             color = if (lifted) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.CenterStart) {
+            Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.Center) {
                 Text(
                     name.ifEmpty { label },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = if (name.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.bodyLarge,
+                )
+                if (durationFrom != null) Text(
+                    durationFrom,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium,
                 )
             }
         }

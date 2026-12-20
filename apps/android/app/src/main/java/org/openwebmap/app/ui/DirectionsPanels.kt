@@ -200,7 +200,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 }
             }
         }
-        WaypointList(vm, ui.from, ui.via, ui.to, prefs.transit, canSwap)
+        val legs = if (prefs.transit) emptyList() else legLabels(ui, strings)
+        WaypointList(vm, ui.from, ui.via, ui.to, prefs.transit, canSwap, legs)
         // (wraps when the two don't fit side by side: large text)
         FlowRow {
             if (!prefs.transit && ui.to != null && ui.via.size < MAX_STOPS) {

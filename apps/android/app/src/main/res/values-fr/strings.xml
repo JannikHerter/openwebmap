@@ -349,6 +349,7 @@
     <string name="noDepartureEstimate">Indisponible</string>
     <string name="stopNavigation">Terminer</string>
     <string name="stopNumber">Étape %1$s</string>
+    <string name="legDurationFrom">%1$s depuis %2$s</string>
     <string name="stopReached">Étape atteinte : %1$s</string>
     <string name="stopsBetween">%1$s arrêts</string>
     <string name="stopsBetweenOne">1 arrêt</string>

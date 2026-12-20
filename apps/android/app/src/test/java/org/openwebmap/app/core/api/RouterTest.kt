@@ -117,7 +117,7 @@ class RouterTest {
         http.on("/api/route/route") {
             val time = if (it.live) 255 else 219
             ok("""{"trip":{"summary":{"length":6,"time":$time,"has_highway":true},
-                "legs":[{"shape":"??okhB?","maneuvers":[{"type":1,"begin_shape_index":0,"length":2,"time":75},
+                "legs":[{"shape":"??okhB?","summary":{"time":$time},"maneuvers":[{"type":1,"begin_shape_index":0,"length":2,"time":75},
                     {"type":8,"begin_shape_index":1,"length":4,"time":${time - 75}}]}]}}""")
         }
         fun road(type: String = "motorway", use: String = "road", limit: String? = "unlimited", current: Int? = null) =
@@ -132,6 +132,7 @@ class RouterTest {
         assertSame(ready.shape, route.shape)
         assertEquals(listOf(59.0, 180.0), route.maneuvers.map { it.timeS })
         assertEquals(239.0, route.timeS, 0.001)
+        assertEquals(listOf(239.0), route.legTimesS)
         assertEquals(187.0, route.baselineTimeS)
     }
 
@@ -1945,6 +1946,13 @@ class RouterTest {
     }
 
     @Test
+    fun `a walk through Brandenburg Gate keeps the two leg summaries separate from the trip total`() {
+        val route = routeFixture("route/berlin-walk-stop.json", mode = TravelMode.WALK)
+        assertEquals(listOf(2105.733, 2506.308), route.legTimesS)
+        assertEquals(4612.042, route.timeS, 0.001)
+    }
+
+    @Test
     fun `a trip with a stop is one route of two legs with the stop as a maneuver`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
         val route = router.routes(listOf(ehrenfeld, hauptbahnhof, messe), TravelMode.CAR, RouteOptions()).single()
@@ -1961,6 +1969,7 @@ class RouterTest {
         // the two legs joined: their common point once
         assertEquals(199 + 255 - 1, route.shape.size)
         assertEquals(8_558.0, route.lengthM, 1e-6)
+        assertEquals(listOf(null, null), route.legTimesS) // leg summaries omitted in this recording
         assertEquals(26, route.maneuvers.size)
 
         val stop = route.maneuvers.single { it.stop != null }
