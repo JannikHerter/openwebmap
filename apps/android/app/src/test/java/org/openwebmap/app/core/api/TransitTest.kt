@@ -357,6 +357,19 @@ class TransitTest {
     }
 
     @Test
+    fun `the exit is a hint on the walk, separate from the platform and any steps warning`() {
+        val walk = parseLeg(
+            lenientJson.decodeFromString<MotisLeg>(
+                """{"mode":"WALK","from":{"description":"S-Bahnsteig Gleis 3"},"nearbyExit":"Alexanderplatz · U5/U8","steps":true}""",
+            ),
+        )
+        assertEquals("3", walk.from.track)
+        assertEquals("Alexanderplatz · U5/U8", walk.nearbyExit)
+        assertTrue(walk.steps)
+        assertNull(parseLeg(MotisLeg(mode = "WALK")).nearbyExit)
+    }
+
+    @Test
     fun `a walk of a step-free plan says when it has steps, or when nobody could tell`() {
         fun walk(more: String) = parseLeg(
             lenientJson.decodeFromString<MotisLeg>(

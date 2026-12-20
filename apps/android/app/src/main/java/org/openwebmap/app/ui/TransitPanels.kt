@@ -334,6 +334,14 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
                     Text(stringResource(R.string.rentOpen))
                 }
             }
+            leg.nearbyExit?.let {
+                Text(
+                    stringResource(R.string.nearbyStationExit, it.forDisplay(180)),
+                    Modifier.padding(top = 2.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             // where it leads; not MOTIS' names of the trip's ends ("START", "END")
             leg.to.name.takeUnless { it == "START" || it == "END" }?.let {
                 Text(it.forDisplay(60), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
