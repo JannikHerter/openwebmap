@@ -76,15 +76,16 @@ it("refreshes only the older cached neighbour, then carries the common date into
   expect(read(stamp)).toBe("a-latest.osm.pbf b-latest.osm.pbf\n");
 });
 
-it("keeps the previous merge on a mismatch and never downloads in an offline merge", () => {
-  writeFileSync(path(merged), "previous");
-  writeFileSync(path(stamp), "previous inputs");
+it("detects mixed snapshots even in a cached merge and keeps it intact on failure", () => {
   writeFileSync(path("data/osm/a-latest.osm.pbf"), `${yesterday}\n`);
   writeFileSync(path("data/osm/b-latest.osm.pbf"), `${today}\n`);
+  const inputs = "a-latest.osm.pbf b-latest.osm.pbf\n";
+  writeFileSync(path(merged), "previous");
+  writeFileSync(path(stamp), inputs);
   expect(run("merge").stderr).toContain("mixed OSM snapshots");
   expect(existsSync(path("downloads"))).toBe(false);
   expect(run("osm", yesterday).stderr).toContain("mixed OSM snapshots");
   expect(read("downloads")).toBe("a-latest.osm.pbf\n");
   expect(read(merged)).toBe("previous");
-  expect(read(stamp)).toBe("previous inputs");
+  expect(read(stamp)).toBe(inputs);
 });

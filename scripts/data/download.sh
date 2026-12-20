@@ -113,6 +113,9 @@ check_snapshots() {
 # their borders), so the region's extracts are merged with osmium (run in a container).
 merge_osm() {
   local out="$DATA/valhalla/region.osm.pbf" stamp="$DATA/valhalla/region.inputs" merge_options=()
+  # Older merges have the same input stamp even if they mixed two snapshots.
+  # Check first so a refreshed neighbour also participates in the mtime test.
+  if ((${#OSM_INPUTS[@]} > 1)); then check_snapshots "$@"; fi
   # Skip when the same extracts were merged and none of them is newer than the result
   if [[ "${FORCE:-0}" != 1 && -s "$out" && -f "$stamp" && "$(<"$stamp")" == "${OSM_INPUTS[*]}" ]]; then
     local newer=0
@@ -124,7 +127,6 @@ merge_osm() {
   if [[ ${#OSM_INPUTS[@]} -eq 1 ]]; then
     ln "$DATA/osm/${OSM_INPUTS[0]}" "$out.part"
   else
-    check_snapshots "$@"
     osmium_run -v "$DATA/osm:/osm:ro" -v "$DATA/valhalla:/out" -- \
       osmium merge "${merge_options[@]}" "${OSM_INPUTS[@]/#//osm/}" -o /out/region.osm.pbf.part -f pbf --overwrite
   fi

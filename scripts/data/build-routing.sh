@@ -125,11 +125,10 @@ build() {
   if [[ -z ${OSM_BOUNDARY_OVERPASS:-} && -s "$CUR/admins.sqlite" && -f "$CUR/admins.regions" && "$(<"$CUR/admins.regions")" == "$REGION_STAMP" ]] &&
     check_admins "$CUR/admins.sqlite"; then
     cp "$CUR/admins.sqlite" "$NEXT/" && log "reusing admins.sqlite (same extracts)"
-  elif build_admins; then
+  else
+    build_admins
     [[ -z ${OSM_BOUNDARY_OVERPASS:-} ]] || admins_stamp="local $REGION_STAMP"
     check_admins "$NEXT/admins.sqlite"
-  else
-    admins_stamp="incomplete" # the image builds the database, retried by the next build
   fi
 
   local elevation=() elev_env=False
@@ -154,7 +153,7 @@ build() {
   local started=$SECONDS
   docker rm -f "$BUILD_CONTAINER" >/dev/null 2>&1 || true
   # serve_tiles=False: the container exits after the build instead of starting the service.
-  # build_admins=True with admins.sqlite present = use it (falls back to the pbf without).
+  # build_admins=True with admins.sqlite present = use it.
   # Afterwards it prints its cgroup's memory peak (page cache included) and OOM kills.
   docker run --name "$BUILD_CONTAINER" --user "$(id -u):$(id -g)" "${limit[@]}" \
     -e use_tiles_ignore_pbf=False -e build_admins=True -e build_time_zones=True \
@@ -203,12 +202,8 @@ PY
 build_admins() {
   log "building admins.sqlite (extracts, country relations or ADMINS_VERSION changed)"
   if ! OWM_DATA="$DATA" "$ROOT/scripts/data/download.sh" boundaries; then
-    if [[ -n ${OSM_BOUNDARY_OVERPASS:-} ]]; then
-      echo "could not verify the local country outlines" >&2
-      exit 1
-    fi
-    echo "WARNING: building admins.sqlite from region.osm.pbf. A missing country will fail the build." >&2
-    return 1
+    echo "could not prepare country outlines — retry scripts/data/download.sh boundaries" >&2
+    exit 1
   fi
   if ! docker run --rm --user "$(id -u):$(id -g)" -v "$DATA/osm:/osm:ro" -v "$NEXT:/custom_files" \
     --entrypoint valhalla_build_admins "$IMAGE" \
@@ -285,11 +280,16 @@ swap() {
   [[ $(<"$READY/region.inputs") == "${OSM_INPUTS[*]}" ]] ||
     { echo "staged routing graph was built for different extracts" >&2; exit 1; }
   check_admins "$READY/admins.sqlite"
+  [[ -d $CUR ]] || { echo "no $CUR — check for an interrupted swap" >&2; exit 1; }
   log "swapping the new graph in"
-  "${COMPOSE[@]}" stop valhalla
   rm -rf "$OLD"
-  mv "$CUR" "$OLD"
-  mv "$READY" "$CUR"
+  "${COMPOSE[@]}" stop valhalla
+  if ! mv "$CUR" "$OLD" || ! mv "$READY" "$CUR"; then
+    # Leave the rejected stage in place and bring the original graph back up.
+    [[ -d $CUR ]] || mv "$OLD" "$CUR"
+    start_valhalla
+    return 1
+  fi
   # Valhalla's config of the new build has default limits: apply ours (Valhalla must come
   # back up even if that fails)
   "$ROOT/scripts/data/valhalla-limits.sh" || echo "WARNING: valhalla-limits.sh failed — default limits" >&2

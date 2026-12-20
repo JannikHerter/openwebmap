@@ -28,18 +28,20 @@ SWAP=0 VALHALLA_BUILD_THREADS=2 VALHALLA_BUILD_MEMORY=4g \
 - The builder works in `data/valhalla-next.building`. It checks both archives are
   nonempty, verifies country codes and restores the 1 GB serving cache with hard LRU
   disabled before renaming the directory to `data/valhalla-next`. A swap checks the
-  ordered input names and countries against the checkout doing the swap. Keep the
-  region definitions in sync on the build and serving hosts.
+  ordered input names and countries again. This requires the updated builder on
+  the serving host too. `remote-build.sh` sends the swap wrapper only. Keep the
+  region definitions in sync on both hosts.
 
 ## Matching borders to roads
 
 Different versions of a border road can [survive an Osmium merge](https://docs.osmcode.org/osmium/latest/osmium-merge.html).
-Before merging, the downloader compares PBF replication times. It warns for an
-undated source. Check its date before publishing. Only a common date from all inputs
-is carried into a multi-extract merge. To replace a legacy merge without that header,
+Before merging or reusing a merge, the downloader compares PBF replication times.
+It warns for an undated source. Check its date before publishing. Only a date
+common to all inputs goes into the merge. To replace a merge without that header,
 run `FORCE=1 scripts/data/download.sh merge` with the dated country files available.
 
-The default keeps downloading complete country relations from the OSM API. For
+The default keeps downloading complete country relations from the OSM API. If a
+required outline is unavailable, the build stops before tile creation. For
 borders from the same snapshot as the roads, set `OSM_BOUNDARY_OVERPASS` for both
 `download.sh osm` and `build-routing.sh`. Use `offline` to forbid requests for missing
 members, or the HTTPS URL of a historical Overpass interpreter that permits this use.
@@ -82,3 +84,10 @@ and both directions across 37 land borders, after correcting four probe location
 This tests connectivity. It cannot establish identical route results or complete
 support for conditional restrictions. The original builder reported unsupported
 time ranges, and [repeat builds can differ](2026-12-routing-build-scale.md#valhalla-393-is-not-deterministic).
+
+A separate five-country test compared three plain builds with two using zstd,
+all with the normal cache. All 290 routes selected near affected junctions kept
+their geometry and distance across the five builds. In the first pair nine car
+or truck costs changed and four bicycle times differed by a second. Running the
+enhancement pass eight times per setting on identical input reproduced the
+variation in stop-sign flags under both settings.

@@ -55,8 +55,7 @@ beforeEach(() => {
   symlinkSync(join(root, "main-elevation"), join(root, "data/valhalla-elevation"));
 
   mkdirSync(join(root, "bin"));
-  // The graph build only creates admins.sqlite when the separate boundary step failed.
-  // Also insert a non-country level with every code to exercise the admin_level filter.
+  // Include a subdivision to exercise the admin_level filter.
   writeFileSync(
     join(root, "bin/docker"),
     `#!/bin/sh
@@ -82,7 +81,6 @@ case "$1" in
         echo tile >"$out/valhalla_tiles/loose.gph"
         echo tiles >"$out/valhalla_tiles.tar"
         [ "$STUB_MISSING_TRAFFIC" = 1 ] || echo traffic >"$out/traffic.tar"
-        [ -s "$out/admins.sqlite" ] || admins
         exit "\${STUB_BUILD_EXIT:-0}" ;;
     esac ;;
   inspect) echo "\${STUB_BUILD_EXIT:-0}" ;;
@@ -248,7 +246,7 @@ describe("build-routing.sh", () => {
 
   it.each<[string, Record<string, string>]>([
     ["valhalla_build_admins failed", { STUB_ADMINS_EXIT: "137" }],
-    ["admins.sqlite missing countries", { STUB_BOUNDARIES_EXIT: "1", STUB_CODES: "XX" }],
+    ["could not prepare country outlines", { STUB_BOUNDARIES_EXIT: "1" }],
     ["routing graph build failed (exit 137)", { STUB_BUILD_EXIT: "137" }],
     ["expected both archives", { STUB_MISSING_TRAFFIC: "1" }],
     [
@@ -260,6 +258,7 @@ describe("build-routing.sh", () => {
     expect(r.code, r.out).not.toBe(0);
     expect(r.out).toContain(problem);
     expect(existsSync(join(root, "data/valhalla-next"))).toBe(false);
+    if (options.STUB_BOUNDARIES_EXIT) expect(calls()).not.toContain("--name owm-valhalla-build");
     expect(calls()).not.toContain("docker compose");
   });
 
@@ -277,7 +276,7 @@ describe("build-routing.sh", () => {
       STUB_BOUNDARIES_EXIT: "1",
     });
     expect(failed.code).not.toBe(0);
-    expect(failed.out).toContain("could not verify the local country outlines");
+    expect(failed.out).toContain("could not prepare country outlines");
     writeFileSync(join(root, "data/valhalla/admins.sqlite"), "broken");
     const rebuilt = await buildRouting();
     expect(rebuilt.code, rebuilt.out).toBe(0);
