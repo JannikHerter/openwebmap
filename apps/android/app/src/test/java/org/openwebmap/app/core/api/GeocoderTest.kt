@@ -91,6 +91,28 @@ class GeocoderTest {
     }
 
     @Test
+    fun `uses the town node for a municipality without losing its extent or a namesake station`() {
+        val area = at("R958128", "Oberstdorf", 10.3119292, 47.3708539, "boundary=administrative", kind = "city")
+            .copy(country = "de", bbox = listOf(10.0829025, 47.2701114, 10.3892998, 47.4715831))
+        val town = at("N1580312096", area.name, 10.2774409, 47.4104347, "place=town", kind = "district")
+            .copy(country = "de", osmType = "node")
+        val station = at("N2878674660", area.name, 10.27825, 47.4112728, "railway=station")
+            .copy(country = "de", osmType = "node")
+        val expected = listOf(area.copy(lngLat = town.lngLat), station)
+        assertEquals(expected, mergeResults(listOf(station, town), listOf(area, town), area.name, 8))
+        assertEquals(expected, mergeResults(listOf(town, station, area), emptyList(), area.name, 8))
+        for (local in listOf(
+            listOf(station),
+            listOf(town.copy(country = "at")),
+            listOf(town.copy(city = "Another town")),
+            listOf(town.copy(lngLat = LngLat(11.0, 48.0))),
+            listOf(town, town.copy(id = "N2", address = "Elsewhere")),
+        )) {
+            assertEquals(listOf(area) + local, mergeResults(local, listOf(area), area.name, 8))
+        }
+    }
+
+    @Test
     fun `trusts the global ranking for cities even when the localized name differs`() {
         // en: "München" → Munich (city) first, villages named München are type district
         val global = listOf(place("R1", "Munich", "city"), place("R2", "München", "district"), place("R3", "München", "district"))
