@@ -200,7 +200,7 @@ data class ReviewSummary(val count: Int = 0, val average: Double? = null)
 @Serializable
 data class ReviewSummariesResponse(val summaries: List<ReviewSummary?> = emptyList())
 
-/** What `/v1/reviews/summary` takes for a list: `{"places": [{name, lat, lon, osm?, alt?, city?}]}`. */
+/** What `/v1/reviews/summary` takes for a list: `{"places": [{name, lat, lon, osm?, alt?, wikipedia?, city?}]}`. */
 fun summaryBody(places: List<Place>): String = buildJsonObject {
     put(
         "places",
@@ -213,6 +213,7 @@ fun summaryBody(places: List<Place>): String = buildJsonObject {
                     put("lon", String.format(Locale.ROOT, "%.6f", p.lngLat.lon).toDouble())
                     osmRef(p)?.let { put("osm", it) }
                     if (name != p.name) put("alt", p.name)
+                    p.tags["wikipedia"]?.let { put("wikipedia", it) }
                     p.city?.let { put("city", it) }
                 }
             },
