@@ -2470,6 +2470,15 @@ class AppFlowTest {
     }
 
     @Test
+    fun terrainAnd3dOpenTheViewerWhileBrowsing() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        tap("layerTerrain")
+        tap("layer3d")
+        waitForTag("terrainViewer")
+    }
+
+    @Test
     fun satelliteTerrainOpensWithLiveElevationAndImageryCredits() {
         org.junit.Assume.assumeTrue(live)
         app.container.settings.update { it.copy(camera = Triple(11.10, 47.482, 13.0), showTraffic = false) }
