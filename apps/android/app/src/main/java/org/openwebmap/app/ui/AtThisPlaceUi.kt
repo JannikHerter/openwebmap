@@ -58,7 +58,7 @@ internal fun AtThisPlaceSection(vm: AppViewModel, venue: Place, inside: Inside) 
         val n = if (inside.places.size >= MAX_INSIDE) "$MAX_INSIDE+" else inside.places.size.toString()
         val raiseSheet = LocalRaiseSheet.current
         TextButton(onClick = {
-            vm.setDirectory(VenueDirectory(venue, inside))
+            vm.setDirectory(VenueDirectory(venue, inside, parent = vm.ui.value.directory))
             raiseSheet()
         }, Modifier.padding(horizontal = 8.dp).testTag("atThisPlaceAll")) {
             Text(stringResource(R.string.viewAllN, n))
@@ -90,6 +90,9 @@ internal fun VenueDirectoryPanel(vm: AppViewModel, directory: VenueDirectory) {
                     },
                 )
                 DirectoryFilters(directory) { vm.setDirectory(directory.copy(kind = it)) }
+                if (directory.inside.places.size >= MAX_INSIDE) {
+                    StatusRow(stringResource(R.string.insideLimit, MAX_INSIDE))
+                }
             }
             if (floors.isEmpty()) item { StatusRow(stringResource(R.string.noResults)) }
             for (floor in floors) {

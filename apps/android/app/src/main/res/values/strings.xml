@@ -676,6 +676,7 @@
     <string name="viewAllN">View all (%1$s)</string>
     <string name="showFewer">Show fewer</string>
     <string name="searchInside">Search by name here</string>
+    <string name="insideLimit">Search and filters cover the first %1$d places only.</string>
     <string name="insideAll">All</string>
     <string name="insideShops">Shops</string>
     <string name="insideArt">Art and memorials</string>

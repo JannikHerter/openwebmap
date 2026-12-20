@@ -755,7 +755,13 @@ data class PlaceExtras(
     val inside: Inside? = null,
 )
 
-data class VenueDirectory(val venue: Place, val inside: Inside, val query: String = "", val kind: InsideKind? = null)
+data class VenueDirectory(
+    val venue: Place,
+    val inside: Inside,
+    val parent: VenueDirectory? = null,
+    val query: String = "",
+    val kind: InsideKind? = null,
+)
 
 /** Where "floor plan" shows a venue: past the indoor maps' first zoom (MapController's INDOOR_MIN_ZOOM). */
 private const val INDOOR_FLOOR_ZOOM = 17.5
@@ -1024,7 +1030,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _ui.value
         val directory = s.directory
         if (s.panel == Panel.PLACE && directory != null) {
-            if (s.place?.id == directory.venue.id) setDirectory(null)
+            if (s.place?.id == directory.venue.id) setDirectory(directory.parent)
             else showPlace(directory.venue, directory = directory)
             return true
         }

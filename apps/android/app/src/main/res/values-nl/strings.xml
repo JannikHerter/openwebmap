@@ -664,6 +664,7 @@
     <string name="viewAllN">Alles bekijken (%1$s)</string>
     <string name="showFewer">Minder tonen</string>
     <string name="searchInside">Hier op naam zoeken</string>
+    <string name="insideLimit">Zoeken en filteren kan alleen binnen de eerste %1$d plaatsen.</string>
     <string name="insideAll">Alle</string>
     <string name="insideShops">Winkels</string>
     <string name="insideArt">Kunst en monumenten</string>

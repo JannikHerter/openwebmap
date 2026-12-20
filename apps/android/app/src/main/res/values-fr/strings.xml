@@ -664,6 +664,7 @@
     <string name="viewAllN">Tout afficher (%1$s)</string>
     <string name="showFewer">Afficher moins</string>
     <string name="searchInside">Rechercher par nom ici</string>
+    <string name="insideLimit">La recherche et les filtres portent uniquement sur les %1$d premiers lieux.</string>
     <string name="insideAll">Tout</string>
     <string name="insideShops">Boutiques</string>
     <string name="insideArt">Art et monuments</string>
