@@ -2435,6 +2435,20 @@ open class AppFlowTest : AppTest() {
             listOf("https://mangrove.reviews/list?signature=import-1", "https://creativecommons.org/licenses/by-sa/3.0/"),
             licenceLinks(app.getString(R.string.reviewModified)),
         )
+        tap("departure-0")
+        waitForTag("tripStops")
+        val inTrip = hasAnyAncestor(hasTestTag("tripStops"))
+        compose.onNode(inTrip and hasText(app.getString(R.string.boardingStop))).assertIsDisplayed()
+        val time = android.text.format.DateFormat.getTimeFormat(app).format(java.util.Date.from(java.time.Instant.parse("2026-11-20T17:50:00Z")))
+        compose.onNode(inTrip and hasText(app.getString(R.string.scheduled), substring = true) and hasText(time, substring = true)).assertIsDisplayed()
+        compose.onNode(inTrip and hasText("Hennef Bf")).assertIsDisplayed()
+        compose.onNodeWithText("Köln Hansaring").assertDoesNotExist()
+        tap("previousStops")
+        compose.onNodeWithText("Köln Hansaring").assertIsDisplayed()
+        tap("previousStops")
+        compose.onNodeWithText("Köln Hansaring").assertDoesNotExist()
+        tap("closeTripStops")
+        compose.onNodeWithTag("departure-0").assertIsDisplayed()
     }
 
     /** The URLs the texts containing `text` link to. */

@@ -9,6 +9,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
 import org.openwebmap.app.core.api.transitCredits
 import org.openwebmap.app.core.api.sharingCredits
@@ -29,11 +30,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.toColorInt
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.Departure
@@ -61,6 +66,8 @@ import org.openwebmap.app.core.api.SeatForecast
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.TransitStop
+import org.openwebmap.app.core.api.TripCall
+import org.openwebmap.app.core.api.TripStops
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.model.namesOnePlace
 import org.openwebmap.app.core.text.formatDuration
@@ -523,15 +530,20 @@ private fun StopLine(time: Long?, stop: TransitStop, delayMin: Int?, strong: Boo
 
 /** The next departures of a stop (on its place card, named `cardName`). */
 @Composable
-internal fun DepartureRows(departures: List<Departure>, cardName: String = "") {
+internal fun DepartureRows(departures: List<Departure>, cardName: String, onSelect: (Departure) -> Unit) {
     val context = LocalContext.current
     // a board of a station and its tram stop: where each one leaves from; and a board of a
     // stop nearby (all the card's own stop had none): which one that is
     val shown = departures.take(MAX_DEPARTURE_ROWS)
     val names = shown.map { it.stopName }.filter { it.isNotBlank() }.distinct()
     val stops = names.size > 1 || names.any { cardName.isNotBlank() && !namesOnePlace(cardName, it) }
-    for (d in shown) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    for ((index, d) in shown.withIndex()) {
+        Row(
+            Modifier.fillMaxWidth().testTag("departure-$index")
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.tripStops)) { onSelect(d) }
+                .heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.width(64.dp)) {
                 // when it leaves (the expected time, as the web board shows it), and by how much
                 // that is late
@@ -560,8 +572,102 @@ internal fun DepartureRows(departures: List<Departure>, cardName: String = "") {
                     )
                 }
             }
+            OwmIcon(R.drawable.ic_chevron_right, null, size = 18.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+@Composable
+internal fun TripStopsDialog(vm: AppViewModel, departure: Departure, server: String, onClose: () -> Unit) {
+    var stops by remember { mutableStateOf<TripStops?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(departure, server, attempt) {
+        failed = false
+        stops = vm.tripStops(departure, server)
+        failed = stops == null
+    }
+    Dialog(onDismissRequest = onClose) {
+        Surface(shape = MaterialTheme.shapes.extraLarge) {
+            Column {
+                Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LineBadge(departure.vehicle, departure.line, departure.color, departure.textColor)
+                    Text(
+                        departure.headsign.forDisplay(60), Modifier.weight(1f).padding(start = 8.dp),
+                        style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    IconButton(onClick = onClose, modifier = Modifier.testTag("closeTripStops")) {
+                        OwmIcon(R.drawable.ic_close, stringResource(R.string.close))
+                    }
+                }
+                HorizontalDivider()
+                val trip = stops
+                when {
+                    trip != null -> TripStopList(trip, departure.vehicle)
+                    failed -> Column(Modifier.padding(16.dp)) {
+                        Text(stringResource(R.string.tripStopsUnavailable))
+                        TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.tryAgain)) }
+                    }
+                    else -> Text(stringResource(R.string.loading), Modifier.padding(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripStopList(trip: TripStops, vehicle: VehicleKind) {
+    var earlier by remember { mutableStateOf(false) }
+    LazyColumn(Modifier.testTag("tripStops")) {
+        if (trip.boarding > 0) {
+            item {
+                TextButton(onClick = { earlier = !earlier }, modifier = Modifier.fillMaxWidth().testTag("previousStops")) {
+                    Text(stringResource(if (earlier) R.string.hidePreviousStops else R.string.showPreviousStops))
+                }
+            }
+        }
+        val first = if (earlier) 0 else trip.boarding
+        items(trip.calls.size - first) { offset ->
+            val index = first + offset
+            TripStopRow(trip.calls[index], index == trip.boarding, vehicle)
+        }
+        item { TransitAttribution() }
+    }
+}
+
+@Composable
+private fun TripStopRow(call: TripCall, boarding: Boolean, vehicle: VehicleKind) {
+    val stop = call.stop
+    val colors = MaterialTheme.colorScheme
+    Surface(color = if (boarding) colors.primaryContainer else colors.surface) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            if (boarding) Text(stringResource(R.string.boardingStop), style = MaterialTheme.typography.labelMedium)
+            Text(stop.name.forDisplay(80), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+            if (stop.cancelled) {
+                Text(stringResource(R.string.cancelled), color = colors.error)
+            } else {
+                stop.track?.let {
+                    Text(platformText(vehicle, it, stop.trackChanged), style = MaterialTheme.typography.labelMedium, color = if (stop.trackChanged) colors.error else Color.Unspecified)
+                }
+                val arr = call.arrival
+                val dep = call.departure
+                TripTimes(stringResource(R.string.actualTime), arr.updated.takeIf { arr.observed }, dep.updated.takeIf { dep.observed })
+                TripTimes(stringResource(R.string.estimatedTime), arr.updated.takeUnless { arr.observed }, dep.updated.takeUnless { dep.observed })
+            }
+            TripTimes(stringResource(R.string.scheduled), call.arrival.scheduled, call.departure.scheduled)
+        }
+    }
+}
+
+@Composable
+private fun TripTimes(label: String, arrival: Long?, departure: Long?) {
+    if (arrival == null && departure == null) return
+    val context = LocalContext.current
+    val times = listOfNotNull(
+        arrival?.let { stringResource(R.string.tripArrival, clockTime(context, it)) },
+        departure?.let { stringResource(R.string.tripDeparture, clockTime(context, it)) },
+    )
+    Text("$label · ${times.joinToString(" · ")}", style = MaterialTheme.typography.bodyMedium)
 }
 
 /** Where it leaves: a bus from its stand ("Steig 3"), a train from its platform ("Gleis 3"). */

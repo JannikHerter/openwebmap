@@ -108,6 +108,7 @@ import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.outing.isTourGoal
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
+import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.feedSourceOf
 import org.openwebmap.app.core.api.freeLabel
@@ -740,6 +741,11 @@ private fun PlacePanel(
                 }
             }
         }
+        // Keep the selected run open even when its row ages off the board.
+        var selectedDeparture by remember(place.id, serverUrl) { mutableStateOf<Departure?>(null) }
+        selectedDeparture?.let { departure ->
+            TripStopsDialog(vm, departure, serverUrl) { selectedDeparture = null }
+        }
         // only what is still to come: a board that could not be asked for again loses its rows
         // as they leave, and says that it is of a while ago
         extras?.departures?.let { upcoming(it.departures, boardNow) }?.takeIf { it.isNotEmpty() }?.let { departures ->
@@ -757,7 +763,7 @@ private fun PlacePanel(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            DepartureRows(departures, place.name)
+            DepartureRows(departures, place.name) { selectedDeparture = it }
             TransitAttribution()
         }
         // Refresh live readings only while their card is visible.

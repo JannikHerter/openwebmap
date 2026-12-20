@@ -94,6 +94,15 @@
     <string name="departLabel">Départ à…</string>
     <string name="departures">Départs</string>
     <string name="journeyTimes">Trajet complet · %1$s</string>
+    <string name="tripStops">Voir les arrêts</string>
+    <string name="tripStopsUnavailable">Les arrêts de ce trajet ne sont pas disponibles.</string>
+    <string name="showPreviousStops">Afficher les arrêts précédents</string>
+    <string name="hidePreviousStops">Masquer les arrêts précédents</string>
+    <string name="boardingStop">Arrêt de départ</string>
+    <string name="actualTime">Réel</string>
+    <string name="estimatedTime">Estimé</string>
+    <string name="tripArrival">Arr. %1$s</string>
+    <string name="tripDeparture">Dép. %1$s</string>
     <string name="departuresStale">Mise à jour impossible : les horaires ont pu changer.</string>
     <string name="destinationLeft">sur la gauche</string>
     <string name="destinationRight">sur la droite</string>

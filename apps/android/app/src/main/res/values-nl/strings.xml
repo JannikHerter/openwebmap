@@ -94,6 +94,15 @@
     <string name="departLabel">Vertrek om…</string>
     <string name="departures">Vertrektijden</string>
     <string name="journeyTimes">Hele reis · %1$s</string>
+    <string name="tripStops">Haltes bekijken</string>
+    <string name="tripStopsUnavailable">Voor deze rit zijn geen haltes beschikbaar.</string>
+    <string name="showPreviousStops">Eerdere haltes tonen</string>
+    <string name="hidePreviousStops">Eerdere haltes verbergen</string>
+    <string name="boardingStop">Instaphalte</string>
+    <string name="actualTime">Werkelijk</string>
+    <string name="estimatedTime">Verwacht</string>
+    <string name="tripArrival">Aank. %1$s</string>
+    <string name="tripDeparture">Vert. %1$s</string>
     <string name="departuresStale">Kon niet worden bijgewerkt: tijden kunnen gewijzigd zijn.</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
