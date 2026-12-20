@@ -607,6 +607,21 @@ parameters and answer format, so the app didn't change.
   MOTIS offered them for direct trips as one-way rides between two stations (e.g. stadtmobil
   Milchhof → Heidehofstraße, `returnConstraint: ROUNDTRIP_STATION`), which the operator
   doesn't allow.
+
+  Opening Transit after the duration preview or changing a filter asks for a new plan.
+  The service repeats the GBFS queries, range and geofence checks, stop selection and
+  timetable search. For 30 s it can reuse the untimed street geometry, distances and
+  times between **public points** from Valhalla (pickup → stop or return station,
+  return station → stop and stop → pickup). This cache holds no trip endpoints,
+  vehicle identifiers, availability or decisions about a ride. It checks the graph build
+  and Valhalla version on each plan, places each point again and requires the same
+  costing, direction, time contour and exact coordinates. A missing build id or a
+  tunnel or ferry placement falls back to fresh routing.
+
+  A full set of trees can take tens of MiB. Only the edges leading to the requested
+  points are kept, with shared edges stored once at the original precision. The whole
+  cache is limited to 256 entries and 6 MiB of arrays. A result over 768 KiB is used
+  in full for that plan and left out of the cache.
 - **Limits:** at most 6 parallel Valhalla requests, 3 sharing plans at a time and 16 plans
   (64 waiting, then 503). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
   parallel sharing requests (heap cap 256 MB). Per client (`X-Client-IP` from the gateway):
