@@ -1329,6 +1329,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, photos: Boolean) {
                 val mapped = m.beginShapeIndex in route.shape.indices
                 Row(
                     Modifier.fillMaxWidth().clickable(enabled = mapped, role = Role.Button, onClickLabel = stringResource(R.string.previewStep)) {
+                        vm.onMapMovedByUser()
                         vm.setCollapsed(false)
                         steps.index = i
                     }.heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
