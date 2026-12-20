@@ -2740,16 +2740,43 @@ class AppFlowTest {
         tap("measureChip")
         waitForTag("measurePanel")
         waitForText(app.getString(R.string.measureHint))
+        val total = compose.onNodeWithTag("measureTotal")
+        fun reading() = total.fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        total.assertTextEquals("0 m")
+        compose.onNodeWithTag("measureAdd").assertIsNotEnabled()
+        // Keep the finger down across two moves. Waiting for camera idle would miss both.
+        val root = compose.onNodeWithTag("root")
+        root.performTouchInput {
+            down(Offset(width * 0.75f, height * 0.25f))
+            repeat(8) { moveBy(Offset(-6.dp.toPx(), 0f)) }
+        }
+        compose.waitUntil(5_000) { reading() != "0 m" }
+        val first = reading()
+        root.performTouchInput { repeat(8) { moveBy(Offset(-6.dp.toPx(), 0f)) } }
+        compose.waitUntil(5_000) { reading() != first }
+        root.performTouchInput {
+            // End the gesture at rest, without a fling.
+            repeat(10) { moveBy(Offset.Zero) }
+            up()
+        }
+        assertEquals(1, vm.ui.value.measure?.size)
+        compose.onNodeWithTag("measureUndo").assertIsNotEnabled()
+        saveScreen("measure-preview")
+        val preview = reading()
+        tap("measureAdd")
+        compose.waitUntil(5_000) { vm.ui.value.measure?.size == 2 }
+        total.assertTextEquals(preview)
+        compose.onNodeWithTag("measureAdd").assertIsNotEnabled()
+        tap("measureUndo")
+        total.assertTextEquals("0 m")
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             vm.onMapTapped(LngLat(6.95, 50.94))
             vm.onMapTapped(LngLat(6.96, 50.94))
         }
         compose.waitUntil(5_000) { vm.ui.value.measure?.size == 3 }
-        waitForText(app.getString(R.string.measureMore))
         tap("measureUndo")
         compose.waitUntil(5_000) { vm.ui.value.measure?.size == 2 }
-        // about 700 m between the two points left
-        compose.onNodeWithTag("measureTotal").assertTextEquals("700 m")
+        total.assertTextEquals("701 m")
         tap("measureDone")
         waitForTag("placePanel")
         assertNull(vm.ui.value.measure)

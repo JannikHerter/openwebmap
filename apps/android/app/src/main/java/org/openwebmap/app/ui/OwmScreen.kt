@@ -378,6 +378,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 RouteTimeLabels(c.map, ui, area, vm.strings, vm::selectRoute)
             }
         }
+        // A tap, Add point or Undo changes the committed line. Aim again on the next gesture.
+        val measureTarget = remember(controller, ui.panel, ui.measure) { mutableStateOf<LngLat?>(null) }
+        if (ui.panel == Panel.MEASURE && !navigating) {
+            controller?.let { map -> ui.measure?.let { MeasureOverlay(map, freeMap, it.last(), measureTarget) } }
+        }
         // the levels come with the tiles, which go on loading after the map stopped moving (and
         // anew at once when a panel changes what is free)
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM, freeMap) {
@@ -479,7 +484,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     },
                 ) {
                     val needsDistance = ui.panel == Panel.SEARCH || ui.panel == Panel.PLACE || ui.panel == Panel.CATEGORY
-                    PanelContent(vm, ui, prefs, saved, if (needsDistance) fix.value else null, layout, requestLocation)
+                    PanelContent(vm, ui, prefs, saved, if (needsDistance) fix.value else null, layout, requestLocation, measureTarget)
                 }
             }
             // pinned under the panel's content (directions: the chosen route and "Start")

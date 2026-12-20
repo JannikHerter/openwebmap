@@ -821,8 +821,8 @@
     <string name="junctionsFailed">L\'itinéraire par points-nœuds n\'a pas pu être planifié pour le moment.</string>
     <string name="directionsFromHere">Itinéraire depuis ici</string>
     <string name="measureDistance">Mesurer une distance</string>
-    <string name="measureHint">Touchez la carte pour ajouter des points.</string>
-    <string name="measureMore">Touchez pour ajouter d\'autres points.</string>
+    <string name="measureHint">Faites glisser la carte pour voir la distance totale ou touchez-la pour ajouter un point.</string>
+    <string name="measureAdd">Ajouter un point</string>
     <string name="undo">Annuler</string>
     <string name="done">Terminé</string>
     <string name="reachable">Accessible en</string>

@@ -820,8 +820,8 @@
     <string name="junctionsFailed">De knooppuntroute kon nu niet worden gepland.</string>
     <string name="directionsFromHere">Route vanaf hier</string>
     <string name="measureDistance">Afstand meten</string>
-    <string name="measureHint">Tik op de kaart om punten toe te voegen.</string>
-    <string name="measureMore">Tik voor meer punten.</string>
+    <string name="measureHint">Sleep voor de totale afstand of tik op de kaart om een punt toe te voegen.</string>
+    <string name="measureAdd">Punt toevoegen</string>
     <string name="undo">Ongedaan maken</string>
     <string name="done">Klaar</string>
     <string name="reachable">Bereikbaar binnen</string>
