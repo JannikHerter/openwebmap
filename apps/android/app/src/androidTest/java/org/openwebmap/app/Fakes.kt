@@ -163,6 +163,8 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var routesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile
+    var bikeEstimateHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    @Volatile
     var routeFixture = "route-car.json"
 
     /** Optional road labels can be much slower than the actual directions. */
@@ -213,7 +215,10 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/places/v1/notes") notes += body
         // long enough to see the screen while routes load
         delay(if (path == "/api/route/route") 300 else 30)
-        if (path == "/api/route/route") routesHeld?.await()
+        if (path == "/api/route/route") {
+            routesHeld?.await()
+            if ("\"costing\":\"bicycle\"" in body && "\"directions_type\":\"none\"" in body) bikeEstimateHeld?.await()
+        }
         if (path == "/api/route/trace_attributes" && "\"edge.names\"" in body) labelsHeld?.let { gate ->
             labelsRequested.complete(Unit)
             try {

@@ -158,6 +158,7 @@ import org.openwebmap.app.core.model.withoutSaved
 import org.openwebmap.app.core.nav.Simulation
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
+import org.openwebmap.app.core.offline.regionsFor
 import org.openwebmap.app.core.text.Incoming
 import org.openwebmap.app.core.api.NoteResult
 import org.openwebmap.app.core.api.menuNoteText
@@ -357,6 +358,15 @@ data class NearbyAsk(
     val activeFilters: List<Filter> get() = filters.filter { it != Filter.OPEN && it !in off }
 }
 
+/** A comparison belongs to one trip and routing source, across changes of the selected tab. */
+data class ModeTimeTrip(
+    val points: List<LngLat>,
+    val options: RouteOptions,
+    val planned: PlannedTime?,
+    val server: String,
+    val phoneGraphs: List<String>,
+)
+
 data class UiState(
     /** The panels opened on top of each other; the last is shown, "back" drops it. */
     val stack: List<Panel> = listOf(Panel.HOME),
@@ -471,7 +481,7 @@ data class UiState(
      */
     val modeTimes: Map<String, Double?> = emptyMap(),
     /** The trip `modeTimes` were asked for (it goes with them when the panels are cleared). */
-    val modeTimesFor: List<Any?>? = null,
+    val modeTimesFor: ModeTimeTrip? = null,
     /** A car trip planned ahead: the roadworks and closures scheduled on the route then. */
     val planned: List<TrafficEvent> = emptyList(),
     /** Those couldn't be looked up (all or part of the route). */
@@ -1007,6 +1017,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Panel.PLACE -> next.copy(place = null, placeExtras = PlaceExtras(), tourDesign = null)
                 Panel.DIRECTIONS -> next.copy(
                     routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), along = null, to = null, from = null,
+                    modeTimes = emptyMap(), modeTimesFor = null,
                     via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
                 ).let { n -> if (n.tripOnly) n.copy(linkOptions = null, tripOnly = false) else n }
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
@@ -2669,7 +2680,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The map opens a fresh planner with "Your location" as the start and no destination. */
     fun openDirections(from: Place? = null, to: Place? = null) {
-        modeTimesJob?.cancel()
+        stopPreview()
         _ui.update {
             it.copy(
                 from = from, to = to, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(), ev = null,
@@ -3382,6 +3393,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val file = region?.let { c.mapFileOf(it).path }
         val covered = region != null && at != null && region.contains(at)
         val canGoOnline = c.settings.prefs.value.offline && c.connectivity.online.value
+        // Keep the results already shown with the route, but don't mix in late estimates
+        // from a different router. Only another explicit plan asks for times again.
+        if (modeTimesJob?.isActive == true && _ui.value.modeTimesFor?.routerChanged() == true) modeTimesJob?.cancel()
         _ui.update {
             if (it.offline == active && it.canGoOnline == canGoOnline && it.offlineMap == file && it.offlineCovered == covered) it
             else it.copy(offline = active, canGoOnline = canGoOnline, offlineMap = file, offlineCovered = covered)
@@ -3755,6 +3769,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // RoutingHttp still asks the server without a downloaded graph covering this trip.
+    private fun activePhoneGraphs(points: List<LngLat>) =
+        if (c.offlineActive) regionsFor(c.offlineAll(), points).map { it.files } else emptyList()
+
+    private fun ModeTimeTrip.routerChanged() = phoneGraphs != activePhoneGraphs(points)
+
+    private fun clearModeTimes() {
+        modeTimesJob?.cancel()
+        _ui.update { it.copy(modeTimes = emptyMap(), modeTimesFor = null) }
+    }
+
     /**
      * The other modes' times on the tabs (web: DirectionsPanel.tsx `useModeDurations`): asked
      * again when the trip changes, kept when only the mode does.
@@ -3762,27 +3787,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadModeTimes(points: List<LngLat>, s: UiState, current: String, options: RouteOptions, server: String) {
         // along a GPX track the other modes' times would be for the direct route
         if (s.activeTrack != null && current != TRANSIT_TAB) {
-            modeTimesJob?.cancel()
-            _ui.update { it.copy(modeTimes = emptyMap(), modeTimesFor = null) }
+            clearModeTimes()
             return
         }
-        val key = listOf(points, options, s.tripTime, s.arriveBy)
-        if (key == _ui.value.modeTimesFor) return
+        val planned = s.tripTime?.let { PlannedTime(it, s.arriveBy) }
+        val key = ModeTimeTrip(points, options, planned, server, activePhoneGraphs(points))
+        if (key == _ui.value.modeTimesFor && modeTimesJob?.isCancelled != true) return
         modeTimesJob?.cancel()
         _ui.update { it.copy(modeTimes = emptyMap(), modeTimesFor = key) }
+        // A tab selected meanwhile may have its full result already, including "no route".
+        suspend fun show(tab: String, seconds: Double?) = withContext(Dispatchers.Main.immediate) {
+            c.ensureServer(server)
+            if (key.routerChanged()) return@withContext
+            _ui.update {
+                if (it.modeTimesFor != key || tab in it.modeTimes) it
+                else it.copy(modeTimes = it.modeTimes + (tab to seconds))
+            }
+        }
         modeTimesJob = viewModelScope.launch {
             // The phone's routing engine can only serve one trip at a time. Never put
             // an estimate for another tab ahead of the selected route in its queue.
             if (c.offlineActive && current != TRANSIT_TAB) {
                 _ui.first { it.routeLoad != RouteLoad.LOADING && it.routeLoad != RouteLoad.LOCATING }
             } else yield()
+            if (key.routerChanged()) throw CancellationException("Routing source changed")
             launch {
                 val skip = TravelMode.entries.firstOrNull { it.name == current }
-                val times = c.computeForServer(server) {
-                    c.router.modeDurations(points, options, skip, s.tripTime?.let { PlannedTime(it, s.arriveBy) })
+                c.computeForServer(server) {
+                    c.router.modeDurations(points, options, skip, planned) { mode, seconds -> show(mode.name, seconds) }
                 }
-                // A tab selected meanwhile may already have the actual trip time.
-                _ui.update { it.copy(modeTimes = times.mapKeys { (m, _) -> m.name } + it.modeTimes) }
             }
             if (current != TRANSIT_TAB) launch {
                 // the quickest connection of the next half hour
@@ -3794,7 +3827,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (_: Exception) {
                     null
                 }
-                _ui.update { if (TRANSIT_TAB in it.modeTimes) it else it.copy(modeTimes = it.modeTimes + (TRANSIT_TAB to quickest)) }
+                show(TRANSIT_TAB, quickest)
             }
         }
     }
@@ -3970,6 +4003,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 else c.location.recentFix()?.lngLat ?: run {
                     // a first GPS fix can take a while (a cold start, indoors): say what is
                     // being waited for, and go on by itself when it is there
+                    clearModeTimes()
                     _ui.update { it.copy(routeLoad = RouteLoad.LOCATING) }
                     c.location.awaitRecentFix(60_000)?.lngLat
                 }
@@ -3977,12 +4011,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (start != null) _ui.update { it.copy(routeLoad = RouteLoad.LOADING) }
             if (start == null) {
                 _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), routeLoad = RouteLoad.NO_LOCATION) }
+                clearModeTimes()
                 if (!c.location.hasPermission) _locationRequests.trySend(Unit)
                 return@launch
             }
             // the router has no roads beyond the region: say so rather than "too far"
             if (!REGION_BOUNDS.contains(start) || !REGION_BOUNDS.contains(to.lngLat)) {
                 _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), routeLoad = RouteLoad.OUTSIDE_REGION) }
+                clearModeTimes()
                 return@launch
             }
             val currentMode = if (transit) TRANSIT_TAB else mode.name
