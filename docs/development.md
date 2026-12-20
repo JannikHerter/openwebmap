@@ -287,10 +287,12 @@ memory after a job releases its slot.
   Light checks need no slot, run them while you work (measured
   2026-12-09, CPU time): `pnpm lint` 2 s, Biome on a few files, one Vitest file
   (`pnpm exec vitest run <file>`) 1 s, `pnpm typecheck` 7 s, even the whole `pnpm check`
-  (~45 s, about one core: most of `pnpm test` is tests that wait), and the Android app's
-  `core/` unit tests through `apps/android/scripts/core-test.sh` (~30 s, 1–2 cores; Gradle
-  stays a heavy job, docs/android.md#core-tests-without-gradle). Compare an e2e run: 7–9.5
+  (~45 s, about one core: most of `pnpm test` is tests that wait). Compare an e2e run: 7–9.5
   cores for 4–5 min.
+- Run [Android core tests](android.md#core-tests-without-gradle) directly with
+  `apps/android/scripts/core-test.sh`. A cached jar skips the queue. On a cache miss the
+  script takes an Android slot automatically. Different worktrees can each need a Kotlin
+  compiler with over 1 GiB of resident memory, even for a single test.
 - **Leave to CI what CI runs.** `./gradlew :app:lintDebug :app:testDebugUnitTest
   :app:assembleDebug` is CI's `android` job, on every PR: push (a draft PR when the change
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
