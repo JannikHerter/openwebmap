@@ -159,6 +159,7 @@ import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.regionsFor
 import org.openwebmap.app.core.text.Incoming
+import org.openwebmap.app.core.text.NavigationMode
 import org.openwebmap.app.core.api.NoteResult
 import org.openwebmap.app.core.api.menuNoteText
 import org.openwebmap.app.core.api.LezZone
@@ -441,8 +442,8 @@ data class UiState(
      */
     val linkOptions: RouteOptions? = null,
     /**
-     * `linkOptions` are a designed Tour's (a hike, no wheelchair): changes to them stay with that
-     * trip and are never stored (web: `beforeTour`). A link's are taken over when changed.
+     * Options imposed by a designed Tour or a two-wheeler intent stay with that trip even
+     * when edited. A shared directions link's options are taken over when changed.
      */
     val tripOnly: Boolean = false,
     /**
@@ -837,6 +838,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var viewBounds: BBox? = null
 
     private var searchJob: Job? = null
+    private var navigationSearchJob: Job? = null
     private var suggestions = SuggestionSession(android.os.SystemClock::elapsedRealtime)
     private var placeJob: Job? = null
     private var routeJob: Job? = null
@@ -1389,6 +1391,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun closeSearch() {
         searchJob?.cancel()
+        // A new intent can ask for the same destination in a different mode.
+        navigationSearchJob?.cancel()
         suggestions = SuggestionSession(android.os.SystemClock::elapsedRealtime)
     }
 
@@ -2620,15 +2624,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- directions ---------------------------------------------------------------------------
 
-    /**
-     * "Navigate to …" from another app or the car: a route to start, not the train plan the
-     * directions were last used for (a connection is read, not navigated).
-     */
-    private fun driveTo(place: Place) {
-        if (prefs.value.transit) c.settings.update { it.copy(transit = false) }
-        directionsTo(place)
-    }
-
     /** The map opens a fresh planner with "Your location" as the start and no destination. */
     fun openDirections(from: Place? = null, to: Place? = null) {
         stopPreview()
@@ -2645,8 +2640,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Directions from the device's position to a place. */
-    fun directionsTo(place: Place) {
+    fun directionsTo(place: Place, navigation: NavigationMode? = null) {
+        if (navigation != null) c.settings.update { it.copy(mode = navigation.travelMode, transit = false) }
         openDirections(to = place)
+        if (navigation == NavigationMode.TWO_WHEELER) {
+            // Use the rider's scooter if configured, otherwise a motorcycle for this trip.
+            val own = prefs.value.routing
+            if (own.vehicle != Vehicle.SCOOTER && own.vehicle != Vehicle.MOTORCYCLE) {
+                _ui.update { it.copy(linkOptions = own.copy(vehicle = Vehicle.MOTORCYCLE), tripOnly = true) }
+            }
+        }
         // the destination until the routes are there to fit (or if none can be found)
         _camera.trySend(CameraCommand.FlyTo(place.lngLat, max(viewZoom, 13.0)))
         loadRoutes()
@@ -2739,7 +2742,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setOptions(options: RouteOptions) {
         val link = _ui.value.linkOptions
         if (link != null && _ui.value.tripOnly) {
-            _ui.update { it.copy(linkOptions = options) }
+            _ui.update { it.copy(linkOptions = options.copy(wheelchair = link.wheelchair)) }
             loadRoutes(keepShown = true)
             return
         }
@@ -4228,19 +4231,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             is Incoming.Directions -> openTrip(incoming)
             is Incoming.Spot -> {
                 val place = pin(incoming.lngLat, incoming.name)
-                if (incoming.navigate) driveTo(place) else showPlace(place)
+                if (incoming.navigation != null) directionsTo(place, incoming.navigation) else showPlace(place)
             }
             is Incoming.Query -> {
-                if (!incoming.navigate) {
-                    openSearch()
-                    onQueryChange(incoming.query)
-                    return
-                }
-                // "navigate to <words>": the best match, with its route
                 openSearch()
                 onQueryChange(incoming.query)
+                val navigation = incoming.navigation ?: return
+                // "navigate to <words>": the best match, with its route
                 val (center, zoom) = liveSearchBias() ?: (viewCenter to viewZoom)
-                viewModelScope.launch {
+                navigationSearchJob = viewModelScope.launch {
                     val found = try {
                         c.geocoder.searchPlaces(incoming.query, center, zoom, 1).firstOrNull()
                     } catch (e: CancellationException) {
@@ -4250,7 +4249,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     if (found != null && _ui.value.panel == Panel.SEARCH && _ui.value.query == incoming.query) {
                         back()
-                        driveTo(found)
+                        directionsTo(found, navigation)
                     }
                 }
             }
