@@ -62,6 +62,7 @@ class FooterWarningTest {
     @Test
     fun `a border is visible beside Start but gives way to closures`() {
         assertEquals(FooterKind.BORDER, pick(crossesBorder = true))
+        assertEquals(FooterKind.BORDER, pick(reports = 1, crossesBorder = true))
         assertEquals(FooterKind.CLOSURE, pick(closure = true, crossesBorder = true))
     }
 

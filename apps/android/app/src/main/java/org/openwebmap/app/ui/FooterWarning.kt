@@ -23,6 +23,9 @@ internal enum class FooterKind {
     /** An electric car's range: charging stops are suggested (not yet part of the trip). */
     EV_SUGGESTED,
 
+    /** A national border on the way. */
+    BORDER,
+
     /** Traffic reports near the route (planned works for a trip planned ahead). */
     REPORTS,
 
@@ -31,9 +34,6 @@ internal enum class FooterKind {
 
     /** An electric car's range: the chargers couldn't be looked up. */
     EV_UNAVAILABLE,
-
-    /** A national border on the way. */
-    BORDER,
 
     /** A low-emission zone on the way (only without the others: most city trips cross one). */
     ZONE,
@@ -63,10 +63,10 @@ internal fun pickFooterWarning(
     closure -> FooterKind.CLOSURE
     evLoad == Load.DONE && evStops == null -> FooterKind.EV_NO_CHARGER
     evLoad == Load.DONE && evStops != null && evStops > 0 -> FooterKind.EV_SUGGESTED
+    crossesBorder -> FooterKind.BORDER
     reports > 0 -> FooterKind.REPORTS
     evLoad == Load.LOADING -> FooterKind.EV_CHECKING
     evLoad == Load.ERROR -> FooterKind.EV_UNAVAILABLE
-    crossesBorder -> FooterKind.BORDER
     zone -> FooterKind.ZONE
     else -> null
 }

@@ -560,13 +560,18 @@ class RouterTest {
     }
 
     @Test
-    fun `a gap in country data needs a point clearly inside the other country`() {
-        val trip = lenientJson.decodeFromString<VResponse>(fixture("route/zuerich-bregenz.json")).trip!!
-        assertTrue(toRoute(trip, "r", TravelMode.CAR) { "" }.crossesBorder)
-        // Along the Rhine at the edge of the simplified Austrian outline.
-        val near = org.openwebmap.app.core.geo.encodePolyline(listOf(LngLat(9.60, 47.45), LngLat(9.645, 47.434)), 6)
-        val domestic = trip.copy(legs = listOf(trip.legs.single().copy(shape = near)))
-        assertFalse(toRoute(domestic, "r", TravelMode.CAR) { "" }.crossesBorder)
+    fun `only the unnamed stretch can confirm a crossing near the border`() {
+        // Simbach to Braunau am Inn. The whole drive stays within a kilometre of the border.
+        val simbach = LngLat(13.022896, 48.265955)
+        val braunau = LngLat(13.03513, 48.256019)
+        fun crosses(start: LngLat, end: LngLat): Boolean {
+            val summary = VSummary(admins = listOf(VAdmin("DE"), VAdmin("")), admin_crossings = listOf(VCrossing(0, 1, 0, 1)))
+            val leg = VLeg(shape = org.openwebmap.app.core.geo.encodePolyline(listOf(start, end), 6), summary = summary)
+            return toRoute(VTrip(listOf(leg)), "r", TravelMode.CAR) { "" }.crossesBorder
+        }
+        assertTrue(crosses(simbach, braunau))
+        // A point on the wrong side of the simplified outline in a named stretch isn't evidence.
+        assertFalse(crosses(braunau, simbach))
     }
 
     @Test

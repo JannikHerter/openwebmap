@@ -4,25 +4,20 @@
     "legs": [
       {
         "summary": {
-          "admins": [
-            { "country_code": "CH", "state_code": "ZH" },
-            { "country_code": "CH", "state_code": "TG" },
-            { "country_code": "CH", "state_code": "SG" },
-            { "country_code": "", "state_code": "" }
+          "admins": [{ "country_code": "CH" }, { "country_code": "" }],
+          "admin_crossings": [
+            {
+              "from_admin_index": 0,
+              "to_admin_index": 1,
+              "begin_shape_index": 20,
+              "end_shape_index": 21
+            }
           ]
         },
         "shape": "sovjyAmyghOiof@qvJqcXevp@txE{raAee\\uvaAaaDu{cAsabAsn`AcscBrdh@awXsk\\ucJyjwAh\\cvpFvipCcfaIqgK{fqCvhhAovyEsoBap|@jza@}bqAap|@ggcFwhz@}b~@riHy`qAky\\ygjD||`@yy`@ebQoxYvfXibjA_kFifW{vZ_eKsco@ghqC",
         "maneuvers": [
           { "type": 1, "begin_shape_index": 0 },
-          {
-            "type": 24,
-            "begin_shape_index": 9,
-            "end_shape_index": 17,
-            "street_names": ["A1", "E 60"],
-            "length": 56.815,
-            "time": 1839.832,
-            "highway": true
-          },
+          { "type": 24, "begin_shape_index": 9, "street_names": ["A1"], "length": 56.815 },
           { "type": 6, "begin_shape_index": 25 }
         ]
       }

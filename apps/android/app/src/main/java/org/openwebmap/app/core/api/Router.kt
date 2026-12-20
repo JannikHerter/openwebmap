@@ -121,6 +121,9 @@ internal data class VLeg(
 internal data class VAdmin(val country_code: String = "")
 
 @Serializable
+internal data class VCrossing(val from_admin_index: Int, val to_admin_index: Int, val begin_shape_index: Int, val end_shape_index: Int)
+
+@Serializable
 internal data class VSummary(
     val length: Double = 0.0,
     val time: Double = 0.0,
@@ -128,6 +131,7 @@ internal data class VSummary(
     val has_highway: Boolean = false,
     val has_ferry: Boolean = false,
     val admins: List<VAdmin> = emptyList(),
+    val admin_crossings: List<VCrossing> = emptyList(),
 )
 
 @Serializable
@@ -249,13 +253,22 @@ private fun VTrip.crossesBorder(): Boolean {
     val first = codes.firstOrNull { it.isNotBlank() } ?: return false
     if (codes.any { it.isNotBlank() && it != first }) return true
 
-    // Some graphs leave a country blank (Austria on Zürich–Bregenz). A gap alone
-    // proves nothing. Check the ends and a bounded sample along such legs.
+    // Some graphs leave a country blank (Austria on Zürich–Bregenz). Only check
+    // the unnamed stretches against the outlines, never override a known country.
     return legs.any { leg ->
-        if (leg.summary?.admins.orEmpty().none { it.country_code.isBlank() }) return@any false
-        val points = leg.points
-        points.isNotEmpty() && (insideOtherCountry(points.last(), first) ||
-            (points.indices step maxOf(1, points.size / 40)).any { insideOtherCountry(points[it], first) })
+        val summary = leg.summary ?: return@any false
+        if (summary.admins.none { it.country_code.isBlank() }) return@any false
+        val crossings = summary.admin_crossings
+        (0..crossings.size).any { i ->
+            val entry = crossings.getOrNull(i - 1)
+            val exit = crossings.getOrNull(i)
+            val admin = entry?.to_admin_index ?: exit?.from_admin_index ?: 0
+            val start = entry?.end_shape_index ?: 0
+            val end = exit?.begin_shape_index ?: leg.points.lastIndex
+            summary.admins.getOrNull(admin)?.country_code?.isBlank() == true &&
+                start in leg.points.indices && end in leg.points.indices &&
+                (start..end).any { insideOtherCountry(leg.points[it], first) }
+        }
     }
 }
 

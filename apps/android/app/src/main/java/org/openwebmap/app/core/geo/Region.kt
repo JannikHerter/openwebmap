@@ -303,7 +303,6 @@ fun insideRing(p: LngLat, ring: List<LngLat>): Boolean {
 // segments of countries that can't contain the point, using the outlines themselves.
 private class Country(val code: String, val outline: List<LngLat>) {
     val bounds = bboxOf(outline)
-    val boundary by lazy { LineIndex(outline + outline.first()) }
 }
 
 private val COUNTRIES = arrayOf(
@@ -324,9 +323,8 @@ fun countryAt(p: LngLat): String {
     return "de"
 }
 
-/** Only the OSM rings have sub-kilometre precision. Stay clear of their
- * simplification margin and never use countryAt's default as border evidence. */
-internal fun insideOtherCountry(p: LngLat, known: String): Boolean = COUNTRIES.any { country ->
-    country.code != known && (country.code == "at" || country.code == "ch" || country.code == "li") &&
-        country.bounds.contains(p) && insideRing(p, country.outline) && country.boundary.near(p, 1000.0) == null
+/** Only the OSM rings have sub-kilometre precision. Never use the default as border evidence. */
+internal fun insideOtherCountry(p: LngLat, known: String): Boolean = when (val code = countryAt(p)) {
+    "at", "ch", "li" -> code != known
+    else -> false
 }
