@@ -2035,7 +2035,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         searchJob?.cancel()
-        suggestions.cancel()
         searchJob = viewModelScope.launch {
             val (center, zoom) = searchBias(near)
             val place = runCatching { c.geocoder.find(location, center, zoom, limit = 1).places.firstOrNull() }

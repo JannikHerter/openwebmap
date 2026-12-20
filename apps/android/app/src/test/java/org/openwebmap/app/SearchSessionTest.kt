@@ -4,6 +4,7 @@ import android.os.Looper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.model.parseQuery
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 import org.openwebmap.app.ui.Load
@@ -13,6 +14,17 @@ import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 class SearchSessionTest : ViewModelTestBase() {
+    @Test
+    fun `a failed category location lookup leaves the name search running`() {
+        val query = "pizza in Köln"
+        http.on("/api/search/api") { ok("""{"features":[]}""") }
+        vm.openSearch()
+        vm.onQueryChange(query)
+        vm.openIntent(checkNotNull(parseQuery(query).intent), query)
+        shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS)
+        assertEquals(Load.DONE, vm.ui.value.searchLoad)
+    }
+
     @Test
     fun `a preview can be chosen only while it fits and submit always asks for the exact text`() {
         val path = "/api/search/api"

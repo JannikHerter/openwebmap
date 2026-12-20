@@ -63,7 +63,10 @@ internal class PhoneSuggestions(
         done: (Found) -> Unit,
         failed: () -> Unit,
     ) {
-        val extending = !submit && allowPreview && text.isNotEmpty() && query.length > text.length && query.startsWith(text)
+        // A postcode like 50667 would match "Domkloster 5" even at house 4.
+        // Leave numbers to the exact search, which understands addresses.
+        val extending = !submit && allowPreview && text.isNotEmpty() && query.length > text.length &&
+            query.startsWith(text) && query.none(Char::isDigit)
         if (extending && (source == null || previewIsCurrent())) exact?.cancel() else cancel()
         val now = nowMs()
         val interval = now - lastEdit
@@ -97,7 +100,7 @@ internal class PhoneSuggestions(
         // other key. Allow one more key while a preview is pending or still ambiguous.
         // Keep the usual cadence for a single candidate, exact name or house number.
         val batching = extending && interval in 120L..200L && (rows.size > 1 || early?.isActive == true) &&
-            !query.last().isDigit() && rows.none { it.name.equals(query, ignoreCase = true) }
+            rows.none { it.name.equals(query, ignoreCase = true) }
         exact = scope.launch {
             if (!submit) {
                 session.waitForPause(query)

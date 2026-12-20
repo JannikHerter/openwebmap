@@ -19,7 +19,7 @@ import org.openwebmap.app.testing.ok
 class PhoneSuggestionsTest {
     private val center = LngLat(6.96, 50.94)
     private val key = SuggestionKey("Köl", center, 12.0, "de", "https://example.org")
-    private val dom = Place("1", "Kölner Dom", center)
+    private val dom = Place("1", "Kölner Dom", center, address = "Domkloster 4, 50667 Köln")
 
     @Test
     fun `one local request survives typing and the complete search still sets the final order`() = runTest {
@@ -85,7 +85,7 @@ class PhoneSuggestionsTest {
         begin()
         advanceTimeBy(100)
         assertEquals(listOf(dom), shown)
-        type("Kölner X")
+        type("Kölner Domkloster 5")
         assertTrue(shown.isEmpty())
         type("Köl")
         assertTrue(shown.isEmpty())
