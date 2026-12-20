@@ -93,8 +93,10 @@ class SearchHttp(
                 query.none { (key, _) -> key == "osm_tag" || key == "layer" || key == "bbox" }
         }
         if (labels == null && !hasIndex()) {
-            // Don't send a filtered follow-up (e.g. an airport code) while searching a map offline.
-            if (path == "/api/search/api" && answersOnPhone()) return HttpResponse(503, "", local = true)
+            // Geocoder's optional airport-code lookup mustn't delay a short local match.
+            if (path == "/api/search/api" && ("osm_tag" to "aeroway:aerodrome") in query && answersOnPhone()) {
+                return HttpResponse(503, "", local = true)
+            }
             return online.get(path, query)
         }
         val key = serverOf()

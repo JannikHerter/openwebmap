@@ -75,6 +75,7 @@ class AreaSearchTest {
         assertEquals("München Hauptbahnhof", geocoder.find("Hbf", square).places.single().name)
         assertEquals(1, server.requests.size)
         server.on(path) { ok("""{"type":"FeatureCollection","features":[]}""") }
+        assertFalse(geocoder.namedNearby(square, "pizza", listOf("amenity:restaurant")).fromPhone)
         assertFalse(search.get(path, listOf("q" to "Kirchgasse 15")).local)
         assertFalse(search.get("/api/search/reverse").local)
     }
