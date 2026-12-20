@@ -358,6 +358,9 @@
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
     <string name="website">Webseite</string>
     <string name="menuLink">Speisekarte</string>
+    <string name="menuPdf">Speisekarte (PDF)</string>
+    <string name="menuChain">Speisekarte der Kette</string>
+    <string name="menuPage">%1$s · Seite %2$d</string>
     <string name="menuAdd">Speisekarte ergänzen</string>
     <string name="menuAddTitle">Link zur Speisekarte ergänzen</string>
     <string name="menuAddLabel">Link zur Speisekarte (auf der eigenen Website des Lokals)</string>

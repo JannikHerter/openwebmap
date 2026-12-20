@@ -1,5 +1,6 @@
 package org.openwebmap.app
 
+import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
@@ -581,6 +582,42 @@ class AppFlowTest {
             if (!compose.runOnUiThread { readyForTap(root) }) freeSince = null
             else if (freeSince == null) freeSince = now
             freeSince?.let { now - it >= 500 } == true
+        }
+    }
+
+    @Test
+    @RecordedOnly("intercept the external PDF link on a recorded restaurant card")
+    fun aMenuSectionOpensTheRestaurantsPdfInsteadOfAskingForASubmission() {
+        launch()
+        val restaurant = Place(
+            "node/437190321", "Piazza Rossa", LngLat(13.409291, 52.5190043),
+            address = "Rathausstraße 5, 10178 Berlin", category = "amenity=restaurant",
+            osmType = "node", osmId = 437190321, country = "de",
+            tags = mapOf("contact:website" to "http://www.piazza-rossa.com/", "cuisine" to "italian"),
+        )
+        val model = vm()
+        compose.runOnIdle { model.showPlace(restaurant) }
+        waitForTag("placeMenu")
+        compose.onNodeWithTag("addMenu").assertDoesNotExist()
+        val pizza = hasText(app.getString(R.string.menuPage, "Pizza", 4))
+        scrollToInSheet(pizza).assertHasClickAction()
+        saveScreen("place-menu")
+
+        // Check the outgoing intent without contacting the restaurant or starting a browser.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        var opened: String? = null
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult {
+                if (intent.action == Intent.ACTION_VIEW) opened = intent.dataString
+                return Instrumentation.ActivityResult(0, null)
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        try {
+            tap(pizza)
+            assertEquals("https://piazzarossa.de/wp-content/uploads/2026/03/Speisekarte-Piazza-Rossa-02.03.26.pdf#page=4", opened)
+        } finally {
+            instrumentation.removeMonitor(monitor)
         }
     }
 

@@ -358,6 +358,9 @@
     <string name="walkStepsUnchecked">Of deze looproute drempelvrij is, kon niet worden gecontroleerd.</string>
     <string name="website">Website</string>
     <string name="menuLink">Menukaart</string>
+    <string name="menuPdf">Menukaart (pdf)</string>
+    <string name="menuChain">Menukaart van de keten</string>
+    <string name="menuPage">%1$s · pagina %2$d</string>
     <string name="menuAdd">Menukaart toevoegen</string>
     <string name="menuAddTitle">Link naar de menukaart toevoegen</string>
     <string name="menuAddLabel">Link naar de menukaart (op de eigen website van de zaak)</string>

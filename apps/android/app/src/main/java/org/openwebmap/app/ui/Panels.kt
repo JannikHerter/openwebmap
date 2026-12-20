@@ -127,10 +127,11 @@ import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.rowMediaWanted
+import org.openwebmap.app.core.place.CardMenu
 import org.openwebmap.app.core.place.cardAddress
+import org.openwebmap.app.core.place.cardMenu
 import org.openwebmap.app.core.place.cardPhones
 import org.openwebmap.app.core.place.dialDigits
-import org.openwebmap.app.core.text.menuUrl
 import org.openwebmap.app.core.text.servesFood
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.EventCause
@@ -544,7 +545,7 @@ private fun PlacePanel(
         // OSM's numbers, else the Wikidata item's (web: cardPhones)
         val phones = remember(place, contact) { cardPhones(place, contact) }
         val website = (place.tags["website"] ?: place.tags["contact:website"])?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
-        val menu = menuUrl(place.tags)
+        val menu = remember(place) { cardMenu(place) }
         // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (web: the
         // card's "Add the menu"). Only for a mapped place whose details are known: a place from
         // a link or an imported list has none, and its menu may well be mapped. The tag itself
@@ -592,8 +593,8 @@ private fun PlacePanel(
             })
         }
         if (menu != null) {
-            DetailRow(R.drawable.ic_food, stringResource(R.string.menuLink), stringResource(R.string.menuLink), Modifier.testTag("placeMenu")) {
-                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, menu.toUri())) }
+            MenuLinks(menu) { url ->
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
             }
         } else if (canAddMenu) {
             var addingMenu by rememberSaveable(place.id) { mutableStateOf(false) }
@@ -689,6 +690,30 @@ private fun PlacePanel(
         HorizontalDivider(Modifier.padding(top = 12.dp))
         PlaceFooter(vm, place)
         Gap(12.dp)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MenuLinks(menu: CardMenu, open: (String) -> Unit) {
+    val title = stringResource(
+        when {
+            menu.chain -> R.string.menuChain
+            menu.pdfPages.isNotEmpty() -> R.string.menuPdf
+            else -> R.string.menuLink
+        },
+    )
+    DetailRow(R.drawable.ic_food, title, title, Modifier.testTag("placeMenu")) { open(menu.url) }
+    if (menu.pdfPages.isNotEmpty()) {
+        // Some readers ignore #page, so show the page number before opening the PDF.
+        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((section, page) in menu.pdfPages) {
+                AssistChip(
+                    onClick = { open("${menu.url}#page=$page") },
+                    label = { Text(stringResource(R.string.menuPage, section, page)) },
+                )
+            }
+        }
     }
 }
 

@@ -358,6 +358,9 @@
     <string name="walkStepsUnchecked">L\'accessibilité sans marches de ce trajet à pied n\'a pas pu être vérifiée.</string>
     <string name="website">Site web</string>
     <string name="menuLink">Menu</string>
+    <string name="menuPdf">Menu (PDF)</string>
+    <string name="menuChain">Menu de la chaîne</string>
+    <string name="menuPage">%1$s · page %2$d</string>
     <string name="menuAdd">Ajouter le menu</string>
     <string name="menuAddTitle">Ajouter un lien vers le menu</string>
     <string name="menuAddLabel">Lien vers le menu (sur le site de l\'établissement)</string>

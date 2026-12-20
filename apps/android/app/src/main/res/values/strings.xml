@@ -364,6 +364,9 @@
     <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>
     <string name="website">Website</string>
     <string name="menuLink">Menu</string>
+    <string name="menuPdf">Menu (PDF)</string>
+    <string name="menuChain">Chain menu</string>
+    <string name="menuPage">%1$s · page %2$d</string>
     <string name="menuAdd">Add the menu</string>
     <string name="menuAddTitle">Add a link to the menu</string>
     <string name="menuAddLabel">Link to the menu (on the place\'s own website)</string>
