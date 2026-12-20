@@ -450,10 +450,11 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
   const living: E = ["==", DETAIL, "living_street"];
   const motor: E = ["any", ROAD, ["all", STREETLIKE, living]];
   const tunnelPaths = o.driving3d ? [...SERVICE_PATHS, "living_street"] : SERVICE_PATHS;
-  const streetZoom = 15;
+  const closeOpacity = (opacity: number): E => ["step", ["zoom"], 0, 15, opacity];
   // With a steep pitch MapLibre loads several tile zooms at once. A width
   // expression mixing feature data and zoom steps down at tile boundaries.
-  // Group by size in the filter so width depends only on camera zoom.
+  // Layer zoom limits also skip distant tiles. Switch in paint so both
+  // visibility and width depend only on camera zoom.
   function drivingRoads(id: string, filter: E, normal: LayerSpecification[]) {
     if (!o.driving3d) return normal;
     const size: E = [
@@ -473,15 +474,23 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
           {
             "line-color": casing ? (o.dark ? "#a3b2c5" : "#f7fbff") : streetColor(o.dark),
             "line-width": casing ? linear(16, 0, 19, 1.4) : width,
-            ...(casing && { "line-gap-width": width, "line-opacity": 0.5 }),
+            "line-opacity": closeOpacity(casing ? 0.5 : 1),
+            ...(casing && { "line-gap-width": width }),
             ...(id === "roads_tunnels" && casing && { "line-dasharray": [3, 2] }),
           },
           { "line-cap": casing || id === "roads_bridges" ? "butt" : "round" },
-          streetZoom,
         );
       }),
     );
-    return [...normal.map((layer) => ({ ...layer, maxzoom: streetZoom })), ...close];
+    for (const layer of normal) {
+      if (layer.type !== "line" || !layer.paint) continue;
+      // Extend the casings' existing linear fade-ins.
+      const fade = layer.paint["line-opacity"];
+      layer.paint["line-opacity"] = Array.isArray(fade)
+        ? ([...fade, 14.99, 1, 15, 0] as E)
+        : ["step", ["zoom"], 1, 15, 0];
+    }
+    return [...normal, ...close];
   }
   const out: LayerSpecification[] = [
     // tunnels: light, with a dashed outline
@@ -729,13 +738,11 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
   );
   if (o.driving3d)
     out.push(
-      line(
-        "roads_pedestrian_bridge",
-        ["all", ["has", "is_bridge"], STREETLIKE, ["!", living]],
-        { "line-color": p.road.pedestrian, "line-width": width(15, 2.8, 18, 11) },
-        {},
-        streetZoom,
-      ),
+      line("roads_pedestrian_bridge", ["all", ["has", "is_bridge"], STREETLIKE, ["!", living]], {
+        "line-color": p.road.pedestrian,
+        "line-width": width(15, 2.8, 18, 11),
+        "line-opacity": closeOpacity(1),
+      }),
     );
   return out;
 }
