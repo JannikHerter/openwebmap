@@ -997,7 +997,7 @@ export async function fetchRoutes(
     // trace_attributes is limited to 200 km (service_limits.trace): maneuver labels
     if (!leg || route.lengthM > 195_000) return route;
     const along = await roadsAlong(leg.shape, costing, signal).catch(() => undefined);
-    if (!along?.via.length || !coversRoute(route.lengthM, along.lengthM)) incomplete();
+    if (!along || !coversRoute(route.lengthM, along.lengthM)) incomplete();
     return along?.via.length ? { ...route, via: along.via, roads: along.roads } : route;
   };
   /** The time without traffic and the labels. */
@@ -1136,7 +1136,11 @@ async function moreAlternatives(
     request(waypoints, mode, options, live, "single", signal, when, exclude, true, false, {
       elevation: true,
       ...(weights ? { weights } : {}),
-    }).catch(() => undefined);
+    }).catch((error) => {
+      // Excluding the only way across a river can legitimately leave no other path.
+      if (!(error instanceof RoutingError && error.noRoute)) incomplete();
+      return undefined;
+    });
   const answers = await Promise.all([
     ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
     ...reweighed(mode).map((weights) => ask([], weights)),
@@ -1147,10 +1151,7 @@ async function moreAlternatives(
   const costing = costingFor(mode, options);
   const candidates = answers.flatMap((data) => {
     // only possible outside the time restrictions in force: no alternative now
-    if (!data?.trip || data.ignoredTime) {
-      incomplete();
-      return [];
-    }
+    if (!data?.trip || data.ignoredTime) return [];
     // an answer that can't be read leaves the others
     try {
       // wheelchair: an alternative over steps or an escalator is no alternative

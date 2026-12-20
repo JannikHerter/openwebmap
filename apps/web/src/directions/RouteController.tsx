@@ -54,11 +54,15 @@ export function RouteController() {
   // drops both, including any still being enriched. The speech locale lasts for the page
   // (changing languages reloads it), so it can't change inside a comparison.
   const comparisons = useRef<Comparisons>({});
-  const comparing = active && complete && !track && !taken && view !== "navigating";
+  // A dropped pin gets its name later. Its exact coordinates stay the same.
+  const stops =
+    active && complete && !track && !taken && view !== "navigating"
+      ? JSON.stringify(waypoints.map((w) => w?.lngLat ?? null))
+      : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: these changes end a comparison
   useEffect(() => {
     comparisons.current = {};
-  }, [comparing, waypoints, options, state.transitTime, state.routeAttempt]);
+  }, [stops, options, state.transitTime, state.routeAttempt]);
 
   // remember vehicle, bike type, avoid options … on this device; not the ones a shared link
   // opened with (on mount), only what the user changes afterwards, and not a designed

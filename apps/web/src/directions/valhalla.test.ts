@@ -541,8 +541,9 @@ describe("fetchRoutes: returning to a mode", () => {
     expect(saved[0]?.[0]?.shape).toBe(initial[0]?.shape);
   });
 
+  const valid = ["complete", "unnamed", "no other path"];
   const missing = ["labels", "partial", "probe", "elevation", "instruction"];
-  it.each(["complete", ...missing, "aborted", "driving"])(
+  it.each([...valid, ...missing, "aborted", "driving"])(
     "only keeps a complete result after probing for other ways (%s)",
     async (problem) => {
       const controller = new AbortController();
@@ -554,14 +555,18 @@ describe("fetchRoutes: returning to a mode", () => {
       }
       vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
         if (input.endsWith("/route")) {
-          if (problem === "probe" && !JSON.parse(String(init.body)).alternates)
-            throw new TypeError("offline");
+          if (!JSON.parse(String(init.body)).alternates) {
+            if (problem === "probe") throw new TypeError("offline");
+            if (problem === "no other path")
+              return Response.json({ error_code: 442 }, { status: 400 });
+          }
           return Response.json({ trip });
         }
         if (problem === "aborted") controller.abort();
         if (problem === "labels") return new Response(null, { status: 503 });
         const length = problem === "partial" ? 0.1 : main.summary.length;
-        return Response.json({ edges: [{ names: ["Canal"], length }] });
+        const names = problem === "unnamed" ? undefined : ["Canal"];
+        return Response.json({ edges: [{ names, length }] });
       });
       const onReusable = vi.fn();
       const shown = await fetchRoutes(
@@ -573,7 +578,7 @@ describe("fetchRoutes: returning to a mode", () => {
         { findMore: true, onReusable },
       );
       expect(shown).toHaveLength(1);
-      expect(onReusable).toHaveBeenCalledTimes(problem === "complete" ? 1 : 0);
+      expect(onReusable).toHaveBeenCalledTimes(valid.includes(problem) ? 1 : 0);
     },
   );
 });

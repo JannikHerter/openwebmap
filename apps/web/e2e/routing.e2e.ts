@@ -153,8 +153,12 @@ test("narrowing a desktop route keeps the start marker clear of the attribution"
 
 async function routeToPin(page: Page) {
   await page.goto("/?dir=9.402225,48.234986;&names=Geisingen|&mode=auto#map=12/48.49/9.21");
-  await expect(page.locator(".marker.start")).toBeAttached();
   const pending = await recordRoutes(page);
+  return { pending, release: await pickDestination(page) };
+}
+
+async function pickDestination(page: Page) {
+  await expect(page.locator(".marker.start")).toBeAttached();
   let release!: () => void;
   const address = new Promise<void>((resolve) => {
     release = resolve;
@@ -175,7 +179,7 @@ async function routeToPin(page: Page) {
   const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   await page.mouse.click(width * 0.7, height * 0.28);
   await expect(page.locator(".route-summary")).toBeVisible();
-  return { pending, release };
+  return release;
 }
 
 test("a dropped pin routes before its address arrives and keeps a new edit", async ({ page }) => {
@@ -324,8 +328,12 @@ test("returning to Bike or Walk keeps complete directions but checks live report
     await expect(page.locator(".breakdowns")).toContainText("Paved");
     await expect(page.locator(".start-button")).toBeEnabled();
   };
-  await page.goto("/?dir=9.402225,48.234986;9.211414,48.491951&mode=bicycle");
+  await page.goto("/?dir=9.402225,48.234986;&names=Geisingen|&mode=bicycle#map=12/48.49/9.21");
+  const nameStop = await pickDestination(page);
   await ready("bicycle");
+  // The geocoder's answer changes the name, never the trip.
+  nameStop();
+  await expect(page).toHaveURL(/Named(?:\+|%20)stop/);
   const steps = await page.locator(".maneuvers").textContent();
   await page.locator(".route-option").last().click();
   await expect(page.locator(".route-option.selected")).toContainText("Park");
