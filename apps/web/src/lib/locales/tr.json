@@ -844,6 +844,7 @@
   "stops_one": "{n} durak",
   "stops_other": "{n} durak",
   "walkFor": "{duration} yürüyün",
+  "nearbyStationExit": "Yakındaki istasyon çıkışı",
   "driveTo": "{place} konumuna {duration} araba",
   "transferMin": "Aktarma: {min} dk",
   "timetableData": "Tarifeler:",

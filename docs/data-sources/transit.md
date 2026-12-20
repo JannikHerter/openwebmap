@@ -58,7 +58,7 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   (`…/datasets/delfi/<date>_fahrplaene_gesamtdeutschland_gtfs.zip`, ~590 MB zipped). No login.
 - Unzipped ~4.9 GB (`stop_times.txt` alone 4 GB, 539k stops, 30k routes); includes
   `shapes.txt`, `pathways.txt` and `transfers.txt`.
-- **Station exits (Android).** At import, `transit-exits.py` follows directed pathways
+- **Station exits (web and Android).** At import, `transit-exits.py` follows directed pathways
   from each platform through junctions in the same station to street exits. It keeps
   DELFI's `stop_desc` without the leading “Zugang ” in `station-exits.json` beside the
   timetable. On the final walk the service returns `nearbyExit` for the first unambiguous

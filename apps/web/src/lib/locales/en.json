@@ -844,6 +844,7 @@
   "stops_one": "{n} stop",
   "stops_other": "{n} stops",
   "walkFor": "Walk {duration}",
+  "nearbyStationExit": "Nearby station exit",
   "driveTo": "Drive {duration} to {place}",
   "transferMin": "Change: {min} min",
   "timetableData": "Timetables:",

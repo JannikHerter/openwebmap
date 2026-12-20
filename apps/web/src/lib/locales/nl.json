@@ -844,6 +844,7 @@
   "stops_one": "{n} halte",
   "stops_other": "{n} haltes",
   "walkFor": "{duration} lopen",
+  "nearbyStationExit": "Uitgang in de buurt",
   "driveTo": "{duration} rijden naar {place}",
   "transferMin": "Overstap: {min} min",
   "timetableData": "Dienstregelingen:",
