@@ -714,6 +714,46 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun previewTurnsFromSteps() {
+        org.junit.Assume.assumeFalse("the recorded route and a junction without a street photo", live)
+        val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        tap("stepsButton")
+        waitForTag("steps")
+        val model = vm()
+        val route = model.ui.value.route!!
+        fun checkTurn(index: Int, road: String) {
+            val at = route.shape[route.maneuvers[index].beginShapeIndex]
+            compose.onNodeWithText(road, substring = true).assertIsDisplayed()
+            compose.waitUntil(15_000) {
+                onMap { map, _ ->
+                    val target = map.cameraPosition.target ?: return@onMap false
+                    map.cameraPosition.zoom >= 17 && distanceM(at, LngLat(target.longitude, target.latitude)) < 1
+                }
+            }
+            dotOnScreen(org.maplibre.android.geometry.LatLng(at.lat, at.lon), "owm-sketch-dots")
+        }
+        tap(hasText("Komödienstraße", substring = true))
+        waitForTag("stepPreview")
+        checkTurn(1, "Komödienstraße")
+        compose.onNodeWithText(app.getString(R.string.stepLength, "20 m")).assertIsDisplayed()
+        saveScreen("turn-preview")
+        tap(hasContentDescription(app.getString(R.string.nextStep)))
+        checkTurn(2, "Tunisstraße")
+        tap("streetChip")
+        waitForTag("streetNone")
+        assertEquals(route.shape[route.maneuvers[2].beginShapeIndex], model.ui.value.street?.at)
+        Espresso.pressBack()
+        waitForTag("stepPreview")
+        pressBack()
+        waitForTag("steps")
+        compose.onNodeWithText("Komödienstraße", substring = true).assertIsDisplayed()
+        pressBack()
+        waitForTag("startButton")
+        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom <= 16 } }
+    }
+
+    @Test
     fun planFromTheMapBeforeChoosingADestination() {
         launch()
         compose.onNodeWithTag("locate").performClick()
