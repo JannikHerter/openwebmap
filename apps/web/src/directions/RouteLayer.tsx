@@ -4,7 +4,7 @@ import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDuration } from "../lib/format.ts";
 import { bboxOf, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
-import { trafficReportAt } from "../map/MapInteractions.tsx";
+import { ROUTE_ALTERNATIVES, trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
@@ -15,6 +15,15 @@ import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
 const SOURCE = "owm-routes";
+const ROUTE_LAYERS = [
+  "owm-route-alt",
+  "owm-route-casing",
+  "owm-route",
+  "owm-walk-alt-casing",
+  "owm-walk-alt",
+  "owm-walk-casing",
+  "owm-walk",
+] as const;
 /** Busy stretches of the selected route, drawn over it in the traffic colours. */
 const TRAFFIC_SOURCE = "owm-route-traffic";
 /** While navigating, how often the route's traffic colours are fetched again. */
@@ -76,7 +85,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: SOURCE,
       metadata: meta,
-      filter: ["!", ["get", "selected"]],
+      filter: ["all", ["!", ["get", "walk"]], ["!", ["get", "selected"]]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#94a3b8",
@@ -92,7 +101,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: SOURCE,
       metadata: meta,
-      filter: ["get", "selected"],
+      filter: ["all", ["!", ["get", "walk"]], ["get", "selected"]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#1e40af",
@@ -107,7 +116,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: SOURCE,
       metadata: meta,
-      filter: ["get", "selected"],
+      filter: ["all", ["!", ["get", "walk"]], ["get", "selected"]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#3b82f6",
@@ -116,6 +125,42 @@ function ensureLayers(map: maplibregl.Map) {
     },
     before,
   );
+  // Round, zero-length dashes make dots. Dash spacing is in line widths, so the
+  // wider white rim needs a proportionally shorter interval to stay centred.
+  for (const selected of [false, true]) {
+    const id = selected ? "owm-walk" : "owm-walk-alt";
+    const line = {
+      type: "line",
+      source: SOURCE,
+      metadata: meta,
+      filter: ["all", ["get", "walk"], ["==", ["get", "selected"], selected]],
+      layout: { "line-cap": "round", "line-join": "round" },
+    } satisfies Omit<maplibregl.LineLayerSpecification, "id">;
+    map.addLayer(
+      {
+        ...line,
+        id: `${id}-casing`,
+        paint: {
+          "line-color": "#ffffff",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 6, 6, 14, 9],
+          "line-dasharray": [0, 1.5],
+        },
+      },
+      before,
+    );
+    map.addLayer(
+      {
+        ...line,
+        id,
+        paint: {
+          "line-color": selected ? "#1d4ed8" : "#64748b",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4, 14, 6],
+          "line-dasharray": [0, 2.25],
+        },
+      },
+      before,
+    );
+  }
   map.addSource(TRAFFIC_SOURCE, {
     type: "geojson",
     data: { type: "FeatureCollection", features: [] },
@@ -253,10 +298,10 @@ export function RouteLayer() {
       if (typeof index === "number") dispatch({ type: "selectRoute", index });
     };
     map.on("style.load", onStyle);
-    map.on("click", "owm-route-alt", onClick);
+    map.on("click", ROUTE_ALTERNATIVES, onClick);
     return () => {
       map.off("style.load", onStyle);
-      map.off("click", "owm-route-alt", onClick);
+      map.off("click", ROUTE_ALTERNATIVES, onClick);
     };
   }, [map, active, dispatch]);
 
@@ -292,7 +337,10 @@ export function RouteLayer() {
       last?.map === map &&
       last.selectedRoute === selectedRoute &&
       routes.length === last.routes.length &&
-      routes.every((r, i) => r.shape === last.routes[i]?.shape && r.timeS === last.routes[i]?.timeS)
+      routes.every((r, i) => {
+        const prev = last.routes[i];
+        return r.shape === prev?.shape && r.timeS === prev.timeS && r.costing === prev.costing;
+      })
     )
       return;
     drawn.current = active ? { map, routes, selectedRoute } : undefined;
@@ -301,14 +349,18 @@ export function RouteLayer() {
       features: visible
         ? routes.map((r, i) => ({
             type: "Feature" as const,
-            properties: { index: i, selected: i === selectedRoute },
+            properties: {
+              index: i,
+              selected: i === selectedRoute,
+              walk: r.costing === "pedestrian",
+            },
             geometry: { type: "LineString" as const, coordinates: r.shape },
           }))
         : [],
     };
     // selected route last so it is drawn on top
     data.features.sort((a, b) => Number(a.properties.selected) - Number(b.properties.selected));
-    updateOverlay(map, SOURCE, ["owm-route-alt", "owm-route-casing", "owm-route"], data);
+    updateOverlay(map, SOURCE, ROUTE_LAYERS, data);
     // labels at different points along each route so they don't sit on top of each other
     updateOverlay(map, LABELS, ["owm-route-time"], {
       type: "FeatureCollection",

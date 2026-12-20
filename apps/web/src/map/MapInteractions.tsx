@@ -36,11 +36,14 @@ export function trafficReportAt(map: maplibregl.Map, point: { x: number; y: numb
   return map.queryRenderedFeatures([point.x, point.y], { layers: ["owm-events-icon"] }).length > 0;
 }
 
+// MapLibre hit-tests the full line, including gaps between walking dots.
+export const ROUTE_ALTERNATIVES = ["owm-route-alt", "owm-walk-alt-casing"];
+
 /** Layers that handle a click on them themselves: the map's own click does nothing there. */
 export const OVERLAY_LAYERS = [
   "owm-events-icon",
   "owm-flow-line",
-  "owm-route-alt",
+  ...ROUTE_ALTERNATIVES,
   // they open the street photo viewer / the route's popup themselves
   "owm-street-sequences",
   "owm-street-pictures",
