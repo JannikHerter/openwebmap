@@ -624,6 +624,33 @@ class AppFlowTest {
         waitForTag("weekHours")
     }
 
+    @Test
+    @RecordedOnly("the museum directory")
+    fun searchInsideAVenueKeepsItsFiltersWhenReturningFromAResult() {
+        launch()
+        val vm = vm()
+        val museum = Place("W101", "City Museum", COLOGNE, category = "tourism=museum", osmType = "way", osmId = 101)
+        compose.runOnIdle { vm.showPlace(museum) }
+        tap("atThisPlaceAll")
+        tap(hasText(app.getString(R.string.addPlaceFood)))
+        waitForText("Garden Café")
+        compose.onNodeWithText("Garden 1").assertDoesNotExist()
+        enterText("directorySearch", "garden")
+        compose.onNodeWithText("The Terrace").assertDoesNotExist()
+        saveScreen("venue-directory")
+        tap(hasText("Garden Café"))
+        waitForTag("placePanel")
+        assertEquals("Garden Café", vm.ui.value.place?.name)
+        pressBack()
+        compose.onNodeWithTag("directorySearch").assertTextContains("garden")
+        compose.onNodeWithText("Garden 1").assertDoesNotExist()
+        compose.onNodeWithText("Garden Café").assertIsDisplayed()
+        assertTrue(fakeHttp().searchAsked.isEmpty())
+        pressBack()
+        waitForTag("atThisPlaceAll")
+        assertEquals(museum.id, vm.ui.value.place?.id)
+    }
+
     /** Failed 9 of 10 times on the Android 11 phone before `closeStrayKeyboard` (MainActivity). */
     @Test
     @RealKeyboard("a keyboard that comes up after the search field has gone")

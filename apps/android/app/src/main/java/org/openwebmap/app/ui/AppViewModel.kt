@@ -56,6 +56,7 @@ import org.openwebmap.app.core.api.DepartureBoard
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.Found
 import org.openwebmap.app.core.api.Inside
+import org.openwebmap.app.core.api.InsideKind
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.isVenue
@@ -399,6 +400,8 @@ data class UiState(
     val place: Place? = null,
     /** What the servers know about it: photos, a description, the weather, departures. */
     val placeExtras: PlaceExtras = PlaceExtras(),
+    /** Expanded "At this place", retained while looking at one of its results. */
+    val directory: VenueDirectory? = null,
     /** The categories of the "nearby" list: one or more, chosen by their chips (web: `categories`). */
     val categories: List<Category> = emptyList(),
     val categoryPlaces: List<Place> = emptyList(),
@@ -752,6 +755,8 @@ data class PlaceExtras(
     val inside: Inside? = null,
 )
 
+data class VenueDirectory(val venue: Place, val inside: Inside, val query: String = "", val kind: InsideKind? = null)
+
 /** Where "floor plan" shows a venue: past the indoor maps' first zoom (MapController's INDOOR_MIN_ZOOM). */
 private const val INDOOR_FLOOR_ZOOM = 17.5
 
@@ -1017,6 +1022,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Leaves the current panel; false if there is nothing to go back to (the system takes it). */
     fun back(): Boolean {
         val s = _ui.value
+        val directory = s.directory
+        if (s.panel == Panel.PLACE && directory != null) {
+            if (s.place?.id == directory.venue.id) setDirectory(null)
+            else showPlace(directory.venue, directory = directory)
+            return true
+        }
         // back from "Search this area" in a place's list: that list again (web: its own history page)
         val from = areaFrom
         if (s.panel == Panel.CATEGORY && s.near == null && from != null) {
@@ -1592,14 +1603,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Opens the place card and moves the map there. */
-    fun showPlace(place: Place, replaceSearch: Boolean = false, moveMap: Boolean = true, lookupAddress: Boolean = true) {
+    fun setDirectory(directory: VenueDirectory?) = _ui.update { it.copy(directory = directory) }
+
+    /** Opens the place card and moves the map there. Only a directory result takes its parent along. */
+    fun showPlace(
+        place: Place,
+        replaceSearch: Boolean = false,
+        moveMap: Boolean = true,
+        lookupAddress: Boolean = true,
+        directory: VenueDirectory? = null,
+    ) {
         if (replaceSearch) closeSearch()
         // another place: the Tours designed to the last one go
         if (_ui.value.tourDesign?.goal?.id != place.id) designTourTo(null)
         _ui.update {
             val stack = it.stack.filterNot { p -> p == Panel.PLACE || (replaceSearch && p == Panel.SEARCH) }
-            it.copy(stack = stack + Panel.PLACE, place = place, collapsed = false, following = false, query = if (replaceSearch) "" else it.query)
+            it.copy(stack = stack + Panel.PLACE, place = place, directory = directory, collapsed = false, following = false, query = if (replaceSearch) "" else it.query)
         }
         if (moveMap) {
             val box = place.bounds
@@ -1677,6 +1696,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!sameAir) placeAirJob?.cancel()
         val extras = PlaceExtras(
             id = place.id, server = server, forecast = if (sameWeather) previous.forecast else null,
+            inside = _ui.value.directory?.takeIf { it.venue.id == place.id }?.inside,
             warnings = if (sameWeather) previous.warnings else emptyList(),
             air = if (sameAir) previous.air else null,
         )
@@ -1719,7 +1739,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 c.computeForServer(server) { c.placeInfo.reviews(place) }?.let { r -> put { it.copy(reviews = r) } }
             }
             // (the phone's offline index has no venue outlines)
-            if (isVenue(place) && !c.offlineActive) {
+            if (extras.inside == null && isVenue(place) && !c.offlineActive) {
                 launch { c.computeForServer(server) { runCatching { c.geocoder.inside(place) }.getOrNull() }?.let { i -> put { it.copy(inside = i) } } }
             }
         }
@@ -2661,7 +2681,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         },
                         routeLoad = if (interrupted) RouteLoad.ERROR else it.routeLoad,
                         // Photo paths on cards and in the street viewer are signed by the old server.
-                        placeExtras = PlaceExtras(), street = null,
+                        placeExtras = PlaceExtras(), directory = null, street = null,
                         ev = it.ev?.takeIf { plan -> !interrupted && it.route === plan.route }?.withoutServerSuggestions(),
                         query = "", results = emptyList(), resultsFromPhone = false, searchLoad = Load.IDLE,
                         modeTimes = emptyMap(), modeTimesFor = null,

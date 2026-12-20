@@ -663,6 +663,10 @@
     <string name="atThisPlace">Dans ce lieu</string>
     <string name="viewAllN">Tout afficher (%1$s)</string>
     <string name="showFewer">Afficher moins</string>
+    <string name="searchInside">Rechercher par nom ici</string>
+    <string name="insideAll">Tout</string>
+    <string name="insideShops">Boutiques</string>
+    <string name="insideArt">Art et monuments</string>
     <string name="floorUnknown">Étage non renseigné</string>
     <string name="floorPlan">Plan de l’étage</string>
     <string name="placeTime">Durée depuis ma position</string>

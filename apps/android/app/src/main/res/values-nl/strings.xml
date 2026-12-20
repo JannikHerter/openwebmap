@@ -663,6 +663,10 @@
     <string name="atThisPlace">Op deze locatie</string>
     <string name="viewAllN">Alles bekijken (%1$s)</string>
     <string name="showFewer">Minder tonen</string>
+    <string name="searchInside">Hier op naam zoeken</string>
+    <string name="insideAll">Alle</string>
+    <string name="insideShops">Winkels</string>
+    <string name="insideArt">Kunst en monumenten</string>
     <string name="floorUnknown">Verdieping onbekend</string>
     <string name="floorPlan">Plattegrond</string>
     <string name="placeTime">Reistijd vanaf mijn locatie</string>

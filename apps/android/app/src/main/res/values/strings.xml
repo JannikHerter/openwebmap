@@ -675,6 +675,10 @@
     <string name="atThisPlace">At this place</string>
     <string name="viewAllN">View all (%1$s)</string>
     <string name="showFewer">Show fewer</string>
+    <string name="searchInside">Search by name here</string>
+    <string name="insideAll">All</string>
+    <string name="insideShops">Shops</string>
+    <string name="insideArt">Art and memorials</string>
     <string name="floorUnknown">Floor not mapped</string>
     <string name="floorPlan">Floor plan</string>
     <string name="placeTime">Time from my location</string>
