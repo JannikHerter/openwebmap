@@ -57,6 +57,13 @@ fn builds_and_answers_queries() {
     build::build(FIXTURE.as_bytes(), &opts).unwrap();
     let e = Engine::open(&opts.out).unwrap();
 
+    // The import checks the final index, including merged streets and houses of named places.
+    let m = &e.meta;
+    assert_eq!(m.country_docs.iter().sum::<u64>(), m.docs);
+    assert_eq!(m.country_housenumbers.iter().sum::<u64>(), m.housenumbers);
+    let be = m.country_codes.iter().position(|c| c == "be").unwrap();
+    assert_eq!((m.country_docs[be], m.country_housenumbers[be]), (3, 0));
+
     let p = first(&e, "q=K%C3%B6ln", false);
     assert_eq!((p["osm_type"].as_str(), p["osm_id"].as_u64()), (Some("R"), Some(62578)));
     assert_eq!(first(&e, "q=Cologne&lang=en", false)["name"], "Cologne");

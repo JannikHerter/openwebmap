@@ -504,7 +504,8 @@ wait_tiles() {
 # SEARCH_ON=serve: the serve host builds the search index itself, with this checkout's scripts
 # (sent to data/jobs/search-scripts) and the geocoder image it serves with, and stages it as
 # data/geocoder/index.next for swap-staged.sh
-SEARCH_FILES=(scripts/data/import-geocoder.sh scripts/data/download.sh scripts/data/download-addresses.sh
+SEARCH_FILES=(scripts/data/import-geocoder.sh scripts/data/check-search-index.py
+  scripts/data/download.sh scripts/data/download-addresses.sh
   scripts/data/regions.sh apps/geocoder/addresses/convert.ts apps/geocoder/addresses/registers.ts
   apps/web/public/{,ar/,fr/,nl/,tr/}legal-notice.html apps/web/public/impressum.html
   apps/android/app/src/main/res/values{,-de,-fr,-nl}/strings.xml)

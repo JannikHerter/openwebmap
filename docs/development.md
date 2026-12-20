@@ -500,6 +500,27 @@ node apps/geocoder/eval/landmarks.ts --out data/geocoder-eval/landmarks.jsonl
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/landmarks.jsonl --engine new=http://localhost:2322
 ```
 
+Before expanding the region, sample the local Photon dumps with `zstd` installed.
+The sampler reads each configured file once and samples Switzerland and
+Liechtenstein separately from their shared dump. Compare both indexes on the
+same query file for the existing countries, then sample the expanded region
+to check the new countries.
+
+```bash
+node apps/geocoder/eval/region.ts --dumps data/photon --per-kind 96 --seed 42
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/region.jsonl \
+  --engine live=http://localhost:2322 --engine new=http://localhost:2325 \
+  --by-country --out data/geocoder-eval/region-report.json
+```
+
+Each country gets up to 96 names, their five-character prefixes where possible,
+and up to 96 street addresses inside `TILES_BBOX`. The output shows the actual
+sample counts and fails if a country has no usable samples. Alternate queries
+in each group use a map location 2 km away. Check recall at 1 and 5 for each
+country and category and inspect any losses. Keep the four-country suite above
+for its other categories, including reverse lookup. Keep queries and reports
+local because they include addresses and coordinates.
+
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
 container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 
