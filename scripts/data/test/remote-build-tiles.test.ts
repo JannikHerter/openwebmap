@@ -76,6 +76,9 @@ esac
   );
   stub(join(bin, "curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
   stub(join(bin, "docker"), `echo "docker $*" >>"${join(root, "docker.log")}"`);
+  // The serve host gives live services priority. At nice 19 even the stub downloads can
+  // starve on a busy test machine. Keep the command and its exit status at normal priority.
+  stub(join(bin, "nice"), '[[ $1 == -n && $2 == 19 ]] || exit 1; shift 2; exec "$@"');
   for (const f of ["basemap", "shields", "world-low", "terrain", "overlays"]) {
     writeFileSync(join(serveData(), `tiles/${f}.pmtiles`), `old ${f}\n`);
   }
