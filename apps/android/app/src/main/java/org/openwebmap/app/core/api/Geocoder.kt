@@ -93,7 +93,7 @@ internal fun isNearStreet(p: PhotonProperties): Boolean = p.type == "house" && p
 // Many rows share a country. Only retain names for two-letter codes and the app's four languages.
 private val countryNames = ConcurrentHashMap<Pair<String, String>, String>()
 
-private fun countryName(code: String, language: String): String {
+internal fun countryName(code: String, language: String): String {
     fun localized() = Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.forLanguageTag(language))
     return if (language in SEARCH_LANGUAGES) countryNames.computeIfAbsent(code to language) { localized() } else localized()
 }

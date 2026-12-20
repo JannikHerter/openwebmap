@@ -32,6 +32,22 @@ class OfflineRegionsTest {
     private val berlin = LngLat(13.4, 52.52)
 
     @Test
+    fun `country downloads follow the app language even for a saved list or just a partial file`() {
+        val belgium = koeln.copy(id = "belgie", name = "België / Belgique")
+        val saved = parseRegions(encodeRegions(listOf(belgium))).single()
+        assertEquals("Belgien", saved.displayName("de"))
+        assertEquals("Belgium", saved.displayName("en"))
+        assertEquals("België", saved.displayName("nl"))
+        assertEquals("Belgique", saved.displayName("fr"))
+        assertEquals("Niederlande", offlineRegionName("nederland", "de"))
+        assertEquals("Luxemburg", offlineRegionName("luxembourg", "de"))
+        assertEquals("Österreich", offlineRegionName("oesterreich", "de"))
+        assertEquals("Schweiz & Liechtenstein", offlineRegionName("schweiz-liechtenstein", "de"))
+        assertEquals("Köln", koeln.displayName("fr"))
+        assertEquals("koeln", offlineRegionName("koeln", "de"))
+    }
+
+    @Test
     fun `reads the server's list and leaves out what is no usable region`() {
         val list = parseRegions(
             """{"regions":[
