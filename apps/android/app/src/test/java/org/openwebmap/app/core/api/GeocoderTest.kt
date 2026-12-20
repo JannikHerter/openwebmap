@@ -567,6 +567,16 @@ class GeocoderTest {
     }
 
     @Test
+    fun `keeps a distinct local name without repeating the title`() {
+        fun place(local: String?) = placeFromPhoton(feature(PhotonProperties(name = "Berlin Zoo", local_name = local)), "en")!!
+        assertEquals("Berlin Zoo", place("Zoo Berlin").name)
+        assertEquals("Zoo Berlin", place(" Zoo Berlin ").localName)
+        assertNull(place(" BERLIN  zoo ").localName)
+        assertNull(place(" ").localName)
+        assertNull(place(null).localName)
+    }
+
+    @Test
     fun `names a result without a name by its address, city or country`() {
         assertEquals("Domkloster 4", placeFromPhoton(feature(PhotonProperties(street = "Domkloster", housenumber = "4", city = "Köln")), "de")!!.name)
         assertEquals("Köln", placeFromPhoton(feature(PhotonProperties(city = "Köln")), "de")!!.name)

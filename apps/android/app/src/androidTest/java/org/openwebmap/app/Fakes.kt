@@ -88,6 +88,10 @@ class FakeHttp(private val context: Context) : Http {
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
+            path == "/api/search/api" && q == "berlin zoo" ->
+                """{"features":[{"geometry":{"coordinates":[13.3392306,52.5084494]},"properties":{
+                    "osm_type":"W","osm_id":9393789,"name":"Berlin Zoo","local_name":"Zoo Berlin",
+                    "street":"Hardenbergplatz","housenumber":"8","postcode":"10787","city":"Berlin"}}]}"""
             // the tram stop of that name alone
             path == "/api/search/api" && q.startsWith("tram") -> fixture("search-tramstop.json")
             // the second of Rudolfplatz's results alone

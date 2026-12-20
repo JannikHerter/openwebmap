@@ -38,6 +38,7 @@ internal data class PhotonProperties(
     val osm_value: String? = null,
     val type: String? = null,
     val name: String? = null,
+    val local_name: String? = null,
     val housenumber: String? = null,
     val street: String? = null,
     val postcode: String? = null,
@@ -150,6 +151,9 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
             else -> "$lon,$lat"
         },
         name = name,
+        localName = p.local_name?.let(::tidyName)?.takeIf {
+            it.isNotBlank() && normalize(it).replace(SPACES, " ") != normalize(name).replace(SPACES, " ")
+        },
         lngLat = LngLat(lon, lat),
         address = formatAddress(p, language, nearStreet).ifEmpty { null },
         addr = PlaceAddr(p.street, p.housenumber, p.postcode, p.city ?: p.locality)
