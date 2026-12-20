@@ -358,6 +358,16 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
         // the map no panel covers: the floors in view are those drawn there (web: freeBoxes)
         val freeMap = freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, navigating, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx)
+        if (!navigating && !mapCovered && ui.panel == Panel.DIRECTIONS && !prefs.transit && ui.routes.size > 1 && ui.measure == null) {
+            controller?.let { c ->
+                val area = RectF(freeMap)
+                area.top = maxOf(area.top, insetTopPx.toFloat())
+                area.bottom = minOf(area.bottom, windowHeightPx - insetBottomPx.toFloat())
+                // Leave the same column for the map controls as the camera padding below.
+                if (rtl) area.left += 64 * density.density else area.right -= 64 * density.density
+                RouteTimeLabels(c.map, ui, area, vm.strings, vm::selectRoute)
+            }
+        }
         // the levels come with the tiles, which go on loading after the map stopped moving (and
         // anew at once when a panel changes what is free)
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM, freeMap) {
