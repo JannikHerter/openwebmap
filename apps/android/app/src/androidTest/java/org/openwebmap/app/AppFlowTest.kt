@@ -2094,6 +2094,12 @@ class AppFlowTest {
         assertTrue(licenceLinks("DELFI e.V. (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
         assertTrue(licenceLinks("Deutscher Wetterdienst (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
         assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
+        // The imported review links to this review and its licence, even in a mixed list.
+        waitForText(app.getString(R.string.reviewModified))
+        assertEquals(
+            listOf("https://mangrove.reviews/list?signature=import-1", "https://creativecommons.org/licenses/by-sa/3.0/"),
+            licenceLinks(app.getString(R.string.reviewModified)),
+        )
     }
 
     /** The URLs the texts containing `text` link to. */

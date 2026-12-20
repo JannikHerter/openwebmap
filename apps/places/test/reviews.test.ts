@@ -19,6 +19,43 @@ describe("geoSubject", () => {
 });
 
 describe("selectReviews", () => {
+  it("credits each review, including imports and excerpts, even in a mixed list", () => {
+    const sub = "geo:50.9413,6.9583?q=Fr%C3%BCh";
+    const r = selectReviews(
+      {
+        reviews: [
+          review(sub),
+          {
+            signature: "import-1",
+            ...review(sub, {
+              opinion: "A".repeat(835),
+              metadata: { license: "CC-BY-SA-4.0", nickname: "Bo" },
+            }),
+          },
+          review(sub, { metadata: { license: "CC-BY-SA-3.0" } }),
+          review(sub, { metadata: { license: "CC-BY-4.0" } }),
+          review(sub, { metadata: { license: "unknown" } }),
+        ],
+      },
+      place,
+    );
+    expect(r.count).toBe(4);
+    expect(r.license).toBe("CC BY 4.0, CC BY-SA 4.0, CC BY-SA 3.0");
+    expect(r.reviews.map((x) => x.license)).toEqual([
+      "CC BY 4.0",
+      "CC BY-SA 4.0",
+      "CC BY-SA 3.0",
+      "CC BY 4.0",
+    ]);
+    expect(r.reviews[0]?.modified).toBeUndefined();
+    expect(r.reviews[1]).toMatchObject({
+      nickname: "Bo",
+      opinion: "A".repeat(600),
+      modified: true,
+      url: "https://mangrove.reviews/list?signature=import-1",
+    });
+  });
+
   it("keeps reviews at the place or of its OSM object", () => {
     const r = selectReviews(
       {
@@ -70,6 +107,7 @@ describe("selectReviews", () => {
     expect(r.reviews[0]?.rating).toBe(100);
     // shown as text by the app, never as HTML
     expect(r.reviews[0]?.opinion).toBe("<b>very</b> good");
+    expect(r.reviews[0]?.modified).toBe(true);
     expect(r.reviews[0]?.nickname).toHaveLength(40);
   });
 
