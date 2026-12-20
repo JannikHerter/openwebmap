@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateOpenStates } from "./openingHours.ts";
+import { evaluateOpenStates, placeHours } from "./openingHours.ts";
 
 const hours = "Mo-Su 09:00-18:00; PH off";
 const amsterdam: [number, number] = [4.9041, 52.3676];
@@ -52,6 +52,18 @@ describe("opening hours on the place's clock", () => {
 });
 
 describe("the week the clocks change", () => {
+  it("offers Sunday 03:00 once in local time and skips the spring gap", () => {
+    // Saturday in UTC, already Sunday at the place.
+    const days = placeHours(Date.parse("2026-03-28T23:15Z"));
+    expect(days).toHaveLength(7);
+    expect(days[0]?.has(2)).toBe(false);
+    expect(days[0]?.get(3)).toBe(Date.parse("2026-03-29T01:00Z"));
+    expect(days[1]?.get(2)).toBe(Date.parse("2026-03-30T00:00Z"));
+    const autumn = placeHours(Date.parse("2026-10-25T22:30Z"));
+    expect(autumn[0]?.size).toBe(24);
+    expect(autumn[0]?.get(3)).toBe(Date.parse("2026-10-25T02:00Z"));
+  });
+
   it("lists seven different days", async () => {
     const { vi } = await import("vitest");
     const { evaluateOpeningHours } = await import("./openingHours.ts");

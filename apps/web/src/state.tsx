@@ -46,7 +46,8 @@ export type NearbyIntent = Pick<QueryIntent, "filters" | "notes"> & {
 /** Local controls of the list a card was opened from. Reload the results and live data on return. */
 export interface NearbyList {
   center: LngLat;
-  openOnly: boolean;
+  /** false for any hours, true for open now, epoch ms for a chosen local day and hour. */
+  openOnly: boolean | number;
   askCuisine?: CuisineId;
   askFilters: FilterId[];
   chargerFilters: ReadonlySet<ChargerFilter>;

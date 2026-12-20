@@ -33,10 +33,11 @@ import {
   placeFromStation,
   sortByPrice,
 } from "../fuel/fuel.ts";
-import { formatDistance } from "../lib/format.ts";
+import { formatDistance, HOUR } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { language, type MessageKey, t, tn } from "../lib/i18n.ts";
+import { language, locale, type MessageKey, t, tn } from "../lib/i18n.ts";
+import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
 import type { HistorySnapshot } from "../lib/url.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
@@ -47,7 +48,7 @@ import { withPart } from "../map/poiFilter.ts";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
-import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
+import { evaluateOpenStates, type OpenState, PLACE_ZONE } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import { hotelStarsLabel, ratingBadge, useReviewSummaries } from "../place/ratings.ts";
 import {
@@ -136,8 +137,17 @@ function usePendingTap() {
 }
 type PendingTap = ReturnType<typeof usePendingTap>;
 
-/** Open or closed now, for the places with opening hours (the rows' line and "open now"). */
-function openStatesOf(places: Place[]): Promise<Map<string, OpenState>> {
+const NearbyHoursDialog = lazyNamed(() => import("./NearbyHoursDialog.tsx"), "NearbyHoursDialog");
+const NO_STATES = new Map<string, OpenState>();
+const openTime = new Intl.DateTimeFormat(locale, {
+  timeZone: PLACE_ZONE,
+  weekday: "short",
+  hour: HOUR,
+  minute: "2-digit",
+});
+
+/** Open or closed at `at` (else now), for the places with opening hours. */
+function openStatesOf(places: Place[], at?: number): Promise<Map<string, OpenState>> {
   return evaluateOpenStates(
     places
       .filter((p) => p.tags?.opening_hours)
@@ -150,6 +160,7 @@ function openStatesOf(places: Place[]): Promise<Map<string, OpenState>> {
           ...(p.state ? { state: p.state } : {}),
         },
       })),
+    at === undefined ? undefined : new Date(at),
   ).catch(() => new Map<string, OpenState>());
 }
 
@@ -577,10 +588,16 @@ export function CategoryPanel() {
   const [status, setStatus] = useState<
     "loading" | "adding" | "ready" | "error" | "zoom-in" | "no-location"
   >("loading");
-  const [openStates, setOpenStates] = useState<Map<string, OpenState>>(new Map());
-  const [openOnly, setOpenOnly] = useState(
-    saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"),
-  );
+  const [hours, setHours] = useState(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
+  const openOnly = hours !== false;
+  const at = typeof hours === "number" ? hours : undefined;
+  // Never show yesterday's matches as "open now" while the next lookup is in flight.
+  const [evaluated, setEvaluated] = useState<{
+    at: number | undefined;
+    states: Map<string, OpenState>;
+  }>();
+  const openStates = evaluated && evaluated.at === at ? evaluated.states : NO_STATES;
+  const [editingHours, setEditingHours] = useState(false);
   // what a search asked for ("vegan pizza with a terrace"): chips that can be switched off
   // (asked of the geocoder, unlike the chips made from the results' tags below)
   const [askCuisine, setAskCuisine] = useState<CuisineId | undefined>(
@@ -625,7 +642,7 @@ export function CategoryPanel() {
       const body = section.current?.closest(".panel-body");
       const nearby: NearbyList = {
         center,
-        openOnly,
+        openOnly: hours,
         askCuisine,
         askFilters,
         chargerFilters,
@@ -640,16 +657,7 @@ export function CategoryPanel() {
         window.history.replaceState({ owm: { ...previous, nearbyList: nearby } }, "");
       return nearby;
     },
-    [
-      center,
-      openOnly,
-      askCuisine,
-      askFilters,
-      chargerFilters,
-      filters,
-      nearestFirst,
-      cheapestFirst,
-    ],
+    [center, hours, askCuisine, askFilters, chargerFilters, filters, nearestFirst, cheapestFirst],
   );
   const openResult = useCallback(
     (place: Place, button?: HTMLElement) => {
@@ -798,21 +806,23 @@ export function CategoryPanel() {
 
   // Back between lists restores a snapshot without remounting. Searching a new area
   // drops that snapshot but keeps the same categories, filters and sort.
-  const previous = useRef({ defs, categoryOpens, nearbyIntent });
+  const previous = useRef({ defs, categoryOpens, nearbyIntent, resumeCenter });
   useEffect(() => {
     const last = previous.current;
-    previous.current = { defs, categoryOpens, nearbyIntent };
+    previous.current = { defs, categoryOpens, nearbyIntent, resumeCenter };
     if (last.defs !== defs) setFilters(saved?.filters ?? new Set());
     if (last.categoryOpens !== categoryOpens || last.nearbyIntent !== nearbyIntent) {
       setNearestFirst(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
       if (nearbyIntent?.nearest && !saved) setCheapestFirst(false);
     }
+    if (last.nearbyIntent !== nearbyIntent || (saved && last.resumeCenter !== resumeCenter)) {
+      setHours(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
+    }
     if (last.nearbyIntent !== nearbyIntent) {
-      setOpenOnly(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
       setAskCuisine(saved ? saved.askCuisine : nearbyIntent?.cuisine);
       setAskFilters(saved?.askFilters ?? nearbyIntent?.filters.filter((f) => f !== "open") ?? []);
     }
-  }, [defs, categoryOpens, nearbyIntent, saved]);
+  }, [defs, categoryOpens, nearbyIntent, saved, resumeCenter]);
 
   // a chain's stores, nearest first (one lookup: the geocoder reads all of them)
   useEffect(() => {
@@ -825,23 +835,34 @@ export function CategoryPanel() {
     setResults([]);
     setStatus("loading");
     brandStores(brand.query, center, { limit: BRAND_LIMIT, signal: controller.signal })
-      .then(async (stores) => {
+      .then((stores) => {
         const list: Nearby[] = stores.map((p) => ({
           ...p,
           def: defOf(p.category),
           distance: distanceM(center, p.lngLat),
         }));
+        if (controller.signal.aborted) return;
         setResults(list);
         setStatus("ready");
         if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, list);
-        const states = await openStatesOf(list);
-        if (!controller.signal.aborted) setOpenStates(states);
       })
       .catch((err: unknown) => {
         if ((err as Error).name !== "AbortError") setStatus("error");
       });
     return () => controller.abort();
   }, [center, brand, map]);
+
+  // A chain's list has no radius to widen, so changing hours needs no new request.
+  useEffect(() => {
+    if (!brand || !results.length) return;
+    let cancelled = false;
+    void openStatesOf(results, at).then((states) => {
+      if (!cancelled) setEvaluated({ at, states });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [brand, results, at]);
 
   // load places for the selected categories
   useEffect(() => {
@@ -875,26 +896,44 @@ export function CategoryPanel() {
     const extra = extraParams(wanted);
     const passes = (p: Place) => !extra.length || matchesIntent(p, wanted);
     const tags = [...tagToDef.keys()];
+    const lookup = (radiusKm: number, kinds: string[], steps: number[] = []) =>
+      nearbyStep(center, kinds, {
+        radiusKm,
+        limit: LIMIT,
+        signal: controller.signal,
+        extra,
+        widen: { steps, minimum: ENOUGH },
+      });
     const byTag = widenUntil(
       RADIUS_STEPS_KM,
       async (radiusKm, steps) => {
-        const { answer, km } = await nearbyStep(center, tags, {
-          radiusKm,
-          limit: LIMIT,
-          signal: controller.signal,
-          extra,
-          widen: { steps, minimum: ENOUGH },
-        });
-        return { answer: answer.filter(passes), km };
-      },
-      openOnly
-        ? async (found) => {
-            // (so in a city "open now" looks among the 50 nearest, not further)
-            if (found.length >= LIMIT) return ENOUGH;
-            const states = await openStatesOf(found);
-            return found.filter((p) => states.get(p.id)?.state === "open").length;
+        const { answer, km, full } = await lookup(radiusKm, tags, steps);
+        const found = answer.filter(passes);
+        if (!openOnly) return { answer: { found, count: found.length }, km };
+        const states = await openStatesOf(found, at);
+        const matches = found.filter((p) => states.get(p.id)?.state === "open");
+        if (!full) return { answer: { found, count: matches.length }, km };
+        // A wider search returns the same nearest 50. Try less common kinds once,
+        // e.g. overnight takeaways among closed restaurants, as on Android.
+        if (matches.length < 3 && tags.length > 1) {
+          const counts = new Map<string, number>();
+          for (const p of found) {
+            const tag = p.category?.replace("=", ":");
+            if (tag) counts.set(tag, (counts.get(tag) ?? 0) + 1);
           }
-        : (found) => found.length,
+          const common = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
+          if (common && tags.includes(common)) {
+            const more = await lookup(
+              km ?? radiusKm,
+              tags.filter((t) => t !== common),
+            ).catch(() => undefined);
+            const ids = new Set(found.map((p) => p.id));
+            for (const p of more?.answer ?? []) if (!ids.has(p.id) && passes(p)) found.push(p);
+          }
+        }
+        return { answer: { found, count: ENOUGH }, km };
+      },
+      ({ count }) => count,
       ENOUGH,
     );
     // "Pizzeria Roma" can be tagged "italian" or have no cuisine. Each name search ("pizza",
@@ -909,8 +948,9 @@ export function CategoryPanel() {
       ),
     );
     Promise.all([byTag, byName])
-      .then(async ([{ answer, km: radiusKm }, more]) => {
+      .then(async ([{ answer: result, km: radiusKm }, more]) => {
         if (controller.signal.aborted) return;
+        const answer = result.found;
         const ids = new Set(answer.map((p) => p.id));
         const near = more.flat().filter((p) => {
           if (ids.has(p.id) || !passes(p) || distanceM(center, p.lngLat) > radiusKm * 1000)
@@ -1019,15 +1059,15 @@ export function CategoryPanel() {
           : undefined;
         // Only the geocoder's places carry opening hours. With "open now", never publish
         // them without their states. Otherwise the list needn't wait for the hours parser.
-        const hours = openStatesOf(geocoded);
-        const statesFirst = openOnly ? await hours : undefined;
+        const evaluating = openStatesOf(geocoded, at);
+        const statesFirst = openOnly ? await evaluating : undefined;
         if (loading && tap.current) await tap.current;
         if (controller.signal.aborted) return;
-        if (statesFirst) setOpenStates(statesFirst);
+        if (statesFirst) setEvaluated({ at, states: statesFirst });
         else {
-          void hours.then(async (states) => {
+          void evaluating.then(async (states) => {
             if (loading && tap.current) await tap.current;
-            if (!controller.signal.aborted) setOpenStates(states);
+            if (!controller.signal.aborted) setEvaluated({ at, states });
           });
         }
         if (loading) {
@@ -1055,7 +1095,7 @@ export function CategoryPanel() {
         controller.abort(); // a failed radius lookup can leave name searches in flight
       });
     return () => controller.abort();
-  }, [center, defs, map, brand, wanted, openOnly, tap]);
+  }, [center, defs, map, brand, wanted, openOnly, at, tap]);
 
   const visible = useMemo(() => {
     const shown = results.filter(
@@ -1213,11 +1253,21 @@ export function CategoryPanel() {
           <>
             <button
               type="button"
-              className={`chip-button${openOnly ? " active" : ""}`}
-              aria-pressed={openOnly}
-              onClick={() => setOpenOnly((v) => !v)}
+              className={`chip-button${hours === true ? " active" : ""}`}
+              aria-pressed={hours === true}
+              onClick={() => setHours(hours !== true)}
             >
               <Icon name="clock" size={16} /> {t("openNow")}
+            </button>
+            <button
+              type="button"
+              className={`chip-button${at !== undefined ? " active" : ""}`}
+              aria-pressed={at !== undefined}
+              aria-haspopup="dialog"
+              onClick={() => setEditingHours(true)}
+            >
+              <Icon name="calendar" size={16} />
+              {at === undefined ? t("openAt") : t("openAtTime", { time: openTime.format(at) })}
             </button>
             {nearbyIntent?.cuisine ? (
               <button
@@ -1249,6 +1299,16 @@ export function CategoryPanel() {
           </>
         }
       />
+      {editingHours ? (
+        <NearbyHoursDialog
+          value={hours}
+          onChange={(value) => {
+            setHours(value);
+            setEditingHours(false);
+          }}
+          onClose={() => setEditingHours(false)}
+        />
+      ) : null}
       {categories.includes("charging") ? (
         <fieldset className="charger-filters">
           <legend>{t("chargerFilters")}</legend>
@@ -1367,8 +1427,11 @@ export function CategoryPanel() {
         <p className="muted">{t("searching")}</p>
       ) : null}
       {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
-      {status === "ready" && looking && visible.length === 0 ? (
-        <p className="muted">{t("noneInView")}</p>
+      {status === "ready" &&
+      looking &&
+      visible.length === 0 &&
+      (!openOnly || !results.length || openStates !== NO_STATES) ? (
+        <p className="muted">{t(openOnly ? "noKnownOpen" : "noneInView")}</p>
       ) : null}
       <ul className="place-list" aria-busy={status === "adding"}>
         {shown.map((p) => {
@@ -1424,7 +1487,7 @@ export function CategoryPanel() {
                     {detail ? `${detail} · ` : ""}
                     {formatDistance(p.distance)}
                   </span>
-                  <OpenLine state={openStates.get(p.id)} />
+                  {at === undefined ? <OpenLine state={openStates.get(p.id)} /> : null}
                   {parking.get(p.id) ? (
                     <span
                       className={`charging-badge ${(parking.get(p.id)?.free ?? 0) > 0 ? "free" : "busy"}`}
