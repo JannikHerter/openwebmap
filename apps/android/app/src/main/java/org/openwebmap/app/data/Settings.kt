@@ -2,6 +2,7 @@ package org.openwebmap.app.data
 
 import android.content.Context
 import org.openwebmap.app.core.nav.ParkedCar
+import org.openwebmap.app.core.nav.VoiceMode
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,8 @@ data class Prefs(
     /** Relief, contour lines, routes, indoor maps and the year of the aerial photos. */
     val layers: MapLayers = MapLayers(),
     val voiceMuted: Boolean = false,
+    /** Remember what Android Auto's one-tap mute should restore. */
+    val alertsOnly: Boolean = false,
     val mode: TravelMode = TravelMode.CAR,
     /** Directions by public transport (the fourth tab beside the three modes of the router). */
     val transit: Boolean = false,
@@ -59,6 +62,9 @@ data class Prefs(
 ) {
     /** The options a route is asked for with (the step-free setting included). */
     val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
+
+    val unmutedMode: VoiceMode get() = if (alertsOnly) VoiceMode.ALERTS_ONLY else VoiceMode.FULL
+    val voiceMode: VoiceMode get() = if (voiceMuted) VoiceMode.MUTED else unmutedMode
 }
 
 /**
@@ -161,6 +167,7 @@ class Settings(context: Context) {
             radar = store.getBoolean("radar", false),
             layers = store.getString("mapLayers", null)?.let { runCatching { Json.decodeFromString<MapLayers>(it) }.getOrNull() }?.checked() ?: MapLayers(),
             voiceMuted = store.getBoolean("voiceMuted", false),
+            alertsOnly = store.getBoolean("alertsOnly", false),
             mode = enumOr(store.getString("mode", null), TravelMode.CAR),
             transit = store.getBoolean("transit", false),
             wheelchair = store.getBoolean("wheelchair", false),
@@ -198,6 +205,7 @@ class Settings(context: Context) {
             putBoolean("radar", p.radar)
             putString("mapLayers", Json.encodeToString(p.layers))
             putBoolean("voiceMuted", p.voiceMuted)
+            putBoolean("alertsOnly", p.alertsOnly)
             putString("mode", p.mode.name)
             putBoolean("transit", p.transit)
             putBoolean("wheelchair", p.wheelchair)

@@ -155,6 +155,7 @@ import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.model.withSaved
 import org.openwebmap.app.core.model.withoutSaved
 import org.openwebmap.app.core.nav.Simulation
+import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.regionsFor
@@ -4149,7 +4150,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         home()
     }
 
-    fun setMuted(muted: Boolean) = c.navigation.setMuted(muted)
+    fun setVoiceMode(mode: VoiceMode) = c.navigation.setVoiceMode(mode)
 
     // ---- settings -----------------------------------------------------------------------------
 

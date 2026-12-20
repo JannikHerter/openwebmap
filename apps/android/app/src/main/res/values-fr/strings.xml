@@ -152,7 +152,6 @@
     <string name="moveDown">Descendre</string>
     <string name="movePoint">Déplacer %1$s</string>
     <string name="moveUp">Monter</string>
-    <string name="mute">Couper le guidage vocal</string>
     <string name="myLocation">Votre position</string>
     <string name="plusCode">Plus Code</string>
     <string name="copyPlusCode">Copier le Plus Code</string>
@@ -347,9 +346,11 @@
     <string name="openNextTrip">Terminer la navigation et ouvrir le nouvel itinéraire ?</string>
     <string name="endAndOpen">Terminer et ouvrir</string>
     <string name="tryAgain">Réessayer</string>
-    <string name="unmute">Activer le guidage vocal</string>
     <string name="viaRoads">par</string>
     <string name="voiceGuidance">Guidage vocal</string>
+    <string name="voiceFull">Instructions et alertes</string>
+    <string name="voiceAlertsOnly">Alertes uniquement</string>
+    <string name="voiceMuted">Son coupé</string>
     <string name="walk">À pied</string>
     <string name="walkFor">%1$s à pied</string>
     <string name="driveTo">%1$s en voiture jusqu’à %2$s</string>
