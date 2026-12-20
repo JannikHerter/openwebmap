@@ -10,8 +10,8 @@
 #            rename each; fails if nothing complete is staged, or (STAGED_TILES_REQUEST)
 #            the stage was made for another request, and then nothing after it is swapped
 #            (basemap and routing graph go live together). Running it again is a no-op
-#   tiles    nothing to swap (the fetch renamed its files into data/tiles); checks the
-#            map fonts/sprites (data/assets) are there
+#   tiles    publish a serial fetch from data/tiles/.upload (a parallel fetch already
+#            published its files) and check the map fonts/sprites (data/assets) are there
 #   search   data/$SEARCH_DATA.next → data/$SEARCH_DATA, restart $SEARCH_SERVICE
 #   routing  data/valhalla-next → data/valhalla with build-routing.sh swap (applies
 #            valhalla-limits.sh, restarts Valhalla and the traffic container)
@@ -72,32 +72,33 @@ running() {
 # box <lat,lon> <delta>: the point moved by delta degrees in both directions
 box() { awk -F, -v d="$2" '{ printf "%.4f,%.4f", $1 + d, $2 + d }' <<<"$1"; }
 
-# health <name>: one real query against the service, retried until HEALTH_TIMEOUT
+# Read the whole response. With pipefail, grep -q can make curl report a
+# write error on a large successful response and trigger a needless rollback.
 check_once() {
   case $1 in
     geocoder | photon)
       local url="${SEARCH_URL:-http://127.0.0.1:$([[ $1 == photon ]] && echo 2323 || echo 2322)}"
       curl -fsS --max-time 10 "$url/status" >/dev/null &&
-        curl -fsS --max-time 10 "$url/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep -q '"features":\[{'
+        curl -fsS --max-time 10 "$url/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep '"features":\[{' >/dev/null
       ;;
     motis)
       # a plan from coordinates as the app asks for it: through the gateway, which sends it
       # to the transit service (walks to the stops; MOTIS alone has no street graph). A
       # gateway still on an old Caddyfile sends it to MOTIS and gets no itinerary: fails.
       curl -fsS --max-time 30 "${TRANSIT_URL:-http://127.0.0.1:8080/api/transit}/v6/plan?fromPlace=$FROM&toPlace=$TO" |
-        grep -q '"itineraries":\[{'
+        grep '"itineraries":\[{' >/dev/null
       ;;
     motis-only)
       # the transit container doesn't run (pnpm dev:transit, TRANSIT_STREET_GRAPH=1): the
       # gateway's plans would fail; MOTIS alone answers with the stops around the start
       curl -fsS --max-time 30 "${MOTIS_URL:-http://127.0.0.1:8095}/api/v1/map/stops?min=$(box "$FROM" -0.01)&max=$(box "$FROM" 0.01)" |
-        grep -q '"stopId"'
+        grep '"stopId"' >/dev/null
       ;;
     valhalla)
       local url="${VALHALLA_URL:-http://127.0.0.1:8002}" body
       body="{\"locations\":[{\"lat\":${FROM%,*},\"lon\":${FROM#*,}},{\"lat\":${TO%,*},\"lon\":${TO#*,}}],\"costing\":\"auto\"}"
       curl -fsS --max-time 10 "$url/status" >/dev/null &&
-        curl -fsS --max-time 30 -H 'content-type: application/json' -d "$body" "$url/route" | grep -q '"trip"'
+        curl -fsS --max-time 30 -H 'content-type: application/json' -d "$body" "$url/route" | grep '"trip"' >/dev/null
       ;;
     *) return 0 ;; # no check known: trust the restart
   esac
@@ -285,6 +286,23 @@ back_from_old() {
   mv -T "$DATA/$1.old" "$DATA/$1"
 }
 
+# The import may have compared with another host's live index or run while
+# ours was in index.old. Apply its 90% guard again after repairing renames.
+check_search_size() {
+  python3 -I - "$1/meta.json" "$2/meta.json" <<'PY'
+import json, os, sys
+new, live = sys.argv[1:]
+docs = json.load(open(new))["docs"]
+if not docs:
+    sys.exit("empty staged search index")
+if os.path.isfile(live) and os.getenv("GEOCODER_ALLOW_SHRINK") != "1":
+    old = json.load(open(live))["docs"]
+    if docs * 10 < old * 9:
+        sys.exit(f"staged index has {docs} documents, the live one {old} (< 90%). "
+                 "Only for an intentional reduction, set SWAP_ENV=GEOCODER_ALLOW_SHRINK=1 on remote-build.sh")
+PY
+}
+
 # swap_dir <path below data/> <compose services>: data/X$STAGED (default X.next) → data/X
 swap_dir() {
   local live="$DATA/$1" services=$2
@@ -292,14 +310,48 @@ swap_dir() {
   # with staged data, repair_dir leaves a pending restart (X.restore) to this swap: its own
   # restart and check end it (a broken previous version mustn't block the one that fixes it)
   repair_dir "$1" "$services" "$next" || return 1
+  # A previous attempt can already have completed search. Check its actual
+  # directory and request again after waiting for any offline job and repairs.
+  if [[ ${REQUIRE_SEARCH:-0} == 1 && $service == geocoder && -n ${STAGED_SEARCH_REQUEST:-} &&
+    -d $live && ! -f $live.restore && ! -f $live.swapping ]] &&
+    grep -Fxq "$(stat -c %i "$live") $STAGED_SEARCH_REQUEST" "$DATA/jobs/search.staged"; then
+    log "the requested search index is already live"
+    healthy "$service"
+    return
+  fi
   if [[ ! -d $next ]]; then
     [[ -d "$next.partial" ]] && echo "data/$1${STAGED:-.next}.partial: the fetch didn't finish" >&2
-    echo "no staged data/$1${STAGED:-.next} — skipped" >&2
+    echo "no staged data/$1${STAGED:-.next}" >&2
     # a dry run before the fetch has nothing staged yet
     [[ $DRY_RUN == 1 ]] && return 0
+    if [[ ${REQUIRE_SEARCH:-0} == 1 && $service == "${SEARCH_SERVICE:-photon}" ]]; then
+      echo "If this index is already live, retry only the remaining steps (e.g. STEPS=routing for swap)" >&2
+    fi
     return 1
   fi
+  # An interrupted swap can move an older build back into .next during
+  # repair. Check the directory we actually got before moving the live one.
+  if [[ $DRY_RUN != 1 && $service == geocoder && -n ${STAGED_SEARCH_REQUEST:-} ]] &&
+    ! grep -Fxq "$(stat -c %i "$next") $STAGED_SEARCH_REQUEST" "$DATA/jobs/search.staged"; then
+    echo "staged search index is for another request — run the search phase again" >&2
+    restart_pending "$1" || true
+    return 1
+  fi
+  if [[ $DRY_RUN != 1 && $service == geocoder && -n ${STAGED_SEARCH_ON:-} ]]; then
+    # A serve-side import may have replaced an upload since the fetch.
+    if [[ $STAGED_SEARCH_ON == build && -f $DATA/jobs/search.staged ]] &&
+      grep -Eq "^$(stat -c %i "$next")( |$)" "$DATA/jobs/search.staged"; then
+      echo "staged search index was built on the serving host — fetch the requested build again" >&2
+      restart_pending "$1" || true
+      return 1
+    fi
+    check_search_size "$next" "$live" || { restart_pending "$1" || true; return 1; }
+  fi
   up="$(running_of "$services")" || { echo "not swapped: can't tell whether $services run" >&2; return 1; }
+  if [[ ${REQUIRE_SEARCH:-0} == 1 && $service == "${SEARCH_SERVICE:-photon}" && " $up " != *" $service "* ]]; then
+    echo "cannot check the new index with $service stopped. Start it before the serial swap" >&2
+    return 1
+  fi
   check="$(check_for "$service" "$up")"
   log "data/$1${STAGED:-.next} → data/$1 ($(du -sh "$next" | cut -f1))"
   run rm -rf "$live.old" || return 1
@@ -340,7 +392,8 @@ swap_dir() {
   return 1
 }
 
-swap_routing() {
+checked_graph=""
+prepare_routing() {
   read -r -a routing_swap <<<"${ROUTING_SWAP:-scripts/data/build-routing.sh swap}"
   read -r -a routing_rollback <<<"${ROUTING_ROLLBACK:-scripts/data/build-routing.sh rollback}"
   if [[ ! -e $DATA/valhalla && -d $DATA/valhalla-old ]]; then
@@ -349,8 +402,28 @@ swap_routing() {
   fi
   if [[ ! -s "$DATA/valhalla-next/valhalla_tiles.tar" ]]; then
     [[ -d "$DATA/valhalla-next.partial" ]] && echo "data/valhalla-next.partial: the fetch didn't finish" >&2
-    echo "no staged data/valhalla-next/valhalla_tiles.tar — skipped" >&2
-    [[ $DRY_RUN == 1 ]] && return 0
+    echo "no complete data/valhalla-next/valhalla_tiles.tar. Fetch the graph before swapping" >&2
+    [[ $DRY_RUN == 1 ]] || echo "If this graph is already live, retry only the remaining steps (e.g. STEPS=search or STEPS=transit)" >&2
+    return 1
+  fi
+  if [[ $DRY_RUN != 1 && -n ${STAGED_ROUTING_INPUTS:-} ]]; then
+    # An upload started by an older checkout may predate the staging lock.
+    # Moving the directory aside and back for rsync changes its ctime even
+    # if the same inode and mtime return.
+    checked_graph=$(stat -c '%d:%i:%z' "$DATA/valhalla-next") || return 1
+    if [[ ! -s $DATA/valhalla-next/region.inputs || $(<"$DATA/valhalla-next/region.inputs") != "$STAGED_ROUTING_INPUTS" ]]; then
+      echo "staged routing graph was built for different extracts or has no region.inputs — rebuild and fetch it" >&2
+      return 1
+    fi
+    [[ -s $DATA/valhalla-next/traffic.tar ]] || { echo "staged routing graph has no traffic.tar" >&2; return 1; }
+  fi
+}
+
+swap_routing() {
+  # A dry run can run before the fetch.
+  [[ $DRY_RUN == 1 && ! -s $DATA/valhalla-next/valhalla_tiles.tar ]] && return 0
+  if [[ -n ${checked_graph:-} && $(stat -c '%d:%i:%z' "$DATA/valhalla-next") != "$checked_graph" ]]; then
+    echo "staged routing graph changed after validation — check the upload and retry" >&2
     return 1
   fi
   log "routing graph: ${routing_swap[*]}"
@@ -359,53 +432,99 @@ swap_routing() {
     run rm -rf "$DATA/valhalla-old"
     return 0
   fi
+  # A failed compose stop can leave all three directories untouched. Rolling
+  # back then would delete the new stage and revive an unrelated old graph.
+  if [[ -d $DATA/valhalla && -d $DATA/valhalla-next ]]; then
+    echo "routing swap failed before moving the graph. Check Valhalla and retry" >&2
+    return 1
+  fi
   log "rolling back the routing graph (the new one stays in data/valhalla-next)"
-  run "${routing_rollback[@]}" || true
+  if ! run "${routing_rollback[@]}" || ! healthy valhalla; then
+    echo "routing rollback failed or the restored graph is unhealthy. Check Valhalla" >&2
+  fi
   return 1
 }
 
-# swap_staged_tiles: the files remote-build.sh's tiles phase downloaded into data/tiles/.next,
-# once its .done lists them, renamed into data/tiles one by one (same directory tree, so a
-# rename: the gateway opens a file per request, running requests finish on the old one)
+# Check an entire stage before the first rename. An interrupted swap can have
+# moved some of these files already. Only accept the very same file there.
 swap_staged_tiles() {
-  local next="$DATA/tiles/.next" f want=${STAGED_TILES_REQUEST:-}
-  local stage
+  local next="$DATA/tiles/$1" want=$2 stage f identity file
   stage="$(cat "$next/.request" 2>/dev/null)" || true
   # a dry run never ran the tiles job: the stage there may be last month's
   if [[ $DRY_RUN == 1 && (! -f $next/.done || (-n $want && $stage != "$want")) ]]; then
-    echo "[dry-run] the tiles phase would stage the files in data/tiles/.next; renamed into data/tiles here"
+    echo "[dry-run] the tiles phase would stage the files in data/tiles/$1; renamed into data/tiles here"
     return 0
   fi
   if [[ -n $want && $stage != "$want" ]]; then
-    echo "data/tiles/.next was staged for another request (STEPS, TERRAIN_*, the scripts): run the tiles phase again" >&2
+    echo "data/tiles/$1 was staged for another request. Repeat the tiles and fetch phases." >&2
     return 1
   fi
-  if [[ ! -f $next/.done ]]; then
-    echo "no complete download in data/tiles/.next (no .done): the tiles phase didn't finish" >&2
+  if [[ ! -s $next/.done ]]; then
+    echo "no complete download in data/tiles/$1 (no .done): the tiles or fetch phase didn't finish" >&2
     return 1
   fi
-  while read -r f; do
-    [[ $f =~ ^[a-z-]+\.pmtiles$ ]] || continue
-    # gone: moved by a swap that was cut off afterwards
-    [[ -f $next/$f ]] || continue
-    log "data/tiles/.next/$f → data/tiles/$f ($(du -h "$next/$f" | cut -f1))"
-    run mv -f "$next/$f" "$DATA/tiles/$f" || return 1
+  while read -r f identity; do
+    [[ $f =~ ^[a-z-]+\.(pmtiles|geojson|json)$ ]] || return 1
+    file="$next/$f"
+    [[ -f $file ]] || file="$DATA/tiles/$f"
+    if [[ ! -s $file || $(stat -c '%i %s' "$file") != "$identity" ]]; then
+      echo "missing or changed staged tile: $f. Repeat the tiles and fetch phases." >&2
+      return 1
+    fi
+    [[ ${3:-} != check && -f $next/$f ]] || continue
+    log "data/tiles/$1/$f → data/tiles/$f ($(du -h "$next/$f" | cut -f1))"
+    run mv -fT "$next/$f" "$DATA/tiles/$f" || return 1
   done <"$next/.done"
   # .done stays: a swap run again (routing failed) has nothing left to move; the next tiles
   # job removes it first
 }
 
+# The offline job may run for hours. It opens the search index for each
+# region, so keep the previous generation live until the last cut finishes.
+if [[ $DRY_RUN != 1 && " $* " =~ " "(staged-tiles|tiles|search|routing)" " ]]; then
+  mkdir -p "$DATA/tiles/offline"
+  exec 7>"$DATA/tiles/offline/.build.lock"
+  if ! flock -n 7; then
+    log "waiting for the running offline build before swapping the region"
+    flock 7
+  fi
+  # A search restart may take minutes between checking and consuming the
+  # routing stage. Keep all validated stages stable through the whole swap.
+  exec 6>>"$DATA/.region-stage.lock"
+  if ! flock -n 6; then
+    log "waiting for the region staging job before swapping"
+    flock 6
+  fi
+fi
+
+# A fetch or swap can be resumed from an earlier checkout. Repair interrupted
+# renames and reject missing or stale graphs before publishing tiles or search.
+if [[ " $* " == *" routing "* ]]; then
+  prepare_routing || [[ $DRY_RUN == 1 ]] || exit 1
+fi
+# A serial update puts search first. Refuse an incomplete or stale map
+# before restarting search, then keep the stages locked through publication.
+if [[ $DRY_RUN != 1 ]]; then
+  if [[ " $* " == *" staged-tiles "* ]]; then swap_staged_tiles .next "${STAGED_TILES_REQUEST:-}" check || exit 1; fi
+  if [[ -n ${STAGED_UPLOAD_REQUEST:-} ]]; then swap_staged_tiles .upload "$STAGED_UPLOAD_REQUEST" check || exit 1; fi
+fi
+
 status=0
 for part in "$@"; do
   case $part in
     # nothing else either: the basemap and the routing graph go live together
-    staged-tiles) swap_staged_tiles || exit 1 ;;
+    staged-tiles) swap_staged_tiles .next "${STAGED_TILES_REQUEST:-}" || exit 1 ;;
     tiles)
+      if [[ -n ${STAGED_UPLOAD_REQUEST:-} ]]; then swap_staged_tiles .upload "$STAGED_UPLOAD_REQUEST" || exit 1; fi
       log "tiles: in place (data/tiles)"
       [[ -d "$DATA/assets" ]] ||
         echo "WARNING: no data/assets (map fonts and sprites): run scripts/data/download.sh assets once" >&2
       ;;
-    search) swap_dir "${SEARCH_DATA:-photon/photon_data}" "${SEARCH_SERVICE:-photon}" || status=1 ;;
+    search)
+      if ! swap_dir "${SEARCH_DATA:-photon/photon_data}" "${SEARCH_SERVICE:-photon}"; then
+        [[ ${REQUIRE_SEARCH:-0} != 1 ]] || exit 1
+        status=1
+      fi ;;
     routing) swap_routing || status=1 ;;
     transit) { transit_lock && swap_dir "${TRANSIT_DATA:-transit/live}" "${TRANSIT_SERVICE:-motis transit}"; } || status=1 ;;
     # only the repair (refresh-transit.sh, before it decides whether to import)

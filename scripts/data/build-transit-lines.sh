@@ -8,12 +8,14 @@
 #   IN=… WORK=… OUT=… scripts/data/build-transit-lines.sh   (another extract, folder or output)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-IN="$(realpath "${IN:-$ROOT/data/valhalla/region.osm.pbf}")"
-WORK="${WORK:-$ROOT/data/transit-lines}"
-OUT="${OUT:-$ROOT/data/tiles/transit.pmtiles}"
+DATA="${OWM_DATA:-$ROOT/data}"
+IN="$(realpath "${IN:-$DATA/valhalla/region.osm.pbf}")"
+WORK="${WORK:-$DATA/transit-lines}"
+OUT="${OUT:-$DATA/tiles/transit.pmtiles}"
 IMAGE="openwebmap/datatools:local"
 mkdir -p "$WORK" "$(dirname "$OUT")"
 WORK="$(realpath "$WORK")"
+"$ROOT/scripts/data/download.sh" pmtiles
 docker build -q -t "$IMAGE" "$ROOT/infra/datatools" >/dev/null
 run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$(dirname "$IN"):/in:ro" -v "$WORK:/work" \
@@ -50,7 +52,7 @@ echo "==> tiles"
 # lines must not get gaps: no dropping; tippecanoe simplifies them per zoom instead
 run tippecanoe -o transit.mbtiles -Z5 -z14 --simplification=4 --force \
   -L lines:lines.geojsonl -L stops:stops.geojsonl
-"$ROOT/data/bin/pmtiles" convert "$WORK/transit.mbtiles" "$OUT.tmp"
+"$DATA/bin/pmtiles" convert "$WORK/transit.mbtiles" "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
 ls -la "$OUT"
 # intermediates are a few GB

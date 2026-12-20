@@ -661,15 +661,48 @@ scripts/data/monthly-update.sh owm@62.83.174.116
    stay). Timetables are not part of it: the box refreshes them daily. `TILES_ON=build` and
    `SEARCH_ON=build` build those here too and push them (~14 GB more, ~18 GB RAM with the
    search import), as before 2026-12-09. `DRY_RUN=1` prints what both steps would do.
-2. `build-offline.sh` on the box, detached (`data/logs/build-offline.log` there): all 17
-   regions from the new map, graph and search index (it cuts each region's search index
-   from `data/geocoder/index`, so it starts only after the swap; a failed search import
-   stops the update before it, with the rest swapped in). Measured with one region on the box (2026-12-05,
+2. The box runs this checkout's `build-offline.sh`, helpers and region list in a private
+   job directory. Follow the detached worker in `data/logs/build-offline.log` and check its
+   exit status there. It builds the regions from the new map, graph and search index in
+   `data/geocoder/index` only after a successful swap. Measured with one region on the box (2026-12-05,
    Köln: 4 min, ≥ 13 GB RAM free throughout); all of them took ~1 h on a 12-core machine,
    expect 1–3 h on the box. Its search-cutting container runs with a low CPU weight, the
    rest with `nice`, so the live services come first. It uses the geocoder image the box
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
    build is listed. Only this step again: `... monthly-update.sh owm@62.83.174.116 offline`.
+
+#### Using less disk during the update
+
+Updates run in parallel by default. Preview a serial run on the build machine with
+read-only checks on the box. Remove `DRY_RUN=1` to run it.
+
+```bash
+UPDATE_SERIAL=1 SEARCH_KEEP_DUMPS=0 BUILD_ENV='OSM_KEEP_EXTRACTS=0' \
+  STEPS='download tiles terrain overture search routing overlays venues' \
+  DRY_RUN=1 scripts/data/monthly-update.sh owm@maps.example.org
+```
+
+- `UPDATE_SERIAL=1` runs one step at a time. Here the builder finishes first. The box
+  receives and verifies the Overture search file in `places`, imports search, downloads
+  tiles and receives the rest. Include `venues` for fresh outlines at geocoder restart.
+- The cleanup switches release new country extracts in `data/osm/.merge` after merging
+  and new Photon dumps in `data/photon/.import` after a checked import on the box.
+  Failures keep the inputs for retry. Existing caches stay. Downloads and merged file
+  must still fit together. A fallback mirror may have a different snapshot date.
+  Older cached extracts are refreshed once. Retry later if dates still differ.
+  Missing dates give a warning.
+- Serial uploads of map layers wait in `data/tiles/.upload`. The swap waits for a running
+  offline build and checks the requested stages and routing extract list. When updating
+  search, keep the geocoder running so the swap can check it before publishing the map.
+  Rollback is per service. A later routing failure leaves the new map in place.
+  The update stops before building offline regions on any failure.
+- To resume this example after a successful build, repeat the same settings with
+  `scripts/data/remote-build.sh local owm@maps.example.org places search tiles fetch swap`.
+  After a successful swap run `scripts/data/monthly-update.sh owm@maps.example.org offline`.
+  Only a matching detached job can be followed. Wait for a different job to finish
+  before retrying.
+
+#### Update schedule
 
 When: the data is from Geofabrik's daily extracts, so any day works; the monitor's
 reminder comes at 35 days. The box's data before the first run: map and routing graph
@@ -921,7 +954,7 @@ BUILD_KNOWN_HOSTS=$(scripts/data/hcloud-build-server.sh known-hosts) \
 scripts/data/hcloud-build-server.sh delete
 ```
 
-`remote-build.sh` (phases `push seed tiles search build fetch swap`, options in its header,
+`remote-build.sh` (default phases `push seed tiles search build fetch swap`, options in its header,
 `DRY_RUN=1` prints everything it would do):
 
 1. **push** copies this checkout to the build host: the files git would commit (tracked and
@@ -949,7 +982,9 @@ scripts/data/hcloud-build-server.sh delete
    connection. No agent forwarding, and the build host never gets access to the serve host.
    Directories arrive in `X.partial` and are renamed to the staged name (`X.next`,
    `valhalla-next`) only when complete; the tiles wait in `data/.incoming-tiles` (not served)
-   and are renamed into `data/tiles` together at the end.
+   and are renamed into `data/tiles` at the end in parallel mode. Only the selected
+   steps' files are sent. On a tight disk the check credits staged directory files
+   and serial tile uploads that rsync can skip by name, size and timestamp.
 7. **swap** (`swap-staged.sh`, detached): the tiles of the tiles phase are renamed from
    `data/tiles/.next` into `data/tiles`; then the search index, the routing graph
    (`build-routing.sh swap`, which also applies `valhalla-limits.sh`) and the MOTIS data are
@@ -959,6 +994,14 @@ scripts/data/hcloud-build-server.sh delete
    `data/valhalla-old`). Otherwise the previous version is put back and restarted, and the
    new one is kept as `X.failed` / `data/valhalla-next`. A swap interrupted between its two
    renames is repaired on the next run.
+
+If the upload failed before the swap, resume the update with the original steps and
+settings. After a partial swap, check the logs and retry only the failed parts.
+A missing stage could already be live.
+If the graph is live and a parallel search import failed, use `STEPS=search` with
+`search swap` on the same hosts. If only transit rolled back, use `STEPS=transit` with
+`fetch swap`. If routing rolled back after a successful index swap, use `STEPS=routing`
+with `swap` to retry the staged graph.
 
 The build host needs Docker with compose, rsync (with `rrsync`, part of rsync ≥ 3.2.4),
 python3 and Node ≥ 24, ~32 GB RAM and ~150 GB disk for DE, NL, BE and LU (AT, CH and LI add about a fifth); it must be
@@ -1002,15 +1045,16 @@ from a home machine shrinks by ~10 GB (for all of Europe it would be most of the
 - **Not served until the swap:** the files go to `data/tiles/.next` (the gateway answers 404
   for dot paths), and `data/tiles/.next/.done` lists them once all are complete. The swap
   (its `staged-tiles` part, sent only with `TILES_ON=serve`) renames each into `data/tiles`
-  first, before the search index and the routing graph (if it can't, nothing else is
-  swapped either), so `build-offline.sh`
+  before routing (after search in serial mode). The swap checks the file identities
+  and sizes in `.done` before starting, so `build-offline.sh`
   afterwards sees the new basemap and the new graph. A rename is safe under the running
   gateway: Caddy opens the file for each request, so a request in flight finishes on the
   old file (freed once nobody reads it) and the next one gets the new file; a PMTiles client
   that mixes both notices the changed ETag and reloads the header. Never copy over a served
   file in place.
-- **Reused, not repeated:** the terrain is only downloaded when the served one is older than
-  90 days (`FORCE=1` refreshes it); staged files younger than 7 days are kept (also with
+- **Reused, not repeated:** the box keeps served terrain for 90 days if its PMTiles header
+  covers the requested bounds and zooms and the declared tile data is present.
+  `FORCE=1` refreshes it. Staged files younger than 7 days are kept (also with
   `FORCE=1`), but only for the same request: `data/tiles/.next/.request` is a hash of the
   sent scripts (region, tile schema), the files asked for and `TERRAIN_*`, and a stage made
   for another one is deleted by the job and refused by the swap. Fetch runs the job again
@@ -1079,15 +1123,17 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   and only then renames it to `data/geocoder/index.next`; the live index and the running
   geocoder are left alone. The swap is `swap-staged.sh search` as for a fetched index: a
   `restart` of the geocoder (its image and limits stay), a real search as the check, the
-  previous index back if that fails. A failed import keeps the live index; the swap of the
-  other parts goes ahead, and the update stops before the offline regions.
+  previous index back if that fails. A failed import keeps the live index. In parallel
+  mode the other swaps go ahead. In either mode the offline build is skipped.
 - **Run again:** the job records which build it staged (`data/jobs/search.staged`, the
-  directory's inode, which the renames keep). Swap follows a running import, swaps that
+  directory's inode, which the renames keep, and a hash of the requested inputs and
+  settings). After repairing an interrupted swap it checks the document count against
+  the restored live index. Swap follows a matching running import, swaps that
   build when it is staged (if from the last 7 days) or a swap of it was cut off, does
   nothing when it is live already, and stops when it failed its check after a swap
   (`index.failed`) or the import failed (run the `search` phase again for a new one). A
-  running import's scripts are never replaced under it. The dumps and registers are kept
-  and reused while fresh (7 / 30 days).
+  running import's scripts are never replaced under it. By default dumps and registers
+  are reused while fresh (7 / 30 days).
 
 **Page cache.** The kernel charges a file's cached pages to the cgroup that read or wrote
 them first; a hit by another cgroup doesn't move the charge. Measured on the box on
