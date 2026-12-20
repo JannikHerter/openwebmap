@@ -16,6 +16,7 @@ import org.junit.Test
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
@@ -330,8 +331,8 @@ class TrafficApiTest {
 
     @Test
     fun `sends a long route in pieces and merges the events once each`() = runTest {
-        // a zigzag across the region: thousands of points that simplification can't drop
-        val shape = List(4000) { LngLat(6 + it * 0.002, 51 + (it % 2) * 0.01) }
+        // Under 1,500 km, with thousands of points that simplification can't drop.
+        val shape = List(4000) { LngLat(6 + it * 0.002, 51 + (it % 2) * 0.002) }
         http.on("/api/traffic/v1/events/along") { ok(fixture("traffic/events-along-a44.json")) }
         val events = traffic.eventsAlong(shape, withinM = 250)
 
@@ -344,11 +345,26 @@ class TrafficApiTest {
             decodePolyline(request.param("line")!!, 5)
         }
         // the pieces join up: the last point of one is the first of the next
+        assertTrue(lines.all { it.size <= 1500 && lineLength(it) <= 1_500_000 })
         for ((a, b) in lines.zipWithNext()) assertEquals(a.last(), b.first())
         assertEquals(shape.first(), lines.first().first())
         assertEquals(4000 + lines.size - 1, lines.sumOf { it.size })
         // every piece answered the same four reports
         assertEquals(4, events.size)
+    }
+
+    @Test
+    fun `splits even a single straight segment longer than the service accepts`() = runTest {
+        http.on("/api/traffic/v1/events/along") { ok("""{"type":"FeatureCollection","features":[]}""") }
+        val shape = listOf(LngLat(-9.0, 39.0), LngLat(23.0, 53.0))
+        traffic.eventsAlong(shape)
+
+        val lines = http.requests.map { decodePolyline(it.param("line")!!, 5) }
+        assertTrue(lines.size > 1)
+        assertEquals(shape.first(), lines.first().first())
+        for ((a, b) in lines.zipWithNext()) assertEquals(a.last(), b.first())
+        assertEquals(shape.last(), lines.last().last())
+        assertTrue(lines.all { lineLength(it) <= 1_500_000 })
     }
 
     @Test
