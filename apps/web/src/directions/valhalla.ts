@@ -202,6 +202,8 @@ export interface Route {
    * destination): this route passes it.
    */
   passesClosure?: boolean;
+  /** A car's stops (their indexes) that only a road nearby can stand in for. */
+  nearbyStops?: number[];
   hasHighway: boolean;
   hasFerry: boolean;
   /** The most important street names along the route, for "via ..." labels. */
@@ -630,7 +632,7 @@ async function request(
   mode: StreetMode,
   options: RouteOptions,
   live: boolean,
-  detail: "summary" | "single" | "alternates" | "place",
+  detail: "summary" | "departure" | "single" | "alternates" | "place",
   signal?: AbortSignal,
   when?: TransitTime,
   exclude: ExcludedSpot[] = [],
@@ -677,6 +679,7 @@ async function request(
     directions_options: { units: "kilometers", language: speechLocale },
     // Keep the exact path and time, skip generating and sending the turns.
     ...(detail === "summary" ||
+    detail === "departure" ||
     (detail === "place" && !(mode === "pedestrian" && options.wheelchair))
       ? { directions_type: "none" }
       : {}),
@@ -715,9 +718,11 @@ async function request(
   } catch {
     throw new RoutingError(`routing failed: HTTP ${res.status}`, false);
   }
-  // The card can't show Directions' warnings. Don't retry through closures, outside
-  // opening hours, or to a road nearby.
-  if (detail === "place" && data.error_code === 442) throw new RoutingError("No path", true);
+  // A later departure on other terms would answer a different question, and the place card
+  // can't show Directions' warnings. Don't retry through closures, outside opening hours, or
+  // to a road nearby.
+  if ((detail === "departure" || detail === "place") && data.error_code === 442)
+    throw new RoutingError("No path", true);
   if (data.error_code === 442 && mode === "auto") {
     const again = (withTime: boolean, more: typeof extra, retry = false) =>
       request(waypoints, mode, options, live, detail, signal, when, exclude, withTime, retry, {
@@ -1180,6 +1185,7 @@ export async function fetchLiveRoute(
   // route unasked
   if (data.ignoredTime) route.timeRestricted = true;
   if (data.passesClosure) route.passesClosure = true;
+  if (data.nearby) route.nearbyStops = data.nearby;
   return route;
 }
 
@@ -1328,6 +1334,7 @@ export async function fetchRoutes(
   const marked = (route: Route): Route => {
     if (live.ignoredTime) route.timeRestricted = true;
     if (live.passesClosure) route.passesClosure = true;
+    if (live.nearby) route.nearbyStops = live.nearby;
     if (plannedTime !== undefined) {
       route.departAt = when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime;
       if (options.avoidPlanned) route.plannedAvoided = avoidFailed ? "impossible" : avoid.closures;
@@ -1691,6 +1698,34 @@ export async function fetchPlaceDuration(
       return null;
   }
   return trip.summary.time;
+}
+
+/**
+ * One timed estimate for the comparison, without live traffic, alternatives or retries.
+ * `nearby`: the selected route's stops on a road nearby, the later trips' too.
+ */
+export async function fetchDepartureDuration(
+  waypoints: LngLat[],
+  options: RouteOptions,
+  time: number,
+  signal: AbortSignal,
+  nearby?: number[],
+): Promise<number | null> {
+  const { trip } = await request(
+    waypoints,
+    "auto",
+    options,
+    false,
+    "departure",
+    withTimeout(signal, 5000),
+    { time, arriveBy: false },
+    [],
+    true,
+    false,
+    { nearby },
+  );
+  const seconds = trip?.summary.time;
+  return seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
 }
 
 /**

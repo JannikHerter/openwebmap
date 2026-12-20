@@ -21,7 +21,14 @@ import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
 import type { Place } from "../search/photon.ts";
-import { activeTrack, type TransitTime, tripKey, useAppState, useDispatch } from "../state.tsx";
+import {
+  activeTrack,
+  routeRequestKey,
+  type TransitTime,
+  tripKey,
+  useAppState,
+  useDispatch,
+} from "../state.tsx";
 import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
@@ -40,6 +47,7 @@ import { reveal } from "../ui/layout.ts";
 import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
 import { routeChoices } from "./alternatives.ts";
+import { DepartureComparison } from "./DepartureComparison.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { EnergyLine, EvStops } from "./EvStops.tsx";
 import { EV_USABLE } from "./ev.ts";
@@ -1289,6 +1297,18 @@ export function DirectionsPanel() {
             />
             <div className="route-facts">
               {selectedRoute === 0 ? <TrafficSummary route={route} detour={!!detour} /> : null}
+              {mode === "auto" &&
+              routeStatus === "ready" &&
+              !following &&
+              !route.timeRestricted &&
+              !route.passesClosure &&
+              !options.avoidPlanned &&
+              routeSpeed(mode, options) === undefined ? (
+                <DepartureComparison
+                  key={`${routeRequestKey(state)}:${route.departAt ?? "now"}`}
+                  route={route}
+                />
+              ) : null}
               {mode === "auto" && options.vehicle !== "truck" ? (
                 <EnergyLine
                   route={route}
