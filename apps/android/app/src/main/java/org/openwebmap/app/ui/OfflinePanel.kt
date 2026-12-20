@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.offline.AREA_KEEP_MS
+import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.offlineRegionName
 import org.openwebmap.app.data.OfflineDownload
@@ -45,6 +46,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val begun by vm.offlineBegun.collectAsStateWithLifecycle()
     val begunElsewhere by vm.offlineBegunElsewhere.collectAsStateWithLifecycle()
     fun size(bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
+    val canStart = download == null || download?.problem != null
 
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("offlinePanel")) {
         PanelHeader(stringResource(R.string.offlineMaps), onBack = { vm.back() })
@@ -75,8 +77,16 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 if (it.problem == OfflineDownload.Problem.WIFI_REQUIRED) {
                     LaunchedEffect(it.region) { controls.bringIntoView() }
                 }
-                DownloadRow(it, ::size, onCancel = vm::cancelDownload, onRetry = { vm.downloadRegion(it.region) })
+                DownloadRow(it, ::size, onCancel = vm::cancelDownload, onRetry = {
+                    val box = OfflineBox.fromId(it.region.id)
+                    if (box != null) vm.pickOfflineArea(box) else vm.downloadRegion(it.region)
+                })
             }
+        }
+
+        TextButton(onClick = { vm.pickOfflineArea() }, Modifier.padding(horizontal = 8.dp).testTag("pickOfflineArea"), enabled = canStart && !ui.offline && prefs.serverUrl.isNotEmpty()) {
+            OwmIcon(R.drawable.ic_download, null)
+            Text(stringResource(R.string.offlinePickArea), Modifier.padding(start = 8.dp))
         }
 
         Title(stringResource(R.string.offlineInstalled))
@@ -89,7 +99,11 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             // its search index needs a newer app (the map and routes work)
             val stored = if (region.searchNeedsApp(ui.offlineAvailable)) stringResource(R.string.offlineSearchNeedsApp, size(region.bytes)) else size(region.bytes)
             // what "Update" downloads (of the same build only the search index and extra POIs it lacks: not the whole region again)
-            val detail = if (newer != null) stringResource(R.string.offlineUpdateSize, stored, size(region.updateBytes(newer))) else stored
+            val detail = when {
+                OfflineBox.fromId(region.id) != null -> stringResource(R.string.offlineBoxStored, stored)
+                newer != null -> stringResource(R.string.offlineUpdateSize, stored, size(region.updateBytes(newer)))
+                else -> stored
+            }
             val name = region.displayName(language)
             RegionRow(name, detail, "installed-${region.id}") {
                 // one download at a time (a failed one that still shows is none)
@@ -113,7 +127,8 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             Title(stringResource(R.string.offlineBegunTitle))
             // begun from another server: taking room, not to be continued from this one
             for ((id, bytes) in begunElsewhere) {
-                val name = offlineRegionName(id, language, installed.firstOrNull { it.id == id }?.name ?: id)
+                val name = OfflineBox.fromId(id)?.let { boxName(it) }
+                    ?: offlineRegionName(id, language, installed.firstOrNull { it.id == id }?.name ?: id)
                 RegionRow(name, stringResource(R.string.offlineBegunElsewhere, size(bytes)), "begunElsewhere-$id") {
                     IconButton(onClick = { vm.discardDownload(id, elsewhere = true) }, Modifier.testTag("discardElsewhere-$id")) {
                         OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDiscard, name))
@@ -122,17 +137,19 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             }
             for ((id, bytes) in stopped) {
                 val offered = available?.firstOrNull { it.id == id }
-                val name = offlineRegionName(id, language, offered?.name ?: installed.firstOrNull { it.id == id }?.name ?: id)
+                val box = OfflineBox.fromId(id)
+                val name = box?.let { boxName(it) }
+                    ?: offlineRegionName(id, language, offered?.name ?: installed.firstOrNull { it.id == id }?.name ?: id)
                 val detail = if (offered != null) stringResource(R.string.offlineBegun, size(bytes), size(offered.bytes)) else stringResource(R.string.offlineBegunOnly, size(bytes))
                 RegionRow(name, detail, "begun-$id") {
                     IconButton(onClick = { vm.discardDownload(id) }, Modifier.testTag("discard-$id")) {
                         OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDiscard, name))
                     }
-                    if (offered != null) {
+                    if (box != null || offered != null) {
                         TextButton(
-                            onClick = { start(offered) },
+                            onClick = { if (box != null) vm.pickOfflineArea(box) else if (offered != null) start(offered) },
                             Modifier.testTag("continue-$id"),
-                            enabled = download == null || download?.problem != null,
+                            enabled = canStart && (box == null || !ui.offline),
                         ) { Text(stringResource(R.string.offlineContinue)) }
                     }
                 }
