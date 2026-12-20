@@ -398,7 +398,8 @@ fun incomingFrom(intent: Intent?, serverUrl: String): Incoming? {
             when (val target = parseGeoUri(uri) ?: parseNavigationUri(uri)) {
                 is Incoming.Spot -> target.copy(navigation = NavigationMode.DRIVE)
                 is Incoming.Query -> target.copy(navigation = NavigationMode.DRIVE)
-                is Incoming.Live, is Incoming.Open, is Incoming.Import, is Incoming.PlaceList, is Incoming.Directions, null -> null
+                is Incoming.Live, is Incoming.Open, is Incoming.Import, is Incoming.PlaceList, is Incoming.Directions,
+                is Incoming.SharedDirections, Incoming.UnsupportedLink, null -> null
             }
         }
         Intent.ACTION_SEND -> {

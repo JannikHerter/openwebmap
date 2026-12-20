@@ -754,6 +754,14 @@ apps can claim it). A self-hoster who builds the app for their server sets
 `-Powm.serverUrl` and `OWM_ANDROID_CERT_SHA256` to their own key's fingerprint
 (`keytool -printcert -jarfile app-release.apk`).
 
+You can also share an explicit Google Maps directions URL (`https://www.google.com/maps/dir/?api=1&…`)
+as text to OpenWebMap. The app reads `origin` (current location if omitted), up to eight
+`waypoints` separated by `|`, and `destination` in order. Coordinates are latitude, longitude.
+For each name, pick a match in the usual search or edit the words. Back cancels the import.
+Directions opens in the requested mode (driving by default, walking, bicycling or transit).
+Transit only supports two endpoints. The app does not register for Google domains, follow
+links or send the URL to search. Only the place names go through the normal search path.
+
 ## Building and running
 
 Needs the Android SDK (platform 37.2, as the SDK manager lists it: `platforms;android-37.2`;

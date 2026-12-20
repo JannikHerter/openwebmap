@@ -180,6 +180,7 @@ import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.regionsFor
 import org.openwebmap.app.core.text.Incoming
+import org.openwebmap.app.core.text.MAX_VIA_STOPS
 import org.openwebmap.app.core.text.NavigationMode
 import org.openwebmap.app.core.api.NoteResult
 import org.openwebmap.app.core.api.menuNoteText
@@ -403,6 +404,7 @@ data class UiState(
     /** Search failed while offline, and no downloaded region has a search index: Offline maps would help. */
     val searchNeedsRegion: Boolean = false,
     val searchTarget: SearchTarget = SearchTarget.EXPLORE,
+    val sharedDirections: Incoming.SharedDirections? = null,
     /**
      * The place a search and the categories look around (opened from its card: "near
      * Nordsee"); null: around where the map looks.
@@ -793,7 +795,7 @@ data class VenueDirectory(
 private const val INDOOR_FLOOR_ZOOM = 17.5
 
 /** More stops than this make no trip anyone plans on a phone (and the router's answer slow). */
-const val MAX_STOPS = 8
+const val MAX_STOPS = MAX_VIA_STOPS
 
 /** One-off things to tell the user (a snackbar). */
 /** From this zoom on the map is at a place, not a country: a region there is offered. */
@@ -808,7 +810,7 @@ private const val DESCRIPTION_WAIT_MS = 280L
 /** A saved place removed, or the recent places cleared: what "Undo" puts back. */
 data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
 
-enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING, PLACE_NOT_FOUND }
+enum class Notice { NO_LOCATION, LOCATION_OFF, LOCATION_REFUSED, SERVER_SAVED, TRIP_RUNNING, LOCAL_NETWORK_REFUSED, TRANSFER_NONE, LOOKUP_FAILED, LOOKUP_NOTHING, PLACE_NOT_FOUND, UNSUPPORTED_LINK }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val c = (app as OwmApp).container
@@ -1132,7 +1134,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Panel.RENTALS -> next.copy(rentals = null, rentalLoad = Load.IDLE)
                 Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), nearbyHours = null, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
                 Panel.EVENT -> next.copy(event = null)
-                Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
+                Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE, sharedDirections = null)
                 Panel.REACH -> next.copy(reach = null)
                 Panel.MEASURE -> next.copy(measure = null)
                 Panel.ADD_PLACE -> next.copy(addPlace = null)
@@ -1548,9 +1550,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     )
 
     /** `near`: a search around that place (from its card), not around where the map looks. */
-    fun openSearch(target: SearchTarget = SearchTarget.EXPLORE, near: Place? = null) {
+    fun openSearch(target: SearchTarget = SearchTarget.EXPLORE, near: Place? = null, shared: Incoming.SharedDirections? = null) {
         closeSearch()
-        _ui.update { it.copy(searchTarget = target, query = "", results = emptyList(), searchLoad = Load.IDLE, near = near) }
+        _ui.update { it.copy(searchTarget = target, query = "", results = emptyList(), searchLoad = Load.IDLE, near = near, sharedDirections = shared) }
         push(Panel.SEARCH)
     }
 
@@ -1661,6 +1663,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun choose(place: Place) {
         val target = _ui.value.searchTarget.takeIf { _ui.value.panel == Panel.SEARCH } ?: SearchTarget.EXPLORE
         if (!place.isPin) c.recordRecent(place)
+        if (target != SearchTarget.EXPLORE && chooseSharedStop(place)) return
         when (target) {
             SearchTarget.EXPLORE -> showPlace(place, replaceSearch = true)
             SearchTarget.FROM -> {
@@ -2886,6 +2889,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** "Your location" chosen as the start in the search list. */
     fun useMyLocationAsStart() {
+        if (chooseSharedStop(null)) return
         back()
         _ui.update { it.copy(from = null) }
         loadRoutes()
@@ -3001,8 +3005,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
-    /** A trip opened from a link of the web app (`?dir=…`): its stops, mode, options and time. */
-    private fun openTrip(trip: Incoming.Directions) {
+    /** Ask for one match at a time. Back discards the pending trip with its search panel. */
+    private fun importDirections(shared: Incoming.SharedDirections) {
+        val index = shared.next
+        if (index == null) {
+            openTrip(Incoming.Directions(shared.stops, shared.mode, emptyMap()), useOwnOptions = true)
+            return
+        }
+        val target = when (index) {
+            0 -> SearchTarget.FROM
+            shared.stops.lastIndex -> SearchTarget.TO
+            else -> SearchTarget.VIA
+        }
+        openSearch(target, shared = shared)
+        onQueryChange(shared.names.getValue(index))
+    }
+
+    private fun chooseSharedStop(place: Place?): Boolean {
+        val shared = _ui.value.sharedDirections ?: return false
+        val index = shared.next ?: return false
+        val stops = shared.stops.toMutableList().apply { set(index, place) }
+        back()
+        importDirections(shared.copy(stops = stops, names = shared.names - index))
+        return true
+    }
+
+    /** Only links from the web app specify routing options (e.g. step-free walks). */
+    private fun openTrip(trip: Incoming.Directions, useOwnOptions: Boolean = false) {
         val transit = trip.mode == "transit"
         val mode = when (trip.mode) {
             "bicycle" -> TravelMode.BIKE
@@ -3010,7 +3039,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else -> TravelMode.CAR
         }
         val own = prefs.value.routing
-        val options = routeOptionsFrom(trip.params, trip.mode, own)
+        val options = if (useOwnOptions) own else routeOptionsFrom(trip.params, trip.mode, own)
         c.settings.update { it.copy(mode = if (transit) it.mode else mode, transit = transit) }
         val to = trip.stops.last() ?: return
         _ui.update {
@@ -4632,6 +4661,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A `geo:` link, a navigation link or shared text from another app. */
     fun onIncoming(incoming: Incoming) {
+        if (incoming == Incoming.UnsupportedLink) {
+            _notices.trySend(Notice.UNSUPPORTED_LINK)
+            return
+        }
         if (incoming is Incoming.Import) {
             // (beside a trip as well: it is a question, the trip stays on the screen)
             offerTransfer(incoming.value)
@@ -4654,7 +4687,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         home()
         when (incoming) {
-            is Incoming.Live, is Incoming.Import -> Unit
+            is Incoming.Live, is Incoming.Import, Incoming.UnsupportedLink -> Unit
+            is Incoming.SharedDirections -> importDirections(incoming)
             is Incoming.PlaceList -> openSharedList(incoming.value)
             is Incoming.Open -> showPlace(incoming.place)
             is Incoming.Directions -> openTrip(incoming)

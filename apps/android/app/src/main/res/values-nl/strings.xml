@@ -408,6 +408,8 @@
     <string name="transitShort">OV</string>
     <string name="tripDate">Datum: %1$s</string>
     <string name="tripRunning">Er loopt een navigatie. Beëindig die om iets anders te openen.</string>
+    <string name="chooseSharedStop">Gedeelde route · Kies plaats %1$d van %2$d</string>
+    <string name="unsupportedLink">OpenWebMap kan deze link niet openen. Probeer plaatsnamen of coördinaten te delen.</string>
     <string name="openNextTrip">Navigatie stoppen en de nieuwe route openen?</string>
     <string name="endAndOpen">Stoppen en openen</string>
     <string name="tryAgain">Opnieuw proberen</string>

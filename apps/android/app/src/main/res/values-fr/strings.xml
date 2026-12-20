@@ -408,6 +408,8 @@
     <string name="transitShort">Transports</string>
     <string name="tripDate">Date : %1$s</string>
     <string name="tripRunning">Une navigation est en cours. Terminez-la pour ouvrir autre chose.</string>
+    <string name="chooseSharedStop">Trajet partagé · Choisissez le lieu %1$d sur %2$d</string>
+    <string name="unsupportedLink">OpenWebMap ne peut pas ouvrir ce lien. Essayez de partager des noms de lieux ou des coordonnées.</string>
     <string name="openNextTrip">Terminer la navigation et ouvrir le nouvel itinéraire ?</string>
     <string name="endAndOpen">Terminer et ouvrir</string>
     <string name="tryAgain">Réessayer</string>

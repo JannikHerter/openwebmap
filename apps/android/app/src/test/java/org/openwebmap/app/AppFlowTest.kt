@@ -2021,6 +2021,29 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("uses the recorded search results and checks the requests")
+    fun sharedDirectionsWaitForEachChoiceBeforeRouting() {
+        val link = "https://www.google.com/maps/dir/?api=1&origin=Rudolfplatz&waypoints=tram" +
+            "&destination=50.9413%2C6.9583&travelmode=walking"
+        launch(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link).setClass(app, MainActivity::class.java))
+        waitForText(app.getString(R.string.chooseSharedStop, 1, 3))
+        // Pick a different match than the first suggestion.
+        waitForText("Marie-Luise-Nikuta-Platz")
+        compose.onNodeWithText("Marie-Luise-Nikuta-Platz").performClick()
+        waitForText(app.getString(R.string.chooseSharedStop, 2, 3))
+        waitForText("Rudolfplatz")
+        assertTrue(fakeHttp().routeRequests.isEmpty())
+        compose.onNodeWithText("Rudolfplatz").performClick()
+        waitForTag("routeSummary")
+        val model = vm()
+        assertEquals(TravelMode.WALK, model.prefs.value.mode)
+        assertEquals("Marie-Luise-Nikuta-Platz", model.ui.value.from?.name)
+        assertEquals(TRAM_STOP, model.ui.value.via.single().lngLat)
+        assertEquals(COLOGNE, model.ui.value.to?.lngLat)
+        assertEquals(listOf("Rudolfplatz", "tram"), fakeHttp().searchAsked.map { it["q"] }.distinct())
+    }
+
+    @Test
     fun sharedTextWithAMapLinkOpensThePlace() {
         val intent = Intent(Intent.ACTION_SEND).setType("text/plain")
             .putExtra(Intent.EXTRA_TEXT, "Kölner Dom\nhttps://www.openstreetmap.org/?mlat=50.9413&mlon=6.9583#map=17/50.9413/6.9583")
