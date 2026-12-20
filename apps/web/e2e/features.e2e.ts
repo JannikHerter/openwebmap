@@ -536,7 +536,24 @@ test("the offline save button and its size estimate fit narrow settings panels",
   }
 });
 
-test("the settings offer the newest Android app release", async ({ page }) => {
+test("the settings show the Android app version and link to that exact APK", async ({ page }) => {
+  const url = "https://github.com/example/maps/releases/download/android-v1.2.3/maps.apk";
+  await page.route("**/api/places/v1/android/release", (route) =>
+    route.fulfill({ json: { version: "1.2.3", url } }),
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const group = page.getByRole("group", { name: "Android app" });
+  await group.scrollIntoViewIfNeeded();
+  await expect(group.getByText("1.2.3")).toBeVisible();
+  await expect(group.getByRole("link", { name: "Download the app (APK)" })).toHaveAttribute(
+    "href",
+    url,
+  );
+});
+
+test("the settings keep the Android download when no release is known", async ({ page }) => {
+  await page.route("**/api/places/v1/android/release", (route) => route.fulfill({ status: 404 }));
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
   const link = page.getByRole("link", { name: "Download the app (APK)" });

@@ -506,12 +506,15 @@ which then needs a second entry (the gateway serves one fingerprint today).
 ### Publishing a release
 
 Releases are GitHub releases tagged `android-v<version>` with the signed APK attached
-(`OpenWebMap-<version>.apk`). The web app's Settings → "Android app" button links to
-`/api/places/v1/android/latest`: the places service asks GitHub's API at most once an hour
-for the newest published `android-v*` release (pre-releases count, drafts don't) and redirects
-to its first `.apk` (it looks at the newest 30 releases). While GitHub can't be reached it
-keeps the last APK it knew; with none known yet it sends the browser to the releases page.
-A new release is offered within about an hour (plus the redirect's 5-minute browser cache),
+(`OpenWebMap-<version>.apk`). The web app's Settings → "Android app" shows the version and
+links to the matching APK from `/api/places/v1/android/release`. If that lookup fails, the
+button falls back to the redirect at `/api/places/v1/android/latest`.
+
+Both use the same release. The places service asks GitHub's API at most once an hour
+for the newest published `android-v*` release (pre-releases count, drafts don't) and takes
+its first `.apk` (it looks at the newest 30 releases). While GitHub can't be reached it
+keeps the last APK it knew. With none known yet the redirect sends the browser to the releases page.
+A new release is offered within about an hour (plus the 5-minute browser cache),
 with no change to the website. Another repository's releases:
 `PLACES_ANDROID_REPO=owner/name`.
 
