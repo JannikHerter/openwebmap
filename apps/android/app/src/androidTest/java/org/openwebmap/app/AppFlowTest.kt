@@ -2528,8 +2528,9 @@ class AppFlowTest {
     @Test
     fun theAirQualityLayerShowsTheStationsAndWhatWasMeasuredAtOne() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
-        // the map at a station in Köln
-        app.getSharedPreferences("settings", 0).edit().putString("camera", "6.9576,50.9473,12").commit()
+        // About 20 dp from the blue dot: inside its tap tolerance but clear of the dot itself.
+        // Settings has already read the preferences in setUp. Update the running container.
+        app.container.settings.update { it.copy(camera = Triple(6.9576, 50.9473, 10.5)) }
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
