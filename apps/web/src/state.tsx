@@ -127,6 +127,10 @@ export interface AppState {
   routes: Route[];
   /** Public transport itineraries (mode "transit"); `selectedRoute` indexes into them. */
   itineraries: TransitItinerary[];
+  /** Local display preference. Neither the request nor shared links change. */
+  fewerTransfers: boolean;
+  /** "Leave now" stays anchored to the initial request when paging. */
+  transitRequestedAt: number;
   /** Paging cursors of the current transit plan (earlier / later connections). */
   transitCursors?: { earlier?: string | undefined; later?: string | undefined };
   /** Departure / arrival time for public transport (undefined time = now). */
@@ -285,11 +289,13 @@ export type Action =
   | {
       type: "itinerariesLoaded";
       itineraries: TransitItinerary[];
+      requestedAt?: number;
       cursors?: { earlier?: string | undefined; later?: string | undefined };
       /** Earlier/later page: add to the list instead of replacing it. */
       page?: "earlier" | "later";
     }
   | { type: "setTransitTime"; time: TransitTime }
+  | { type: "setFewerTransfers"; on: boolean }
   /** Plan the trip as the Tour of an Outing (unset: a plain trip again). */
   | { type: "setOuting"; outing?: OutingSettings }
   | { type: "selectRoute"; index: number }
@@ -315,6 +321,8 @@ export const initialState: AppState = {
   reachMinutes: 15,
   routes: [],
   itineraries: [],
+  fewerTransfers: readStored("fewer-transfers", false),
+  transitRequestedAt: 0,
   transitTime: { arriveBy: false },
   selectedRoute: 0,
   routeStatus: "idle",
@@ -863,15 +871,20 @@ export function reducer(state: AppState, action: Action): AppState {
           routeStatus: merged.length ? "ready" : "no-route",
         };
       }
-      return {
+      return selectTransitDefault({
         ...state,
         routes: [],
         itineraries: action.itineraries,
+        transitRequestedAt: action.requestedAt ?? 0,
         ...(action.cursors ? { transitCursors: action.cursors } : {}),
-        // "arrive by": the latest connection that is still in time
-        selectedRoute: state.transitTime.arriveBy ? Math.max(0, action.itineraries.length - 1) : 0,
         routeStatus: action.itineraries.length ? "ready" : "no-route",
-      };
+      });
+    }
+    case "setFewerTransfers": {
+      // Restoring timetable order keeps the chosen trip. After paging, the first or
+      // last trip in the list can be outside the requested time.
+      const next = { ...state, fewerTransfers: action.on };
+      return action.on ? selectTransitDefault(next) : next;
     }
     case "setTransitTime":
       // a walk or ride doesn't depend on the clock (an Outing's time is only its Approach's)
@@ -964,6 +977,42 @@ export function reducer(state: AppState, action: Action): AppState {
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
     }
   }
+}
+
+/** Keep the original indices for selection, the map and paging. Like Android's TransitSearch,
+ * prefer usable public transport within the requested minute before counting transfers. */
+export function transitOrder({
+  itineraries,
+  fewerTransfers,
+  transitTime,
+  transitRequestedAt,
+}: AppState) {
+  const rows = [...itineraries.entries()];
+  if (!fewerTransfers) return rows;
+  const minute = (ms: number) => Math.floor(ms / 60_000);
+  const at = minute(transitTime.time ?? transitRequestedAt);
+  const outside = (it: TransitItinerary) =>
+    transitTime.arriveBy ? minute(it.end) > at : minute(it.start) < at;
+  const transit = (it: TransitItinerary) => it.legs.some((leg) => leg.kind === "transit");
+  return rows.sort(
+    ([i, a], [j, b]) =>
+      Number(a.cancelled) - Number(b.cancelled) ||
+      Number(outside(a)) - Number(outside(b)) ||
+      Number(transit(b)) - Number(transit(a)) ||
+      a.transfers - b.transfers ||
+      (transitTime.arriveBy ? j - i : i - j),
+  );
+}
+
+function selectTransitDefault(state: AppState): AppState {
+  // Normally "arrive by" selects the last connection. With the preference on, the
+  // latest of the equally simple trips is already at the top.
+  const selectedRoute = state.fewerTransfers
+    ? (transitOrder(state)[0]?.[0] ?? 0)
+    : state.transitTime.arriveBy
+      ? Math.max(0, state.itineraries.length - 1)
+      : 0;
+  return { ...state, selectedRoute };
 }
 
 /** Itineraries of two pages, without duplicates, sorted by departure. */

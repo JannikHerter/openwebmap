@@ -893,6 +893,7 @@
   "uncheckedFromLastStop": "Absence de marches non vérifiée depuis le dernier arrêt",
   "transitWheelchair": "Fauteuil roulant – privilégier les trajets sans marches",
   "transitWheelchairNote": "Nous essayons d’éviter les marches et les escalators pour rejoindre le premier arrêt et quitter le dernier. Les trajets avec des marches ou des portions à pied non vérifiées restent affichés avec un avertissement. Renseignez-vous auprès de l’opérateur sur les correspondances, l’accès aux gares, les ascenseurs et les véhicules.",
+  "fewerTransfers": "Moins de correspondances",
   "transitRegional": "Transports locaux et régionaux uniquement",
   "transitRegionalNote": "Sans ICE, IC/EC, trains de nuit ni cars longue distance, p. ex. pour le Deutschlandticket. La catégorie des trains vient des horaires : vérifiez les conditions de votre billet.",
   "trafficAhead": "Dans {distance}, info trafic : {what}.",
