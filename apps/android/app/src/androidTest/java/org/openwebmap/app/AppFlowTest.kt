@@ -2113,6 +2113,8 @@ class AppFlowTest {
     @Test
     fun aStopTappedOnTheMapGetsItsDeparturesOnceItIsKnownToBeOne() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
+        val gallery = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().galleryHeld = gallery
         launch()
         // the map only knows a name and a spot; the search index (asked for "Tram …") says it is
         // the tram stop, whose card then has what a stop's card has
@@ -2123,6 +2125,16 @@ class AppFlowTest {
         waitForTag("placeDepartures")
         waitForText("S 12")
         waitForTag("placePhotos")
+        waitForTag("placeDescription")
+        waitForText("A. Author")
+        val photo = app.getString(R.string.photoOf, checkNotNull(vm.ui.value.place).name)
+        scrollToInSheet("placePhotos")
+        // The placeholder has no image description. Wait for the decoded photo.
+        compose.waitUntil(20_000) { compose.onNodeWithContentDescription(photo, useUnmergedTree = true).isDisplayed() }
+        assertEquals(1, vm.ui.value.placeExtras.media?.photos?.size)
+        gallery.complete(Unit)
+        waitForText("B. Author")
+        assertEquals(2, vm.ui.value.placeExtras.media?.photos?.size)
         waitForTag("placeForecast")
         // The label resolved to exactly the same coordinates. Keep the first requests.
         assertEquals(listOf("air", "forecast", "warnings"), fakeHttp().weatherRequests.sorted())

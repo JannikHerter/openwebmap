@@ -31,6 +31,31 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var searchHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** A card can show its first photo and description while the rest are held. */
+    @Volatile
+    var galleryHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean): HttpResponse {
+        val held = galleryHeld
+        if (held == null || path != "/api/places/v1/media" || query.any { it.first == "brief" }) return get(path, query)
+        val media = org.json.JSONObject(fixture("place-media.json"))
+        if (preferAsync) return HttpResponse(202, media.put("pending", true).toString())
+        held.await()
+        media.getJSONArray("photos").put(org.json.JSONObject(
+            """{"url":"/api/places/v1/image/more","sourceUrl":"https://commons.wikimedia.org/wiki/File:More.jpg",
+                "source":"Wikimedia Commons","author":"B. Author","license":"CC BY-SA 4.0"}""",
+        ))
+        return HttpResponse(200, media.toString())
+    }
+
+    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? {
+        if (galleryHeld == null || pathAndQuery != "/api/places/v1/image/def?src=y") return null
+        val image = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.RGB_565)
+        val bytes = java.io.ByteArrayOutputStream()
+        image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
+        return bytes.toByteArray()
+    }
+
     val weatherRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
