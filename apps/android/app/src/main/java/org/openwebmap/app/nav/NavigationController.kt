@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
@@ -26,6 +27,7 @@ import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.NavigationSession
 import org.openwebmap.app.core.nav.Simulation
+import org.openwebmap.app.core.nav.StopPreview
 import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.location.GUIDANCE_MAX_ACCURACY_M
@@ -216,6 +218,10 @@ class NavigationController(
         val current = state.value ?: return
         setVoiceMode(if (current.muted) settings.prefs.value.unmutedMode else VoiceMode.MUTED)
     }
+
+    suspend fun previewStop(found: AlongPlace, route: Route) = session.previewStop(found, route)
+
+    fun acceptStop(plan: StopPreview) = session.acceptStop(plan)
 
     /** Location access was just granted: fixes start flowing. */
     fun onPermissionChanged() {

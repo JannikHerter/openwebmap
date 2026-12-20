@@ -401,6 +401,7 @@
     <string name="search">Rechercher</string>
     <string name="lanes">Voies</string>
     <string name="alongRoute">Le long de l\'itinéraire</string>
+    <string name="searchAlongDrive">Rechercher sur le trajet</string>
     <string name="searchingAlong">Recherche le long de l\'itinéraire…</string>
     <string name="nothingAlong">Rien trouvé près de cet itinéraire.</string>
     <string name="alongAt">après %1$s</string>

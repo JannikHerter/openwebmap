@@ -251,8 +251,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   turn) there is none.
 - **Along the route** (`core/api/AlongRoute.kt`, the web app's `directions/alongRoute.ts`):
   fuel, charging, places to eat or park near the planned route; one picked is added as a stop
-  where it comes on the way. In the car the same search runs during a trip (the route preview
-  has no stops) and adds the next stop without a reroute (`NavigationSession.addStop`).
+  where it comes on the way. Android Auto offers these categories during guidance too.
+  On the phone, while stopped on a drive, tap the magnifying glass beside the map credits
+  and search by name. Up to four places within 6 km of the remaining route show the change
+  in driving time compared with the current ETA, excluding time spent at the new stop.
+  Only **Add stop** switches guidance to that route. Moving or losing GPS closes the search.
 - **Place cards** show what OpenStreetMap has (the kind of place and its cuisine, features such
   as vegan, outdoor seating or card payment from the web app's `place/osmLabels.ts`, opening
   hours with "open now" where they are simple enough to work out, on the place's clock
