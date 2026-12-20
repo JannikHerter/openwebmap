@@ -1520,6 +1520,7 @@ const FRA = {
 };
 
 test("an airport is found by its code and lists its terminals (intercepted)", async ({ page }) => {
+  await page.route("**/api/search/brand?*", (route) => route.fulfill({ json: { features: [] } }));
   await page.route("**/api/search/api?*", (route) => {
     const aerodromes = new URL(route.request().url()).searchParams.get("osm_tag");
     const city = {
@@ -1545,11 +1546,15 @@ test("an airport is found by its code and lists its terminals (intercepted)", as
       ]),
     });
   });
+  await page.clock.install({ time: new Date("2026-03-10T12:00:00Z") });
   await page.goto("/");
+  // Hold the 1.2 s deadline for optional results while Playwright delivers the airport.
+  await page.clock.pauseAt(new Date("2026-03-10T12:02:00Z"));
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("FRA");
   const options = page.getByRole("option");
   await expect(options.first()).toContainText("Frankfurt Airport");
   await expect(options.nth(1)).toContainText("Frankfurt am Main");
+  await page.clock.resume();
   await options.first().click();
   const card = page.locator(".place-card");
   await expect(card.getByRole("heading", { name: "Frankfurt Airport" })).toBeVisible();
