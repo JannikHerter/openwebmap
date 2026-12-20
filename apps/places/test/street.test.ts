@@ -239,6 +239,67 @@ const commonsPage = (pageid: number, lat: number, lon: number, extra: object = {
   ...extra,
 });
 
+describe("GET /v1/street/viewpoints", () => {
+  it("keeps isolated panoramas alongside flat photos and sequences, with their own credits and signed URLs", async () => {
+    const urls: string[] = [];
+    const app = createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: {} as never,
+      fetchJson: async (url) => {
+        urls.push(url);
+        if (url.includes("commons.wikimedia.org"))
+          return { query: { pages: [commonsPage(7, 50.9425, 6.957), commonsPage(8, 52, 13)] } };
+        return {
+          features: [
+            item,
+            { ...item, id: OTHER, links: [], geometry: { coordinates: [6.9574, 50.942] } },
+            { ...item, id: NEXT, properties: { license: "etalab-2.0" } },
+            { ...item, properties: { license: "CC-BY-NC-4.0" } },
+            { ...item, properties: {} },
+            { ...item, assets: { sd: { href: "https://example.org/a.jpg" } } },
+            { ...item, assets: {} },
+          ],
+        };
+      },
+    });
+    const path = "/v1/street/viewpoints";
+    expect((await app.request(`${path}?lon=0&lat=0`)).status).toBe(400);
+    const [res] = await Promise.all([
+      app.request(`${path}?lon=6.9572&lat=50.9419`),
+      app.request(`${path}?lon=6.9573&lat=50.942`),
+    ]);
+    expect(urls).toHaveLength(2);
+    const { pictures } = (await res.json()) as { pictures: StreetPicture[] };
+    expect(pictures.map((p) => p.id)).toEqual([ID, OTHER, NEXT, "7"]);
+    expect(pictures[0]?.prev?.id).toBe(PREV);
+    expect(pictures[1]?.prev).toBeUndefined();
+    expect(pictures[2]?.panorama).toBe(false);
+    expect(pictures[3]).toMatchObject({
+      author: "eserte",
+      source: "Wikimedia Commons",
+      license: "CC BY-SA 4.0",
+    });
+    expect(pictures.every((p) => p.url.startsWith("/api/places/v1/image/"))).toBe(true);
+  });
+
+  it("still shows a Commons panorama when the federation is down", async () => {
+    const street = new StreetPictures({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      fetchJson: async (url) => {
+        if (url.includes("panoramax")) throw new Error("down");
+        return { query: { pages: [commonsPage(7, 50.942, 6.957), commonsPage(8, 50.943, 6.957)] } };
+      },
+    });
+    expect((await street.viewpoints(6.957, 50.942, true)).map((p) => p.id)).toEqual(["7"]);
+    // An empty area needs both sources to have answered.
+    await expect(street.viewpoints(6.96, 50.94, true)).rejects.toThrow("unavailable");
+  });
+});
+
 describe("Commons 360° pictures", () => {
   it("maps an equirectangular file, behind our proxy, without heading or neighbours", () => {
     const p = parseCommonsPanorama(commonsPage(203922931, 52.5139147, 13.3894981), proxied);

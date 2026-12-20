@@ -57,6 +57,8 @@ import org.openwebmap.app.core.contours.CONTOUR_LAYER
 import org.openwebmap.app.core.contours.CONTOUR_MAX_ZOOM
 import org.openwebmap.app.core.contours.CONTOUR_MIN_ZOOM
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
+import org.openwebmap.app.core.api.STREET_DOTS_MIN_ZOOM
+import org.openwebmap.app.core.api.StreetPicture
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.MapLayers
@@ -168,6 +170,7 @@ private const val SRC_OVERLAYS = "owm-overlays"
 
 /** The street photos' coverage (Panoramax through the places service). */
 private const val SRC_STREET = "owm-street-photos"
+private const val SRC_VIEWPOINTS = "owm-street-viewpoints"
 private const val LAYER_STREET_SEQUENCES = "owm-street-sequences"
 private const val LAYER_STREET_HIT = "owm-street-hit"
 private const val LAYER_STREET_PICTURES = "owm-street-pictures"
@@ -273,8 +276,9 @@ sealed interface MapTap {
     data class Marker(val placeId: String) : MapTap
     /** The name of a town (or region, country) on the map. */
     data class Label(val name: String, val at: LngLat) : MapTap
-    /** A line or point of the street photos' layer. */
+    /** A sequence line searches nearby. A dot already has the exact picture and its gateway. */
     data object StreetPhoto : MapTap
+    data class Viewpoint(val picture: StreetPicture, val server: String) : MapTap
     /** A station of the air quality layer, by its `AirStation.id`. */
     data class Air(val stationId: String) : MapTap
     /** Hiking or cycling routes (web: RoutePopups.tsx). */
@@ -471,7 +475,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 if (layers.indoor) syncIndoor(loaded)
                 if (radar != null) syncRadar(loaded)
                 if (airStations != null) syncAir(loaded)
-                if (streetTiles != null) syncStreetPhotos(loaded)
+                if (streetServer != null) syncStreetPhotos(loaded)
                 if (contourTiles != null) syncContours(loaded)
                 syncBackdrop()
                 syncBuildings()
@@ -778,20 +782,37 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         )
     }
 
-    private var streetTiles: String? = null
+    private var streetServer: String? = null
+    private var viewpoints = emptyMap<String, StreetPicture>()
 
-    /** The street photos' coverage (web: street/StreetPhotosLayer.tsx) from this tile URL; null: none. */
-    fun setStreetPhotos(tilesUrl: String?) {
-        if (tilesUrl == streetTiles) return
-        streetTiles = tilesUrl
+    fun setStreetPhotos(server: String?) {
+        if (server == streetServer) return
+        streetServer = server
+        viewpoints = emptyMap()
         style?.let(::syncStreetPhotos)
     }
 
+    fun setViewpoints(pictures: List<StreetPicture>) {
+        viewpoints = pictures.associateBy { it.id }
+        style?.getSourceAs<GeoJsonSource>(SRC_VIEWPOINTS)?.setGeoJson(viewpointFeatures())
+    }
+
+    private fun viewpointFeatures() = FeatureCollection.fromFeatures(viewpoints.values.map { p ->
+        Feature.fromGeometry(
+            Point.fromLngLat(p.lngLat[0], p.lngLat[1]),
+            JsonObject().apply {
+                addProperty("id", p.id)
+                addProperty("panorama", p.panorama)
+            },
+        )
+    })
+
     private fun syncStreetPhotos(style: Style) {
         for (id in STREET_LAYERS) style.removeLayer(id)
+        style.removeSource(SRC_VIEWPOINTS)
         style.removeSource(SRC_STREET)
-        val tiles = streetTiles ?: return
-        val set = TileSet("2.2.0", tiles).apply {
+        val server = streetServer ?: return
+        val set = TileSet("2.2.0", "$server/api/places/v1/street/tiles/{z}/{x}/{y}").apply {
             minZoom = STREET_TILES_MIN_ZOOM.toFloat()
             maxZoom = 15f
         }
@@ -816,16 +837,16 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 lineWidth(16f),
             ).apply { sourceLayer = "sequences" },
         )
-        below(
-            CircleLayer(LAYER_STREET_PICTURES, SRC_STREET).withProperties(
-                circleColor(STREET_COLOR),
-                circleRadius(4f),
-                circleStrokeColor("#ffffff"),
-                circleStrokeWidth(1f),
-            ).apply {
-                sourceLayer = "pictures"
-                minZoom = 17f
-            },
+        // Above the labels: landmarks often sit right on top of isolated panoramas.
+        style.addSource(GeoJsonSource(SRC_VIEWPOINTS, viewpointFeatures()))
+        style.addLayerBelow(
+            CircleLayer(LAYER_STREET_PICTURES, SRC_VIEWPOINTS).withProperties(
+                circleColor(Expression.switchCase(get("panorama"), literal("#ffffff"), literal(STREET_COLOR))),
+                circleRadius(Expression.switchCase(get("panorama"), literal(5f), literal(4f))),
+                circleStrokeColor(Expression.switchCase(get("panorama"), literal(STREET_COLOR), literal("#ffffff"))),
+                circleStrokeWidth(2f),
+            ).apply { minZoom = STREET_DOTS_MIN_ZOOM.toFloat() },
+            LAYER_EVENT_POINTS,
         )
     }
 
@@ -1733,7 +1754,18 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         }
         // Allow a finger's imprecision without stealing taps on nearby interactive overlays.
         if (me != null && map.queryRenderedFeatures(box, LAYER_ME_DOT).isNotEmpty()) return MapTap.MyLocation
-        if (streetTiles != null && map.queryRenderedFeatures(box, LAYER_STREET_HIT, LAYER_STREET_PICTURES).isNotEmpty()) return MapTap.StreetPhoto
+        streetServer?.let { server ->
+            // A finger can intersect several dots and the line underneath. Pick the closest
+            // dot on screen, even on a tilted map. Ignore retired features during a refresh.
+            val picture = map.queryRenderedFeatures(box, LAYER_STREET_PICTURES)
+                .mapNotNull { viewpoints[it.getStringProperty("id")] }
+                .minByOrNull {
+                    val p = map.projection.toScreenLocation(LatLng(it.lngLat[1], it.lngLat[0]))
+                    hypot(p.x - point.x, p.y - point.y)
+                }
+            if (picture != null) return MapTap.Viewpoint(picture, server)
+            if (map.queryRenderedFeatures(box, LAYER_STREET_HIT).isNotEmpty()) return MapTap.StreetPhoto
+        }
         for (f in map.queryRenderedFeatures(box, *POI_LAYERS)) {
             val at = f.geometry() as? Point ?: continue
             val name = poiLabel(f.properties(), labelLanguage) ?: continue

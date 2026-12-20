@@ -94,6 +94,8 @@ import androidx.compose.ui.unit.Dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
+import org.openwebmap.app.core.api.StreetArea
+import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
@@ -185,6 +187,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var exploring by remember(navigating, prefs.serverUrl, ui.panel) { mutableStateOf(false) }
     var terrainFailed by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(0.0) }
+    var photoArea by remember { mutableStateOf<StreetArea?>(null) }
     // Offer help only when the user turns the layer on. A saved layer can stay on across launches.
     var showStreetHint by rememberSaveable { mutableStateOf(false) }
     // Explain a gap once, even when panning around outside the downloaded regions.
@@ -322,6 +325,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         showStreetHint = false
                         vm.openStreetPhotos(at)
                     }
+                    is MapTap.Viewpoint -> {
+                        showStreetHint = false
+                        vm.openViewpoint(tap.picture, tap.server)
+                    }
                     MapTap.Nothing -> vm.onMapTapped(at)
                 }
             }
@@ -337,6 +344,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 bearing = camera.bearing
                 tilted = controller.tilted
                 zoom = camera.zoom
+                photoArea = streetArea(controller.center, camera.zoom)
                 vm.onViewChanged(controller.center, camera.zoom, controller.visibleBounds, camera.tilt > 0)
             }
         }
@@ -404,6 +412,21 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
         val mapPrefs = if (picking) prefs.copy(baseLayer = BaseLayer.MAP, showTraffic = false, radar = false, layers = org.openwebmap.app.core.model.MapLayers()) else prefs
         MapEffects(controller, ui, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
+        val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
+        val streetView = photoArea.takeIf { streetServer != null && !navigating && ui.liveView == null }
+        LaunchedEffect(controller, streetServer, streetView) {
+            val c = controller ?: return@LaunchedEffect
+            c.setStreetPhotos(streetServer)
+            if (streetServer == null) return@LaunchedEffect
+            if (streetView == null) return@LaunchedEffect c.setViewpoints(emptyList())
+            // A failed search says nothing about coverage. Keep the previous dots and
+            // retry once when the server's one-minute failure cache has expired.
+            val pictures = vm.streetViewpoints(streetView, streetServer) ?: run {
+                delay(60_000)
+                vm.streetViewpoints(streetView, streetServer)
+            }
+            if (pictures != null) c.setViewpoints(pictures)
+        }
         // the map no panel covers: the floors in view are those drawn there (web: freeBoxes)
         val freeMap = freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, navigating, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx)
         if (!navigating && !mapCovered && ui.panel == Panel.DIRECTIONS && !prefs.transit && ui.routes.size > 1 && ui.measure == null) {
@@ -945,11 +968,6 @@ private fun MapEffects(
             if (ui.offline) prefs.layers.copy(terrain = false, hiking = false, cycling = false, indoor = false, transit = false) else prefs.layers,
             offline = ui.offline,
         )
-    }
-    // where street photos are (from the server: not offline)
-    LaunchedEffect(c, prefs.layers.streetPhotos, prefs.serverUrl, ui.offline) {
-        val on = prefs.layers.streetPhotos && !ui.offline && prefs.serverUrl.isNotEmpty()
-        c.setStreetPhotos(if (on) "${prefs.serverUrl}/api/places/v1/street/tiles/{z}/{x}/{y}" else null)
     }
     // contour lines from the server's terrain tiles (not offline: the regions carry no terrain)
     LaunchedEffect(c, prefs.layers.contours, prefs.serverUrl, ui.offline) {

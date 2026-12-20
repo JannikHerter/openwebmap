@@ -9,6 +9,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -334,6 +336,23 @@ class AppDeviceTest : AppTest() {
         waitForText("DemoRad")
         compose.waitUntil("the ride is drawn, the bike route isn't", 20_000) { drawn("owm-transit") && !drawn("owm-route") }
         saveScreen("direct-rentals-map")
+    }
+
+    @Test
+    @RecordedOnly("the photos around the tap")
+    fun tappingAnIsolatedPanoramaOpensThatPhotoEvenBesideAnotherDot() {
+        // away from the blue dot, which takes the taps on it
+        val spot = org.maplibre.android.geometry.LatLng(50.9413, 6.9603)
+        app.container.settings.update {
+            it.copy(camera = Triple(spot.longitude, spot.latitude, 16.5), layers = it.layers.copy(streetPhotos = true))
+        }
+        launch()
+        // Both pictures are within a finger's hit area. Only the panorama has image bytes.
+        tapScreen(dotOnScreen(spot, "owm-street-pictures"))
+        waitForTag("streetPhoto")
+        compose.onNodeWithTag("streetCredit").assertTextContains("Test photographer", substring = true)
+        compose.onNodeWithTag("streetPrev").assertIsNotEnabled()
+        compose.onNodeWithTag("streetNext").assertIsNotEnabled()
     }
 
     @Test

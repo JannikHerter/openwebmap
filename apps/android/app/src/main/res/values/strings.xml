@@ -980,7 +980,7 @@
     <string name="nextPhoto">Next photo</string>
     <string name="layerStreetPhotos">Street photos</string>
     <string name="streetPhotosZoomIn">Zoom in to see where there are street photos.</string>
-    <string name="streetPhotosHint">Blue lines show where there are street photos: tap one to look around.</string>
+    <string name="streetPhotosHint">Tap a blue line for street photos. Zoom in and tap a dot for a photo or a ring for a panorama.</string>
     <string name="layerContours">Contour lines</string>
     <string name="noTrafficDelay">No delays known from live traffic data</string>
     <string name="avoidsAClosure">Avoids a road closure</string>

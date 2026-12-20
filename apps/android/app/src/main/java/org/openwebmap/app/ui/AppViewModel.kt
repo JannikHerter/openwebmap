@@ -71,6 +71,7 @@ import org.openwebmap.app.core.api.REACH_DEFAULT_MINUTES
 import org.openwebmap.app.core.api.Rings
 import org.openwebmap.app.core.api.SourcesResponse
 import org.openwebmap.app.core.api.StreetPicture
+import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.StreetPictureRef
 import org.openwebmap.app.core.api.StreetResult
 import org.openwebmap.app.core.api.TransitException
@@ -3250,6 +3251,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- street photos (web: street/StreetViewer.tsx) --------------------------------------
 
     private var streetJob: Job? = null
+
+    suspend fun streetViewpoints(area: StreetArea, server: String): List<StreetPicture>? =
+        c.computeForServer(server) { c.placeInfo.streetViewpoints(area, server) }
+
+    /** A dot's picture is already known. A nearby search could pick a different one. */
+    fun openViewpoint(picture: StreetPicture, server: String) {
+        if (server != c.settings.serverUrl || c.offlineActive) return
+        streetJob?.cancel()
+        val at = LngLat(picture.lngLat[0], picture.lngLat[1])
+        _ui.update { it.copy(street = StreetUi(at, server, picture = picture, load = Load.DONE)) }
+    }
 
     /** The street photo nearest to `at`; `name`: whose (a place's), null from the map. */
     fun openStreetPhotos(at: LngLat, name: String? = null) {

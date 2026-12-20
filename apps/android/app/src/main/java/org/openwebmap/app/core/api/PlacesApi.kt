@@ -12,6 +12,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.mediaQuery
 import java.util.Locale
 import java.util.Optional
+import kotlin.math.roundToInt
 
 /*
  * What the places service knows about a spot (/api/places/v1, contract:
@@ -326,6 +327,24 @@ data class StreetPicture(
 @Serializable
 private data class StreetPictureResponse(val picture: StreetPicture? = null)
 
+@Serializable
+private data class StreetViewpoints(val pictures: List<StreetPicture>)
+
+private fun StreetPicture.safeToShow() = isProxiedImage(url) && sourceUrl.startsWith("https://")
+
+/** Match the places service's cache grid. A small pan within a cell doesn't start a new search. */
+data class StreetArea(val center: LngLat, val close: Boolean)
+
+const val STREET_DOTS_MIN_ZOOM = 16
+
+fun streetArea(center: LngLat, zoom: Double): StreetArea? {
+    if (zoom < STREET_DOTS_MIN_ZOOM || !center.isValid) return null
+    val close = zoom >= 18
+    val grid = if (close) 2000.0 else 1000.0
+    fun snap(v: Double) = (v * grid).roundToInt() / grid
+    return StreetArea(LngLat(snap(center.lon), snap(center.lat)), close)
+}
+
 /** What a street picture request says: one, none near, or no answer. */
 sealed interface StreetResult {
     data class Found(val picture: StreetPicture) : StreetResult
@@ -455,6 +474,16 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     suspend fun forecast(at: LngLat): Forecast? =
         get<Forecast>("/api/places/v1/forecast", listOf("lat" to coord(at.lat, WEATHER_DIGITS), "lon" to coord(at.lon, WEATHER_DIGITS)))?.takeIf { it.hours.isNotEmpty() }
 
+    /** Only metadata. The viewer fetches the signed image of the selected dot. */
+    suspend fun streetViewpoints(area: StreetArea, server: String): List<StreetPicture>? {
+        val query = listOf("lat" to coord(area.center.lat, 4), "lon" to coord(area.center.lon, 4), "close" to if (area.close) "1" else "0")
+        val result = get<StreetViewpoints>("/api/places/v1/street/viewpoints", query, server)
+        return result?.pictures?.filter {
+            it.safeToShow() && it.id.isNotBlank() && !it.license.isNullOrBlank() &&
+                it.lngLat.size == 2 && LngLat(it.lngLat[0], it.lngLat[1]).isValid
+        }
+    }
+
     /** The street photo nearest to `at` (web: StreetViewer's first request). */
     suspend fun streetPicture(at: LngLat, server: String = http.serverUrl): StreetResult =
         street("/api/places/v1/street", listOf("lat" to coord(at.lat, 6), "lon" to coord(at.lon, 6)), server)
@@ -469,7 +498,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
         val answer = get<StreetPictureResponse>(path, query, server) ?: return StreetResult.Failed
         val picture = answer.picture ?: return StreetResult.None
         // only images of our own proxy, and pages to open only over https
-        if (!isProxiedImage(picture.url) || !picture.sourceUrl.startsWith("https://")) return StreetResult.Failed
+        if (!picture.safeToShow()) return StreetResult.Failed
         return StreetResult.Found(picture)
     }
 
