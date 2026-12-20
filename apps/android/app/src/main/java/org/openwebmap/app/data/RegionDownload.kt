@@ -101,14 +101,18 @@ internal suspend fun OfflineStore.downloadWithLayout(
     val plan = AreaFile("${layout.name}:${layout.source}", layout.parts, packed, sources.asIterable()) { raw, wire ->
         writeResume(note, Unpacked(raw, wire))
     }
-    val begun = part.exists()
-    if (begun) {
-        val at = if (packed) readResume(note) ?: return null else Unpacked(part.length(), part.length())
-        if (at.bytes <= 0 || part.length() < at.bytes || !plan.resume(at.bytes, at.packed)) return null
+    // Opening the destination creates an empty file. Even a nonempty tar
+    // has no usable prefix until its first complete gzip member.
+    val size = part.length()
+    val at = when {
+        size == 0L -> null
+        !packed -> Unpacked(size, size)
+        else -> readResume(note)?.takeIf { it.bytes in 1..size && it.packed in 1..region.routingGzBytes }
     }
+    if (at != null && !plan.resume(at.bytes, at.packed)) return null
     suspend fun receive() = plan.download(service, "/tiles/offline/${layout.name}", server, part, allowed, progress)
     return try {
-        if (!begun && note.exists() && !note.delete()) return false
+        if (at == null && note.exists() && !note.delete()) return false
         val ok = try {
             receive()
         } catch (_: LocalBytesLost) {
@@ -117,7 +121,7 @@ internal suspend fun OfflineStore.downloadWithLayout(
             receive()
         }
         // A prefix that survived a restart has no installation checksums.
-        if (ok && !begun) complete(RegionIndex(layout, plan.checksums.toList()))
+        if (ok && at == null) complete(RegionIndex(layout, plan.checksums.toList()))
         ok
     } catch (_: IOException) {
         false

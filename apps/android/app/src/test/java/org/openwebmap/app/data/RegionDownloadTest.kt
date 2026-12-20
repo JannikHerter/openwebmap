@@ -336,7 +336,7 @@ class RegionDownloadTest {
     }
 
     @Test
-    fun `a response with the wrong layout cannot be spliced into a file`() = runBlocking {
+    fun `reject a wrong tag and still reuse data when the failed attempt has no checked prefix`() = runBlocking {
         install(old)
         fault = "tag"
         val store = store()
@@ -344,5 +344,14 @@ class RegionDownloadTest {
         assertEquals(OfflineDownload.Problem.FAILED, store.download.first { it == null || it.problem != null }?.problem)
         assertEquals(listOf(old), store.installed.value)
         assertEquals(0L, File(store.mapFile(next).path + ".part").length())
+        // Also a packed file cut off inside its very first member, with no resume note.
+        File(store.routingFile(next).path + ".part").writeText("unchecked")
+        fault = ""
+        install(next)
+        assertTrue(requests.contains("second.b02.pmtiles?layout=1 bytes=0-2"))
+        assertTrue(requests.contains("second.b02.routing.tar.gz?layout=1 bytes=$afterCopy-${graph.lastIndex}"))
+        assertTrue(regionIndex(store.mapFile(next)).isFile)
+        assertTrue(regionIndex(store.routingFile(next)).isFile)
+        verify(store())
     }
 }

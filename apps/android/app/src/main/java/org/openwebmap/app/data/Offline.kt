@@ -232,8 +232,8 @@ class OfflineStore(
             val res = http.getFromServer("/tiles/offline/regions.json", query, server)
             return if (res.ok && (query.isEmpty() || res.body.length <= 512 * 1024)) regionOffer(res.body) else null
         }
-        // Old gateways ignore the query. If the optional handler is unavailable
-        // (e.g. during a deploy), the ordinary static list still decides the build.
+        // Old gateways ignore the query. On an HTTP error from the optional
+        // handler, try the static list. A lost connection still costs one timeout.
         val offer = try {
             val answer = if (layoutFor != null && isRegionId(layoutFor)) {
                 withContext(io) { fetch(listOf("layout" to layoutFor)) }
@@ -431,7 +431,7 @@ class OfflineStore(
                         val base = before
                         val progress = { done: Long -> say { it?.copy(doneBytes = maxOf(it.doneBytes, base + done)) } }
                         val layout = plans.firstOrNull { it.name == path.substringAfterLast('/') }
-                        val assembled = if (layout != null && downloads is AreaRanges && (!part.exists() || noted == server)) {
+                        val assembled = if (layout != null && downloads is AreaRanges && (part.length() == 0L || noted == server)) {
                             downloadWithLayout(layout, region, downloads, server, part, { serverOf() == server }, progress) { indexes[file] = it }
                         } else null
                         val ok = assembled ?: if (packed > 0) downloads.downloadPacked(path, part, bytes, packed, server, progress)
