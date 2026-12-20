@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.offline
 
 import kotlinx.serialization.Serializable
+import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.densify
 import java.security.MessageDigest
@@ -43,6 +44,13 @@ fun cellAt(p: LngLat): Int {
     val col = floor((p.lon + 180) / CELL_DEG).toInt().coerceIn(0, CELL_COLS - 1)
     val row = floor((p.lat + 90) / CELL_DEG).toInt().coerceIn(0, CELL_ROWS - 1)
     return row * CELL_COLS + col
+}
+
+/** The same boxes as the server's cellBox. A route's enclosing box can have large gaps. */
+fun OfflineRegion.coverageBoxes(): List<BBox> = if (!isArea) listOfNotNull(bounds) else cells.map { id ->
+    val west = (id % CELL_COLS) * CELL_DEG - 180
+    val south = (id / CELL_COLS) * CELL_DEG - 90
+    BBox(west, south, west + CELL_DEG, south + CELL_DEG)
 }
 
 /** The cells' part of the server's file names: their ids in base 36, ascending, joined by "-". */

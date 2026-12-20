@@ -118,6 +118,8 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.RouteArea
+import org.openwebmap.app.core.offline.cellAt
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.ui.Fold
@@ -621,9 +623,9 @@ class AppFlowTest {
     }
 
     /** Keep the phone and tablet layouts in the managed devices' test reports. */
-    private fun saveScreen(name: String) {
+    private fun saveScreen(name: String, tag: String = "root") {
         val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        val screen = settledScreen(name) { compose.onNodeWithTag("root").captureToImage().asAndroidBitmap() }
+        val screen = settledScreen(name) { compose.onNodeWithTag(tag).captureToImage().asAndroidBitmap() }
         File(dir).mkdirs()
         File(dir, "$name.png").outputStream().use { screen.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -2785,6 +2787,45 @@ class AppFlowTest {
         compose.onNodeWithText(app.getString(R.string.undo)).performClick()
         compose.waitUntil(5_000) { app.container.settings.prefs.value.offline }
         waitForText(app.getString(R.string.offlineNoMapHere))
+    }
+
+    @Test
+    fun storedMapsOpenTheirOwnCoverageWithoutAConnection() {
+        org.junit.Assume.assumeFalse("local download fixtures", live)
+        // Only the metadata and file lengths are needed to draw the outlines on a blank map.
+        val region = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 5, 7, "b1")
+        val cells = listOf(LngLat(11.1, 48.1), LngLat(11.35, 48.1), LngLat(11.35, 48.35)).map(::cellAt)
+        val area = region.copy(id = "area-trip", name = "", bbox = listOf(11.0, 48.0, 11.5, 48.5), cells = cells)
+        fun stored(dir: File, item: OfflineRegion) {
+            dir.mkdirs()
+            File(dir, "${item.files}.pmtiles").writeText("map!!")
+            File(dir, "${item.files}.routing.tar").writeText("routing")
+        }
+        val dir = File(app.cacheDir, "preview-test")
+        stored(dir, region)
+        File(dir, "installed.json").writeText(encodeRegions(listOf(region)))
+        val areas = File(app.cacheDir, "preview-test-areas")
+        stored(areas, area)
+        File(areas, "areas.json").writeText(kotlinx.serialization.json.Json.encodeToString(listOf(RouteArea(area, System.currentTimeMillis()))))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app, FakeHttp(InstrumentationRegistry.getInstrumentation().context), FakeLocation(COLOGNE),
+                onlineOverride = false, offlineDirOverride = dir,
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap("openOffline")
+        for (row in listOf("installed-${region.id}", "area-${area.id}")) {
+            tap(row)
+            waitForTag("offlineCoverage")
+            compose.onNodeWithTag("offlineCoverage").assertIsDisplayed()
+            saveScreen("coverage-$row", "coverageDialog")
+            Espresso.pressBack()
+            compose.waitUntil(5_000) { shown("offlineCoverage") == 0 }
+            compose.onNodeWithTag(row).assertIsDisplayed()
+        }
+        assertFalse(app.container.settings.prefs.value.offline)
     }
 
     @Test

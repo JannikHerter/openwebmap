@@ -186,6 +186,8 @@
     <string name="offlineGoOnline">Online gaan</string>
     <string name="offlineFailed">De download is gestopt. Tik op Downloaden om verder te gaan.</string>
     <string name="offlineInstalled">Op dit toestel</string>
+    <string name="showOfflineCoverage">Kaartgebied tonen</string>
+    <string name="offlineCoverageHint">De omlijning geeft het gebied van deze download aan.</string>
     <string name="offlineInBackground">Een download gaat ook op de achtergrond door; een afgebroken download gaat verder waar hij was gebleven.</string>
     <string name="offlineDone">Gedownload: ook zonder verbinding te gebruiken.</string>
     <string name="channelDownloads">Downloads van offline kaarten</string>

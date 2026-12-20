@@ -192,6 +192,8 @@
     <string name="offlineGoOnline">Go online</string>
     <string name="offlineFailed">The download stopped. Tap Download to go on.</string>
     <string name="offlineInstalled">On this phone</string>
+    <string name="showOfflineCoverage">Show map coverage</string>
+    <string name="offlineCoverageHint">The outline shows the area saved in this download.</string>
     <string name="offlineInBackground">A download goes on with the app in the background; one that was cut off goes on where it stopped.</string>
     <string name="offlineDone">Downloaded: ready for use without a connection.</string>
     <string name="channelDownloads">Offline map downloads</string>
