@@ -60,6 +60,7 @@
   "routeError": "Routenplanung ist gerade nicht verfügbar.",
   "transitError": "Die ÖPNV-Verbindungssuche ist gerade nicht verfügbar.",
   "fastest": "Schnellste",
+  "shortest": "Kürzeste",
   "viaRoads": "über {roads}",
   "trafficDelay": "{min} Min. langsamer wegen Verkehr",
   "noTrafficDelay": "Keine Verzögerungen aus Live-Verkehrsdaten bekannt",

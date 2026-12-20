@@ -1,5 +1,6 @@
 import { createContext, type Dispatch, type ReactNode, useContext, useReducer } from "react";
 import type { ChargerFilter } from "./charging/filters.ts";
+import { routeChoices } from "./directions/alternatives.ts";
 import {
   DEFAULT_ROUTE_OPTIONS,
   type Route,
@@ -883,12 +884,18 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         routes:
           state.view === "navigating" ? action.routes.slice(0, state.routes.length) : action.routes,
+        // Only the first transition from one route to a choice. Later labels and
+        // traffic details must leave a route picked on the map or in the list alone.
+        selectedRoute:
+          state.mode === "auto" && state.view === "directions" && state.routes.length === 1
+            ? routeChoices(action.routes).fastest
+            : state.selectedRoute,
       };
     case "routesLoaded":
       return {
         ...state,
         routes: action.routes,
-        selectedRoute: 0,
+        selectedRoute: state.mode === "auto" ? routeChoices(action.routes).fastest : 0,
         routeStatus: action.routes.length ? "ready" : "no-route",
       };
     case "routesFailed":

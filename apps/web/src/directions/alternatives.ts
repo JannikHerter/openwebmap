@@ -21,6 +21,22 @@ import type { Maneuver, StreetMode } from "./valhalla.ts";
 /** The travel modes alternatives are looked for in. */
 export type AlternativeMode = StreetMode;
 
+/** Compare final estimates (including motorway speed), without moving the router's
+ * traffic baseline off route zero. Break ties with the other measure, then router order. */
+export function routeChoices(routes: Array<{ timeS: number; lengthM: number }>) {
+  let fastest = 0;
+  let shortest = 0;
+  routes.forEach(({ timeS, lengthM }, i) => {
+    const quick = routes[fastest];
+    const short = routes[shortest];
+    if (quick && (timeS < quick.timeS || (timeS === quick.timeS && lengthM < quick.lengthM)))
+      fastest = i;
+    if (short && (lengthM < short.lengthM || (lengthM === short.lengthM && timeS < short.timeS)))
+      shortest = i;
+  });
+  return { fastest, shortest };
+}
+
 /** The limits that scale with how far one travels in a mode. */
 interface Scale {
   /** Road of its own an alternative needs: this share of its length, within these bounds. */
