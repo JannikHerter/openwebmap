@@ -148,6 +148,7 @@ class OutingTest {
                 }
                 return TransitPlan(listOf(itinerary(time, time + h)))
             }
+            if (retry == "failedLast" && asked.size == 2) error("503")
             beforeLongWalk()
             retries += q
             return TransitPlan(listOf(itinerary(time - h, time)))
@@ -171,6 +172,16 @@ class OutingTest {
         assertEquals(plan.tourEnd, deps.asked.last().time)
         assertEquals(2, deps.retries.size)
         assertEquals(endOfDay(day) - h, plan.lastReturn?.start)
+    }
+
+    @Test
+    fun `still asks at the usual time if the early last train request already failed`() = runTest {
+        val deps = SlowApproach(retry = "failedLast")
+        val result = async { planOuting(input(ApproachMode.TRANSIT, day), deps) }
+        testScheduler.advanceUntilIdle()
+        deps.outward.complete(itinerary(day, day + h))
+        assertEquals(endOfDay(day) - h, result.await().lastReturn?.start)
+        assertEquals(2, deps.asked.count { it.arriveBy })
     }
 
     @Test

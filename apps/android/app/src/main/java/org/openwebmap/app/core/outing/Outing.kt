@@ -217,7 +217,7 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
         val pending = if (!parkRide && !arriveBy && expectedEnd - time >= tourMs + TRAVEL_BOTH_WAYS_MS &&
             withTimeoutOrNull(LAST_RETURN_DELAY_MS) { firstTry.await() } == null
         ) async {
-            // The Approach can still fail or leave another day. Only propagate a matching error.
+            // The Approach can still fail or leave another day.
             try {
                 Result.success(transitLeg(deps, input, tourTo, input.home, expectedEnd, true) { firstReturn.await() })
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -236,7 +236,9 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
         val backTo = parking?.lngLat ?: input.home
         // the day of the Outing is the day it starts: a connection the next morning is no way back
         val dayEnd = endOfDay(approach.start)
-        val usePending = parking == null && dayEnd == expectedEnd
+        // If this already failed when the Approach arrives, do the ordinary lookup.
+        val failedEarly = pending?.isCompleted == true && pending.await().isFailure
+        val usePending = parking == null && dayEnd == expectedEnd && !failedEarly
         if (!usePending) pending?.cancel()
         val ret = async {
             val leg = transitLeg(deps, input, tourTo, backTo, tourEnd, false, dayEnd) { firstReturn.complete(Unit) }

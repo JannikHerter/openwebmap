@@ -288,8 +288,9 @@ export async function planOuting(
         pending = transitLeg(deps, tourTo, input.home, expectedEnd, true, ridingBack, cancel, {
           beforeLongWalk: () => firstReturn,
         });
-        // The Approach can still fail or leave another day. Only propagate a matching error.
-        void pending.catch(() => {});
+        // If this already failed when the Approach arrives, do the ordinary lookup.
+        // Once Promise.all has taken it, errors propagate as usual.
+        void pending.catch(discard);
       }, LAST_RETURN_DELAY_MS);
     }
     let approach: OutingLeg | undefined;

@@ -174,7 +174,7 @@ describe("the last train during a slow Approach", () => {
   };
   afterEach(() => vi.useRealTimers());
 
-  function holdApproach(retry?: "approach" | "return") {
+  function holdApproach(retry?: "approach" | "return" | "failedLast") {
     vi.useFakeTimers();
     const { deps, asked } = fakes(() => [], {});
     let release!: (it?: TransitItinerary) => void;
@@ -194,6 +194,7 @@ describe("the last train during a slow Approach", () => {
         return { itineraries: it ? [it] : [] };
       }
       if (q.arriveBy) {
+        if (retry === "failedLast" && asked.length === 2) throw new Error("503");
         await beforeLongWalk?.();
         signal?.throwIfAborted();
         retries.push(q);
@@ -231,6 +232,15 @@ describe("the last train during a slow Approach", () => {
     expect(asked[2]?.time).toBe(plan.tourEnd);
     expect(retries).toHaveLength(2);
     expect(plan.lastReturn?.start).toBe(endOfDay(morning) - H);
+  });
+
+  it("still asks at the usual time if the early last train request already failed", async () => {
+    const { deps, release, asked } = holdApproach("failedLast");
+    const result = planOuting(input, undefined, deps);
+    await vi.runAllTimersAsync();
+    release(itinerary(morning, morning + H));
+    expect((await result).lastReturn?.start).toBe(endOfDay(morning) - H);
+    expect(asked.filter((q) => q.arriveBy)).toHaveLength(2);
   });
 
   it("drops the early request and its retry if the first connection leaves tomorrow", async () => {

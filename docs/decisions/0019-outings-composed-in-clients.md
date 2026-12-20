@@ -37,7 +37,8 @@ Options looked at:
   The search for the last connection home only needs the day and the two endpoints. For a
   daytime departure by transit, the clients can start that search during a slow Approach.
   They check the day against the actual departure before using the answer or retrying with
-  longer walks. A failed Approach or a departure on a different day can waste one request.
+  longer walks. If the early search has already failed, they ask at the usual time.
+  That failure, a failed Approach or a departure on another day can waste one request.
   Arrive-by trips and park and ride wait for the Approach, which can change the day or
   leave the car at a different stop.
 - The timing rules exist twice (TypeScript and Kotlin) and must change together; the ported
