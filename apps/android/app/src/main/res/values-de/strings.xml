@@ -156,7 +156,7 @@
     <string name="shareLocationOnce">Diesen Standort einmal teilen</string>
     <string name="lookupLocationAddress">Adresse auf dem Server suchen</string>
     <string name="nearbyAddress">Adresse in der Nähe\n%1$s</string>
-    <string name="noNearbyAddress">Keine Adresse in der Nähe gefunden.</string>
+    <string name="noNearbyAddress">Keine Adresse in der Nähe verfügbar.</string>
     <string name="plusCode">Plus Code</string>
     <string name="copyPlusCode">Plus Code kopieren</string>
     <string name="plusCodeCopied">Plus Code kopiert</string>

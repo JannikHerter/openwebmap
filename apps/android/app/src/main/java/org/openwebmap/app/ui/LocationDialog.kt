@@ -19,12 +19,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.text.placeShareText
@@ -36,13 +38,12 @@ internal fun LocationDialog(vm: AppViewModel, pin: Place, server: String, online
     val context = LocalContext.current
     val share by vm.liveShare.collectAsStateWithLifecycle()
     var live by remember { mutableStateOf(false) }
-    var requested by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    LaunchedEffect(requested) {
-        loading = true
-        address = vm.locationAddress(pin.lngLat, requested)
-        loading = false
+    var lookup by remember { mutableStateOf(Load.LOADING) }
+    LaunchedEffect(pin) {
+        address = vm.locationAddress(pin.lngLat)
+        lookup = Load.IDLE
     }
     LaunchedEffect(share?.running) { if (live && share?.running == true) onDismiss() }
     AlertDialog(
@@ -59,11 +60,17 @@ internal fun LocationDialog(vm: AppViewModel, pin: Place, server: String, online
                 }
                 when {
                     address != null -> Text(stringResource(R.string.nearbyAddress, address.orEmpty()))
-                    loading -> Text(stringResource(R.string.loading))
-                    requested != null -> Text(stringResource(R.string.noNearbyAddress))
-                    online && server.isNotEmpty() -> TextButton(onClick = { requested = server }) {
-                        Text(stringResource(R.string.lookupLocationAddress))
-                    }
+                    lookup == Load.LOADING -> Text(stringResource(R.string.loading))
+                    lookup == Load.ERROR -> Text(stringResource(R.string.noNearbyAddress))
+                }
+                if (address == null && lookup != Load.LOADING && online && server.isNotEmpty()) {
+                    TextButton(onClick = {
+                        lookup = Load.LOADING
+                        scope.launch {
+                            address = vm.locationAddress(pin.lngLat, server)
+                            lookup = if (address == null) Load.ERROR else Load.DONE
+                        }
+                    }) { Text(stringResource(R.string.lookupLocationAddress)) }
                 }
                 Button(
                     onClick = {

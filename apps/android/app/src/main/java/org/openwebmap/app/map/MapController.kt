@@ -1733,8 +1733,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     fun hitTest(point: PointF): MapTap {
         val slop = 14 * context.resources.displayMetrics.density
         val box = RectF(point.x - slop, point.y - slop, point.x + slop, point.y + slop)
-        // Only the visible dot, never the accuracy circle, compass cone or navigation arrow.
-        if (me != null && map.queryRenderedFeatures(box, LAYER_ME_DOT).isNotEmpty()) return MapTap.MyLocation
+        // A direct hit on the blue dot wins even over another marker.
+        if (me != null && map.queryRenderedFeatures(point, LAYER_ME_DOT).isNotEmpty()) return MapTap.MyLocation
         if (markers.isNotEmpty()) {
             map.queryRenderedFeatures(box, LAYER_MARKERS).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Marker(it) }
         }
@@ -1749,6 +1749,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         if (airStations != null) {
             map.queryRenderedFeatures(box, LAYER_AIR).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Air(it) }
         }
+        // Allow a finger's imprecision without stealing taps on nearby interactive overlays.
+        if (me != null && map.queryRenderedFeatures(box, LAYER_ME_DOT).isNotEmpty()) return MapTap.MyLocation
         if (streetTiles != null && map.queryRenderedFeatures(box, LAYER_STREET_HIT, LAYER_STREET_PICTURES).isNotEmpty()) return MapTap.StreetPhoto
         for (f in map.queryRenderedFeatures(box, *POI_LAYERS)) {
             val at = f.geometry() as? Point ?: continue

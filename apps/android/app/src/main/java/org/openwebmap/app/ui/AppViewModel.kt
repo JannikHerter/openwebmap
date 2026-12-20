@@ -1006,8 +1006,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Only an explicit lookup supplies a server. Never replace the pin with the result. */
     suspend fun locationAddress(at: LngLat, server: String? = null): String? = try {
-        if (server == null) c.phoneGeocoder.reverse(at)?.address
-        else c.computeForServer(server) { c.serverGeocoder.reverse(at)?.address }
+        val found = if (server == null) c.phoneGeocoder.reverse(at)
+        else c.computeForServer(server) { c.serverGeocoder.reverse(at) }
+        // formatAddress omits the result's own name. Restore a street, never a business.
+        val street = found?.name?.takeIf { found.kind == "street" && it != "?" && found.address?.contains(it) != true }
+        listOfNotNull(street, found?.address).joinToString(", ").ifEmpty { null }
     } catch (_: ApiException) {
         null
     }
