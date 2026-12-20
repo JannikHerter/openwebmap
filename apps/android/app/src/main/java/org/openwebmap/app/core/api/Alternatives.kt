@@ -444,14 +444,14 @@ fun pickAlternatives(listed: List<Route>, candidates: List<Route>, mode: TravelM
  * The same trip weighed another way, for bike and walking alternatives Valhalla didn't give
  * (Router.moreAlternatives; web: alternatives.ts `reweighed`): by bike along main roads (often
  * the quickest, "via B1" from Berlin to Potsdam) and on quiet ways only; on foot along
- * footpaths and parks, and along streets. Merged over the costing options of the bike or walk
+ * footpaths or sidewalks more strongly. Merged over the costing options of the bike or walk
  * chosen. Their times are comparable: these weigh the cost of a way, not the speed on it.
  */
 fun reweighed(mode: TravelMode): List<Map<String, Double>> = when (mode) {
     TravelMode.BIKE -> listOf(mapOf("use_roads" to 1.0), mapOf("use_roads" to 0.0))
     TravelMode.WALK -> listOf(
         mapOf("walkway_factor" to 0.6, "sidewalk_factor" to 0.6, "alley_factor" to 3.0),
-        mapOf("walkway_factor" to 1.5, "use_living_streets" to 0.2),
+        mapOf("sidewalk_factor" to 0.6),
     )
     TravelMode.CAR -> emptyList()
 }

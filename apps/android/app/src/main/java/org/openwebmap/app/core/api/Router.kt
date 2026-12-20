@@ -27,10 +27,12 @@ import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.chunkShape
+import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
+import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
@@ -349,7 +351,6 @@ private fun JsonObjectBuilder.bike(type: BikeType) {
  */
 private fun JsonObjectBuilder.hiking(difficulty: Int) {
     put("max_hiking_difficulty", difficulty.coerceIn(SAC_LEVELS))
-    put("use_tracks", 0.8)
     put("use_hills", 0.8)
 }
 
@@ -380,6 +381,10 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
                 TravelMode.WALK -> when {
                     options.wheelchair -> put("type", "wheelchair")
                     else -> {
+                        // Valhalla otherwise weighs the road and the parallel footway equally.
+                        put("walkway_factor", 0.75)
+                        put("sidewalk_factor", 0.85)
+                        put("use_tracks", 0.8)
                         if (options.walkType == WalkType.HIKE) hiking(options.hikeDifficulty)
                         options.routeSpeed(mode)?.let { put("walking_speed", it) }
                     }
@@ -391,6 +396,7 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
 
 private val REF = Regex("^(A|B|E|N|L|K|S|St|R|M) ?\\d+[a-z]?$")
 private val EUROPEAN_REF = Regex("^E ?\\d")
+private val B_ROAD = Regex("^B ?\\d+[a-z]?$")
 
 /** A road's name as the labels write it: "B 31" → "B31". */
 internal fun labelName(name: String): String = if (REF.matches(name)) name.replaceFirst(" ", "") else name
@@ -467,6 +473,7 @@ internal data class VEdge(
     val speed_limit: JsonElement? = null,
     val use: String? = null,
     val road_class: String? = null,
+    val sidewalk: String? = null,
 )
 
 @Serializable
@@ -714,6 +721,7 @@ class Router(
         nearby: Boolean = false,
         /** Live closures don't stop the route (it still keeps the jams). */
         throughClosures: Boolean = false,
+        walkCandidate: Boolean = false,
     ): VResponse {
         currentCoroutineContext().ensureActive()
         val costing = costingFor(mode, options)
@@ -848,12 +856,71 @@ class Router(
                 tooFar = data.error_code == 154,
             )
         }
+        val candidate = walkCandidate || purpose == Purpose.ALTERNATIVE
+        if (mode == TravelMode.WALK && !purpose.estimate && (exclude.isEmpty() || candidate)) {
+            val checks = coroutineScope {
+                (listOf(data.trip) + data.alternates.orEmpty().map { it.trip }).map { trip ->
+                    async { trip?.let { routeDetail(res.local) { roadSpots(it, res.local) } } }
+                }.awaitAll()
+            }
+            val spots = checks.first()
+            val clean = data.alternates?.filterIndexed { i, _ -> checks[i + 1]?.isEmpty() == true }
+            val original = data.copy(local = res.local, alternates = clean)
+            if (candidate && spots?.isEmpty() != true) return original.copy(trip = null)
+            if (!spots.isNullOrEmpty()) {
+                val limit = maxAlternativeTimeS(data.trip.summary.time)
+                fun suitable(trip: VTrip) = trip.summary.time <= limit && !(options.wheelchair && tripHasSteps(trip))
+                // One attempt. Keep the original if this cuts off a stop or makes a long detour.
+                val next = routeDetail(res.local) {
+                    request(waypoints, mode, options, live, alternates, headingDeg = headingDeg,
+                        exclude = spots, planned = planned, elevation = elevation, walkCandidate = true)
+                }
+                if (next?.trip != null && suitable(next.trip)) return next
+                for (response in listOfNotNull(next, original)) {
+                    val choices = response.alternates.orEmpty()
+                    val found = choices.firstOrNull { it.trip != null && suitable(it.trip) } ?: continue
+                    return response.copy(trip = found.trip, alternates = choices.filter { it !== found })
+                }
+            }
+            return original
+        }
         if (speed == null) return if (res.local) data.copy(local = true) else data
         return data.copy(
             local = res.local,
             trip = adjustMotorwayTime(data.trip, speed, live, serverOnly = !res.local),
             alternates = data.alternates?.map { VAlternate(it.trip?.let { t -> adjustMotorwayTime(t, speed, live, serverOnly = !res.local) }) },
         )
+    }
+
+    /** Check walks mentioning a Bundesstraße against the exact route. A name alone can't
+     * distinguish a stretch without a mapped sidewalk from a town street with one. */
+    private suspend fun roadSpots(trip: VTrip, onPhone: Boolean): List<ExcludedSpot>? {
+        val spots = ArrayList<ExcludedSpot>()
+        for (leg in trip.legs) {
+            if (leg.maneuvers.none { it.street_names.orEmpty().any(B_ROAD::matches) }) continue
+            val edges = trace("trace_attributes", buildJsonObject {
+                put("encoded_polyline", leg.shape)
+                put("costing", "pedestrian")
+                put("shape_match", "edge_walk")
+                filters("edge.names", "edge.use", "edge.sidewalk", "edge.length", "edge.begin_shape_index", "edge.end_shape_index")
+            }, serverOnly = !onPhone)?.edges
+            if (edges.isNullOrEmpty()) return null
+            for (e in edges) {
+                // Leave short links at crossings alone. Exclude inside each edge, away from junctions.
+                if (e.use != "road" || e.sidewalk != "none" || (e.length ?: 0.0) < 0.04 ||
+                    e.names.orEmpty().none(B_ROAD::matches)
+                ) continue
+                val start = e.begin_shape_index ?: continue
+                val end = e.end_shape_index ?: continue
+                if (end <= start) continue
+                val line = leg.points.subList(start, end + 1)
+                val cum = cumulative(line)
+                val point = pointAlong(line, cum, cum.last() / 2).point
+                spots += ExcludedSpot(point.lon, point.lat)
+                if (spots.size == MAX_EXCLUDED) return spots
+            }
+        }
+        return spots
     }
 
     /**

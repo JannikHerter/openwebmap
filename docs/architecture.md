@@ -71,6 +71,15 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   each road's live and usual speed (`edge.speeds_non_faded`: `current_flow` / `no_flow`,
   `src/directions/routeTraffic.ts`); stretches below 75 % of the usual speed are drawn
   yellow, orange or red over the route line.
+- **Walking directions** favour footways, sidewalks and tracks over walking along a road
+  (the wheelchair profile keeps its own defaults). When a turn names a B road, both clients
+  check that leg's exact shape with `trace_attributes` (`roadSpots`). For road edges of at
+  least 40 m without a mapped sidewalk they try one route excluding the midpoints of up to
+  20 such edges. This leaves crossings and short links alone. They use the detour if it
+  passes the same check and fits the usual alternative time limit, otherwise an alternative
+  that does. There may be no other
+  way to a stop, so the original remains a fallback. A missing sidewalk tag doesn't prove
+  there's no pavement, and an unnamed stretch folded into a turn can escape this check.
 - **Route alternatives** for cars are mostly our own (`src/directions/alternatives.ts`).
   Valhalla answers a request with `date_time` (needed for live traffic) with its
   time-dependent one-way A*, which computes no alternates below `max_timedep_distance`
@@ -90,7 +99,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   route, the app asks with the same spots (kept nearer the ends and junctions) and with the
   trip weighed another way, two requests more: by bike along main roads (`use_roads` 1:
   Berlin → Potsdam "via B1", Google's other route) and on quiet ways (`use_roads` 0), on foot
-  along footpaths and along streets (`reweighed`). The same rules pick, on a finer scale: by
+  with a stronger preference for footpaths or sidewalks (`reweighed`). The same rules pick, on a finer scale: by
   bike at least 500 m of road of its own, on foot a fifth of the walk (300 m to 2 km).
   `use_hills` 0 changed no test trip. The answers are unnamed alternatives with "via"
   labels, as Google shows them, not "quietest" or "flattest": nothing checks that one is. In a

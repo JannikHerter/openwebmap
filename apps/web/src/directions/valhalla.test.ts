@@ -132,18 +132,68 @@ it("a remembered fuel-saving setting leaves the moped's 45 km/h profile alone", 
 });
 
 describe("costingOptions on foot", () => {
-  it("a hike allows mountain paths up to its SAC limit, a walk keeps Valhalla's default", () => {
+  it("walks and hikes favour footways, only a hike raises the SAC limit", () => {
     const hike = { ...DEFAULT_ROUTE_OPTIONS, walkType: "hike" as const, hikeDifficulty: 4 };
+    const walking = {
+      use_ferry: 0.5,
+      walkway_factor: 0.75,
+      sidewalk_factor: 0.85,
+      use_tracks: 0.8,
+    };
     expect(costingOptions("pedestrian", hike, false)).toEqual({
-      pedestrian: { use_ferry: 0.5, max_hiking_difficulty: 4, use_tracks: 0.8, use_hills: 0.8 },
+      pedestrian: { ...walking, max_hiking_difficulty: 4, use_hills: 0.8 },
     });
     expect(costingOptions("pedestrian", DEFAULT_ROUTE_OPTIONS, false)).toEqual({
-      pedestrian: { use_ferry: 0.5 },
+      pedestrian: walking,
     });
     // the wheelchair wins: no mountain paths in a wheelchair
     expect(costingOptions("pedestrian", { ...hike, wheelchair: true }, false)).toEqual({
       pedestrian: { use_ferry: 0.5, type: "wheelchair" },
     });
+  });
+});
+
+describe("walking along a Bundesstraße", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("goes round the section without a sidewalk and keeps a way through if necessary", async () => {
+    const from: [number, number] = [9, 48];
+    const to: [number, number] = [9.004, 48];
+    const shape = encodePolyline([from, [9.002, 48], to], 6);
+    const trip = (name: string, time: number) => ({
+      summary: { length: 0.3, time },
+      legs: [{ shape, maneuvers: [{ type: 1, street_names: ["Burgstraße", name] }] }],
+    });
+    const edge = { names: ["B28"], use: "road", length: 0.15 };
+    const road = trip("B 28", 200);
+    let detour = trip("Weg", 225);
+    let alternative = road;
+    const asks: Array<{ exclude_locations?: { lon: number }[] }> = [];
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (input.endsWith("/trace_attributes"))
+        return Response.json({
+          edges: [
+            { ...edge, sidewalk: "left", begin_shape_index: 0, end_shape_index: 1 },
+            { ...edge, sidewalk: "none", begin_shape_index: 1, end_shape_index: 2 },
+          ],
+        });
+      const body = JSON.parse(init.body as string);
+      asks.push(body);
+      return Response.json(
+        body.exclude_locations
+          ? { trip: detour, alternates: [{ trip: alternative }] }
+          : { trip: road },
+      );
+    });
+    const walk = async () =>
+      (await fetchRoutes([from, to], "pedestrian", DEFAULT_ROUTE_OPTIONS)).map((r) => r.timeS);
+    expect(await walk()).toEqual([225]);
+    expect(asks[1]?.exclude_locations).toHaveLength(1);
+    expect(asks[1]?.exclude_locations?.[0]?.lon).toBeCloseTo(9.003, 6);
+    detour = road;
+    expect(await walk()).toEqual([200]);
+    expect(asks).toHaveLength(4);
+    alternative = trip("Weg", 240);
+    expect(await walk()).toEqual([240]);
   });
 });
 
@@ -518,9 +568,9 @@ describe("fetchRoutes: wheelchair alternatives", () => {
       const body = JSON.parse(init.body as string) as Body;
       bodies.push(body);
       const factor = body.costing_options.pedestrian.walkway_factor;
-      // along footpaths: step-free; along streets: over steps
+      // favouring footpaths: step-free; favouring sidewalks: over steps
       if (factor === 0.6) return new Response(JSON.stringify({ trip: muenster.weighed[0]?.trip }));
-      if (factor === 1.5)
+      if (body.costing_options.pedestrian.sidewalk_factor === 0.6)
         return new Response(JSON.stringify({ trip: stepped(muenster.weighed[1]?.trip as Trip) }));
       // a spot left out (the route has no steps to go round): an answer that can't be read
       if (body.exclude_locations?.length && main === muenster.trip)

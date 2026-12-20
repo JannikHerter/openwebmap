@@ -1,15 +1,22 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { bearingDeg, type LngLat, lineLength } from "../lib/geo.ts";
+import { bearingDeg, cumulative, type LngLat, lineLength, pointAlong } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { routeEventMatcher } from "../traffic/useRouteIncidents.ts";
-import { type ExcludedSpot, exclusionSpots, pickAlternatives, reweighed } from "./alternatives.ts";
+import {
+  type ExcludedSpot,
+  exclusionSpots,
+  maxAlternativeTimeS,
+  pickAlternatives,
+  reweighed,
+} from "./alternatives.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
+import { post } from "./routeDetails.ts";
 
 /** Modes Valhalla routes (street network). */
 export type StreetMode = "auto" | "bicycle" | "pedestrian";
@@ -497,6 +504,10 @@ export function costingOptions(mode: StreetMode, options: RouteOptions, live: bo
   return {
     pedestrian: {
       use_ferry: ferry,
+      // Valhalla otherwise weighs the road and the parallel footway equally.
+      walkway_factor: 0.75,
+      sidewalk_factor: 0.85,
+      use_tracks: 0.8,
       ...(speed && { walking_speed: speed }),
       ...(o.walkType === "hike" ? hiking(o) : {}),
     },
@@ -511,7 +522,6 @@ export function costingOptions(mode: StreetMode, options: RouteOptions, live: bo
 function hiking(o: RouteOptions): Record<string, unknown> {
   return {
     max_hiking_difficulty: clamp(Math.round(o.hikeDifficulty), 1, 6),
-    use_tracks: 0.8,
     use_hills: 0.8,
   };
 }
@@ -577,6 +587,7 @@ async function request(
     elevation?: boolean;
     nearby?: boolean;
     throughClosures?: boolean;
+    walkCandidate?: boolean;
   } = {},
 ): Promise<ValhallaResponse> {
   const costing = costingFor(mode, options);
@@ -695,6 +706,40 @@ async function request(
       data.error_code === 154,
     );
   }
+  if (mode === "pedestrian" && detail !== "summary" && (!exclude.length || extra.walkCandidate)) {
+    const deadline = withTimeout(signal, 5000);
+    const [spots, ...others] = await Promise.all(
+      [data.trip, ...(data.alternates ?? []).map((a) => a.trip)].map((t) => roadSpots(t, deadline)),
+    );
+    signal?.throwIfAborted();
+    data.alternates = data.alternates?.filter((_, i) => others[i]?.length === 0);
+    if (extra.walkCandidate && spots?.length !== 0) return { alternates: data.alternates };
+    if (spots?.length) {
+      const limit = maxAlternativeTimeS(data.trip.summary.time);
+      const suitable = (t: ValhallaTrip) =>
+        t.summary.time <= limit && !(options.wheelchair && tripHasSteps(t));
+      // One attempt. Keep the original if this cuts off a stop or makes a long detour.
+      const next = await request(
+        waypoints,
+        mode,
+        options,
+        live,
+        detail,
+        withTimeout(signal, 5000),
+        when,
+        spots,
+        timed,
+        untimedRetry,
+        { ...extra, walkCandidate: true },
+      ).catch(() => undefined);
+      signal?.throwIfAborted();
+      if (next?.trip && suitable(next.trip)) return next;
+      for (const choices of [next?.alternates, data.alternates]) {
+        const found = choices?.find((a) => suitable(a.trip));
+        if (found) return { trip: found.trip, alternates: choices?.filter((a) => a !== found) };
+      }
+    }
+  }
   const speed = mode === "auto" && routeSpeed(mode, options);
   if (speed) {
     await Promise.all(
@@ -704,6 +749,67 @@ async function request(
     );
   }
   return data;
+}
+
+const B_ROAD = /^B ?\d+[a-z]?$/;
+
+/** Check walks mentioning a Bundesstraße against the exact route. A name alone can't
+ * distinguish a stretch without a mapped sidewalk from a town street with one. */
+async function roadSpots(
+  trip: ValhallaTrip,
+  signal?: AbortSignal,
+): Promise<ExcludedSpot[] | undefined> {
+  const spots: ExcludedSpot[] = [];
+  for (const leg of trip.legs) {
+    if (!leg.maneuvers?.some((m) => m.street_names?.some((n) => B_ROAD.test(n)))) continue;
+    type Edge = {
+      names?: string[];
+      use: string;
+      sidewalk: string;
+      length: number;
+      begin_shape_index: number;
+      end_shape_index: number;
+    };
+    const trace = await post<{ edges: Edge[] }>(
+      "trace_attributes",
+      {
+        encoded_polyline: leg.shape,
+        costing: "pedestrian",
+        shape_match: "edge_walk",
+        filters: {
+          action: "include",
+          attributes: [
+            "edge.names",
+            "edge.use",
+            "edge.sidewalk",
+            "edge.length",
+            "edge.begin_shape_index",
+            "edge.end_shape_index",
+          ],
+        },
+      },
+      signal,
+    ).catch(() => undefined);
+    if (!trace?.edges?.length) return undefined;
+    const shape = decodePolyline(leg.shape, 6);
+    for (const e of trace.edges) {
+      // Leave short links at crossings alone. Exclude inside each edge, away from junctions.
+      if (
+        e.use !== "road" ||
+        e.sidewalk !== "none" ||
+        e.length < 0.04 ||
+        !e.names?.some((n) => B_ROAD.test(n))
+      )
+        continue;
+      const line = shape.slice(e.begin_shape_index, e.end_shape_index + 1);
+      if (line.length < 2) continue;
+      const cum = cumulative(line);
+      const [lon, lat] = pointAlong(line, cum, (cum.at(-1) ?? 0) / 2).point;
+      spots.push({ lon, lat });
+      if (spots.length === MAX_EXCLUDED) return spots;
+    }
+  }
+  return spots;
 }
 
 /** Roads along an imported track (map matching). Long tracks are thinned for the request. */
@@ -1089,6 +1195,7 @@ async function moreAlternatives(
   const ask = (exclude: ExcludedSpot[], weights?: Record<string, unknown>) =>
     request(waypoints, mode, options, live, "single", signal, when, exclude, true, false, {
       elevation: true,
+      walkCandidate: true,
       ...(weights ? { weights } : {}),
     }).catch(() => undefined);
   const answers = await Promise.all([
