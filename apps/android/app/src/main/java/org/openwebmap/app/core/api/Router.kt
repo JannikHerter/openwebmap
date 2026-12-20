@@ -824,7 +824,10 @@ class Router(
                     waypoints, mode, options, live, alternates, timed = withTime, headingDeg = headingDeg, exclude = exclude, purpose = purpose,
                     planned = planned, weights = weights, elevation = elevation, nearby = stops, throughClosures = closures, retries = retry,
                 ).takeIf { it.trip != null }
-            } catch (_: RoutingException) {
+            } catch (e: RoutingException) {
+                // only the router's "no path" is an answer to go on from: a lost connection says
+                // nothing about the stops, and must not move one
+                if (!e.noRoute) throw e
                 null
             }
             // a truck's stop that only low or closed roads lead to: from and to a road nearby.
@@ -841,7 +844,12 @@ class Router(
                     // the only way there is closed (roadworks on the one road into a village):
                     // the way through the closure, still timed with today's jams, and said so
                     if (live && !throughClosures) {
-                        again(withTime = true, closures = true)?.let { return it.copy(passesClosure = true) }
+                        val through = try {
+                            again(withTime = true, closures = true)
+                        } catch (_: RoutingException) {
+                            null
+                        }
+                        if (through != null) return through.copy(passesClosure = true)
                     }
                     // a start or destination in a pedestrian zone only open to cars at certain
                     // hours: no path now. The route outside those hours beats "no route found".
@@ -887,7 +895,8 @@ class Router(
                 waypoints, mode, options.copy(speeds = emptyMap()), live = false, alternates = 0, timed = false, headingDeg = headingDeg,
                 purpose = if (purpose.serverOnly) Purpose.COMPARISON else Purpose.MODE_TIME, nearby = nearby, retries = false,
             ).trip != null
-        } catch (_: RoutingException) {
+        } catch (e: RoutingException) {
+            if (!e.noRoute) throw e
             false
         }
         val all = waypoints.indices.toList()

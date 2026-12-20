@@ -635,7 +635,7 @@ async function request(
       request(waypoints, mode, options, live, detail, signal, when, exclude, withTime, retry, {
         ...extra,
         ...more,
-      }).catch(() => undefined);
+      }).catch(noPath);
     // a truck's stop that only low or closed roads lead to: from and to a road nearby. Before
     // the tries below (which try nearby again themselves)
     if (costing === "truck" && !extra.nearby) {
@@ -650,7 +650,7 @@ async function request(
         // the only way there is closed (roadworks on the one road into a village): the way
         // through the closure, still timed with today's jams, and said so
         if (live && !extra.throughClosures) {
-          const through = await again(true, { throughClosures: true });
+          const through = await again(true, { throughClosures: true }).catch(() => undefined);
           if (through?.trip) return { ...through, passesClosure: true };
         }
         // a start or destination in a pedestrian zone only open to cars at certain hours: no
@@ -688,6 +688,14 @@ async function request(
 }
 
 /**
+ * Only the router's "no path" is an answer to go on from. A lost connection says nothing about
+ * the stops: it must not move one, nor be told as "no route found".
+ */
+function noPath(err: unknown): undefined {
+  if (!(err instanceof RoutingError) || !err.noRoute) throw err;
+}
+
+/**
  * The stops a car never gets to or away from: the fewest (their indexes) that have to be on a
  * road nearby (`NEARBY`) for a route to exist. Undefined when there is none even so. The other
  * stops stay: free to choose, the router starts 70 m from the door to save a minute. Asked
@@ -713,10 +721,7 @@ async function unreachableStops(
       false,
       false,
       { nearby },
-    ).then(
-      (data) => !!data.trip,
-      () => false,
-    );
+    ).catch(noPath);
   const all = waypoints.map((_, i) => i);
   if (!(await found(all))) return undefined;
   let stops = all;

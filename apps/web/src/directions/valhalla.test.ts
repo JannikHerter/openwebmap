@@ -745,6 +745,16 @@ describe("fetchRoutes: no path to a stop", () => {
     expect(closed?.passesClosure).toBe(true);
   });
 
+  it("a lost connection while asking again moves no stop and is not 'no route'", async () => {
+    const asked = answer((r) => {
+      if (!r.timed && !r.nearby.length) throw new TypeError("Failed to fetch");
+      return r.nearby.length > 0;
+    });
+    const trip = fetchRoutes([suedtiroler, stephansdom], "auto", DEFAULT_ROUTE_OPTIONS);
+    await expect(trip).rejects.toThrow("Failed to fetch");
+    expect(asked.every((r) => !r.nearby.length)).toBe(true);
+  });
+
   it("a stop behind a planned closure stays, and the route says it can't be avoided", async () => {
     const when = { time: Date.UTC(2026, 11, 20, 9), arriveBy: false };
     const avoiding = { ...DEFAULT_ROUTE_OPTIONS, avoidPlanned: true };

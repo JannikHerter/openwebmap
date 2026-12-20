@@ -782,6 +782,16 @@ class RouterTest {
     }
 
     @Test
+    fun `a lost connection while asking again moves no stop and is not 'no route'`() = runTest {
+        val asked = answerNoPath {
+            if (!it.timed && it.nearby.isEmpty()) throw ApiException("no connection")
+            it.nearby.isNotEmpty()
+        }
+        assertFalse(failure { router.routes(listOf(suedtiroler, stephansdom), TravelMode.CAR, RouteOptions()) }.noRoute)
+        assertTrue(asked().all { it.second.isEmpty() })
+    }
+
+    @Test
     fun `alternatives go from and to the same roads nearby`() = runTest {
         answerNoPath { 1 in it.nearby }
         val stops = listOf(suedtiroler, stephansdom)
