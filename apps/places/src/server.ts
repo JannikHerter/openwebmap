@@ -273,12 +273,13 @@ export function createApp(
     if (lon === undefined || lat === undefined || Math.abs(lon) > 180 || Math.abs(lat) > 85)
       return c.json({ error: "lon and lat required" }, 400);
     try {
-      const png = await deps.previews.image(lon, lat, z, name);
+      const png = await deps.previews.image(lon, lat, z, name, c.req.raw.signal);
       return c.body(new Uint8Array(png), 200, {
         "content-type": "image/png",
         "cache-control": "public, max-age=86400",
       });
     } catch (err) {
+      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
       if (err instanceof PreviewBusy)
         return c.json({ error: "busy, try later" }, 503, { "retry-after": "5" });
       logUpstream("preview image", err);

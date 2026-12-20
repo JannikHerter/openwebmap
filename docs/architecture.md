@@ -164,7 +164,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   Graph tags, the address from our geocoder's `/reverse`, and a map image it draws itself
   from the basemap tiles in the light style's colours, with the app's pin, the name in the
   map's font and the OpenStreetMap credit (`apps/places/src/preview`: 1200 × 630, a palette
-  PNG of 50–160 kB, ~250 ms). People and search engines get the app as before.
+  PNG of 50–160 kB). Drawing and compressing a map takes hundreds of milliseconds, so one
+  worker does it off the event loop that answers other places requests. Two drawings can
+  overlap tile reads, 16 more can wait, and requests for the same image share one drawing.
+  The worker exits after a minute idle. The service keeps the last 64 images keyed by the
+  basemap file and the view. People and search engines get the app as before.
 - **Languages**: English, German, Dutch, French, Turkish and Arabic (`src/lib/i18n.ts`, one
   JSON file per language in `src/lib/locales/`, loaded
   at startup; right-to-left layout for Arabic). Map labels, search, Valhalla's instructions
