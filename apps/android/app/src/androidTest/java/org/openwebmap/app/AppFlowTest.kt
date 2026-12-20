@@ -2078,6 +2078,13 @@ class AppFlowTest {
         assertNull(fakeHttp().planQueries.last()["transitModes"])
         val asked = fakeHttp().planQueries.size
         tap("optionsChip")
+        // Direct trains arrive later here. Prefer them locally, keeping the earlier arrival.
+        tap("fewerTransfers")
+        compose.onNodeWithTag("itinerary-0").assertTextContains(app.getString(R.string.transfersNone), substring = true)
+        compose.onNodeWithTag("itinerary-2").assertTextContains("RB 48")
+        tap("fewerTransfers")
+        compose.onNodeWithTag("itinerary-0").assertTextContains("RB 48")
+        assertEquals(asked, fakeHttp().planQueries.size)
         waitForTag("regionalOnly")
         tap("regionalOnly")
         compose.waitUntil(10_000) { fakeHttp().planQueries.size > asked }

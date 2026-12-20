@@ -286,6 +286,7 @@
     <string name="stayOn">Blijf zitten</string>
     <string name="stepFree">Traploos</string>
     <string name="regionalOnly">Alleen streekvervoer</string>
+    <string name="fewerTransfers">Minder overstappen</string>
     <string name="regionalOnlyNote">Geen ICE, IC/EC, nachttreinen of langeafstandsbussen, bijv. voor het Deutschlandticket. Welke treinen daaronder vallen, staat in de dienstregelingen: controleer de voorwaarden van je kaartje.</string>
     <string name="steps">Stappen</string>
     <string name="stopNavigation">Stoppen</string>

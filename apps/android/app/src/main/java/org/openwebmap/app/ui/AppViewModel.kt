@@ -63,8 +63,8 @@ import org.openwebmap.app.core.api.StreetPictureRef
 import org.openwebmap.app.core.api.StreetResult
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
-import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.TransitQuery
+import org.openwebmap.app.core.api.TransitSearch
 import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
 import org.openwebmap.app.core.geo.BBox
@@ -429,7 +429,7 @@ data class UiState(
     /** `LOADING` with routes: the ones on the screen are being replaced (options changed). */
     val routeLoad: RouteLoad = RouteLoad.IDLE,
     /** Public transport: the connections found. */
-    val transit: TransitPlan? = null,
+    val transitSearch: TransitSearch? = null,
     /** Earlier or later connections are being fetched. */
     val transitPaging: Boolean = false,
     /** The connection that is open (its legs are on the map). */
@@ -534,6 +534,7 @@ data class UiState(
 ) {
     val panel: Panel get() = stack.last()
     val route: Route? get() = routes.getOrNull(selectedRoute)
+    val transit get() = transitSearch?.results
 
     /**
      * The people meeting and how they travel (web: TripTools' `key`, the places and the mode):
@@ -1014,7 +1015,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Panel.DIRECTIONS -> next.copy(
                     routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), along = null, to = null, from = null,
                     modeTimes = emptyMap(), modeTimesFor = null,
-                    via = emptyList(), transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
+                    via = emptyList(), transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
                 ).let { n -> if (n.tripOnly) n.copy(linkOptions = null, tripOnly = false) else n }
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
                 Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
@@ -2582,7 +2583,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     it.withoutServerList().copy(
                         routes = if (interrupted) emptyList() else it.routes,
                         routeServer = null, routeWarnings = emptyList(), along = null,
-                        transitPaging = false, transit = it.transit?.copy(earlierCursor = null, laterCursor = null),
+                        transitPaging = false,
+                        transitSearch = it.transitSearch?.let { search ->
+                            search.copy(plan = search.plan.copy(earlierCursor = null, laterCursor = null))
+                        },
                         routeLoad = if (interrupted) RouteLoad.ERROR else it.routeLoad,
                         // Photo paths on cards and in the street viewer are signed by the old server.
                         placeExtras = PlaceExtras(), street = null,
@@ -2637,7 +2641,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 from = from, to = to, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(), ev = null,
                 following = false, // a moving position must not pull the map away from the route
                 routeLoad = RouteLoad.IDLE, optimizeLoad = Load.IDLE, modeTimes = emptyMap(), modeTimesFor = null,
-                transit = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null, tripOnly = false,
+                transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null, tripOnly = false,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
@@ -2720,7 +2724,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setMode(mode: TravelMode) {
         c.settings.update { it.copy(mode = mode, transit = false) }
         // an Outing's Tour is a walk or a ride
-        _ui.update { it.copy(transit = null, itinerary = null, outing = it.outing.takeIf { mode != TravelMode.CAR }) }
+        _ui.update { it.copy(transitSearch = null, itinerary = null, outing = it.outing.takeIf { mode != TravelMode.CAR }) }
         // the routes on the screen stay until the new ones are there: no empty panel in between
         loadRoutes(keepShown = true)
     }
@@ -2775,7 +2779,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(
                 from = trip.stops.first(), to = to, via = trip.stops.drop(1).dropLast(1).filterNotNull(),
-                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transit = null, itinerary = null,
+                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
                 tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own }, tripOnly = false,
                 outing = outingFrom(trip.params, trip.mode),
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
@@ -2832,6 +2836,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setRegionalOnly(on: Boolean) {
         c.settings.update { it.copy(regionalOnly = on) }
         loadRoutes()
+    }
+
+    fun setFewerTransfers(on: Boolean) {
+        c.settings.update { it.copy(fewerTransfers = on) }
+        _ui.update { it.copy(transitSearch = it.transitSearch?.copy(fewerTransfers = on)) }
+        fitTransit()
     }
 
     /**
@@ -3131,7 +3141,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(
                 from = s.start.place, via = listOf(design.goal), to = s.end.place,
-                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transit = null, itinerary = null,
+                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
                 // the Outing leaves when the Tour was designed to
                 tripTime = s.leave, arriveBy = false,
                 linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false), tripOnly = true,
@@ -3216,7 +3226,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(
                 from = from, via = emptyList(), to = to, track = track,
-                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transit = null, itinerary = null,
+                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
                 tripTime = hikes.timeMs, arriveBy = false,
                 linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false), tripOnly = true,
                 outing = OutingSettings(ApproachMode.TRANSIT), tourDesign = null,
@@ -3679,17 +3689,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
                 val page = c.computeForServer(server) { c.transit.plan(query) }
                 _ui.update {
-                    val now = it.transit ?: return@update it.copy(transitPaging = false)
+                    val search = it.transitSearch ?: return@update it.copy(transitPaging = false)
+                    val now = search.plan
                     val known = now.itineraries.map { i -> i.id }.toSet()
                     val added = page.itineraries.filterNot { i -> i.id in known }
-                    it.copy(
-                        transitPaging = false,
-                        transit = now.copy(
-                            itineraries = if (earlier) added + now.itineraries else now.itineraries + added,
-                            earlierCursor = if (earlier) page.earlierCursor else now.earlierCursor,
-                            laterCursor = if (earlier) now.laterCursor else page.laterCursor,
-                        ),
+                    val combined = now.copy(
+                        itineraries = if (earlier) added + now.itineraries else now.itineraries + added,
+                        earlierCursor = if (earlier) page.earlierCursor else now.earlierCursor,
+                        laterCursor = if (earlier) now.laterCursor else page.laterCursor,
                     )
+                    it.copy(transitPaging = false, transitSearch = search.copy(plan = combined))
                 }
             } catch (_: TransitException) {
                 // the connections on the screen stay; the button can be tapped again
@@ -3703,6 +3712,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
         try {
+            val time = s.tripTime ?: now()
             val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
             val plan = c.computeForServer(server) { c.transit.plan(query) }
             transitFrom = start
@@ -3710,13 +3720,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val quickest = quickestS(plan)
             _ui.update {
                 it.copy(
-                    transit = plan, routeServer = server, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
+                    transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers),
+                    routeServer = server, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )
             }
             if (found) fitTransit()
         } catch (e: TransitException) {
-            _ui.update { it.copy(transit = null, routeLoad = if (e.noRoute) RouteLoad.NO_ROUTE else RouteLoad.ERROR, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
+            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) RouteLoad.NO_ROUTE else RouteLoad.ERROR, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
         }
     }
 
@@ -3925,7 +3936,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else it.copy(
                 routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList(), along = null,
                 optimizeLoad = Load.IDLE, ev = null,
-                transit = null, itinerary = null, transitPaging = false,
+                transitSearch = null, itinerary = null, transitPaging = false,
             )
         }
         val mode = prefs.value.mode
