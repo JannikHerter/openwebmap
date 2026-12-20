@@ -204,10 +204,10 @@ export class ImageCache {
 
   private refusedBy(host: string, res: Response): UpstreamBusy {
     const now = Date.now();
-    // seconds or a date; at most an hour, whatever it says
+    // seconds or a date
     const header = res.headers.get("retry-after") ?? "";
     const asked = Number(header) * 1000 || Date.parse(header) - now || 0;
-    const pauseMs = Math.min(Math.max(asked, PAUSE_MS), 3600_000);
+    const pauseMs = Math.max(asked, PAUSE_MS);
     const before = this.refusals.get(host);
     if (!before || now >= before.carefulUntil)
       console.warn(

@@ -306,7 +306,8 @@ export default function SphereView({
     let active = 0;
     const queue: Array<[number, number]> = [];
 
-    const loadTiles = () => {
+    /** The tiles in view that aren't here yet, or only that one of them. */
+    const loadTiles = (only?: string) => {
       if (!hd || !picture.tiles || abort.signal.aborted) return;
       const grid = picture.tiles;
       const canvas = canvasRef.current;
@@ -315,7 +316,7 @@ export default function SphereView({
       const hfov = (2 * Math.atan(Math.tan((v.fov * rad) / 2) * aspect)) / rad;
       for (const [col, row] of visibleTiles({ ...v, hfov, vfov: v.fov }, heading, grid)) {
         const key = `${col},${row}`;
-        if (loaded.has(key)) continue;
+        if (loaded.has(key) || (only && key !== only)) continue;
         loaded.add(key);
         queue.push([col, row]);
       }
@@ -345,7 +346,7 @@ export default function SphereView({
                 loaded.delete(key);
                 if (askedAgain.has(key)) return;
                 askedAgain.add(key);
-                loadTiles();
+                loadTiles(key);
               }, img);
               return;
             }
