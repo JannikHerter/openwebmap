@@ -8,8 +8,8 @@
 #            and the Overture places OSM lacks (data/overture/places.geojsonl, when
 #            build-overture.sh made one), zoom 15, overzoomed beyond (the web app's
 #            `pois_extra` layer)
-# and data/tiles/junctions-{cycling,hiking}.json, the same junctions for planning a trip by
-# their numbers, and data/tiles/boundaries.pmtiles, the outlines of the admin boundaries
+# and data/tiles/junctions-{cycling,hiking}.json and junctions/, the same junctions for
+# planning a trip by their numbers, and data/tiles/boundaries.pmtiles, the admin boundaries
 # (countries to districts) that the web app draws around a selected place, and
 # data/tiles/carparks.json, the park-and-ride and hikers' car parks the transit service drives
 # to (docs/data-sources/transit.md#park-and-ride; it reloads the file when it changes), and
@@ -69,6 +69,8 @@ run ogr2ogr -f GeoJSONSeq junctions.raw.geojsonl filtered.osm.pbf points \
   -where "rcn_ref IS NOT NULL OR rwn_ref IS NOT NULL" -select osm_id,rcn_ref,rwn_ref -overwrite
 node "$ROOT/scripts/data/build-junctions.ts" "$OUT/junctions.raw.geojsonl" \
   "$OUT/junctions.geojsonl" "$DATA/tiles"
+source "$ROOT/scripts/data/regions.sh"
+node "$ROOT/scripts/data/junction-tiles.ts" "$DATA/tiles" "$TILES_BBOX"
 
 echo "==> extra POIs"
 run osmium tags-filter filtered.osm.pbf nwr/healthcare nwr/office -o pois.osm.pbf --overwrite

@@ -5,6 +5,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -171,7 +172,6 @@ import org.openwebmap.app.core.trip.meetingCentre
 import org.openwebmap.app.core.trip.meetingRadiusKm
 import org.openwebmap.app.core.trip.parseJunctionNumbers
 import org.openwebmap.app.core.trip.rankMeetingPlaces
-import org.openwebmap.app.core.trip.resolveJunctions
 import org.openwebmap.app.core.trip.roundTripPoints
 import org.openwebmap.app.core.text.parseTrack
 import org.openwebmap.app.core.geo.lineLength
@@ -2882,25 +2882,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (numbers.size > MAX_JUNCTIONS) return JunctionsOutcome.TooMany
         val mode = prefs.value.mode
         val near = _ui.value.from?.lngLat ?: viewCenter ?: return JunctionsOutcome.Failed
+        val server = c.settings.serverUrl
         return try {
             val network = if (mode == TravelMode.BIKE) "cycling" else "hiking"
-            when (val found = resolveJunctions(c.junctions.of(network), numbers, near)) {
+            when (val found = c.computeForServer(server) { c.junctions.resolve(network, numbers, near) }) {
                 is JunctionsResolved.Missing -> JunctionsOutcome.Missing(found.missing, found.after)
                 is JunctionsResolved.Found -> {
                     // junction to junction, at most 10 per request (each starts where one ended)
                     val parts = (0 until found.points.size - 1 step LOCATIONS_PER_REQUEST - 1).map { i ->
                         found.points.subList(i, minOf(found.points.size, i + LOCATIONS_PER_REQUEST))
                     }
-                    val shapes = coroutineScope { parts.map { pts -> async { c.router.liveRoute(pts, mode, routing, "junctions").shape } }.awaitAll() }
+                    val options = routing
+                    val shapes = c.computeForServer(server) {
+                        parts.map { pts -> async { c.router.liveRoute(pts, mode, options, "junctions").shape } }.awaitAll()
+                    }
                     val track = shapes.flatMapIndexed { i, shape -> if (i == 0) shape else shape.drop(1) }
                     if (lineLength(track) > MAX_TRACK_M) return JunctionsOutcome.TooLong
                     setTrack(track, junctionName(numbers.first()), junctionName(numbers.last()))
                     JunctionsOutcome.Planned
                 }
             }
-        } catch (e: CancellationException) {
-            throw e
         } catch (_: Exception) {
+            // A server change can cancel a request while the form is still waiting.
+            currentCoroutineContext().ensureActive()
             JunctionsOutcome.Failed
         }
     }

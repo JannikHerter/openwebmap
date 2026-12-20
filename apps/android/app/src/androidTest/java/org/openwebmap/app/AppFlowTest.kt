@@ -1841,6 +1841,25 @@ class AppFlowTest {
     }
 
     @Test
+    fun aBikeTripByJunctionNumbers() {
+        org.junit.Assume.assumeFalse("uses the fake junction network", live)
+        val trip = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&names=Dom%7CRudolfplatz&mode=bicycle"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        tap("tripToolsToggle")
+        enterText("junctionNumbers", "31 99")
+        tap("junctionsPlan")
+        waitForText(app.getString(R.string.junctionNotNear, "99", "31"))
+        enterText("junctionNumbers", "31 28 16", replace = true)
+        tap("junctionsPlan")
+        waitForTag("trackActive")
+        val vm = vm()
+        compose.waitUntil(20_000) { vm.ui.value.route?.id == "track" }
+        assertEquals(app.getString(R.string.junctionN, "31"), vm.ui.value.from?.name)
+        assertEquals(app.getString(R.string.junctionN, "16"), vm.ui.value.to?.name)
+    }
+
+    @Test
     fun anOutingPlansTheWayThereAndBackByPublicTransportOrByCar() {
         org.junit.Assume.assumeFalse("reads the fake server's requests", live)
         launch()
