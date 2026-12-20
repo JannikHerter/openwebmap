@@ -552,13 +552,17 @@ test("the settings show the Android app version and link to that exact APK", asy
   );
 });
 
-test("the settings keep the Android download when no release is known", async ({ page }) => {
+test("the Android download fits narrow settings when no release is known", async ({ page }) => {
+  await page.setViewportSize({ width: 280, height: 480 });
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"fr"'));
   await page.route("**/api/places/v1/android/release", (route) => route.fulfill({ status: 404 }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Settings" }).click();
-  const link = page.getByRole("link", { name: "Download the app (APK)" });
+  await page.getByRole("button", { name: "Paramètres" }).click();
+  const link = page.getByRole("link", { name: "Télécharger l'application (APK)" });
   await link.scrollIntoViewIfNeeded();
   await expect(link).toBeVisible();
+  const panel = page.locator(".settings-panel");
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   const href = await link.getAttribute("href");
   expect(href).toBe("/api/places/v1/android/latest");
   // the places service sends the browser on to the APK (or GitHub's releases page)

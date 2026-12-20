@@ -1940,6 +1940,9 @@ details[open] > summary:not(.plain)::after {
 .settings-android .action {
   margin-top: 10px;
   text-decoration: none;
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .settings-about {
