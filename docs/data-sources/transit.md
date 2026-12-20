@@ -214,6 +214,32 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   limit hit (swapping) and a 6.9 GB `tt.bin` instead of 2.1 GB. That was before the import
   unpacked feeds (PR #127).
 
+### Occupancy forecasts at departure
+
+The daily timetable import with `ch` downloads SBB's [occupancy forecast](https://opentransportdata.swiss/en/cookbook/realtime-prediction-cookbook/belegungsprognose/)
+from [opentransportdata.swiss](https://data.opentransportdata.swiss/en/dataset/occupancy-forecast-json-dataset)
+under its [terms of use](https://opentransportdata.swiss/en/terms-of-use/). The Android
+connection already credits opentransportdata.swiss. The archive covers three months
+(137 MB zipped on 2026-12-20). `transit-occupancy.py` indexes today and tomorrow in
+`occupancy.sqlite` alongside the timetables, for SBB, BLS, Thurbo, SOB and Zentralbahn.
+Each import replaces the index. A self-hosted server that skips imports when its timetables
+are unchanged runs out of forecasts after the second operating day. If the download or
+conversion fails, the new timetable goes live without forecasts.
+
+On `/v6/plan`, `secondClassDepartureForecast` is the operator's forecast for the section
+leaving the boarding stop. Android shows it there. It says nothing about later sections
+or live passenger counts. The Swiss feed, operator, train number, scheduled departure
+(Swiss local date and time including the operating day's offset), station name and next
+stop name must match exactly. Duplicate, unknown and unmatched forecasts are omitted.
+Lookups are local. No route queries go to a publisher.
+
+**Berlin check, 2026-12-20.** The [public VBB GTFS-RT feed](https://production.gtfsrt.vbb.de/)
+(CC BY 4.0, no key) had 6,917 trip updates and 138,412 stop updates. None carried
+`departure_occupancy_status`, and there were no vehicle positions. The configured DELFI
+mirror had 149 service alerts only. OpenOV's two trip update feeds and its separate
+vehicle positions feed also had no standard occupancy fields. The Berlin S9 therefore
+has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requires access.
+
 ## Not included (owner must register / sign)
 
 | Source | What | Why not | What to do |
@@ -223,7 +249,7 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
 | **STIB-MIVB** (Brussels) | GTFS | API key from the [STIB open data portal](https://data.stib-mivb.brussels) | Same as De Lijn |
 | **TEC** (Wallonia) | GTFS + GTFS-RT | API key (same BMC portal as De Lijn) | Same as De Lijn |
 | **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
-| **VBB realtime** (Berlin/Brandenburg) | GTFS-RT | Needs a key (requested from VBB) | VBB timetables are already in DELFI |
+| **VBB Fahrinfo** (Berlin/Brandenburg) | [Occupancy forecasts](https://opendatavbb.github.io/hafas-api-doku/index.html) | Personal `accessId` | Confirm reuse terms and access before integrating |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
 | **Mobilitätsverbünde Österreich** (AT, all transport associations + ÖBB) | GTFS, one feed for rail and one per transport authority ([data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at)) | Downloads need an account and accepting their licence (reuse allowed with attribution); unclear whether a script may download with it | Register, ask about scripted downloads (licence-requests.md); until then Austria only has the trains of the DE feed |
 | **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |

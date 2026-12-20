@@ -314,6 +314,9 @@
     <string name="stopReached">Stop reached: %1$s</string>
     <string name="stopsBetween">%1$s stops</string>
     <string name="stopsBetweenOne">1 stop</string>
+    <string name="transitManySeats">2nd class · Expect many free seats at departure</string>
+    <string name="transitFewSeats">2nd class · Expect few free seats at departure</string>
+    <string name="transitStandingOnly">2nd class · Expect standing room only at departure</string>
     <string name="supermarket">Supermarkets</string>
     <string name="swap">Swap start and destination</string>
     <string name="refreshRoute">Refresh route</string>
