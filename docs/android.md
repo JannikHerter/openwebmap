@@ -1011,6 +1011,13 @@ its two files are deleted. Each build writes what it was cut with beside its fil
 (`<id>.<build>.json`: name and box); the list takes the box from there, and a build without
 that record (of a run cut short) is not published.
 
+After the next geocoder import, small regions use the server's zoom-12 grid to find
+candidate places. Each street is also indexed in the other cells containing its house
+numbers. The cutter still checks the exact coordinates and writes the same format-2
+database. Older indexes and very large areas use the full scan. Map cuts select ranges
+of tile IDs, and the Wikipedia step looks up only the region's keys in the shared cache.
+An area without extra POIs has no POI download.
+
 **A build's files never change.** `<build>` is the time of the build and a random part
 (`20261128T130623Z3f9a1c0b`: no two servers' builds share a name), in the names on the server
 and on the phone; the same server under another address (a domain instead of its IP) still has
