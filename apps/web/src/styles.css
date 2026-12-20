@@ -2094,6 +2094,21 @@ details[open] > summary:not(.plain)::after {
 
 /* --- map controls & markers ------------------------------------------------- */
 
+/* Fade distant detail into the horizon. Keep map markers and controls above the haze. */
+.map .maplibregl-canvas-container::after {
+  content: "";
+  opacity: var(--haze, 0);
+  position: absolute;
+  inset: 0 0 auto;
+  height: 32%;
+  background: linear-gradient(#99cef4, #e1eff8ed 25%, #f1f8fc80 58%, transparent);
+  pointer-events: none;
+}
+
+[data-theme="dark"] .map .maplibregl-canvas-container::after {
+  background: linear-gradient(#101c36, #294464ed 25%, #29446470 58%, transparent);
+}
+
 .map-controls {
   position: absolute;
   z-index: 1;
@@ -2782,6 +2797,63 @@ details[open] > summary:not(.plain)::after {
 .nav-lanes .lane.valid {
   opacity: 1;
   background: rgb(255 255 255 / 0.22);
+}
+
+.junction-sign {
+  z-index: 1;
+  pointer-events: none;
+  max-inline-size: min(230px, 68vw);
+  color: white;
+  background: #102949;
+  border: 2px solid white;
+  border-radius: 11px;
+  box-shadow: 0 3px 8px #081c3866;
+}
+
+.junction-sign::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: 3px;
+  block-size: 76px;
+  background: linear-gradient(white 65%, transparent);
+  box-shadow: 0 1px 3px #081c3899;
+}
+
+.junction-name {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font:
+    650 15px / 1.2 system-ui,
+    sans-serif;
+}
+
+.junction-name bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.junction-sign .nav-lanes {
+  margin: 0;
+  padding: 4px;
+  gap: 0;
+  border: 0;
+}
+
+.junction-sign .lane {
+  flex: 1 1 34px;
+  min-inline-size: 0;
+  background: none;
+}
+
+.junction-sign .lane.valid {
+  background: #15e4b0;
+  color: #042e39;
 }
 
 .view-navigating {

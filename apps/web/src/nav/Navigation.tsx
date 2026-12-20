@@ -6,6 +6,7 @@ import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
 import { showTraveled } from "../directions/RouteLayer.tsx";
 import {
   fetchRouteDetails,
+  type Lane,
   laneIcon,
   type RouteDetails,
   speedLimitAt,
@@ -15,6 +16,7 @@ import { fetchLiveTimeS } from "../directions/routeTraffic.ts";
 import {
   fetchLiveRoute,
   isMotorised,
+  type Maneuver,
   type ManeuverSign,
   type Route,
 } from "../directions/valhalla.ts";
@@ -33,6 +35,7 @@ import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { MapControls } from "../ui/MapControls.tsx";
 import { DriveSearch } from "./DriveSearch.tsx";
+import { driveCamera, useTurnArrow } from "./drive3d.ts";
 import { gpsLost, usablePosition } from "./gps.ts";
 import { positionIcons } from "./positionIcons.ts";
 import {
@@ -404,7 +407,80 @@ function SpeedDisplay({ limit, speedMps }: { limit?: number | "none"; speedMps?:
   );
 }
 
-function positionIcon(costing: string, wheelchair: boolean) {
+function Lanes({ lanes }: { lanes: Lane[] }) {
+  return (
+    <div className="nav-lanes" role="img" aria-label={t("lanes")} dir="ltr">
+      {lanes.map((lane, i) => (
+        <span
+          // biome-ignore lint/suspicious/noArrayIndexKey: lanes are positional
+          key={i}
+          className={`lane${lane.valid ? " valid" : ""}`}
+        >
+          <Icon name={laneIcon(lane)} size={22} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** The trace gives lane order at this junction, not surveyed positions of individual
+ * lanes. Pin a sign to the junction and keep the vehicle on the snapped route. */
+function JunctionSign({
+  map,
+  at,
+  turn,
+  lanes,
+}: {
+  map: maplibregl.Map;
+  at: LngLat;
+  turn: Maneuver;
+  lanes: Lane[] | undefined;
+}) {
+  const [element] = useState(() => document.createElement("div"));
+  useEffect(() => {
+    element.className = "junction-sign";
+    element.setAttribute("aria-hidden", "true");
+    const sign = new gl.Marker({ element, anchor: "bottom", offset: [0, -115] })
+      .setLngLat(at)
+      .addTo(map);
+    return () => {
+      sign.remove();
+    };
+  }, [map, at, element]);
+  const name = turn.sign?.toward[0] ?? turn.streetNames[0];
+  return createPortal(
+    <>
+      {name ? (
+        <div className="junction-name">
+          <Icon name={maneuverIcon(turn.type)} size={20} />
+          <bdi>{name}</bdi>
+        </div>
+      ) : null}
+      {lanes ? <Lanes lanes={lanes} /> : null}
+    </>,
+    element,
+  );
+}
+
+function positionIcon(costing: string, wheelchair: boolean, driving3d: boolean) {
+  if (driving3d && costing === "auto") {
+    return (
+      <svg role="img" aria-label={t("car")} viewBox="0 0 56 56" width="52" height="52">
+        <path
+          fill="#10284d"
+          stroke="#fff"
+          strokeWidth="2.5"
+          d="M7 43V31L5 28V25L10 24L14 12Q15 7 21 7H35Q41 7 42 12L46 24L51 25V28L49 31V43Q49 48 45 48H40L38 45H18L16 48H11Q7 48 7 43Z"
+        />
+        <path fill="#237bfa" d="M9 34L16 12Q17 9 22 9H34Q39 9 40 12L47 34V40H9Z" />
+        <path fill="#85d7ff" d="M13 25L17 13Q18 11 22 11H34Q38 11 39 13L43 25Q28 21 13 25Z" />
+        <path fill="#10284d" d="M14 26Q28 23 42 26L45 33H11ZM17 16L19 12H37L39 16Z" />
+        <path fill="#1548b6" d="M9 35H47V42H9Z" />
+        <path fill="#ff4d52" d="M9 34L21 35V38H9ZM47 34L35 35V38H47Z" />
+        <path fill="#fff" d="M23 38H33V41H23Z" />
+      </svg>
+    );
+  }
   switch (costing) {
     case "bicycle":
       return positionSvg("bike", t("bike"));
@@ -440,7 +516,7 @@ function positionSvg(name: keyof typeof positionIcons, label: string) {
   );
 }
 
-export function Navigation() {
+export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void }) {
   const map = useMap();
   const { routes, selectedRoute, waypoints, routeStatus, options } = useAppState();
   const dispatch = useDispatch();
@@ -486,6 +562,12 @@ export function Navigation() {
   const total = cum[cum.length - 1] ?? 0;
   const details = useRouteDetails(route);
   const motorised = route ? isMotorised(route.costing) : false;
+  // With north at the top 3D only tilts the map: the driving view looks along the road.
+  const immersive = motorised && follow3d && !northUp;
+  useEffect(() => {
+    onDriving3d(immersive);
+    return () => onDriving3d(false);
+  }, [immersive, onDriving3d]);
   const incidents = useRouteIncidents(
     motorised ? selected : undefined,
     motorised ? INCIDENTS_REFRESH_MS : undefined,
@@ -585,6 +667,7 @@ export function Navigation() {
     const next =
       nextIndex >= 0 ? route.maneuvers[nextIndex] : route.maneuvers[route.maneuvers.length - 1];
     const after = nextIndex >= 0 ? route.maneuvers[nextIndex + 1] : undefined;
+    const previous = route.maneuvers[nextIndex - 1];
     const distanceToNext = next
       ? Math.max(0, (cum[next.beginShapeIndex] ?? total) - snap.alongM)
       : 0;
@@ -598,6 +681,8 @@ export function Navigation() {
       nextIndex,
       after,
       distanceToNext,
+      sinceTurn:
+        previous && nextIndex > 1 ? snap.alongM - (cum[previous.beginShapeIndex] ?? 0) : Infinity,
       remainingM,
       remainingS,
       bearing: bearingDeg(a, b),
@@ -607,8 +692,8 @@ export function Navigation() {
   // camera + position marker
   useEffect(() => {
     if (!map || !fix) return;
-    const position =
-      progress && progress.snap.distanceM < OFF_ROUTE_M ? progress.snap.point : fix.lngLat;
+    const snapped = progress && progress.snap.distanceM < OFF_ROUTE_M;
+    const position = snapped ? progress.snap.point : fix.lngLat;
     if (!marker.current) {
       marker.current = new gl.Marker({
         element: markerElement,
@@ -618,35 +703,67 @@ export function Navigation() {
         .setLngLat(position)
         .addTo(map);
     }
-    marker.current.setLngLat(position).setRotation(progress?.bearing ?? 0);
+    const camera =
+      immersive && snapped && shape
+        ? driveCamera(
+            shape,
+            cum,
+            progress.snap,
+            progress.distanceToNext,
+            fix.speedMps ?? 13,
+            progress.bearing,
+            progress.sinceTurn,
+          )
+        : {
+            bearing: northUp ? 0 : (progress?.bearing ?? map.getBearing()),
+            pitch: immersive ? 62 : follow3d ? 50 : 0,
+            zoom: (fix.speedMps ?? 0) > 22 ? 15.5 : 17,
+          };
+    const vehicle = marker.current;
+    const locate = () =>
+      vehicle.setLngLat(position).setRotation(northUp ? (progress?.bearing ?? 0) : camera.bearing);
+    locate();
     if (!following) return;
-    const fast = (fix.speedMps ?? 0) > 22;
+    // On regular fixes move the vehicle with the camera, so it doesn't leap forward
+    // and swing sideways each second. Skip large jumps after a gap or recenter.
+    const glide = immersive && snapped && distanceM(map.getCenter().toArray(), position) < JUMP_M;
+    const move = (e: maplibregl.MapEventType["move"]) => {
+      if ("driving" in e) vehicle.setLngLat(map.getCenter()).setRotation(map.getBearing());
+    };
+    if (glide) map.on("move", move);
     const follow = (duration: number) => {
       // Narrow landscape: the bottom row leaves a gap for the marker in its centre.
       const landscape = matchMedia("(max-height: 480px) and (orientation: landscape)").matches;
       const compact = landscape && matchMedia("(max-width: 540px)").matches;
-      map.easeTo({
-        center: position,
-        bearing: northUp ? 0 : (progress?.bearing ?? map.getBearing()),
-        pitch: follow3d ? 50 : 0,
-        zoom: fast ? 15.5 : 17,
-        padding: compact
-          ? { top: Math.max(0, window.innerHeight - 80), bottom: 0, left: 0, right: 0 }
-          : northUp
-            ? {
-                // The road ahead can be in any direction. Centre between the controls.
-                top: landscape
-                  ? 0
-                  : Math.round(banner.current?.getBoundingClientRect().bottom ?? 0),
-                bottom: landscape ? 0 : 80,
-                left: 0,
-                right: 0,
-              }
-            : { top: Math.round(window.innerHeight * 0.45), bottom: 80, left: 0, right: 0 },
-        // The marker moves immediately on each fix. Easing across a turn would
-        // put it behind the buttons until the camera caught up.
-        duration: landscape ? 0 : duration,
-      });
+      map.easeTo(
+        {
+          center: position,
+          ...camera,
+          padding: compact
+            ? { top: Math.max(0, window.innerHeight - 80), bottom: 0, left: 0, right: 0 }
+            : northUp
+              ? {
+                  // The road ahead can be in any direction. Centre between the controls.
+                  top: landscape
+                    ? 0
+                    : Math.round(banner.current?.getBoundingClientRect().bottom ?? 0),
+                  bottom: landscape ? 0 : 80,
+                  left: 0,
+                  right: 0,
+                }
+              : {
+                  top: Math.round(window.innerHeight * (immersive ? 0.54 : 0.45)),
+                  bottom: 80,
+                  left: 0,
+                  right: 0,
+                },
+          // In landscape the marker must stay between the two panels even on a large jump.
+          duration: landscape ? 0 : duration,
+          ...(glide && { easing: (t: number) => t }),
+        },
+        { driving: true },
+      );
+      if (glide && map.isMoving()) map.once("moveend", locate);
     };
     follow(900);
     // Rotation can move the controls even with no new GPS fix.
@@ -654,8 +771,10 @@ export function Navigation() {
     map.on("resize", resize);
     return () => {
       map.off("resize", resize);
+      map.off("move", move);
+      map.off("moveend", locate);
     };
-  }, [map, fix, progress, following, follow3d, markerElement, northUp]);
+  }, [map, fix, progress, following, markerElement, northUp, follow3d, immersive, cum, shape]);
 
   // Off the route keep the last spot on it, even when route metadata changes.
   const traveled = useRef<TraveledLine | undefined>(undefined);
@@ -1079,10 +1198,29 @@ export function Navigation() {
   // (While a new route is on its way the old one's turn stays, unlike in the Android app:
   // back on the route it is the one to follow, and nothing here calls the reroute off.)
   const live = !gps.problem;
+  const approach =
+    immersive &&
+    live &&
+    following &&
+    !arrived &&
+    routeStatus === "ready" &&
+    progress &&
+    progress.snap.distanceM < OFF_ROUTE_M &&
+    progress.distanceToNext < 300;
+  const turn = approach && next && !isArrival(next.type) ? next : undefined;
+  const junction = turn && shape?.[turn.beginShapeIndex];
+  useTurnArrow(map, shape, cum, turn, progress?.after?.beginShapeIndex);
 
   const overlay = (
     <section className="navigation" aria-label={t("start")}>
-      {route && createPortal(positionIcon(route.costing, options.wheelchair), markerElement)}
+      {route &&
+        createPortal(
+          positionIcon(route.costing, options.wheelchair, immersive && following),
+          markerElement,
+        )}
+      {map && turn && junction && (turn.streetNames[0] || turn.sign?.toward[0] || lanes) ? (
+        <JunctionSign map={map} at={junction} turn={turn} lanes={lanes} />
+      ) : null}
       <div className="nav-banner" aria-live="polite" ref={banner}>
         {gps.problem ? (
           <div className="nav-gps" role="alert">
@@ -1174,17 +1312,7 @@ export function Navigation() {
         )}
         {lanes && !arrived && live ? (
           // lanes in their order on the road, left to right, in every language
-          <div className="nav-lanes" role="img" aria-label={t("lanes")} dir="ltr">
-            {lanes.map((lane, i) => (
-              <span
-                // biome-ignore lint/suspicious/noArrayIndexKey: lanes are positional
-                key={i}
-                className={`lane${lane.valid ? " valid" : ""}`}
-              >
-                <Icon name={laneIcon(lane)} size={22} />
-              </span>
-            ))}
-          </div>
+          <Lanes lanes={lanes} />
         ) : null}
         {faster && !arrived ? (
           <div className="nav-status nav-faster" role="status">

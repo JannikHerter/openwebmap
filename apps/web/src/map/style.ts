@@ -75,6 +75,8 @@ export interface StyleOptions {
   terrain: boolean;
   /** Terrain elevation while the map is tilted. */
   terrain3d: boolean;
+  /** Clear the sightline to the next turn while driving. */
+  driving3d?: boolean;
   /** Tile URL of the contour lines (maplibre-contour protocol); undefined = no contours. */
   contoursUrl?: string | undefined;
   /** WebGL runs on the CPU: skip what costs the most there (see `lighten`). */
@@ -318,7 +320,7 @@ export const terrainAttribution = (): string =>
 const imageryAttribution = (): string =>
   `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
-function buildings3d(dark: boolean, satellite: boolean): LayerSpecification {
+function buildings3d(dark: boolean, satellite: boolean, driving: boolean): LayerSpecification {
   return {
     id: BUILDINGS_3D_LAYER,
     type: "fill-extrusion",
@@ -329,7 +331,19 @@ function buildings3d(dark: boolean, satellite: boolean): LayerSpecification {
     layout: { visibility: "none" },
     paint: {
       // over aerial photos light and translucent, so the roofs' surroundings stay visible
-      "fill-extrusion-color": satellite ? "#e4e0d8" : dark ? "#2b3038" : "#d6d3cd",
+      "fill-extrusion-color": satellite
+        ? "#e4e0d8"
+        : [
+            "interpolate",
+            ["linear"],
+            ["coalesce", ["get", "height"], 8],
+            5,
+            dark ? "#293747" : "#f4ede2",
+            18,
+            dark ? "#405570" : "#dbe4ed",
+            55,
+            dark ? "#587696" : "#acc9df",
+          ],
       // OSM height / building:levels via Protomaps; unknown buildings get a plausible 8 m
       // outlines that have building:parts are drawn flat (see buildings3d.ts)
       "fill-extrusion-height": [
@@ -339,7 +353,7 @@ function buildings3d(dark: boolean, satellite: boolean): LayerSpecification {
         ["coalesce", ["get", "height"], 8],
       ],
       "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
-      "fill-extrusion-opacity": satellite ? 0.75 : 0.85,
+      "fill-extrusion-opacity": driving ? 0.7 : satellite ? 0.75 : 0.9,
     },
   };
 }
@@ -670,6 +684,17 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     aboveLabels.push(...above);
     baseLayers = baseLayers.map(transitPois);
   }
+  if (options.driving3d) {
+    baseLayers = baseLayers.map((l) =>
+      l.type === "symbol" &&
+      (POI_LAYERS.includes(l.id) ||
+        l.id === "address_label" ||
+        l.id.startsWith("roads_shields") ||
+        l.id === "roads_oneway")
+        ? { ...l, layout: { ...l.layout, visibility: "none" } }
+        : l,
+    );
+  }
   // always: the extra POIs come from there too (basemap/pois.ts EXTRA_POI_LAYER), with the
   // places from Overture Maps OSM lacks (ADR 0020)
   sources[OVERLAY_SOURCE] = {
@@ -689,6 +714,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     };
   const style: StyleSpecification = {
     version: 8,
+    light: { anchor: "map", position: [1.5, 235, 38], intensity: 0.36 },
     glyphs: `${origin}/map-assets/fonts/{fontstack}/{range}.pbf`,
     // our own sprite (POI icons, shields), built by scripts/build-sprites.ts into public/
     sprite: `${origin}/map-sprites/${SPRITE_VERSION}/${dark ? "dark" : "light"}`,
@@ -701,6 +727,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
             insertAfter(baseLayers, LAST_GROUND_LAYER, ground),
             flavorDark && !satellite,
             satellite,
+            !!options.driving3d,
           ),
       overlays,
     ).concat(aboveLabels),
@@ -848,10 +875,11 @@ function withBuildings3d(
   base: LayerSpecification[],
   dark: boolean,
   satellite: boolean,
+  driving: boolean,
 ): LayerSpecification[] {
   const labels = base.findIndex((l) => l.id === LABELS_START_LAYER);
   const out = [...base];
-  out.splice(labels >= 0 ? labels : out.length, 0, buildings3d(dark, satellite));
+  out.splice(labels >= 0 ? labels : out.length, 0, buildings3d(dark, satellite, driving));
   return out;
 }
 
@@ -863,6 +891,7 @@ function withBuildings3d(
 export function carryOverOverlays(
   previous: StyleSpecification | undefined,
   next: StyleSpecification,
+  driving3d = false,
 ): StyleSpecification {
   if (!previous) return next;
   const sources = { ...next.sources };
@@ -874,7 +903,11 @@ export function carryOverOverlays(
   );
   const below = overlays.filter((l) => isBelowLabels(l));
   const above = overlays.filter((l) => !isBelowLabels(l));
-  const labelIndex = next.layers.findIndex((l) => l.id === LABELS_START_LAYER);
+  // While driving, put road overlays on the ground. The translucent buildings
+  // leave a faint route visible around a blind corner without a second route layer.
+  const labelIndex = next.layers.findIndex(
+    (l) => l.id === LABELS_START_LAYER || (driving3d && l.id === BUILDINGS_3D_LAYER),
+  );
   const base = [...next.layers];
   if (labelIndex >= 0) base.splice(labelIndex, 0, ...below);
   else base.push(...below);

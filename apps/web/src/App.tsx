@@ -558,6 +558,8 @@ function Panel({
 
 export function App() {
   const { view, trafficVisible, measure, report, mode } = useAppState();
+  /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
+  const [driving3d, setDriving3d] = useState(false);
   const watchingLive = useViewingLive();
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
@@ -598,11 +600,14 @@ export function App() {
       </button>
       {/* directions has its panel title as the page heading; elsewhere panels start at h2 */}
       {view !== "directions" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
-      <MapView>
+      <MapView driving3d={driving3d}>
         {view !== "home" ? <MapFailure /> : null}
         <SheetExpanded.Provider value={setExpanded}>
-          <TrafficLayer visible={trafficVisible && !unmotorised && !watchingLive} />
-          <RouteLayer />
+          <TrafficLayer
+            visible={trafficVisible && !unmotorised && !watchingLive}
+            driving3d={driving3d}
+          />
+          <RouteLayer driving3d={driving3d} />
           <TransitLayer />
           <PlaceOutline />
           <SharedListMarkers />
@@ -613,7 +618,7 @@ export function App() {
           <ErrorBoundary>
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}
-            {view === "navigating" ? <Navigation /> : null}
+            {view === "navigating" ? <Navigation onDriving3d={setDriving3d} /> : null}
           </ErrorBoundary>
           <ImageryCredit />
           <OfflineNotice />
