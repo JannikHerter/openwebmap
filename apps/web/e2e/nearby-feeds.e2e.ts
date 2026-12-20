@@ -169,10 +169,11 @@ test("an early charging card still gets its own lookup after a truncated answer"
 test("a full charging feed adds rows and addresses but the visible box decides live counts", async ({
   page,
 }) => {
-  const { charging, parking, extras } = await nearby(page, [
+  const features = [
     osm(2, "West", "charging_station", 0.004, { "socket:type2": "1" }),
     osm(1, "East", "charging_station", 0.0015, { "socket:type2_combo": "1", wikidata: "Q1" }),
-  ]);
+  ];
+  const { charging, parking, fuel, extras } = await nearby(page, features);
   await page.getByRole("button", { name: "Charging", exact: true }).click();
   const area = await request(charging);
   const names = page.locator(".category .result-name");
@@ -223,6 +224,14 @@ test("a full charging feed adds rows and addresses but the visible box decides l
   await expect(badges).toHaveText(["1 of 4 free"]);
   await expect(page.locator(".category .list-item").first()).toContainText("1 of 4 free");
   await expect(page.locator(".category")).not.toContainText("Station Road East");
+  // The geocoder's next 50 include a station previously supplied only by the feed.
+  features.push(osm(3, "Middle OSM", "charging_station", 0.0007));
+  await page.getByRole("button", { name: "Gas stations", exact: true }).click();
+  const gas = await request(fuel);
+  await expect(names).toHaveText(["Middle OSM", "East", "West"]);
+  await gas.fulfill({ json: { stations: [], max: [] } });
+  await expect(page.locator(".category .place-list")).toHaveAttribute("aria-busy", "false");
+  await expect(names).toHaveText(["Middle OSM", "East", "West"]);
 });
 
 test("open now replaces a pending lookup and a late answer respects the user's zoom", async ({

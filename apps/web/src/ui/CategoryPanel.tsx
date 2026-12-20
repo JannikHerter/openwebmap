@@ -1,8 +1,11 @@
 import type {
   ChargeLocation,
+  ChargingResponse,
   FuelKind,
   FuelMaxPrices,
+  FuelResponse,
   FuelStation,
+  ParkingResponse,
   PlaceMediaResponse,
 } from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
@@ -154,11 +157,11 @@ function openStatesOf(places: Place[]): Promise<Map<string, OpenState>> {
 type Nearby = Place & {
   distance: number;
   def: CategoryDef | undefined;
-  feedOnly?: true;
   /** Station feeds give the town as part of a formatted address. */
   feedAddress?: string;
   addressSource?: ChargeLocation["source"];
 };
+type AreaFeeds = [ChargingResponse?, ParkingResponse?, FuelResponse?];
 
 /** A chain's stores listed at most ("IKEA · All locations"), nearest first. */
 const BRAND_LIMIT = 30;
@@ -568,6 +571,7 @@ export function CategoryPanel() {
   const [center, setCenter] = useState<LngLat | undefined>(resumeCenter ?? anchor?.lngLat);
   const [results, setResults] = useState<Nearby[]>([]);
   const lastComplete = useRef<Nearby[]>([]);
+  const lastFeeds = useRef<AreaFeeds>([]);
   const [status, setStatus] = useState<
     "loading" | "adding" | "ready" | "error" | "zoom-in" | "no-location"
   >("loading");
@@ -842,6 +846,7 @@ export function CategoryPanel() {
   useEffect(() => {
     if (!center || brand) return;
     if (!defs.length) {
+      lastFeeds.current = [];
       setResults([]);
       setStatus("ready");
       return;
@@ -855,6 +860,7 @@ export function CategoryPanel() {
     if (rowsCenter.current !== center) {
       rowsCenter.current = center;
       lastComplete.current = [];
+      lastFeeds.current = [];
       setResults([]);
     }
     setStatus("loading");
@@ -910,34 +916,96 @@ export function CategoryPanel() {
           ids.add(p.id);
           return true;
         });
-        const list: Nearby[] = [];
+        const geocoded: Nearby[] = [];
         for (const p of [...answer, ...near]) {
           const def = tagToDef.get((p.category ?? "").replace("=", ":"));
-          if (def) list.push({ ...p, def, distance: distanceM(center, p.lngLat) });
+          if (def) geocoded.push({ ...p, def, distance: distanceM(center, p.lngLat) });
         }
         const chargingDef = defs.find((d) => d.id === "charging");
         const parkingDef = defs.find((d) => d.id === "parking");
         const fuelDef = defs.find((d) => d.id === "fuel");
-        // Adding a category at the same centre mustn't drop the others' stations and
-        // addresses while we wait. Match fresh answers only against the geocoder's list.
+        const knownFor = (def: CategoryDef, rows = geocoded) => rows.filter((p) => p.def === def);
+        const withFeeds = ([chargers, parks, fuel]: AreaFeeds) => {
+          // Keep the original order for matching ties and don't mutate a row already on screen.
+          const list = [...geocoded];
+          if (chargingDef && chargers) {
+            const known = knownFor(chargingDef);
+            // Match against the whole area, before filters narrow the live counts' lookup.
+            for (const [i, p] of list.entries()) {
+              if (p.def !== chargingDef || p.addr?.city) continue;
+              const loc = nearestLocation(chargers.locations, p.lngLat, 40, p.name);
+              if (loc?.address)
+                list[i] = { ...p, feedAddress: loc.address, addressSource: loc.source };
+            }
+            for (const loc of chargers.locations) {
+              const at: LngLat = [loc.lngLat[0], loc.lngLat[1]];
+              const distance = distanceM(center, at);
+              if (distance > radiusKm * 1000) continue;
+              // the same site as an OSM one: close, or a bit further with the operator's name
+              if (
+                known.some((p) => {
+                  const d = distanceM(p.lngLat, at);
+                  return d < 40 || (d < 200 && namesOperator(p.name, loc));
+                })
+              )
+                continue;
+              list.push({ ...placeFromLocation(loc, t("charging")), def: chargingDef, distance });
+            }
+          }
+          if (parkingDef && parks) {
+            // car parks with live counts that the search index doesn't have
+            const known = knownFor(parkingDef);
+            for (const site of parks.sites) {
+              const at: LngLat = [site.lngLat[0], site.lngLat[1]];
+              const distance = distanceM(center, at);
+              if (distance > radiusKm * 1000) continue;
+              // the same car park as an OSM one: close by, or a bit further under its name
+              // ("Schwabentor" and the feed's "Schwabentor (P16)")
+              if (
+                known.some((p) => {
+                  const d = distanceM(p.lngLat, at);
+                  return d < 120 || (d < 300 && sameCarPark(p.name, site.name));
+                })
+              )
+                continue;
+              list.push({
+                id: site.id,
+                name: tidyName(site.name),
+                lngLat: at,
+                category: "amenity=parking",
+                def: parkingDef,
+                distance,
+              });
+            }
+          }
+          if (fuelDef && fuel) {
+            // stations with prices (MTS-K) that the search index doesn't have
+            const known = knownFor(fuelDef);
+            const stations = assignStations(known, fuel.stations);
+            for (const [i, p] of list.entries()) {
+              const address = stations.get(p.id)?.address;
+              if (address) list[i] = { ...p, feedAddress: address };
+            }
+            const matched = new Set([...stations.values()].map((s) => s.id));
+            for (const station of fuel.stations) {
+              const distance = distanceM(center, station.lngLat);
+              if (matched.has(station.id) || distance > radiusKm * 1000) continue;
+              list.push({ ...placeFromStation(station), def: fuelDef, distance });
+            }
+          }
+          // live-feed places carry no OSM tags: they can't show they pass a filter
+          const shown = extra.length ? list.filter(passes) : list;
+          return shown.sort((a, b) => a.distance - b.distance);
+        };
+
+        // Keep stations and addresses already on screen at this centre. Match them
+        // again since the geocoder's 50 can now include a previously feed-only station.
         const adding = chargingDef || parkingDef || fuelDef;
-        const preview = adding ? [...list] : [];
-        if (adding && lastComplete.current.length) {
-          const prior = new Map(lastComplete.current.map((p) => [p.id, p]));
-          for (const [i, p] of list.entries()) {
-            const old = prior.get(p.id);
-            if (old?.feedAddress)
-              preview[i] = { ...p, feedAddress: old.feedAddress, addressSource: old.addressSource };
-          }
-          for (const p of prior.values()) {
-            if (!p.feedOnly || !p.def || !defs.includes(p.def)) continue;
-            if (p.distance <= radiusKm * 1000 && passes(p)) preview.push(p);
-          }
-        }
+        for (const p of lastComplete.current) ids.add(p.id);
+        const preview = adding ? withFeeds(lastFeeds.current).filter((p) => ids.has(p.id)) : [];
         // Ask once at the confirmed radius. A complete answer also covers the narrower
         // availability lookup. A full 500-location charging answer may have left some out.
         const box = nearbyBox(center, radiusKm);
-        const knownFor = (def: CategoryDef, rows = list) => rows.filter((p) => p.def === def);
         const loading = adding
           ? Promise.all([
               chargingDef &&
@@ -949,7 +1017,7 @@ export function CategoryPanel() {
           : undefined;
         // Only the geocoder's places carry opening hours. With "open now", never publish
         // them without their states. Otherwise the list needn't wait for the hours parser.
-        const hours = openStatesOf(list);
+        const hours = openStatesOf(geocoded);
         const statesFirst = openOnly ? await hours : undefined;
         if (loading && tap.current) await tap.current;
         if (controller.signal.aborted) return;
@@ -961,87 +1029,14 @@ export function CategoryPanel() {
           });
         }
         if (loading) {
-          // Keep the original order for matching ties and don't mutate a row already on screen.
-          setResults(preview.sort((a, b) => a.distance - b.distance));
+          setResults(preview);
           setStatus("adding");
         }
-        const [chargers, parks, fuel] = loading ? await loading : [];
+        const feeds: AreaFeeds = loading ? await loading : [];
         if (loading && tap.current) await tap.current;
         if (controller.signal.aborted) return;
-        if (chargingDef && chargers) {
-          const known = knownFor(chargingDef);
-          // Match against the whole area, before filters narrow the live counts' lookup.
-          for (const [i, p] of list.entries()) {
-            if (p.def !== chargingDef || p.addr?.city) continue;
-            const loc = nearestLocation(chargers.locations, p.lngLat, 40, p.name);
-            if (loc?.address)
-              list[i] = { ...p, feedAddress: loc.address, addressSource: loc.source };
-          }
-          for (const loc of chargers.locations) {
-            const at: LngLat = [loc.lngLat[0], loc.lngLat[1]];
-            const distance = distanceM(center, at);
-            if (distance > radiusKm * 1000) continue;
-            // the same site as an OSM one: close, or a bit further with the operator's name
-            if (
-              known.some((p) => {
-                const d = distanceM(p.lngLat, at);
-                return d < 40 || (d < 200 && namesOperator(p.name, loc));
-              })
-            )
-              continue;
-            list.push({
-              ...placeFromLocation(loc, t("charging")),
-              def: chargingDef,
-              distance,
-              feedOnly: true,
-            });
-          }
-        }
-        if (parkingDef && parks) {
-          // car parks with live counts that the search index doesn't have
-          const known = knownFor(parkingDef);
-          for (const site of parks.sites) {
-            const at: LngLat = [site.lngLat[0], site.lngLat[1]];
-            const distance = distanceM(center, at);
-            if (distance > radiusKm * 1000) continue;
-            // the same car park as an OSM one: close by, or a bit further under its name
-            // ("Schwabentor" and the feed's "Schwabentor (P16)")
-            if (
-              known.some((p) => {
-                const d = distanceM(p.lngLat, at);
-                return d < 120 || (d < 300 && sameCarPark(p.name, site.name));
-              })
-            )
-              continue;
-            list.push({
-              id: site.id,
-              name: tidyName(site.name),
-              lngLat: at,
-              category: "amenity=parking",
-              def: parkingDef,
-              feedOnly: true,
-              distance,
-            });
-          }
-        }
-        if (fuelDef && fuel) {
-          // stations with prices (MTS-K) that the search index doesn't have
-          const known = knownFor(fuelDef);
-          const stations = assignStations(known, fuel.stations);
-          for (const [i, p] of list.entries()) {
-            const address = stations.get(p.id)?.address;
-            if (address) list[i] = { ...p, feedAddress: address };
-          }
-          const matched = new Set([...stations.values()].map((s) => s.id));
-          for (const station of fuel.stations) {
-            const distance = distanceM(center, station.lngLat);
-            if (matched.has(station.id) || distance > radiusKm * 1000) continue;
-            list.push({ ...placeFromStation(station), def: fuelDef, distance, feedOnly: true });
-          }
-        }
-        // live-feed places carry no OSM tags: they can't show they pass a filter
-        const shown = extra.length ? list.filter(passes) : list;
-        shown.sort((a, b) => a.distance - b.distance);
+        lastFeeds.current = feeds;
+        const shown = withFeeds(feeds);
         setResults(shown);
         setStatus("ready");
         // (not after the user moved the map meanwhile, or chose it to search: their view stays;
