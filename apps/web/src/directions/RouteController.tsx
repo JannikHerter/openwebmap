@@ -14,6 +14,7 @@ import { optionsQuery, planTransit, TransitError } from "../transit/motis.ts";
 import {
   fetchRoutes,
   fetchTrackRoute,
+  forgetTabRide,
   invalidTruck,
   type Route,
   type RouteOptions,
@@ -59,10 +60,15 @@ export function RouteController() {
     active && complete && !track && !taken && view !== "navigating"
       ? JSON.stringify(waypoints.map((w) => w?.lngLat ?? null))
       : undefined;
+  // In the cleanup, which runs before the tabs ask for the changed trip's times.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these changes end a comparison
-  useEffect(() => {
-    comparisons.current = {};
-  }, [stops, options, state.transitTime, state.routeAttempt]);
+  useEffect(
+    () => () => {
+      comparisons.current = {};
+      forgetTabRide();
+    },
+    [stops, options, state.transitTime, state.routeAttempt],
+  );
 
   // remember vehicle, bike type, avoid options … on this device; not the ones a shared link
   // opened with (on mount), only what the user changes afterwards, and not a designed
@@ -142,8 +148,9 @@ export function RouteController() {
       fetchRoutes(pts, m, opts, controller.signal, when ?? undefined, {
         onEnriched: (routes) => commit({ type: "routesEnriched", routes }),
         findMore: !navigating.current,
+        openTab: tab !== undefined,
         onReusable: tab
-          ? (routes) => {
+          ? (routes, requested) => {
               saved[tab] = { key, requested, routes };
             }
           : undefined,
