@@ -2267,13 +2267,15 @@ class AppFlowTest {
             assertEquals("BMW Welt", uri.getQueryParameter("dropoff[nickname]"))
 
             tap("swap")
+            runBlocking { phone.moveTo(LngLat(11.560, 48.142)) }
             tap(hasText(app.getString(R.string.getRide)))
+            waitForText("48.14200, 11.56000")
             tap(hasText(app.getString(R.string.rideShare)))
             val chooser = sent.last()
             assertEquals(Intent.ACTION_CHOOSER, chooser.action)
             val share = requireNotNull(IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent::class.java))
             assertEquals(Intent.ACTION_SEND, share.action)
-            val details = app.getString(R.string.rideDetails, "BMW Welt\n48.17680, 11.55630", "48.14100, 11.55900")
+            val details = app.getString(R.string.rideDetails, "BMW Welt\n48.17680, 11.55630", "48.14200, 11.56000")
             assertEquals(app.getString(R.string.rideRequest, details), share.getStringExtra(Intent.EXTRA_TEXT))
         } finally {
             IntentStubberRegistry.reset()

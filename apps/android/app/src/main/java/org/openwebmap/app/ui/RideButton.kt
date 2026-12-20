@@ -33,6 +33,7 @@ private class RidePoint(place: Place) {
     val lon = "%.5f".format(Locale.ROOT, place.lngLat.lon)
     val name = place.name.takeUnless { place.isMyLocation || it.isBlank() } ?: "$lat, $lon"
     val description = if (name == "$lat, $lon") name else "$name\n$lat, $lon"
+    val preview = if (place.isMyLocation) "${place.name}\n$description" else description
 }
 
 // https://developer.uber.com/docs/riders/ride-requests/tutorials/deep-links/introduction
@@ -57,8 +58,11 @@ internal fun RideButton(vm: AppViewModel, from: Place?, to: Place) {
     if (!open) return
 
     val context = LocalContext.current
-    val start = remember { vm.startPlace()?.let(::RidePoint) }
-    val end = remember { RidePoint(to) }
+    // Swapping the ends can leave an old "Your location" at either end of the trip.
+    fun point(place: Place?): RidePoint? =
+        (place?.takeUnless { it.isMyLocation } ?: vm.recentLocationPlace())?.let(::RidePoint)
+    val start = remember { point(from) }
+    val end = remember { point(to) }
     var failed by remember { mutableStateOf(false) }
     fun launch(intent: Intent) {
         try {
@@ -76,11 +80,10 @@ internal fun RideButton(vm: AppViewModel, from: Place?, to: Place) {
         title = { Text(stringResource(R.string.getRide)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (start == null) {
-                    Text(stringResource(R.string.routeNeedsLocation))
+                if (start == null || end == null) {
+                    Text(stringResource(R.string.locationUnavailable))
                 } else {
-                    val details = stringResource(R.string.rideDetails, start.description, end.description)
-                    Text(details, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.rideDetails, start.preview, end.preview), color = MaterialTheme.colorScheme.onSurface)
                     Text(stringResource(R.string.ridePrivacy))
                     OutlinedButton(onClick = { launch(uberRide(start, end)) }, Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.rideUber))
@@ -88,6 +91,7 @@ internal fun RideButton(vm: AppViewModel, from: Place?, to: Place) {
                     if (failed) Text(stringResource(R.string.rideUnavailable), color = MaterialTheme.colorScheme.error)
                     OutlinedButton(
                         onClick = {
+                            val details = context.getString(R.string.rideDetails, start.description, end.description)
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
                                 .putExtra(Intent.EXTRA_TEXT, context.getString(R.string.rideRequest, details))
                             launch(Intent.createChooser(send, null))
