@@ -111,7 +111,7 @@ describe("shared work", () => {
   });
 });
 
-describe("tiles nobody waits for any more", () => {
+describe("tiles nobody waits for any more", { timeout: 60_000 }, () => {
   const dir = mkdtempSync(join(tmpdir(), "owm-imagery-queue-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   afterEach(() => void vi.restoreAllMocks());

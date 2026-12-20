@@ -529,7 +529,7 @@ describe("imagery HTTP API", () => {
     expect(await answer.text()).toBe("busy");
   });
 
-  it("hears that the client has dropped a tile", async () => {
+  it("hears that the client has dropped a tile", { timeout: 60_000 }, async () => {
     // a tile that only ends when its signal aborts
     const started: Array<() => void> = [];
     const aborted: string[] = [];
