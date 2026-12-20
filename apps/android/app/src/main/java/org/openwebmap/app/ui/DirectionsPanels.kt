@@ -381,7 +381,7 @@ private fun activeOptions(prefs: Prefs): Int {
  * badge), and a chevron that turns when it is open. The same look as the web app's pill chips.
  */
 @Composable
-private fun DisclosureChip(
+internal fun DisclosureChip(
     label: String,
     open: Boolean,
     onClick: () -> Unit,

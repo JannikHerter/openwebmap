@@ -584,12 +584,14 @@ class RouterTest {
     fun `finds the alternatives Valhalla drops, with a spot of the best route excluded`() = runTest {
         answerGeisingen()
         val routes = router.routes(listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions())
+            .map { it.copy(nearbyStops = listOf(1)) }
         assertEquals(1, routes.size)
         val more = router.moreAlternatives(routes, listOf(geisingen, reutlingen), RouteOptions())
 
         // over the Holzelfinger Steige, then over Trochtelfingen; the loop round its spot is dropped
         assertEquals(listOf("r1", "r2"), more.map { it.id })
         assertEquals(listOf(3123.206, 3663.532), more.map { it.timeS })
+        assertTrue(more.all { it.nearbyStops == listOf(1) })
         val asked = routeRequests().filter { it.json["exclude_locations"] != null }
         assertEquals(3, asked.size)
         for (request in asked) {
@@ -1515,6 +1517,32 @@ class RouterTest {
     }
 
     private val ten = java.time.Instant.parse("2026-12-10T09:00:00Z").toEpochMilli()
+
+    @Test
+    fun `later departures keep stops and options and never fill a missing time with an untimed route`() = runTest {
+        http.on("/api/route/route") { request ->
+            when (request.json.at("date_time", "value").text) {
+                "2026-12-10T10:30" -> ok(summary)
+                "2026-12-10T11:00" -> error(442)
+                "2026-12-10T12:00" -> ok(summary.replace("450", "520"))
+                else -> throw AssertionError("unexpected retry")
+            }
+        }
+        val options = RouteOptions(avoidTolls = true)
+        val times = router.laterDepartures(listOf(ehrenfeld, dom, messe), options, ten, nearby = listOf(2))
+        assertEquals(listOf(ten + 1_800_000, ten + 3_600_000, ten + 7_200_000), times.keys.toList())
+        assertEquals(listOf(450.0, null, 520.0), times.values.toList())
+        assertEquals(3, http.requests.size)
+        for (request in routeRequests()) {
+            assertEquals(3, request.json["locations"]!!.jsonArray.size)
+            assertEquals(listOf(2), request.nearby)
+            assertEquals("0.0", request.json.at("costing_options", "auto", "use_tolls").text)
+            assertFalse(request.live)
+            assertEquals("1", request.json.at("date_time", "type").text)
+            assertEquals("none", request.json["directions_type"].text)
+            assertNull(request.json["alternates"])
+        }
+    }
 
     @Test
     fun `a car trip planned ahead goes at that time with the usual traffic, not today's`() = runTest {

@@ -341,6 +341,9 @@
     <string name="previousStep">Étape précédente</string>
     <string name="nextStep">Étape suivante</string>
     <string name="stepLength">Continuer sur %1$s</string>
+    <string name="compareDepartures">Comparer les heures de départ</string>
+    <string name="departureEstimatesNote">Votre trajet figure en premier. Seul « Partir maintenant » tient compte du trafic en direct disponible. Les trajets suivants peuvent emprunter d’autres routes. Leurs durées reposent sur les vitesses habituelles, sans prévisions de trafic ni fermetures en cours ou prévues.</string>
+    <string name="noDepartureEstimate">Indisponible</string>
     <string name="stopNavigation">Terminer</string>
     <string name="stopNumber">Étape %1$s</string>
     <string name="stopReached">Étape atteinte : %1$s</string>

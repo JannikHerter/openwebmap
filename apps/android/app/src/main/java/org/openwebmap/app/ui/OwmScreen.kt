@@ -222,6 +222,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val steps = ui.route?.takeIf { ui.panel == Panel.STEPS && !navigating }?.let {
         remember(IdentityKey(it.shape), IdentityKey(it.maneuvers)) { StepsState(it) }
     }
+    if (steps != null) LoadLaterDepartures(vm, steps, ui, prefs)
     val turn = steps?.point
     val previewing by rememberUpdatedState(turn != null)
     BackHandler(enabled = !navigating && ui.stack.size > 1) {
