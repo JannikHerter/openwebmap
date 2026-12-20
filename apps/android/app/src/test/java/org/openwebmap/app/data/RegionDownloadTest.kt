@@ -29,6 +29,7 @@ import org.openwebmap.app.core.offline.AreaRange
 import org.openwebmap.app.core.offline.AreaRanges
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.RangeRefused
+import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.offline.sha256
 import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayOutputStream
@@ -76,6 +77,17 @@ class RegionDownloadTest {
     private val map = "new".toByteArray() + shared + extra
     private val graph = member + packed + member + member + end
     private val afterCopy = member.size + packed.size
+
+    /** What `next` costs beside an installed `old`: its layout, then only what `old` lacks. */
+    private val gapsOnly = listOf(
+        "regions.json?layout=second all",
+        "second.b02.pmtiles?layout=1 bytes=0-2",
+        "second.b02.pmtiles?layout=1 bytes=${3 + shared.size}-${map.lastIndex}",
+        "second.b02.pois.pmtiles all",
+        "second.b02.routing.tar.gz?layout=1 bytes=0-${member.lastIndex}",
+        "second.b02.routing.tar.gz?layout=1 bytes=$afterCopy-${graph.lastIndex}",
+        "second.b02.search.sqlite all",
+    )
 
     private fun gzip(bytes: ByteArray) = ByteArrayOutputStream().also { out ->
         GZIPOutputStream(out).use { it.write(bytes) }
@@ -190,19 +202,32 @@ class RegionDownloadTest {
         install(old)
         assertEquals(listOf("regions.json?layout=first all", "first.a01.pmtiles?layout=1 all", "first.a01.routing.tar.gz?layout=1 all"), requests.toList())
         install(next)
-        assertEquals(listOf(
-            "regions.json?layout=second all",
-            "second.b02.pmtiles?layout=1 bytes=0-2",
-            "second.b02.pmtiles?layout=1 bytes=${3 + shared.size}-${map.lastIndex}",
-            "second.b02.pois.pmtiles all",
-            "second.b02.routing.tar.gz?layout=1 bytes=0-${member.lastIndex}",
-            "second.b02.routing.tar.gz?layout=1 bytes=$afterCopy-${graph.lastIndex}",
-            "second.b02.search.sqlite all",
-        ), requests.toList())
+        assertEquals(gapsOnly, requests.toList())
         val store = store()
         assertArrayEquals("old".toByteArray() + shared, store.mapFile(old).readBytes())
         store.delete(old.id)!!.join()
         assertFalse(folder.root.list()!!.any { it.startsWith(old.files) })
+        verify(store())
+    }
+
+    @Test
+    fun `an automatic update asks for the layout of the new build only and copies from a neighbour`() = runBlocking {
+        install(old)
+        val outdated = next.copy(built = "a00", poisBytes = 0, searchBytes = 0)
+        for ((ending, bytes) in listOf("pmtiles" to outdated.mapBytes, "routing.tar" to outdated.routingBytes)) {
+            RandomAccessFile(File(folder.root, "${outdated.files}.$ending"), "rw").use { it.setLength(bytes) }
+        }
+        File(folder.root, "installed.json").writeText(encodeRegions(listOf(old, outdated)))
+        requests.clear()
+        val store = store()
+        assertEquals(listOf(old, outdated), store.installed.value)
+        store.updateInstalled { true }
+        assertEquals(listOf("regions.json all") + gapsOnly, requests.toList())
+        assertEquals(listOf(old, next), store.installed.value)
+        assertNull(store.download.value)
+        assertFalse(folder.root.list()!!.any { it.startsWith(outdated.files) })
+        // … and has its own index: the next region can copy from it in turn
+        assertTrue(regionIndex(store.mapFile(next)).isFile && regionIndex(store.routingFile(next)).isFile)
         verify(store())
     }
 

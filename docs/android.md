@@ -1208,7 +1208,19 @@ or setting changes during a download, the app stops a transfer that is no longer
 Tap Download again to resume. The list of regions and the separate consent rules for areas
 around routes are unchanged.
 
-A download goes on with the app in the background: `offline/OfflineDownloadService`, a
+**Keep regions up to date** is off by default. Consent applies to this device and server.
+Changing servers turns it off. With at least one installed region and offline mode off,
+`offline/RegionUpdateJob` schedules a daily check that survives reboot. Android picks the
+time while charging with unmetered connectivity and sufficient storage. The app compares
+the public catalog locally, without recording usage or sending a list of installed regions.
+Only the selected server receives the requests for updated files. Temporary areas around
+routes are excluded, and so are [selected areas](#selected-areas): they are in no catalog, so
+a check would send their cells to the server every day. Updates run one at a time, leaving 200 MiB free without asking Android
+to clear caches. “Wi-Fi only” holds for them too, but a blocked or stopped check says nothing
+and waits for the next one. A rollback or a build that would remove search or extra POIs needs a manual
+update. Interrupted transfers can resume on the next check or by hand.
+
+A manual download goes on with the app in the background: `offline/OfflineDownloadService`, a
 foreground service of type `dataSync`, runs while it does (started by the tap on the app's
 screen; without it Android freezes the process soon after the app leaves the screen). Its
 notification shows the progress and a "Stop"; when the download arrives or fails, a

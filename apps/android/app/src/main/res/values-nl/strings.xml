@@ -210,6 +210,8 @@
     <string name="offlineWifiRequired">Download gestopt. Gebruik wifi zonder datalimiet of zet ‘Alleen via wifi’ uit.</string>
     <string name="offlineModeOff">Offline-modus is uit</string>
     <string name="offlineModeHint">Kaarten en routes van dit toestel, ook met verbinding. Ritten buiten zijn regio\'s vraagt de app nog bij je server aan.</string>
+    <string name="regionUpdates">Regio’s up-to-date houden</string>
+    <string name="regionUpdatesHint">Controleer dagelijks op je server of er updates zijn voor gedownloade regio’s. Alleen tijdens het opladen, op een netwerk zonder datalimiet en met genoeg ruimte. Gepauzeerd in de offlinemodus. Zelf gekozen gebieden worden niet bijgewerkt.</string>
     <string name="offlineNoMapHere">Offline: voor dit deel van de kaart is geen regio gedownload.</string>
     <string name="offlineNoneInstalled">Nog geen regio gedownload.</string>
     <string name="offlineNoRegions">Deze server biedt geen regio\'s voor offline gebruik.</string>

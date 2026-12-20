@@ -210,6 +210,8 @@
     <string name="offlineWifiRequired">Téléchargement arrêté. Utilisez un Wi-Fi sans limite de données ou désactivez « Wi-Fi uniquement ».</string>
     <string name="offlineModeOff">Mode hors ligne désactivé</string>
     <string name="offlineModeHint">Cartes et itinéraires depuis l\'appareil, même connecté. Les trajets hors de ses régions sont toujours demandés à votre serveur.</string>
+    <string name="regionUpdates">Tenir les régions à jour</string>
+    <string name="regionUpdatesHint">Vérifier chaque jour sur votre serveur les mises à jour des régions téléchargées. Uniquement en charge, sur un réseau sans limite de données et avec assez d’espace. En pause en mode hors ligne. Les zones que vous avez choisies ne sont pas mises à jour.</string>
     <string name="offlineNoMapHere">Hors ligne : aucune région téléchargée ne couvre cette partie de la carte.</string>
     <string name="offlineNoneInstalled">Aucune région téléchargée.</string>
     <string name="offlineNoRegions">Ce serveur ne propose pas de régions hors ligne.</string>
