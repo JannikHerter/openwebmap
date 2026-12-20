@@ -1,6 +1,8 @@
 package org.openwebmap.app.core.offline
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -34,9 +36,9 @@ fun interface RouteEngine {
  * "Doesn't answer" is: no connection, no answer within `PATIENCE_MS` (a dead zone, where the
  * phone still counts as connected), a gateway whose router is down (5xx), or something that is
  * no answer of a router at all (a hotel Wi-Fi's login page). After that the phone is asked
- * first for a minute: a reroute in a dead zone must not wait for the server every time. Not
- * after a long search that nobody is waiting for (`BackgroundSearch`): the next route would be
- * the phone's, without live traffic, because a bike route took the server six seconds.
+ * first for a minute: a reroute in a dead zone must not wait for the server every time.
+ * A long search that nobody is waiting for (`BackgroundSearch`) may only be waiting for its turn
+ * at the gateway: it says nothing of the server, and has the connection's own deadline.
  */
 class RoutingHttp(
     private val online: Http,
@@ -151,8 +153,26 @@ class RoutingHttp(
 
     private suspend fun inBackground(): Boolean = currentCoroutineContext()[BackgroundSearch] != null
 
+    private fun isDown(key: String): Boolean = nowMs() < (serverDownUntil[key] ?: 0L)
+
+    /**
+     * The server's answer to a search in the background, however long its turn takes, unless
+     * another request finds the server gone meanwhile (a dead zone): null then, for the phone.
+     */
+    private suspend fun queued(path: String, body: String, key: String): HttpResponse? = coroutineScope {
+        val answer = async { server(path, body) }
+        while (withTimeoutOrNull(LOOK_AGAIN_MS) { answer.join() } == null) {
+            if (isDown(key)) {
+                answer.cancel()
+                return@coroutineScope null
+            }
+        }
+        answer.await()
+    }
+
     /** The server's answer if it gives one in time and it is a router's; null otherwise. */
-    private suspend fun server(path: String, body: String, patienceMs: Long = PATIENCE_MS): HttpResponse? {
+    private suspend fun server(path: String, body: String): HttpResponse? {
+        val patienceMs = if (inBackground()) Long.MAX_VALUE else PATIENCE_MS
         val answer = try {
             withTimeoutOrNull(patienceMs) { online.postJson(path, body) }
         } catch (_: ApiException) {
@@ -165,14 +185,12 @@ class RoutingHttp(
         if (tilesFor(path, body).isEmpty()) return online.postJson(path, body)
         // The time without traffic can only be compared with the server's own route.
         // Don't send the request when the phone is routing, or queue it on the phone.
-        if (offlineFirst() || nowMs() < (serverDownUntil["${serverOf()} $path"] ?: 0L)) {
+        if (offlineFirst() || isDown("${serverOf()} $path")) {
             throw ApiException("routing on the phone")
         }
         // Keep the normal deadline and validation. Missing optional data leaves the next
-        // request free to try the server again. A search that may wait for its turn there has
-        // only the connection's deadline: the phone can't answer it instead.
-        val patienceMs = if (inBackground()) Long.MAX_VALUE else PATIENCE_MS
-        return server(path, body, patienceMs) ?: throw ApiException("no usable answer from the router")
+        // request free to try the server again.
+        return server(path, body) ?: throw ApiException("no usable answer from the router")
     }
 
     override suspend fun postJson(path: String, body: String): HttpResponse {
@@ -180,15 +198,16 @@ class RoutingHttp(
         val tiles = tilesFor(path, body).ifEmpty { return online.postJson(path, body) }
         if (offlineFirst()) return phone(tiles, path, body)
         val key = "${serverOf()} $path"
-        if (nowMs() < (serverDownUntil[key] ?: 0L)) {
+        if (isDown(key)) {
             // the server gave no answer a moment ago: the phone first. What the phone has no
             // way for is still asked of the server, which may be back
             val own = phone(tiles, path, body)
             if (own.ok) return own
             return server(path, body)?.also { serverDownUntil.remove(key) } ?: own
         }
+        if (inBackground()) return queued(path, body, key) ?: phone(tiles, path, body)
         server(path, body)?.let { return it }
-        if (!inBackground()) serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
+        serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
         return phone(tiles, path, body)
     }
 
@@ -212,6 +231,9 @@ class RoutingHttp(
 
         /** How long the server may take when the phone could answer itself. */
         const val PATIENCE_MS = 5_000L
+
+        /** How often a search in the background looks whether the server was found gone. */
+        private const val LOOK_AGAIN_MS = 1_000L
 
         /** How long the phone is asked first after the server gave no answer. */
         const val SERVER_DOWN_MS = 60_000L

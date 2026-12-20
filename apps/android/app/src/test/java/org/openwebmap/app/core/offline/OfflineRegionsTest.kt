@@ -1,8 +1,10 @@
 package org.openwebmap.app.core.offline
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -521,22 +523,36 @@ class OfflineRegionsTest {
     }
 
     @Test
-    fun `a long search waiting for its turn at the gateway says nothing of whether the server is up`() = runTest {
+    fun `a long search waiting for its turn at the gateway keeps the server's answer and says nothing of the server`() = runTest {
         val path = "/api/route/route"
         val turn = 20_000L
         http.on(path) {
             if (it.background) delay(turn)
             ok(serverRoute)
         }
-        // a tab's time: the phone's after the usual patience, as ever …
-        assertTrue(withContext(BackgroundSearch) { routing.postJson(path, request) }.local)
-        assertEquals(RoutingHttp.PATIENCE_MS, testScheduler.currentTime)
-        // … and the next route is still the server's, with live traffic
+        // a tab's time, and an extra alternative: when their turn comes, never the phone's
+        val late = async(BackgroundSearch) { listOf(routing.postJson(path, request), routing.postJsonToServer(path, request)) }
+        delay(RoutingHttp.PATIENCE_MS + 1)
+        // meanwhile the next route is still the server's, with live traffic
         assertFalse(routing.postJson(path, request).local)
+        assertTrue(late.await().none { it.local })
+        assertTrue(asked.isEmpty())
+        assertEquals(2 * turn, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `in a dead zone a long search goes to the phone as soon as the route finds the server gone`() = runTest {
+        val path = "/api/route/route"
+        http.on(path) { awaitCancellation() }
+        // the clock the minute after a failure is counted by
+        val start = now
+        val clock = launch { while (true) { now = start + testScheduler.currentTime; delay(100) } }
+        val tab = async(BackgroundSearch) { routing.postJson(path, request) }
+        assertTrue(routing.postJson(path, request).local)
         assertEquals(RoutingHttp.PATIENCE_MS, testScheduler.currentTime)
-        // an extra alternative, which the phone can't give: when its turn comes
-        assertFalse(withContext(BackgroundSearch) { routing.postJsonToServer(path, request) }.local)
-        assertEquals(RoutingHttp.PATIENCE_MS + turn, testScheduler.currentTime)
+        assertTrue(tab.await().local)
+        assertTrue(testScheduler.currentTime <= RoutingHttp.PATIENCE_MS + 1_000)
+        clock.cancel()
     }
 
     @Test

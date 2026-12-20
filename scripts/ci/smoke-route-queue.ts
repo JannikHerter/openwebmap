@@ -10,12 +10,14 @@
  */
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { type AddressInfo, connect } from "node:net";
-import { fileURLToPath } from "node:url";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const IMAGE = process.argv[2] ?? "caddy:2.11";
-const CADDYFILE = fileURLToPath(new URL("../../infra/caddy/Caddyfile", import.meta.url));
+const CADDYFILE = readFileSync(new URL("../../infra/caddy/Caddyfile", import.meta.url), "utf8");
 const NAME = `owm-route-queue-${process.pid}`;
 const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8" }).trim();
 
@@ -58,6 +60,12 @@ async function until(what: string, holds: () => boolean) {
   }
 }
 
+// without the limit on a search: it would free a place that was never given back
+const folder = mkdtempSync(join(tmpdir(), "owm-route-queue-"));
+const config = join(folder, "Caddyfile");
+check("a search may run for 15 s", CADDYFILE.includes("response_header_timeout 15s"));
+writeFileSync(config, CADDYFILE.replace("response_header_timeout 15s", ""));
+
 router.listen(0, "0.0.0.0");
 await once(router, "listening");
 try {
@@ -73,7 +81,7 @@ try {
       "-e",
       "TRAFFIC_UPSTREAM=127.0.0.1:1",
     ],
-    ...["-v", `${CADDYFILE}:/etc/caddy/Caddyfile:ro`, IMAGE],
+    ...["-v", `${config}:/etc/caddy/Caddyfile:ro`, IMAGE],
   );
   const gateway = `http://${docker("port", NAME, "8080/tcp").split("\n")[0]}`;
   for (let i = 0; i < 60; i++) {
@@ -112,18 +120,17 @@ try {
   await until("the next two", () => longOnes().length === 5 && open.size === 2);
   check("the next ones follow, two at a time", most <= 3);
 
-  // the two running and one that waits hang up: the last one gets its turn
-  const waiting = [1, 2, 3, 4, 5, 6].filter((n) => !arrived.includes(`long${n}`));
-  const last = waiting[1];
-  for (const n of hangUp.keys()) {
-    if (open.has(`long${n}`) || n === waiting[0]) hangUp.get(n)?.abort();
-  }
+  // one of the two running and one that waits hang up: the last one gets the only free place
+  const numbers = [...hangUp.keys()];
+  const [running, other] = numbers.filter((n) => open.has(`long${n}`));
+  const [waiting, last] = numbers.filter((n) => !arrived.includes(`long${n}`));
+  for (const n of [waiting, running]) hangUp.get(n ?? 0)?.abort();
   await until("the last one", () => open.has(`long${last}`));
-  open.get(`long${last}`)?.end("{}");
+  for (const n of [other, last]) open.get(`long${n}`)?.end("{}");
   const codes = await Promise.all(answers);
   check(
     "those that hang up make room for the last one",
-    codes.filter((c) => c === 200).length === 3 && codes.filter((c) => c === 0).length === 3,
+    codes.filter((c) => c === 200).length === 4 && codes.filter((c) => c === 0).length === 2,
   );
 
   // two phones in a tunnel: one lost its connection before all of its question was sent, the
@@ -164,6 +171,7 @@ try {
   } catch {
     // it never started
   }
+  rmSync(folder, { recursive: true });
   router.closeAllConnections();
   router.close();
 }
