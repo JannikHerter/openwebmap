@@ -349,7 +349,10 @@ private fun SearchField(vm: AppViewModel, query: String, target: SearchTarget, n
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            keyboardActions = KeyboardActions(onSearch = {
+                keyboard?.hide()
+                vm.submitSearch()
+            }),
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { vm.onQueryChange("") }) { OwmIcon(R.drawable.ic_close, stringResource(R.string.clearSearch)) }
@@ -459,7 +462,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                     PlaceRow(
                         place,
                         placeIcon(place),
-                        onClick = { choose(place) },
+                        onClick = { if (vm.canChooseResult(ui.query, place)) choose(place) },
                         // (from the place searched around, if it was)
                         trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
                     )

@@ -14,6 +14,32 @@ import java.util.concurrent.TimeUnit
 
 class SearchSessionTest : ViewModelTestBase() {
     @Test
+    fun `a preview can be chosen only while it fits and submit always asks for the exact text`() {
+        val path = "/api/search/api"
+        val answer = fixture("search/koelner-dom-native.json")
+        http.on(path) { ok(answer) }
+        vm.openSearch()
+        vm.onQueryChange("Kö")
+        vm.onQueryChange("Köl")
+        idle()
+        val place = vm.ui.value.results.first { it.id == "W4532022" }
+        assertEquals(Load.LOADING, vm.ui.value.searchLoad)
+        assertTrue(vm.canChooseResult("Köl", place))
+        vm.onQueryChange("Kölner X")
+        assertTrue(vm.ui.value.results.isEmpty())
+        assertTrue(!vm.canChooseResult("Köl", place))
+        vm.onQueryChange("Kölner Dom")
+        vm.submitSearch()
+        idle()
+        assertEquals(Load.DONE, vm.ui.value.searchLoad)
+        assertEquals("Kölner Dom", http.to(path).last().param("q"))
+        val requests = http.to(path).size
+        vm.submitSearch()
+        idle()
+        assertTrue(http.to(path).size > requests)
+    }
+
+    @Test
     fun `a repeat is instant but an open search gets fresh results after deep sleep`() {
         val path = "/api/search/api"
         val query = "Kölner Dom"
