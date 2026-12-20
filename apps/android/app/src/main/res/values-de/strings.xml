@@ -857,6 +857,8 @@
     <string name="streetPhotosHint">Blaue Linien zeigen, wo es Straßenfotos gibt: Tippen Sie auf eine, um sich umzusehen.</string>
     <string name="layerContours">Höhenlinien</string>
     <string name="noTrafficDelay">Keine Verzögerungen aus Live-Verkehrsdaten bekannt</string>
+    <string name="avoidsAClosure">Umfährt eine Straßensperrung</string>
+    <string name="avoidsClosure">Umfährt eine Sperrung auf %1$s</string>
     <string name="trafficPartlyUnknown">Für einen Teil dieser Route gibt es keine Live-Verkehrsdaten.</string>
     <string name="transitNotInBelgium">Öffentlicher Verkehr in Belgien ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Züge.</string>

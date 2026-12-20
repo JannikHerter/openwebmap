@@ -978,6 +978,26 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("compares the recorded drive with a closed road")
+    fun directionsExplainAClosureEvenWhenTheDetourCostsNoTime() {
+        val line = org.openwebmap.app.core.geo.encodePolyline(
+            listOf(COLOGNE, LngLat(6.955, 50.945), LngLat(6.945, 50.945), TRAM_STOP), 6,
+        )
+        fakeHttp().withoutClosures = """{"trip":{"summary":{"length":2,"time":402},"legs":[{"shape":${org.json.JSONObject.quote(line)}}]}}"""
+        fakeHttp().comparisonClosures = """{"features":[{"properties":{"id":"a","kind":"closure","active":true,
+            "blocking":true,"road":"K1","cause":"constructionWork"},
+            "geometry":{"type":"LineString","coordinates":[[6.954,50.945],[6.946,50.945]]}}]}"""
+        launch()
+        val vm = vm()
+        scenario!!.onActivity { vm.directionsTo(Place("test", "Rudolfplatz", TRAM_STOP)) }
+        val text = app.getString(R.string.avoidsClosure, "K1") + " · " + app.getString(R.string.causeConstruction)
+        waitForText(text)
+        scrollToInSheet("route-0")
+        compose.onNodeWithTag("avoidedClosure", useUnmergedTree = true).assertTextEquals(text).assertIsDisplayed()
+        compose.onNodeWithTag("noTrafficDelay", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
     fun directionsCanStartWhileLabelsLoadAndTheComparisonKeepsTheSelectedEvRoute() {
         org.junit.Assume.assumeFalse("holds optional router responses", live)
         app.container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }

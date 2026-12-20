@@ -1312,7 +1312,7 @@ internal fun EventDetails(event: TrafficEvent, load: Load, strings: AppStrings, 
     }
 }
 
-private fun causeLabel(cause: EventCause): Int = when (cause) {
+internal fun causeLabel(cause: EventCause): Int = when (cause) {
     EventCause.MAINTENANCE -> R.string.causeMaintenance
     EventCause.CONSTRUCTION -> R.string.causeConstruction
     EventCause.ACCIDENT -> R.string.causeAccident

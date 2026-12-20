@@ -29,6 +29,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
@@ -155,6 +156,111 @@ class RouterTest {
     }
 
     // ---- routes ----
+
+    @Test
+    fun `a different route only earns a closure explanation when lifting closures puts it on the blocked road`() = runTest {
+        val client = Router(http, { locale }, TrafficApi(http)) { "" }
+        val stops = listOf(LngLat(7.0, 51.0), LngLat(7.02, 51.0))
+        fun trip(points: List<LngLat>) = """{"summary":{"length":2,"time":180},"legs":[{"shape":${JsonPrimitive(encodePolyline(points, 6))}}]}"""
+        val straight = trip(stops)
+        // The exit ramp runs beside the closed road at first.
+        val detour = trip(listOf(stops.first(), LngLat(7.002, 51.0002), LngLat(7.01, 51.01), stops.last()))
+        var usual = straight
+        var through = trip(listOf(stops.first(), LngLat(7.01, 51.0), stops.last()))
+        http.on("/api/route/route") {
+            when {
+                !it.live -> ok("""{"trip":$usual}""")
+                it.through -> ok("""{"trip":$through}""")
+                else -> ok("""{"trip":$detour,"alternates":[{"trip":$straight}]}""")
+            }
+        }
+        val along = "/api/traffic/v1/events/along"
+        fun report(coords: String, flags: String = """"blocking":true""") =
+            """{"properties":{"id":"a","kind":"closure","active":true,"road":"K1","cause":"constructionWork",$flags},
+                "geometry":{"type":"LineString","coordinates":[$coords]}}"""
+        val onRoad = "[7.005,51],[7.015,51]"
+        var event = report("[7.0,51],[7.001,51],[7.02,51]")
+        http.on(along) { ok("""{"features":[$event]}""") }
+        suspend fun routes() = client.routes(stops, TravelMode.CAR, RouteOptions(), explainClosures = true)
+
+        val routes = routes()
+        assertEquals(listOf("K1", null), routes.map { it.avoidedClosure?.road })
+        assertEquals("constructionWork", routes.first().avoidedClosure?.cause)
+        assertEquals("1", http.to(along).single().param("closing"))
+        assertTrue(routeRequests().single { it.through }.live)
+
+        through = detour // a jam still diverts the drive with closures ignored
+        assertNull(routes().first().avoidedClosure)
+        through = straight
+        // A two-way closure drawn in reverse, starting at the turn onto the road.
+        event = report("[7.015,51],[7.005,51]")
+        usual = trip(listOf(stops.first(), LngLat(7.005, 50.999), LngLat(7.005, 51.0), stops.last()))
+        assertEquals("K1", routes().first().avoidedClosure?.road)
+        through = trip(stops.reversed())
+        assertNull(routes().first().avoidedClosure)
+        // A different live shape that still follows the reported road isn't an avoidance.
+        usual = trip(listOf(stops.first(), LngLat(7.01, 51.01), LngLat(7.015, 51.005), stops.last()))
+        event = report("[7.012,51.008],[7.018,51.002]")
+        assertNull(routes().first().avoidedClosure)
+        usual = straight
+        for (other in listOf(
+            report("[7.005,51.0002],[7.015,51.0002]"), // parallel road inside the warning radius
+            report("[7.005,51],[7.00586,51.00009],[7.0086,51.0008]"), // closed exit branching off the road
+            report("[7.01,51]"), // no direction
+            report(onRoad, """"penalized":true"""),
+            report(onRoad, """"blocking":true,"advisory":true"""),
+        )) {
+            event = other
+            assertNull(other, routes().first().avoidedClosure)
+        }
+        assertEquals(4, routeRequests().count { it.through })
+        usual = detour
+        val requests = http.to(along).size
+        assertNull(routes().first().avoidedClosure)
+        assertEquals(requests, http.to(along).size)
+    }
+
+    @Test
+    fun `road names and other routes are shown without waiting for the closure explanation`() = runTest {
+        val stops = listOf(LngLat(7.0, 51.0), LngLat(7.02, 51.0))
+        fun trip(points: List<LngLat>) = """{"summary":{"length":2,"time":180},"legs":[{"shape":${JsonPrimitive(encodePolyline(points, 6))}}]}"""
+        val straight = trip(stops)
+        val detour = trip(listOf(stops.first(), LngLat(7.01, 51.01), stops.last()))
+        val further = trip(listOf(stops.first(), LngLat(7.01, 50.98), stops.last()))
+        val held = CompletableDeferred<Unit>()
+        http.on("/api/route/route") {
+            when {
+                !it.live -> ok("""{"trip":$straight}""")
+                it.through -> {
+                    held.await()
+                    ok("""{"trip":$straight}""")
+                }
+                else -> ok("""{"trip":$detour,"alternates":[{"trip":$further}]}""")
+            }
+        }
+        http.on("/api/route/trace_attributes") { ok("""{"edges":[{"names":["B 312"],"length":2}]}""") }
+        http.on("/api/traffic/v1/events/along") {
+            ok("""{"features":[{"properties":{"id":"a","kind":"closure","active":true,"road":"K1","blocking":true},
+                "geometry":{"type":"LineString","coordinates":[[7.005,51],[7.015,51]]}}]}""")
+        }
+        val shown = mutableListOf<List<Route>>()
+        lateinit var final: List<Route>
+        val job = launch {
+            final = Router(http, { locale }, TrafficApi(http)) { "" }.routes(
+                stops, TravelMode.CAR, RouteOptions(), findMore = { true }, explainClosures = true,
+                onReady = { shown += it }, onProgress = { shown += it },
+            )
+        }
+        runCurrent()
+        assertEquals(1, routeRequests().count { it.through })
+        assertEquals(listOf(emptyList(), listOf("B312")), shown.map { it.first().via })
+        assertEquals(listOf(null, null), shown.last().map { it.avoidedClosure })
+        held.complete(Unit)
+        job.join()
+        assertEquals(listOf("K1", null), final.map { it.avoidedClosure?.road })
+        // the line on the screen stays the same one
+        assertSame(shown.first().first().shape, final.first().shape)
+    }
 
     @Test
     fun `an older server sending all directions for an estimate keeps the same line and time`() {

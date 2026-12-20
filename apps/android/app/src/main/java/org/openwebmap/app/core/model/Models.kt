@@ -208,6 +208,8 @@ data class Route(
      * destination): this route passes it. Shown with a warning, never taken by itself.
      */
     val passesClosure: Boolean = false,
+    /** A live closure on the usual route, confirmed by routing again with closures ignored. */
+    val avoidedClosure: TrafficEvent? = null,
     /**
      * The stops (their indexes) no car gets to, which the route reaches on a road nearby: so do
      * its alternatives.

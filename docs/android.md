@@ -211,6 +211,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   travel time are still loading. The other modes' times and the traffic comparison use
   Valhalla's `directions_type: "none"`, which keeps the line, length and time. A custom
   motorway speed still needs the individual turns to adjust their times.
+- **Avoided closures**. When the live drive differs from the usual route, the phone checks
+  for an active, blocking closure along the usual route and off the live one. Only if keeping
+  live speeds and lifting closures (`ignore_closures`) puts the drive back on that stretch in
+  the same direction does its card explain the detour and any known cause. Point reports alone
+  cannot establish direction. The footer gives warnings and restrictions priority.
 - **A car trip planned ahead** (leave at or arrive by a time, as in public transport): the
   usual traffic of that time instead of today's (Valhalla's `date_time`), the roadworks and
   closures scheduled then on the route, and "route around planned closures" (the closures the
