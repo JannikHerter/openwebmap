@@ -639,6 +639,7 @@
   "elevationProfile": "Yükseklik",
   "elevationSummary": "{up} m çıkış · {down} m iniş",
   "alongRoute": "Güzergâh boyunca",
+  "searchAlongDrive": "Güzergâh boyunca ara",
   "searchingAlong": "Güzergâh boyunca aranıyor…",
   "nothingAlong": "Bu güzergâhın yakınında bir şey bulunamadı.",
   "alongAt": "{dist} sonra",

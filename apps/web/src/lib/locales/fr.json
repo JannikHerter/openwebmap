@@ -639,6 +639,7 @@
   "elevationProfile": "Dénivelé",
   "elevationSummary": "{up} m de montée · {down} m de descente",
   "alongRoute": "Le long de l'itinéraire",
+  "searchAlongDrive": "Rechercher sur le trajet",
   "searchingAlong": "Recherche le long de l'itinéraire…",
   "nothingAlong": "Rien trouvé près de cet itinéraire.",
   "alongAt": "après {dist}",

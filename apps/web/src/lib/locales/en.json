@@ -639,6 +639,7 @@
   "elevationProfile": "Elevation",
   "elevationSummary": "{up} m up · {down} m down",
   "alongRoute": "Along the route",
+  "searchAlongDrive": "Search along route",
   "searchingAlong": "Searching along the route…",
   "nothingAlong": "Nothing found close to this route.",
   "alongAt": "after {dist}",

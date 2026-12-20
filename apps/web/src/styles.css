@@ -2793,6 +2793,69 @@ details[open] > summary:not(.plain)::after {
   outline: 2px solid var(--accent);
 }
 
+.nav-footer:has(.drive-search) .nav-eta {
+  min-inline-size: 0;
+}
+
+.nav-footer:has(.drive-search) .nav-eta > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.drive-search {
+  inline-size: min(440px, 94vw);
+  max-block-size: 90dvh;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 16px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.drive-search::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.drive-search :is(header, form, footer) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.drive-search h2 {
+  font-size: 1.15em;
+  margin: 0;
+}
+
+.drive-search form {
+  margin-block: 12px;
+}
+
+.drive-search input {
+  flex: 1;
+  min-inline-size: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 16px;
+}
+
+.drive-search article {
+  border-block-start: 1px solid var(--border);
+  padding-block: 12px;
+}
+
+.drive-search footer {
+  flex-wrap: wrap;
+  margin-block-start: 6px;
+  color: var(--ok);
+  font-weight: 600;
+}
+
 /* narrow phones (and the narrow footer of a landscape phone): "Re-centre" as an icon only, so
    arrival time, mute and end keep their room (the label stays for screen readers) */
 @media (max-width: 419px), (max-height: 480px) and (orientation: landscape) {

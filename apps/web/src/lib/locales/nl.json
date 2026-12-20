@@ -639,6 +639,7 @@
   "elevationProfile": "Hoogteprofiel",
   "elevationSummary": "{up} m omhoog · {down} m omlaag",
   "alongRoute": "Langs de route",
+  "searchAlongDrive": "Zoeken langs de route",
   "searchingAlong": "Zoeken langs de route…",
   "nothingAlong": "Niets gevonden vlak bij deze route.",
   "alongAt": "na {dist}",

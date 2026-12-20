@@ -711,6 +711,7 @@
   "elevationProfile": "الارتفاع",
   "elevationSummary": "{up} م صعودًا · {down} م نزولًا",
   "alongRoute": "على طول المسار",
+  "searchAlongDrive": "البحث على طول المسار",
   "searchingAlong": "جارٍ البحث على طول المسار…",
   "nothingAlong": "لم يُعثر على شيء قريب من هذا المسار.",
   "alongAt": "بعد {dist}",
