@@ -2861,7 +2861,7 @@ details[open] > summary:not(.plain)::after {
   inset-inline: 0;
   margin-inline: auto;
   inline-size: 3px;
-  block-size: 76px;
+  block-size: 48px;
   background: linear-gradient(white 65%, transparent);
   box-shadow: 0 1px 3px #081c3899;
 }

@@ -446,10 +446,16 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       main,
     ] as E;
   const plain: E = ["all", notTunnel, notBridge];
+  // The tiles group living streets with footways, but cars can use them.
+  const living: E = ["==", DETAIL, "living_street"];
+  const motor: E = ["any", ROAD, ["all", STREETLIKE, living]];
+  const tunnelPaths = o.driving3d ? [...SERVICE_PATHS, "living_street"] : SERVICE_PATHS;
+  const streetZoom = 15;
   // With a steep pitch MapLibre loads several tile zooms at once. A width
   // expression mixing feature data and zoom steps down at tile boundaries.
   // Group by size in the filter so width depends only on camera zoom.
-  function drivingRoads(id: string, filter: E) {
+  function drivingRoads(id: string, filter: E, normal: LayerSpecification[]) {
+    if (!o.driving3d) return normal;
     const size: E = [
       "case",
       ["has", "is_link"],
@@ -458,12 +464,12 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
     ];
     // Let wider roads cover the edges of side streets at junctions.
     const sizes = [...new Set(Object.values(STREET_WIDTH))].sort((a, b) => a - b);
-    return sizes.flatMap((px) =>
-      [false, true].map((casing) => {
+    const close = sizes.flatMap((px) =>
+      [true, false].map((casing) => {
         const width: E = ["interpolate", ["exponential", 2], ["zoom"], 14, px / 16, 20, px * 4];
         return line(
           `${id}_${px}${casing ? "_casing" : ""}`,
-          ["all", filter, ["==", size, px]],
+          ["all", filter, motor, ["==", size, px]],
           {
             "line-color": casing ? (o.dark ? "#a3b2c5" : "#f7fbff") : streetColor(o.dark),
             "line-width": casing ? linear(16, 0, 19, 1.4) : width,
@@ -471,30 +477,34 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
             ...(id === "roads_tunnels" && casing && { "line-dasharray": [3, 2] }),
           },
           { "line-cap": casing || id === "roads_bridges" ? "butt" : "round" },
+          streetZoom,
         );
       }),
     );
+    return [...normal.map((layer) => ({ ...layer, maxzoom: streetZoom })), ...close];
   }
   const out: LayerSpecification[] = [
     // tunnels: light, with a dashed outline
-    ...(o.driving3d
-      ? drivingRoads("roads_tunnels", ["all", ["has", "is_tunnel"], ROAD])
-      : [
-          line(
-            "roads_tunnels_casing",
-            ["all", ["has", "is_tunnel"], ROAD],
-            { "line-color": p.road.casing, "line-width": casingWidth, "line-dasharray": [3, 2] },
-            { "line-sort-key": sortKey },
-            12,
-          ),
-          line(
-            "roads_tunnels",
-            ["all", ["has", "is_tunnel"], ROAD],
-            { "line-color": p.road.tunnel, "line-width": roadWidth() },
-            { "line-cap": "round", "line-sort-key": sortKey },
-            12,
-          ),
-        ]),
+    ...drivingRoads(
+      "roads_tunnels",
+      ["has", "is_tunnel"],
+      [
+        line(
+          "roads_tunnels_casing",
+          ["all", ["has", "is_tunnel"], ROAD],
+          { "line-color": p.road.casing, "line-width": casingWidth, "line-dasharray": [3, 2] },
+          { "line-sort-key": sortKey },
+          12,
+        ),
+        line(
+          "roads_tunnels",
+          ["all", ["has", "is_tunnel"], ROAD],
+          { "line-color": p.road.tunnel, "line-width": roadWidth() },
+          { "line-cap": "round", "line-sort-key": sortKey },
+          12,
+        ),
+      ],
+    ),
     buildingLayer(o),
     // covered passages and footways in tunnels (shopping arcades, underpasses): faint, above
     // the buildings they run through
@@ -504,7 +514,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
         "all",
         ["has", "is_tunnel"],
         ["in", KIND, ["literal", ["path", "other"]]],
-        ["!", ["in", DETAIL, ["literal", SERVICE_PATHS]]],
+        ["!", ["in", DETAIL, ["literal", tunnelPaths]]],
       ],
       {
         "line-color": p.path.foot,
@@ -576,62 +586,60 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       { "line-cap": "round" },
       13,
     ),
-    ...(o.driving3d
-      ? drivingRoads("roads_drive", ["all", plain, ROAD])
-      : [
-          line(
-            "roads_minor_casing",
-            ["all", plain, MINOR],
-            {
-              "line-color": p.road.casing,
-              "line-width": casingWidth,
-              "line-opacity": linear(13, 0, 14, 1),
-            },
-            { "line-cap": "round" },
-            13,
-          ),
-          line(
-            "roads_minor",
-            ["all", plain, MINOR],
-            { "line-color": roadFill(p), "line-width": roadWidth() },
-            { "line-cap": "round", "line-sort-key": sortKey },
-            11,
-          ),
-          line(
-            "roads_major_casing",
-            ["all", plain, ["==", KIND, "major_road"]],
-            {
-              "line-color": roadCasing(p),
-              "line-width": casingWidth,
-              "line-opacity": linear(9, 0, 10, 1),
-            },
-            { "line-cap": "round", "line-sort-key": sortKey },
-            9,
-          ),
-          line(
-            "roads_major",
-            ["all", plain, ["==", KIND, "major_road"]],
-            { "line-color": majorFill(p), "line-width": roadWidth() },
-            { "line-cap": "round", "line-sort-key": sortKey },
-          ),
-          line(
-            "roads_highway_casing",
-            ["all", plain, ["==", KIND, "highway"]],
-            {
-              "line-color": roadCasing(p),
-              "line-width": casingWidth,
-              "line-opacity": linear(7, 0, 8, 1),
-            },
-            { "line-cap": "round", "line-sort-key": sortKey },
-            7,
-          ),
-          line(
-            "roads_highway",
-            ["all", plain, ["==", KIND, "highway"]],
-            { "line-color": majorFill(p), "line-width": roadWidth() },
-            { "line-cap": "round", "line-sort-key": sortKey },
-          ),
-        ]),
+    ...drivingRoads("roads_drive", plain, [
+      line(
+        "roads_minor_casing",
+        ["all", plain, MINOR],
+        {
+          "line-color": p.road.casing,
+          "line-width": casingWidth,
+          "line-opacity": linear(13, 0, 14, 1),
+        },
+        { "line-cap": "round" },
+        13,
+      ),
+      line(
+        "roads_minor",
+        ["all", plain, MINOR],
+        { "line-color": roadFill(p), "line-width": roadWidth() },
+        { "line-cap": "round", "line-sort-key": sortKey },
+        11,
+      ),
+      line(
+        "roads_major_casing",
+        ["all", plain, ["==", KIND, "major_road"]],
+        {
+          "line-color": roadCasing(p),
+          "line-width": casingWidth,
+          "line-opacity": linear(9, 0, 10, 1),
+        },
+        { "line-cap": "round", "line-sort-key": sortKey },
+        9,
+      ),
+      line(
+        "roads_major",
+        ["all", plain, ["==", KIND, "major_road"]],
+        { "line-color": majorFill(p), "line-width": roadWidth() },
+        { "line-cap": "round", "line-sort-key": sortKey },
+      ),
+      line(
+        "roads_highway_casing",
+        ["all", plain, ["==", KIND, "highway"]],
+        {
+          "line-color": roadCasing(p),
+          "line-width": casingWidth,
+          "line-opacity": linear(7, 0, 8, 1),
+        },
+        { "line-cap": "round", "line-sort-key": sortKey },
+        7,
+      ),
+      line(
+        "roads_highway",
+        ["all", plain, ["==", KIND, "highway"]],
+        { "line-color": majorFill(p), "line-width": roadWidth() },
+        { "line-cap": "round", "line-sort-key": sortKey },
+      ),
+    ]),
     // rail: grey with white dashes from z13 (main lines), trams and subways thinner
     line(
       "roads_rail",
@@ -694,29 +702,41 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
     ),
   ];
   // bridges: a dark outline, above everything on the ground
-  if (o.driving3d)
-    return out.concat(
-      drivingRoads("roads_bridges", ["all", ["has", "is_bridge"], ["any", ROAD, STREETLIKE]]),
-    );
   out.push(
-    line(
-      "roads_bridges_casing",
-      ["all", ["has", "is_bridge"], ["any", ROAD, STREETLIKE]],
-      { "line-color": p.road.bridgeCasing, "line-width": roadWidth(2) },
-      { "line-cap": "butt", "line-sort-key": sortKey },
-      12,
-    ),
-    line(
+    ...drivingRoads(
       "roads_bridges",
-      ["all", ["has", "is_bridge"], ["any", ROAD, STREETLIKE]],
-      {
-        "line-color": ["case", STREETLIKE, p.road.pedestrian, roadFill(p)],
-        "line-width": roadWidth(),
-      },
-      { "line-cap": "butt", "line-sort-key": sortKey },
-      12,
+      ["has", "is_bridge"],
+      [
+        line(
+          "roads_bridges_casing",
+          ["all", ["has", "is_bridge"], ["any", ROAD, STREETLIKE]],
+          { "line-color": p.road.bridgeCasing, "line-width": roadWidth(2) },
+          { "line-cap": "butt", "line-sort-key": sortKey },
+          12,
+        ),
+        line(
+          "roads_bridges",
+          ["all", ["has", "is_bridge"], ["any", ROAD, STREETLIKE]],
+          {
+            "line-color": ["case", STREETLIKE, p.road.pedestrian, roadFill(p)],
+            "line-width": roadWidth(),
+          },
+          { "line-cap": "butt", "line-sort-key": sortKey },
+          12,
+        ),
+      ],
     ),
   );
+  if (o.driving3d)
+    out.push(
+      line(
+        "roads_pedestrian_bridge",
+        ["all", ["has", "is_bridge"], STREETLIKE, ["!", living]],
+        { "line-color": p.road.pedestrian, "line-width": width(15, 2.8, 18, 11) },
+        {},
+        streetZoom,
+      ),
+    );
   return out;
 }
 

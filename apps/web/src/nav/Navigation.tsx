@@ -442,7 +442,7 @@ function JunctionSign({
   useEffect(() => {
     element.className = "junction-sign";
     element.setAttribute("aria-hidden", "true");
-    const sign = new gl.Marker({ element, anchor: "bottom", offset: [0, -115] })
+    const sign = new gl.Marker({ element, anchor: "bottom", offset: [0, -76] })
       .setLngLat(at)
       .addTo(map);
     return () => {

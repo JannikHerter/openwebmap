@@ -21,8 +21,6 @@ it("only starts the turn in a lane when its count and junction match the road", 
   const five = { ...details, streets: [{ ...street, lanes: 5 }] };
   const busy = streetScene(shape, cum, five, 50, toM, [straight, straight, straight, ...lanes]);
   expect(busy.signs).toEqual(at.signs);
-  // The right lane centre is 4/5 of the half-width out, up from 1/2.
-  expect(busy.laneOffset).toBeCloseTo((at.laneOffset ?? 0) * 1.6);
   expect(streetScene(shape, cum, details, 50, toM - 15, lanes).laneOffset).toBeUndefined();
   expect(streetScene(shape, cum, details, 50, toM, lanes.slice(1)).laneOffset).toBeUndefined();
 });

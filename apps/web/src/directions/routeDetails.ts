@@ -243,7 +243,8 @@ async function roadDetailsOf(
         previous = e.speed_limit;
         if (lanes >= 2 || e.traffic_signal || limit)
           streets.push({
-            roadClass: e.use === "ramp" ? "link" : (e.road_class ?? "minor"),
+            roadClass:
+              e.use === "ramp" || e.use === "turn_channel" ? "link" : (e.road_class ?? "minor"),
             fromM: offset + from,
             toM: offset + to,
             lanes,
