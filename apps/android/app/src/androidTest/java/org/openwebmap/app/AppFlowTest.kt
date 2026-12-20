@@ -2151,6 +2151,27 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("the zoo and its mapped facilities")
+    fun zooCardOpensAnAccessibleToiletWithoutPromisingFullAccessToTheZoo() {
+        launch()
+        val zoo = Place(
+            "W9393789", "Berlin Zoo", LngLat(13.3392306, 52.5084494), address = "Hardenbergplatz 8, Berlin",
+            category = "tourism=zoo", osmType = "way", osmId = 9393789, tags = mapOf("wheelchair" to "limited"),
+        )
+        val model = vm()
+        compose.runOnIdle { model.showPlace(zoo) }
+        val restroom = app.getString(R.string.accessibleToiletAt, "Elephant House Restroom")
+        waitForText(restroom)
+        compose.onNodeWithText(app.getString(R.string.wheelchairLimited)).assertExists()
+        compose.onNodeWithText(app.getString(R.string.wheelchairYes)).assertDoesNotExist()
+        scrollToInSheet(hasText(app.getString(R.string.accessibleToiletAt, "Kolibri")))
+        saveScreen("place-accessibility")
+        tap(hasText(restroom))
+        waitForText(app.getString(R.string.toiletAccessYes))
+        assertEquals("N690485727", model.ui.value.place?.id)
+    }
+
+    @Test
     fun aStopsCardShowsItsDeparturesAndAPlacesCardWhatIsKnownAboutIt() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()

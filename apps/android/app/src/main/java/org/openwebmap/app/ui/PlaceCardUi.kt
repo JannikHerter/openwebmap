@@ -131,7 +131,6 @@ private val ATTRIBUTE_ICONS = mapOf(
     "wifi" to R.drawable.ic_wifi,
     "card" to R.drawable.ic_card,
     "info" to R.drawable.ic_info,
-    "wheelchair" to R.drawable.ic_accessibility,
 )
 
 /** "Restaurant · Italian", then the place's features as small labels (web: the card's subtitle and place-attributes). */
