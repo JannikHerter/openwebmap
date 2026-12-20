@@ -284,6 +284,83 @@ test("the selected route starts first and late labels don't repeat its map match
   expect(await count("pedestrian")).toBe(2);
 });
 
+test("returning to Bike or Walk keeps complete directions but checks live reports again", async ({
+  page,
+}) => {
+  const now = Date.now();
+  await page.clock.setFixedTime(new Date(now));
+  const [trip, alternative] = [recorded.trip, recorded.trochtelfingen.trip].map((t) => ({
+    ...t,
+    legs: t.legs.map((leg) => ({ ...leg, elevation: [42, 48, 45] })),
+  }));
+  const full: string[] = [];
+  const traces: string[] = [];
+  let reports = 0;
+  let offline = false;
+  await page.route("**/api/traffic/v1/events/along?*", (route) => {
+    reports++;
+    return route.fulfill({ json: { type: "FeatureCollection", features: [] } });
+  });
+  await page.route("**/api/route/route", (route) => {
+    const body = route.request().postDataJSON();
+    if (body.alternates) {
+      full.push(body.costing);
+      if (offline) return route.fulfill({ status: 503 });
+    }
+    return route.fulfill({ json: { trip, alternates: [{ trip: alternative }] } });
+  });
+  await page.route("**/api/route/trace_attributes", (route) => {
+    const body = route.request().postDataJSON();
+    traces.push(body.costing);
+    const first = body.encoded_polyline === trip?.legs[0]?.shape;
+    const path = first ? trip : alternative;
+    const names = [first ? body.costing : "Park"];
+    return route.fulfill({
+      json: { edges: [{ names, surface: "paved", length: path?.summary.length }] },
+    });
+  });
+  const ready = async (mode: string) => {
+    await expect(page.locator(".route-via")).toHaveText([new RegExp(mode), /Park/]);
+    await expect(page.locator(".breakdowns")).toContainText("Paved");
+    await expect(page.locator(".start-button")).toBeEnabled();
+  };
+  await page.goto("/?dir=9.402225,48.234986;9.211414,48.491951&mode=bicycle");
+  await ready("bicycle");
+  const steps = await page.locator(".maneuvers").textContent();
+  await page.locator(".route-option").last().click();
+  await expect(page.locator(".route-option.selected")).toContainText("Park");
+  const walk = page.locator("[data-mode=pedestrian]");
+  const bike = page.locator("[data-mode=bicycle]");
+  await walk.click();
+  await ready("pedestrian");
+  const before = { full: full.length, traces: traces.length, reports };
+
+  await page.clock.setFixedTime(new Date(now + 40_000));
+  await walk.press("ArrowLeft");
+  await expect(bike).toBeFocused();
+  await ready("bicycle");
+  await expect(page.locator(".route-option.selected")).toContainText("bicycle");
+  expect(await page.locator(".maneuvers").textContent()).toBe(steps);
+  await walk.click();
+  await ready("pedestrian");
+  await expect.poll(() => reports).toBe(before.reports + 2);
+  expect(full).toHaveLength(before.full);
+  expect(traces).toHaveLength(before.traces);
+
+  // Hits don't extend the lifetime and a failed refresh can't fall back to the old route.
+  await page.clock.setFixedTime(new Date(now + 61_000));
+  await bike.click();
+  await ready("bicycle");
+  expect(full.slice(before.full)).toEqual(["bicycle"]);
+  offline = true;
+  await page.locator(".refresh-route").click();
+  await expect(page.locator(".maneuvers")).toHaveCount(0);
+  offline = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await ready("bicycle");
+  expect(full.slice(before.full)).toEqual(["bicycle", "bicycle", "bicycle"]);
+});
+
 // A different comparison route should trigger a check for avoided closures.
 const baseline = encodePolyline(
   [
