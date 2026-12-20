@@ -77,7 +77,7 @@ http://:8080 {$OWM_SITE} {
 	# A long bike or walking search that nobody is waiting for (another tab's time, extra
 	# alternatives: web valhalla.ts, Android Router.kt) says so in X-Owm-Lane. It can take
 	# 3-15 s, and a handful of them held every worker thread of Valhalla while everybody else's
-	# route waited. So only VALHALLA_BACKGROUND_SEARCHES of them run at once (half of
+	# route waited. So only VALHALLA_BACKGROUND_SEARCHES of them run at once (two fewer than
 	# VALHALLA_THREADS), and the others wait here, in the order they came. One whose client
 	# hangs up leaves the queue, or is stopped. The 15 s are for the search alone, as long as
 	# clients used to wait for it. Not marked, so never in this queue: what somebody waits
@@ -93,11 +93,11 @@ http://:8080 {$OWM_SITE} {
 			header_down -Access-Control-Allow-Origin
 			# A place in the queue is for a search, not for a phone's connection: take the
 			# question in and the answer off Valhalla whole. Otherwise two phones that went into
-			# a tunnel while they were sent 80 kB would keep both places for minutes.
+			# a tunnel while they were sent 80 kB would keep two places for minutes.
 			request_buffers 64KiB
 			response_buffers 4MiB
 			transport http {
-				max_conns_per_host {$VALHALLA_BACKGROUND_SEARCHES:2}
+				max_conns_per_host {$VALHALLA_BACKGROUND_SEARCHES:4}
 				response_header_timeout 15s
 			}
 		}

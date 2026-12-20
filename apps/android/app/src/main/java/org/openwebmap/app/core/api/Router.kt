@@ -7,8 +7,6 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
@@ -645,9 +643,6 @@ fun routeLimitM(mode: TravelMode, options: RouteOptions): Double =
  */
 private const val LONG_SEARCH_M = 40_000.0
 
-/** How many of one trip's extra searches are asked for at once then (web: valhalla.ts). */
-private const val LONG_SEARCHES_AT_ONCE = 2
-
 /** Whether the router can take seconds for this trip (never by car). */
 internal fun isLongSearch(mode: TravelMode, waypoints: List<LngLat>): Boolean =
     mode != TravelMode.CAR && lineLength(waypoints) > LONG_SEARCH_M
@@ -1078,8 +1073,8 @@ class Router(
      * Routes without stops: the alternatives Valhalla didn't give (it gave one route in
      * `listed`, the answer of `routes`), found by asking again with one spot of the best route
      * excluded, and for bikes and walks also weighed another way, a few requests in parallel
-     * (Alternatives.kt; fewer for a long trip, `LONG_SEARCHES_AT_ONCE`). With their "via"
-     * labels; ids go on from the listed ones. Best effort: nothing when a request fails, and nothing for routes
+     * (Alternatives.kt). With their "via" labels; ids go on
+     * from the listed ones. Best effort: nothing when a request fails, and nothing for routes
      * the phone's own router computed (no traffic, and its battery). A car trip planned ahead
      * ([planned], as given to `routes`) asks at that time, without live traffic; none when its
      * planned closures are avoided (only those along the best route were looked up).
@@ -1122,16 +1117,13 @@ class Router(
         // the spots, and bike and walking trips weighed another way too
         val asks = exclusionSpots(best, mode = mode).map { listOf(it) to emptyMap<String, Double>() } +
             reweighed(mode).map { emptyList<ExcludedSpot>() to it }
-        val turns = Semaphore(if (isLongSearch(mode, waypoints)) LONG_SEARCHES_AT_ONCE else maxOf(1, asks.size))
         val answers = asks.map { (exclude, weights) ->
             async {
                 try {
-                    turns.withPermit {
-                        request(
-                            waypoints, mode, options, live = planned == null, alternates = 0, exclude = exclude, purpose = Purpose.ALTERNATIVE,
-                            planned = planned, weights = weights, elevation = true,
-                        )
-                    }
+                    request(
+                        waypoints, mode, options, live = planned == null, alternates = 0, exclude = exclude, purpose = Purpose.ALTERNATIVE,
+                        planned = planned, weights = weights, elevation = true,
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

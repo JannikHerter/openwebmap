@@ -96,8 +96,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   labels, as Google shows them, not "quietest" or "flattest": nothing checks that one is. In a
   wheelchair an answer over steps or an escalator is dropped, and none are asked when the
   best route keeps steps it couldn't go round. Over 40 km these searches take seconds each:
-  the app then sends two at a time, marked like the Bike and Walk tabs' times as something
-  nobody waits for, and the gateway queues them so that other people's routes pass
+  the app then marks them, like the Bike and Walk tabs' times, as something nobody waits for,
+  and the gateway queues them so that other people's routes pass
   ([hosting.md](hosting.md#router-queue)). The "fastest" badge goes to the quickest
   route shown, not to the router's first (Android Auto's car list still badges the first). The
   Android app does the same (`core/api/Alternatives.kt`).

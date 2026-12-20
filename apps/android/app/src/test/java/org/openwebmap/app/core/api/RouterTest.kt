@@ -417,35 +417,23 @@ class RouterTest {
         assertEquals("0.5", mainRoads.json.at("costing_options", "bicycle", "use_ferry").text)
     }
 
-    /** A bike trip with its extra searches: which of them were marked, and how many ran at once. */
-    private suspend fun bikeTrip(to: LngLat): Pair<List<Request>, Int> {
+    /** The searches of a bike trip with its alternatives. */
+    private suspend fun bikeTrip(to: LngLat): List<Request> {
         http.requests.clear()
         answerMuenster()
-        var running = 0
-        var most = 0
-        http.on("/api/route/route") {
-            most = maxOf(most, ++running)
-            delay(100)
-            running--
-            null // the recorded answer
-        }
         val waypoints = listOf(muensterHbf, to)
         assertEquals(2, router.moreAlternatives(router.routes(waypoints, TravelMode.BIKE, RouteOptions()), waypoints, RouteOptions()).size)
         assertEquals(6, routeRequests().size)
-        return routeRequests() to most
+        return routeRequests()
     }
 
     @Test
-    fun `a long ride's extra searches leave the router to others, two at a time, and not the ride itself`() = runTest {
+    fun `a long ride's extra searches leave the router to others, not the ride itself`() = runTest {
         // Münster → Köln, 130 km (answered with the short ride: only the distance asked counts)
-        val (asked, most) = bikeTrip(dom)
+        val asked = bikeTrip(dom)
         assertFalse(asked.first().background)
         assertTrue(asked.drop(1).all { it.background })
-        assertEquals(2, most)
-        // a short one: all at once, in nobody's queue
-        val (near, together) = bikeTrip(schloss)
-        assertTrue(near.none { it.background })
-        assertEquals(5, together)
+        assertTrue(bikeTrip(schloss).none { it.background })
     }
 
     /** A trip with steps on its second maneuver. */

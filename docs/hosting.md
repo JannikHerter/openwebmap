@@ -356,34 +356,52 @@ again, set `LD_PRELOAD: ""` in its environment.
 
 Bike and walking routes have no road hierarchy in Valhalla, so a long one takes seconds
 (Köln–Frankfurt by bike: 12.6 s on openwebmap.org, the same trip by car 0.25 s), and Valhalla
-works on `VALHALLA_THREADS` requests at a time (4). Most of those long searches are ones nobody
+works on `VALHALLA_THREADS` requests at a time. Most of those long searches are ones nobody
 waits for: the times on the Bike and Walk tabs, also when somebody looks up a drive, and up to
-five extra searches for alternatives. One person's long ride held every thread, and everybody
-else's route waited for seconds.
+five extra searches for alternatives. With four threads one person's long ride held them all,
+and everybody else's route waited for seconds.
 
 So the clients mark these searches (`X-Owm-Lane: background`; web `valhalla.ts`, Android
 `Router.kt`: bike and walking, over 40 km in a straight line), and the gateway passes on
-`VALHALLA_BACKGROUND_SEARCHES` of them at a time (2). The others wait in the gateway, in the
-order they came. Everything else goes straight to Valhalla as before: the route of the selected
-tab, every car route, shorter trips, map matching and the transit service.
+`VALHALLA_BACKGROUND_SEARCHES` of them at a time (4, as many as Valhalla had threads before).
+The others wait in the gateway, in the order they came. Everything else goes straight to
+Valhalla: the route of the selected tab, every car route, shorter trips, map matching and the
+transit service. Two of the six threads are always left for it.
 
-- Change it with `VALHALLA_THREADS`: about half of them, at least 1. With as many as there are
-  threads, the queue protects nobody.
+- Keep `VALHALLA_BACKGROUND_SEARCHES` two below `VALHALLA_THREADS`. With as many as there are
+  threads, the queue protects nobody. With four threads and two searches, a cyclist who is alone
+  waits about 1.5 s longer for the alternatives (9.2 instead of 7.7 s).
+- The two extra threads cost Valhalla 0.2 GB of memory when idle and 0.4 GB under load (0.43
+  instead of 0.23, 0.71 instead of 0.31, after about 100 long searches). Where that is too much: `VALHALLA_THREADS=4` and
+  `VALHALLA_BACKGROUND_SEARCHES=2`.
 - The gateway stops a search that has run for 15 s, as the clients did. They wait up to 45 s,
   because the time in the queue comes on top.
 - A search whose client hangs up leaves the queue, or is stopped if it runs.
 - An older app sends no mark and an older gateway ignores it: both work as before.
 
-Measured on 2026-12-20 on a busy development machine (4 threads), four runs each of three
-people within three seconds: a bike trip Nürnberg–Ulm and two long drives.
+Measured on 2026-12-20 on a busy development machine (12 cores), four threads without the queue
+(before) and six with it (after) in turns. The cyclist rides Nürnberg–Ulm. Three people (one of
+them by bike) come within three seconds, five (three by bike) within five seconds:
 
 | | before | after |
 |---|---|---|
-| Somebody else's 3 km car route, slowest | 3.2–6.0 s | 0.2–0.3 s |
-| The two drives with their alternatives | 0.9–6.9 s, mostly over 4.5 | 0.5–1.0 s |
-| The drives' Bike tab (its time) | 6.2–11.0 s | 5.7–15.5 s |
-| The cyclist's alternatives | 7.4–9.6 s | 14.7–21.5 s |
-| The cyclist's alternatives, nobody else there | 6.4–7.6 s | 8.2–9.0 s |
+| A lone cyclist's alternatives, mean of 8 runs | 6.8 s | 6.9 s |
+| … 4 runs each with Valhalla held to 8 and to 4 cores | 6.9 and 7.9 s | 7.1 and 7.9 s |
+| Somebody else's 3 km car route meanwhile, slowest | 1.6–3.0 s | 0.1–0.3 s |
+| Three people: somebody else's 3 km car route, slowest | 4.5–5.9 s | 0.3–0.6 s |
+| … the two drives with their alternatives | 1.3–10.5 s | 0.9–1.4 s |
+| … the cyclist's alternatives | 13.3–14.8 s | 8.7–9.0 s |
+| … the drives' Bike tab (its time) | 6.6–10.3 s | 8.3–11.6 s |
+| Five people: somebody else's 3 km car route, slowest | 5.6 s | 1.1 s |
+| … the cyclists' alternatives | 10.3–12.1 s | 9.3–13.9 s |
+| … the drives' Bike tab (its time) | 5.9–12.2 s, missing in 2 of 3 runs | 7.1–16.5 s, never missing |
+
+**What it costs:** the router does the same work, so when several people search long trips at the
+same moment, some of what nobody waits for comes later: a Bike tab's time by 1–4 s. On four
+cores the cyclist's alternatives also take longer while others ask for routes all the time (10.6
+instead of 8.3 s), because those routes now get their share of the processor. The routes and
+times are the same ones. A route somebody has opened is never queued, so several long bike
+routes opened in the same moment can still fill the router.
 
 `scripts/ci/smoke-route-queue.ts` checks the queue on every PR.
 

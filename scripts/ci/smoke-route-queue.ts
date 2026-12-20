@@ -2,9 +2,9 @@
 /**
  * Checks the gateway's queue for long bike and walking searches that nobody is waiting for
  * (`X-Owm-Lane: background`, infra/caddy/Caddyfile) with the real Caddyfile in front of a
- * stand-in for Valhalla that answers when told to: only two reach the router at once, everybody
- * else's route passes them, and one whose client hangs up or stops reading makes room for the
- * next.
+ * stand-in for Valhalla that answers when told to: only so many (two here) reach the router at
+ * once, everybody else's route passes them, and one whose client hangs up or stops reading
+ * makes room for the next.
  *
  *   node scripts/ci/smoke-route-queue.ts [<Caddy image>]   (smoke-gateway.sh runs it)
  */
@@ -80,6 +80,8 @@ try {
       `VALHALLA_UPSTREAM=host.docker.internal:${port}`,
       "-e",
       "TRAFFIC_UPSTREAM=127.0.0.1:1",
+      "-e",
+      "VALHALLA_BACKGROUND_SEARCHES=2",
     ],
     ...["-v", `${config}:/etc/caddy/Caddyfile:ro`, IMAGE],
   );
