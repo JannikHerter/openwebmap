@@ -55,7 +55,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.toColorInt
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.Fare
 import org.openwebmap.app.core.api.preferredTrip
@@ -582,10 +587,16 @@ internal fun TripStopsDialog(vm: AppViewModel, departure: Departure, server: Str
     var stops by remember { mutableStateOf<TripStops?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    LaunchedEffect(departure, server, attempt) {
-        failed = false
-        stops = vm.tripStops(departure, server)
-        failed = stops == null
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(departure, server, owner, attempt) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                val latest = vm.tripStops(departure, server)
+                if (latest != null) stops = latest
+                failed = latest == null
+                delay(DEPARTURES_REFRESH_MS)
+            }
+        }
     }
     Dialog(onDismissRequest = onClose) {
         Surface(shape = MaterialTheme.shapes.extraLarge) {
@@ -603,10 +614,15 @@ internal fun TripStopsDialog(vm: AppViewModel, departure: Departure, server: Str
                 HorizontalDivider()
                 val trip = stops
                 when {
-                    trip != null -> TripStopList(trip, departure.vehicle)
+                    trip != null -> {
+                        if (failed) {
+                            Text(stringResource(R.string.departuresStale), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+                        }
+                        TripStopList(trip, departure.vehicle)
+                    }
                     failed -> Column(Modifier.padding(16.dp)) {
                         Text(stringResource(R.string.tripStopsUnavailable))
-                        TextButton(onClick = { attempt++ }) { Text(stringResource(R.string.tryAgain)) }
+                        TextButton(onClick = { failed = false; attempt++ }) { Text(stringResource(R.string.tryAgain)) }
                     }
                     else -> Text(stringResource(R.string.loading), Modifier.padding(16.dp))
                 }

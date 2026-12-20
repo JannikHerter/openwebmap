@@ -223,7 +223,7 @@ data class TransitPlan(
 
 data class Departure(
     val tripId: String,
-    val stopId: String?,
+    val stationId: String?,
     /** Planned and expected departure (epoch ms). */
     val scheduled: Long,
     val expected: Long,
@@ -491,13 +491,16 @@ internal fun parsePlan(res: MotisPlanResponse): TransitPlan {
     return TransitPlan(itineraries, walk, res.previousPageCursor?.takeIf { it.isNotEmpty() }, res.nextPageCursor?.takeIf { it.isNotEmpty() })
 }
 
+// Match across real-time platform changes, but never by a potentially shared name.
+private fun MotisPlace.stationId() = parentId?.takeIf { it.isNotBlank() } ?: stopId
+
 internal fun parseDepartures(res: MotisStopTimesResponse): List<Departure> = res.stopTimes.map { st ->
     val p = st.place
     val vehicle = vehicleKind(st.mode)
     val color = cssColor(st.routeColor) ?: DEFAULT_LINE_COLORS.getValue(vehicle)
     Departure(
         tripId = st.tripId,
-        stopId = p.stopId,
+        stationId = p.stationId(),
         scheduled = parseTime(p.scheduledDeparture ?: p.departure) ?: 0,
         expected = parseTime(p.departure ?: p.scheduledDeparture) ?: 0,
         delayMin = if (st.realTime) delayMin(p.departure, p.scheduledDeparture) else null,
@@ -509,7 +512,7 @@ internal fun parseDepartures(res: MotisStopTimesResponse): List<Departure> = res
         textColor = lineTextColor(color, cssColor(st.routeTextColor)),
         track = platformOf(p.track, p.scheduledTrack, p.description),
         trackChanged = !p.track.isNullOrEmpty() && !p.scheduledTrack.isNullOrEmpty() && p.track != p.scheduledTrack,
-        cancelled = st.cancelled || st.tripCancelled || p.cancelled == true,
+        cancelled = st.cancelled || st.tripCancelled,
         stopName = p.name,
     )
 }
@@ -522,11 +525,13 @@ data class TripStops(val calls: List<TripCall>, val boarding: Int)
 
 // Each event has its own source. Even on a live trip some times are just the timetable.
 private fun callTime(schedule: String?, time: String?, reason: String?): CallTime {
+    val scheduled = parseTime(schedule)
     val updated = when (reason) {
         "OBSERVED", "PREDICTED", "PROPAGATED" -> parseTime(time)
+        "INCONSISTENT_RT" -> parseTime(time)?.takeUnless { it == scheduled }
         else -> null
     }
-    return CallTime(parseTime(schedule) ?: if (reason == "NO_RT_DATA") parseTime(time) else null, updated, reason == "OBSERVED")
+    return CallTime(scheduled, updated, reason == "OBSERVED")
 }
 
 internal fun tripStops(trip: MotisItinerary, departure: Departure): TripStops? {
@@ -536,12 +541,11 @@ internal fun tripStops(trip: MotisItinerary, departure: Departure): TripStops? {
     val places = listOf(leg.from) + leg.intermediateStops.orEmpty() + leg.to
     val boarding = places.indices.singleOrNull { i ->
         val p = places[i]
-        !p.stopId.isNullOrBlank() && p.stopId == departure.stopId && parseTime(p.scheduledDeparture) == departure.scheduled
+        p.stationId() == departure.stationId && parseTime(p.scheduledDeparture) == departure.scheduled
     } ?: return null
-    val calls = places.mapIndexed { i, p ->
-        val cancelled = leg.cancelled == true || p.cancelled == true || (i == boarding && departure.cancelled)
+    val calls = places.map { p ->
         TripCall(
-            stopOf(p).copy(cancelled = cancelled),
+            stopOf(p).copy(cancelled = leg.cancelled == true || p.cancelled == true),
             callTime(p.scheduledArrival, p.arrival, p.arrivalTimestampReason),
             callTime(p.scheduledDeparture, p.departure, p.departureTimestampReason),
         )
@@ -796,7 +800,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     }
 
     suspend fun trip(departure: Departure): TripStops? {
-        if (departure.tripId.isBlank() || departure.stopId.isNullOrBlank()) return null
+        if (departure.tripId.isBlank() || departure.stationId.isNullOrBlank()) return null
         val trip = get<MotisItinerary>(
             "/api/transit/v6/trip",
             listOf("tripId" to departure.tripId, "language" to language()),

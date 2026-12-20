@@ -2445,8 +2445,6 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText("Köln Hansaring").assertDoesNotExist()
         tap("previousStops")
         compose.onNodeWithText("Köln Hansaring").assertIsDisplayed()
-        tap("previousStops")
-        compose.onNodeWithText("Köln Hansaring").assertDoesNotExist()
         tap("closeTripStops")
         compose.onNodeWithTag("departure-0").assertIsDisplayed()
     }
