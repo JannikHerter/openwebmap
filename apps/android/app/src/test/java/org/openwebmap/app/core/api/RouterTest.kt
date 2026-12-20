@@ -525,6 +525,8 @@ class RouterTest {
         assertEquals(450.0, route.baselineTimeS)
         assertEquals(2, routeRequests().size)
         val (live, baseline) = routeRequests()
+        assertEquals("true", live.json["admin_crossings"].text)
+        assertNull(baseline.json["admin_crossings"])
         assertNull(live.json["directions_type"])
         assertEquals("none", baseline.json["directions_type"].text)
         assertEquals(listOf("freeflow", "constrained", "predicted", "current"), live.speedTypes())
@@ -545,6 +547,26 @@ class RouterTest {
             assertEquals("0.5", json.at("costing_options", "auto", "use_highways").text)
             assertEquals("0.5", json.at("costing_options", "auto", "use_ferry").text)
         }
+    }
+
+    @Test
+    fun `a border can be between stops or partway through a leg but a canton change is domestic`() {
+        fun leg(vararg codes: String) = VLeg(shape = "??okhB?", summary = VSummary(admins = codes.map(::VAdmin)))
+        fun crosses(vararg legs: VLeg) = toRoute(VTrip(legs.toList()), "r", TravelMode.CAR) { "" }.crossesBorder
+        assertFalse(crosses(leg("CH", "CH")))
+        assertFalse(crosses(leg("CH", "")))
+        assertTrue(crosses(leg("CH"), leg("DE")))
+        assertTrue(crosses(leg("AT", "DE", "AT")))
+    }
+
+    @Test
+    fun `a gap in country data needs a point clearly inside the other country`() {
+        val trip = lenientJson.decodeFromString<VResponse>(fixture("route/zuerich-bregenz.json")).trip!!
+        assertTrue(toRoute(trip, "r", TravelMode.CAR) { "" }.crossesBorder)
+        // Along the Rhine at the edge of the simplified Austrian outline.
+        val near = org.openwebmap.app.core.geo.encodePolyline(listOf(LngLat(9.60, 47.45), LngLat(9.645, 47.434)), 6)
+        val domestic = trip.copy(legs = listOf(trip.legs.single().copy(shape = near)))
+        assertFalse(toRoute(domestic, "r", TravelMode.CAR) { "" }.crossesBorder)
     }
 
     @Test

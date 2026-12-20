@@ -1294,6 +1294,7 @@ private fun RouteCard(
                 if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")
                 if (route.hasToll) add(stringResource(R.string.routeHasToll))
                 if (route.hasFerry) add(stringResource(R.string.routeHasFerry))
+                if (route.crossesBorder) add(stringResource(R.string.routeCrossesBorder))
             }
             if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (route.timeRestricted) {
@@ -1596,6 +1597,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         evStops = ev?.stops?.size,
         reports = reports,
         zone = zone != null,
+        crossesBorder = route.crossesBorder,
     )
     @Composable
     fun same(text: Int, icon: Int = R.drawable.ic_warning, serious: Boolean = false) =
@@ -1615,6 +1617,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         )
         // (near: the reports are those within reach of the line, the other carriageway included)
         FooterKind.CLOSURE -> same(R.string.closureOnRoute, serious = true)
+        FooterKind.BORDER -> same(R.string.routeCrossesBorder)
         FooterKind.EV_NO_CHARGER -> FooterNote(
             R.drawable.ic_charging, stringResource(R.string.evNoChargerShort), stringResource(R.string.evNoCharger), serious = true,
         )
