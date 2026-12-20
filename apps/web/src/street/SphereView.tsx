@@ -25,8 +25,9 @@ export interface View {
 /** How far a picture is: the sharp tiles come first, then whatever else there is to load. */
 export interface Rest {
   id: string;
-  /** Drawn, and the view rests. */
+  /** Drawn, and the view rests (at `yaw`). */
   still: boolean;
+  yaw: number;
   /** No sharp tile of the view is on its way. */
   sharp: boolean;
 }
@@ -314,7 +315,12 @@ export default function SphereView({
     let turning = false;
     const report = () => {
       if (!settled || abort.signal.aborted) return;
-      onRestRef.current?.({ id: picture.id, still: !turning, sharp: !active && !queue.length });
+      onRestRef.current?.({
+        id: picture.id,
+        still: !turning,
+        yaw: viewRef.current.yaw,
+        sharp: !active && !queue.length,
+      });
     };
 
     const loadTiles = () => {

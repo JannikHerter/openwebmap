@@ -239,8 +239,14 @@ export function StreetViewer({
     const s = shown.current;
     if (s.id !== next.id)
       shown.current = { ...s, id: next.id, tookMs: performance.now() - s.asked };
+    // (while one turns, the same answer comes with every pixel)
     setRest((last) =>
-      last?.id === next.id && last.still === next.still && last.sharp === next.sharp ? last : next,
+      last?.id === next.id &&
+      last.still === next.still &&
+      last.sharp === next.sharp &&
+      (!next.still || last.yaw === next.yaw)
+        ? last
+        : next,
     );
   };
 
@@ -261,6 +267,8 @@ export function StreetViewer({
           if (found) {
             shown.current.asked = performance.now();
             setPicture(found);
+            // what it was when one stood there before doesn't count
+            setRest((last) => (last?.id === found.id ? last : undefined));
             if (aim) setView({ yaw: initialYaw(found, aim), pitch: 0, fov: START_FOV });
           }
           // a step the server turns down keeps the picture one is in
@@ -330,10 +338,16 @@ export function StreetViewer({
     const standing = picture && rest?.id === picture.id && status === "ready" && !hidden;
     ahead.update(
       standing && mayFetchAhead(shown.current.tookMs)
-        ? { from: picture.id, url: nextUrl, still: rest.still, sharp: rest.sharp }
+        ? {
+            from: picture.id,
+            url: nextUrl,
+            // not yet told that the view turned: it rested at another bearing
+            still: rest.still && rest.yaw === view.yaw,
+            sharp: rest.sharp,
+          }
         : undefined,
     );
-  }, [ahead, picture, rest, status, hidden, nextUrl]);
+  }, [ahead, picture, rest, status, hidden, nextUrl, view.yaw]);
 
   /** In the sphere: ← → turn, ↑ ↓ walk ahead and back, + − zoom. */
   const sphereKey = (e: React.KeyboardEvent) => {
@@ -349,7 +363,8 @@ export function StreetViewer({
     e.stopPropagation();
   };
 
-  const onFlat = () => picture && onRest({ id: picture.id, still: true, sharp: true });
+  const onFlat = () =>
+    picture && onRest({ id: picture.id, still: true, yaw: view.yaw, sharp: true });
 
   const alt = `${t("streetView")}: ${name}`;
   const credit = picture ? [picture.author, picture.license].filter(Boolean).join(" · ") : "";

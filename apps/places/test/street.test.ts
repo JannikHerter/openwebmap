@@ -200,11 +200,12 @@ describe("GET /v1/street", () => {
   });
 
   it("loads a neighbour by id", async () => {
+    const before = warmed.length;
     const res = await app.request(`/v1/street/${COLLECTION}/${ID}`);
     expect(res.status).toBe(200);
     expect(urls.some((u) => u.endsWith(`/collections/${COLLECTION}/items/${ID}`))).toBe(true);
     // maybe only looked up ahead: no file is fetched for it
-    expect(warmed).toHaveLength(1);
+    expect(warmed).toHaveLength(before);
   });
 
   it("rejects bad input without calling upstream", async () => {
