@@ -69,6 +69,21 @@ class OwmCarSessionTest : CarTest() {
     }
 
     @Test
+    fun `the car receives the offline state for new styles even without a downloaded region`() {
+        connect()
+        assertNull(renderer.offlineMap)
+        assertFalse(renderer.offline)
+        container.settings.update { it.copy(offline = true) }
+        idle()
+        assertNull(renderer.offlineMap)
+        assertTrue(renderer.offline)
+        container.settings.update { it.copy(offline = false) }
+        idle()
+        assertNull(renderer.offlineMap)
+        assertFalse(renderer.offline)
+    }
+
+    @Test
     fun `the position is only asked for while the car shows the app`() {
         val lifecycle = connect()
         lifecycle.currentState = Lifecycle.State.CREATED
@@ -357,6 +372,24 @@ class OwmCarSessionTest : CarTest() {
         container.settings.update { it.copy(offline = true) }
         idle()
         assertEquals(emptyList<Any>(), renderer.flow)
+    }
+
+    @Test
+    fun `a car map in the background drops its pending view and refreshes on return`() {
+        http.liveTraffic = true
+        val lifecycle = connect()
+        val box = org.openwebmap.app.core.geo.BBox(4.9219, 52.0313, 5.2734, 52.2070)
+        renderer.viewChanged(box, 11.0)
+        idle()
+        lifecycle.currentState = Lifecycle.State.CREATED
+        val before = http.requests.count { it.startsWith("GET /api/traffic/v1/") }
+        container.settings.update { it.copy(serverUrl = "https://other.example.org") }
+        renderer.viewChanged(box, 12.0)
+        idle(1_000)
+        assertEquals(before, http.requests.count { it.startsWith("GET /api/traffic/v1/") })
+        lifecycle.currentState = Lifecycle.State.RESUMED
+        idle(1_000)
+        assertTrue(renderer.flow.isNotEmpty() && renderer.events.isNotEmpty())
     }
 
     @Test

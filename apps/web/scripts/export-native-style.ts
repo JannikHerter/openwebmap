@@ -8,7 +8,7 @@
  * Run it after changing map/style.ts or map/basemap/. The app replaces
  * `https://owm.invalid` with its server and `name:xx` with the label language at runtime.
  *
- * What MapLibre Native can't do is taken out here: feature-state (no API for it on Android),
+ * Leave out the web app's feature-state rules (the app handles building parts itself)
  * and the HTML of the attributions (the app shows credits in its own "About").
  *
  * The layers the user switches on and off (relief, hiking and cycle routes, indoor maps, public
@@ -83,15 +83,15 @@ function forNative(style: StyleSpecification): StyleSpecification {
   ) as StyleSpecification["sources"];
   const layers = style.layers.map((layer): LayerSpecification => {
     if (layer.type !== "fill-extrusion") return withoutFeatureState(layer);
-    // the web app flattens outlines that have building parts through feature-state, which
-    // MapLibre Native has no API for: the app sets this height with their ids left out
-    // (MapController.scanBuildingParts)
+    // The app flattens buildings with parts by id (MapController.scanBuildingParts).
     return {
       ...layer,
       paint: { ...layer.paint, "fill-extrusion-height": ["coalesce", ["get", "height"], 8] },
     };
   });
-  return { ...style, sources, layers };
+  // The app ships every glyph range of these fonts for offline use. The same files also
+  // let the map place its labels without a network round trip when online.
+  return { ...style, glyphs: "asset://offline/fonts/{fontstack}/{range}.pbf", sources, layers };
 }
 
 /** Paint values that only feature-state changes (the POIs hidden behind 3D buildings): left out. */
@@ -111,9 +111,7 @@ const base: StyleOptions = {
   terrain3d: false,
   origin: ORIGIN,
   lang: LANG,
-  // the offline regions are basemap extracts without the shields' own tiles: the expressions
-  // work them out from the basemap's roads (docs/map-style.md#road-shields)
-  shields: "expressions",
+  shields: "tiles",
 };
 
 export const STYLES: Record<string, StyleOptions> = {
@@ -126,6 +124,22 @@ export const STYLES: Record<string, StyleOptions> = {
 
 export function nativeStyle(options: StyleOptions): string {
   return `${JSON.stringify(forNative(withOptionalLayers(options)))}\n`;
+}
+
+/**
+ * The downloads and older servers have no shield tiles. All four looks can use the same
+ * expressions to read shields from the basemap's roads. Keep them out of the styles the
+ * phone normally parses (more than half a megabyte, docs/map-style.md#road-shields).
+ */
+export function nativeAssets(): Record<string, string> {
+  const assets = Object.fromEntries(
+    Object.entries(STYLES).map(([name, options]) => [name, nativeStyle(options)]),
+  );
+  const local = forNative(withOptionalLayers({ ...base, shields: "expressions" }));
+  const shields = local.layers.filter(
+    (layer) => layer.id.startsWith("roads_shields") || layer.id === "backdrop-roads_shields",
+  );
+  return { ...assets, "local-shields": `${JSON.stringify(shields)}\n` };
 }
 
 /**
@@ -148,9 +162,8 @@ if (import.meta.main) {
   checkLanguageSwap();
   if (!check) mkdirSync(outDir, { recursive: true });
   let stale = false;
-  for (const [name, options] of Object.entries(STYLES)) {
+  for (const [name, json] of Object.entries(nativeAssets())) {
     const file = new URL(`${name}.json`, outDir);
-    const json = nativeStyle(options);
     if (check) {
       let current = "";
       try {

@@ -3,6 +3,8 @@ package org.openwebmap.app
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.jsonObject
@@ -10,38 +12,83 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.api.Geocoder
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.offline.SearchEngine
+import org.openwebmap.app.core.offline.SearchHttp
 import org.openwebmap.app.core.offline.search.OfflineGeocoder
 import org.openwebmap.app.core.offline.search.OfflineSearch
 import org.openwebmap.app.core.offline.search.RegionIndex
+import org.openwebmap.app.core.timeline.PhoneOnly
 import org.openwebmap.app.data.OfflineSearchDb
 import java.io.File
+import java.security.MessageDigest
+
+/** A fresh Tübingen index each round. The batch includes the first lookup, prefixes, a typo, an address and a pin. */
+internal suspend fun offlineSearchBench(report: (String, Double) -> Unit) {
+    val (opening, searches) = withContext(Dispatchers.Default) {
+        val test = InstrumentationRegistry.getInstrumentation()
+        val file = File.createTempFile("tuebingen-", ".sqlite", test.targetContext.cacheDir)
+        try {
+            test.context.assets.open("fixtures/offline/tuebingen-mitte.search.sqlite").use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            }
+            val start = System.nanoTime()
+            OfflineSearchDb(file).use { db ->
+                val region = OfflineSearch(RegionIndex(db))
+                val opening = (System.nanoTime() - start) / 1e6
+                val engine = OfflineGeocoder { listOf(region) }
+                val http = SearchHttp(PhoneOnly, SearchEngine(engine::answer), hasIndex = { true }, offlineFirst = { true })
+                val search = Geocoder(http, http::answersOnPhone, PhoneOnly) { "de" }
+                val market = LngLat(9.0536, 48.5203)
+                val queries = listOf("St", "Stif", "Stiftsk", "Stiftskirche", "Stifskirche", "Mü", "Münz", "Münzgasse 32")
+                val begin = System.nanoTime()
+                val results = queries.map { search.find(it, market, zoom = 12.0) }
+                val pin = search.reverse(LngLat(9.0560, 48.5201))
+                val elapsed = (System.nanoTime() - begin) / 1e6
+                check(results.all { it.fromPhone && it.places.isNotEmpty() } && pin != null)
+                check(results.slice(2..4).all { it.places.first().id == "W29274390" })
+                check(results.last().places.first().addr?.housenumber == "32")
+                opening to elapsed
+            }
+        } finally {
+            file.delete()
+        }
+    }
+    report("loading.index", opening)
+    report("search.offline", searches)
+}
 
 /**
  * How fast the phone searches a real region (ADR 0014): replays queries letter by letter, as
  * typed, through the phone's geocoder, and writes the times per keystroke (with and without the
- * typo try) and per reverse lookup. Not a test; runs only when asked for, on region files and
+ * typo try) and per reverse lookup. Compare the response hashes as well as the times for the
+ * same input. Runs only when asked for, on region files and
  * queries pushed to the app's folder (every `region*.sqlite` there, searched together as with
  * that many regions downloaded):
  *
- *     adb push data/offline-search/bw.sqlite /sdcard/Android/data/org.openwebmap.app.debug/files/bench/region.sqlite
- *     (adb push data/offline-search/bayern.sqlite …/bench/region2.sqlite: two regions)
- *     adb push data/offline-search/bw-queries.jsonl /sdcard/Android/data/org.openwebmap.app.debug/files/bench/queries.jsonl
- *     adb shell am instrument -w -e class org.openwebmap.app.OfflineSearchBenchmark -e owmSearchBench true \
- *       org.openwebmap.app.debug.test/androidx.test.runner.AndroidJUnitRunner
- *     adb pull /sdcard/Android/data/org.openwebmap.app.debug/files/bench/result.txt
+ *     app=org.openwebmap.app.debug
+ *     adb -s "$serial" shell run-as "$app" mkdir -p files/bench
+ *     adb -s "$serial" shell -T "run-as $app sh -c 'cat >files/bench/region.sqlite'" < data/offline-search/bw.sqlite
+ *     adb -s "$serial" shell -T "run-as $app sh -c 'cat >files/bench/queries.jsonl'" < data/offline-search/bw-queries.jsonl
+ *     adb -s "$serial" shell am instrument -w -e class org.openwebmap.app.OfflineSearchBenchmark \
+ *       -e owmSearchBench private "$app.test/androidx.test.runner.AndroidJUnitRunner"
+ *     adb -s "$serial" exec-out run-as "$app" cat files/bench/result.txt
  *
- * (installed with `adb install -r` of the app and its test APK: `connected-test.sh` would
+ * (installed with `adb -s "$serial" install -r` of the app and its test APK: `connected-test.sh` would
  * uninstall the app afterwards, with its regions.)
  */
 @RunWith(AndroidJUnit4::class)
 class OfflineSearchBenchmark {
-    private val wanted = InstrumentationRegistry.getArguments().getString("owmSearchBench") == "true"
+    private val input = InstrumentationRegistry.getArguments().getString("owmSearchBench")
 
     @Test
     fun replayQueriesLetterByLetter() {
-        assumeTrue("asked for with owmSearchBench=true", wanted)
+        assumeTrue("needs owmSearchBench=private or true", input == "private" || input == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val dir = File(context.getExternalFilesDir(null), "bench")
+        // Android can deny adb access to Android/data before the first launch.
+        // Keep the original external directory for existing benchmark scripts.
+        val dir = File(if (input == "private") context.filesDir else context.getExternalFilesDir(null), "bench")
         val out = StringBuilder()
         fun say(line: String) {
             Log.i("OwmSearchBench", line)
@@ -63,6 +110,13 @@ class OfflineSearchBenchmark {
         val withTypo = ArrayList<Double>()
         val reverse = ArrayList<Double>()
         val slow = ArrayList<Pair<Double, String>>()
+        // Check the whole ordered result set, including every prefix. Keep hashing outside
+        // the timers and don't retain the bodies of thousands of answers.
+        val answers = MessageDigest.getInstance("SHA-256")
+        fun record(body: String) {
+            answers.update(body.toByteArray())
+            answers.update('\n'.code.toByte())
+        }
         val queries = File(dir, "queries.jsonl").readLines().filter { it.isNotBlank() }.map { Json.parseToJsonElement(it).jsonObject }
         for (query in queries) {
             val path = query["path"]!!.jsonPrimitive.content
@@ -72,8 +126,10 @@ class OfflineSearchBenchmark {
             }
             if (path == "/reverse") {
                 val t = System.nanoTime()
-                geocoder.answer(path, params)
+                val answer = geocoder.answer(path, params)
                 reverse += (System.nanoTime() - t) / 1e6
+                check(answer.status == 200) { "reverse: ${answer.body}" }
+                record(answer.body)
                 continue
             }
             val q = params.firstOrNull { it.first == "q" }?.second ?: continue
@@ -88,6 +144,7 @@ class OfflineSearchBenchmark {
                 val answer = geocoder.answer(path, params.map { if (it.first == "q") "q" to typed else it })
                 val ms = (System.nanoTime() - t) / 1e6
                 check(answer.status == 200) { "$typed: ${answer.body}" }
+                record(answer.body)
                 (if (typoFlag.get()) withTypo else withoutTypo) += ms
                 slow += ms to typed
             }
@@ -104,6 +161,7 @@ class OfflineSearchBenchmark {
         stats("keystrokes with the typo try", withTypo)
         stats("all keystrokes", withoutTypo + withTypo)
         stats("reverse", reverse)
+        say("responses SHA-256: " + answers.digest().joinToString("") { "%02x".format(it) })
         say("slowest: " + slow.sortedByDescending { it.first }.take(15).joinToString { "%s %.0f".format(it.second, it.first) })
         File(dir, "result.txt").writeText(out.toString())
     }

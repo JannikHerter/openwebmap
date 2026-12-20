@@ -6,7 +6,7 @@ import type {
   PlaceMediaResponse,
 } from "@openwebmap/shared";
 import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
 import {
   availability,
@@ -15,6 +15,7 @@ import {
   freshStatus,
   locationFor,
   namesOperator,
+  nearestLocation,
   placeFromLocation,
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
@@ -34,6 +35,7 @@ import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import type { HistorySnapshot } from "../lib/url.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { POI_LAYERS } from "../map/basemap/pois.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
@@ -54,7 +56,7 @@ import {
 import { FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
 import { brandStores, namedNearby, nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import { type NearbyList, useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
 import { CATEGORIES, type CategoryDef, categoryIcon } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
@@ -104,7 +106,13 @@ function openStatesOf(places: Place[]): Promise<Map<string, OpenState>> {
 }
 
 /** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
-type Nearby = Place & { distance: number; def: CategoryDef | undefined };
+type Nearby = Place & {
+  distance: number;
+  def: CategoryDef | undefined;
+  /** Station feeds give the town as part of a formatted address. */
+  feedAddress?: string;
+  addressSource?: ChargeLocation["source"];
+};
 
 /** A chain's stores listed at most ("IKEA · All locations"), nearest first. */
 const BRAND_LIMIT = 30;
@@ -203,6 +211,14 @@ function useParkingAvailability(places: Array<Place & { def: CategoryDef | undef
   return byId;
 }
 
+/** Cover matches up to 200 m away for chargers and 150 m for fuel, even at the list's edges. */
+function stationBounds(stations: Place[]): [number, number, number, number] {
+  const [w, s, e, n] = bboxOf(stations.map((p) => p.lngLat));
+  const dLat = 0.002; // about 222 m
+  const dLon = dLat / Math.cos((Math.max(Math.abs(s), Math.abs(n)) * Math.PI) / 180);
+  return [w - dLon, s - dLat, e + dLon, n + dLat];
+}
+
 /**
  * Live "2 of 4 free" for the charging stations in the list (NL, LU, DE, CH feeds), asked again
  * every two minutes while the list is shown: the service drops counts that got old.
@@ -217,23 +233,13 @@ function useChargingAvailability(places: Array<Place & { def: CategoryDef | unde
   useEffect(() => {
     setById(new Map());
     if (!chargers.length) return;
-    const xs = chargers.map((p) => p.lngLat[0]);
-    const ys = chargers.map((p) => p.lngLat[1]);
-    const pad = 0.002;
+    const bounds = stationBounds(chargers);
     const controller = new AbortController();
     let okAt = Date.now();
     let loadedAt = 0;
     const load = () => {
       loadedAt = Date.now();
-      return fetchCharging(
-        [
-          Math.min(...xs) - pad,
-          Math.min(...ys) - pad,
-          Math.max(...xs) + pad,
-          Math.max(...ys) + pad,
-        ],
-        controller.signal,
-      )
+      return fetchCharging(bounds, controller.signal)
         .then((res) => {
           okAt = Date.now();
           const map = new Map<
@@ -399,14 +405,8 @@ function useFuelPrices(places: Array<Place & { def: CategoryDef | undefined }>) 
   useEffect(() => {
     setState({ byId: new Map(), max: [] });
     if (!stations.length) return;
-    const xs = stations.map((p) => p.lngLat[0]);
-    const ys = stations.map((p) => p.lngLat[1]);
-    const pad = 0.002;
     const controller = new AbortController();
-    fetchFuel(
-      [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad],
-      controller.signal,
-    )
+    fetchFuel(stationBounds(stations), controller.signal)
       .then((res) => {
         // feed stations added to the list carry their own id: theirs, and not an OSM one's
         const listed = new Set(stations.map((p) => p.id));
@@ -489,48 +489,111 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
 export function CategoryPanel() {
   const map = useMap();
   const dispatch = useDispatch();
-  const { categories, anchor, areaCenter, categoryOpens, brand, nearbyIntent } = useAppState();
+  const {
+    categories,
+    anchor,
+    areaCenter,
+    categoryOpens,
+    brand,
+    nearbyIntent,
+    nearbyList: saved,
+  } = useAppState();
   const defs = useMemo(() => CATEGORIES.filter((c) => categories.includes(c.id)), [categories]);
-  const [center, setCenter] = useState<LngLat | undefined>(anchor?.lngLat);
+  const section = useRef<HTMLElement>(null);
+  const resumeCenter = saved?.center;
+  const [center, setCenter] = useState<LngLat | undefined>(resumeCenter ?? anchor?.lngLat);
   const [results, setResults] = useState<Nearby[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error" | "zoom-in" | "no-location">(
     "loading",
   );
   const [openStates, setOpenStates] = useState<Map<string, OpenState>>(new Map());
-  const [openOnly, setOpenOnly] = useState(!!nearbyIntent?.filters.includes("open"));
+  const [openOnly, setOpenOnly] = useState(
+    saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"),
+  );
   // what a search asked for ("vegan pizza with a terrace"): chips that can be switched off
   // (asked of the geocoder, unlike the chips made from the results' tags below)
-  const [askCuisine, setAskCuisine] = useState<CuisineId | undefined>(nearbyIntent?.cuisine);
-  const [askFilters, setAskFilters] = useState<FilterId[]>(
-    nearbyIntent?.filters.filter((f) => f !== "open") ?? [],
+  const [askCuisine, setAskCuisine] = useState<CuisineId | undefined>(
+    saved ? saved.askCuisine : nearbyIntent?.cuisine,
   );
-  // another search's list (the panel stays): its chips; not on mounting (a second lookup)
-  const intentShown = useRef(nearbyIntent);
-  useEffect(() => {
-    if (intentShown.current === nearbyIntent) return;
-    intentShown.current = nearbyIntent;
-    setOpenOnly(!!nearbyIntent?.filters.includes("open"));
-    setAskCuisine(nearbyIntent?.cuisine);
-    setAskFilters(nearbyIntent?.filters.filter((f) => f !== "open") ?? []);
-  }, [nearbyIntent]);
+  const [askFilters, setAskFilters] = useState<FilterId[]>(
+    saved?.askFilters ?? nearbyIntent?.filters.filter((f) => f !== "open") ?? [],
+  );
   const wanted = useMemo(
     () => ({ filters: askFilters, ...(askCuisine ? { cuisine: askCuisine } : {}) }),
     [askFilters, askCuisine],
   );
   const [moved, setMoved] = useState(false);
   const hovered = useRef<string | undefined>(undefined);
-  const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(new Set());
+  const [chargerFilters, setChargerFilters] = useState<ReadonlySet<ChargerFilter>>(
+    saved?.chargerFilters ?? new Set(),
+  );
   const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
-  const [cheapestFirst, setCheapestFirst] = useState(false);
-  const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(new Set());
-  const [nearestFirst, setNearestFirst] = useState(!!nearbyIntent?.nearest);
+  const [cheapestFirst, setCheapestFirst] = useState(saved?.cheapestFirst ?? false);
+  const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(saved?.filters ?? new Set());
+  const [nearestFirst, setNearestFirst] = useState(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
   // notable first only where people choose (restaurants, sights), not for a cash machine
   const ranked = defs.length > 0 && defs.every((d) => d.ranked);
 
-  // search centre: the anchor, or the map centre when opened from the home screen
+  // The collapsed mobile sheet reports scrollTop 0 when a pin is tapped on the map.
+  const lastScroll = useRef(saved?.scrollTop ?? 0);
+  useEffect(() => {
+    const body = section.current?.closest(".panel-body");
+    if (!body) return;
+    const remember = () => {
+      if (!body.closest(".collapsed")) lastScroll.current = body.scrollTop;
+    };
+    body.addEventListener("scroll", remember);
+    return () => body.removeEventListener("scroll", remember);
+  }, []);
+
+  // Save the list as it is now, including edits made since returning from a card.
+  // Both a result and “Search this area” can put another page in front of this one.
+  const rememberList = useCallback(() => {
+    if (!center) return;
+    const body = section.current?.closest(".panel-body");
+    const nearby: NearbyList = {
+      center,
+      openOnly,
+      askCuisine,
+      askFilters,
+      chargerFilters,
+      filters,
+      nearestFirst,
+      cheapestFirst,
+      scrollTop: body && !body.closest(".collapsed") ? body.scrollTop : lastScroll.current,
+    };
+    const previous = (window.history.state as { owm?: HistorySnapshot } | null)?.owm;
+    if (previous?.view === "category")
+      window.history.replaceState({ owm: { ...previous, nearbyList: nearby } }, "");
+    return nearby;
+  }, [
+    center,
+    openOnly,
+    askCuisine,
+    askFilters,
+    chargerFilters,
+    filters,
+    nearestFirst,
+    cheapestFirst,
+  ]);
+  const openResult = useCallback(
+    (place: Place) => dispatch({ type: "showPlace", place, fromNearby: rememberList() }),
+    [dispatch, rememberList],
+  );
+
+  const scroll = useRef(saved?.scrollTop);
+  useEffect(() => {
+    if (status !== "ready" || scroll.current === undefined) return;
+    section.current?.closest(".panel-body")?.scrollTo(0, scroll.current);
+    scroll.current = undefined;
+  }, [status]);
+
+  // The card moved the map. Resume this search around its original centre.
   useEffect(() => {
     setMoved(false);
-    if (!anchor && areaCenter) {
+    if (resumeCenter) {
+      setCenter(resumeCenter);
+    } else if (!anchor && areaCenter) {
       // "Search this area" from a place's list (also back or forward to it): that middle
       setCenter(areaCenter);
     } else if (anchor) {
@@ -586,7 +649,7 @@ export function CategoryPanel() {
         cancelled = true;
       };
     }
-  }, [map, anchor, areaCenter, brand]);
+  }, [map, anchor, areaCenter, brand, resumeCenter]);
 
   /** Moves of the user's so far: one during a lookup keeps the map where they put it. */
   const gestures = useRef(0);
@@ -614,17 +677,23 @@ export function CategoryPanel() {
     };
   }, [map, center]);
 
-  // the chips are made from the categories' places: other categories, other chips
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the categories change
-  useEffect(() => setFilters(new Set()), [defs]);
-  // another list from the search bar (the panel stays): notable first again, as on Android;
-  // nearest first when the search said so ("nächste Apotheke")
-  // (and when Back brings another search's list)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset when a list is opened afresh
+  // Back between lists restores a snapshot without remounting. Searching a new area
+  // drops that snapshot but keeps the same categories, filters and sort.
+  const previous = useRef({ defs, categoryOpens, nearbyIntent });
   useEffect(() => {
-    setNearestFirst(!!nearbyIntent?.nearest);
-    if (nearbyIntent?.nearest) setCheapestFirst(false);
-  }, [categoryOpens, nearbyIntent]);
+    const last = previous.current;
+    previous.current = { defs, categoryOpens, nearbyIntent };
+    if (last.defs !== defs) setFilters(saved?.filters ?? new Set());
+    if (last.categoryOpens !== categoryOpens || last.nearbyIntent !== nearbyIntent) {
+      setNearestFirst(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
+      if (nearbyIntent?.nearest && !saved) setCheapestFirst(false);
+    }
+    if (last.nearbyIntent !== nearbyIntent) {
+      setOpenOnly(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
+      setAskCuisine(saved ? saved.askCuisine : nearbyIntent?.cuisine);
+      setAskFilters(saved?.askFilters ?? nearbyIntent?.filters.filter((f) => f !== "open") ?? []);
+    }
+  }, [defs, categoryOpens, nearbyIntent, saved]);
 
   // a chain's stores, nearest first (one lookup: the geocoder reads all of them)
   useEffect(() => {
@@ -742,6 +811,15 @@ export function CategoryPanel() {
             controller.signal,
           ).catch(() => undefined);
           const known = list.filter((p) => p.def?.id === "charging");
+          // Match against the whole area, before filters narrow the live counts' lookup.
+          for (const p of known) {
+            if (p.addr?.city || !feed) continue;
+            const loc = nearestLocation(feed.locations, p.lngLat, 40, p.name);
+            if (loc?.address) {
+              p.feedAddress = loc.address;
+              p.addressSource = loc.source;
+            }
+          }
           for (const loc of feed?.locations ?? []) {
             const at: LngLat = [loc.lngLat[0], loc.lngLat[1]];
             const distance = distanceM(center, at);
@@ -802,9 +880,9 @@ export function CategoryPanel() {
             controller.signal,
           ).catch(() => undefined);
           const known = list.filter((p) => p.def?.id === "fuel");
-          const matched = new Set(
-            [...assignStations(known, feed?.stations ?? []).values()].map((s) => s.id),
-          );
+          const stations = assignStations(known, feed?.stations ?? []);
+          for (const p of known) p.feedAddress = stations.get(p.id)?.address;
+          const matched = new Set([...stations.values()].map((s) => s.id));
           for (const station of feed?.stations ?? []) {
             const distance = distanceM(center, station.lngLat);
             if (matched.has(station.id) || distance > radiusKm * 1000) continue;
@@ -888,7 +966,9 @@ export function CategoryPanel() {
   // the publishers of the rows shown (not of rows a filter hides; Android: the same): their live
   // counts, and the feeds' own stations also without a live count
   const chargingSources = visible.flatMap((p) =>
-    [charging.get(p.id)?.source, feedSourceOf(p.id)].filter((s) => s !== undefined),
+    [charging.get(p.id)?.source, feedSourceOf(p.id), p.addressSource].filter(
+      (s) => s !== undefined,
+    ),
   );
   const fuelSources = kind
     ? [
@@ -911,7 +991,7 @@ export function CategoryPanel() {
       if (trafficReportAt(map, e.point)) return; // the report on it opens instead
       const id = e.features?.[0]?.properties?.id;
       const place = visible.find((p) => p.id === id);
-      if (place) dispatch({ type: "showPlace", place });
+      if (place) openResult(place);
     };
     map.on("style.load", onStyle);
     map.on("click", "owm-nearby-dots", onClick);
@@ -934,7 +1014,7 @@ export function CategoryPanel() {
       map.off("style.load", onStyle);
       map.off("click", "owm-nearby-dots", onClick);
     };
-  }, [map, visible, openStates, dispatch]);
+  }, [map, visible, openStates, openResult]);
 
   // Only MapLibre draws the highlight. Moving across the list shouldn't rerender every row.
   function setHovered(id: string | undefined) {
@@ -978,7 +1058,7 @@ export function CategoryPanel() {
   const looking = defs.length > 0 || !!brand;
 
   return (
-    <section className="category">
+    <section ref={section} className="category">
       <h2>{title}</h2>
       {brand ? <p className="muted">{anchor ? nearbyTitle(anchor) : t("brandNearest")}</p> : null}
       <CategoryChips
@@ -1120,6 +1200,7 @@ export function CategoryPanel() {
             areaSearch.current = true;
             if (anchor || areaCenter) {
               // the list is about the area now, not the place (a page of its own: Back returns)
+              rememberList();
               dispatch({ type: "dropCategoryAnchor", center: [c.lng, c.lat] });
             } else setCenter([c.lng, c.lat]);
           }}
@@ -1149,11 +1230,16 @@ export function CategoryPanel() {
             kind && own === undefined && p.def?.id === "fuel"
               ? maxPricesAt(p, fuel.max)?.prices[kind]
               : undefined;
+          const location =
+            p.addr?.city ??
+            p.feedAddress ??
+            (feedSourceOf(p.id) || p.id.startsWith("mtsk:") ? p.address : undefined);
           const detail = [
             // a chain's stores are all of one kind: where each one is tells them apart
             brand ? shortAddress(p.address) : kindLabel(p.category),
             cuisineLabel(p.tags?.cuisine),
             hotelStarsLabel(p.category, p.tags?.stars),
+            !brand && location !== p.name && location,
           ]
             .filter(Boolean)
             .join(" · ");
@@ -1171,12 +1257,9 @@ export function CategoryPanel() {
               onMouseEnter={() => setHovered(p.id)}
               onMouseLeave={() => setHovered(undefined)}
             >
-              <button
-                type="button"
-                className="list-item"
-                onClick={() => dispatch({ type: "showPlace", place: p })}
-              >
-                <Icon name={p.def?.icon ?? categoryIcon(p.category)} />
+              <button type="button" className="list-item" onClick={() => openResult(p)}>
+                {/* its own kind's icon: a drugstore among the pharmacies isn't one */}
+                <Icon name={categoryIcon(p.category, p.def?.icon)} />
                 <span className="list-item-text">
                   <span className="result-name">{p.name}</span>
                   {summary ? <span className="result-summary">{summary}</span> : null}

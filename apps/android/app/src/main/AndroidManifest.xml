@@ -13,6 +13,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- a region's download goes on while the app is not on the screen -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- the timeline (off by default): after a restart of the phone or an update it resumes (with
          location "all the time", which the user may give in Settings → Timeline) or says it is paused -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -51,6 +53,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.OpenWebMap"
         android:usesCleartextTraffic="true">
+
+        <!-- The terrain viewer runs bundled code, with no WebView diagnostic uploads. -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
 
         <!--
           configChanges: turning the phone, folding or unfolding, and resizing the window keep
@@ -123,6 +128,12 @@
             android:name=".timeline.TimelineService"
             android:exported="false"
             android:foregroundServiceType="location" />
+
+        <!-- a region's download, while it runs (offline/OfflineDownloadService) -->
+        <service
+            android:name=".offline.OfflineDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <receiver
             android:name=".timeline.TimelineBootReceiver"
             android:exported="false">

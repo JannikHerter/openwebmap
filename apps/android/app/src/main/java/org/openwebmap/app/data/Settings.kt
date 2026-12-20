@@ -7,7 +7,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.BuildConfig
@@ -179,8 +179,15 @@ class Settings(context: Context) {
         enumValues<T>().firstOrNull { it.name == name } ?: fallback
 
     fun update(change: (Prefs) -> Prefs) {
-        _prefs.update(change)
+        val before = _prefs.getAndUpdate(change)
         val p = _prefs.value
+        if (before == p) return
+        // The camera is persisted at every idle, including when following a drive. Avoid
+        // serializing map layers, route options and the parked car on that path.
+        if (before.camera != p.camera && before.copy(camera = p.camera) == p) {
+            store.edit { putString("camera", p.cameraText()) }
+            return
+        }
         store.edit {
             putString("serverUrl", p.serverUrl)
             putString("theme", p.theme.name)
@@ -198,7 +205,7 @@ class Settings(context: Context) {
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putBoolean("simulate", p.simulate)
             putBoolean("offline", p.offline)
-            putString("camera", p.camera?.let { "${it.first},${it.second},${it.third}" })
+            putString("camera", p.cameraText())
             putString("parked", p.parked?.let { Json.encodeToString(it) })
         }
         local.edit {
@@ -206,6 +213,8 @@ class Settings(context: Context) {
             putBoolean("updateCheck", p.updateCheck)
         }
     }
+
+    private fun Prefs.cameraText() = camera?.let { "${it.first},${it.second},${it.third}" }
 
     /**
      * The regions the map has offered for download (#136), on this phone: each is offered once,

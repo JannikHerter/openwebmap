@@ -1,20 +1,28 @@
 package org.openwebmap.app.map
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.FlowShapes
 import org.openwebmap.app.core.api.TrafficApi
+import org.openwebmap.app.core.api.joinFlow
 import org.openwebmap.app.core.api.snapToGrid
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.data.RequestServer
 
 /** How often the speeds and reports of the view are asked for again (the web app's REFRESH_MS). */
 const val TRAFFIC_REFRESH_MS = 60_000L
@@ -29,6 +37,7 @@ const val TRAFFIC_REFRESH_MS = 60_000L
 class TrafficFeed(
     private val scope: CoroutineScope,
     private val traffic: TrafficApi,
+    private val worker: CoroutineDispatcher = Dispatchers.Default,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val _flow = MutableStateFlow<List<FlowSegment>>(emptyList())
@@ -39,6 +48,7 @@ class TrafficFeed(
     private var bounds: BBox? = null
     private var zoom = 0.0
     private var enabled = true
+    private var paused = false
     private var job: Job? = null
     private var shapes: Pair<String, FlowShapes>? = null
     private var loadedAt = 0L
@@ -58,6 +68,17 @@ class TrafficFeed(
         if (on) refresh(force = true) else clear()
     }
 
+    /** A hidden car screen stops requesting updates. Keep the last good view until it
+     * expires, the server changes or traffic is disabled. A cancelled view isn't fresh. */
+    fun setPaused(pause: Boolean) {
+        if (paused == pause) return
+        paused = pause
+        if (pause) {
+            if (job?.isActive == true) key = null
+            job?.cancel()
+        } else refresh(force = false)
+    }
+
     /** Ask again from scratch. Only a retry on the same server can keep what is shown. */
     fun reset(serverChanged: Boolean) {
         shapes = null
@@ -68,7 +89,7 @@ class TrafficFeed(
     /** The newest speeds and reports for the view, also when it was asked for a moment ago. */
     fun refresh(force: Boolean) {
         val bounds = bounds ?: return
-        if (!enabled) return
+        if (!enabled || paused) return
         val zoom = zoom
         if (zoom < 7) {
             key = null
@@ -83,37 +104,54 @@ class TrafficFeed(
         if (job?.isActive == true && key == this.key) return
         this.key = key
         job?.cancel()
-        job = scope.launch {
-            // a moving map asks once it rests
-            if (!force) delay(300)
-            val events = try {
-                if (zoom >= 9) traffic.events(grid, zoom) else emptyList()
-            } catch (_: ApiException) {
-                null
+        // The gateway can change during the debounce or before a worker starts.
+        job = scope.launch(RequestServer(traffic.serverUrl)) {
+            // onView already runs at camera idle. Coalesce successive idle callbacks.
+            if (!force) delay(80)
+            coroutineScope {
+                // Reports and speeds can each appear as soon as they arrive. Keep decoding
+                // large city views off the main thread and all cache writes on it.
+                launch {
+                    try {
+                        val reports = if (zoom >= 9) withContext(worker) { traffic.events(grid, zoom) } else emptyList()
+                        ensureActive()
+                        _events.value = reports
+                    } catch (_: ApiException) {
+                    }
+                }
+                launch {
+                    try {
+                        val known = shapes?.takeIf { it.first == key }?.second
+                        val joined = if (known == null) freshFlow(grid, zoom, key)
+                        else withContext(worker) { traffic.flow(grid, zoom, known) }
+                        // The service restarted or got new measuring sites. Retry once.
+                        val current = joined ?: freshFlow(grid, zoom, key)
+                        ensureActive()
+                        if (current != null) _flow.value = current
+                    } catch (_: ApiException) {
+                    }
+                }
             }
             ensureActive()
-            if (events != null) _events.value = events
-
-            suspend fun loadShapes() = traffic.flowShapes(grid, zoom).also {
-                ensureActive()
-                shapes = key to it
-            }
-            val joined = try {
-                val known = shapes?.takeIf { it.first == key }?.second ?: loadShapes()
-                // the service restarted or got new measuring sites: fresh shapes, once
-                traffic.flow(grid, zoom, known) ?: traffic.flow(grid, zoom, loadShapes())
-            } catch (_: ApiException) {
-                null
-            }
-            ensureActive()
-            if (joined != null) _flow.value = joined
             loadedAt = nowMs()
         }
+    }
+
+    // Keep successfully fetched geometry even when the much smaller speeds request fails.
+    // A changed view or server still cancels both requests.
+    private suspend fun freshFlow(grid: BBox, zoom: Double, key: String) = supervisorScope {
+        val speeds = async(worker) { traffic.flowSpeeds(grid, zoom) }
+        val roads = withContext(worker) { traffic.flowShapes(grid, zoom) }
+        ensureActive()
+        shapes = key to roads
+        val current = speeds.await()
+        withContext(worker) { joinFlow(roads, current) }
     }
 
     private fun clear() {
         job?.cancel()
         key = null
+        shapes = null
         _flow.value = emptyList()
         _events.value = emptyList()
     }

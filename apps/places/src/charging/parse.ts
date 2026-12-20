@@ -71,18 +71,48 @@ export function parseDotNl(fc: { features?: DotNlFeature[] }): ChargeLocation[] 
 }
 
 /**
- * `parseDotNl(JSON.parse(text))` for the gzipped file, without the whole document in memory at
- * once: each feature is parsed on its own (the 37 MB string and its full object tree took
- * ~200 MB every five minutes).
+ * `parseDotNl(JSON.parse(text))` for the unpacked file as it is read or downloaded, without the
+ * whole document in memory at once: each feature is parsed on its own (the 37 MB string and its
+ * full object tree took ~200 MB every five minutes).
+ *
+ * `known`: the locations of the file before. Most are the same five minutes later; those are
+ * kept instead of their new copies, or all 90,000 are in memory twice (~50 MB) at each refresh.
+ */
+export class DotNlParser {
+  private readonly out: ChargeLocation[] = [];
+  private readonly known: Map<string, ChargeLocation>;
+  private i = 0;
+  private readonly features = new JsonArrayItems("features", (text) => {
+    const loc = parseDotNlFeature(JSON.parse(text) as DotNlFeature, this.i++);
+    if (!loc) return;
+    const old = this.known.get(loc.id);
+    // (the same parser wrote both: equal locations have their keys in the same order)
+    this.out.push(old && JSON.stringify(old) === JSON.stringify(loc) ? old : loc);
+  });
+
+  constructor(known: ChargeLocation[] = []) {
+    this.known = new Map(known.map((l) => [l.id, l]));
+  }
+
+  push(chunk: Uint8Array): void {
+    this.features.push(chunk);
+  }
+
+  end(): ChargeLocation[] {
+    this.features.end();
+    return this.out;
+  }
+}
+
+/**
+ * The DOT-NL file as saved, gzipped. The output buffer is one piece with room to spare (only
+ * the part used takes memory): zlib's usual 16 kB pieces add up to the file a second time, and
+ * the allocator kept ~60 MB of them for good.
  */
 export function parseDotNlGzip(gz: Uint8Array): ChargeLocation[] {
-  const out: ChargeLocation[] = [];
-  let i = 0;
-  forEachJsonArrayItem(gunzipSync(gz), "features", (text) => {
-    const loc = parseDotNlFeature(JSON.parse(text) as DotNlFeature, i++);
-    if (loc) out.push(loc);
-  });
-  return out;
+  const parser = new DotNlParser();
+  parser.push(gunzipSync(gz, { chunkSize: 64 << 20 }));
+  return parser.end();
 }
 
 /** One feature of the DOT-NL file (`i`: its index, for the id of features without one). */
@@ -121,74 +151,111 @@ export function parseDotNlFeature(f: DotNlFeature, i: number): ChargeLocation | 
 }
 
 /**
- * Calls `onItem` with the JSON text of each item of one array in a JSON document: the array
- * under `key` in the top-level object (GeoJSON's "features"). Only strings and nesting are
- * tracked on the bytes (strings are skipped with indexOf); each item is decoded and handed out
- * on its own, so the document is never one string or one object tree. Throws on a document
- * that ends early or has text after it.
+ * Calls `onItem` with the JSON text of each item of one array in a JSON document that comes in
+ * pieces: the array under `key` in the top-level object (GeoJSON's "features"). Only strings
+ * and nesting are tracked on the bytes (strings are skipped with indexOf); each item is decoded
+ * and handed out on its own, so the document is never one string or one object tree. Throws on
+ * a document that ends early or has text after it.
  */
+export class JsonArrayItems {
+  private readonly key: Buffer;
+  private readonly onItem: (text: string) => void;
+  private depth = 0;
+  private lastKey = false; // the string just read at depth 1 is `key`
+  private phase = 0; // 0 outside, 2 after `"key":`, 3 in the array
+  private started = false;
+  /** The end of the last piece that is still needed: an unfinished item or string. */
+  private rest: Buffer = Buffer.alloc(0);
+  /** Where in `rest` the item starts (-1: none) and where reading goes on. */
+  private itemStart = -1;
+  private next = 0;
+
+  constructor(key: string, onItem: (text: string) => void) {
+    this.key = Buffer.from(key);
+    this.onItem = onItem;
+  }
+
+  push(chunk: Uint8Array): void {
+    const piece = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    const buf = this.rest.length ? Buffer.concat([this.rest, piece]) : piece;
+    const n = buf.length;
+    // the state in locals while scanning (this is ~37 million bytes for the Dutch file)
+    let { depth, lastKey, phase, started, itemStart } = this;
+    const flush = (end: number) => {
+      this.onItem(buf.toString("utf8", itemStart, end));
+      itemStart = -1;
+    };
+    let i = this.next;
+    scan: for (; i < n; i++) {
+      const c = buf[i] as number;
+      if (c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09) continue;
+      if (started && depth === 0) throw new Error("JSON: text after the document");
+      if (phase === 3 && depth === 2 && itemStart < 0 && c !== 0x2c && c !== 0x5d) itemStart = i;
+      if (c === 0x22) {
+        // to the closing quote: one not preceded by an odd number of backslashes
+        let end = i;
+        for (;;) {
+          end = buf.indexOf(0x22, end + 1);
+          if (end < 0) break scan; // it goes on in the next piece: read again from its start
+          let k = end - 1;
+          while (buf[k] === 0x5c) k--;
+          if ((end - 1 - k) % 2 === 0) break;
+        }
+        if (depth === 1 && phase !== 3)
+          lastKey =
+            end - i - 1 === this.key.length &&
+            buf.compare(this.key, 0, this.key.length, i + 1, end) === 0;
+        i = end;
+      } else if (c === 0x7b || c === 0x5b) {
+        if (depth === 1 && phase === 2) phase = c === 0x5b ? 3 : 0;
+        depth++;
+        started = true;
+      } else if (c === 0x7d || c === 0x5d) {
+        depth--;
+        if (depth < 0) throw new Error("JSON: unbalanced brackets");
+        if (phase === 3 && depth === 2 && itemStart >= 0) flush(i + 1);
+        else if (phase === 3 && depth === 1) {
+          // the array closes (an item without brackets, e.g. a number, ends here)
+          if (itemStart >= 0) flush(i);
+          phase = 0;
+        }
+      } else if (c === 0x3a) {
+        if (depth === 1 && lastKey) phase = 2;
+        lastKey = false;
+      } else if (c === 0x2c) {
+        if (phase === 3 && depth === 2 && itemStart >= 0) flush(i);
+        if (depth === 1 && phase === 2) phase = 0;
+        lastKey = false;
+      } else if (depth === 1 && phase === 2) {
+        phase = 0; // a value that isn't an array (null, a number): not the list we want
+      }
+    }
+    const from = itemStart >= 0 ? itemStart : i;
+    // a copy, so that a small rest doesn't keep the whole piece
+    this.rest = Buffer.from(buf.subarray(from));
+    this.next = i - from;
+    this.itemStart = itemStart >= 0 ? 0 : -1;
+    this.depth = depth;
+    this.lastKey = lastKey;
+    this.phase = phase;
+    this.started = started;
+  }
+
+  end(): void {
+    if (!this.started || this.depth !== 0 || this.rest.length)
+      throw new Error("JSON: incomplete document");
+  }
+}
+
+/** `JsonArrayItems` for a document in one piece. */
 export function forEachJsonArrayItem(
   json: Uint8Array,
   key: string,
   onItem: (text: string) => void,
 ): void {
-  const buf = Buffer.from(json.buffer, json.byteOffset, json.byteLength);
-  const keyBytes = Buffer.from(key);
-  const n = buf.length;
-  let depth = 0;
-  let lastKey = false; // the string just read at depth 1 is `key`
-  let phase = 0; // 0 outside, 2 after `"key":`, 3 in the array
-  let itemStart = -1;
-  let started = false;
-  const flush = (end: number) => {
-    onItem(buf.toString("utf8", itemStart, end));
-    itemStart = -1;
-  };
-  for (let i = 0; i < n; i++) {
-    const c = buf[i] as number;
-    if (c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09) continue;
-    if (started && depth === 0) throw new Error("JSON: text after the document");
-    if (phase === 3 && depth === 2 && itemStart < 0 && c !== 0x2c && c !== 0x5d) itemStart = i;
-    if (c === 0x22) {
-      // to the closing quote: one not preceded by an odd number of backslashes
-      let end = i;
-      for (;;) {
-        end = buf.indexOf(0x22, end + 1);
-        if (end < 0) throw new Error("JSON: unterminated string");
-        let k = end - 1;
-        while (buf[k] === 0x5c) k--;
-        if ((end - 1 - k) % 2 === 0) break;
-      }
-      if (depth === 1 && phase !== 3)
-        lastKey =
-          end - i - 1 === keyBytes.length &&
-          buf.compare(keyBytes, 0, keyBytes.length, i + 1, end) === 0;
-      i = end;
-    } else if (c === 0x7b || c === 0x5b) {
-      if (depth === 1 && phase === 2) phase = c === 0x5b ? 3 : 0;
-      depth++;
-      started = true;
-    } else if (c === 0x7d || c === 0x5d) {
-      depth--;
-      if (depth < 0) throw new Error("JSON: unbalanced brackets");
-      if (phase === 3 && depth === 2 && itemStart >= 0) flush(i + 1);
-      else if (phase === 3 && depth === 1) {
-        // the array closes (an item without brackets, e.g. a number, ends here)
-        if (itemStart >= 0) flush(i);
-        phase = 0;
-      }
-    } else if (c === 0x3a) {
-      if (depth === 1 && lastKey) phase = 2;
-      lastKey = false;
-    } else if (c === 0x2c) {
-      if (phase === 3 && depth === 2 && itemStart >= 0) flush(i);
-      if (depth === 1 && phase === 2) phase = 0;
-      lastKey = false;
-    } else if (depth === 1 && phase === 2) {
-      phase = 0; // a value that isn't an array (null, a number): not the list we want
-    }
-  }
-  if (!started || depth !== 0) throw new Error("JSON: incomplete document");
+  const items = new JsonArrayItems(key, onItem);
+  items.push(json);
+  items.end();
 }
 
 function xmlText(s: string): string {

@@ -3,17 +3,28 @@ package org.openwebmap.app
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,8 +38,8 @@ import org.openwebmap.app.ui.MapButtons
 import org.openwebmap.app.ui.OwmTheme
 
 /**
- * The aerial photos' source note is shown whole: the licences require all of it, and a link to
- * the licences it names (CC BY, Datenlizenz Deutschland).
+ * The aerial photos' source note is shown whole, on the map and behind the ⓘ button: the licences
+ * require all of it, and a link to the licences it names (CC BY, Datenlizenz Deutschland).
  */
 @RunWith(AndroidJUnit4::class)
 class ImageryCreditTest {
@@ -63,8 +74,26 @@ class ImageryCreditTest {
         )
     }
 
+    @Test
+    fun creditMovesBehindTheButtonOnceSeen() {
+        showNote()
+        // the layers' sheet covers it: that time doesn't count
+        compose.onNodeWithContentDescription(ApplicationProvider.getApplicationContext<OwmApp>().getString(R.string.layers)).performClick()
+        compose.onNodeWithTag("layersSheet").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(6_000)
+        Espresso.pressBack()
+        compose.onNodeWithTag("layersSheet").assertDoesNotExist()
+        compose.onNodeWithTag("imageryCredit").assertIsDisplayed()
+
+        // (the window takes a moment to have the focus back: no fixed advance of the clock)
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("imageryCredit").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("mapCredits").performClick()
+        compose.onNodeWithTag("imageryCreditInView").assertIsDisplayed().assertTextEquals(note)
+    }
+
     private fun showNote() {
         compose.setContent {
+            var seen by remember { mutableStateOf(false) }
             OwmTheme(ThemeChoice.LIGHT) {
                 Box(Modifier.fillMaxSize()) {
                     MapButtons(
@@ -79,7 +108,9 @@ class ImageryCreditTest {
                         onZoom = {},
                         onTraffic = {},
                         onBaseLayer = {},
-                        imageryNote = note,
+                        imageryNote = note.takeUnless { seen },
+                        imageryCredit = note,
+                        onImageryCreditSeen = { seen = true },
                     )
                 }
             }

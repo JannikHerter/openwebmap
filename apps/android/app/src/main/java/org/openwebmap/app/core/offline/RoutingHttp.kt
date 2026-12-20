@@ -4,14 +4,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.ExcludedSpot
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
-import org.openwebmap.app.core.api.readsAsRoute
+import org.openwebmap.app.core.api.validatedRoute
+import org.openwebmap.app.core.geo.LngLat
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /** A router on the phone: answers Valhalla's requests from a region's routing tiles. */
 fun interface RouteEngine {
@@ -40,6 +45,11 @@ class RoutingHttp(
     private val nowMs: () -> Long = System::currentTimeMillis,
     /** The server set: one that gave no answer says nothing of the next one set. */
     private val serverOf: () -> String = { "" },
+    /**
+     * Where a route by a motor vehicle that the phone finds must not go, from where it starts:
+     * the closures last heard of (`KnownTraffic`), which the server's router knows by itself.
+     */
+    private val avoid: (from: LngLat) -> List<ExcludedSpot> = { emptyList() },
 ) : Http {
     /**
      * Until when the server counts as not answering, per server and endpoint: the road names of
@@ -49,21 +59,34 @@ class RoutingHttp(
 
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse = online.get(path, query)
 
-    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? = online.getBytes(pathAndQuery, maxBytes)
+    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? =
+        online.getBytes(pathAndQuery, maxBytes, server)
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse = online.send(method, path, body, bearer, server)
 
     /** The routing tiles the phone can answer this request from, the smallest region's first. */
     private fun tilesFor(path: String, body: String): List<File> {
         if (!path.startsWith("/api/route/")) return emptyList()
-        return regionsFor(regions(), requestPoints(body)).mapNotNull(tilesOf)
+        // A trace embeds the whole route. No need to parse it and decode thousands of
+        // points just to discover there is no region on this phone.
+        val installed = regions()
+        if (installed.isEmpty()) return emptyList()
+        return regionsFor(installed, requestPoints(body)).mapNotNull(tilesOf)
     }
 
     /**
      * The phone's answer: the first region's that is a route (or whatever was asked for); if
      * none has one, what the first said (its "no path" is the answer then).
      */
-    private suspend fun phone(tiles: List<File>, path: String, body: String): HttpResponse = withContext(engineThread) {
+    private suspend fun phone(tiles: List<File>, path: String, body: String): HttpResponse {
+        // round the closures known of; if that leaves no way (the destination lies behind
+        // one), the way through: the server's router, too, only avoids a closure where it can
+        val avoiding = avoiding(path, body) ?: return engine(tiles, path, body)
+        val round = engine(tiles, path, avoiding)
+        return if (round.ok) round else engine(tiles, path, body)
+    }
+
+    private suspend fun engine(tiles: List<File>, path: String, body: String): HttpResponse = withContext(engineThread) {
         var first: HttpResponse? = null
         for (file in tiles) {
             val answer = engine.answer(file, path, body)
@@ -72,6 +95,29 @@ class RoutingHttp(
         }
         val no = first ?: HttpResponse(400, """{"error":"offline routing failed","error_code":0}""")
         HttpResponse(no.status, no.body, local = true)
+    }
+
+    /**
+     * A route request by a motor vehicle with the closures to avoid added to its own
+     * `exclude_locations`; null when there are none, or for any other request (a trace follows
+     * a line that was driven, a bike or a walker may pass a closure for cars).
+     */
+    private fun avoiding(path: String, body: String): String? {
+        if (path.substringAfterLast('/') != "route") return null
+        val request = top(body) ?: return null
+        if ((request["costing"] as? JsonPrimitive)?.contentOrNull !in MOTOR_COSTINGS) return null
+        val from = requestPoints(body).firstOrNull() ?: return null
+        val spots = avoid(from).ifEmpty { return null }
+        val own = (request["exclude_locations"] as? JsonArray).orEmpty()
+        val added = spots.take(MAX_PHONE_EXCLUDED - own.size).map { spot ->
+            buildJsonObject {
+                put("lon", spot.lon)
+                put("lat", spot.lat)
+                spot.heading?.let { put("heading", it) }
+                spot.headingTolerance?.let { put("heading_tolerance", it) }
+            }
+        }.ifEmpty { return null }
+        return JsonObject(request + ("exclude_locations" to JsonArray(own + added))).toString()
     }
 
     /** The answer as a JSON object, or null for anything else. */
@@ -83,17 +129,20 @@ class RoutingHttp(
      * page or some JSON a box in between made up (an answer the app could do nothing with
      * must not stand in the way of the phone's own).
      */
-    private fun fromRouter(path: String, answer: HttpResponse): Boolean {
-        if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return false
-        if (!answer.ok) return ROUTER_ERROR.containsMatchIn(answer.body)
-        return when (path.substringAfterLast('/')) {
-            "route" -> readsAsRoute(answer.body)
+    private fun fromRouter(path: String, body: String, answer: HttpResponse): HttpResponse? {
+        if (answer.status >= 500 || !answer.body.trimStart().startsWith("{")) return null
+        if (!answer.ok) return answer.takeIf { ROUTER_ERROR.containsMatchIn(answer.body) }
+        val valid = when (path.substringAfterLast('/')) {
+            // Only an explicit time estimate from Router can omit the turns. Decide from
+            // our outgoing request, never from what happens to be missing in the reply.
+            "route" -> return validatedRoute(answer, summaryOnly = SUMMARY_REQUEST.containsMatchIn(body))
             // (read as the route reader reads them: the trip's summary time, the top-level edges)
             "trace_route" -> top(answer.body)?.get("trip")?.let { it as? JsonObject }?.get("summary")?.let { it as? JsonObject }
                 ?.get("time")?.let { it as? JsonPrimitive }?.takeIf { !it.isString }?.content?.toDoubleOrNull() != null
             "trace_attributes" -> top(answer.body)?.get("edges") is JsonArray
             else -> true
         }
+        return answer.takeIf { valid }
     }
 
     /** The server's answer if it gives one in time and it is a router's; null otherwise. */
@@ -103,10 +152,20 @@ class RoutingHttp(
         } catch (_: ApiException) {
             null
         }
-        return answer?.takeIf { fromRouter(path, it) }
+        return answer?.let { fromRouter(path, body, it) }
     }
 
-    override suspend fun postJsonToServer(path: String, body: String): HttpResponse = online.postJson(path, body)
+    override suspend fun postJsonToServer(path: String, body: String): HttpResponse {
+        if (tilesFor(path, body).isEmpty()) return online.postJson(path, body)
+        // The time without traffic can only be compared with the server's own route.
+        // Don't send the request when the phone is routing, or queue it on the phone.
+        if (offlineFirst() || nowMs() < (serverDownUntil["${serverOf()} $path"] ?: 0L)) {
+            throw ApiException("routing on the phone")
+        }
+        // Keep the normal deadline and validation. Missing optional data leaves the next
+        // request free to try the server again.
+        return server(path, body) ?: throw ApiException("no usable answer from the router")
+    }
 
     override suspend fun postJson(path: String, body: String): HttpResponse {
         // no region for it: the server's answer, or its failure, whatever it is
@@ -126,6 +185,14 @@ class RoutingHttp(
     }
 
     companion object {
+        private val SUMMARY_REQUEST = Regex("\"directions_type\"\\s*:\\s*\"none\"")
+
+        /** Valhalla's costings that closures for traffic apply to. */
+        private val MOTOR_COSTINGS = setOf("auto", "motorcycle", "motor_scooter", "truck", "bus", "taxi")
+
+        /** `max_exclude_locations` of valhalla-offline.json. */
+        private const val MAX_PHONE_EXCLUDED = 150
+
         // what Valhalla's answers have in them
         private val ROUTER_ERROR = Regex("\"error_code\"\\s*:\\s*[0-9]")
 

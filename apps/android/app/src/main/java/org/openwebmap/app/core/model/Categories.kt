@@ -74,8 +74,8 @@ internal val CATEGORY_TERMS: Map<Category, List<String>> = mapOf(
     ),
     Category.CHARGING to listOf(
         "ladestation", "ladestationen", "ladesaule", "ladesaulen", "charging", "charging station",
-        "ev charging", "laadpaal", "laadpalen", "laadstation", "oplaadpunt", "borne de recharge",
-        "bornes de recharge", "recharge", "borne electrique",
+        "charging stations", "ev charging", "laadpaal", "laadpalen", "laadstation", "oplaadpunt",
+        "borne de recharge", "bornes de recharge", "recharge", "borne electrique",
     ),
     Category.PARKING to listOf(
         "parkplatz", "parkplatze", "parken", "parkhaus", "tiefgarage", "parking", "car park", "parkeren",

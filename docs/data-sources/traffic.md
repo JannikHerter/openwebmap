@@ -225,7 +225,11 @@ Rules:
   (closed to motor traffic) or "Afgesloten in 1 rijrichting" (closed one way), and the
   hindrance is in force now.
 - **Full closures** block the road (hard). "… uitgezonderd plaatselijk verkeer" (except
-  local traffic) and records of a year or more get only the 5 km/h penalty, as for NDW.
+  local traffic) and records of a year or more get only the 5 km/h penalty, as for NDW. A
+  record of a year or more that is probably real (its zone 1 km long at most, changed within
+  half a year, no "fase", "werkuren" or "korter" in its text) gets 2 km/h, the slowest the
+  traffic archive holds short of closed: the long periods are often permits for phased works
+  along long zones (docs/research/2026-12-long-closures.md).
 - **One-way closures** are shown but not routed: the data doesn't say which direction.
 - A centre line is derived from each zone (`centreLine` in `src/sources/gipod.ts`): split
   the outline at its two farthest-apart points (the ends of the street) and average the two
@@ -256,8 +260,9 @@ Rules (`src/sources/bw-roadworks.ts`):
   directions it has records for — also on dual carriageways. The two directions are one
   report. A few "gegen" lines are drawn like the forward one; they are turned round.
 - Only mandatory `roadClosed` / `carriagewayClosures` close a road, and only during their
-  `validPeriod`s. Records of a year or more get the 5 km/h penalty (as for NDW): some
-  barriers are entered for 10+ years.
+  `validPeriod`s, however long they run: the long ones are real works (15 of 15 checked,
+  docs/research/2026-12-long-closures.md; with the 5 km/h penalty they had before, routes ran
+  through the K7359/K7413 closure near Ehingen with a detour only 1.5 min longer).
 - Works without a closure and lane layouts (`newRoadworksLayout`) are shown as roadworks, never
   routed. Closures at a point (no line) are shown but can't be placed.
 - The texts are the works' name and type ("Erneuerung an der Decke") and the signposted
@@ -423,11 +428,15 @@ Rules:
 - Directions: BW's records each close their own line's direction. Hamburg's lines are turned
   round; a report naming one direction ("Richtung …", "stadteinwärts") closes that one, the
   others ("in beiden Richtungen", or none named) close the way back too (`closureEdges`).
-- Trust: NDW's rules (a year or more, or an event of a week or more: 5 km/h penalty); a
-  report without an end counts from its start until now, so a fresh accident closure is hard
-  and a closure "active" since 2023 is not. Only the penalty when the text limits the closure
+- Trust: a closure with an end is hard however long it is planned for (as for BW's roadworks;
+  an event of a week or more: 5 km/h penalty); a report without an end counts from its start
+  until now, and a year of that only gets the penalty, so a fresh accident closure is hard and
+  a closure "active" since 2023 is not. Only the penalty when the text limits the closure
   to certain times ("zwischen Fr 17:00 Uhr und Mo 09:00 Uhr", "nachts") or turns the road into
   a one-way street without naming the closed direction up front.
+- One lane closed with traffic taking turns ("halbseitig gesperrt, Blockabfertigung",
+  "wechselseitig", "einspurig befahrbar"; not "Vollsperrung", not "in beiden Richtungen") is
+  roadworks, not a closure: the road stays open (`oneLaneAlternating` in `lms.ts`).
 - Ramps: a stretch "Ausfahrt …" / "Einfahrt gesperrt" closes only ramp edges of the line.
 - BW's `AbnormalTraffic` records without a type next to closures (the detour traffic) don't
   slow anything.

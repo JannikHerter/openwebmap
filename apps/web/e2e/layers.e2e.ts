@@ -11,6 +11,7 @@ type DevMap = {
   getLayoutProperty: (id: string, p: string) => unknown;
   getTerrain: () => { source: string } | null;
   getPitch: () => number;
+  isMoving: () => boolean;
   isSourceLoaded: (id: string) => boolean;
   querySourceFeatures: (id: string, o: { sourceLayer: string }) => unknown[];
 };
@@ -38,6 +39,20 @@ function hasLayer(page: Page, id: string) {
     (layer) => Boolean((window as unknown as { __owmMap?: DevMap }).__owmMap?.getLayer(layer)),
     id,
   );
+}
+
+/**
+ * Waits until the camera has stopped, bounded only by the test's timeout: a button's camera
+ * animation (MapLibre's easeTo) is moving from the click on, until its last frame.
+ */
+function cameraAtRest(page: Page) {
+  return page.waitForFunction(
+    () => !(window as unknown as { __owmMap: DevMap }).__owmMap.isMoving(),
+  );
+}
+
+function pitch(page: Page) {
+  return page.evaluate(() => (window as unknown as { __owmMap: DevMap }).__owmMap.getPitch());
 }
 
 async function openLayers(page: Page) {
@@ -196,9 +211,8 @@ test("phones start with the attribution collapsed, the (i) button opens it", asy
   await expect(page.locator(".maplibregl-ctrl-scale")).toBeHidden();
 });
 
-test("the map detects software rendering on its own canvas and still permits full detail", async ({
-  page,
-}) => {
+/** The app's automatic choice on a browser that draws WebGL on the CPU. */
+async function reportSoftwareRenderer(page: Page) {
   await page.addInitScript(() => {
     // The test suite normally forces full detail on every device.
     localStorage.removeItem("owm:map-detail");
@@ -212,6 +226,12 @@ test("the map detects software rendering on its own canvas and still permits ful
       return original.call(this, key);
     };
   });
+}
+
+test("the map detects software rendering on its own canvas and still permits full detail", async ({
+  page,
+}) => {
+  await reportSoftwareRenderer(page);
   await page.goto("/#map=12/50.9413/6.9583");
   await mapReady(page);
   const detail = () =>
@@ -222,11 +242,44 @@ test("the map detects software rendering on its own canvas and still permits ful
         ratio: map.getPixelRatio(),
       };
     });
-  expect(await detail()).toEqual({ lite: true, ratio: 1 });
+  const ratio = await page.evaluate(() => window.devicePixelRatio);
+  await expect.poll(detail).toEqual({ lite: true, ratio });
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("radio", { name: /^Full/ }).check();
-  const ratio = await page.evaluate(() => window.devicePixelRatio);
   await expect.poll(detail).toEqual({ lite: false, ratio });
+});
+
+test("the light map is drawn coarsely while it moves and sharply at rest", async ({ page }) => {
+  // larger than Full HD: the moving map gets fewer pixels than the window has
+  await page.setViewportSize({ width: 2200, height: 1200 });
+  await reportSoftwareRenderer(page);
+  await page.goto("/#map=12/50.9413/6.9583");
+  await mapReady(page);
+  const canvas = () =>
+    page.evaluate(() => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      return map.getCanvas().width / map.getContainer().clientWidth;
+    });
+  await expect.poll(canvas).toBeGreaterThanOrEqual(1);
+  await page.evaluate(async () => {
+    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const events: string[] = [];
+    Object.assign(window, { __events: events });
+    for (const type of ["movestart", "moveend", "resize"] as const)
+      map.on(type, () => events.push(type));
+    // longer than any frame takes on a busy machine: stopped once it was drawn coarsely
+    map.panBy([300, 0], { duration: 60_000 });
+    await new Promise<void>((resolve) => {
+      map.on("render", () => {
+        if (map.getCanvas().width < map.getContainer().clientWidth) resolve();
+      });
+    });
+    map.stop();
+  });
+  await expect.poll(canvas).toBeGreaterThanOrEqual(1);
+  // changing the resolution is neither a move nor a new window size
+  const events = await page.evaluate(() => (window as unknown as { __events: string[] }).__events);
+  expect(events).toEqual(["movestart", "moveend"]);
 });
 
 test("the light map detail applies at once and is remembered", async ({ page }) => {
@@ -456,31 +509,32 @@ test("3D view with terrain tilts the map onto the relief", async ({ page }) => {
   await mapReady(page);
   await openLayers(page);
   await page.getByRole("button", { name: "Terrain", exact: true }).click();
-  // the terrain in the style first: a style change in the middle of the 3D button's animation
-  // stops it half-way (src/map/MapView.tsx)
   await expect.poll(() => hasLayer(page, "owm-hillshade")).toBe(true);
   await page.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("button", { name: "3D view" }).click();
-  await expect(page.getByRole("button", { name: "3D view" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
+  const button3d = page.getByRole("button", { name: "3D view" });
+  // The button only shows the tilt once the camera got there, and the 3D terrain comes after
+  // that (src/map/MapView.tsx). The animation's frames alone could outlast an assertion's 5 s
+  // on a busy machine, so wait for the camera and then for the terrain, not for a time.
+  await button3d.click();
+  await cameraAtRest(page);
+  expect(await pitch(page)).toBeGreaterThan(60);
+  await page.waitForFunction(
+    () =>
+      (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain()?.source === "owm-terrain",
   );
-  await expect
-    .poll(() =>
-      page.evaluate(() => (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain()),
-    )
-    .toEqual(expect.objectContaining({ source: "owm-terrain" }));
+  await expect(button3d).toHaveAttribute("aria-pressed", "true");
   // without terrain the 3D button zooms to street level for the buildings; with it, not
   const zoom = await page.evaluate(() =>
     Number(window.location.hash.match(/map=([\d.]+)/)?.[1] ?? 0),
   );
   expect(zoom).toBeLessThan(14);
-  await page.getByRole("button", { name: "3D view" }).click();
-  await expect
-    .poll(() =>
-      page.evaluate(() => (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain()),
-    )
-    .toBeNull();
+  await button3d.click();
+  await cameraAtRest(page);
+  expect(await pitch(page)).toBe(0);
+  await page.waitForFunction(
+    () => (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain() === null,
+  );
+  await expect(button3d).toHaveAttribute("aria-pressed", "false");
 });
 
 test("tilted, the POIs behind 3D buildings hide; on their own building they stay", async ({

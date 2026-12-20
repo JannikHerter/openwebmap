@@ -11,13 +11,13 @@ import androidx.compose.ui.semantics.liveRegion
 import org.openwebmap.app.core.api.ReviewSummary
 import org.openwebmap.app.core.api.hotelClass
 import org.openwebmap.app.core.api.starsOf
-import org.openwebmap.app.core.api.starsToRating
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -192,17 +192,16 @@ fun ResultRating(summary: ReviewSummary?) {
     )
 }
 
-/** Five stars to tap, each a button ("4 stars"); `selected`: those up to it lit. */
+/** Five stars to tap, each a button ("4 stars"). */
 @Composable
 fun StarButtons(
     onPick: (Int) -> Unit,
     tag: String,
-    lit: Color = MaterialTheme.colorScheme.tertiary,
-    unlit: Color = MaterialTheme.colorScheme.outlineVariant,
-    selected: Int? = null,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     val locale = LocalConfiguration.current.locales[0]
-    Row {
+    Row(modifier) {
         for (n in 1..5) {
             val label = starsLabel(n.toDouble(), locale)
             Box(
@@ -213,20 +212,26 @@ fun StarButtons(
                     .testTag("$tag$n"),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    "★",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = if (selected != null && n <= selected) lit else unlit,
-                )
+                OwmIcon(R.drawable.ic_star, null, size = STAR_SIZE, tint = color)
             }
         }
     }
 }
 
-/** "★★★★☆": 0 is one star, 100 is five (web: PlaceReviews' `stars`). */
-fun starText(rating: Double): String {
-    val full = ratingToStars(rating).roundToInt().coerceIn(1, 5)
-    return "★".repeat(full) + "☆".repeat(5 - full)
+/** A star to tap, in its 48 dp target. */
+private val STAR_SIZE = 28.dp
+
+/** How many of five stars are filled: 0 is one star, 100 is five (web: PlaceReviews' `filledStars`). */
+fun filledStars(rating: Double): Int = ratingToStars(rating).roundToInt().coerceIn(1, 5)
+
+/** A rating as five small stars, read as `label` (web: PlaceReviews' `Stars`). */
+@Composable
+private fun Stars(filled: Int, label: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.tertiary) {
+    Row(modifier.semantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+        for (n in 1..5) {
+            OwmIcon(if (n <= filled) R.drawable.ic_star_filled else R.drawable.ic_star, null, size = 16.dp, tint = color)
+        }
+    }
 }
 
 @Composable
@@ -254,11 +259,7 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
                 Text(stringResource(R.string.reviews), style = MaterialTheme.typography.titleSmall)
                 data.average?.let { avg ->
                     val label = stringResource(R.string.reviewAverage, NumberFormat.getInstance(locale).format((ratingToStars(avg) * 10).roundToInt() / 10.0))
-                    Text(
-                        " ${starText(avg)}",
-                        Modifier.semantics { contentDescription = label },
-                        color = MaterialTheme.colorScheme.tertiary,
-                    )
+                    Stars(filledStars(avg), label, Modifier.padding(start = 6.dp))
                 }
                 Text(" · ${data.count}", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -269,7 +270,7 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
                 Column(Modifier.padding(top = 6.dp)) {
                     r.rating?.let { rating ->
                         val label = starsLabel((ratingToStars(rating.toDouble()) * 10).roundToInt() / 10.0, locale)
-                        Text(starText(rating.toDouble()), Modifier.semantics { contentDescription = label }, color = MaterialTheme.colorScheme.tertiary)
+                        Stars(filledStars(rating.toDouble()), label)
                     }
                     r.opinion?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     reviewMeta(r, locale).takeIf { it.isNotEmpty() }?.let {
@@ -320,15 +321,16 @@ private fun ReviewForm(vm: AppViewModel, place: Place, initialStars: Int?, onCan
             for (n in 1..5) {
                 val label = starsLabel(n.toDouble(), locale)
                 val on = stars != null && n <= stars!!
-                Text(
-                    "★",
+                OwmIcon(
+                    if (on) R.drawable.ic_star_filled else R.drawable.ic_star,
+                    null,
                     Modifier
                         .selectable(selected = stars == n, role = Role.RadioButton) { stars = n }
                         .semantics { contentDescription = label }
-                        .padding(6.dp)
+                        .padding(10.dp)
                         .testTag("reviewStar$n"),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant,
+                    size = STAR_SIZE,
+                    tint = if (on) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -412,16 +414,17 @@ fun ArrivalRating(name: String, onPublish: suspend (stars: Int) -> Boolean, onTu
         val stars = picked
         if (stars == null) {
             Text(question)
-            StarButtons(onPick = { picked = it }, tag = "arrivalStar", lit = Amber, unlit = Color.White.copy(alpha = 0.6f))
+            // (the first star under the question's first letter, not its wider tap target)
+            StarButtons(onPick = { picked = it }, tag = "arrivalStar", modifier = Modifier.offset(x = (-10).dp), color = Color.White)
             TextButton(onClick = {
                 onTurnOff()
                 asking = false
-            }, colors = onBanner, modifier = Modifier.testTag("arrivalPromptOff")) { Text(stringResource(R.string.reviewPromptOff)) }
+            }, colors = onBanner, modifier = Modifier.offset(x = (-12).dp).testTag("arrivalPromptOff")) { Text(stringResource(R.string.reviewPromptOff)) }
         } else {
             val label = starsLabel(stars.toDouble(), locale)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(question)
-                Text(" " + starText(starsToRating(stars).toDouble()), Modifier.semantics { contentDescription = label }, color = Amber)
+                Text(question, Modifier.weight(1f, fill = false))
+                Stars(stars, label, Modifier.padding(start = 6.dp), color = Amber)
             }
             Text(
                 stringResource(R.string.arrivalRatePublic),

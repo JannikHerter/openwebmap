@@ -48,8 +48,8 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         val container = (carContext.applicationContext as OwmApp).container
         val renderer = createRenderer(carContext)
         // live traffic beyond the route: the speeds and reports of the car's view, as the phone's map has them
-        val traffic = TrafficFeed(lifecycleScope, container.traffic)
-        val map = CarMap(renderer, container.settings, container::offlineMapHere, traffic::onView) { container.strings.language }
+        val traffic = TrafficFeed(lifecycleScope, container.traffic, container.compute).apply { setPaused(true) }
+        val map = CarMap(renderer, container.settings, container::offlineMapHere, traffic::onView, container::offlineActive) { container.strings.language }
         lifecycleScope.launch {
             // The server can change on the phone even while the car shows another app.
             var lastServer = container.settings.serverUrl
@@ -66,6 +66,7 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
                             lastServer = server
                         }
                         traffic.setEnabled(server != null)
+                        traffic.setPaused(false)
                     }
                 }
                 launch {
@@ -73,9 +74,15 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
                         if (server != null) flow to events else emptyList<FlowSegment>() to emptyList()
                     }.collect { (flow, events) -> map.setTraffic(flow, events) }
                 }
-                while (true) {
-                    delay(TRAFFIC_REFRESH_MS)
-                    traffic.refresh(force = true)
+                try {
+                    while (true) {
+                        delay(TRAFFIC_REFRESH_MS)
+                        traffic.refresh(force = true)
+                    }
+                } finally {
+                    // The settings collector also stops here. Don't leave this view's requests
+                    // running while the phone can switch gateways without us seeing it.
+                    traffic.setPaused(true)
                 }
             }
         }
@@ -84,7 +91,13 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         // drawn from the phone or from the server accordingly
         // (it follows the position: only while the car shows us, so the device isn't asked
         // for one with another app on the car's screen)
-        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { container.offlineMapChanges.collect { map.applyStyle() } } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // Before the first fix or download, the file is null both online and offline.
+                combine(container.offlineMapChanges, container.offlineActiveChanges) { _, _ -> Unit }
+                    .collect { map.applyStyle() }
+            }
+        }
         map.setDark(carContext.isDarkMode)
         val env = CarEnv(carContext, container, map)
         this.env = env
@@ -95,10 +108,11 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         // room on the map; the phone app has the full credits)
         CarToast.makeText(carContext, R.string.attribution, CarToast.LENGTH_LONG).show()
         lifecycleScope.launch {
-            // navigation had to take a road that is closed to cars at this hour: on every host,
-            // also muted (the line beside the arrival needs a newer host)
-            env.drives.map { it?.route?.takeIf { r -> r.timeRestricted } }.distinctUntilChanged().collect { route ->
-                if (route != null) CarToast.makeText(carContext, R.string.routeTimeRestricted, CarToast.LENGTH_LONG).show()
+            // navigation had to take a road that is closed to cars at this hour, or through a
+            // closure: on every host, also muted (the line beside the arrival needs a newer host)
+            env.drives.map { it?.route?.takeIf { r -> restrictionText(r) != null } }.distinctUntilChanged().collect { route ->
+                val text = route?.let(::restrictionText)
+                if (text != null) CarToast.makeText(carContext, text, CarToast.LENGTH_LONG).show()
             }
         }
         lifecycleScope.launch {

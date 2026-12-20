@@ -2,6 +2,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { OccupancyHistory } from "../src/occupancy-history.ts";
 import {
   applyRdwDynamic,
+  MOBIDATA_MAX_PAGES,
   ParkingStore,
   parseGent,
   parseMobiData,
@@ -162,6 +163,37 @@ describe("parking", () => {
       },
     ]);
   });
+  it("reads MobiData BW's whole list, past 30 pages, and says when the ceiling cuts it", async () => {
+    // a list of `pages` pages of one site each; only the last site has a live count
+    const mobiData = (pages: number) =>
+      (async (url: string) => {
+        if (String(url).includes("/sources"))
+          return Response.json({
+            items: [{ id: 7, uid: "open", attribution_license: "CC BY 4.0" }],
+          });
+        const start = Number(new URL(String(url)).searchParams.get("start") ?? 0);
+        const site = {
+          id: start,
+          name: `Parkhaus ${start}`,
+          lat: 48.7,
+          lon: 9.3,
+          capacity: 100,
+          has_realtime_data: start === pages - 1,
+          realtime_free_capacity: 40,
+          source_id: 7,
+        };
+        return Response.json({
+          items: [site],
+          ...(start < pages - 1 ? { next_id: start + 1 } : {}),
+        });
+      }) as unknown as typeof fetch;
+    const store = new ParkingStore("test", mobiData(35));
+    const read = await store.refreshGermany();
+    expect((await store.inBbox(9, 48, 10, 49)).sites.map((s) => s.id)).toEqual(["mobidata-bw:34"]);
+    expect(read).toEqual({ cut: false });
+    const endless = new ParkingStore("test", mobiData(MOBIDATA_MAX_PAGES + 1));
+    expect(await endless.refreshGermany()).toEqual({ cut: true });
+  });
   it("fetches Dutch live counts only for the area asked, and caches them", async () => {
     let calls = 0;
     const store = new ParkingStore("test", (async (url: string) => {
@@ -314,6 +346,39 @@ describe("openSources", () => {
 });
 
 describe("withoutStale", () => {
+  it("reads all pages of MobiData BW, only open publishers' sites, and names them", async () => {
+    const site = (id: number, source_id: number) => ({
+      id,
+      source_id,
+      name: `P${id}`,
+      lat: 48 + id / 100,
+      lon: 9,
+      has_realtime_data: true,
+      realtime_free_capacity: 5,
+      realtime_data_updated_at: new Date().toISOString(),
+    });
+    const store = new ParkingStore("test", (async (url: string) =>
+      Response.json(
+        url.includes("/sources")
+          ? {
+              items: [
+                { id: 1, uid: "a", attribution_license: "CC BY 4.0", attribution_contributor: "A" },
+                { id: 2, uid: "b" },
+                { id: 3, uid: "c", attribution_license: "dl-de/by-2-0" },
+              ],
+            }
+          : url.includes("start=")
+            ? { items: [site(13, 3)] }
+            : { items: [site(11, 1), site(12, 2)], next_id: 13 },
+      )) as unknown as typeof fetch);
+    await store.refreshGermany();
+    const { sites } = await store.inBbox(8, 47, 10, 49);
+    expect(sites.map((s) => [s.id, s.publisher])).toEqual([
+      ["mobidata-bw:11", "A"],
+      ["mobidata-bw:13", "c"],
+    ]);
+  });
+
   it("drops counts the operator reported hours ago", async () => {
     const { withoutStale } = await import("../src/parking.ts");
     const now = Date.parse("2026-11-25T12:00:00Z");

@@ -11,19 +11,22 @@ import {
 import { join } from "node:path";
 import type { ChargePrice } from "@openwebmap/shared";
 import {
+  evseState,
   forgetStates,
-  newer,
   OCPDB_BASE,
+  type OcpdbEvse,
   type OcpdbSite,
   type OcpdbSource,
+  type OcpdbState,
   openSources,
   parseOcpdbLocation,
-  parseOcpdbRealtime,
   parseOcpdbTariffs,
+  type RawEvse,
   type RawLocation,
   recount,
   shareConnectorGroup,
 } from "./ocpdb.ts";
+import { evseKey } from "./parse.ts";
 import type { ChargingStore } from "./store.ts";
 
 /**
@@ -31,45 +34,34 @@ import type { ChargingStore } from "./store.ts";
  * - a snapshot every 6 hours: the open sources' German locations and their ad-hoc tariffs,
  *   page by page, one bulk request a minute (the API's limit; it answers 429 beyond that, and
  *   we wait and retry), each page parsed as it arrives so only one raw page is in memory
- * - every 70 s the charge points whose state changed since shortly before the last poll
- *   (a few small gzip requests, ~30 kB each), applied to the snapshot in place.
+ * - every minute the charge points the OCPDB changed since the last poll (`modified_since`,
+ *   since OCPDB 2.18.0), applied to the snapshot in place.
  * The data is kept on disk (after a snapshot and every 15 minutes), so a restart doesn't
  * start empty.
  *
- * Report times are the operators'. Most sources reach the OCPDB within a minute or two of
- * them, EnBW in batches 3–7 minutes late (measured 2026-12-06), so a poll looks back. An answer
- * holds at most 499 sites without counting as bulk, and on a busy afternoon ~400 sites change
- * a minute (Eco-Movement ~190, chargecloud ~120, e-clearing.net ~70): the big sources are
- * asked for on their own. Eco-Movement's two-minute window still overflows on busy afternoons,
- * and its second page is a bulk request: while a snapshot runs (an hour every 6 hours) it
- * holds the one bulk slot, so those pages are mostly refused, and when several groups overflow
- * in one poll only the first gets its second page. What a window misses, and
- * reports later than their window, can be missing until the next snapshot (a filter by when
- * the OCPDB received a state would avoid the overlap: asked MobiData BW).
+ * The time of a change is the OCPDB's, not the operator's report time: a third of the reports
+ * arrive more than an hour late, and by report time they'd be missed (23 % of the points that
+ * changed in ten minutes had another state here, 2026-12-17).
+ * Changes show once their transaction is done: 0.7 % more than a minute later, at most 4 minutes
+ * (measured), so a poll looks back a minute, and every half hour one looks back over all of
+ * the time since the last such look, and 5 minutes more.
  */
-
-/**
- * Sources asked for on their own, with their look-back in seconds; all others together with
- * `lookbackS`.
- */
-export const LOOKBACK_S: Record<string, number> = {
-  datex2_enbw: 600,
-  datex2_ecomovement: 60,
-  datex2_chargecloud: 120,
-};
 
 interface Options {
   /** Seconds between snapshots. */
   snapshotEveryS?: number;
   /** Seconds between status polls. */
   statusEveryS?: number;
-  /** How far before the last poll a status poll looks back, unless `LOOKBACK_S` says. */
+  /** How far before the newest change seen a status poll looks back. */
   lookbackS?: number;
-  /** The longest window a status poll asks for (after a restart or a long snapshot). */
+  /** Seconds between the polls that look for changes that showed late, and how late. */
+  deepEveryS?: number;
+  lateS?: number;
+  /** The oldest change a status poll asks for (after a restart); a snapshot has the rest. */
   maxWindowS?: number;
   /** Wait between bulk requests and after a 429 without `Retry-After` (ms). */
   retryMs?: number;
-  /** Pages of status changes per poll at most (the first is free, the others are bulk). */
+  /** Requests per status poll at most (an hour's changes are ~110). */
   maxStatusPages?: number;
 }
 
@@ -84,6 +76,9 @@ const STATUS_PAGE = 499;
 const isBulk = (path: string) =>
   /[?&]offset=/.test(path) || Number(/[?&]limit=(\d+)/.exec(path)?.[1] ?? 0) >= 500;
 
+/** An answer that a retry won't change. */
+class HttpError extends Error {}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Page<T> {
@@ -97,24 +92,35 @@ interface Cache {
   at: string;
   sources: OcpdbSource[];
   sites: OcpdbSite[];
+  /** `OcpdbFeed.seenTo` and `snapshotAt`; both missing in files from before 2026-12-18. */
+  cursor?: number;
+  snapshotAt?: number;
 }
 
-// Do not rebuild a second map of every charge point just to expose its location.
-function locationsById(points: ReadonlyMap<string, { site: OcpdbSite }>) {
-  return { get: (id: string) => points.get(id)?.site.loc };
+/** What the polls find a charge point by: the OCPDB's record, or its EVSE id in an old cache. */
+const pollKey = (e: OcpdbEvse) => e.uid ?? e.id;
+
+/** Puts a state in place of an earlier one; says whether the status changed. */
+function setState(e: OcpdbEvse, state: OcpdbState): boolean {
+  const changed = e.status !== state.status;
+  // no `delete`: it makes V8 keep each of the ~145,000 objects as a (bigger) hash table
+  e.status = state.status;
+  e.at = state.at;
+  e.modified = state.modified;
+  return changed;
 }
 
 /** One JSON document as before, with a line break between pages of sites. Older
  * versions still read it, and neither saving nor loading needs a snapshot-sized string. */
-function writeCache(file: string, cache: Cache) {
+function writeCache(file: string, { sites, ...metadata }: Cache) {
   const part = `${file}.part`;
   const fd = openSync(part, "w");
   try {
     try {
-      const header = JSON.stringify({ at: cache.at, sources: cache.sources });
+      const header = JSON.stringify(metadata);
       writeFileSync(fd, `${header.slice(0, -1)},"sites":[\n`);
-      for (let i = 0; i < cache.sites.length; i += PAGE) {
-        const page = JSON.stringify(cache.sites.slice(i, i + PAGE));
+      for (let i = 0; i < sites.length; i += PAGE) {
+        const page = JSON.stringify(sites.slice(i, i + PAGE));
         writeFileSync(fd, `${i ? "," : ""}${page.slice(1, -1)}\n`);
       }
       writeFileSync(fd, "]}");
@@ -175,11 +181,15 @@ function readCache(file: string): Cache {
 
 export class OcpdbFeed {
   private sites: OcpdbSite[] = [];
-  /** Charge point id → its site and index there. */
-  private byEvse = new Map<string, { site: OcpdbSite; i: number }>();
+  /** `pollKey` → the charge point and its site. */
+  private points = new Map<string, { site: OcpdbSite; evse: OcpdbEvse }>();
   private sources: OcpdbSource[] = [];
-  /** When the last status poll started (ISO), the next one looks back from there. */
-  private polledAt: string | undefined;
+  /** The newest change a poll has seen (the OCPDB's time, epoch seconds). */
+  private newest = 0;
+  /** Up to here all changes are applied, also those that showed late (epoch seconds). */
+  private seenTo = 0;
+  /** When the data's snapshot was started (ms); 0: unknown. */
+  private snapshotAt = 0;
   private snapshotting = false;
   private polling = false;
   private savedAt = 0;
@@ -205,56 +215,59 @@ export class OcpdbFeed {
     this.cacheDir = cacheDir;
     this.opts = {
       snapshotEveryS: 6 * 3600,
-      // well above retryMs, so a poll's second page isn't refused by our own pacing
-      statusEveryS: 70,
-      lookbackS: 120,
-      maxWindowS: 900,
+      statusEveryS: 60,
+      lookbackS: 60,
+      deepEveryS: 1800,
+      lateS: 300,
+      maxWindowS: 3 * 3600,
       retryMs: 65_000,
-      maxStatusPages: 2,
+      maxStatusPages: 500,
       ...opts,
     };
   }
 
   /** Charge points with a known state (for tests and logs). */
   get size(): { sites: number; evses: number } {
-    return { sites: this.sites.length, evses: this.byEvse.size };
+    return { sites: this.sites.length, evses: this.points.size };
   }
 
-  /** A request that waits out the bulk limit (429) and retries. */
-  private async get<T>(path: string): Promise<T> {
-    return (await this.request<T>(path, true)) as T;
+  private request(path: string): Promise<Response> {
+    return this.fetchImpl(`${OCPDB_BASE}${path}`, {
+      headers: { "user-agent": this.userAgent, accept: "application/json" },
+      signal: AbortSignal.timeout(180_000),
+    });
   }
 
   /**
-   * `wait: false`: gives `undefined` instead of waiting for the bulk limit (status polls can't
-   * wait).
+   * A request of the snapshot. It waits out the bulk limit (429) and, for up to ~10 minutes,
+   * server errors and a broken network: a snapshot takes 1.5 to 2 hours, and the next one is due
+   * 6 hours later.
    */
-  private async request<T>(path: string, wait: boolean): Promise<T | undefined> {
+  private async get<T>(path: string): Promise<T> {
     const bulk = isBulk(path);
     for (let attempt = 0; ; attempt++) {
       if (bulk) {
         const delay = this.nextBulkAt - Date.now();
-        if (delay > 0 && !wait) return undefined;
         if (delay > 0) await sleep(delay);
-        this.nextBulkAt = Date.now() + this.opts.retryMs;
       }
-      const res = await this.fetchImpl(`${OCPDB_BASE}${path}`, {
-        headers: { "user-agent": this.userAgent, accept: "application/json" },
-        signal: AbortSignal.timeout(180_000),
-      });
-      if (res.status === 429 && !wait) {
-        await res.body?.cancel();
-        return undefined;
-      }
-      if (res.status === 429 && attempt < 10) {
+      const last = attempt >= 10;
+      let wait = this.opts.retryMs;
+      try {
+        const res = await this.request(path);
+        if (res.ok) return (await res.json()) as T;
+        await res.body?.cancel().catch(() => {}); // a broken body must not hide the status
         // "Requests with offset or limit >= 500 are limited per client … retry later"
-        await res.body?.cancel();
+        if (last || (res.status !== 429 && res.status < 500))
+          throw new HttpError(`ocpdb ${path.split("?")[0]}: HTTP ${res.status}`);
         const after = Number(res.headers.get("retry-after")) * 1000;
-        await sleep(after > 0 && after <= 600_000 ? after : this.opts.retryMs);
-        continue;
+        if (after > 0 && after <= 600_000) wait = after;
+      } catch (err) {
+        if (last || err instanceof HttpError) throw err;
+      } finally {
+        // the API counts the minute from the end of a request
+        if (bulk) this.nextBulkAt = Date.now() + this.opts.retryMs;
       }
-      if (!res.ok) throw new Error(`ocpdb ${path.split("?")[0]}: HTTP ${res.status}`);
-      return (await res.json()) as T;
+      await sleep(wait);
     }
   }
 
@@ -283,7 +296,7 @@ export class OcpdbFeed {
     if (this.snapshotting) return;
     this.snapshotting = true;
     try {
-      const startedAt = new Date().toISOString();
+      const startedAt = Date.now();
       // below the bulk threshold (there are a few dozen sources)
       const sources = openSources(await this.get("/v1/sources?limit=499"));
       if (!sources.length) throw new Error("ocpdb: no open sources");
@@ -312,12 +325,13 @@ export class OcpdbFeed {
         );
       }
       if (!sites.length) throw new Error("ocpdb: no locations");
-      // of a site two hubs carry, a live one with prices (e-clearing.net's are left out) wins
+      // of a site two hubs carry, a live one with prices wins
       const quietSites = new Set(stopped);
       const rank = (s: OcpdbSite) =>
         (quietSites.has(s) ? 0 : 2) + (s.loc.connectors.some((c) => c.price) ? 1 : 0);
       sites.sort((a, b) => rank(b) - rank(a));
-      this.replace(sources, sites, new Date(), startedAt);
+      this.replace(sources, sites, new Date(), Math.floor(startedAt / 1000));
+      this.snapshotAt = startedAt;
       // after the merge with the old states. They stay forgotten until the next snapshot:
       // single reports after a source restarts would read as "0 of 4 free"
       for (const site of stopped) forgetStates(site);
@@ -328,84 +342,71 @@ export class OcpdbFeed {
   }
 
   /**
-   * New sites in place of the old ones. The download takes up to an hour: where a status poll
+   * New sites in place of the old ones. The download takes up to two hours: where a status poll
    * meanwhile brought a newer state than the page had, that one is kept.
    */
-  private replace(sources: OcpdbSource[], all: OcpdbSite[], at: Date, polledAt: string): void {
-    const old = this.byEvse;
+  private replace(sources: OcpdbSource[], all: OcpdbSite[], at: Date, seenTo: number): void {
+    const old = this.points;
     this.sources = sources;
-    this.byEvse = new Map();
+    this.points = new Map();
+    const byId = new Map<string, OcpdbSite["loc"]>();
     const sites: OcpdbSite[] = [];
     for (const site of all) {
       // the same charge points through two hubs (Eco-Movement and e-clearing.net, ~100 sites):
       // one pin; a charge point id belongs to the first site that has it, and the polls only
       // update that one, so a later site that shares some keeps no state for them
       const ids = site.evses.flatMap((e) => (e.id ? [e.id] : []));
-      if (ids.length && ids.every((id) => this.byEvse.has(id))) continue;
+      if (ids.length && ids.every((id) => byId.has(id))) continue;
       sites.push(site);
       let merged = false;
-      site.evses.forEach((e, i) => {
+      for (const evse of site.evses) {
         // Parsing the disk cache restores a separate array for every point.
-        shareConnectorGroup(e);
-        if (e.id && this.byEvse.has(e.id)) {
-          delete e.status;
-          delete e.at;
+        shareConnectorGroup(evse);
+        if (evse.id && byId.has(evse.id)) {
+          setState(evse, {});
+          merged = true;
+          continue;
+        }
+        if (evse.id) byId.set(evse.id, site.loc);
+        const key = pollKey(evse);
+        if (!key) continue;
+        this.points.set(key, { site, evse });
+        const before = (old.get(key) ?? old.get(evse.id))?.evse;
+        if (before?.modified && before.modified > (evse.modified ?? 0)) {
+          setState(evse, before);
           merged = true;
         }
-        if (!e.id || this.byEvse.has(e.id)) return;
-        this.byEvse.set(e.id, { site, i });
-        const before = old.get(e.id);
-        const prev = before?.site.evses[before.i];
-        if (prev?.at && (!e.at || newer(prev.at, e.at))) {
-          if (prev.status) e.status = prev.status;
-          else delete e.status;
-          e.at = prev.at;
-          merged = true;
-        }
-      });
+      }
       if (merged) recount(site);
     }
     this.sites = sites;
-    // changes during the download come with the next status poll
-    if (!this.polledAt) this.polledAt = polledAt;
+    // the next poll gets all changes since the download began: polls meanwhile left out the
+    // points that are new in it
+    this.seenTo = seenTo;
+    this.newest ||= seenTo;
     this.store.set(
       "ocpdb",
       sites.map((s) => s.loc),
       at,
-      locationsById(this.byEvse),
+      byId,
     );
   }
 
-  /** Applies the state changes since shortly before the last poll. */
+  /** Applies what changed at the OCPDB since shortly before the last poll. */
   async poll(): Promise<number> {
-    if (this.polling || !this.sites.length || !this.polledAt) return 0;
+    if (this.polling || !this.sites.length) return 0;
     this.polling = true;
     try {
-      const startedAt = new Date().toISOString();
-      const touched = new Set<OcpdbSite>();
-      let changed = 0;
-      // the big and the late sources on their own, the others together
-      const rest = this.sources.filter((s) => LOOKBACK_S[s.uid] === undefined).map((s) => s.uid);
-      const groups: Array<[number, string[]]> = this.sources
-        .filter((s) => LOOKBACK_S[s.uid] !== undefined)
-        .map((s) => [LOOKBACK_S[s.uid] as number, [s.uid]]);
-      if (rest.length) groups.push([this.opts.lookbackS, rest]);
-      const polledAt = this.polledAt;
-      try {
-        for (const [lookback, uids] of groups) {
-          const from = Math.max(
-            Date.parse(polledAt) - lookback * 1000,
-            Date.now() - this.opts.maxWindowS * 1000,
-          );
-          const since = new Date(from).toISOString().replace(/\.\d+Z$/, "Z");
-          changed += await this.pollGroup(uids.join(","), since, touched);
-        }
-      } finally {
-        // also when a later request failed: the states applied so far must show (the store's
-        // grid holds the same location objects: they change in place)
-        for (const site of touched) recount(site);
-      }
-      this.polledAt = startedAt;
+      const now = Math.floor(Date.now() / 1000);
+      const seenTo = this.seenTo;
+      const deep = now - seenTo >= this.opts.deepEveryS;
+      const from = Math.max(
+        deep ? seenTo - this.opts.lateS : this.newest - this.opts.lookbackS,
+        now - this.opts.maxWindowS,
+      );
+      const changed = await this.applyChanges(from);
+      // unless a snapshot came in meanwhile
+      if (deep && this.seenTo === seenTo) this.seenTo = now;
       this.store.touch("ocpdb");
       if (changed && Date.now() - this.savedAt > 15 * 60_000) this.save();
       return changed;
@@ -414,44 +415,47 @@ export class OcpdbFeed {
     }
   }
 
-  private async pollGroup(uids: string, since: string, touched: Set<OcpdbSite>): Promise<number> {
+  /**
+   * Applies all changes since `from` (epoch seconds), each page as it comes, so what a failed
+   * walk got shows too; the next poll asks for them all again. The pages follow the report time
+   * (`last_updated`): an `offset` would be a bulk request, and by the time of the change a
+   * page can be too small for one second (the OCPDB writes up to ~1,000 points at once, but
+   * at most ~100 were reported in one second).
+   */
+  private async applyChanges(from: number): Promise<number> {
+    const iso = (s: number) => new Date(s * 1000).toISOString().replace(".000Z", "Z");
+    const query = `/v1/evses?source_uids=${this.sources.map((s) => s.uid).join(",")}&modified_since=${iso(from)}&sorted_by=last_updated&limit=${STATUS_PAGE}`;
+    const startedAt = Math.floor(Date.now() / 1000);
     let changed = 0;
+    let newest = 0;
+    let after = 0;
     for (let page = 0; page < this.opts.maxStatusPages; page++) {
-      // the first page is below the bulk threshold; a further one counts as bulk: if the API
-      // refuses it now, the rest comes with the next snapshot. Polls never wait: a refused
-      // first page fails the poll, which keeps its window for the next one
-      const offset = page * STATUS_PAGE;
-      const body = await this.request<Parameters<typeof parseOcpdbRealtime>[0]>(
-        `/datex/v3.5/json/realtime?source_uids=${uids}&evse_status_last_updated_since=${since}&limit=${STATUS_PAGE}${offset ? `&offset=${offset}` : ""}`,
-        false,
-      );
-      if (!body && page === 0) throw new Error("ocpdb: status poll refused");
-      if (!body) {
-        console.warn(
-          `${new Date().toISOString()} charging ocpdb: status page ${page + 1} for ${uids} refused (bulk limit); the rest comes with the next snapshot`,
-        );
+      const res = await this.request(`${query}${after ? `&last_updated_since=${iso(after)}` : ""}`);
+      if (!res.ok) throw new Error(`ocpdb status poll: HTTP ${res.status}`);
+      const { items = [] } = (await res.json()) as Page<RawEvse>;
+      const touched = new Set<OcpdbSite>();
+      for (const raw of items) {
+        const state = evseState(raw);
+        newest = Math.max(newest, state.modified ?? 0);
+        const hit = this.points.get(raw.uid ?? "") ?? this.points.get(evseKey(raw.evse_id ?? ""));
+        if (!hit || hit.site.stopped) continue;
+        // a page of a running snapshot can be newer (the windows overlap)
+        if ((hit.evse.modified ?? 0) > (state.modified ?? 0)) continue;
+        if (setState(hit.evse, state)) changed++;
+        touched.add(hit.site);
+      }
+      // the store's grid holds the same location objects: they change in place
+      for (const site of touched) recount(site);
+      if (items.length < STATUS_PAGE) {
+        // a change from during a long walk can have been on a page before the ones left
+        this.newest = Math.max(this.newest, Math.min(newest, startedAt));
         return changed;
       }
-      const { sites, states } = parseOcpdbRealtime(body);
-      for (const s of states) {
-        const hit = this.byEvse.get(s.id);
-        const evse = hit?.site.evses[hit.i];
-        if (!hit || !evse || hit.site.stopped) continue;
-        // an older report than the one we have (the windows overlap) changes nothing
-        if (evse.at && s.at && newer(evse.at, s.at)) continue;
-        if (evse.status === s.status && (!s.at || (evse.at && !newer(s.at, evse.at)))) continue;
-        if (s.status) evse.status = s.status;
-        else delete evse.status;
-        if (s.at) evse.at = s.at;
-        touched.add(hit.site);
-        changed++;
-      }
-      if (sites < STATUS_PAGE) return changed;
+      // the filter is "later than", and others of the page's last second may be missing
+      const last = Math.floor(Date.parse(items.at(-1)?.last_updated ?? "") / 1000) || 0;
+      after = Math.max(after + 1, last - 1);
     }
-    console.warn(
-      `${new Date().toISOString()} charging ocpdb: more state changes than ${this.opts.maxStatusPages} pages since ${since}; the rest comes with the next snapshot`,
-    );
-    return changed;
+    throw new Error(`ocpdb status poll: more than ${this.opts.maxStatusPages} pages`);
   }
 
   private cacheFile(): string | undefined {
@@ -461,14 +465,15 @@ export class OcpdbFeed {
   private save(): void {
     const file = this.cacheFile();
     if (!file) return;
-    const cache: Cache = {
-      at: new Date().toISOString(),
-      sources: this.sources,
-      sites: this.sites,
-    };
     this.savedAt = Date.now();
     try {
-      writeCache(file, cache);
+      writeCache(file, {
+        at: new Date(this.savedAt).toISOString(),
+        sources: this.sources,
+        cursor: this.seenTo,
+        snapshotAt: this.snapshotAt,
+        sites: this.sites,
+      });
     } catch {
       // the cache is a convenience: a read-only or full disk must not cost the fresh data
     }
@@ -483,7 +488,17 @@ export class OcpdbFeed {
       if (Date.now() - mtime.getTime() > maxAgeMs) return false;
       const cache = readCache(file);
       if (!cache.sites?.length) return false;
-      this.replace(cache.sources, cache.sites, mtime, cache.at);
+      // files from before the cursor have time prices 60 times too high (2026-12-15 to -18)
+      if (!cache.cursor)
+        for (const { loc } of cache.sites)
+          for (const c of loc.connectors) if (c.price?.minute) delete c.price;
+      this.replace(
+        cache.sources,
+        cache.sites,
+        mtime,
+        cache.cursor ?? Math.floor(Date.parse(cache.at) / 1000),
+      );
+      this.snapshotAt = cache.snapshotAt ?? 0;
       return true;
     } catch {
       return false;
@@ -499,12 +514,15 @@ export class OcpdbFeed {
       this.snapshot()
         .then(() => log(`${this.size.sites} locations, ${this.size.evses} charge points`))
         .catch(warn);
-    // status polls catch up on a recent cache; an older one (or none) needs a snapshot
-    const file = this.cacheFile();
-    const cacheAge =
-      file && existsSync(file) ? Date.now() - statSync(file).mtime.getTime() : Infinity;
-    if (cacheAge > this.opts.maxWindowS * 1000) void snapshot();
-    setInterval(snapshot, this.opts.snapshotEveryS * 1000).unref();
+    // status polls catch up on a recent cache; after a longer stop they can't
+    const every = this.opts.snapshotEveryS * 1000;
+    const stopped = Date.now() / 1000 - this.seenTo > this.opts.maxWindowS;
+    // by the age of the snapshot, so that frequent restarts don't put it off for good
+    const due = stopped ? 0 : Math.max(0, this.snapshotAt + every - Date.now());
+    setTimeout(() => {
+      void snapshot();
+      setInterval(snapshot, every).unref();
+    }, due).unref();
     setInterval(() => {
       this.poll().catch(warn);
     }, this.opts.statusEveryS * 1000).unref();

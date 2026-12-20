@@ -1,21 +1,39 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,8 +47,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ComplaintResult
@@ -144,6 +164,7 @@ private fun FuelReportDialog(vm: AppViewModel, station: FuelStation, onClose: ()
     var choosing by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<ComplaintResult?>(null) }
+    val failed = remember { BringIntoViewRequester() }
     val textLabels = mapOf(
         "wrongPetrolStationName" to R.string.fuelReportName,
         "wrongPetrolStationBrand" to R.string.fuelReportBrand,
@@ -158,72 +179,139 @@ private fun FuelReportDialog(vm: AppViewModel, station: FuelStation, onClose: ()
     val price = if (isPrice) parsePumpPrice(value) else null
     val text = value.replace(Regex("\\s+"), " ").trim()
     val ready = if (isPrice) price != null else text.isNotEmpty()
-    AlertDialog(
+    val send: () -> Unit = {
+        sending = true
+        scope.launch {
+            result = vm.reportFuel(station.id, type, price, if (isPrice) null else text)
+            sending = false
+        }
+    }
+    ReportDialogLayout(
+        title = stringResource(R.string.fuelReport),
         onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.fuelReport)) },
-        text = {
-            Column {
-                Text(listOfNotNull(station.name, station.address).joinToString(", "), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (result == ComplaintResult.SENT) {
-                    Text(stringResource(R.string.fuelReportSent), Modifier.padding(top = 8.dp).testTag("fuelReportSent"))
-                } else {
-                    Text(stringResource(R.string.fuelReportWhat), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
-                    Box {
-                        OutlinedButton(onClick = { choosing = true }, Modifier.fillMaxWidth().testTag("fuelReportType")) {
-                            Text(options.first { it.first == type }.second)
-                        }
-                        DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
-                            for ((id, label) in options) DropdownMenuItem(
-                                text = { Text(label) },
-                                onClick = {
-                                    type = id
-                                    value = ""
-                                    choosing = false
-                                    result = null
-                                },
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = value,
-                        onValueChange = {
-                            value = it.take(120)
-                            result = null
-                        },
-                        label = { Text(stringResource(if (isPrice) R.string.fuelReportPriceSeen else R.string.fuelReportCorrect)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = if (isPrice) KeyboardType.Decimal else KeyboardType.Text),
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("fuelReportValue"),
-                    )
-                    Text(stringResource(R.string.fuelReportHint), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
-                    result?.let { r ->
-                        Text(
-                            stringResource(if (r == ComplaintResult.TOO_MANY) R.string.fuelReportTooMany else R.string.fuelReportFailed),
-                            Modifier.padding(top = 4.dp),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
+        modifier = Modifier.testTag("fuelReportDialog"),
+        buttons = {
             if (result == ComplaintResult.SENT) {
                 Button(onClick = onClose) { Text(stringResource(R.string.close)) }
             } else {
-                Button(
-                    onClick = {
-                        sending = true
-                        scope.launch {
-                            result = vm.reportFuel(station.id, type, price, if (isPrice) null else text)
-                            sending = false
-                        }
-                    },
-                    enabled = !sending && ready,
-                    modifier = Modifier.testTag("fuelReportSend"),
-                ) { Text(stringResource(if (sending) R.string.reportSending else R.string.fuelReportSend)) }
+                TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) }
+                Button(onClick = send, enabled = !sending && ready, modifier = Modifier.testTag("fuelReportSend")) {
+                    Text(stringResource(if (sending) R.string.reportSending else R.string.fuelReportSend))
+                }
             }
         },
-        dismissButton = { if (result != ComplaintResult.SENT) TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
-        modifier = Modifier.testTag("fuelReportDialog"),
-    )
+    ) {
+        Text(listOfNotNull(station.name, station.address).joinToString(", "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (result == ComplaintResult.SENT) {
+            Text(stringResource(R.string.fuelReportSent), Modifier.padding(top = 8.dp).testTag("fuelReportSent"))
+        } else {
+            Text(stringResource(R.string.fuelReportWhat), Modifier.padding(top = 8.dp), style = MaterialTheme.typography.labelLarge)
+            Box {
+                OutlinedButton(onClick = { choosing = true }, Modifier.fillMaxWidth().testTag("fuelReportType")) {
+                    Text(options.first { it.first == type }.second)
+                }
+                DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }) {
+                    for ((id, label) in options) DropdownMenuItem(
+                        text = { Text(label) },
+                        onClick = {
+                            type = id
+                            value = ""
+                            choosing = false
+                            result = null
+                        },
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = value,
+                onValueChange = {
+                    value = it.take(120)
+                    result = null
+                },
+                label = { Text(stringResource(if (isPrice) R.string.fuelReportPriceSeen else R.string.fuelReportCorrect)) },
+                singleLine = true,
+                // Send from the keyboard too: on a short screen the button may be scrolled away.
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = if (isPrice) KeyboardType.Decimal else KeyboardType.Text,
+                    imeAction = ImeAction.Send,
+                ),
+                keyboardActions = KeyboardActions(onSend = { if (ready && !sending) send() }),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("fuelReportValue"),
+            )
+            Text(stringResource(R.string.fuelReportHint), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall)
+            result?.let { r ->
+                Text(
+                    stringResource(if (r == ComplaintResult.TOO_MANY) R.string.fuelReportTooMany else R.string.fuelReportFailed),
+                    Modifier.padding(top = 4.dp).bringIntoViewRequester(failed),
+                    color = MaterialTheme.colorScheme.error,
+                )
+                // after a send from the keyboard it can be below the fold
+                LaunchedEffect(r) { failed.bringIntoView() }
+            }
+        }
+    }
+}
+
+/**
+ * AlertDialog's layout, except on a short screen. Compose text fields keep a landscape phone's
+ * keyboard out of fullscreen, so about 200 dp are left above it: with AlertDialog's fixed title
+ * and buttons the body's viewport was 32 dp, half a text field. There the title and buttons
+ * scroll with the body.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReportDialogLayout(
+    title: String,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier,
+    buttons: @Composable FlowRowScope.() -> Unit,
+    body: @Composable ColumnScope.() -> Unit,
+) {
+    BasicAlertDialog(
+        onDismissRequest = onDismissRequest,
+        // Let Compose handle the keyboard insets so the body keeps the focused field in view.
+        properties = DialogProperties(decorFitsSystemWindows = false),
+        modifier = Modifier.safeDrawingPadding().then(modifier),
+    ) {
+        Surface(
+            shape = AlertDialogDefaults.shape,
+            color = AlertDialogDefaults.containerColor,
+            tonalElevation = AlertDialogDefaults.TonalElevation,
+        ) {
+            BoxWithConstraints(Modifier.padding(24.dp)) {
+                // The title and buttons take 112 dp: when that would leave the body less than
+                // 80 dp (a 64 dp text field and a little), they scroll with it.
+                val short = maxHeight < 192.dp
+                val heading = @Composable {
+                    Text(
+                        title,
+                        Modifier.padding(bottom = 16.dp),
+                        color = AlertDialogDefaults.titleContentColor,
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
+                }
+                val actions = @Composable {
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(top = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        content = buttons,
+                    )
+                }
+                Column {
+                    if (!short) heading()
+                    // the same node in both layouts, so the focused field keeps its focus
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        if (short) heading()
+                        CompositionLocalProvider(
+                            LocalContentColor provides AlertDialogDefaults.textContentColor,
+                            LocalTextStyle provides MaterialTheme.typography.bodyMedium,
+                        ) { body() }
+                        if (short) actions()
+                    }
+                    if (!short) actions()
+                }
+            }
+        }
+    }
 }

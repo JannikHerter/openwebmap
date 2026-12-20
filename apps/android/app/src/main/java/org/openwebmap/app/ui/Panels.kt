@@ -53,6 +53,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import org.openwebmap.app.core.text.plusCodeOf
@@ -90,7 +92,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -122,6 +123,7 @@ import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.categoryOf
 import org.openwebmap.app.core.model.filterOptions
 import org.openwebmap.app.core.model.SavedGroup
+import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.rowMediaWanted
@@ -160,7 +162,13 @@ fun PanelContent(
         Panel.HOME -> HomePanel(vm, saved)
         Panel.SEARCH -> SearchPanel(vm, ui, saved, fix)
         // (a phone has the search bar and the chips over the map, a wide screen in the card)
-        Panel.PLACE -> ui.place?.let { PlacePanel(vm, ui, it, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet) }
+        Panel.PLACE -> ui.place?.let { place ->
+            PlacePanel(
+                vm, place, saved, prefs.serverUrl, fix, nearbyChips = layout != PaneLayout.Sheet,
+                extras = ui.placeExtras.takeIf { it.id == place.id },
+                tour = ui.tourDesign?.takeIf { it.goal.id == place.id },
+            )
+        }
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
         Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
@@ -241,9 +249,10 @@ fun PlaceRow(
         OwmIcon(icon, null, Modifier.padding(end = 0.dp))
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
             Text(place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            place.address?.let {
+            place.address?.let { address ->
+                val language = LocalConfiguration.current.locales[0]
                 Text(
-                    shortAddress(it, Locale.forLanguageTag(LocalConfiguration.current.locales[0].toLanguageTag())),
+                    remember(address, language) { shortAddress(address, language, language.country) },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,
@@ -287,7 +296,7 @@ private fun HomePanel(vm: AppViewModel, saved: Places) {
                 }
             }
         }
-        item { LiveBanners(vm, vm.ui.collectAsStateWithLifecycle().value) }
+        item { LiveBanners(vm) }
         item { ShortcutChips(vm, saved, scroll = false, onMap = false) }
         if (saved.recent.isNotEmpty()) {
             item { SectionTitle(stringResource(R.string.recent)) }
@@ -308,61 +317,84 @@ private fun SectionTitle(text: String) {
     )
 }
 
+// Results, distances and the loading indicator can change independently of the editor.
 @Composable
-private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?) {
-    val locale = Locale.forLanguageTag(vm.strings.locale)
+private fun SearchField(vm: AppViewModel, query: String, target: SearchTarget, near: Place?) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focus.requestFocus() }
+    Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { vm.back() }, Modifier.padding(start = 4.dp)) { OwmIcon(R.drawable.ic_back, stringResource(R.string.back)) }
+        TextField(
+            value = query,
+            onValueChange = vm::onQueryChange,
+            modifier = Modifier.weight(1f).focusRequester(focus).testTag("searchField"),
+            placeholder = {
+                Text(
+                    when {
+                        target != SearchTarget.EXPLORE || near == null -> stringResource(
+                            when (target) {
+                                SearchTarget.EXPLORE -> R.string.searchPlaceholder
+                                SearchTarget.FROM -> R.string.fromPoint
+                                SearchTarget.TO -> R.string.to
+                                SearchTarget.VIA -> R.string.addStop
+                            },
+                        )
+                        near.isPin -> stringResource(R.string.searchNearPin)
+                        else -> stringResource(R.string.searchNear, near.name)
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { vm.onQueryChange("") }) { OwmIcon(R.drawable.ic_close, stringResource(R.string.clearSearch)) }
+                }
+            },
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?) {
+    val locale = Locale.forLanguageTag(vm.strings.locale)
+    val intent = remember(ui.query, ui.searchTarget) {
+        if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query).intent else null
+    }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    // End the text input session before switching panels. Hiding only the
+    // keyboard lets Android resume that editor when guidance takes focus.
+    fun finishSearch() {
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+    fun choose(place: Place) {
+        finishSearch()
+        vm.choose(place)
+    }
     Column {
-        Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.back() }, Modifier.padding(start = 4.dp)) { OwmIcon(R.drawable.ic_back, stringResource(R.string.back)) }
-            TextField(
-                value = ui.query,
-                onValueChange = vm::onQueryChange,
-                modifier = Modifier.weight(1f).focusRequester(focus).testTag("searchField"),
-                placeholder = {
-                    val near = ui.near
-                    Text(
-                        when {
-                            ui.searchTarget != SearchTarget.EXPLORE || near == null -> stringResource(
-                                when (ui.searchTarget) {
-                                    SearchTarget.EXPLORE -> R.string.searchPlaceholder
-                                    SearchTarget.FROM -> R.string.fromPoint
-                                    SearchTarget.TO -> R.string.to
-                                    SearchTarget.VIA -> R.string.addStop
-                                },
-                            )
-                            near.isPin -> stringResource(R.string.searchNearPin)
-                            else -> stringResource(R.string.searchNear, near.name)
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                trailingIcon = {
-                    if (ui.query.isNotEmpty()) {
-                        IconButton(onClick = { vm.onQueryChange("") }) { OwmIcon(R.drawable.ic_close, stringResource(R.string.clearSearch)) }
-                    }
-                },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
-            )
-        }
+        SearchField(vm, ui.query, ui.searchTarget, ui.near)
         HorizontalDivider()
         LazyColumn(Modifier.fillMaxWidth().testTag("searchResults")) {
             if (ui.query.isBlank()) {
                 if (ui.searchTarget == SearchTarget.FROM) {
                     item {
                         Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.useMyLocationAsStart() }.heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                                finishSearch()
+                                vm.useMyLocationAsStart()
+                            }.heightIn(min = 56.dp).padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             OwmIcon(R.drawable.ic_locate, null)
@@ -373,18 +405,16 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                 val labelled = saved.saved.sortedBy { it.label?.ordinal ?: 9 }
                 if (labelled.isNotEmpty()) item { SectionTitle(stringResource(R.string.savedPlaces)) }
                 items(labelled.take(6), key = { "saved-${it.place.id}" }) { s ->
-                    PlaceRow(s.place, savedIcon(s.label), onClick = { vm.choose(s.place) })
+                    PlaceRow(s.place, savedIcon(s.label), onClick = { choose(s.place) })
                 }
                 if (saved.recent.isNotEmpty()) item { SectionTitle(stringResource(R.string.recent)) }
                 items(saved.recent, key = { "recent-${it.id}" }) { place ->
-                    PlaceRow(place, R.drawable.ic_history, onClick = { vm.choose(place) })
+                    PlaceRow(place, R.drawable.ic_history, onClick = { choose(place) })
                 }
             } else {
                 // a word for a kind of place ("Metzger", "Apotheke"), or a question for one ("pizza
                 // near me", "Café mit Terrasse geöffnet"): those around, first (as the web app);
                 // the places with the word in their name follow
-                val parsed = parseQuery(ui.query)
-                val intent = parsed.intent.takeIf { ui.searchTarget == SearchTarget.EXPLORE }
                 val category = intent?.categories?.firstOrNull()
                 if (intent != null && category != null) {
                     item(key = "category") {
@@ -408,7 +438,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                             ),
                             category.icon,
                             onClick = {
-                                keyboard?.hide()
+                                finishSearch()
                                 vm.openIntent(intent, title)
                             },
                             testTag = "searchCategory",
@@ -429,7 +459,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                     PlaceRow(
                         place,
                         placeIcon(place),
-                        onClick = { vm.choose(place) },
+                        onClick = { choose(place) },
                         // (from the place searched around, if it was)
                         trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
                     )
@@ -456,159 +486,53 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Places, prefs: Prefs, fix: Fix?, nearbyChips: Boolean) {
+private fun PlacePanel(
+    vm: AppViewModel,
+    place: Place,
+    saved: Places,
+    serverUrl: String,
+    fix: Fix?,
+    nearbyChips: Boolean,
+    extras: PlaceExtras?,
+    tour: TourDesign?,
+) {
     val context = LocalContext.current
     val locale = Locale.forLanguageTag(vm.strings.locale)
-    val entry = saved.saved.firstOrNull { it.place.id == place.id }
+    val language = vm.strings.language
+    val entry = remember(saved.saved, place.id) { saved.saved.firstOrNull { it.place.id == place.id } }
+    val contact = extras?.media?.contact
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("placePanel")) {
         PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() })
         Column(Modifier.padding(horizontal = 16.dp)) {
             // the place's own address, else its Wikidata item's, else "near" the nearest street
             // (web: place/address.ts); long-pressed, it can be selected and copied
-            val contact = ui.placeExtras.takeIf { it.id == place.id }?.media?.contact
-            val address = cardAddress(place, contact, vm.strings.language)
-            address?.let {
-                SelectionContainer {
-                    Text(
-                        shortAddress(it.text, locale) + (it.source?.let { s -> " · ${s.name}" } ?: ""),
-                        Modifier.testTag("placeAddress"),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+            val country = LocalConfiguration.current.locales[0].country
+            val address = remember(place, contact, language, locale, country) {
+                cardAddress(place, contact, language)?.let {
+                    shortAddress(it.text, locale, country) + (it.source?.let { s -> " · ${s.name}" } ?: "")
                 }
             }
-            val coordinates = "%.5f, %.5f".format(Locale.ROOT, place.lngLat.lat, place.lngLat.lon)
+            address?.let {
+                SelectionContainer {
+                    Text(it, Modifier.testTag("placeAddress"), style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+            val coordinates = if (place.isPin || address == null) remember(place.lngLat) {
+                "%.5f, %.5f".format(Locale.ROOT, place.lngLat.lat, place.lngLat.lon)
+            } else null
             val distance = fix?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) }
             Text(
-                listOfNotNull(distance, coordinates.takeIf { place.isPin || address == null }).joinToString(" · "),
+                listOfNotNull(distance, coordinates).joinToString(" · "),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
         // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
-        PlaceKind(place, vm.strings.language)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(onClick = { vm.directionsTo(place) }, Modifier.testTag("directionsButton")) {
-                OwmIcon(R.drawable.ic_directions, null, size = 18.dp)
-                Text(stringResource(R.string.directions), Modifier.padding(start = 8.dp))
-            }
-            if (place.id == PARKED_ID) {
-                OutlinedButton(
-                    onClick = { vm.forgetParking() },
-                    Modifier.testTag("forgetParking"),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    OwmIcon(R.drawable.ic_close, null, size = 18.dp)
-                    Text(stringResource(R.string.forgetParking), Modifier.padding(start = 8.dp))
-                }
-            }
-            // the secondary actions share one look: outlined, the saved state in the brand's green
-            OutlinedButton(
-                onClick = { vm.toggleSaved(place) },
-                Modifier.testTag("saveButton"),
-                colors = if (entry != null) {
-                    ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
-                } else {
-                    ButtonDefaults.outlinedButtonColors()
-                },
-                border = BorderStroke(1.dp, if (entry != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                OwmIcon(
-                    if (entry != null) R.drawable.ic_star_filled else R.drawable.ic_star,
-                    null,
-                    Modifier.testTag(if (entry != null) "starFilled" else "starEmpty"),
-                    size = 18.dp,
-                    tint = if (entry != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                )
-                Text(stringResource(if (entry != null) R.string.saved else R.string.save), Modifier.padding(start = 8.dp))
-            }
-            // an icon: with its word the row didn't fit large fonts and was cut off
-            OutlinedIconButton(
-                onClick = {
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, placeShareText(prefs.serverUrl, place))
-                    context.startActivity(Intent.createChooser(send, null))
-                },
-                Modifier.size(40.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                OwmIcon(R.drawable.ic_share, stringResource(R.string.share), size = 18.dp)
-            }
-        }
-        // what these chips do, in words: they make the place "home" or "work"
-        FlowRow(
-            Modifier.padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(stringResource(R.string.markAs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FilterChip(
-                selected = entry?.label == PlaceLabel.HOME,
-                onClick = { vm.toggleLabel(place, PlaceLabel.HOME) },
-                label = { Text(stringResource(R.string.home)) },
-                leadingIcon = { OwmIcon(R.drawable.ic_home, null, size = 18.dp) },
-                shape = CircleShape,
-            )
-            FilterChip(
-                selected = entry?.label == PlaceLabel.WORK,
-                onClick = { vm.toggleLabel(place, PlaceLabel.WORK) },
-                label = { Text(stringResource(R.string.work)) },
-                leadingIcon = { OwmIcon(R.drawable.ic_work, null, size = 18.dp) },
-                shape = CircleShape,
-            )
-        }
-        // what the web app offers on its cards and its map menu at a spot
-        FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AssistChip(
-                onClick = { vm.openStreetPhotos(place.lngLat, place.name.takeUnless { place.isPin }) },
-                label = { Text(stringResource(R.string.streetPhotos)) },
-                leadingIcon = { OwmIcon(R.drawable.ic_camera, null, size = 18.dp) },
-                modifier = Modifier.testTag("streetChip"),
-            )
-            if (isTourGoal(place.category)) {
-                AssistChip(
-                    onClick = { vm.designTourTo(if (ui.tourDesign?.goal?.id == place.id) null else place) },
-                    label = { Text(stringResource(R.string.designTourAction)) },
-                    leadingIcon = { OwmIcon(R.drawable.ic_mountain, null, size = 18.dp) },
-                    modifier = Modifier.testTag("tourChip"),
-                )
-            }
-            AssistChip(
-                onClick = { vm.showReach(place) },
-                label = { Text(stringResource(R.string.reachable)) },
-                leadingIcon = { OwmIcon(R.drawable.ic_timer, null, size = 18.dp) },
-                modifier = Modifier.testTag("reachChip"),
-            )
-            // a spot or a house without a place: the one the user looks for may be missing (web:
-            // PlaceCard's "Add a place here")
-            if (place.isPin || place.category == "place=house" || place.category?.startsWith("building=") == true) {
-                AssistChip(
-                    onClick = { vm.openAddPlace(place.lngLat) },
-                    label = { Text(stringResource(R.string.addPlaceHere)) },
-                    leadingIcon = { OwmIcon(R.drawable.ic_plus, null, size = 18.dp) },
-                    modifier = Modifier.testTag("addPlaceChip"),
-                )
-            }
-            if (place.isPin) {
-                AssistChip(
-                    onClick = { vm.directionsFrom(place) },
-                    label = { Text(stringResource(R.string.directionsFromHere)) },
-                    leadingIcon = { OwmIcon(R.drawable.ic_depart, null, size = 18.dp) },
-                    modifier = Modifier.testTag("fromHereChip"),
-                )
-                AssistChip(
-                    onClick = { vm.startMeasure(place.lngLat) },
-                    label = { Text(stringResource(R.string.measureDistance)) },
-                    leadingIcon = { OwmIcon(R.drawable.ic_ruler, null, size = 18.dp) },
-                    modifier = Modifier.testTag("measureChip"),
-                )
-            }
-        }
+        PlaceKind(place, language)
+        PlaceActions(vm, place, entry, tour != null, serverUrl)
         // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
-        ui.tourDesign?.takeIf { it.goal.id == place.id }?.let { DesignTourCard(vm, it) }
+        if (tour != null) DesignTourCard(vm, tour)
         // the list and a private note, once it is saved (web: SavedDetails)
         if (entry != null) SavedDetails(vm, place, entry, saved.saved)
         if (nearbyChips) {
@@ -618,7 +542,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         // what OpenStreetMap knows about it; texts from the map are shown as plain text
         val hours = place.tags["opening_hours"]
         // OSM's numbers, else the Wikidata item's (web: cardPhones)
-        val phones = cardPhones(place, ui.placeExtras.takeIf { it.id == place.id }?.media?.contact)
+        val phones = remember(place, contact) { cardPhones(place, contact) }
         val website = (place.tags["website"] ?: place.tags["contact:website"])?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
         val menu = menuUrl(place.tags)
         // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (web: the
@@ -641,16 +565,19 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             // a simple value: its week from today on, opened by a tap (web: the `oh-week` details)
             val simple = remember(value) { simpleSchedule(value) != null }
             var showWeek by rememberSaveable(place.id) { mutableStateOf(false) }
+            val holidays = stringResource(R.string.publicHolidays)
+            val closed = stringResource(R.string.closedNow)
             DetailRow(
                 R.drawable.ic_clock,
                 stringResource(R.string.openingHours),
-                displayHours(value, locale, stringResource(R.string.publicHolidays), stringResource(R.string.closedNow)),
+                remember(value, locale, holidays, closed) { displayHours(value, locale, holidays, closed) },
                 onClick = if (simple) ({ showWeek = !showWeek }) else null,
             )
             if (simple && showWeek) WeekHours(value)
         }
         for (number in phones.numbers) {
-            val shown = displayPhone(number, locale.country.ifEmpty { "DE" }) + (phones.source?.let { " · ${it.name}" } ?: "")
+            val formatted = remember(number, locale) { displayPhone(number, locale.country.ifEmpty { "DE" }) }
+            val shown = formatted + (phones.source?.let { " · ${it.name}" } ?: "")
             DetailRow(
                 R.drawable.ic_phone,
                 stringResource(R.string.phone),
@@ -680,7 +607,6 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             copyText(context, plusCode, R.string.plusCodeCopied)
         }
         // what our servers know about it, each as it arrives
-        val extras = ui.placeExtras.takeIf { it.id == place.id }
         var boardNow by remember { mutableLongStateOf(vm.now()) }
         if (extras != null && isTransitStop(place)) {
             // a stop's board, new every minute while the card is looked at (not behind another
@@ -689,7 +615,7 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
             LaunchedEffect(place.id, owner) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
-                        vm.refreshDepartures(place)
+                        vm.refreshDepartures(place, serverUrl)
                         boardNow = vm.now()
                         delay(DEPARTURES_REFRESH_MS)
                     }
@@ -743,11 +669,11 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null || it.travel != null }?.let { media ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            PlaceMediaSection(vm, media, place.name)
+            PlaceMediaSection(vm, media, place.name, extras.server)
         }
         if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)
-        extras?.warnings?.let { WeatherWarnings(it, vm.strings.language) }
+        extras?.warnings?.let { WeatherWarnings(it, language) }
         extras?.forecast?.let { forecast -> ForecastSection(forecast) }
         extras?.air?.let { AirQualityRow(it, locale) }
         // the shops and services inside (web: AtThisPlace)
@@ -763,6 +689,132 @@ private fun PlacePanel(vm: AppViewModel, ui: UiState, place: Place, saved: Place
         HorizontalDivider(Modifier.padding(top = 12.dp))
         PlaceFooter(vm, place)
         Gap(12.dp)
+    }
+}
+
+/** Photos, weather, departures and GPS fixes can arrive independently. None changes these buttons. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, designingTour: Boolean, serverUrl: String) {
+    val context = LocalContext.current
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Button(onClick = { vm.directionsTo(place) }, Modifier.testTag("directionsButton")) {
+            OwmIcon(R.drawable.ic_directions, null, size = 18.dp)
+            Text(stringResource(R.string.directions), Modifier.padding(start = 8.dp))
+        }
+        if (place.id == PARKED_ID) {
+            OutlinedButton(
+                onClick = { vm.forgetParking() },
+                Modifier.testTag("forgetParking"),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                OwmIcon(R.drawable.ic_close, null, size = 18.dp)
+                Text(stringResource(R.string.forgetParking), Modifier.padding(start = 8.dp))
+            }
+        }
+        // the secondary actions share one look: outlined, the saved state in the brand's green
+        OutlinedButton(
+            onClick = { vm.toggleSaved(place) },
+            Modifier.testTag("saveButton"),
+            colors = if (entry != null) {
+                ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer)
+            } else {
+                ButtonDefaults.outlinedButtonColors()
+            },
+            border = BorderStroke(1.dp, if (entry != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            OwmIcon(
+                if (entry != null) R.drawable.ic_star_filled else R.drawable.ic_star,
+                null,
+                Modifier.testTag(if (entry != null) "starFilled" else "starEmpty"),
+                size = 18.dp,
+                tint = if (entry != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+            )
+            Text(stringResource(if (entry != null) R.string.saved else R.string.save), Modifier.padding(start = 8.dp))
+        }
+        // an icon: with its word the row didn't fit large fonts and was cut off
+        OutlinedIconButton(
+            onClick = {
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, placeShareText(serverUrl, place))
+                context.startActivity(Intent.createChooser(send, null))
+            },
+            Modifier.size(40.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            OwmIcon(R.drawable.ic_share, stringResource(R.string.share), size = 18.dp)
+        }
+    }
+    // what these chips do, in words: they make the place "home" or "work"
+    FlowRow(
+        Modifier.padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(R.string.markAs), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FilterChip(
+            selected = entry?.label == PlaceLabel.HOME,
+            onClick = { vm.toggleLabel(place, PlaceLabel.HOME) },
+            label = { Text(stringResource(R.string.home)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_home, null, size = 18.dp) },
+            shape = CircleShape,
+        )
+        FilterChip(
+            selected = entry?.label == PlaceLabel.WORK,
+            onClick = { vm.toggleLabel(place, PlaceLabel.WORK) },
+            label = { Text(stringResource(R.string.work)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_work, null, size = 18.dp) },
+            shape = CircleShape,
+        )
+    }
+    // what the web app offers on its cards and its map menu at a spot
+    FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AssistChip(
+            onClick = { vm.openStreetPhotos(place.lngLat, place.name.takeUnless { place.isPin }) },
+            label = { Text(stringResource(R.string.streetPhotos)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_camera, null, size = 18.dp) },
+            modifier = Modifier.testTag("streetChip"),
+        )
+        if (isTourGoal(place.category)) {
+            AssistChip(
+                onClick = { vm.designTourTo(if (designingTour) null else place) },
+                label = { Text(stringResource(R.string.designTourAction)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_mountain, null, size = 18.dp) },
+                modifier = Modifier.testTag("tourChip"),
+            )
+        }
+        AssistChip(
+            onClick = { vm.showReach(place) },
+            label = { Text(stringResource(R.string.reachable)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_timer, null, size = 18.dp) },
+            modifier = Modifier.testTag("reachChip"),
+        )
+        // a spot or a house without a place: the one the user looks for may be missing (web:
+        // PlaceCard's "Add a place here")
+        if (place.isPin || place.category == "place=house" || place.category?.startsWith("building=") == true) {
+            AssistChip(
+                onClick = { vm.openAddPlace(place.lngLat) },
+                label = { Text(stringResource(R.string.addPlaceHere)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_plus, null, size = 18.dp) },
+                modifier = Modifier.testTag("addPlaceChip"),
+            )
+        }
+        if (place.isPin) {
+            AssistChip(
+                onClick = { vm.directionsFrom(place) },
+                label = { Text(stringResource(R.string.directionsFromHere)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_depart, null, size = 18.dp) },
+                modifier = Modifier.testTag("fromHereChip"),
+            )
+            AssistChip(
+                onClick = { vm.startMeasure(place.lngLat) },
+                label = { Text(stringResource(R.string.measureDistance)) },
+                leadingIcon = { OwmIcon(R.drawable.ic_ruler, null, size = 18.dp) },
+                modifier = Modifier.testTag("measureChip"),
+            )
+        }
     }
 }
 
@@ -811,8 +863,9 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
     val locale = Locale.forLanguageTag(vm.strings.locale)
     // the live counts and prices asked again every two minutes while the list is looked at
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(ui.categoryPlaces, owner) {
-        if (ui.categoryPlaces.isEmpty()) return@LaunchedEffect
+    // The first list may still be waiting for those same live feeds.
+    LaunchedEffect(ui.categoryPlaces, ui.categoryLoad, ui.categoryFromPhone, owner) {
+        if (ui.categoryLoad != Load.DONE || ui.categoryFromPhone || ui.categoryPlaces.isEmpty()) return@LaunchedEffect
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 // back in the foreground after a while: at once, not up to two minutes later
@@ -871,11 +924,12 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                 Box(Modifier.animateItem()) {
                     PlaceRow(
                         place,
-                        (categoryOf(place, ui.categories) ?: ui.categories.firstOrNull())?.icon ?: R.drawable.ic_pin,
+                        // its own kind's icon: a drugstore among the pharmacies isn't one
+                        placeIcon(place, (categoryOf(place, ui.categories) ?: ui.categories.firstOrNull())?.icon ?: R.drawable.ic_pin),
                         onClick = { vm.showPlace(place) },
                         // from where the list was searched, as it is ordered (web: the search centre)
                         trailing = (near?.lngLat ?: ui.categoryAt ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
-                        action = extra?.thumb?.let { path -> { RowThumb(vm, path) } },
+                        action = extra?.thumb?.let { path -> { RowThumb(vm, path, server) } },
                         extra = {
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
                             if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -916,7 +970,7 @@ private fun rowMedia(vm: AppViewModel, shown: List<Place>, server: String): Map<
     val media = remember(server) { mutableStateMapOf<String, RowMedia>() }
     LaunchedEffect(ids, server) {
         // (an incomplete answer is asked again when its row comes back: the view model didn't keep it)
-        for (p in wanted) if (media[p.id]?.incomplete != false) launch { vm.rowMedia(p)?.let { media[p.id] = it } }
+        for (p in wanted) if (media[p.id]?.incomplete != false) launch { vm.rowMedia(p, server)?.let { media[p.id] = it } }
     }
     // only the rows asked for now (after a filter came and went, not the 8 of before as well)
     return ids.mapNotNull { id -> media[id]?.let { id to it } }.toMap()
@@ -952,9 +1006,11 @@ private fun PhotoCredits(credited: List<Pair<Place, RowMedia>>) {
 
 /** A row's photo (56 dp, cropped square); its credit is under the list. Nothing while it loads or when it fails. */
 @Composable
-private fun RowThumb(vm: AppViewModel, path: String) {
+private fun RowThumb(vm: AppViewModel, path: String, server: String) {
     val px = with(LocalDensity.current) { 56.dp.roundToPx() }
-    val image by produceState<ImageBitmap?>(null, path) { value = vm.photo(path, px)?.asImageBitmap() }
+    val image by key(server, path, px) {
+        produceState<ImageBitmap?>(null) { value = vm.photo(path, px, server)?.asImageBitmap() }
+    }
     image?.let {
         Image(it, null, Modifier.padding(start = 12.dp).size(56.dp).clip(MaterialTheme.shapes.small).testTag("rowThumb"), contentScale = ContentScale.Crop)
     }
@@ -1316,27 +1372,29 @@ fun ServerField(initial: String, onSave: (String) -> Boolean) {
     }
 }
 
-/** An icon for what a place is (by its OpenStreetMap tag), the pin for anything else. */
-internal fun placeIcon(place: Place): Int {
-    val category = place.category ?: return R.drawable.ic_pin
+/** An icon for what a place is (by its OpenStreetMap tag), [fallback] for anything else. */
+internal fun placeIcon(place: Place, @DrawableRes fallback: Int = R.drawable.ic_pin): Int {
+    val category = place.category ?: return fallback
     val value = category.substringAfter('=', "")
-    return when {
-        value in setOf("bus_stop", "bus_station") -> R.drawable.ic_bus
-        value == "tram_stop" -> R.drawable.ic_tram
-        isTransitStop(place) || value == "train_station" -> R.drawable.ic_train
-        value in setOf("cafe", "ice_cream") -> R.drawable.ic_cafe
-        value in setOf("restaurant", "fast_food", "bakery", "pub", "bar", "biergarten") -> R.drawable.ic_food
-        value in setOf("supermarket", "convenience", "greengrocer") -> R.drawable.ic_cart
-        value == "fuel" -> R.drawable.ic_fuel
-        value in setOf("parking", "parking_entrance") -> R.drawable.ic_parking
-        value == "pharmacy" -> R.drawable.ic_pharmacy
-        value in setOf("hotel", "guest_house", "hostel", "motel") -> R.drawable.ic_bed
-        value == "charging_station" -> R.drawable.ic_charging
-        value == "atm" -> R.drawable.ic_atm
-        value == "toilets" -> R.drawable.ic_toilets
-        value in setOf("aerodrome", "airport") -> R.drawable.ic_plane
-        value in setOf("ferry_terminal") -> R.drawable.ic_ferry
-        value in setOf("peak", "mountain_range") -> R.drawable.ic_mountain
-        else -> R.drawable.ic_pin
+    // Give bus and tram stops their specific icons before the general stop check.
+    if (value == "bus_stop" || value == "bus_station") return R.drawable.ic_bus
+    if (value == "tram_stop") return R.drawable.ic_tram
+    if (isTransitStop(place) || value == "train_station") return R.drawable.ic_train
+    return when (value) {
+        "cafe", "bakery", "ice_cream" -> R.drawable.ic_cafe
+        "restaurant", "fast_food", "pub", "bar", "biergarten" -> R.drawable.ic_food
+        "supermarket", "convenience", "greengrocer" -> R.drawable.ic_cart
+        "fuel" -> R.drawable.ic_fuel
+        "parking", "parking_entrance" -> R.drawable.ic_parking
+        "pharmacy" -> R.drawable.ic_pharmacy
+        "chemist" -> R.drawable.ic_drugstore
+        "hotel", "guest_house", "hostel", "motel" -> R.drawable.ic_bed
+        "charging_station" -> R.drawable.ic_charging
+        "atm" -> R.drawable.ic_atm
+        "toilets" -> R.drawable.ic_toilets
+        "aerodrome", "airport" -> R.drawable.ic_plane
+        "ferry_terminal" -> R.drawable.ic_ferry
+        "peak", "mountain_range" -> R.drawable.ic_mountain
+        else -> fallback
     }
 }

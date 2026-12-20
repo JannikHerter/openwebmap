@@ -158,13 +158,13 @@ class ChargingApi(private val http: Http, private val nowMs: () -> Long = System
     }
 
     /** Chargers within `withinM` of a stretch of route (at most ~300 km), nearest to it first. */
-    suspend fun along(line: List<LngLat>, minKw: Double = 0.0, withinM: Double = 2000.0): ChargingResponse =
+    suspend fun along(line: List<LngLat>, minKw: Double = 0.0, withinM: Double = 2000.0, server: String? = null): ChargingResponse =
         fetch("/api/places/v1/charging/along", buildList {
             add("line" to encodePolyline(line, 5))
             add("within" to number(withinM))
             if (minKw > 0) add("minKw" to number(minKw))
             add("sources" to CHARGING_SOURCE_IDS.joinToString(","))
-        })
+        }, server)
 }
 
 /**

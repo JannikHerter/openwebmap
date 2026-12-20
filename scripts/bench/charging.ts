@@ -44,7 +44,9 @@ const fake = async (input: string) => {
       operator: { name: "Beispiel GmbH" },
       coordinates: { lon: 6 + (id % 500) * 0.014, lat: 47 + Math.floor(id / 500) * 0.021 },
       evses: [0, 1, 2].map((j) => ({
+        uid: `uid-${id}-${j}`,
         evse_id: `DE*OWM*E${id}*${j}`,
+        modified_at: snap,
         status: j ? "AVAILABLE" : "CHARGING",
         status_last_updated: snap,
         connectors: [

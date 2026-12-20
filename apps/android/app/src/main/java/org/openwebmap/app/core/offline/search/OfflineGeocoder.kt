@@ -256,9 +256,9 @@ class OfflineGeocoder(private val regions: SearchEngines) {
      * of numbers without a name, which has no OSM object) by its position and number.
      */
     internal fun identity(e: OfflineSearch, h: Hit): String {
-        val position = "%.6f,%.6f".format(java.util.Locale.ROOT, h.lon, h.lat)
-        if (!h.target.isHn) return e.index.info(h.target.doc)?.osm?.takeIf { it.isNotEmpty() } ?: position
-        val hn = e.index.housenumbers(h.target.doc).getOrNull(h.target.hn) ?: return position
+        fun position() = "%.6f,%.6f".format(java.util.Locale.ROOT, h.lon, h.lat)
+        if (!h.target.isHn) return e.index.info(h.target.doc)?.osm?.takeIf { it.isNotEmpty() } ?: position()
+        val hn = e.index.housenumbers(h.target.doc).getOrNull(h.target.hn) ?: return position()
         if (hn.place >= 0) e.index.info(hn.place)?.osm?.takeIf { it.isNotEmpty() }?.let { return it }
         // its own OSM object: a named place's number of a place outside the region stands for
         // that place, as in its region; a bare one for itself, with its number (one object
@@ -266,7 +266,7 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         hn.osm?.takeIf { it.isNotEmpty() }?.let { return if (hn.named) it else "$it#${hn.text}" }
         // (format 1) its street, the same OSM way in every region, and its number
         val street = e.index.info(h.target.doc)?.osm.orEmpty()
-        return if (street.isNotEmpty()) "$street#${hn.text}" else "$position#${hn.text}"
+        return if (street.isNotEmpty()) "$street#${hn.text}" else "${position()}#${hn.text}"
     }
 
     /**

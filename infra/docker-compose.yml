@@ -116,6 +116,10 @@ services:
       VALHALLA_URL: "http://valhalla:8002"
       TRAFFIC_TAR: "/data/valhalla/traffic.tar"
       TRAFFIC_STATE_DIR: "/data/traffic"
+      # 0: no per-client rate limits for clients on the local or private network, for a
+      # development machine's infra/.env, whose e2e tests are all one client, the Docker host
+      # (docs/development.md#tests). Never on a server: there it can be every visitor
+      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
       # V8 heap cap (MB). ~3.5 × the live heap (`memory.heap.used_heap_size` in /v1/sources:
       # ~145 MB for DE+NL+BE+LU before the flow sources of 2026-12-09, ~220 MB estimated with
       # them); raise it with more sources or countries (docs/hosting.md)
@@ -158,6 +162,8 @@ services:
       PLACES_CACHE_DIR: "/data/places-cache"
       PLACES_OFFLINE_DIR: "/srv/tiles/offline"
       LIVE_SHARES_PER_HOUR: "${LIVE_SHARES_PER_HOUR:-10}"
+      # as for traffic
+      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
       # where "Report a problem" notes go (ADR 0006): OSM's dev API, so that a test from this
       # stack never creates a real, public note. compose.images.yml (deployments) sets the
       # live API, https://api.openstreetmap.org
@@ -184,10 +190,14 @@ services:
       # Belgian charge points (docs/data-sources/charging.md#belgium): Eco-Movement's API token,
       # a secret in .env; empty leaves them out
       PLACES_ECOMOVEMENT_TOKEN: "${PLACES_ECOMOVEMENT_TOKEN:-}"
+      # what the data publishers see; they ask for a way to contact the operator (MobiData BW:
+      # an address). Empty: the project's page on GitHub
+      PLACES_USER_AGENT: "${PLACES_USER_AGENT:-}"
       # V8 heap cap (MB). Live heap ~210 MB, mostly the charging feeds, ~300 MB while the
-      # German live charging snapshot downloads (every 6 h; docs/hosting.md); the Swiss charge
-      # points add ~5 MB, and ~40 MB for the second their file (every 6 h) is parsed
-      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-512}"
+      # German live charging snapshot downloads (every 6 h). Garbage fills the heap up to the
+      # cap, and up to ~240 MB come on top of it: at 512 the container went over its 768 MB and
+      # was killed (docs/hosting.md#places-memory)
+      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-432}"
     volumes:
       - ../data/places-cache:/data/places-cache
       # the map data, read-only, at the path the gateway has it
@@ -270,11 +280,13 @@ services:
       TRANSIT_RT_HOST_GAP_S: "${TRANSIT_RT_HOST_GAP_S:-30}"
       # parallel requests to Valhalla: its worker threads (VALHALLA_THREADS) plus a little queue
       TRANSIT_VALHALLA_CONCURRENCY: "${TRANSIT_VALHALLA_CONCURRENCY:-6}"
-      # per-client limits (apps/transit/src/config.ts); locally all tests are one client
+      # per-client limits (apps/transit/src/config.ts)
       TRANSIT_PLAN_BURST: "${TRANSIT_PLAN_BURST:-30}"
       TRANSIT_PLAN_RATE: "${TRANSIT_PLAN_RATE:-0.5}"
       TRANSIT_SHARING_BURST: "${TRANSIT_SHARING_BURST:-10}"
       TRANSIT_SHARING_RATE: "${TRANSIT_SHARING_RATE:-0.1}"
+      # as for traffic
+      RATE_LIMIT_PRIVATE_CLIENTS: "${RATE_LIMIT_PRIVATE_CLIENTS:-1}"
       NODE_OPTIONS: "--max-old-space-size=${TRANSIT_HEAP_MB:-256}"
     volumes:
       - ../data/transit:/transit:ro
@@ -313,6 +325,12 @@ services:
       # Plain TCP listeners. Go listens with Multipath TCP by default, and the kernel ignores
       # tcp_notsent_lowat (below) for the connections of such a listener
       GODEBUG: "multipathtcp=0"
+      # Caddy normally sets Go's soft memory limit to 90% of the container's limit.
+      # Go doesn't count mapped code, the file cache or sockets. At 128 MiB, parallel
+      # compressed responses left so little room that the gateway kept rereading its
+      # own code and even its local health check timed out. Collect earlier, at a
+      # 64 MiB target on that profile (scripts/bench/gateway-compression.sh).
+      AUTOMEMLIMIT: "0.5"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     # What the gateway's sockets may hold of what they send (this container's own network

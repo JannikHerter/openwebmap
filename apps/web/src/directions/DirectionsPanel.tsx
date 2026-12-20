@@ -1186,6 +1186,12 @@ export function DirectionsPanel() {
                   <span>{t("routeTimeRestricted")}</span>
                 </p>
               ) : null}
+              {mode === "auto" && route.passesClosure ? (
+                <p className="fact bad">
+                  <Icon name="warning" size={16} />
+                  <span>{t("routePassesClosure")}</span>
+                </p>
+              ) : null}
               {mode === "auto" && options.avoidHighways && route.hasHighway ? (
                 // Valhalla treats "avoid" as a strong preference, not a ban
                 <p className="fact info">

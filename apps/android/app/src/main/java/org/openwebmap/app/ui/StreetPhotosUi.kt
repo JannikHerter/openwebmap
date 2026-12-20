@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,8 +63,8 @@ fun StreetViewer(vm: AppViewModel, street: StreetUi) {
                     IconButton(onClick = vm::closeStreetPhotos) { OwmIcon(R.drawable.ic_close, stringResource(R.string.close)) }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    if (picture != null) {
-                        if (picture.panorama) Panorama(vm, picture, alt) else FlatPhoto(vm, picture, alt)
+                    if (picture != null) key(street.server, picture.id, picture.url) {
+                        StreetPhoto(vm, street.server, picture, alt)
                     }
                     when {
                         street.load == Load.LOADING && picture == null -> Text(stringResource(R.string.streetLoading))
@@ -114,26 +115,22 @@ fun StreetViewer(vm: AppViewModel, street: StreetUi) {
 }
 
 @Composable
-private fun streetImage(vm: AppViewModel, picture: StreetPicture, maxPx: Int): ImageBitmap? {
-    val image by produceState<ImageBitmap?>(null, picture.url) { value = vm.photo(picture.url, maxPx)?.asImageBitmap() }
-    return image
-}
-
-@Composable
-private fun FlatPhoto(vm: AppViewModel, picture: StreetPicture, alt: String) {
-    val image = streetImage(vm, picture, 1600) ?: return
-    Image(image, alt, Modifier.fillMaxSize().testTag("streetPhoto"), contentScale = ContentScale.Fit)
+private fun StreetPhoto(vm: AppViewModel, server: String, picture: StreetPicture, alt: String) {
+    val maxPx = if (picture.panorama) 4096 else 1600
+    val image by produceState<ImageBitmap?>(null, maxPx) { value = vm.photo(picture.url, maxPx, server)?.asImageBitmap() }
+    val bitmap = image ?: return
+    if (picture.panorama) Panorama(bitmap, alt)
+    else Image(bitmap, alt, Modifier.fillMaxSize().testTag("streetPhoto"), contentScale = ContentScale.Fit)
 }
 
 /** A 360° picture shown flat: as high as the screen, swiped sideways, starting in its middle (the camera's heading). */
 @Composable
-private fun Panorama(vm: AppViewModel, picture: StreetPicture, alt: String) {
-    val image = streetImage(vm, picture, 4096) ?: return
+private fun Panorama(image: ImageBitmap, alt: String) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val scroll = rememberScrollState()
         val height = maxHeight
         val width = height * (image.width.toFloat() / image.height)
-        LaunchedEffect(picture.id, scroll.maxValue) {
+        LaunchedEffect(scroll.maxValue) {
             if (scroll.maxValue > 0) scroll.scrollTo(scroll.maxValue / 2)
         }
         Row(Modifier.horizontalScroll(scroll).background(Color.Black)) {

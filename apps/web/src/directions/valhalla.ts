@@ -172,6 +172,11 @@ export interface Route {
    * hours): this is the route outside those hours.
    */
   timeRestricted?: boolean;
+  /**
+   * No way round a live closure (a road closed for roadworks, the only one to the
+   * destination): this route passes it.
+   */
+  passesClosure?: boolean;
   hasHighway: boolean;
   hasFerry: boolean;
   /** The most important street names along the route, for "via ..." labels. */
@@ -246,6 +251,8 @@ interface ValhallaTrip {
 interface ValhallaResponse {
   /** Set by us: the car route only exists outside the time restrictions in force now. */
   ignoredTime?: boolean;
+  /** Set by us: the car route only exists through a live closure. */
+  passesClosure?: boolean;
   trip?: ValhallaTrip;
   alternates?: Array<{ trip: ValhallaTrip }>;
   error?: string;
@@ -562,14 +569,24 @@ async function request(
   /**
    * `weights`: costing options over the chosen ones (`reweighed`). `elevation`: the heights
    * along a bike or walking route (always with alternates: those are routes to show).
-   * `nearby`: a truck's stops on a road nearby (`TRUCK_NEARBY`).
+   * `nearby`: a truck's stops on a road nearby (`TRUCK_NEARBY`). `throughClosures`: live
+   * closures don't stop the route (it still keeps the jams).
    */
-  extra: { weights?: Record<string, unknown>; elevation?: boolean; nearby?: boolean } = {},
+  extra: {
+    weights?: Record<string, unknown>;
+    elevation?: boolean;
+    nearby?: boolean;
+    throughClosures?: boolean;
+  } = {},
 ): Promise<ValhallaResponse> {
   const costing = costingFor(mode, options);
   const costingOpts: Record<string, unknown> = costingOptions(mode, options, live);
-  if (extra.weights)
-    costingOpts[costing] = { ...(costingOpts[costing] as object), ...extra.weights };
+  if (extra.weights || extra.throughClosures)
+    costingOpts[costing] = {
+      ...(costingOpts[costing] as object),
+      ...extra.weights,
+      ...(extra.throughClosures && { ignore_closures: true }),
+    };
   const body = {
     locations: waypoints.map(([lon, lat]) => ({
       lon,
@@ -623,6 +640,32 @@ async function request(
       { ...extra, nearby: true },
     ).catch(() => undefined);
     if (nearby?.trip) return nearby;
+  }
+  // the only way there is closed (roadworks on the one road into a village): the way through
+  // the closure, still timed with today's jams, and said so. Before the try without the time,
+  // which would ignore the closure too, but say "at this hour"
+  if (
+    data.error_code === 442 &&
+    mode === "auto" &&
+    timed &&
+    live &&
+    untimedRetry &&
+    !extra.throughClosures
+  ) {
+    const through = await request(
+      waypoints,
+      mode,
+      options,
+      live,
+      detail,
+      signal,
+      when,
+      exclude,
+      true,
+      false,
+      { ...extra, throughClosures: true },
+    ).catch(() => undefined);
+    if (through?.trip) return { ...through, passesClosure: true };
   }
   // a start or destination in a pedestrian zone only open to cars at certain hours: no path
   // now. The route outside those hours, with a note, beats "no route found".
@@ -860,8 +903,10 @@ export async function fetchLiveRoute(
   );
   if (!data.trip) throw new RoutingError("no route", true);
   const route = toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options));
-  // only found by ignoring the time of day: navigation never switches to such a route unasked
+  // only found by ignoring the time of day or a closure: navigation never switches to such a
+  // route unasked
   if (data.ignoredTime) route.timeRestricted = true;
+  if (data.passesClosure) route.passesClosure = true;
   return route;
 }
 
@@ -920,6 +965,7 @@ export async function fetchRoutes(
   const routes = usable.map((trip, i) => toRoute(trip, `r${i}`, costing));
   const marked = (route: Route): Route => {
     if (live.ignoredTime) route.timeRestricted = true;
+    if (live.passesClosure) route.passesClosure = true;
     if (plannedTime !== undefined) {
       route.departAt = when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime;
       if (options.avoidPlanned) route.plannedAvoided = avoidFailed ? "impossible" : avoid.closures;
@@ -970,6 +1016,7 @@ export async function fetchRoutes(
     waypoints.length === 2 &&
     !(plannedTime !== undefined && options.avoidPlanned) &&
     !live.ignoredTime &&
+    !live.passesClosure &&
     routes.length === 1
       ? moreAlternatives(routes, waypoints, mode, options, !planned, when, signal)
           .then((found) =>

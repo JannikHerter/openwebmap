@@ -854,3 +854,46 @@ fn brand_stores_nearest_first() {
     assert!(server::handle_brand(&e, "q=").is_err());
     assert!(server::handle_brand(&e, "q=ikea&lat=91&lon=0").is_err());
 }
+
+/// A place that only had the name once (old_name) doesn't come before one that has it now,
+/// near the map: "Löwen" at the hotel in Ulm, not the well-known Tübingen theatre that was
+/// called "Löwen" until 2020, 70 km away. Searched from Tübingen, the theatre is still found.
+#[test]
+fn a_former_name_is_no_exact_match() {
+    let place = |id: u64, kv: (&str, &str), importance: f64, name: serde_json::Value, city: &str, at: (f64, f64)| {
+        let c = serde_json::json!({
+            "place_id": id, "object_type": "N", "object_id": id,
+            "osm_key": kv.0, "osm_value": kv.1, "categories": [format!("osm.{}.{}", kv.0, kv.1)],
+            "address_type": "other", "importance": importance, "name": name,
+            "address": { "city": city }, "country_code": "de", "centroid": [at.0, at.1],
+        });
+        format!(r#"{{"type":"Place","content":[{c}]}}"#)
+    };
+    let ulm = (9.9880933, 48.3595219);
+    let tubingen = (9.0530146, 48.5210335);
+    let input = [
+        FIXTURE.trim_end().to_string(),
+        place(765314227, ("tourism", "hotel"), 0.0001, serde_json::json!({ "name": "Löwen" }), "Ulm", ulm),
+        place(
+            11530303329,
+            ("amenity", "theatre"),
+            0.35,
+            serde_json::json!({ "name": "Institut für theatrale Zukunftsforschung", "old_name": "Löwen" }),
+            "Tübingen",
+            tubingen,
+        ),
+    ]
+    .join("\n");
+    let dir = TempDir::new("old-name");
+    let opts = options(&dir);
+    build::build(input.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let ids = |at: (f64, f64)| -> Vec<u64> {
+        features(&e, &format!("q=L%C3%B6wen&lat={}&lon={}&limit=5", at.1, at.0), false)
+            .iter()
+            .filter_map(|f| f["properties"]["osm_id"].as_u64())
+            .collect()
+    };
+    assert_eq!(ids(ulm), [765314227, 11530303329]);
+    assert_eq!(ids(tubingen), [11530303329, 765314227]);
+}

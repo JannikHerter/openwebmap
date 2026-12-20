@@ -6,6 +6,8 @@
   Node 25.0.0 crashes the Vite dev server under load ("Lazy deopt after a fast API call…" in
   `Buffer.byteLength`), which e2e runs then see as `ERR_CONNECTION_REFUSED`.
 - Docker with the Compose plugin (`docker compose version`)
+- On Linux, `pasta` (package `passt`, often installed with Podman): the web e2e tests run in
+  a network namespace of their own ([E2e and Docker](#e2e-and-docker))
 - ~75 GB free disk (~100 GB with public transport), 16 GB RAM (32 GB recommended while building the routing graph)
 
 ## First-time setup
@@ -78,7 +80,7 @@ worktree and never changes the main checkout.
 
 | `data/` folder | In a worktree |
 | --- | --- |
-| `osm`, `photon`, `tiles`, `geocoder`, `valhalla`, `valhalla-elevation`, `transit`, `transit.street-graph`, `bin` | link to the main checkout's |
+| `osm`, `photon`, `tiles`, `geocoder`, `valhalla`, `valhalla-elevation`, `transit`, `bin` | link to the main checkout's |
 | `assets` | T3 Code makes its own git worktree of it; linked when missing |
 | `traffic` (match cache), `places-cache` | the worktree's own, empty: a branch may change what its service writes there |
 | everything else (`geocoder-eval`, `offline-search`, logs, screenshots, …) | not set up: their tools write reports, indexes and control files there. Read an input of the main checkout's by its absolute path (e.g. `--queries`, `index=` of the offline eval server) |
@@ -90,6 +92,47 @@ Docker stack, which runs from the main checkout: run those there. (`pnpm infra:u
 worktree recreates that same stack, compose project `openwebmap`, from the worktree's code.)
 Your shell keeps its own Node: `nvm use` in the worktree when `node -v` isn't the version in
 `.nvmrc`.
+
+## The Docker stack
+
+Every checkout on a machine shares one Docker stack, which runs from the main checkout. Nothing
+updated it on its own: on 2026-12-18 the desktop's ran images built a week earlier, from a
+main checkout 1,164 commits behind, and every agent tested against week-old search, places and
+traffic. Now it runs the images CI built and tested for a commit of main
+(`infra/compose.images.yml`, as on openwebmap.org, [hosting.md](hosting.md#deploying)):
+
+```bash
+scripts/dev/update-stack.sh     # from any checkout: the stack to origin/main (a no-op when current)
+scripts/dev/stack-version.sh    # which commit each service runs, and how far that is behind
+```
+
+`update-stack.sh` fast-forwards the main checkout (it refuses one with changes or off `main`,
+or while a data script of it runs), pulls CI's images for its commit (or builds them through
+`heavy-lock.sh` when CI hasn't pushed them yet, ~10 min after a merge), writes `OWM_IMAGES`,
+`OWM_VERSION` and, if missing, the dev `PLACES_OSM_API` into `infra/.env`, and recreates the
+services that run with the memory limits the stack had (else by RAM: 32 GB → `compose.16gb.yml`,
+16 GB → `compose.12gb.yml`). The switch takes every slot of the heavy-lock queue, so running
+e2e tests and builds finish first; it takes ~1 min. When the new version needs data the
+machine lacks (a search index the new geocoder can't read, no routing graph …) the stack keeps
+the old version and the script prints the data script to run in the main checkout (exit 3);
+data only a feature needs (road shields, Overture places, a basemap or terrain that covers the
+whole region of `regions.sh`) is printed as `data:` lines after the
+update. When the new version doesn't answer `wait-stack.sh`, the services get their previous
+images and settings back (exit 2). A service that doesn't run (stopped for `pnpm
+dev:traffic`) is left alone. Its log: `data/logs/update-stack.log` in the main checkout.
+
+Run it after merging a pull request that changes `apps/geocoder`, `apps/places`,
+`apps/traffic`, `apps/transit`, `infra` or `packages`; a T3 scheduled task runs it every
+evening on the desktop. `wait-stack.sh` and the e2e tests print a notice when the stack is
+behind origin/main there (as of the last fetch), or runs images of unknown version: ones that
+`pnpm infra:up` or a data script built (`import-geocoder.sh` recreates the geocoder from the
+checkout with `docker-compose.yml` alone); the next `update-stack.sh` replaces them. A service
+needs new data, or data in a new format? Add its check to `update-stack.sh`'s data list in
+the same pull request.
+
+To recreate a service with a setting of your own in `infra/.env`, use the files the stack runs
+with: `docker compose -f infra/docker-compose.yml -f infra/compose.16gb.yml -f
+infra/compose.images.yml up -d places` in the main checkout.
 
 ## Shared machine
 
@@ -134,20 +177,53 @@ memory after a job releases its slot.
   (`OWM_E2E_WORKERS`; CI: Playwright's default). A whole run (desktop + mobile) took 11 of
   12 cores for 6.3 min with SwiftShader and 6 browsers, 9.5 cores for 4 min with the GPU and
   6, 7 cores for 4.8 min with the GPU and 3.
-- **Heavy jobs take a slot.** The e2e suite, Gradle builds and tests, on-device UI tests
-  and Rust builds in Docker share a queue across all worktrees. By default one job runs
-  at a time on Linux machines with up to 16 GiB of RAM, two elsewhere.
+- **Heavy jobs share a queue across worktrees.** Run web tests directly. On Linux
+  with 12–16 GiB and a systemd user manager enforcing cgroup v2 limits, two bounded
+  jobs can overlap. Each reserves up to 4 GiB and four CPUs. Android, Docker and
+  arbitrary commands take both locks here. Two simultaneous Android sessions
+  exhausted RAM and swap. A snapshot of free RAM can't predict their peak. A
+  focused e2e run (`OWM_E2E_WORKERS=1`) can still start beside that one job, in a
+  side slot: on a 15.3 GiB laptop focused runs peaked below 1 GB, Android jobs at
+  4–7.3 GB and batches at 7.9 GB (`heavy.tsv`, 2026-12-17/18). A full e2e run waits.
 
-  ```bash
-  scripts/dev/heavy-lock.sh -- pnpm --filter @openwebmap/web test:e2e
-  scripts/dev/heavy-lock.sh -- apps/android/scripts/light-avd.sh emulator-5580
-  ```
+  | Command or profile | Memory ceiling | CPU ceiling | Queue order |
+  | --- | --- | --- | --- |
+  | `OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/keyboard.e2e.ts` | 3 GiB | 3 | 60 s earlier |
+  | `pnpm --filter @openwebmap/web test:e2e` | 4 GiB | 4 | arrival |
+  | `scripts/dev/heavy-lock.sh --profile background -- <command>` | 4 GiB | 3 | 60 s later |
+  | `scripts/dev/heavy-lock.sh -- <batch>`, Android | unrestricted | unrestricted | arrival |
+  | `scripts/dev/heavy-lock.sh --profile research -- <command>` | unrestricted | unrestricted | 60 s later |
 
-  The default uses `MemTotal` from `/proc/meminfo`. Simultaneous starts can see the same
-  available memory, and zram itself uses RAM. Any batch can launch Android, so the limit
-  also applies to other heavy jobs. The one-job default holds both slot locks to work
-  with older checkouts. Two old checkouts can still overlap. An explicit `--slots N` or
-  `OWM_HEAVY_SLOTS` overrides the default. Use the same setting across worktrees.
+  Research data builds (a country's routing or transit graph, osmium runs over a
+  region) and long benchmarks (`light-avd.sh … bench` and `connected-test.sh … bench`
+  choose this profile themselves) don't start on hosts with 16 GiB or less: exit 69,
+  even inside another job's slot. On the laptop such jobs held the only slot for 3–7 h,
+  and a country build beside a benchmark and an Android job ran out of RAM and zram.
+  Use the dev-routing workflow or a build host (below), or a larger machine.
+  `OWM_HEAVY_RESEARCH=1` overrides it when nobody else uses the host. Elsewhere one
+  research job runs at a time, and other jobs pass a research job that waits for it.
+
+  Use `background` only for self-contained processes. Docker containers, existing daemons
+  and already running devices live outside the scope. Run those jobs with the default
+  batch profile. A job that exceeds its cap can be killed. Inspect the measurements and
+  retry with `--profile batch` around the command if necessary. Queue priority only
+  affects waiting jobs. After two minutes even a background job precedes new focused tests.
+
+  Below 12 GiB or without enforced limits the small-machine default remains one job.
+  Above 16 GiB the default remains two. Older one-job checkouts hold both locks.
+  Checkouts from before the side slot don't count a job in it: until they are rebased,
+  three capped jobs can run for a while.
+  Explicit `--slots N` or `OWM_HEAVY_SLOTS` overrides the slot count across profiles.
+  Keep the same setting across worktrees.
+
+  Each finished job or timeout appends a row to
+  `${XDG_STATE_HOME:-$HOME/.local/state}/openwebmap/heavy.tsv` (under
+  `OWM_HEAVY_DIR` for isolated tests). Columns are finish time (Unix seconds), profile,
+  queue seconds for this attempt, run seconds, peak bytes including page cache, CPU
+  microseconds, exit code or `timeout`, whether the watchdog stopped the job (0 no, 1 idle,
+  2 at its hold limit) and its hold limit in minutes. The two cgroup measurements are `-`
+  without a scope. They cover the wrapper and its descendants up to job exit. Check recent runs with
+  `tail "${XDG_STATE_HOME:-$HOME/.local/state}/openwebmap/heavy.tsv"`.
 
   A slot lock is a `flock` in `$XDG_RUNTIME_DIR/openwebmap-heavy`, free again when the job ends or
   is killed, gone after a reboot. Waiting jobs queue with a ticket per lock in `queue/`.
@@ -164,6 +240,30 @@ memory after a job releases its slot.
   `flock ~/.cache/openwebmap/heavy.lock`): a second lock doesn't limit anything. Where that
   file is a link to `slot-1.lock`, such a job holds slot 1 outside the queue: a waiting job
   names it as "a plain flock", and a `heavy-lock.sh` inside it runs at once.
+- **A job holds its slot for a limited time.** A watchdog in `heavy-lock.sh` frees the slot
+  of a job that no longer uses it. One whose owner had stopped (an emulator that ignored its
+  shutdown, its thread at a usage limit) once blocked every heavy job for 2–3 hours. Single
+  jobs of 4–6 hours made others wait more than 7 hours for a 10-minute test.
+  - **Hold limit:** 30 min for `focused`, 60 for `web`, 90 for the others, counted from
+    taking the slot. Then the job gets SIGTERM, SIGKILL after 30 s (`OWM_HEAVY_GRACE`).
+    A longer job asks for its time: `heavy-lock.sh --max-hold 300 -- <command>`, or
+    `OWM_HEAVY_MAX_HOLD=300` through a script that calls `heavy-lock.sh` itself
+    (`light-avd.sh`). Waiters see each holder's limit: `slot 1: pid … since 18:02:11, at
+    most until 19:32, in …`. A `docker run` without `--init` can leave its container
+    running when its job is stopped: run it with `--init`.
+  - **Idle:** a web test (`web`, `focused`) is stopped after 20 idle minutes (`--idle MIN`,
+    `OWM_HEAVY_IDLE`, 0 = never): minutes in which it used less than 1% of one core, read
+    and wrote less than 64 KiB (files and pipes) and started no process. It looks at the
+    job's cgroup (the scope), or without one its process group. A download (the bytes it
+    writes), a browser (CPU) and a script polling a server (each poll starts a process)
+    count as working. Other profiles have no idle limit by default: a reused Gradle daemon
+    or a Docker container does their work outside the job's processes, and a busy build
+    would look idle.
+  - **Not used:** whether the job's owner is still there. The caller's process may end
+    while its job runs on (`nohup … &`), and a harness whose agent has stopped keeps its
+    processes alive: neither says whether the job is still needed. A harness that kills the
+    wrapper stops the job already (see above). Holders started by a checkout from before the
+    watchdog don't have it.
 - **Batch a change's checks into one slot.** Queueing each check separately waits once per
   check (about 30 queued jobs and 20–60 min waits were seen with ~27 threads). Write one
   script that runs them in sequence and take the slot once (after `pnpm check`, which needs
@@ -173,7 +273,7 @@ memory after a job releases its slot.
   cat > data/verify.sh <<'EOF'
   #!/usr/bin/env bash
   set -e
-  pnpm --filter @openwebmap/web exec playwright test e2e/features.e2e.ts -g "search"
+  pnpm --filter @openwebmap/web test:e2e e2e/features.e2e.ts -g "search"
   apps/android/scripts/light-avd.sh emulator-5580
   EOF
   chmod +x data/verify.sh
@@ -196,10 +296,32 @@ memory after a job releases its slot.
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
-- **The web e2e suite runs only here** (it needs the stack and its data, CI has neither), so
-  run what your change touches: while you work and between review rounds the specs of the
-  feature (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min), the whole suite
-  (desktop + mobile, ~8 min under load) once, on the head you hand off.
+- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 8
+  runners) when the web app changes, with this commit's app and openwebmap.org as its
+  backend: the stack's data don't fit a hosted runner. Here run only the specs your change
+  touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
+  its `web-e2e-report` artifact is the HTML report with a trace of every failure
+  (`playwright show-report <unzipped folder>`). A test that needs a backend change of the
+  same PR fails there until the change is deployed (on main too): run that one here against
+  the local stack. The job isn't required; only the required jobs decide whether main is red.
+- **Run data experiments remotely.** For a development graph, push your branch and run
+  `gh workflow run dev-routing.yml --ref "$(git branch --show-current)" -f country=luxembourg`.
+  The workflow offers five single-country extracts with a fallback mirror. It builds without elevation, checks
+  both archives and publishes the graph as `routing-<country>` for one day. It has no
+  deployment credentials. Download into an empty scratch directory, away from shared data.
+  For a full region use a dedicated build host with the prerequisites in
+  [remote-build.sh](../scripts/data/remote-build.sh). The following only pushes code and
+  builds on that host. Give each experiment its own directory and container name.
+  Review the checkout first, as the push includes non-ignored untracked files.
+
+  ```bash
+  BUILD_DIR=owm-dev-routing BUILD_ENV=VALHALLA_BUILD_CONTAINER=owm-dev-routing \
+    STEPS="download routing" scripts/data/remote-build.sh build-box unused.invalid push build
+  ```
+
+  Replace `build-box` with the SSH alias of a dedicated builder. Prefix with `DRY_RUN=1`
+  to inspect the plan. Omit `push` to follow an existing detached build after reconnecting.
+  Keep the serving host and other worktrees' running jobs untouched.
 - **Gradle daemons belong to every worktree**: `./gradlew --stop` stops the builds of all of
   them ("Gradle build daemon disappeared unexpectedly" elsewhere), so does `pkill java`. Stop
   only a daemon you started, by its PID, or leave it: an idle one exits after 30 min
@@ -330,7 +452,9 @@ docker volume rm "owm-geocoder-target-$(printf %s /path/to/worktree/apps/geocode
 
 Changing the ranking: rerun the evaluation and compare with Photon per category (start
 Photon with `docker compose -f infra/docker-compose.yml --profile photon up -d photon`, it
-listens on :2323):
+listens on :2323). The main checkout keeps only the Photon dumps, not Photon's index
+(`data/photon/photon_data`): build it first, in the main checkout, with
+`scripts/dev/heavy-lock.sh --profile research -- env PHOTON_HEAP=8g scripts/data/import-photon.sh`:
 
 ```bash
 node apps/geocoder/eval/gen.ts --dumps data/photon       # query set (~7 min), data/geocoder-eval/
@@ -506,6 +630,134 @@ off then, as Chrome can't slow down its requests. The URL can be the live site
 (`https://openwebmap.org`), its numbers are the ones users see. Results go to
 `apps/web/.bench/` (git-ignored).
 
+### On CI: the web-perf job
+
+`.github/workflows/web-perf.yml` (“Web speed”) times a PR's web app against main's and
+fails when it is clearly slower. It is advisory, not a required check. It runs on PRs that
+change the app (`apps/web`, `packages/shared`, the lockfile) once they are ready for review,
+on a draft with the `perf` label, and by hand (Actions → Web speed → Run workflow: a branch
+against its merge base with main). A run takes about 15 minutes on one runner. The repository
+is public, so the minutes are free, and a newer push cancels the older run.
+
+How it measures (`scripts/ci/bench-ab.sh`):
+
+- **One runner, both builds.** CI's runners differ by up to 70 % in absolute times (load
+  until the map is drawn: 1.7–3.0 s on six runners), so there are no absolute limits. The
+  job builds main (the merge commit's first parent) and the PR, and `bench` times them in
+  turns, 10 rounds each with the same city and query for both, so a slow moment of the
+  runner slows both alike.
+- **Recorded backend.** `apps/web/scripts/bench-server.ts` serves both builds the way the
+  gateway does (HTTP/2 over TLS, the Brotli copies, the same cache headers, the service
+  worker) with 40 ms before every answer as the network's round trip. It answers every
+  `/api`, `/tiles` and `/map-assets` request from one cache. A warm-up pass of the same
+  bench fills that cache from openwebmap.org. The measured pass then compares the builds
+  and not production's load or the internet. 2–3 % of its requests are new and go to
+  openwebmap.org. Most of them are tile ranges and search prefixes that depend on when a
+  frame or a key came. Whichever build asks first in a round waits for openwebmap.org, and
+  the order alternates by round. The job's summary counts them, and
+  `server.log` in the artifact lists them. A PR that needs a backend change that isn't
+  deployed yet is timed against the deployed backend, as in `web-e2e`.
+- **Software rendering.** The runners have no GPU, so the map is drawn by SwiftShader on the
+  CPU. The job uses the full map (`bench --full-map`, as the e2e tests do), not the lite map
+  the app would pick there. Frame times say little without a GPU: 4–8 frames a second, in
+  steps of 16.7 ms, dominated by SwiftShader. So pan and zoom aren't run. The job times
+  load (cold and warm: first paint, search box, map drawn, long tasks), a jump to another
+  city, search (first suggestion, place card, map there) and a click on a place (its card).
+- **Verdict** (`apps/web/scripts/bench-verdict.ts`). Per metric, the rounds are compared in
+  pairs. A gated metric is *slower* only when the median of the paired differences is above
+  both its limit in percent and its limit in ms, and the PR was slower in enough rounds
+  (one-sided sign test, p < 0.05: 9 of 10). The other metrics are shown but never fail
+  the job.
+
+The limits come from 12 A/A jobs: main against a second build of main, 10 rounds each,
+2026-12-18. The first six also ran pan and zoom. The table shows the largest paired change of
+any of the 12 jobs:
+
+| metric | A/A max | limit |
+| --- | ---: | ---: |
+| load-cold fcp | 6.2 %, 8 ms | 10 % and 25 ms |
+| load-cold searchBox | 3.3 %, 7 ms | 10 % and 25 ms |
+| load-cold mapDrawn | 5.2 %, 98 ms | 10 % and 150 ms |
+| load-cold longTaskMs | 8.0 %, 155 ms | 15 % and 200 ms |
+| load-warm fcp | 11.1 %, 12 ms | 10 % and 25 ms |
+| load-warm searchBox | 2.8 %, 4 ms | 10 % and 25 ms |
+| load-warm mapDrawn | 2.1 %, 33 ms | 10 % and 150 ms |
+| load-warm longTaskMs | 3.6 %, 64 ms | 10 % and 200 ms |
+| jump toSharpMs | 14.1 %, 263 ms | 20 % and 300 ms |
+| search firstSuggestMs | 7.7 %, 13 ms | 15 % and 30 ms |
+| search cardMs | 1.7 %, 0 ms | 25 % and 30 ms |
+| search mapThereMs | 2.8 %, 56 ms | 10 % and 150 ms |
+| click placeCardMs | 34.3 %, 7 ms | 25 % and 30 ms |
+
+None of the A/A jobs called a metric slower. Most paired changes stay within a few percent.
+The large relative ones are short times (the place card) or noisy ones (the jump), and those
+were never slower in most rounds.
+
+In the proof run (PR #414), a 250 ms block at the app's start failed all three jobs. In
+every job the search box (cold and warm) was about 250 ms slower in 10 of 10 rounds. Long
+tasks and the drawn map were slower in most jobs too. A change well below the limits passes
+unnoticed, for example 50 ms more on a 2 s load.
+
+The job's summary shows the table for main and the PR. The artifact `web-perf-<n>` holds the
+raw rounds of both passes (`warmup.json`, `measured.json`), the logs, the backend cache's
+counts and the requests that went to openwebmap.org (`server.log`).
+
+To measure the noise again, for example after a change to `bench`, run the workflow by hand
+with `aa` checked and `repeats` set to `[1,2,3,4,5,6]`. Download the `web-perf-*` artifacts
+and run `node apps/web/scripts/bench-compare.ts web-perf-*/measured.json`. It prints the
+table above for those runs.
+
+Locally the same script compares two builds on a quiet machine:
+`scripts/ci/bench-ab.sh <dist A> <dist B> <out folder>`. Its timings on a busy machine say
+nothing.
+
+### Performance budgets
+
+CI's `budgets` job guards what can be counted instead of timed: the same commit gives the
+same numbers on every machine, so it doesn't flake on a busy runner. Each metric has a budget
+in `scripts/ci/perf-budgets.json`, and the job fails when one is more than its budget plus the
+tolerance (2 % of the budget unless the metric sets its own; 0 for counts that should only
+change on purpose). Its log and the run's summary list every metric with its value, its
+budget and the change against main's commit the PR builds on.
+
+| metric | what |
+|---|---|
+| `web.initial.js`, `web.initial.css` | what the app's page loads before anything else (its scripts, preloads and stylesheets, MapLibre and its worker included), in Brotli as the gateway sends it |
+| `web.initial.files` | the number of those files: requests before the map can start |
+| `web.app.total` | all the app's files: every view, every language, the sprite (the service worker keeps them all once an area is saved for offline use) |
+| `web.embed.initial` | the embedded map's page (`embed.html`), which should load none of the app's UI |
+| `map.style.bytes`, `map.style.android.bytes` | the style MapLibre parses and compiles in every worker, the web map's and the Android app's (docs/map-style.md) |
+| `map.style.layers`, `map.style.layers.all` | the style's layers, by default and with every map layer switched on |
+| `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't) |
+
+The first load is an English visitor's: in another language the app also waits for that
+language's dictionary (about 15 kB more), which grows in step with the English texts.
+
+The job builds nothing itself: it measures the web build of the `check` job and the APK size
+of the `android` job, so it ends shortly after `android`. Main's numbers come from the cache,
+saved by every push to main; without them the column shows –.
+
+To see the web metrics here (seconds, no browser):
+
+```bash
+pnpm --filter @openwebmap/web build && pnpm budgets
+```
+
+When a metric is over its budget, first look for what grew (`vite build` prints every
+chunk): a library imported eagerly that a view could load on first use, a layer that could
+share another's. If the growth is worth it, raise the budget in `perf-budgets.json` in a commit
+of its own and give the reason in the PR, so the review sees the trade. A budget far above its
+value guards little: the job says when a value is 10 % or more below, lower the budget then.
+A new metric needs a budget too, or the job fails.
+
+Left out, because they can't be counted the same on every run: requests per action in the
+browser (a search, a route; debouncing, cancellations and camera animations decide them, and
+the e2e job's backend is production's, whose data change), the tiles for a fixed view
+(MapLibre picks them from the viewport and the sources; a new source shows in the style's
+size), and work per query of the services (where it fits, a unit test counts it already, as
+`apps/transit/test/gbfs-store.test.ts` does for the candidates a query looks at). Times are
+the bench's, above.
+
 ## Tests
 
 ```bash
@@ -520,6 +772,7 @@ path; `pnpm --filter @openwebmap/web dev-url` prints it, `OWM_WEB_PORT` sets it)
 servers and e2e runs of several worktrees don't mix (`vite preview`: 4173, in a worktree the
 path's dev port + 1000, even with `OWM_WEB_PORT`; `vite preview --port` sets it). `test:e2e` refuses a dev server that
 serves another checkout. `test:e2e:prod` goes through the gateway, which serves the
+web app built into its image ([The Docker stack](#the-docker-stack): main's), or the
 `apps/web/dist` of the checkout that ran `pnpm infra:up`: from a worktree it tests that
 build, not the worktree's.
 
@@ -528,18 +781,68 @@ changes format, refresh the fixture and fix the parser.
 
 The e2e tests import `test` and `expect` from `apps/web/e2e/fixtures.ts`, not from
 `@playwright/test`. After each `page.goto()`/`reload()` it waits until the dev build has
-loaded all of its lazily loaded code (and loads the page again when the network dropped one
-of its modules), so an assertion's 5 s only wait for the app, however busy the machine is. Wait for a condition, never for time: `mapIdle(page)` before reading or
+loaded all of its lazily loaded code, so an assertion's 5 s only wait for the app, however
+busy the machine is. Wait for a condition, never for time: `mapIdle(page)` before reading or
 clicking the map, `waitForResponse`, a count of events. A failure the environment caused is
-tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (seen
-in bursts while other worktrees ran Docker containers), or a service's rate limit answered
-429 (all tests are one client; raise `TRANSIT_PLAN_BURST` in `infra/.env` for `--repeat-each`
-runs of the transit tests, and `LIVE_SHARES_PER_HOUR`, 10 by default, when the machine runs the
-whole suite more than five times an hour, all worktrees together: the live-location test starts
-two shares per run). Compose reads these two only from `infra/.env`, not from the repo `.env`;
-recreate their containers afterwards (`docker compose -f infra/docker-compose.yml up -d places
-transit`,
-with the same `-f` files the stack runs with, e.g. `-f infra/compose.16gb.yml`).
+tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (only
+outside a network of its own, below), or a service's rate limit answered 429.
+
+All tests of all worktrees are one client to the services: the Docker host's address,
+through the gateway. A test got a 429 when the tests before it, or a full run in the other
+slot, had used up a per-client limit. So on a development machine, put
+`RATE_LIMIT_PRIVATE_CLIENTS=0` in `infra/.env` (and in `.env` for `pnpm dev:traffic` and the
+other services run on the host): then the traffic, places and transit services don't
+rate-limit clients on the local or private network. Never on a server, where that can be
+every visitor (docs/hosting.md). Still limited: live shares, `LIVE_SHARES_PER_HOUR` (10 by
+default; raise it in `infra/.env` when the machine runs the whole suite more than five times
+an hour, all worktrees together: the live-location test starts two shares per run), notes and
+reviews. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
+recreate the containers afterwards with the `-f` files the stack runs with
+([The Docker stack](#the-docker-stack)).
+
+### E2e and Docker
+
+Chrome aborts every request still waiting for a connection, with `net::ERR_NETWORK_CHANGED`,
+when any interface of the machine gains or loses an address. Chrome has no switch for it. On
+a machine where other worktrees use Docker, that happens all the time:
+
+- a container that runs for more than a moment, at its start and at its end: its veth gets an
+  IPv6 link-local address (`fe80::…`) and loses it again (one that exits at once doesn't);
+- `docker network create` and `docker network rm` (a bridge's address).
+
+Only the requests queued behind Chrome's six connections per host fail, so the dev server,
+which serves the app as hundreds of modules, was hit hardest: a dropped module that
+`src/main.tsx` imports left the page on its boot screen, a dropped view never appeared.
+`e2e/fixtures.ts` used to load the page again when that happened.
+
+So `test:e2e` and `test:e2e:prod` run Playwright, its test server and Chrome in a network
+namespace of their own (`scripts/dev/own-network.sh`: `unshare`, connected by `pasta`).
+Inside, the network is a copy taken at the start, which nothing on the host changes. The
+host's TCP ports listening on 127.0.0.1 are forwarded in (the gateway on :8080, a dev server
+that runs already: Vite listens there), and the internet works through pasta. Ports that open
+inside aren't forwarded out. Without pasta or
+unprivileged user namespaces the script says so and runs the tests on the machine's network.
+CI needs none: nothing there starts containers during a run. `OWM_OWN_NETWORK=0` turns it off.
+A plain `playwright test` doesn't go through it; the tests warn then.
+
+Measured on 2026-12-18 (`smoke` and `keyboard`, desktop, one worker, while a loop started and
+stopped a container every ~5 s):
+
+| Run | Requests aborted | Tests failed |
+|---|---|---|
+| dev server, the fixture reloading pages (before) | 60, in 5 tests | 0 (5 tests needed a reload) |
+| dev server, no reload, machine's network | 48, in 2 tests | 2 |
+| dev server, own network | 0 | 0 |
+| test bundle, own network | 0 | 0 |
+
+The test bundle (the default on Linux) makes far fewer requests at once: on the machine's
+network it lost none in that run, but a lazy chunk or a tile could still be dropped. A page
+that kept 40 requests in flight lost 34 of them at each container start or stop on the
+machine's network, and none of 1195 in a minute in its own. The whole suite (desktop and
+mobile, 221 containers during the run) had no request dropped in its own network.
+
+The namespace's interface has no IPv6: its link-local address would appear a moment after
+the tests started, and Chrome would drop their first requests for it.
 
 ## Troubleshooting
 

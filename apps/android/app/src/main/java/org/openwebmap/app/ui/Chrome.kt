@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,6 +33,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,18 +52,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -69,6 +78,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.semantics.role
@@ -79,6 +90,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.IMAGERY_YEARS
@@ -139,7 +151,7 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
         }
         ShortcutChips(vm, saved, Modifier.padding(top = 8.dp), near = near)
         OfflineOffer(offer.takeIf { near == null }, onShown = vm::offerShown, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
-        LiveBanners(vm, vm.ui.collectAsStateWithLifecycle().value)
+        LiveBanners(vm)
     }
 }
 
@@ -165,15 +177,24 @@ private fun OfflineOffer(offer: OfflineRegion?, onShown: (OfflineRegion) -> Unit
         ) {
             Row(Modifier.padding(start = 16.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 OwmIcon(R.drawable.ic_arrow_down, null)
-                Column(Modifier.weight(1f).padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
-                    Text(region.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        stringResource(R.string.offlineOffer, Formatter.formatShortFileSize(context, region.bytes)),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                // the button goes below a name that doesn't fit beside it
+                FlowRow(Modifier.weight(1f), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
+                        Text(
+                            region.name,
+                            // breaks "Mecklenburg-Vorpommern" at its hyphen, which Android doesn't do by itself
+                            style = MaterialTheme.typography.titleSmall.copy(hyphens = Hyphens.Auto),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            stringResource(R.string.offlineOffer, Formatter.formatShortFileSize(context, region.bytes)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = onDownload, Modifier.testTag("offlineOfferDownload")) { Text(stringResource(R.string.offlineDownload)) }
                 }
-                TextButton(onClick = onDownload, Modifier.testTag("offlineOfferDownload")) { Text(stringResource(R.string.offlineDownload)) }
                 IconButton(onClick = onClose) { OwmIcon(R.drawable.ic_close, stringResource(R.string.close)) }
             }
         }
@@ -188,6 +209,13 @@ fun nearbyTitle(place: Place): String = when {
     place.isPin -> stringResource(R.string.nearbyPin)
     else -> stringResource(R.string.nearbyPlace, place.name)
 }
+
+private class Shortcut(
+    @DrawableRes val icon: Int,
+    @StringRes val label: Int,
+    val tag: String? = null,
+    val open: () -> Unit,
+)
 
 /**
  * Directions, home, work and nearby categories. With a place card open (`near`), only
@@ -205,42 +233,48 @@ fun ShortcutChips(
     /** Over the map (raised, white) or in a panel (flat, outlined). */
     onMap: Boolean = true,
 ) {
-    val content: @Composable () -> Unit = {
-        if (withSearch) MapChip(R.drawable.ic_search, stringResource(R.string.search), onMap) { vm.openSearch(near = near) }
-        if (near == null) MapChip(R.drawable.ic_directions, stringResource(R.string.directions), onMap) { vm.openDirections() }
-        // where the car was parked (web: HomePanel.tsx `ParkedCar`, shown on phones too)
-        val parked = vm.prefs.collectAsStateWithLifecycle().value.parked
-        if (near == null && parked != null) {
-            val context = LocalContext.current
-            val name = stringResource(R.string.parkedCar)
-            val since = stringResource(R.string.parkedSince, clockTime(context, parked.atMs))
-            MapChip(R.drawable.ic_parking, name, onMap, Modifier.testTag("parkedCar")) { vm.showPlace(parkedPlace(parked, name, since)) }
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    // When a map label resolves, keep the same chips but use the resolved place on a tap.
+    val currentNear by rememberUpdatedState(near)
+    val atHome = near == null
+    val parked = if (atHome) vm.screenPrefs.collectAsStateWithLifecycle().value.parked else null
+    val homePlaces = if (atHome) saved.saved else emptyList()
+    val chips = remember(vm, context, resources, parked, homePlaces, atHome, withSearch) {
+        buildList {
+            if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = currentNear) })
+            if (atHome) add(Shortcut(R.drawable.ic_directions, R.string.directions) { vm.openDirections() })
+            if (parked != null) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") {
+                val since = resources.getString(R.string.parkedSince, clockTime(context, parked.atMs))
+                vm.showPlace(parkedPlace(parked, resources.getString(R.string.parkedCar), since))
+            })
+            if (atHome) for (label in PlaceLabel.entries) {
+                val place = homePlaces.firstOrNull { it.label == label }?.place ?: continue
+                val icon = if (label == PlaceLabel.HOME) R.drawable.ic_home else R.drawable.ic_work
+                val title = if (label == PlaceLabel.HOME) R.string.home else R.string.work
+                add(Shortcut(icon, title) { vm.directionsTo(place) })
+            }
+            for (category in Category.entries) {
+                if (!category.searchOnly) add(Shortcut(category.icon, category.label) { vm.openCategory(category, currentNear) })
+            }
+            if (atHome) add(Shortcut(R.drawable.ic_mountain, R.string.hikesAction, "hikesChip") { vm.showHikes() })
         }
-        if (near == null) for (label in PlaceLabel.entries) {
-            val place = saved.saved.firstOrNull { it.label == label }?.place ?: continue
-            MapChip(
-                if (label == PlaceLabel.HOME) R.drawable.ic_home else R.drawable.ic_work,
-                stringResource(if (label == PlaceLabel.HOME) R.string.home else R.string.work),
-                onMap,
-            ) { vm.directionsTo(place) }
-        }
-        for (category in Category.entries.filterNot { it.searchOnly }) {
-            MapChip(category.icon, stringResource(category.label), onMap) { vm.openCategory(category, near) }
-        }
-        // hikes by public transport from home (web: App.tsx's chip)
-        if (near == null) MapChip(R.drawable.ic_mountain, stringResource(R.string.hikesAction), onMap, Modifier.testTag("hikesChip")) { vm.showHikes() }
     }
     if (scroll) {
-        Row(
-            modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+        // A phone shows only a few of the shortcuts. Compose their icons and labels
+        // as they come into view. Keep the scroll position by index so inserting
+        // Directions before the categories on Back keeps the start of the row visible.
+        LazyRow(
+            modifier.testTag("shortcutRow"),
+            contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) { content() }
+        ) { items(chips) { MapChip(it, onMap) } }
     } else {
         @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
         androidx.compose.foundation.layout.FlowRow(
             modifier.padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) { content() }
+        ) { for (chip in chips) MapChip(chip, onMap) }
     }
 }
 
@@ -249,12 +283,12 @@ fun ShortcutChips(
  * search bar and the map buttons; in a panel it is flat with an outline, as the panel's chips.
  */
 @Composable
-private fun MapChip(@DrawableRes icon: Int, label: String, onMap: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun MapChip(chip: Shortcut, onMap: Boolean) {
     AssistChip(
-        onClick = onClick,
-        modifier = modifier,
-        label = { Text(label, maxLines = 1) },
-        leadingIcon = { OwmIcon(icon, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary) },
+        onClick = chip.open,
+        modifier = chip.tag?.let { Modifier.testTag(it) } ?: Modifier,
+        label = { Text(stringResource(chip.label), maxLines = 1) },
+        leadingIcon = { OwmIcon(chip.icon, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary) },
         shape = CircleShape,
         colors = androidx.compose.material3.AssistChipDefaults.assistChipColors(
             containerColor = MaterialTheme.colorScheme.surface,
@@ -282,6 +316,8 @@ fun MapButtons(
     onBaseLayer: (BaseLayer) -> Unit,
     /** Said on the map while it is drawn from the phone (or can't be: no region here). */
     offlineNote: String? = null,
+    /** A tap on that note switches offline mode off (null: it can't, there is no connection). */
+    onGoOnline: (() -> Unit)? = null,
     streetHint: @Composable () -> Unit = {},
     onRadar: (Boolean) -> Unit = {},
     /** The rain radar's time bar, while the radar is on. */
@@ -291,6 +327,7 @@ fun MapButtons(
     onLayers: (MapLayers) -> Unit = {},
     /** The map is tilted: buildings in 3D. */
     tilted: Boolean = false,
+    exploring: Boolean = false,
     on3d: () -> Unit = {},
     /** The indoor maps' levels in view (a picker from two on), and the one shown. */
     indoorLevels: List<String> = emptyList(),
@@ -298,14 +335,22 @@ fun MapButtons(
     onIndoorLevel: (String) -> Unit = {},
     /** Where the traffic data comes from (web: the traffic panel). */
     onTrafficSources: () -> Unit = {},
-    /** Whose aerial photos are in view, on the satellite map (web: `ImageryCredit`). */
+    /** On the satellite map, beside the ⓘ button: its credit at first, or why there are no photos (web: `ImageryCredit`). */
     imageryNote: String? = null,
+    /** Whose aerial photos are in view: always behind the ⓘ button. */
+    imageryCredit: String? = null,
+    /** A high sheet hides all of this: the credit isn't seen. */
+    covered: Boolean = false,
+    /** The credit stood on the map for 5 seconds: it can leave. */
+    onImageryCreditSeen: () -> Unit = {},
     /** The layers open in a sheet from below, at most this high; null: a menu at the button (beside a side panel). */
     layersMaxHeight: Dp? = Dp.Infinity,
     /** Space inside the map padding. Above a sheet the whole stack can fade away instead. */
     availableHeight: Dp? = null,
 ) {
-    var layersOpen by remember { mutableStateOf(false) }
+    var layersOpen by remember(exploring) { mutableStateOf(false) }
+    // (not while the layers' sheet covers it: it stays open when the satellite map is switched on)
+    if (imageryCredit != null && imageryNote == imageryCredit && !layersOpen && !covered) CreditTimeout(onImageryCreditSeen)
     val layers = prefs.layers
     val spacing = Arrangement.spacedBy(8.dp)
     // Four 48 dp buttons including north, three gaps, and one row for layer information.
@@ -334,21 +379,56 @@ fun MapButtons(
         streetHint()
         // (comes and goes with offline mode, faded)
         var note by remember { mutableStateOf(offlineNote) }
-        if (offlineNote != null) note = offlineNote
+        var tappable by remember { mutableStateOf(onGoOnline != null) }
+        if (offlineNote != null) {
+            note = offlineNote
+            tappable = onGoOnline != null
+        }
         AnimatedVisibility(visible = offlineNote != null, enter = fadeIn(), exit = fadeOut()) {
-            Surface(
-                Modifier.widthIn(max = 220.dp).testTag("offlineBadge"),
-                shape = LabelShape,
-                color = MaterialTheme.colorScheme.inverseSurface,
-                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                shadowElevation = 2.dp,
-            ) { Text(note.orEmpty(), Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
+            val badge = Modifier.widthIn(max = 220.dp).testTag("offlineBadge")
+            val content: @Composable () -> Unit = {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(note.orEmpty(), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium)
+                    // what a tap does, in the colour of a snackbar's action
+                    if (tappable) {
+                        Text(
+                            stringResource(R.string.offlineGoOnline),
+                            Modifier.padding(start = 12.dp),
+                            color = MaterialTheme.colorScheme.inversePrimary,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+            val color = MaterialTheme.colorScheme.inverseSurface
+            val contentColor = MaterialTheme.colorScheme.inverseOnSurface
+            // (while it fades away after the tap the action still shows, but is done; it keeps
+            // the clickable one's touch size, or it would jump)
+            if (onGoOnline != null) {
+                Surface(
+                    onClick = onGoOnline,
+                    modifier = badge,
+                    shape = LabelShape,
+                    color = color,
+                    contentColor = contentColor,
+                    shadowElevation = 2.dp,
+                ) { content() }
+            } else {
+                Surface(
+                    if (tappable) badge.minimumInteractiveComponentSize() else badge,
+                    shape = LabelShape,
+                    color = color,
+                    contentColor = contentColor,
+                    shadowElevation = 2.dp,
+                ) { content() }
+            }
         }
     }
     val controls: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!compact) Box(Modifier.weight(1f, fill = false)) { imagery() }
-            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air)
+            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air, imagery = imageryCredit)
         }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
@@ -560,14 +640,32 @@ private fun IndoorLevelPicker(levels: List<String>, shown: String, onPick: (Stri
     }
 }
 
+/** While composed, the photos' credit stands on the map: after 5 seconds it can move behind the ⓘ button. */
+@Composable
+internal fun CreditTimeout(onSeen: () -> Unit) {
+    // (not in the background, nor under a full-screen dialog: it counts anew afterwards)
+    if (!LocalWindowInfo.current.isWindowFocused) return
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(Unit) {
+        delay(accessibility?.calculateRecommendedTimeoutMillis(5_000L, containsText = true) ?: 5_000L)
+        onSeen()
+    }
+}
+
 /**
  * Who made what the map shows (MapLibre's own credits button is off: it knows nothing of the
  * imagery and can't be placed clear of the panels). Small to look at, 48 dp to touch.
  */
 @Composable
-fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier, radar: Boolean = false, air: Boolean = false) {
+fun MapCreditsButton(
+    satellite: Boolean,
+    modifier: Modifier = Modifier,
+    radar: Boolean = false,
+    air: Boolean = false,
+    imagery: String? = null,
+) {
     var open by remember { mutableStateOf(false) }
-    if (open) MapCreditsDialog(satellite, radar, air) { open = false }
+    if (open) MapCreditsDialog(satellite, radar, air, imagery) { open = false }
     val label = stringResource(R.string.mapCredits)
     Box(
         modifier.size(48.dp).testTag("mapCredits").clickable(role = Role.Button, onClickLabel = label) { open = true },
@@ -586,13 +684,15 @@ fun MapCreditsButton(satellite: Boolean, modifier: Modifier = Modifier, radar: B
 
 /** The sources of what the map shows now; with aerial photos, their publishers too. */
 @Composable
-private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, onClose: () -> Unit) {
+private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, imagery: String?, onClose: () -> Unit) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose,
         confirmButton = { androidx.compose.material3.TextButton(onClick = onClose) { Text(stringResource(R.string.close)) } },
         title = { Text(stringResource(R.string.mapCredits)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // the photos in view first: the map itself names them only for a moment
+                if (satellite && imagery != null) Text(licensed(imagery), Modifier.testTag("imageryCreditInView"))
                 MapCredits(satellite)
                 if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0)"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)"))
@@ -603,7 +703,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, o
 
 /** A round white button over the map, with the shadow of the search bar and the chips. */
 @Composable
-private fun MapButton(
+internal fun MapButton(
     @DrawableRes icon: Int,
     label: String,
     onClick: () -> Unit,
@@ -625,7 +725,7 @@ private fun MapButton(
 
 /** Zooming in and out: one pill, as on other maps (wide windows only: phones pinch). */
 @Composable
-private fun ZoomButtons(onZoom: (Double) -> Unit) {
+internal fun ZoomButtons(onZoom: (Double) -> Unit) {
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = MAP_ELEVATION) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(

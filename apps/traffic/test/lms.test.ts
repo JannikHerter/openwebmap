@@ -5,7 +5,7 @@ import { distanceM } from "@openwebmap/shared/geo";
 import { describe, expect, it } from "vitest";
 import { lineOf, parseBwIncident } from "../src/sources/bw-incidents.ts";
 import { type HamburgFeature, hamburgUrl, parseHamburgFeatures } from "../src/sources/hamburg.ts";
-import { lmsKind, lmsText, lmsTrust, partTime } from "../src/sources/lms.ts";
+import { lmsKind, lmsText, lmsTrust, oneLaneAlternating, partTime } from "../src/sources/lms.ts";
 import { applyItems, type Classified } from "../src/sources/situations.ts";
 import type { SourceContext } from "../src/sources/types.ts";
 import type { MatchedEdge } from "../src/valhalla.ts";
@@ -77,6 +77,41 @@ describe("LMS texts", () => {
     expect(partTime("jeweils von 9 bis 15 Uhr gesperrt")).toBe(true);
     expect(partTime("gesperrt, bis 07.12.2026 ca. 05:00 Uhr")).toBe(false);
     expect(partTime("gesperrt, Baustelle, bis voraussichtlich 22.12.2026")).toBe(false);
+  });
+
+  it("tells one lane with traffic taking turns from a closure", () => {
+    expect(oneLaneAlternating("Hamburg, X\nhalbseitig gesperrt, Blockabfertigung")).toBe(true);
+    expect(oneLaneAlternating("L 1080\nBlockabfertigung mit Ampel")).toBe(true);
+    expect(oneLaneAlternating("K 7413\nwechselseitig gesperrt, Ampelregelung")).toBe(true);
+    expect(oneLaneAlternating("K 7413\nVollsperrung, halbseitig gesperrt ab 18 Uhr")).toBe(false);
+    expect(oneLaneAlternating("B 10\nin beiden Richtungen gesperrt")).toBe(false);
+    expect(oneLaneAlternating("Hamburg, Am Dalmannkai in Richtung Osten\ngesperrt")).toBe(false);
+  });
+
+  it("closes long planned works however long, not a years-old open-ended report", () => {
+    const now = Date.parse("2026-12-05T08:00:00Z");
+    const text = "K 7413 Ehingen\nzwischen A und B\ngesperrt";
+    expect(
+      lmsTrust(
+        "x",
+        undefined,
+        Date.parse("2026-03-30T06:00:00Z"),
+        Date.parse("2027-06-30T06:00:00Z"),
+        text,
+        now,
+      ),
+    ).toBe("hard");
+    // a market entered for weeks stays a penalty
+    expect(
+      lmsTrust(
+        "x",
+        "publicEvent",
+        Date.parse("2026-12-01T00:00:00Z"),
+        Date.parse("2026-12-24T00:00:00Z"),
+        text,
+        now,
+      ),
+    ).toBe("soft");
   });
 
   it("trusts a fresh open-ended closure, not a years-old one", () => {
@@ -205,25 +240,46 @@ describe("Hamburg traffic reports (Polizei Hamburg, OGC API)", () => {
       source: "hamburg",
       kind: "closure",
       title: "Hamburg, Am Dalmannkai in Richtung Osten",
-      blocking: false,
-      penalized: true,
+      blocking: true,
       endsAt: "2026-12-31T22:59:00.000Z",
     });
-    // entered for 13 months: the penalty (a year or more), in the closed direction only
-    expect(kai).toMatchObject({ closure: "soft", oneWay: true });
+    expect(kai.event.penalized).toBeUndefined();
+    // entered for 13 months: closed all the same (the German authorities' long closures are
+    // real works), in the closed direction only
+    expect(kai).toMatchObject({ closure: "hard", oneWay: true });
     // "in Richtung Osten": east after turning the feed's line round
     const [line] = kai.lines;
     expect(last(line)[0]).toBeGreaterThan(first(line)[0]);
+  });
+
+  it("shows one lane closed with traffic taking turns as roadworks, not a closure", () => {
+    // the shape of Lohbrügger Landstraße's report (2026-12), on the Dalmannkai's record
+    const features = hamburgFeatures().map((f) =>
+      f.properties?.id?.includes("915388")
+        ? {
+            ...f,
+            properties: {
+              ...f.properties,
+              description:
+                "Hamburg, Lohbrügger Landstraße\nzwischen Sander Damm und Binnenfeldredder\nhalbseitig gesperrt, Blockabfertigung, Verkehrsregelung durch provisorische Ampelanlagen",
+            },
+          }
+        : f,
+    );
+    const works = find(parseHamburgFeatures(features, NOW), "915388");
+    expect(works.event).toMatchObject({ kind: "roadworks", blocking: false });
+    expect(works.event.penalized).toBeUndefined();
+    expect(works.closure).toBeUndefined();
+    expect(works.lines).toEqual([]);
   });
 
   it("closes both ways where the report names no direction", () => {
     const items = parseHamburgFeatures(hamburgFeatures(), NOW);
     const both = find(items, "638635");
     expect(both.oneWay).toBe(false);
-    // entered for ten years: only the penalty
-    expect(both.event).toMatchObject({ blocking: false, penalized: true });
-    expect(both.event.routable).toBeUndefined();
-    expect(both.closure).toBe("soft");
+    // entered for ten years: a road closed for good (until OSM has it so), closed
+    expect(both.event).toMatchObject({ blocking: true, routable: true });
+    expect(both.closure).toBe("hard");
   });
 
   it("only penalizes a weekend closure", () => {
@@ -284,7 +340,7 @@ describe("matching the reports", () => {
     const kai = find(items, "915388");
     const snapshot = await applyItems([kai], ctx, "hamburg");
     expect(calls).toHaveLength(1);
-    expect(snapshot.edgeSpeeds.get(1)?.speedKph).toBe(5);
+    expect(snapshot.edgeSpeeds.get(1)).toMatchObject({ speedKph: 0, closed: true });
     calls.length = 0;
     const both = find(items, "638635");
     await applyItems([both], ctx, "hamburg");

@@ -2344,11 +2344,9 @@ details[open] > summary:not(.plain)::after {
 }
 
 .marker.nav-position {
-  width: 34px;
-  height: 34px;
-  background:
-    no-repeat center / contain
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34'%3E%3Ccircle cx='17' cy='17' r='16' fill='%233b82f6' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M17 7l7 18-7-4-7 4z' fill='%23fff'/%3E%3C/svg%3E");
+  display: grid;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.4));
 }
 
 /* --- popups ----------------------------------------------------------------------- */
@@ -2687,10 +2685,15 @@ details[open] > summary:not(.plain)::after {
   background: rgb(255 255 255 / 0.22);
 }
 
+.view-navigating {
+  --nav-speed-bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px);
+  --nav-speed-size: 52px;
+}
+
 .nav-speed {
   position: absolute;
   inset-inline-start: 12px;
-  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px);
+  bottom: var(--nav-speed-bottom);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2700,8 +2703,8 @@ details[open] > summary:not(.plain)::after {
 .speed-sign {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
+  width: var(--nav-speed-size);
+  height: var(--nav-speed-size);
   border-radius: 50%;
   background: #fff;
   color: #111;
@@ -2723,8 +2726,8 @@ details[open] > summary:not(.plain)::after {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 52px;
-  height: 52px;
+  min-width: var(--nav-speed-size);
+  height: var(--nav-speed-size);
   border-radius: 12px;
   background: var(--bg-elevated);
   color: var(--fg);
@@ -2944,6 +2947,15 @@ details[open] > summary:not(.plain)::after {
 
   .panel.collapsed .panel-body {
     display: none;
+  }
+
+  /* Keep the filters under the user's finger as nearby results arrive or disappear. */
+  .panel:not(.collapsed):has(.category) {
+    block-size: 50%;
+  }
+
+  .panel-body:has(.category) {
+    flex: 1;
   }
 
   .directions-panel {
@@ -3557,6 +3569,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 /* above the radar's time bar when both are shown */
+.radar-bar.street-alert,
 .radar-bar.traffic-alert {
   bottom: 116px;
 }
@@ -3641,8 +3654,16 @@ details[open] > summary:not(.plain)::after {
     bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
   }
 
+  .view-navigating:has(.nav-speed) {
+    --speed-clearance: calc(var(--nav-speed-bottom) + var(--nav-speed-size) + 8px);
+  }
+
+  .radar-bar.street-alert,
   .radar-bar.traffic-alert {
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 92px);
+    bottom: max(
+      calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 92px),
+      var(--speed-clearance, 0px)
+    );
   }
 
   /* Map notices can fill the space beside the button. Keep the accuracy under its icon. */
@@ -3681,8 +3702,10 @@ details[open] > summary:not(.plain)::after {
 }
 
 .review-stars {
+  display: inline-flex;
+  gap: 1px;
+  vertical-align: -0.15em;
   color: var(--star);
-  letter-spacing: 1px;
 }
 
 .review-source {
@@ -3720,7 +3743,6 @@ details[open] > summary:not(.plain)::after {
   place-items: center;
   width: 40px;
   height: 40px;
-  font-size: 1.6em;
   color: var(--fg-muted);
   cursor: pointer;
 }
@@ -3773,20 +3795,25 @@ details[open] > summary:not(.plain)::after {
   border: 0;
   border-radius: 6px;
   background: none;
-  font-size: 1.5em;
-  line-height: 1;
   color: var(--fg-muted);
+  fill: none;
   cursor: pointer;
+}
+
+.star-button .icon {
+  fill: inherit;
 }
 
 .star-buttons:hover .star-button,
 .star-buttons:has(.star-button:focus-visible) .star-button {
   color: var(--star);
+  fill: currentColor;
 }
 
 .star-button:hover ~ .star-button,
 .star-button:focus-visible ~ .star-button {
   color: var(--fg-muted);
+  fill: none;
 }
 
 .star-button:focus-visible {
@@ -3830,8 +3857,17 @@ details[open] > summary:not(.plain)::after {
   opacity: 0.9;
 }
 
+/* line the first star and the link up with the text, not their tap targets */
+.nav-banner .arrival-rating .star-buttons {
+  margin-inline-start: -8px;
+}
+
+.nav-banner .arrival-rating .link-button {
+  margin-inline-start: -4px;
+}
+
 .nav-banner .arrival-rating .star-button {
-  color: rgb(255 255 255 / 0.65);
+  color: #fff;
 }
 
 .nav-banner .arrival-rating .star-buttons:hover .star-button,
@@ -3842,7 +3878,7 @@ details[open] > summary:not(.plain)::after {
 
 .nav-banner .arrival-rating .star-button:hover ~ .star-button,
 .nav-banner .arrival-rating .star-button:focus-visible ~ .star-button {
-  color: rgb(255 255 255 / 0.65);
+  color: #fff;
 }
 
 .nav-banner .arrival-rating .star-button:focus-visible {
@@ -5618,6 +5654,8 @@ body:has(.measure-bar) .offline-notice {
   .view-navigating .radar-bar {
     --controls-space: 114px;
     --panel-width: min(46vw, 420px);
+    /* The speed display shares the bottom row with the trip bar here. */
+    --speed-clearance: 0px;
     overflow-wrap: anywhere;
   }
   .view-navigating .map-controls {
@@ -5636,10 +5674,10 @@ body:has(.measure-bar) .offline-notice {
   }
   .navigation {
     display: grid;
-    grid-template-columns: repeat(2, min(46vw, 420px));
+    /* Keep a clear strip down the centre of the map for the position marker. */
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: minmax(0, 1fr) auto;
-    gap: 8px 16px;
-    justify-content: start;
+    gap: 8px 56px;
     align-items: start;
     padding: 8px;
     padding-block-end: max(8px, env(safe-area-inset-bottom));
@@ -5647,11 +5685,13 @@ body:has(.measure-bar) .offline-notice {
   .navigation > .nav-banner,
   .navigation > .nav-footer {
     margin: 0;
+    max-width: 420px;
   }
   .navigation > .nav-speed {
     position: static;
     grid-area: 2 / 1;
     align-self: end;
+    justify-self: start;
   }
   .navigation > .nav-footer {
     grid-area: 1 / 2 / 3;
@@ -5671,13 +5711,46 @@ body:has(.measure-bar) .offline-notice {
     font-size: 1.3em;
   }
 
-  /* Fit the legend beside the turn and above the trip bar, even when it wraps. */
+  /* Street photos can fail alongside live traffic. Use a separate row below
+     navigation on wide screens and above it on narrow ones. */
+  .view-navigating:has(> .street-alert) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .view-navigating:has(> .street-alert) .navigation {
+    grid-row: 1 / 2;
+    row-gap: 4px;
+    padding-block: 4px;
+    font-size: 13px;
+  }
+  .view-navigating:has(> .street-alert) .nav-banner {
+    line-height: 1.15;
+  }
+  .view-navigating:has(> .street-alert) :is(.nav-distance, .nav-main) {
+    display: inline;
+    margin-inline-end: 6px;
+  }
+  .view-navigating .radar-bar.street-alert {
+    position: static;
+    grid-row: 2;
+    justify-self: center;
+    width: auto;
+    margin-inline: 8px 36px;
+    margin-bottom: max(4px, env(safe-area-inset-bottom));
+    padding: 2px 8px;
+    transform: none;
+    line-height: 1.15;
+    font-size: 13px;
+  }
+
+  /* Fit map notices beside the turn and above the trip bar, even when it wraps. */
   .nav-footer {
     anchor-name: --trip;
   }
 
-  .view-navigating .radar-bar.air-legend {
-    inset-block: 8px 136px;
+  .view-navigating .radar-bar.air-legend,
+  .view-navigating .radar-bar.traffic-alert {
+    inset-block: var(--notice-top, 8px) 136px;
     inset-block-end: calc(anchor(--trip top) + 8px);
     inset-inline: auto var(--controls-space);
     transform: none;
@@ -5685,6 +5758,25 @@ body:has(.measure-bar) .offline-notice {
     max-height: max-content;
     overflow-y: auto;
     padding: 8px;
+  }
+
+  .view-navigating .radar-bar.traffic-alert {
+    anchor-name: --traffic-warning;
+    flex-direction: column;
+    gap: 4px;
+    line-height: 1.15;
+    font-size: 0.9rem;
+  }
+
+  .view-navigating .traffic-alert button {
+    padding-block: 0;
+    min-height: 32px;
+    overflow-wrap: normal;
+  }
+
+  .view-navigating :where(.traffic-alert) ~ .radar-bar.air-legend {
+    --notice-top: 112px;
+    inset-block-start: calc(anchor(--traffic-warning bottom) + 8px);
   }
 
   .view-navigating .air-scale {
@@ -5719,8 +5811,102 @@ body:has(.measure-bar) .offline-notice {
     inset-block-start: calc(anchor(--turn bottom) + 8px);
     inset-block-end: max(76px, anchor(--trip top) + 8px);
   }
+
+  /* The marker needs the middle of the bottom row. Stack the warnings
+     above both the turn and map buttons, sized to the translated text. Their
+     height comes out of the turn's: two lines for live traffic at most, one
+     for street photos, whatever the language or font. */
+  .view-navigating:has(> .traffic-alert, > .street-alert) {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  .view-navigating .radar-bar.traffic-alert {
+    position: static;
+    grid-row: 1;
+    flex-direction: row;
+    width: auto;
+    margin: 4px 8px 0;
+    padding-block: 2px;
+    font-size: 13px;
+  }
+  .view-navigating .traffic-alert > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+  .view-navigating .traffic-alert button {
+    min-height: 28px;
+  }
+  .view-navigating .radar-bar.street-alert {
+    /* (without min-width the unwrapped text widens the page's grid column) */
+    min-width: 0;
+    max-width: calc(100% - 16px);
+    margin: 4px 8px 0;
+    padding-inline: 6px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .view-navigating .traffic-alert ~ .radar-bar.street-alert {
+    margin-top: 2px;
+  }
+  .view-navigating .street-alert > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .view-navigating:has(> .traffic-alert, > .street-alert) .navigation {
+    grid-row: 3 / 4;
+    padding-block-start: 2px;
+  }
+  .view-navigating:has(> .traffic-alert, > .street-alert) .map-controls {
+    grid-row: 3 / 4;
+    bottom: 100px;
+    max-height: calc(100% - 104px);
+  }
+  /* Two rows of map buttons still fit above the trip bar with both warnings. */
+  .view-navigating:has(> .traffic-alert ~ .street-alert) .map-controls {
+    bottom: 84px;
+    max-height: calc(100% - 88px);
+  }
+  .view-navigating:has(> .street-alert) .navigation {
+    grid-template-rows: minmax(0, 1fr) minmax(64px, max-content);
+  }
+  .view-navigating:has(> .street-alert) .nav-eta {
+    flex-basis: 100%;
+    line-height: 1.15;
+  }
+  .view-navigating:has(> .traffic-alert, > .street-alert) .nav-banner {
+    padding-block: 3px;
+    font-size: 13px;
+  }
+  .view-navigating:has(> .traffic-alert) :is(.nav-distance, .nav-main) {
+    display: inline;
+    margin-inline-end: 6px;
+  }
+
+  /* The follow camera aims between speed and the trip bar. Reserve room for
+     the marker below even a long turn. After a drag, give it to Re-centre. */
   .navigation {
+    row-gap: 4px;
+    grid-template-rows: minmax(0, 1fr) minmax(80px, max-content);
+  }
+  .navigation:has(.nav-recenter) {
     grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 16px;
+  }
+  @media (max-width: 399px) {
+    /* A long remaining time and distance can take two lines above the buttons. */
+    .navigation > .nav-banner {
+      font-size: 0.95em;
+    }
+    .navigation:not(:has(.nav-recenter)) > .nav-footer {
+      padding-inline: 4px;
+      gap: 0;
+      line-height: 1.15;
+      font-size: 0.9em;
+    }
   }
   .navigation > .nav-banner {
     grid-column: 1 / -1;
@@ -5751,26 +5937,43 @@ body:has(.measure-bar) .offline-notice {
     width: 26px;
     height: 26px;
   }
+  .nav-sign {
+    margin-top: 2px;
+  }
   .nav-then {
     white-space: nowrap;
-    margin-top: 4px;
-    padding-top: 4px;
+    margin-top: 2px;
+    padding-top: 2px;
   }
+  /* The arrival time takes a line of its own above the buttons on most trips:
+     keep the trip bar within the marker's row, so the turn keeps its room. */
   .navigation > .nav-footer {
     grid-row: 2;
-    padding: 4px 8px;
-    gap: 4px;
+    padding: 2px 8px;
+    gap: 0 4px;
+  }
+  .nav-footer .icon-button {
+    width: 32px;
+    height: 32px;
   }
   /* Keep re-centre, mute and stop on one row after a map drag. */
   .nav-footer .action {
-    padding-inline: 6px;
+    padding: 4px 6px;
   }
   .navigation .nav-eta {
     flex-direction: row;
     align-items: center;
     flex-wrap: wrap;
     column-gap: 6px;
+    min-width: 0;
     font-size: 0.9em;
+  }
+  /* (hours and a long distance: cut, rather than a third line) */
+  .navigation .nav-eta > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
 

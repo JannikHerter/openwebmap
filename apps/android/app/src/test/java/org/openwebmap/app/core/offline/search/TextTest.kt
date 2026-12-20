@@ -40,6 +40,28 @@ class TextTest {
     }
 
     @Test
+    fun `inner punctuation joins word parts but leaves adjacent ideographs separate`() {
+        assertEquals(listOf("a", "b", "c", "abc", "𠀀", "d", "e", "de"), words("a-b/c-𠀀d’e"))
+        assertEquals("a b c 𠀀 d e", normPhrase("a-b/c-𠀀d’e"))
+    }
+
+    @Test
+    fun `index-guided edits find every one-edit word and prefix, including supplementary characters`() {
+        val names = listOf("a", "ab", "abb", "acb", "ba", "rewe", "stiftskirche", "ä", "あ", "𠀀", "𠀀a", "a𠀀", "a界", "\uE000")
+            .sortedWith(::compareBytes)
+        val list = WordList(names.joinToString("\n").toByteArray())
+        for ((i, name) in names.withIndex()) assertEquals(name, i, list.find(name))
+        for (q in names + listOf("b", "ax", "xx", "rwee", "erwe", "stifskirch", "za𠀀", "𠀀z")) {
+            val edits = oneEditAway(q, list::lettersAfter)
+            val whole = edits.map { list.find(it) }.filter { it >= 0 }.toSet()
+            val prefixes = edits.flatMap { list.startingWith(it) }.toSet()
+            fun expected(prefix: Boolean) = names.indices.filter { editDistance(q, names[it], 1, prefix) != null }.toSet()
+            assertEquals(q, expected(false), whole)
+            assertEquals(q, expected(true), prefixes)
+        }
+    }
+
+    @Test
     fun `splits words into the chunks of the index`() {
         assertEquals(listOf("\u0001mu", "che", "en\u0001", "hen", "mun", "nch", "unc"), trigrams("munchen"))
         assertEquals(5, trigrams("munchen").intersect(trigrams("nunchen").toSet()).size)

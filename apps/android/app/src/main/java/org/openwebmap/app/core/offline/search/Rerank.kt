@@ -7,15 +7,17 @@ package org.openwebmap.app.core.offline.search
 
 class View(
     /** name in the request language (with Photon's fallbacks), normalized */
-    var name: String? = null,
+    val name: String? = null,
     /** default and alt names (normalized, split at ';') */
-    val secondary: MutableList<String> = ArrayList(),
+    val secondary: List<String> = emptyList(),
     /** the names in the other indexed languages (normalized) */
-    val others: MutableList<String> = ArrayList(),
-    var housenumber: String? = null,
-    var street: String? = null,
+    val others: List<String> = emptyList(),
+    /** former names (old_name, normalized, split at ';') */
+    val old: List<String> = emptyList(),
+    val housenumber: String? = null,
+    val street: String? = null,
     /** city, state, county, district names, postcode (+ without space), country: normalized */
-    val terms: MutableList<String> = ArrayList(),
+    val terms: List<String> = emptyList(),
     val countryCode: String = "",
     val countryNames: List<String> = emptyList(),
     val importance: Double = 0.0,
@@ -46,6 +48,7 @@ private fun blank(todo: CharSequence) = todo.isBlank()
 private fun matchMain(todo: StringBuilder, name: String?): Double {
     if (name == null) return 0.0
     if (take(todo, name)) return len(name)
+    if (' ' !in name) return 0.0
     val words = name.split(' ').filter { it.isNotEmpty() }
     var m = 0.0
     if (words.size > 1) {
@@ -57,8 +60,8 @@ private fun matchMain(todo: StringBuilder, name: String?): Double {
 private fun matchCountry(todo: StringBuilder, name: String): Double {
     if (name.isEmpty()) return 0.0
     val pat = " $name "
-    // (Rust compares byte lengths)
-    if (pat.toByteArray().size < todo.toString().toByteArray().size) {
+    // A matching prefix or suffix leaves something over in UTF-8 exactly when it does in UTF-16.
+    if (pat.length < todo.length) {
         if (todo.startsWith(pat)) {
             todo.delete(0, pat.length - 1)
             return len(name)
@@ -71,8 +74,7 @@ private fun matchCountry(todo: StringBuilder, name: String): Double {
     return 0.0
 }
 
-private fun matchHousenumber(todo: StringBuilder, hn: String?): Double {
-    if (hn == null) return 0.0
+private fun matchHousenumber(todo: StringBuilder, hn: String): Double {
     if (take(todo, hn)) return len(hn)
     val sp = hn.indexOf(' ')
     if (sp >= 0) {
@@ -94,6 +96,7 @@ private fun matchHousenumber(todo: StringBuilder, hn: String?): Double {
  * number from what is left, if that explains more: the number first would take the name's 9.
  */
 private fun matchAddress(todo: StringBuilder, hn: String?, street: String?): Double {
+    if (hn == null) return 0.0
     val byHn = StringBuilder(todo)
     var m = matchHousenumber(byHn, hn)
     if (m > 0.0) m += matchMain(byHn, street)
@@ -127,8 +130,7 @@ fun rerank(q: RerankQuery, r: View): Double {
             // would be a better match
             if (r.local != null && r.local == query) return W.LOCAL_EXACT
             if (name.startsWith(query)) {
-                val rest = name.substring(query.length)
-                if (rest.startsWith(' ')) return 0.9
+                if (name.getOrNull(query.length) == ' ') return 0.9
                 if (!q.full) return 0.8
             }
         }
@@ -136,14 +138,21 @@ fun rerank(q: RerankQuery, r: View): Double {
     // the query is the name in another language or an alternative name; exactly before the
     // start of another one ("BER", the airport's code, before its English name "Berlin Brandenburg …")
     if (!q.multiTerm) {
-        if ((r.secondary.asSequence() + r.others.asSequence()).any { it == query }) return 0.95
-        for (n in r.secondary.asSequence() + r.others.asSequence()) {
-            if (n.startsWith(query)) {
-                val rest = n.substring(query.length)
-                if (rest.startsWith(' ')) return 0.85
+        if (query in r.secondary || query in r.others) return 0.95
+        // a name the place no longer has: not an exact match, or a well-known place far away
+        // once called "Löwen" comes before the hotel "Löwen" next to the map
+        if (query in r.old) return W.OLD_EXACT
+        fun prefix(names: List<String>): Double? {
+            for (n in names) {
+                if (!n.startsWith(query)) continue
+                if (n.getOrNull(query.length) == ' ') return 0.85
                 if (!q.full) return 0.75
             }
+            return null
         }
+        prefix(r.secondary)?.let { return it }
+        prefix(r.others)?.let { return it }
+        prefix(r.old)?.let { return it }
     }
     val qlen = len(query)
     var matches = 0.0
@@ -179,7 +188,7 @@ fun rerank(q: RerankQuery, r: View): Double {
             if (blank(todo)) return 0.8 * matches / qlen
             continue
         }
-        rematch.addAll(term.split(' ').filter { it.isNotEmpty() })
+        if (' ' in term) rematch.addAll(term.split(' ').filter { it.isNotEmpty() }) else rematch += term
     }
     for (w in todo.split(' ').filter { it.isNotEmpty() }) {
         if (rematch.any { it.startsWith(w) }) matches += 0.4 * len(w)

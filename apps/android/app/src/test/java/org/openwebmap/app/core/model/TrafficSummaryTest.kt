@@ -39,6 +39,20 @@ class TrafficSummaryTest {
     }
 
     @Test
+    fun `coverage checks the same vertices as filtering every point by index`() {
+        val route = route(1000.0, 1000.0)
+        for (size in listOf(0, 1, 39, 40, 79, 80, 81, 120, 10_001)) {
+            val step = maxOf(1, size / 40)
+            for (abroad in setOf(0, 1, step, size - 2, size - 1)) {
+                val shape = List(size) { if (it == abroad) liege else koeln }
+                val uncovered = shape.withIndex().any { (i, p) -> i % step == 0 && p == liege }
+                val expected = if (uncovered) TrafficSummary.PartlyUnknown else TrafficSummary.NoDelay
+                assertEquals("size=$size, abroad=$abroad", expected, trafficSummary(route.copy(shape = shape), setOf("de")))
+            }
+        }
+    }
+
+    @Test
     fun `nothing without live traffic, and no 'no delays' before the feeds are known`() {
         assertNull(trafficSummary(route(1000.0, null, koeln), setOf("de")))
         assertNull(trafficSummary(route(1010.0, 1000.0, koeln), null))

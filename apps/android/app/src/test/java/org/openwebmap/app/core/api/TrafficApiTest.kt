@@ -223,6 +223,20 @@ class TrafficApiTest {
     }
 
     @Test
+    fun `a partial overlap uses the first and last matches and the direction leaving the first`() {
+        val start = LngLat(7.0, 51.01)
+        val end = LngLat(7.02, 51.01)
+        val part = listOf(start) + road.subList(3, 18) + end
+        assertTrue(eventOnRoute(EventGeometry.Line(part), road))
+        assertFalse(eventOnRoute(EventGeometry.Line(part.reversed()), road))
+        // After its first match the event leaves at a right angle, then rejoins further on.
+        assertFalse(eventOnRoute(lineAt(start, road[3], LngLat(7.003, 51.01), road[17], end), road))
+        assertFalse(eventOnRoute(lineAt(start, end, road[17]), road))
+        assertFalse(eventOnRoute(lineAt(road[3], road[3]), road))
+        assertTrue(eventOnRoute(lineAt(road[3]), road))
+    }
+
+    @Test
     fun `a report against the direction, beside the route or only touching it is not on it`() {
         assertFalse(eventOnRoute(lineAt(road[8], road[5]), road))
         assertFalse(eventOnRoute(lineAt(LngLat(7.005, 51.0005), LngLat(7.008, 51.0005)), road))

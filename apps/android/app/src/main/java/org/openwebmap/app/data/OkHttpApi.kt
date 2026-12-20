@@ -1,9 +1,12 @@
 package org.openwebmap.app.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -22,6 +25,8 @@ import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.map.ArchiveVersions
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -55,7 +60,7 @@ fun onServer(url: okhttp3.HttpUrl, serverUrl: String): Boolean {
 }
 
 /**
- * The HTTP client for the map's tiles, fonts and sprites (MapLibre brings its own otherwise).
+ * The HTTP client for the map's tiles (MapLibre brings its own otherwise).
  * Like the API client it follows no redirects, and it refuses any address that is not on the
  * configured server: a redirect or a tampered style must not send the area someone looks at
  * to a third party (ADR 0004). An archive's range from another build than its URL names
@@ -69,20 +74,76 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
     .addInterceptor { chain ->
         val request = chain.request()
         if (!onServer(request.url, serverUrl())) throw IOException("map request outside the configured server")
-        val response = chain.proceed(request)
         val token = request.url.queryParameter(ARCHIVE_TOKEN)
-        if (archives != null && token != null && request.url.encodedPath.endsWith(".pmtiles") &&
+        val range = request.header("Range")
+        val shields = archives?.takeIf { token != null && range != null && request.url.encodedPath.endsWith(ArchiveVersions.SHIELDS_PATH) }
+        val shieldHeader = shields != null && range?.startsWith("bytes=0-") == true
+        val response = try {
+            chain.proceed(request)
+        } catch (e: IOException) {
+            // A cancelled prefetch while panning says nothing about the server. A failure
+            // reading the archive's header leaves no shields anywhere, so use the basemap's.
+            if (shieldHeader && !chain.call().isCanceled()) shields.shieldsUnavailable(request.url)
+            throw e
+        }
+        val validRange = shields == null || response.isShieldRange(shieldHeader)
+        // An error page can have an ETag of its own. A 416 can also be the
+        // first sign that a new archive ends before the old directory expects.
+        val checkVersion = (validRange && (response.isSuccessful || response.code == 304)) ||
+            (response.code == 416 && pastEnd(range, response.header("Content-Range")))
+        if (archives != null && token != null && checkVersion && request.url.encodedPath.endsWith(".pmtiles") &&
             !archives.accepts(request.url, token, response.header("ETag"))
         ) {
             response.close()
             throw IOException("the tile archive ${request.url.encodedPath} changed on the server")
         }
+        if (shields != null && !validRange) {
+            // One busy tile server should not restyle both maps. Let MapLibre retry
+            // this range, and keep the error page's ETag out of the archive versions.
+            if (!shieldHeader && (response.code == 408 || response.code == 429 || response.code in 500..599)) {
+                return@addInterceptor response
+            }
+            response.close()
+            if (!chain.call().isCanceled()) shields.shieldsUnavailable(request.url)
+            throw IOException("the server did not supply a range of its road shield archive")
+        }
         response
     }
     .build()
 
+// A 416 for a single range beyond the archive's last byte has Content-Range: bytes */N.
+private fun pastEnd(range: String?, contentRange: String?): Boolean {
+    val actual = Regex("""bytes \*/(\d+)""").matchEntire(contentRange.orEmpty().trim()) ?: return false
+    val size = actual.groupValues[1].toLongOrNull() ?: return false
+    val requested = Regex("""bytes=(\d+)-(\d*)""").matchEntire(range.orEmpty().trim()) ?: return false
+    val start = requested.groupValues[1].toLongOrNull() ?: return false
+    val end = requested.groupValues[2]
+    return size > 0 && start >= size && (end.isEmpty() || (end.toLongOrNull() ?: return false) >= start)
+}
+
+// A custom server can send an entire file or even a 206 range of its HTML app shell for
+// a missing archive. Check the PMTiles v3 signature once, without consuming the header.
+private fun Response.isShieldRange(header: Boolean): Boolean = when (code) {
+    304 -> true
+    206 -> !header || try {
+        peekBody(8).string() == "PMTiles\u0003"
+    } catch (_: IOException) {
+        false
+    }
+    else -> false
+}
+
 /** The query parameter that names an archive's build in the style (`basemap.pmtiles?v=…`). */
 const val ARCHIVE_TOKEN = "v"
+
+/**
+ * UI work that was queued for one gateway. Child requests inherit this even when they
+ * suspend or run on another dispatcher. Check the actual URL as well as the setting:
+ * both can change between starting a worker and sending a follow-up request.
+ */
+internal class RequestServer(val url: String) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<RequestServer>
+}
 
 /**
  * Requests to the configured server. Every request has a deadline, so a hanging backend shows
@@ -96,21 +157,49 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         .followSslRedirects(false)
         .build()
 
-    private fun url(path: String, query: List<Pair<String, String>>, base: String = baseUrl()): okhttp3.HttpUrl {
+    // Photos, place cards and background refreshes can occupy all five slots for our one host.
+    // Interactive requests get their own five, sharing the connections, timeouts and redirect rules.
+    private val foreground by lazy {
+        client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
+    }
+
+    private suspend fun checkServer(base: String) {
+        val context = currentCoroutineContext()
+        val expected = context[RequestServer] ?: return
+        context.ensureActive()
+        if (expected.url != base || expected.url != baseUrl()) throw CancellationException("Request belongs to a previous server")
+    }
+
+    private suspend fun url(path: String, query: List<Pair<String, String>>, base: String = baseUrl()): okhttp3.HttpUrl {
+        checkServer(base)
         if (base.isEmpty()) throw ApiException("no server set")
         val builder = "$base$path".toHttpUrlOrNull()?.newBuilder() ?: throw ApiException("bad server address")
         for ((k, v) in query) builder.addQueryParameter(k, v)
         return builder.build()
     }
 
+    override val serverUrl: String get() = baseUrl()
+
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse =
-        execute(Request.Builder().url(url(path, query)).header("Accept", "application/json").build())
+        getFromServer(path, query, serverUrl)
+
+    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String): HttpResponse {
+        val via = when (path) {
+            "/api/search/api", "/api/search/reverse", "/api/search/brand" -> foreground
+            // Only the selected card. A list can request dozens of brief thumbnails.
+            "/api/places/v1/media" -> if (query.any { it.first == "brief" }) client else foreground
+            "/api/transit/v6/plan" -> planClient
+            else -> client
+        }
+        return execute(Request.Builder().url(url(path, query, server)).header("Accept", "application/json").build(), via)
+    }
 
     override suspend fun postJson(path: String, body: String): HttpResponse =
         execute(
             Request.Builder().url(url(path, emptyList()))
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build(),
+            if (path == "/api/route/route" || path == "/api/route/optimized_route") foreground else client,
         )
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
@@ -121,16 +210,13 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         return execute(builder.build())
     }
 
-    override val serverUrl: String get() = baseUrl()
-
-    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String): HttpResponse =
-        execute(Request.Builder().url(url(path, query, server)).header("Accept", "application/json").build())
-
     override suspend fun postJsonToServer(path: String, body: String, server: String): HttpResponse =
         send("POST", path, body, server = server)
 
-    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int): ByteArray? {
+    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? {
         val base = baseUrl()
+        checkServer(base)
+        if (server != null && server != base) return null
         // a path of ours on the configured server, nothing a server's answer could turn elsewhere
         if (base.isEmpty() || !pathAndQuery.startsWith("/api/")) return null
         // … also after the address is read as a URL (`%2e%2e` is `..` to a server)
@@ -168,6 +254,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
 
     override suspend fun getRange(path: String, offset: Long, length: Int): ByteArray? {
         val base = baseUrl()
+        checkServer(base)
         if (base.isEmpty() || length <= 0 || length > 16 * 1024 * 1024 || !RANGE_PATH.matches(path)) return null
         val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) } ?: return null
         val last = offset + length - 1
@@ -371,11 +458,11 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
      * on plans the server finds.
      */
     private val planClient by lazy {
-        client.newBuilder().callTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).build()
+        foreground.newBuilder().callTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).build()
     }
 
-    private suspend fun execute(request: Request): HttpResponse = suspendCancellableCoroutine { cont ->
-        val call = (if (request.url.encodedPath.endsWith("/api/transit/v6/plan")) planClient else client).newCall(request)
+    private suspend fun execute(request: Request, via: OkHttpClient = client): HttpResponse = suspendCancellableCoroutine { cont ->
+        val call = via.newCall(request)
 
         cont.invokeOnCancellation { call.cancel() }
         call.enqueue(

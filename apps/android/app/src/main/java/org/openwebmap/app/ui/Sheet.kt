@@ -1,6 +1,5 @@
 package org.openwebmap.app.ui
 
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -14,12 +13,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -104,8 +101,8 @@ private const val FLING_PX_S = 1200f
 /**
  * The phone's panel: a sheet at the bottom that follows the finger. It is dragged anywhere on
  * it (also on its list: drawn up, the sheet grows before the list scrolls; drawn down at the
- * top of the list, it shrinks) and rests at its first rows, at `midHeight` or at all of its
- * content (up to `maxHeight`, then the content scrolls). A flick goes on to the next stop;
+ * top of the list, it shrinks) and rests at its first rows, at half height or at all of its
+ * content (up to 88% of the window, then the content scrolls). A flick goes on to the next stop;
  * tapping the grip unfolds it, opens it all the way when content is cut off at the middle stop,
  * and folds it otherwise. What asks to be seen below its edge (keyboard focus, a card opened)
  * raises it. Changes of its content's height are animated.
@@ -118,8 +115,8 @@ private const val FLING_PX_S = 1200f
 fun BottomSheet(
     collapsed: Boolean,
     onCollapsed: (Boolean) -> Unit,
-    maxHeight: Dp,
-    midHeight: Dp,
+    windowHeight: Dp,
+    topInset: Dp,
     modifier: Modifier = Modifier,
     /** Which panel it shows: another one opens it anew, at `opensFull` or at `midHeight`. */
     panelKey: Any? = null,
@@ -131,19 +128,20 @@ fun BottomSheet(
     footer: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    // The sheet gets the window below the status bar. Leave room for its grip and footer.
-    val highest = maxHeight
-    val half = midHeight
+    // OwmScreen measures the sheet before the map buttons. It already knows the
+    // space below the status bar, so we can compose the panel before measurement.
+    val highest = windowHeight * 0.88f
+    val half = windowHeight * 0.5f
     var footerPx by remember { mutableIntStateOf(0) }
     var essentialPx by remember { mutableIntStateOf(0) }
     val setEssential: (Int) -> Unit = remember { { essentialPx = it } }
-    BoxWithConstraints(modifier.fillMaxWidth()) {
+    Box(modifier.fillMaxWidth()) {
         val density = LocalDensity.current
         val inset = with(density) { WindowInsets.safeDrawing.getBottom(this).toDp() }
         // (no footer: none of its last height kept, as when directions switch to public transport)
         val footerDp = if (footer != null) with(density) { footerPx.toDp() } else 0.dp
         val peek = if (footer != null) PEEK_HEIGHT_WITH_FOOTER else PEEK_HEIGHT
-        val room = (this.maxHeight - HANDLE_HEIGHT - inset - footerDp).coerceAtLeast(peek)
+        val room = (windowHeight - topInset - HANDLE_HEIGHT - inset - footerDp).coerceAtLeast(peek)
         // the footer counts towards the sheet's heights: at "half" the whole sheet is half the screen,
         // or more for what the panel says must show (never more than 3/4 of its greatest height)
         val essential = minOf(with(density) { essentialPx.toDp() }, highest * MID_GROWS_TO - footerDp)
@@ -199,6 +197,8 @@ private fun SheetBody(
     }
 
     fun moveTo(target: Float, velocity: Float = 0f) {
+        // Choosing a stop (including with the grip) ends any unfinished scroll of the sheet.
+        dragging = false
         moving?.cancel()
         moving = scope.launch {
             animate(heightPx, target, velocity, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { v, _ ->
@@ -210,7 +210,6 @@ private fun SheetBody(
 
     /** Lets go: to the nearest stop, or after a flick to the next one in its direction. */
     fun settle(heightVelocity: Float) {
-        dragging = false
         val stops = SheetStop.entries.map { it to anchor(it) }
         val h = heightPx
         val (_, value) = when {
@@ -264,6 +263,9 @@ private fun SheetBody(
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput || available.y >= 0) return Offset.Zero
+                // At FULL the list can scroll on its own. An accessibility scroll has no
+                // fling to end a drag, which would freeze the sheet when the keyboard closes.
+                if (!dragging && stop == SheetStop.FULL) return Offset.Zero
                 return Offset(0f, -dragBy(-available.y))
             }
 
@@ -328,27 +330,22 @@ private fun SheetBody(
             ) {
                 Surface(Modifier.width(36.dp).height(4.dp), shape = CircleShape, color = MaterialTheme.colorScheme.outline) {}
             }
-            // as high as `heightPx` (read while laying out: no recomposition per frame), the
-            // content measured at its own height and cut off below
+            // Only the visible height changes while dragging or settling. Keep the
+            // content's constraints stable so a frame can reuse its last measurement.
             Box(
                 // Measure the pinned footer first, even as it grows or the window shrinks.
                 Modifier.fillMaxWidth().weight(1f, fill = false)
+                    .clipToBounds()
                     .layout { measurable, constraints ->
                         val h = heightPx.roundToInt().coerceIn(0, constraints.maxHeight)
-                        val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                        val limit = maxHeight.roundToPx().coerceAtLeast(0)
+                        val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = limit))
                         layout(placeable.width, h) { placeable.place(0, 0) }
                     }
-                    .clipToBounds(),
+                    .onSizeChanged { contentPx = it.height.toFloat() }
+                    .then(RaiseToShowElement(shownPx, raise)),
             ) {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .wrapContentHeight(Alignment.Top, unbounded = true)
-                        .heightIn(max = maxHeight)
-                        .onSizeChanged { contentPx = it.height.toFloat() }
-                        .then(RaiseToShowElement(shownPx, raise)),
-                ) {
-                    CompositionLocalProvider(LocalRaiseSheet provides raise) { content() }
-                }
+                CompositionLocalProvider(LocalRaiseSheet provides raise) { content() }
             }
             footer?.invoke()
         }

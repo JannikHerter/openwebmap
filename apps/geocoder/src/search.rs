@@ -1135,7 +1135,7 @@ fn view(e: &Engine, d: &DocRec, info: &Info, lang: &str) -> View {
     let name = localized(&info.n, lang, true).map(|n| text::norm_phrase(n));
     let mut others: Vec<String> = Vec::new();
     for (k, v) in &info.n {
-        if k == "default" || k == "alt" {
+        if k == "default" || k == "alt" || k == "old" {
             continue;
         }
         let n = text::norm_phrase(v);
@@ -1143,9 +1143,11 @@ fn view(e: &Engine, d: &DocRec, info: &Info, lang: &str) -> View {
             others.push(n);
         }
     }
+    let old = info.n.get("old").into_iter().flat_map(|n| n.split(';')).map(text::norm_phrase).collect();
     View {
         name,
         secondary,
+        old,
         local: info.n.get("default").map(|n| text::norm_phrase(n)).filter(|n| !n.is_empty()),
         others,
         housenumber: info.hn.as_deref().map(text::norm_phrase),
@@ -1247,6 +1249,11 @@ pub struct Weights {
     /// district, which is "Dornick" in German and would hide the city as its duplicate; from
     /// nearby the district's nearer centre outweighs it, 600 m ≈ 0.003)
     pub local_exact: f64,
+    /// reranker score of a query that is a former name (old_name): as a current name that
+    /// starts with it, below 0.95, so without the bonuses of an exact name (sel_exact,
+    /// text_exact, the full importance for a prefix). The Tübingen theatre once called "Löwen"
+    /// (importance 0.35, 70 km away) came before the hotel "Löwen" at the map's centre.
+    pub old_exact: f64,
 }
 
 impl Default for Weights {
@@ -1288,6 +1295,7 @@ impl Default for Weights {
             strong: 0.5,
             strong_near: 0.3,
             local_exact: 0.999,
+            old_exact: 0.9,
         }
     }
 }
@@ -1336,6 +1344,7 @@ pub fn weights() -> &'static Weights {
                         "strong" | "strong_far" => w.strong = v,
                         "strong_near" => w.strong_near = v,
                         "local_exact" => w.local_exact = v,
+                        "old_exact" => w.old_exact = v,
                         "pre1" => w.pre[1] = v,
                         "pre2" => w.pre[2] = v,
                         "pre3" => w.pre[3] = v,
@@ -1543,6 +1552,7 @@ fn score(
                         vw.street = vw.name.take();
                         vw.secondary.clear();
                         vw.others.clear();
+                        vw.old.clear();
                         vw.housenumber = Some(text::norm_phrase(&e.hn_text(&h)));
                         if let Some(pc) = e.string(h.postcode) {
                             vw.terms.push(text::norm_phrase(pc));
@@ -1624,6 +1634,7 @@ fn score(
                 .flatten()
                 .chain(&vw.secondary)
                 .chain(&vw.others)
+                .chain(&vw.old)
                 .any(|n| n.starts_with(&q.norm));
         cands.push(Cand {
             target: Target::Doc(id),

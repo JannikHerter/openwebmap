@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
@@ -48,12 +49,13 @@ fun samplePoints(shape: List<LngLat>, fromM: Double = 0.0): Pair<List<LngLat>, D
 
 /** Keeps places near the line, each once, in route order. */
 fun alongTheLine(shape: List<LngLat>, places: List<Place>, maxOffM: Double = MAX_OFF_ROUTE_M): List<AlongPlace> {
+    if (places.isEmpty()) return emptyList()
+    val route = LineIndex(shape)
     val seen = HashSet<String>()
     val out = ArrayList<AlongPlace>()
     for (p in places) {
         if (!seen.add(p.id)) continue
-        val snap = snapToLine(shape, p.lngLat) ?: continue
-        if (snap.distanceM > maxOffM) continue
+        val snap = route.near(p.lngLat, maxOffM) ?: continue
         out += AlongPlace(p, snap.alongM, snap.distanceM)
     }
     return out.sortedBy { it.alongM }

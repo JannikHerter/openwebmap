@@ -74,6 +74,7 @@ pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real Firefox-engine browser
 pnpm --filter @openwebmap/web bench <urlA> <urlB>   # load, zoom, search, click times, A/B (docs/development.md#measuring-speed)
 scripts/dev/bench-gateway.sh start [--dist <dir>]   # a production gateway for a build, to bench it
+pnpm --filter @openwebmap/web build && pnpm budgets   # bundle sizes, style size/layers vs. their budgets (CI's budgets job)
 scripts/data/update-region.sh   # refresh/extend map data: tiles + search + routing in parallel
 scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder/index)
 scripts/data/build-shields.sh   # the road shields' tiles from the basemap (download.sh tiles runs it)
@@ -91,8 +92,10 @@ apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head
 (cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the UI tests on CI's two emulators
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
-scripts/dev/heavy-lock.sh -- <command>   # one heavy job at a time up to 16 GiB RAM, otherwise two
+scripts/dev/heavy-lock.sh -- <command>   # shared queue, bounded web jobs may overlap (docs/development.md)
 scripts/dev/wait-stack.sh [service …]    # wait until the Docker stack answers (exit 0/1 timeout/2 failed)
+scripts/dev/update-stack.sh              # the shared Docker stack to origin/main, CI's images (docs/development.md#the-docker-stack)
+scripts/dev/stack-version.sh             # which commit the stack runs, how far behind origin/main
 scripts/dev/wait-device.sh <serial>      # wait until an emulator/device has booted
 scripts/dev/wait-log.sh <file> <regex>   # wait for a line in a running job's log (--fail, --pid)
 scripts/dev/wait-http.sh <url>           # wait until a dev server answers
@@ -113,7 +116,8 @@ build, update-region) only there: through the links they change what the Docker 
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
 - The one exception is `apps/geocoder` (Rust, ADR 0011). It builds in Docker
   (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`), no local toolchain needed. After a
-  ranking change, rerun its eval against Photon: every category must stay at least as good.
+  ranking change, rerun its eval against Photon: every category must stay at least as good
+  (Photon's index isn't kept locally: build it first, docs/development.md#search-geocoder).
   The Android app's offline search is a port of `search.rs` (ADR 0014,
   `core/offline/search`): port a ranking change there too, and compare the two on a region
   (`OfflineEvalServer`, docs/android.md#offline).
@@ -142,6 +146,29 @@ build, update-region) only there: through the links they change what the Docker 
   languages too (`apps/web/public`, German is binding): change them together. New CSS uses
   logical properties (`inset-inline-start`, not `left`): Arabic is right-to-left.
 
+## Writing tests
+
+Tests run on a shared machine that is often overloaded (load averages of 50–100 on 12 cores),
+next to other worktrees' runs. A test that depends on how fast the machine is fails there, and
+then every thread pays for reruns and a fix of its own.
+
+- No wall-clock limits (`expect(ms).toBeLessThan(…)`) in unit or e2e tests. To guard against
+  slow code, count the work instead: property reads, requests, candidates looked at
+  (`apps/web/src/map/basemap/basemap.test.ts`, `apps/transit/test/gbfs-store.test.ts`).
+  Measuring speed is the job of `bench`, `perf` and the Android benchmarks, not of a test.
+- No fixed sleeps to wait for something (`sleep 2`, `waitForTimeout`, "look again after
+  300 ms"). Wait for the thing itself: an element, a log line, `mapIdle()`, or a lock the test
+  holds until the code says it is waiting (#259, #262). When a test moves time, use a fake clock
+  (`page.clock`, Vitest's fake timers) and let pending timers run before the jump (#165).
+- A test that is slow by nature (big fixtures, a generator) sets a generous timeout of its
+  own (60 s, like `basemap.test.ts` and the scripts project) instead of Vitest's 5 s default.
+- Web e2e specs import `test` and `expect` from `./fixtures.ts`, never `@playwright/test`:
+  the fixture waits until the dev build's lazily loaded code is there (#189).
+- Android UI tests: a keyboard resizes the form under the tap (#351, #377), so `AppFlowTest`
+  runs with one that never opens (`KeyboardRule`) and types with `enterText`. Don't assume a
+  control is on screen: the phone and tablet emulators lay out the sheet differently (#115);
+  tap panel controls with `tap`, which scrolls and opens the sheet first (docs/android.md#writing-a-device-test).
+
 ## Verifying changes
 
 - `pnpm check` must pass — run the full command, not only the tests (Biome catches things
@@ -149,14 +176,21 @@ build, update-region) only there: through the links they change what the Docker 
 - Linux worktrees share successful package checks and test bundles. Keep cross-package test
   inputs in `scripts/dev/check.ts` current when adding one. Use `OWM_CACHE=0 pnpm check` to
   diagnose a cache issue. CI and standalone `pnpm test` always run the tests.
-- Web app changes: run the e2e tests (desktop + mobile). CI doesn't run them, so this machine
-  does, one run at a time per slot: while you work and between review rounds, only the specs
-  your change touches (`test:e2e e2e/<file>.e2e.ts [-g <name>]`); the whole suite once, on
-  the head you hand off. In dev builds the map instance is available as `window.__owmMap`
-  for debugging.
+- Web app changes: run only the e2e specs your change touches here
+  (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`).
+  The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against
+  openwebmap.org's backend: read its result and its `web-e2e-report` artifact (traces) on
+  your PR. Run the whole suite here only when the change needs a backend that isn't deployed
+  yet. CI's `web-perf` job ("Web speed", `web-perf.yml`, advisory) times the PR's build
+  against main's on one runner and fails when it is clearly slower. Its summary has the table
+  (docs/development.md#measuring-speed). CI's `android-perf` job ("Android speed",
+  `android-perf.yml`, advisory) does the same for the Android app's host benchmarks of
+  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). In dev builds the map
+  instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
-  times and earliest arrivals must stay at least as good.
+  times and earliest arrivals must stay at least as good. The old setup isn't kept: see
+  that section before building it.
 - Traffic service: run it against a local Valhalla (`pnpm infra:up`, then `pnpm dev:traffic`)
   and look at `GET http://localhost:8090/v1/sources` (per-source status, match counts, live
   traffic write stats).
@@ -166,11 +200,19 @@ build, update-region) only there: through the links they change what the Docker 
   Don't queue them on this machine: push to your PR (a draft PR if it isn't ready) and read
   CI's result; use `core-test.sh` for `core/` while you work. Run Gradle here only to debug
   a failure CI reported, and then only that task or test class. Then the UI tests on a
-  phone-sized and a wide device. CI runs them on two managed emulators (`ciGroupDebugAndroidTest`) when
+  phone-sized and a wide device. Check CI screenshots and the paired debug APKs first.
+  Use the Android UI workflow's `test` input for a class or method (docs/android.md).
+  CI runs them on two managed emulators (`ciGroupDebugAndroidTest`) when
   `apps/android` changes; on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
-- Run `test:e2e` directly. It starts and stops its own server inside the slot. For manual
+- Performance budgets: CI's `budgets` job compares sizes and counts (web bundle, map style,
+  APK) with `scripts/ci/perf-budgets.json` and lists each against main. Over budget: shrink
+  it, or raise the budget in a commit of its own with the reason in the PR
+  (docs/development.md#performance-budgets).
+- Run `test:e2e` directly, not `playwright test`: it starts and stops its own server inside
+  the slot, in a network namespace of its own (`scripts/dev/own-network.sh`, needs `pasta`),
+  where other worktrees' Docker containers can't make Chrome drop requests. For manual
   agent work use `pnpm dev:web:agent`, close it when done, and open http://localhost:5173 (in a worktree: the URL `dev-url`
   prints). Add `?simulate=1` to the URL to simulate driving along a route in navigation mode.
 
@@ -180,6 +222,10 @@ Main requires the `check`, `geocoder`, `android` and `images` jobs of `ci.yml` t
 an up-to-date branch. If main changed the code your PR builds on since its CI ran,
 `gh pr update-branch <n>` and wait for CI before merging. While main is red, merge nothing
 but its fix. Never `--admin` (docs/development.md#merging).
+
+After merging a PR that touches `apps/geocoder`, `apps/places`, `apps/traffic`,
+`apps/transit`, `infra` or `packages`, run `scripts/dev/update-stack.sh` (from any checkout;
+it waits for the heavy-lock queue), so the shared stack doesn't run old code.
 
 ## Adding a traffic source
 
@@ -211,12 +257,21 @@ but its fix. Never `--admin` (docs/development.md#merging).
   `test:e2e`, `screenshot`, `reference-views` and `perf` use it and refuse another checkout's
   server (a URL given to a script isn't checked). `vite preview` likewise: 4173, in a worktree
   the path's dev port + 1000 (`--port` overrides). The gateway on :8080 is shared: it serves
-  the `apps/web/dist` of the checkout that started it (normally the main one), so
-  **`test:e2e:prod` from a worktree tests main's build, not yours**.
+  the web app built into its image (`update-stack.sh`: main's), or the `apps/web/dist` of the
+  checkout that started it without `compose.images.yml`, so **`test:e2e:prod` from a worktree
+  tests main's build, not yours**.
 - **The machine is shared** with other agent threads (docs/development.md#shared-machine).
   Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
   `scripts/dev/heavy-lock.sh --`, never a `flock` of your own; `test:e2e` and
-  `connected-test.sh` take a slot by themselves. Batch a change's heavy checks into one
+  `connected-test.sh` take a slot by themselves. A job is stopped after 90 min in its slot
+  (30 focused, 60 web; web tests also after 20 idle): ask for more with `--max-hold MIN`
+  (docs/development.md).
+  Run focused web tests directly with
+  `OWM_E2E_WORKERS=1`. Never classify Android, Docker or mixed batches as bounded jobs.
+  Prefer the dev-routing workflow for data trials or a separate build host for full regions
+  (docs/development.md#shared-machine). Research data builds and long benchmarks go through
+  `heavy-lock.sh --profile research`, which refuses on hosts with 16 GiB of RAM or less:
+  never start them there another way (a `systemd-run` unit, a container). Batch related checks that need the same device into one
   script and one slot. If the script starts an emulator, keep startup and shutdown inside
   that slot. Leave to CI what CI runs. `pnpm check`, Biome and single Vitest files need
   no slot. A job that ends with 75 (no slot within the hour) or is killed while

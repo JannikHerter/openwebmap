@@ -23,6 +23,7 @@ import { TileCache } from "./imagery-cache.ts";
 import { LiveShares } from "./live.ts";
 import { NoteLimiter } from "./notes.ts";
 import { OccupancyHistory } from "./occupancy-history.ts";
+import { OfflineCorridors } from "./offline-corridor.ts";
 import { OfflineFiles } from "./offline-files.ts";
 import { ParkingStore } from "./parking.ts";
 import { LinkPreviews } from "./preview/service.ts";
@@ -120,6 +121,8 @@ const app = createApp({
   ...(config.preview.publicOrigin ? { publicOrigin: config.preview.publicOrigin } : {}),
   // the offline region files that are recipes (PLACES_OFFLINE_DIR)
   offline: new OfflineFiles(config.offlineDir),
+  // … and the area around a route, from the same archives
+  corridors: new OfflineCorridors(config.offlineDir),
   charging,
   parking,
   fuel,

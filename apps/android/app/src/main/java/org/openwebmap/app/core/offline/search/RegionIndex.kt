@@ -123,20 +123,34 @@ class Hn(
 
 private val json = Json { ignoreUnknownKeys = true }
 
-internal fun inflate(z: ByteArray): ByteArray {
+internal fun inflate(z: ByteArray): ByteArray = inflate(z, 0)
+
+private fun inflate(
+    z: ByteArray,
+    offset: Int,
+    buf: ByteArray = ByteArray((z.size * 4).coerceIn(1024, 64 * 1024)),
+): ByteArray {
+    // Most blocks fit in one pass. Only larger ones need an intermediate stream.
+    var out: ByteArrayOutputStream? = null
+    inflateInto(z, offset, buf) { n, done ->
+        if (out == null && done) return buf.copyOf(n)
+        val stream = out ?: ByteArrayOutputStream(buf.size).also { out = it }
+        stream.write(buf, 0, n)
+    }
+    return out?.toByteArray() ?: ByteArray(0)
+}
+
+private inline fun inflateInto(z: ByteArray, offset: Int, buf: ByteArray, write: (Int, Boolean) -> Unit) {
     val inf = Inflater()
     try {
-        inf.setInput(z)
-        val out = ByteArrayOutputStream(z.size * 4)
-        val buf = ByteArray(64 * 1024)
+        inf.setInput(z, offset, z.size - offset)
         while (!inf.finished()) {
             val n = inf.inflate(buf)
             if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break
-            out.write(buf, 0, n)
+            write(n, inf.finished())
         }
         // cut off: the stream (and its checksum) never ended
         if (!inf.finished()) throw java.util.zip.DataFormatException("zlib stream cut off")
-        return out.toByteArray()
     } finally {
         inf.end()
     }
@@ -167,7 +181,13 @@ internal class Varints(val b: ByteArray, var at: Int = 0) {
         val v = next()
         return (v ushr 1) xor -(v and 1)
     }
-    fun bytes(n: Int): ByteArray = b.copyOfRange(at, at + n).also { at += n }
+    fun text(n: Int): String = String(b, at, n, Charsets.UTF_8).also { at += n }
+
+    /** Skip the value while enforcing the same 64-bit limit as next(). */
+    fun skip() {
+        repeat(9) { if (b[at++] >= 0) return }
+        if (b[at++].toInt() !in 0..1) throw DamagedIndexException("search index: a number of more than 64 bits")
+    }
 }
 
 /**
@@ -195,8 +215,7 @@ private fun decodePostingsOf(p: ByteArray, out: IntList, limit: Int) {
     if (p.isEmpty()) return
     val kind = p[0].toInt()
     if (kind != 0 && kind != 1) throw DamagedIndexException("search index: postings of kind $kind")
-    val body = p.copyOfRange(1, p.size)
-    val r = Varints(if (kind == 1) inflate(body) else body)
+    val r = if (kind == 1) Varints(inflate(p, 1)) else Varints(p, 1)
     var prev = 0
     var first = true
     while (r.hasMore()) {
@@ -244,8 +263,9 @@ class RegionIndex(private val db: IndexDb) {
     /** west, south, east, north */
     val bbox: DoubleArray
     private val recs: ByteBuffer
+    private val hasWiki: Boolean
 
-    /** Each document's z16 tile (x << 16 | y): the map cells of every level it is in. */
+    /** Cached z16 tiles (x << 16 | y), shared by searches at every level. */
     private val tiles: IntArray
 
     init {
@@ -260,14 +280,15 @@ class RegionIndex(private val db: IndexDb) {
         if (format !in SEARCH_INDEX_FORMATS) throw UnsupportedIndexException(format)
         // its tables (SQLite finds nothing wrong with a file that lacks one; formats 1 and 2
         // have the same), the Wikipedia texts' only if it has them
-        val tables = db.query("SELECT name FROM sqlite_master WHERE type = 'table'", emptyArray()) { it.text(0) }.toSet()
-        for ((table, columns) in TABLES) {
-            if (table == "wiki" && table !in tables) continue
-            try {
-                db.query("SELECT $columns FROM $table LIMIT 0", emptyArray()) { }
-            } catch (e: Exception) {
-                throw DamagedIndexException("search index: table $table", e)
-            }
+        hasWiki = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'wiki'", emptyArray()) { it.text(0) }.isNotEmpty()
+        // SQLite resolves every column when preparing this query. Validate all tables in
+        // one cursor, without reading rows or creating a cursor window for each table.
+        val schema = TABLES.filter { hasWiki || it.first != "wiki" }
+            .joinToString(" UNION ALL ", postfix = " LIMIT 0") { (table, columns) -> "SELECT 1 FROM (SELECT $columns FROM $table)" }
+        try {
+            db.query(schema, emptyArray()) { }
+        } catch (e: Exception) {
+            throw DamagedIndexException("search index: missing table or column", e)
         }
         // (read through SQLite first: its errors are its own, what follows is the file's content)
         val recBlobs = db.query("SELECT z FROM rec ORDER BY i", emptyArray()) { it.blob(0) }
@@ -286,18 +307,26 @@ class RegionIndex(private val db: IndexDb) {
             bbox = json.decodeFromString<List<Double>>(meta["bbox"] ?: "[0,0,0,0]").toDoubleArray()
             // the records of all documents, as the server's docs.bin (16 bytes each)
             recs = ByteBuffer.allocateDirect(docs * REC_SIZE).order(ByteOrder.LITTLE_ENDIAN)
-            recBlobs.forEach { z -> recs.put(inflate(z)) }
+            // Write directly to the final buffer. Real regions can have millions of records.
+            val buf = ByteArray(recs.capacity().coerceIn(1, 64 * 1024))
+            for (z in recBlobs) inflateInto(z, 0, buf) { n, _ -> recs.put(buf, 0, n) }
             if (recs.position() != docs * REC_SIZE) error("${recs.position() / REC_SIZE} records for $docs documents")
-            tiles = IntArray(docs) { id ->
-                val (x, y) = tile(lon(id), lat(id), REV_ZOOM)
-                (x shl 16) or y
-            }
+            tiles = IntArray(docs)
         } catch (e: Exception) {
             damaged(e)
         }
     }
 
-    fun tile16(id: Int): Int = tiles[id]
+    fun tile16(id: Int): Int {
+        // A region can contain millions of places. Project only the candidates
+        // a search checks against a map cell. Concurrent readers compute the
+        // same packed Int. The actual tile (0, 0) just stays uncached.
+        val cached = tiles[id]
+        if (cached != 0) return cached
+        val packed = tileXY(lon(id), lat(id), REV_ZOOM) { x, y -> (x shl 16) or y }
+        tiles[id] = packed
+        return packed
+    }
 
     fun lon(id: Int): Double = recs.getInt(id * REC_SIZE) / 1e7
     fun lat(id: Int): Double = recs.getInt(id * REC_SIZE + 4) / 1e7
@@ -314,10 +343,14 @@ class RegionIndex(private val db: IndexDb) {
     /** A block of streets' house numbers: where each street's begin (-1: none). */
     private class HnBlock(val bytes: ByteArray, val starts: IntArray)
 
-    private val docBlocks = Lru<Int, DocBlock>(64)
+    // Shared only by the two synchronized block readers. Cached blocks own their bytes.
+    private val blockBuffer by lazy { ByteArray(64 * 1024) }
+    // Nearby cells often need different streets from the same blocks. Keep more
+    // of the compact blocks and fewer streets expanded into objects and strings.
+    private val docBlocks = Lru<Int, DocBlock>(128)
     private val docCache = Lru<Int, DocInfo>(4096)
-    private val hnBlocks = Lru<Int, HnBlock>(64)
-    private val hnCache = Lru<Int, Array<Hn>>(1024)
+    private val hnBlocks = Lru<Int, HnBlock>(128)
+    private val hnCache = Lru<Int, Array<Hn>>(512)
     private val partCache = HashMap<Int, Map<String, String>?>()
     private val pcCache = HashMap<Int, String?>()
 
@@ -330,7 +363,7 @@ class RegionIndex(private val db: IndexDb) {
             // every document has its line in its block: one missing is damage, not "no place"
             val z = db.query("SELECT z FROM doc WHERE b = ?", arrayOf(b.toString())) { it.blob(0) }.firstOrNull()
                 ?: throw DamagedIndexException("search index: no block $b")
-            val bytes = inflate(z)
+            val bytes = inflate(z, 0, blockBuffer)
             val starts = IntList(docBlock + 1)
             starts.add(0)
             for (i in bytes.indices) if (bytes[i] == '\n'.code.toByte()) starts.add(i + 1)
@@ -369,7 +402,7 @@ class RegionIndex(private val db: IndexDb) {
         val b = street / docBlock
         val block = hnBlocks[b] ?: run {
             val z = db.query("SELECT z FROM hn WHERE b = ?", arrayOf(b.toString())) { it.blob(0) }.firstOrNull()
-            (if (z == null) HnBlock(ByteArray(0), IntArray(0)) else structure("house numbers") { indexHnBlock(inflate(z)) }).also { hnBlocks[b] = it }
+            (if (z == null) HnBlock(ByteArray(0), IntArray(0)) else structure("house numbers") { indexHnBlock(inflate(z, 0, blockBuffer)) }).also { hnBlocks[b] = it }
         }
         val at = block.starts.getOrNull(street % docBlock) ?: -1
         val out = if (at < 0) emptyArray() else structure("house numbers") { decodeStreet(street, Varints(block.bytes, at)) }
@@ -391,18 +424,18 @@ class RegionIndex(private val db: IndexDb) {
             repeat(r.int()) {
                 val len = r.int() // the number's text
                 r.at += len
-                r.next()
-                r.next()
+                r.skip()
+                r.skip()
                 val flags = r.b[r.at++].toInt()
                 // a flag this app doesn't know: data it can't skip
                 if (flags and HN_KNOWN.inv() != 0) throw DamagedIndexException("house number flags $flags")
-                if (flags and HN_PC != 0) r.next()
-                if (flags and HN_PLACE != 0) r.next()
+                if (flags and HN_PC != 0) r.skip()
+                if (flags and HN_PLACE != 0) r.skip()
                 if (flags and HN_PARTS != 0) {
-                    r.next()
-                    r.next()
+                    r.skip()
+                    r.skip()
                 }
-                if (flags and HN_OSM != 0) r.next()
+                if (flags and HN_OSM != 0) r.skip()
             }
         }
         return HnBlock(bytes, starts)
@@ -418,7 +451,7 @@ class RegionIndex(private val db: IndexDb) {
         var dist = 0
         var osm = 0L
         return Array(count) {
-            val text = r.bytes(r.int()).decodeToString()
+            val text = r.text(r.int())
             lon += r.zigzag()
             lat += r.zigzag()
             val flags = r.b[r.at++].toInt()
@@ -581,11 +614,6 @@ class RegionIndex(private val db: IndexDb) {
 
     // ---- Wikipedia's texts ---------------------------------------------------------------------
 
-    /** Whether the file has Wikipedia's texts (scripts/data/offline-wiki-texts.py). */
-    private val hasWiki: Boolean by lazy {
-        db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'wiki'", emptyArray()) { it.text(0) }.isNotEmpty()
-    }
-
     /** The short Wikipedia texts of a document by language (none: empty). */
     fun wiki(id: Int): Map<String, WikiText> {
         if (!hasWiki) return emptyMap()
@@ -700,9 +728,9 @@ class WordList(private val bytes: ByteArray) {
     }
 
     /** The first id whose word is not below `key` (with `prefix`: whose word is above all words starting with it). */
-    private fun bound(key: ByteArray, prefix: Boolean, above: Boolean): Int {
-        var lo = 0
-        var hi = size
+    private fun bound(key: ByteArray, prefix: Boolean, above: Boolean, from: Int = 0, to: Int = size): Int {
+        var lo = from
+        var hi = to
         while (lo < hi) {
             val mid = (lo + hi) ushr 1
             val c = compare(mid, key, prefix)
@@ -721,32 +749,33 @@ class WordList(private val bytes: ByteArray) {
     /** The ids of the words that start with `prefix` (consecutive: the list is sorted). */
     fun startingWith(prefix: String): IntRange {
         val key = prefix.toByteArray(Charsets.UTF_8)
-        return bound(key, prefix = true, above = false) until bound(key, prefix = true, above = true)
+        val first = bound(key, prefix = true, above = false)
+        // Most substitutions tried by the typo search find no matching words.
+        if (first == size || compare(first, key, true) != 0) return IntRange.EMPTY
+        return first until bound(key, prefix = true, above = true, from = first + 1)
     }
 
-    /** The characters (code points) of all words, ascending; read once. */
-    val alphabet: IntArray by lazy {
-        val seen = java.util.BitSet()
-        var i = 0
-        while (i < bytes.size) {
-            val b = bytes[i].toInt() and 0xff
-            if (b < 0x80) {
-                if (b != '\n'.code) seen.set(b)
-                i++
-                continue
-            }
-            // a multi-byte character: decoded with its continuation bytes
-            val len = when {
-                b >= 0xf0 -> 4
-                b >= 0xe0 -> 3
-                else -> 2
-            }
-            val end = minOf(i + len, bytes.size)
-            val s = String(bytes, i, end - i, Charsets.UTF_8)
-            if (s.isNotEmpty()) seen.set(s.codePointAt(0))
-            i = end
+    private val initials by lazy { nextLetters("") }
+
+    /** The code points that actually follow this prefix in a name word. */
+    internal fun lettersAfter(prefix: String): IntArray = if (prefix.isEmpty()) initials else nextLetters(prefix)
+
+    private fun nextLetters(prefix: String): IntArray {
+        val range = startingWith(prefix)
+        if (range.isEmpty()) return IntArray(0)
+        val out = IntList()
+        var i = range.first
+        while (i <= range.last) {
+            val word = get(i) ?: break
+            i++
+            if (word.length <= prefix.length) continue
+            val c = word.codePointAt(prefix.length)
+            out.add(c)
+            // All the words with this next letter are consecutive in the list. Skip the group.
+            val key = word.substring(0, prefix.length + Character.charCount(c)).toByteArray(Charsets.UTF_8)
+            i = bound(key, prefix = true, above = true, from = i, to = range.last + 1)
         }
-        seen.stream().toArray()
+        return out.toArray()
     }
 }
 

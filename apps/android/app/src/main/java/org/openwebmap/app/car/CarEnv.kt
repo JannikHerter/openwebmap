@@ -5,6 +5,7 @@ import android.text.Spanned
 import androidx.annotation.DrawableRes
 import androidx.car.app.CarContext
 import androidx.car.app.HostException
+import androidx.car.app.Screen
 import androidx.car.app.ScreenManager
 import androidx.car.app.constraints.ConstraintManager
 import androidx.car.app.model.Action
@@ -15,8 +16,12 @@ import androidx.car.app.model.Distance
 import androidx.car.app.model.DistanceSpan
 import androidx.car.app.model.DurationSpan
 import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.openwebmap.app.AppContainer
 import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.LngLat
@@ -58,6 +63,13 @@ class CarEnv(val carContext: CarContext, val container: AppContainer, val map: C
         if (screens.top is NavigationScreen) return
         screens.popToRoot()
         screens.push(NavigationScreen(this))
+    }
+}
+
+/** The phone can change the server while a screen is covered by another one. */
+internal fun Screen.onServerChanged(container: AppContainer, reset: () -> Unit) {
+    lifecycleScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        container.settings.prefs.map { it.serverUrl }.distinctUntilChanged().drop(1).collect { reset() }
     }
 }
 

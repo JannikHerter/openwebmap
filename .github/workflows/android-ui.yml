@@ -20,6 +20,11 @@ on:
       - apps/android/**
       - .github/workflows/android-ui.yml
   workflow_dispatch:
+    inputs:
+      test:
+        description: "Optional class or class#method in org.openwebmap.app (e.g. AppFlowTest#planFromTheMapBeforeChoosingADestination)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -61,13 +66,59 @@ jobs:
       # of 3 times over 3 s. The cache above has the UI tests' jars, except after a change of
       # its key: until ci.yml's android job has saved the new entry (on main, minutes after
       # this job restored the old one; on a PR that changes it, never), they come from Central.
-      - run: ./gradlew :app:${{ matrix.device }}DebugAndroidTest -Powm.ciDevice=${{ matrix.device }} -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
+      - name: Run UI tests
         working-directory: apps/android
-      - name: Check that Gradle collected both car map screenshots
+        env:
+          TEST: ${{ inputs.test }}
+        run: |
+          args=()
+          if [[ -n $TEST ]]; then
+            [[ $TEST =~ ^[a-zA-Z0-9_.]+(#[a-zA-Z0-9_]+)?$ ]] || exit 64
+            args+=("-Pandroid.testInstrumentationRunnerArguments.class=org.openwebmap.app.$TEST")
+          fi
+          ./gradlew :app:${{ matrix.device }}DebugAndroidTest -Powm.ciDevice=${{ matrix.device }} \
+            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
+            -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000 "${args[@]}"
+      - name: Check that the selected test ran
+        if: inputs.test != ''
+        working-directory: apps/android/app/build/outputs/androidTest-results
+        env:
+          TEST: ${{ inputs.test }}
+        run: |
+          python3 - <<'PYTHON'
+          import os, pathlib, xml.etree.ElementTree as ET
+          name, _, method = os.environ["TEST"].partition("#")
+          cases = (case for path in pathlib.Path(".").rglob("*.xml")
+                   for case in ET.parse(path).iter("testcase"))
+          if not any(case.get("classname") == "org.openwebmap.app." + name
+                     and (not method or case.get("name") == method)
+                     and case.find("skipped") is None for case in cases):
+              raise SystemExit("No matching test ran")
+          PYTHON
+      - name: Check that Gradle collected phone or tablet layouts and car maps
+        if: inputs.test == ''
         working-directory: apps/android/app/build/outputs/managed_device_android_test_additional_output/debug/${{ matrix.device }}
         run: |
-          test -s car-map-light.png
-          test -s car-map-dark.png
+          for screen in map-directions empty-directions place-320x560 place-600x960 car-map-light car-map-dark; do
+            test -s "$screen.png"
+          done
+      # Keep the pair from one runner so the debug signing keys match.
+      - id: apks
+        if: always() && matrix.device == 'phone'
+        working-directory: apps/android/app/build/outputs/apk
+        run: |
+          test -s debug/app-debug.apk
+          test -s androidTest/debug/app-debug-androidTest.apk
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.apks.outcome == 'success'
+        with:
+          name: android-debug-apks
+          retention-days: 3
+          compression-level: 0
+          path: |
+            apps/android/app/build/outputs/apk/debug/app-debug.apk
+            apps/android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
       # the test report, and the pictures the car map test takes of what it drew
       - if: always()
         uses: actions/upload-artifact@v7

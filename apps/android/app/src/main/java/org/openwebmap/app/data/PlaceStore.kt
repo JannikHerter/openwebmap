@@ -7,7 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -41,7 +41,9 @@ class PlaceStore(context: Context, private val scope: CoroutineScope) {
     }
 
     fun update(change: (Places) -> Places) {
-        _places.update(change)
+        // A map label resolving to an unsaved place often leaves the list unchanged.
+        val before = _places.getAndUpdate(change)
+        if (_places.value === before) return
         scope.launch(Dispatchers.IO) {
             // one writer at a time, always with the newest state
             writing.withLock {

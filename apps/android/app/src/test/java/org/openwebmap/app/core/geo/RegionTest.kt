@@ -1,10 +1,22 @@
 package org.openwebmap.app.core.geo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Port of apps/web/src/lib/region.test.ts (`countryAt`). */
 class RegionTest {
+    @Test
+    fun `the ray can cross the closing edge with either winding`() {
+        val ring = listOf(LngLat(0.0, 0.0), LngLat(0.0, 2.0), LngLat(2.0, 1.0))
+        val point = LngLat(0.5, 0.5)
+        assertTrue(insideRing(point, ring))
+        assertTrue(insideRing(point, ring.reversed()))
+        assertFalse(insideRing(LngLat(1.5, 0.5), ring))
+        assertFalse(insideRing(point, emptyList()))
+    }
+
     @Test
     fun `knows the cities of the region`() {
         val cities = listOf(

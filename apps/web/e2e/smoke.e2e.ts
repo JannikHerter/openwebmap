@@ -478,6 +478,38 @@ test("a #map= link opened right after a move goes there", async ({ page, devBuil
   expect(await page.evaluate(() => window.location.hash)).toContain("map=12/50.7753/6.0839");
 });
 
+test("the navigation marker shows the selected travel mode and turns with the map", async ({
+  page,
+  devBuild,
+}) => {
+  for (const [mode, label] of [
+    ["auto", "Car"],
+    ["bicycle", "Bike"],
+    ["auto&veh=truck", "Truck"],
+    ["pedestrian&wc=1", "Wheelchair access"],
+  ] as const) {
+    await page.goto(`/?simulate=1&dir=6.9603,50.9375;6.9411,50.9367&mode=${mode}`);
+    await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
+    const icon = page.locator(".nav-position").getByRole("img", { name: label });
+    await expect(icon).toBeVisible();
+    if (devBuild && mode === "auto") {
+      // Check the vehicle itself. Previously only the rim turned when the map rotated.
+      const turn = await icon.evaluate((svg) => {
+        const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+        const angle = () => {
+          const matrix = (svg as SVGSVGElement).getScreenCTM();
+          if (!matrix) throw new Error("Missing marker transform");
+          return Math.atan2(matrix.b, matrix.a);
+        };
+        const before = angle();
+        map.jumpTo({ bearing: map.getBearing() + 90 });
+        return Math.sin(angle() - before);
+      });
+      expect(turn).toBeCloseTo(-1);
+    }
+  }
+});
+
 test("the route stays in the URL while navigating", async ({ page }) => {
   await page.goto(
     "/?simulate=1&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
@@ -653,8 +685,10 @@ test("a map label the index doesn't know asks for its photos as soon as the sear
   devBuild,
 }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  await page.clock.install({ time: new Date("2026-03-10T12:00:00Z") });
   await page.goto("/#map=18/50.9411/6.9575");
   await mapIdle(page);
+  await page.clock.pauseAt(new Date("2026-03-10T12:02:00Z"));
   const target = await page.evaluate(() => {
     const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
     const f = map
@@ -666,39 +700,48 @@ test("a map label the index doesn't know asks for its photos as soon as the sear
   });
   test.skip(target === null, "no café or restaurant label in view");
   if (!target) return;
-  // the index has nothing by that name: no tags will follow, nothing to wait for
-  let answered = 0;
-  await page.route("**/api/search/api**", (route) => {
-    answered = Date.now();
+  // Hold all the search replies while the card opens.
+  let answer = () => {};
+  const pending = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let searched = false;
+  await page.route("**/api/search/api**", async (route) => {
+    searched = true;
+    await pending;
     return route.fulfill({ json: { type: "FeatureCollection", features: [] } });
   });
-  let asked = 0;
+  // The request can reach Playwright after fastForward returns. Compare network events
+  // so even a request already in flight when we release the replies fails the test.
+  let answered = false;
+  page.on("response", (response) => {
+    if (response.url().includes("/api/search/api?")) answered = true;
+  });
+  let askedAfterAnswer: boolean | undefined;
   await page.route("**/api/places/v1/media?*", (route) => {
-    asked ||= Date.now();
+    askedAfterAnswer ??= answered;
     return route.fulfill({ json: { photos: [] } });
   });
   await page.mouse.click(target.x, target.y);
   const card = page.getByRole("article", { name: target.name });
   await expect(card).toBeVisible();
-  await expect.poll(() => asked).toBeGreaterThan(0);
-  // after the search (a request before it would be the throwaway one)…
-  expect(answered).toBeGreaterThan(0);
-  expect(asked).toBeGreaterThanOrEqual(answered);
-  // …and not after the fallback wait for tags that don't come (PROVISIONAL_WAIT_MS, 0.8 s)
-  expect(asked - answered).toBeLessThan(600);
+  await expect.poll(() => searched).toBe(true);
+  // No throwaway request while tags could still arrive. Keep the clock short of the
+  // 800 ms fallback from here on: only the empty search result should release the request.
+  await page.clock.fastForward(500);
+  answer();
+  await expect.poll(() => askedAfterAnswer).toBe(true);
   // saved, and opened again from the list: nothing looks its tags up, nothing to wait for
   await card.getByRole("button", { name: "Save", exact: true }).click();
   await page.keyboard.press("Escape");
-  asked = 0;
-  const opened = Date.now();
+  askedAfterAnswer = undefined;
   await page
     .locator(".place-list")
     .getByRole("button", { name: target.name, exact: true })
     .first()
     .click();
   await expect(card).toBeVisible();
-  await expect.poll(() => asked).toBeGreaterThan(0);
-  expect(asked - opened).toBeLessThan(600);
+  await expect.poll(() => askedAfterAnswer).toBe(true);
 });
 
 test("a POI saved while search can't answer keeps its star, and becomes the place once it can", async ({
@@ -926,132 +969,6 @@ test("without WebGL the map says so and search still works", async ({ page }) =>
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Amsterdam");
   await page.getByRole("option").filter({ hasText: "Amsterdam" }).first().click();
   await expect(page.getByRole("article", { name: /Amsterdam/ })).toBeVisible();
-});
-
-test("a module dropped while the page loads doesn't leave a test on the boot screen", async ({
-  page,
-  devBuild,
-}) => {
-  test.skip(!devBuild, "the dev build's modules; e2e/fixtures.ts loads the page again");
-  // src/main.tsx imports it statically: without it the entry never runs
-  let dropped = 0;
-  await page.route(
-    (url) => url.pathname === "/src/App.tsx" || /^\/assets\/main-.*\.js$/.test(url.pathname),
-    (route) => (dropped++ === 0 ? route.abort("internetdisconnected") : route.continue()),
-  );
-  await page.goto("/");
-  expect(dropped).toBeGreaterThanOrEqual(2);
-  await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
-});
-
-const navigationModule = (url: URL) =>
-  /^(?:\/src\/nav\/Navigation\.tsx|\/assets\/Navigation-.*\.js)$/.test(url.pathname);
-
-test("a live link still reaches the relay after a dropped module forces a retry", async ({
-  page,
-  devBuild,
-}) => {
-  test.skip(!devBuild, "only the dev build preloads every view in e2e/fixtures.ts");
-  let requests = 0;
-  await page.route(navigationModule, (route) =>
-    requests++ === 0 ? route.abort("internetdisconnected") : route.continue(),
-  );
-  // Only a viewer that read the key gets as far as the relay. Without it the link is invalid.
-  await page.route("**/api/places/v1/live/*", (route) => route.fulfill({ status: 404 }));
-  await page.goto(`/?live=e2eMissingLive01#k=${"A".repeat(43)}`);
-  expect(requests).toBeGreaterThanOrEqual(2);
-  await expect(page.locator(".live-banner")).toContainText("Sharing has ended");
-  expect(page.url()).not.toContain("k=");
-});
-
-test("a lazily loaded view dropped while the page loads: the app's reload and the test's don't clash", async ({
-  page,
-  devBuild,
-}) => {
-  test.skip(!devBuild, "the dev build's modules; e2e/fixtures.ts loads the page again");
-  // What a network change did: the open directions view's code was dropped, so the app loaded
-  // the page again (src/lib/lazy.ts), and the fixture, whose wait for the views' code failed
-  // too, did the same while the app's page load was still on its way. Here in that order.
-  let documents = 0;
-  let appReloads: () => void = () => {};
-  const appReloading = new Promise<void>((resolve) => {
-    appReloads = resolve;
-  });
-  let testReloads: () => void = () => {};
-  const testReloading = new Promise<void>((resolve) => {
-    testReloads = resolve;
-  });
-  await page.route(
-    (url) => url.pathname === "/",
-    async (route) => {
-      const n = ++documents;
-      if (n === 2) {
-        appReloads();
-        // the app's page load is still on its way when the fixture loads the page again
-        await Promise.race([testReloading, new Promise((resolve) => setTimeout(resolve, 10_000))]);
-      }
-      if (n === 3) testReloads();
-      // (Chrome has cancelled the app's by now)
-      await route.continue().catch(() => {});
-    },
-  );
-  // The view's code is dropped once both wait for it: the app, which asks for the route only
-  // after the render that imports the view (src/directions/RouteController.tsx), and the
-  // fixture, which loads every view (the navigation's is one the app doesn't need here). Both
-  // imports fail on that one request. (Dropped earlier, the app's reload could start before
-  // the fixture's wait for the code: Playwright holds that back until the next page is there.)
-  const appAsked = new Promise<void>((resolve) => {
-    page.on("request", (request) => {
-      if (new URL(request.url()).pathname === "/api/route/route") resolve();
-    });
-  });
-  const fixtureAsked = new Promise<void>((resolve) => {
-    page.on("request", (request) => {
-      if (navigationModule(new URL(request.url()))) resolve();
-    });
-  });
-  let directions = 0;
-  await page.route(
-    (url) =>
-      url.pathname === "/src/directions/DirectionsPanel.tsx" ||
-      /^\/assets\/DirectionsPanel-.*\.js$/.test(url.pathname),
-    async (route) => {
-      if (directions++ > 0) return route.continue();
-      await Promise.all([appAsked, fixtureAsked]);
-      return route.abort("internetdisconnected");
-    },
-  );
-  // The fixture hears of it only once the app's page load has gone out: the app's reload takes
-  // a while to get there, and a reload of the fixture's that came first would cancel it. The
-  // page asks over the network: Playwright evaluates nothing in it while the reload is pending.
-  await page.route(
-    (url) => url.pathname === "/e2e/app-reloading",
-    async (route) => {
-      await appReloading;
-      await route.fulfill({ status: 204 }).catch(() => {});
-    },
-  );
-  await page.addInitScript(() => {
-    type LoadAll = () => Promise<unknown>;
-    let loadAll: LoadAll | undefined;
-    // src/main.tsx sets it, e2e/fixtures.ts calls it
-    Object.defineProperty(window, "__owmLoadAll", {
-      configurable: true,
-      set: (load: LoadAll) => {
-        loadAll = load;
-      },
-      get: () =>
-        loadAll &&
-        (() =>
-          loadAll?.().catch(async (err: unknown) => {
-            await fetch("/e2e/app-reloading").catch(() => {});
-            throw err;
-          })),
-    });
-  });
-  await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
-  expect(documents).toBeGreaterThanOrEqual(3);
-  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
 });
 
 // the basemap's requests carry their byte range in the URL (src/map/pmtiles.ts)

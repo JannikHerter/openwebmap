@@ -44,15 +44,21 @@ class OfflineRoutingTest {
             container.settings.update { it.copy(offline = true) }
             val dom = LngLat(6.9583, 50.9413)
             val rudolfplatz = LngLat(6.9389, 50.9366)
-            val routes = container.router.routes(listOf(dom, rudolfplatz), TravelMode.CAR, RouteOptions())
+            val waypoints = listOf(dom, rudolfplatz)
+            // Mode tabs ask the same engine for the journey without generating its turns.
+            val estimates = container.router.modeDurations(waypoints, RouteOptions(), skip = null)
+            val routes = container.router.routes(waypoints, TravelMode.CAR, RouteOptions())
             val route = routes.first()
+            assertTrue(route.onPhone)
+            assertEquals(route.timeS, checkNotNull(estimates[TravelMode.CAR]), 1.0)
             assertTrue("a route of 1–5 km, got ${route.lengthM} m", route.lengthM in 1_000.0..5_000.0)
             assertTrue(route.maneuvers.size >= 3)
             assertTrue(route.shape.size > 10)
             // by bike and on foot too; the phone has no heights (no elevation tiles): no
             // profile rather than one of made-up values
             for (mode in listOf(TravelMode.BIKE, TravelMode.WALK)) {
-                val other = container.router.routes(listOf(dom, rudolfplatz), mode, RouteOptions()).first()
+                val other = container.router.routes(waypoints, mode, RouteOptions()).first()
+                assertEquals(other.timeS, checkNotNull(estimates[mode]), 1.0)
                 assertTrue("a $mode route of 1–5 km, got ${other.lengthM} m", other.lengthM in 1_000.0..5_000.0)
                 assertTrue(other.onPhone)
                 other.elevation?.let { e -> assertTrue("heights of $mode: ${e.heightsM.take(5)}", e.heightsM.all { it in -500.0..5_000.0 }) }

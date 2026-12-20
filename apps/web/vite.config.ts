@@ -168,8 +168,25 @@ function precompress(): Plugin {
 }
 
 // In development all backend requests go to the local gateway started with
-// `pnpm infra:up` (see infra/docker-compose.yml). Override with OWM_GATEWAY.
+// `pnpm infra:up` (see infra/docker-compose.yml). Override with OWM_GATEWAY, e.g.
+// https://openwebmap.org (CI's e2e job): its Host header then names that site, not localhost.
 const gateway = process.env.OWM_GATEWAY ?? "http://127.0.0.1:8080";
+const toGateway = {
+  target: gateway,
+  changeOrigin: true,
+  // A gateway on another machine may be production's: no OSM note, review or fuel price
+  // complaint from a test that forgot to intercept it. Refused with a 404.
+  ...(!/^https?:\/\/(127\.|localhost[:/]|\[::1\])/.test(`${gateway}/`) && {
+    bypass: (req: { method?: string; url?: string }) => {
+      const path = req.url?.split("?")[0] ?? "";
+      if (req.method !== "POST" || !PUBLIC_WRITES.test(path)) return undefined;
+      console.warn(`not sent to ${gateway}: POST ${path}`);
+      return false;
+    },
+  }),
+};
+/** What the places service passes on to others: OSM notes, Mangrove reviews, fuel price complaints. */
+const PUBLIC_WRITES = /^\/api\/places\/v1\/(notes|reviews|fuel\/complaints)$/;
 // Public transport goes through the gateway too (it only lets the endpoints the app uses
 // through). Set OWM_TRANSIT to talk to a MOTIS directly, e.g. http://127.0.0.1:8095, and
 // OWM_TRANSIT_PLAN for plans (MOTIS has no street graph: plans from coordinates need the
@@ -211,6 +228,9 @@ export default defineConfig({
     // one port per checkout (dev-server.ts); taken by another server: fail instead of moving on
     port: devPort,
     strictPort: true,
+    // not "localhost", which is only ::1 on some machines: test:e2e reaches a dev server that
+    // runs already from its own network over IPv4 (scripts/dev/own-network.sh). `preview` too.
+    host: "127.0.0.1",
     proxy: {
       // before "/api" (the first matching prefix wins)
       ...(transitPlan || transit
@@ -218,6 +238,7 @@ export default defineConfig({
             // the transit service's own endpoints (infra/caddy/Caddyfile, @plan and @transitService)
             "^/api/transit/(v6/plan|v1/carparks|v1/tour-starts|v1/hikes)": {
               target: transitPlan ?? gateway,
+              changeOrigin: true,
               ...(transitPlan
                 ? { rewrite: (path: string) => path.replace(/^\/api\/transit\//, "/api/") }
                 : {}),
@@ -256,9 +277,9 @@ export default defineConfig({
             },
           }
         : {}),
-      "/api": gateway,
-      "/tiles": gateway,
-      "/map-assets": gateway,
+      "/api": toGateway,
+      "/tiles": toGateway,
+      "/map-assets": toGateway,
     },
   },
   // per checkout too; strictPort comes from `server`

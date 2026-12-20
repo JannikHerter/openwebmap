@@ -6,7 +6,7 @@ import { createContext, type ReactNode, useContext, useEffect, useRef, useState 
 import { CAMERA_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
 import { t } from "../lib/i18n.ts";
 import { isDark, useDark } from "../lib/theme.ts";
-import { isMobile } from "../ui/layout.ts";
+import { desktopQuery, isMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { guardHashWrites } from "./hashGuard.ts";
@@ -16,7 +16,7 @@ import { addPill } from "./pill.ts";
 import { pmtilesTile, prepareDirectory } from "./pmtiles.ts";
 import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
 import { retryBusyImagery } from "./retryImagery.ts";
-import { syncPixelRatio } from "./software.ts";
+import { sharpenAtRest, syncPixelRatio } from "./software.ts";
 import {
   BASEMAP_PATH,
   BASEMAP_SOURCE,
@@ -187,14 +187,9 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     };
   }, [map, layers.globe]);
 
-  // Lite resolution, kept up to date with the window size and the setting.
   useEffect(() => {
-    const apply = () => syncPixelRatio(map, lite);
-    apply();
-    map.on("resize", apply);
-    return () => {
-      map.off("resize", apply);
-    };
+    syncPixelRatio(map, lite);
+    return lite ? sharpenAtRest(map) : undefined;
   }, [map, lite]);
 
   return null;
@@ -256,21 +251,31 @@ function reserveConnections() {
 }
 
 /**
- * On phones start with the attribution collapsed to its (i) button: with terrain or imagery
- * it is several lines long and would cover the map controls. MapLibre opens it as soon as the
- * first source reports its attribution and only collapses it on the first drag.
+ * Collapse the credits to (i) when entering the phone layout, including on resize:
+ * the desktop credits can cover a route marker just above the bottom sheet.
+ * MapLibre opens them when the first source reports its attribution.
  */
 function collapseAttributionOnPhones(map: MapLibreMap) {
-  if (!isMobile()) return;
   const attribution = map.getContainer().querySelector(".maplibregl-ctrl-attrib");
   if (!attribution) return;
+  const desktop = desktopQuery();
+  const collapse = () => {
+    if (desktop.matches) return;
+    attribution.classList.remove("maplibregl-compact-show");
+    attribution.removeAttribute("open");
+  };
   const observer = new MutationObserver(() => {
     if (!attribution.classList.contains("maplibregl-compact-show")) return;
-    attribution.classList.remove("maplibregl-compact-show");
-    observer.disconnect(); // from here on the (i) button is the user's
+    observer.disconnect();
+    collapse();
   });
   observer.observe(attribution, { attributes: true, attributeFilter: ["class"] });
-  map.once("remove", () => observer.disconnect());
+  // A resize within the phone layout should leave the user's (i) choice alone.
+  desktop.addEventListener("change", collapse);
+  map.once("remove", () => {
+    observer.disconnect();
+    desktop.removeEventListener("change", collapse);
+  });
 }
 
 /**

@@ -176,7 +176,7 @@ class OfflineSearchTest {
 
     @Test
     fun `the strings one edit away`() {
-        val near = oneEditAway("ab", "abc".codePoints().toArray())
+        val near = oneEditAway("ab") { "abc".codePoints().toArray() }
         // itself, left out, swapped, changed, put in
         for (w in listOf("ab", "a", "b", "ba", "bb", "cb", "aa", "ac", "aab", "cab", "abb", "abc", "acb")) assertTrue(w, w in near)
         assertFalse("abcd" in near)
@@ -281,11 +281,20 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a multibyte number leaves the next number and its negative OSM delta intact`() {
+        val street = region.search(SearchParams(q = "Münzgasse 32")).first { it.target.isHn }.target.doc
+        // N100 and W8 are stored as 401 and 34. The second object's id goes backwards.
+        val copy = open(numbersCopy(street, "12½" to 8, "14" to 8, osmDelta = { if (it == 0) 401 else -367 }))
+        val numbers = copy.index.housenumbers(street)
+        assertEquals(listOf("12½" to "N100", "14" to "W8"), numbers.map { it.text to it.osm })
+    }
+
+    @Test
     fun `the numbers of one OSM object tagged with two stay two`() {
         // an object tagged "addr:housenumber=11;13" is two numbers with one OSM object (the
         // second's OSM delta 0)
         val street = region.search(SearchParams(q = "Münzgasse 32")).first { it.target.isHn }.target.doc
-        val copy = open(numbersCopy(street, "11" to 8, "13" to 8, osmDelta = { if (it == 0) 42 else 0 }))
+        val copy = open(numbersCopy(street, "11" to 8, "13" to 8, osmDelta = { if (it == 0) 21 else 0 }))
         val numbers = copy.index.housenumbers(street)
         assertEquals(listOf("11", "13"), numbers.map { it.text })
         assertEquals(numbers[0].osm, numbers[1].osm)
@@ -326,6 +335,17 @@ class OfflineSearchTest {
             }
         }
         assertTrue(numbers > 1000)
+    }
+
+    @Test
+    fun `both fresh and cached tiles match the document coordinates`() {
+        val index = region.index
+        for (ids in listOf(0 until index.docs, index.docs - 1 downTo 0)) {
+            for (i in ids) {
+                val (x, y) = tile(index.lon(i), index.lat(i), REV_ZOOM)
+                assertEquals((x shl 16) or y, index.tile16(i))
+            }
+        }
     }
 
     @Test
@@ -400,12 +420,16 @@ class OfflineSearchTest {
         varint(rows.size)
         for ((i, row) in rows.withIndex()) {
             val (text, flags) = row
-            varint(text.length)
-            raw.write(text.toByteArray())
+            val bytes = text.toByteArray()
+            varint(bytes.size)
+            raw.write(bytes)
             varint(0)
             varint(0)
             raw.write(flags)
-            if (flags and 8 != 0) varint(osmDelta(i))
+            if (flags and 8 != 0) {
+                val delta = osmDelta(i)
+                varint((delta shl 1) xor (delta shr 31))
+            }
         }
         val z = java.io.ByteArrayOutputStream().also { out ->
             java.util.zip.DeflaterOutputStream(out).use { it.write(raw.toByteArray()) }

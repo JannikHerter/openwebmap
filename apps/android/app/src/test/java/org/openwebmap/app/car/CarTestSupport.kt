@@ -15,6 +15,8 @@ import androidx.car.app.testing.TestCarContext
 import androidx.car.app.testing.TestScreenManager
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -166,6 +168,10 @@ class RecordingRenderer : CarMapRenderer {
     override var listener: CarMapRenderer.Listener? = null
     var style: Triple<Boolean, String, String>? = null
         private set
+    var offline = false
+        private set
+    var offlineMap: String? = null
+        private set
     var routes: List<Route> = emptyList()
         private set
     var selected = 0
@@ -184,6 +190,7 @@ class RecordingRenderer : CarMapRenderer {
     var camera: Camera? = null
     var cameraMoves = 0
     var zoomedBy = 0.0
+    var zoomAnimated = false
     var destroyed = false
 
     /** The host gave a surface and the map on it has loaded. */
@@ -192,8 +199,10 @@ class RecordingRenderer : CarMapRenderer {
         listener?.onAreaChanged(width, height, area)
     }
 
-    override fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String?) {
+    override fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String?, offline: Boolean) {
         style = Triple(dark, serverUrl, language)
+        this.offline = offline
+        this.offlineMap = offlineMap
     }
 
     override fun setRoutes(routes: List<Route>, selected: Int) {
@@ -245,8 +254,9 @@ class RecordingRenderer : CarMapRenderer {
         cameraMoves++
     }
 
-    override fun zoomBy(delta: Double, focus: PointF?) {
+    override fun zoomBy(delta: Double, focus: PointF?, animate: Boolean) {
         zoomedBy += delta
+        zoomAnimated = animate
     }
 
     override fun destroy() {
@@ -275,6 +285,7 @@ abstract class CarTest {
     protected lateinit var carContext: TestCarContext
     protected lateinit var renderer: RecordingRenderer
     protected lateinit var env: CarEnv
+    protected open val compute: CoroutineDispatcher get() = Dispatchers.Main.immediate
 
     /** What a coroutine died of: it would otherwise only be printed, and the test pass. */
     private val crashes = ArrayList<Throwable>()
@@ -293,7 +304,7 @@ abstract class CarTest {
         http = FakeHttp()
         location = FakeLocation()
         // connected, as a car with a phone usually is (Robolectric reports no network)
-        container = AppContainer(app, http, location, onlineOverride = true)
+        container = AppContainer(app, http, location, onlineOverride = true, compute = compute)
         app.containerOverride = container
         // the voice is the phone's business; a test has no speech engine to wait for
         container.settings.update { it.copy(voiceMuted = true) }

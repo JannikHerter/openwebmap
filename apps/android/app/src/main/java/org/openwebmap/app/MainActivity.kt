@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -16,12 +17,16 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -41,6 +46,7 @@ import org.openwebmap.app.core.text.placeLinkIn
 import org.openwebmap.app.core.text.directionsLinkIn
 import org.openwebmap.app.core.text.sharedListIn
 import org.openwebmap.app.core.text.transferIn
+import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.resolvesToLan
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.Fold
@@ -157,9 +163,16 @@ class MainActivity : ComponentActivity() {
     /** Once per trip. */
     private var askedForNotifications = false
 
+    private val offline get() = (application as OwmApp).container.offline
+    private fun isDownloading(download: OfflineDownload?) = download != null && download.problem == null
+
+    /** Whether a region is downloading (the service shows it in a notification). */
+    private fun downloading() = offline.download.map(::isDownloading).distinctUntilChanged()
+
     private fun askForNotifications() = ask {
         val needed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedForNotifications &&
-            (vm.nav.value != null || vm.prefs.value.timeline) && (application as OwmApp).container.askForNotifications &&
+            (vm.nav.value != null || vm.prefs.value.timeline || isDownloading(offline.download.value)) &&
+            (application as OwmApp).container.askForNotifications &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (needed) {
             askedForNotifications = true
@@ -205,9 +218,27 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /**
+     * Closes a keyboard that comes up when nothing takes text any more. A slow one does, after
+     * a place was picked right after opening search: Compose asks to hide it when the search
+     * field goes, which is lost while it is still starting (seen on Android 11). It stayed over
+     * the place card and lifted the sheet: a tap meant for "Directions" could open a photo's page.
+     */
+    private fun closeStrayKeyboard() {
+        val ime = WindowInsetsCompat.Type.ime()
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById<View>(android.R.id.content)) { view, insets ->
+            // (without the window's focus it is the keyboard of a dialog, or of another app beside this one)
+            if (insets.isVisible(ime) && hasWindowFocus() && currentFocus?.onCheckIsTextEditor() != true) {
+                WindowCompat.getInsetsController(window, view).hide(ime)
+            }
+            insets
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        closeStrayKeyboard()
         // only a fresh start reads its intent: after a rotation it was handled already
         if (savedInstanceState == null) handleIntent(intent)
         hadLocalNetwork = hasLocalNetwork()
@@ -222,8 +253,9 @@ class MainActivity : ComponentActivity() {
             vm.nav.map { it != null && !it.arrived }.distinctUntilChanged().collect(::showOverLockScreen)
         }
         setContent {
-            val prefs by vm.prefs.collectAsStateWithLifecycle()
-            val nav by vm.nav.collectAsStateWithLifecycle()
+            val prefs by vm.screenPrefs.collectAsStateWithLifecycle()
+            val nav = vm.nav.collectAsStateWithLifecycle()
+            val navigating by remember(nav) { derivedStateOf { nav.value != null } }
             val feature by remember { folds }.collectAsStateWithLifecycle(initialValue = null)
             // whenever another server is set (and at the start, like onStart)
             androidx.compose.runtime.LaunchedEffect(prefs.serverUrl) { checkLocalNetwork() }
@@ -240,8 +272,13 @@ class MainActivity : ComponentActivity() {
                 )
             }
             // once per trip: the notification with the next turn (Android 13+ asks)
-            androidx.compose.runtime.LaunchedEffect(nav != null) {
-                if (nav != null) askForNotifications() else askedForNotifications = false
+            androidx.compose.runtime.LaunchedEffect(navigating) {
+                if (navigating) askForNotifications() else askedForNotifications = false
+            }
+            // a region downloading: its notification shows how far it is, also with the app closed
+            val downloading by remember { downloading() }.collectAsStateWithLifecycle(initialValue = false)
+            androidx.compose.runtime.LaunchedEffect(downloading) {
+                if (downloading) askForNotifications()
             }
             // the app's own theme can differ from the system's: the status bar icons follow
             // the app (dark icons over the light map, light ones over the dark map)

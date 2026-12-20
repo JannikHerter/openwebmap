@@ -130,6 +130,27 @@ test("a route from a shared place fits clear of the directions panel", async ({
   }
 });
 
+test("narrowing a desktop route keeps the start marker clear of the attribution", async ({
+  page,
+  isMobile,
+  devBuild,
+}) => {
+  test.skip(isMobile, "starts on desktop");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(
+    "/?dir=6.9583,50.9430;6.7942,51.2199&names=Köln%20Hbf|Düsseldorf%20Hbf&mode=auto",
+  );
+  await expect(page.locator(".route-summary")).toBeVisible();
+  const credits = page.getByRole("link", { name: "Protomaps" });
+  await expect(credits).toBeVisible();
+
+  await page.setViewportSize({ width: 320, height: 480 });
+  if (devBuild) await mapIdle(page);
+  await page.locator(".marker.start").click({ trial: true, timeout: 10_000 });
+  await page.locator(".maplibregl-ctrl-attrib summary").press("Enter");
+  await expect(credits).toBeVisible();
+});
+
 async function routeToPin(page: Page) {
   await page.goto("/?dir=9.402225,48.234986;&names=Geisingen|&mode=auto#map=12/48.49/9.21");
   await expect(page.locator(".marker.start")).toBeAttached();

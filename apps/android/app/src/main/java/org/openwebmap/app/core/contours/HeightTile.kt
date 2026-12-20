@@ -15,8 +15,13 @@ private fun valid(v: Double) = !v.isNaN() && v >= MIN_VALID_M && v <= MAX_VALID_
 /** Elevations of one DEM tile, row by row (as decoded from a terrarium image). */
 class DemTile(val width: Int, val height: Int, val data: FloatArray)
 
+/** A primitive JVM signature avoids boxing x, y and every height at every interpolation step. */
+fun interface HeightSample {
+    operator fun invoke(x: Int, y: Int): Double
+}
+
 /** A tile of elevation values on a grid; until [materialize] every `get` goes down the chain. */
-class HeightTile(val width: Int, val height: Int, val get: (x: Int, y: Int) -> Double) {
+class HeightTile(val width: Int, val height: Int, val get: HeightSample) {
     /** Splits this tile into a `1 << subz` grid and returns the tile at `subx, suby`. */
     fun split(subz: Int, subx: Int, suby: Int): HeightTile {
         if (subz == 0) return this
@@ -119,7 +124,8 @@ class HeightTile(val width: Int, val height: Int, val get: (x: Int, y: Int) -> D
                         grid += 2
                     }
                 }
-                neighbors[grid]?.get?.invoke(x, y) ?: Double.NaN
+                val neighbor = neighbors[grid]
+                if (neighbor == null) Double.NaN else neighbor.get(x, y)
             }
         }
     }

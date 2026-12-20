@@ -7,6 +7,9 @@ import org.junit.Test
 
 /** A port of the web app's map/buildings3d.test.ts (`inPolygon` is tested with the LEZ). */
 class BuildingPartsTest {
+    private fun containsAny(polygons: List<List<List<LngLat>>>, grid: PointGrid) =
+        containsAny(polygons, grid, LngLat::lon, LngLat::lat)
+
     private fun box(w: Double, s: Double, e: Double, n: Double) =
         listOf(LngLat(w, s), LngLat(e, s), LngLat(e, n), LngLat(w, n), LngLat(w, s))
 
@@ -41,7 +44,23 @@ class BuildingPartsTest {
         val tower = TileBuilding(2, part = true, listOf(listOf(box(6.9575, 50.9412, 6.9578, 50.9415))))
         val house = TileBuilding(3, part = false, listOf(listOf(box(6.96, 50.941, 6.9602, 50.9412))))
         val noId = TileBuilding(null, part = false, listOf(listOf(box(6.957, 50.941, 6.959, 50.942))))
-        assertEquals(setOf(1L), outlinesWithParts(listOf(cathedral, tower, house, noId)))
-        assertEquals(emptySet<Long>(), outlinesWithParts(listOf(cathedral, house)))
+        assertEquals(setOf(1L), outlinesWithParts(listOf(cathedral, tower, house, noId), LngLat::lon, LngLat::lat))
+        assertEquals(emptySet<Long>(), outlinesWithParts(listOf(cathedral, house), LngLat::lon, LngLat::lat))
+    }
+
+    @Test
+    fun `reads tile vertices directly and respects courtyards in a multipolygon`() {
+        class Vertex(val x: Double, val y: Double)
+        fun ring(w: Double, e: Double) = box(w, 50.940, e, 50.942).map { Vertex(it.lon, it.lat) }
+        val wing = listOf(ring(6.950, 6.951))
+        val outer = ring(6.956, 6.959)
+        val yard = box(6.957, 50.9402, 6.958, 50.9418).map { Vertex(it.lon, it.lat) }
+        val tower = TileBuilding(1, true, listOf(listOf(ring(6.9573, 6.9577))))
+        val full = TileBuilding(2, false, listOf(wing, listOf(outer)))
+        val courtyard = TileBuilding(3, false, listOf(wing, listOf(outer, yard)))
+        assertEquals(setOf(2L), outlinesWithParts(listOf(tower, courtyard, full), Vertex::x, Vertex::y))
+        // In the absence of parts the outlines' coordinates need never be read.
+        val unused: (Vertex) -> Double = { error("read an outline without parts") }
+        assertTrue(outlinesWithParts(listOf(full, courtyard), unused, unused).isEmpty())
     }
 }

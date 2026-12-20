@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import android.graphics.RectF
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -14,12 +15,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.asPaddingValues
@@ -43,12 +47,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import org.openwebmap.app.core.outing.outingLegs
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -62,12 +68,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.view.SoftwareKeyboardControllerCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -102,6 +113,7 @@ import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.map.navigationPuck
 import org.openwebmap.app.location.declinationAt
 import org.openwebmap.app.map.RadarImage
 import org.openwebmap.app.map.WaypointHit
@@ -110,33 +122,70 @@ import org.openwebmap.app.map.WaypointHit
 private val FULL_SCREEN = setOf(Panel.SEARCH, Panel.SAVED, Panel.SETTINGS, Panel.STEPS, Panel.TRAFFIC, Panel.LICENCES)
 
 /**
+ * The keyboard can reopen after search has gone, including when guidance changes
+ * the window's lock-screen visibility. Dismiss it directly on the focused window.
+ * An in-flight show can win over the first hide, so check the real insets again
+ * during that transition. Leaving the preview or opening an editor cancels this.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun DismissSearchKeyboard() {
+    if (!LocalWindowInfo.current.isWindowFocused) return
+    val view = LocalView.current
+    val keyboard = WindowInsets.ime
+    val density = LocalDensity.current
+    val covered by remember(keyboard, density) { derivedStateOf { keyboard.getBottom(density) > 0 } }
+    if (!WindowInsets.isImeVisible && !covered) return
+    LaunchedEffect(view) {
+        val ime = WindowInsetsCompat.Type.ime()
+        val input = view.context.getSystemService(InputMethodManager::class.java) ?: return@LaunchedEffect
+        repeat(4) { attempt ->
+            if (attempt > 0) {
+                delay(150L * attempt)
+                val insets = ViewCompat.getRootWindowInsets(view) ?: return@LaunchedEffect
+                if (!insets.isVisible(ime) && insets.getInsets(ime).bottom == 0) return@LaunchedEffect
+            }
+            if (!view.hasWindowFocus()) return@LaunchedEffect
+            if (!input.hideSoftInputFromWindow(view.windowToken, 0)) SoftwareKeyboardControllerCompat(view).hide()
+        }
+    }
+}
+
+/**
  * The whole app: the map behind everything, and the panel placed for the window (a sheet on
  * phones, a side panel on tablets and unfolded foldables, below the fold on a half-opened one).
  */
 @Composable
 fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
-    val prefs by vm.prefs.collectAsStateWithLifecycle()
-    val nav by vm.nav.collectAsStateWithLifecycle()
+    val prefs by vm.screenPrefs.collectAsStateWithLifecycle()
+    // Keep individual GPS fixes within the navigation banner, route progress and puck.
+    val nav = vm.nav.collectAsStateWithLifecycle()
+    val navigating by remember(nav) { derivedStateOf { nav.value != null } }
     val saved by vm.places.collectAsStateWithLifecycle()
     val radar by vm.radar.collectAsStateWithLifecycle()
     // lifecycle-aware: the device is not asked for its position while the app is hidden
-    val fix by vm.fixes.collectAsStateWithLifecycle(initialValue = null)
-    val shownFix by vm.shownFixes.collectAsStateWithLifecycle(initialValue = null)
+    val fix = vm.fixes.collectAsStateWithLifecycle(initialValue = null)
+    val shownFix = vm.shownFixes.collectAsStateWithLifecycle(initialValue = null)
     val flow by vm.flow.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
-    val voiceUnavailable by vm.voiceUnavailable.collectAsStateWithLifecycle()
     val imagery by vm.imageryNote.collectAsStateWithLifecycle()
 
     var controller by remember { mutableStateOf<MapController?>(null) }
     var bearing by remember { mutableStateOf(0.0) }
     var tilted by remember { mutableStateOf(false) }
+    val canExplore = !ui.offline && nav == null && prefs.serverUrl.isNotEmpty()
+    var exploring by remember(nav == null, prefs.serverUrl, ui.panel) { mutableStateOf(false) }
+    var terrainFailed by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(0.0) }
     // Offer help only when the user turns the layer on. A saved layer can stay on across launches.
     var showStreetHint by rememberSaveable { mutableStateOf(false) }
     // Explain a gap once, even when panning around outside the downloaded regions.
     val missingRegion = ui.offline && !ui.offlineCovered
     var coverageHintDone by rememberSaveable(missingRegion) { mutableStateOf(false) }
+    // The photos' credit stands on the map for a moment when the satellite map comes on, then only
+    // behind the ⓘ button (it covered much of a phone's map).
+    var imageryCreditDone by rememberSaveable(prefs.baseLayer) { mutableStateOf(false) }
     // the hiking and cycling routes under a tap (web: RoutePopups.tsx)
     var tappedRoutes by remember { mutableStateOf<MapTap.Routes?>(null) }
     tappedRoutes?.let { tap ->
@@ -156,10 +205,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val dark = isDark(prefs.theme)
     val density = LocalDensity.current
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val resources = LocalResources.current
 
-    BackHandler(enabled = nav == null && ui.stack.size > 1) { vm.back() }
+    BackHandler(enabled = !navigating && ui.stack.size > 1) { vm.back() }
 
     LaunchedEffect(Unit) { vm.locationRequests.collect { requestLocation() } }
     LaunchedEffect(Unit) {
@@ -227,7 +277,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 // measuring: every tap is a point, also on a label or a marker (web: MapInteractions)
                 if (vm.ui.value.measure != null) return vm.measureAdd(at)
                 // navigating: a tap anywhere else on the map (a place, a label too) closes a closure's card
-                if (nav != null && tap !is MapTap.Event) vm.closeNavEvent()
+                if (navigating && tap !is MapTap.Event) vm.closeNavEvent()
                 // "Add a missing place": a tap puts its pin there, also on a label (web: MapInteractions)
                 if (vm.ui.value.panel == Panel.ADD_PLACE) return vm.moveAddPlace(at)
                 when (tap) {
@@ -244,8 +294,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     }
                     is MapTap.Label -> vm.onLabelTapped(tap.name, tap.at)
                     // not while navigating (web: RoutePopups, AirQualityLayer)
-                    is MapTap.Routes -> if (nav == null) tappedRoutes = tap
-                    is MapTap.Air -> if (nav == null) tappedAir = vm.air.value.stations?.firstOrNull { it.id == tap.stationId }
+                    is MapTap.Routes -> if (!navigating) tappedRoutes = tap
+                    is MapTap.Air -> if (!navigating) tappedAir = vm.air.value.stations?.firstOrNull { it.id == tap.stationId }
                     MapTap.StreetPhoto -> {
                         showStreetHint = false
                         vm.openStreetPhotos(at)
@@ -259,16 +309,17 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onWaypointDropped(hit: WaypointHit, at: LngLat) = vm.moveWaypoint(hit.id, hit.role, at)
             override fun onMovedByUser() = vm.onMapMovedByUser()
             override fun onIdle(controller: MapController) {
-                bearing = controller.map.cameraPosition.bearing
+                val camera = controller.map.cameraPosition
+                bearing = camera.bearing
                 tilted = controller.tilted
-                zoom = controller.zoom
-                vm.onViewChanged(controller.center, controller.zoom, controller.visibleBounds, controller.map.cameraPosition.tilt > 0)
+                zoom = camera.zoom
+                vm.onViewChanged(controller.center, camera.zoom, controller.visibleBounds, camera.tilt > 0)
             }
         }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("root")) {
-        val layout = chooseLayout(maxWidth.value, maxHeight.value, fold, navigating = nav != null)
+        val layout = chooseLayout(maxWidth.value, maxHeight.value, fold, navigating = navigating)
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val windowHeight = maxHeight
         val windowWidthPx = constraints.maxWidth
@@ -278,26 +329,35 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         var navTopPx by remember { mutableIntStateOf(0) }
         var navBottomPx by remember { mutableIntStateOf(0) }
         val insets = WindowInsets.safeDrawing.asPaddingValues()
-        val insetTopPx = with(density) { insets.calculateTopPadding().roundToPx() }
-        val insetBottomPx = with(density) { insets.calculateBottomPadding().roundToPx() }
+        val fullScreen = layout == PaneLayout.Sheet && ui.panel in FULL_SCREEN
+        // A full-screen panel handles the keyboard in its own layout. The map keeps its
+        // padding underneath, so don't recompose this whole screen on every keyboard frame.
+        val keepMapPadding = fullScreen && !navigating
+        val insetTopPx = if (keepMapPadding) 0 else with(density) { insets.calculateTopPadding().roundToPx() }
+        val insetBottomPx = if (keepMapPadding) 0 else with(density) { insets.calculateBottomPadding().roundToPx() }
 
         MapSurface(mapEvents, Modifier.fillMaxSize())
         // the way the phone points, only while the dot is on the screen: the sensor is off while
         // driving or cycling (the route's direction instead), and while a panel or the street
         // photos cover the map
-        val mapCovered = ui.street != null || (layout == PaneLayout.Sheet && ui.panel in FULL_SCREEN)
+        val mapCovered = ui.street != null || fullScreen
         // (a simulated walk has a position without the device's)
-        val dotShown = if (nav == null) fix != null else nav?.route?.mode == TravelMode.WALK && nav?.position != null
+        val dotShown by remember(nav, fix) {
+            derivedStateOf {
+                val trip = nav.value
+                if (trip == null) fix.value != null else trip.route.mode == TravelMode.WALK && trip.position != null
+            }
+        }
         val wantHeading = dotShown && !mapCovered
         val headings = remember(wantHeading) { if (wantHeading) vm.headings else emptyFlow<Double?>() }
-        // as a State: a turn of the phone recomposes the map's effects only, not the whole screen
+        // The compass and the moving dot are read only inside PositionEffects.
         val heading = headings.collectAsStateWithLifecycle(initialValue = null)
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
-        MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, vm::contourTiles)
+        MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
         // the map no panel covers: the floors in view are those drawn there (web: freeBoxes)
-        val freeMap = freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, nav != null, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx)
+        val freeMap = freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, navigating, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx)
         // the levels come with the tiles, which go on loading after the map stopped moving (and
         // anew at once when a panel changes what is free)
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM, freeMap) {
@@ -319,18 +379,17 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val shownLevel = shownLevel(indoorLevels, chosenLevel)
         // the picker is up: several floors in view (one alone is drawn, nothing else changes),
         // not while navigating (no map buttons, so no picker)
-        val pickingLevel = prefs.layers.indoor && indoorLevels.size >= 2 && shownLevel != null && nav == null
+        val pickingLevel = prefs.layers.indoor && indoorLevels.size >= 2 && shownLevel != null && !navigating
         LaunchedEffect(controller, shownLevel, pickingLevel, indoorRooms) { controller?.setIndoorLevel(shownLevel, pickingLevel, indoorRooms) }
         CameraCommands(vm, controller)
 
         // the part of the map the panels leave free: the camera keeps its target in it
         LaunchedEffect(
             controller, layout, windowWidthPx, windowHeightPx, density.density, rtl,
-            sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx, nav != null, ui.panel, insetTopPx, insetBottomPx,
+            sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx, navigating, ui.panel, insetTopPx, insetBottomPx,
         ) {
             val c = controller ?: return@LaunchedEffect
             val dp = density.density
-            val navigating = nav != null
             var left = 0
             var top = insetTopPx
             var right = 0
@@ -343,7 +402,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         bottom = navBottomPx
                     } else if (ui.panel == Panel.HOME) {
                         top = maxOf(insetTopPx, topBarHeightPx)
-                    } else if (ui.panel in FULL_SCREEN) {
+                    } else if (fullScreen) {
                         // the map is hidden: keep its padding for when it shows again
                         return@LaunchedEffect
                     } else {
@@ -377,54 +436,12 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         }
 
         // a closure's card goes with the navigation it was opened in (also one Android Auto ended)
-        LaunchedEffect(nav == null) { if (nav == null) vm.closeNavEvent() }
-        val currentNav = nav
-        if (currentNav != null) {
-            if (currentNav.arrived) ui.nextTrip?.let { trip ->
-                AlertDialog(
-                    onDismissRequest = vm::dismissNextTrip,
-                    title = { Text(stringResource(R.string.openNextTrip)) },
-                    text = { Text(trip.stops.last()?.name.orEmpty(), maxLines = 3, overflow = TextOverflow.Ellipsis) },
-                    confirmButton = {
-                        TextButton({ vm.openNextTrip(trip) }) { Text(stringResource(R.string.endAndOpen)) }
-                    },
-                    dismissButton = {
-                        TextButton(vm::dismissNextTrip) { Text(stringResource(R.string.cancel)) }
-                    },
-                )
-            }
-            NavigationOverlay(
-                state = currentNav,
-                following = ui.navFollowing,
-                voiceUnavailable = voiceUnavailable,
-                satellite = prefs.baseLayer == BaseLayer.SATELLITE,
-                layout = layout,
-                strings = vm.strings,
-                onRecenter = vm::recenter,
-                onMute = vm::setMuted,
-                onStop = vm::stopNavigation,
-                onTopHeight = { navTopPx = it },
-                onBottomHeight = { navBottomPx = it },
-                card = { modifier ->
-                    ui.navEvent?.let { event ->
-                        key(event.id) { NavEventCard(event, ui.navEventLoad, vm.strings, onClose = vm::closeNavEvent, modifier = modifier) }
-                    }
-                },
-                arrival = {
-                    // asked once per arrival: rating it mustn't make the question vanish before the thanks
-                    currentNav.destination?.let { dest ->
-                        key(dest.id) {
-                            val ask = remember { vm.askAfterArrival(dest) }
-                            if (ask) {
-                                ArrivalRating(
-                                    dest.name,
-                                    onPublish = { stars -> vm.publishReview(dest, stars, "", "", visited = true) },
-                                    onTurnOff = vm::turnReviewPromptOff,
-                                )
-                            }
-                        }
-                    }
-                },
+        LaunchedEffect(navigating) { if (!navigating) vm.closeNavEvent() }
+        if (navigating) {
+            DismissSearchKeyboard()
+            TripOverlay(
+                nav, vm, ui, layout, satellite = prefs.baseLayer == BaseLayer.SATELLITE,
+                onTopHeight = { navTopPx = it }, onBottomHeight = { navBottomPx = it },
             )
         } else {
             val panel: @Composable () -> Unit = {
@@ -436,14 +453,17 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         alpha = appear.value
                         translationY = (1f - appear.value) * 16.dp.toPx()
                     },
-                ) { PanelContent(vm, ui, prefs, saved, fix, layout, requestLocation) }
+                ) {
+                    val needsDistance = ui.panel == Panel.SEARCH || ui.panel == Panel.PLACE || ui.panel == Panel.CATEGORY
+                    PanelContent(vm, ui, prefs, saved, if (needsDistance) fix.value else null, layout, requestLocation)
+                }
             }
             // pinned under the panel's content (directions: the chosen route and "Start")
             val footer: (@Composable () -> Unit)? =
                 if (hasDirectionsFooter(ui, prefs)) ({ DirectionsFooter(vm, ui, prefs) }) else null
             val home = layout == PaneLayout.Sheet && ui.panel == Panel.HOME
             val homeRoom = with(density) { (windowHeightPx - topBarHeightPx - insetBottomPx).toDp() }
-            val buttons: @Composable (Modifier) -> Unit = { modifier ->
+            val buttons: @Composable (Modifier, Boolean) -> Unit = { modifier, covered ->
                 // Give the user time to read it on the map after switching offline in Settings.
                 val explainGap = missingRegion && !coverageHintDone && ui.panel != Panel.OFFLINE && ui.panel != Panel.SETTINGS
                 if (explainGap) {
@@ -453,8 +473,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         coverageHintDone = true
                     }
                 }
+                val imageryCredit = imageryText(imagery).takeIf { imagery is ImageryNote.Credit }
                 MapButtons(
                     modifier = modifier,
+                    covered = covered,
                     prefs = prefs,
                     bearing = bearing,
                     following = ui.following,
@@ -480,23 +502,24 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     onRadar = vm::setRadar,
                     onLayers = { layers ->
                         if (layers.streetPhotos != prefs.layers.streetPhotos) showStreetHint = layers.streetPhotos
+                        if (canExplore && tilted && layers.terrain && !prefs.layers.terrain) exploring = true
                         vm.setMapLayers(layers)
                     },
                     tilted = tilted,
-                    on3d = { controller?.toggle3d() },
+                    exploring = exploring,
+                    on3d = {
+                        if (canExplore && prefs.layers.terrain && !tilted) exploring = true
+                        else controller?.toggle3d()
+                    },
                     indoorLevels = indoorLevels,
                     indoorLevel = shownLevel,
                     onIndoorLevel = { chosenLevel = it },
                     radarBar = { RadarBar(radar, vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
                     // (offline the dots aren't drawn: no legend for them either)
                     airLegend = { if (!ui.offline) AirLegend(air, vm::retryAir) },
-                    imageryNote = when (val note = imagery) {
-                        null -> null
-                        ImageryNote.ZoomIn -> stringResource(R.string.imageryZoomIn)
-                        ImageryNote.NoneHere -> stringResource(R.string.imageryNoneHere)
-                        // (the publishers' own lines: plain text, MapButtons links the licences in them)
-                        is ImageryNote.Credit -> "${stringResource(R.string.imageryCredit)}: ${note.attributions.joinToString(" · ")}"
-                    },
+                    imageryCredit = imageryCredit,
+                    onImageryCreditSeen = { imageryCreditDone = true },
+                    imageryNote = imageryText(imagery).takeUnless { imageryCredit != null && imageryCreditDone },
                     streetHint = {
                         // Leave the map clear for a place, directions or the area reachable from a place.
                         if (showStreetHint && prefs.layers.streetPhotos && !ui.offline && ui.panel == Panel.HOME) {
@@ -508,11 +531,24 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         explainGap -> stringResource(R.string.offlineNoMapHere)
                         else -> stringResource(R.string.offlineBadge)
                     },
+                    // offline by choice, with a connection: a tap goes back online; offline mode
+                    // sits deep in the settings, so a stray tap can be taken back
+                    onGoOnline = if (ui.canGoOnline) ({
+                        vm.setOfflineMode(false)
+                        snackbar.currentSnackbarData?.dismiss()
+                        scope.launch {
+                            val answer = snackbar.showSnackbar(
+                                resources.getString(R.string.offlineModeOff),
+                                actionLabel = resources.getString(R.string.undo),
+                                duration = SnackbarDuration.Long,
+                            )
+                            if (answer == SnackbarResult.ActionPerformed) vm.setOfflineMode(true)
+                        }
+                    }) else null,
                 )
             }
             when (layout) {
                 PaneLayout.Sheet -> {
-                    val fullScreen = ui.panel in FULL_SCREEN
                     // the search bar slides away when a panel opens, and back with the map alone;
                     // on a place card it stays, to search and look for categories around it
                     AnimatedVisibility(
@@ -526,8 +562,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                         if (ui.panel == Panel.PLACE) near = ui.place else if (ui.panel == Panel.HOME) near = null
                         // Even a download offer or live banner must leave one row of map buttons.
                         val bar = Modifier.onSizeChanged { topBarHeightPx = it.height }
-                        val limit = (windowHeight - insets.calculateBottomPadding() - 72.dp).coerceAtLeast(0.dp)
-                        HomeTopBar(vm, saved, ui.offlineOffer, near, if (home) bar.heightIn(max = limit).verticalScroll(rememberScrollState()) else bar)
+                        val sizedBar = if (home) {
+                            val limit = (windowHeight - insets.calculateBottomPadding() - 72.dp).coerceAtLeast(0.dp)
+                            bar.heightIn(max = limit).verticalScroll(rememberScrollState())
+                        } else bar
+                        HomeTopBar(vm, saved, ui.offlineOffer, near, sizedBar)
                     }
                     val top = if (fullScreen || home) 0.dp else insets.calculateTopPadding()
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(top = top)) {
@@ -536,6 +575,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                 Modifier.align(Alignment.End)
                                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                                     .heightIn(max = homeRoom.coerceAtLeast(72.dp)).padding(12.dp),
+                                false,
                             )
                         } else if (!fullScreen) {
                             // Measure the sheet first. Even invisible controls used to take 184 dp
@@ -556,7 +596,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                         }
                                     }
                                     .then(if (hidden) Modifier.clearAndSetSemantics {}.consumeTouches() else Modifier),
-                            ) { buttons(Modifier.padding(12.dp)) }
+                            ) { buttons(Modifier.padding(12.dp), hidden) }
                         }
                         if (ui.panel != Panel.HOME) {
                             if (fullScreen) {
@@ -567,8 +607,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                 BottomSheet(
                                     collapsed = ui.collapsed,
                                     onCollapsed = vm::setCollapsed,
-                                    maxHeight = windowHeight * 0.88f,
-                                    midHeight = windowHeight * 0.5f,
+                                    windowHeight = windowHeight,
+                                    topInset = top,
                                     // car, bike, walk ↔ public transport: opened anew, at its height
                                     panelKey = ui.panel to (ui.panel == Panel.DIRECTIONS && prefs.transit),
                                     opensFull = ui.panel == Panel.DIRECTIONS && prefs.transit,
@@ -593,11 +633,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                             footer?.invoke()
                         }
                     }
-                    buttons(Modifier.align(Alignment.BottomEnd).padding(start = layout.mapStartDp.dp).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp))
+                    buttons(Modifier.align(Alignment.BottomEnd).padding(start = layout.mapStartDp.dp).windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp), false)
                 }
                 is PaneLayout.Tabletop -> {
                     Box(Modifier.fillMaxWidth().height(layout.mapBottomDp.dp)) {
-                        buttons(Modifier.align(Alignment.BottomEnd).padding(12.dp))
+                        buttons(Modifier.align(Alignment.BottomEnd).padding(12.dp), false)
                     }
                     Surface(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(windowHeight - layout.panelTopDp.dp).testTag("panel"),
@@ -615,8 +655,25 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing))
         ImportOfferDialog(vm)
         ui.street?.let { StreetViewer(vm, it) }
+        if (exploring && prefs.layers.terrain) controller?.let { map ->
+            TerrainViewer(
+                map, prefs, vm.strings.language, dark, vm::setBaseLayer, vm::onMapMovedByUser,
+                onClose = { exploring = false },
+                onFailure = {
+                    exploring = false
+                    terrainFailed = true
+                    if (!map.tilted) map.toggle3d()
+                },
+            )
+        }
+        LaunchedEffect(terrainFailed) {
+            if (terrainFailed) {
+                snackbar.showSnackbar(resources.getString(R.string.terrainUnavailable))
+                terrainFailed = false
+            }
+        }
 
-        if (prefs.serverUrl.isEmpty() && nav == null && ui.panel != Panel.SETTINGS) {
+        if (prefs.serverUrl.isEmpty() && !navigating && ui.panel != Panel.SETTINGS) {
             // over the map's part of the window (the map has nothing to show yet), which also
             // keeps it clear of a hinge
             val area = when (layout) {
@@ -627,6 +684,83 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             Box(area, contentAlignment = Alignment.Center) { NoServerCard(Modifier, onOpenSettings = vm::openSettings) }
         }
     }
+}
+
+@Composable
+private fun BoxScope.TripOverlay(
+    nav: State<NavState?>,
+    vm: AppViewModel,
+    ui: UiState,
+    layout: PaneLayout,
+    satellite: Boolean,
+    onTopHeight: (Int) -> Unit,
+    onBottomHeight: (Int) -> Unit,
+) {
+    val currentNav = nav.value ?: return
+    val voiceUnavailable by vm.voiceUnavailable.collectAsStateWithLifecycle()
+    // the area around the route, on mobile data: asked once, as the trip starts
+    val areaOffer by vm.routeAreaOffer.collectAsStateWithLifecycle()
+    if (!currentNav.arrived) areaOffer?.let { offer ->
+        val size = android.text.format.Formatter.formatShortFileSize(LocalContext.current, offer.bytes)
+        AlertDialog(
+            onDismissRequest = vm::declineRouteArea,
+            title = { Text(stringResource(R.string.routeAreaAsk)) },
+            text = { Text(stringResource(R.string.routeAreaAskText, size)) },
+            confirmButton = {
+                TextButton(vm::acceptRouteArea, Modifier.testTag("routeAreaDownload")) { Text(stringResource(R.string.offlineDownload)) }
+            },
+            dismissButton = {
+                TextButton(vm::declineRouteArea, Modifier.testTag("routeAreaNotNow")) { Text(stringResource(R.string.routeAreaNotNow)) }
+            },
+            modifier = Modifier.testTag("routeAreaOffer"),
+        )
+    }
+    if (currentNav.arrived) ui.nextTrip?.let { trip ->
+        AlertDialog(
+            onDismissRequest = vm::dismissNextTrip,
+            title = { Text(stringResource(R.string.openNextTrip)) },
+            text = { Text(trip.stops.last()?.name.orEmpty(), maxLines = 3, overflow = TextOverflow.Ellipsis) },
+            confirmButton = {
+                TextButton({ vm.openNextTrip(trip) }) { Text(stringResource(R.string.endAndOpen)) }
+            },
+            dismissButton = {
+                TextButton(vm::dismissNextTrip) { Text(stringResource(R.string.cancel)) }
+            },
+        )
+    }
+    NavigationOverlay(
+        state = currentNav,
+        following = ui.navFollowing,
+        voiceUnavailable = voiceUnavailable,
+        satellite = satellite,
+        layout = layout,
+        strings = vm.strings,
+        onRecenter = vm::recenter,
+        onMute = vm::setMuted,
+        onStop = vm::stopNavigation,
+        onTopHeight = onTopHeight,
+        onBottomHeight = onBottomHeight,
+        card = { modifier ->
+            ui.navEvent?.let { event ->
+                key(event.id) { NavEventCard(event, ui.navEventLoad, vm.strings, onClose = vm::closeNavEvent, modifier = modifier) }
+            }
+        },
+        arrival = {
+            // asked once per arrival: rating it mustn't make the question vanish before the thanks
+            currentNav.destination?.let { dest ->
+                key(dest.id) {
+                    val ask = remember { vm.askAfterArrival(dest) }
+                    if (ask) {
+                        ArrivalRating(
+                            dest.name,
+                            onPublish = { stars -> vm.publishReview(dest, stars, "", "", visited = true) },
+                            onTurnOff = vm::turnReviewPromptOff,
+                        )
+                    }
+                }
+            }
+        },
+    )
 }
 
 /** The part of the map no panel, search bar or navigation banner covers, in the map's pixels. */
@@ -666,8 +800,8 @@ private fun MapEffects(
     controller: MapController?,
     ui: UiState,
     prefs: Prefs,
-    nav: NavState?,
-    fix: Fix?,
+    nav: State<NavState?>,
+    shownFix: State<Fix?>,
     // where the phone points (magnetic north)
     headingState: State<Double?>,
     flow: List<org.openwebmap.app.core.api.FlowSegment>,
@@ -679,10 +813,11 @@ private fun MapEffects(
     sketch: Map<String, List<org.openwebmap.app.map.Sketch>>,
     // the shared list that was opened (web: SharedList.tsx's store)
     sharedList: org.openwebmap.app.core.text.SharedList?,
-    contourTiles: (server: String) -> org.openwebmap.app.core.contours.ContourTiles,
 ) {
     val c = controller ?: return
-    val navigating = nav != null
+    val route by remember(nav) { derivedStateOf { nav.value?.route } }
+    val destination by remember(nav) { derivedStateOf { nav.value?.destination } }
+    val navigating = route != null
     LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap, prefs.layers) {
         val kind = when {
             // aerial photos come from the server: offline it is the map
@@ -691,7 +826,11 @@ private fun MapEffects(
             else -> MapStyleKind.LIGHT
         }
         // (offline: only what the region's file has; relief and routes come from the server)
-        c.setStyle(kind, prefs.serverUrl, language, ui.offlineMap, if (ui.offline) prefs.layers.copy(terrain = false, hiking = false, cycling = false, indoor = false, transit = false) else prefs.layers)
+        c.setStyle(
+            kind, prefs.serverUrl, language, ui.offlineMap,
+            if (ui.offline) prefs.layers.copy(terrain = false, hiking = false, cycling = false, indoor = false, transit = false) else prefs.layers,
+            offline = ui.offline,
+        )
     }
     // where street photos are (from the server: not offline)
     LaunchedEffect(c, prefs.layers.streetPhotos, prefs.serverUrl, ui.offline) {
@@ -701,28 +840,24 @@ private fun MapEffects(
     // contour lines from the server's terrain tiles (not offline: the regions carry no terrain)
     LaunchedEffect(c, prefs.layers.contours, prefs.serverUrl, ui.offline) {
         val on = prefs.layers.contours && !ui.offline && prefs.serverUrl.isNotEmpty()
-        c.setContours(if (on) contourTiles(prefs.serverUrl) else null)
+        c.setContours(if (on) org.openwebmap.app.map.contourTilesUrl(prefs.serverUrl) else null)
     }
     // offline the traffic of before is not of now: not shown as if it were
     LaunchedEffect(c, flow, ui.offline) { c.setFlow(if (ui.offline) emptyList() else flow) }
     LaunchedEffect(c, events, ui.offline) { c.setEvents(if (ui.offline) emptyList() else events) }
     LaunchedEffect(c, prefs.showTraffic) { c.setTrafficVisible(prefs.showTraffic) }
-    LaunchedEffect(c, ui.routes, ui.selectedRoute, nav?.route) {
-        if (nav != null) c.setRoutes(listOf(nav.route), 0) else c.setRoutes(ui.routes, ui.selectedRoute)
+    LaunchedEffect(c, ui.routes, ui.selectedRoute, route) {
+        val active = route
+        if (active != null) c.setRoutes(listOf(active), 0) else c.setRoutes(ui.routes, ui.selectedRoute)
     }
     // public transport: the open connection, or the first of the list
     val transitLegs = when {
-        nav != null -> emptyList()
+        navigating -> emptyList()
         // an Outing's ways there and back, drawn as the legs of a connection (web: OutingCard's lines)
         ui.outingPlan != null && !prefs.transit -> remember(ui.outingPlan) { ui.outingPlan?.let(::outingLegs).orEmpty() }
         else -> (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
     }
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
-    LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
-    // the way driven in another colour than the way ahead, up to where the position is drawn
-    LaunchedEffect(c, nav?.route, nav?.progress) {
-        c.setTraveled(nav?.route?.shape, nav?.progress?.takeIf { it.onRoute }?.snap)
-    }
     LaunchedEffect(c, sketch) { c.setSketch(sketch.values.flatten()) }
     // the air quality layer's stations (from the server: not offline)
     LaunchedEffect(c, air, prefs.layers.air, ui.offline) {
@@ -747,12 +882,12 @@ private fun MapEffects(
     val categoryShown = remember(ui.categoryPlaces, ui.openOnly, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
     // a shared list's places: while its panel is open, also under a place opened from it
     val sharedShown = sharedList?.places.orEmpty().takeIf { Panel.SHARED_LIST in ui.stack && (ui.panel == Panel.SHARED_LIST || ui.panel == Panel.PLACE) }.orEmpty()
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, nav?.destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace) {
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace) {
         val markers = buildList {
             // the watched live location, with or without a trip (web: LiveView's blue dot)
             ui.liveView?.position?.let { add(org.openwebmap.app.core.model.Place(id = "live", name = liveName, lngLat = LngLat(it.lon, it.lat)) to "live") }
-            if (nav != null) {
-                nav.destination?.let { add(it to "destination") }
+            if (navigating) {
+                destination?.let { add(it to "destination") }
             } else {
                 if (ui.panel == Panel.CATEGORY || (ui.panel == Panel.PLACE && ui.category != null)) {
                     categoryShown.forEach { add(it to "result") }
@@ -779,29 +914,29 @@ private fun MapEffects(
         }
         c.setMarkers(markers)
     }
-    // the position: on the route with its direction while navigating, the device's otherwise (with the
-    // way the phone points). Walking, the way the phone points shows on the route too: someone on
-    // foot stands still and turns round, and the route's direction says nothing about that.
-    val navPosition = nav?.position
-    val heading = headingState.value
-    // the compass's north to the map's, once per position
-    val here = fix?.lngLat ?: navPosition
-    val declination = remember(here) { here?.let { declinationAt(it) } ?: 0.0 }
-    LaunchedEffect(c, navPosition, nav?.progress?.bearingDeg, fix, navigating, heading) {
-        c.setMe(
-            when {
-                nav != null -> navPosition?.let { at ->
-                    val compass = heading?.takeIf { nav.route.mode == TravelMode.WALK }
-                    if (compass != null) MePuck(at, null, null, (compass + declination).mod(360.0))
-                    else MePuck(at, null, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0)
-                }
-                else -> fix?.let { MePuck(it.lngLat, it.accuracyM, null, heading?.let { h -> (h + declination).mod(360.0) }) }
-            },
-        )
+    MotionEffects(c, nav, shownFix, headingState, ui.navFollowing, ui.following)
+}
+
+@Composable
+private fun MotionEffects(
+    c: MapController,
+    trip: State<NavState?>,
+    shownFix: State<Fix?>,
+    headingState: State<Double?>,
+    navFollowing: Boolean,
+    following: Boolean,
+) {
+    val nav = trip.value
+    val navigating = nav != null
+    LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
+    // the way driven in another colour than the way ahead, up to where the position is drawn
+    LaunchedEffect(c, nav?.route, nav?.progress) {
+        c.setTraveled(nav?.route?.shape, nav?.progress?.takeIf { it.onRoute }?.snap)
     }
     // camera: behind the position while navigating, on it while "following"
-    LaunchedEffect(c, navPosition, ui.navFollowing, navigating) {
-        if (nav == null || !ui.navFollowing) return@LaunchedEffect
+    val navPosition = nav?.position
+    LaunchedEffect(c, navPosition, navFollowing, navigating) {
+        if (nav == null || !navFollowing) return@LaunchedEffect
         val at = navPosition ?: return@LaunchedEffect
         if (nav.arrived) return@LaunchedEffect
         val fast = (nav.fix?.speedMps ?: 0.0) > 22
@@ -811,9 +946,25 @@ private fun MapEffects(
         // back from navigation: flat and north up again
         if (!navigating) c.resetNorth()
     }
+    // On leaving a trip, reset the camera before following the device again.
+    PositionEffects(c, nav, shownFix, headingState, following)
+}
+
+/** Compass updates move the beam independently of the vehicle or walking direction. */
+@Composable
+private fun PositionEffects(c: MapController, nav: NavState?, shownFix: State<Fix?>, headingState: State<Double?>, following: Boolean) {
+    val fix = if (nav == null) shownFix.value else null
+    val here = nav?.position ?: fix?.lngLat
+    val heading = if (nav == null || nav.route.mode == TravelMode.WALK) headingState.value else null
+    val declination = remember(here, heading != null) {
+        if (here != null && heading != null) declinationAt(here) else 0.0
+    }
+    val compass = heading?.let { (it + declination).mod(360.0) }
+    val puck = if (nav != null) nav.navigationPuck(compass) else fix?.let { MePuck(it.lngLat, it.accuracyM, null, compass) }
+    LaunchedEffect(c, puck) { c.setMe(puck) }
     // (a fix that holds the dot where it is doesn't move the camera either)
-    LaunchedEffect(c, fix?.lngLat, ui.following, navigating) {
-        if (navigating || !ui.following) return@LaunchedEffect
+    LaunchedEffect(c, fix?.lngLat, following) {
+        if (!following) return@LaunchedEffect
         // close enough to see where one is: "show my location" from the country view zooms in
         fix?.let { c.flyTo(it.lngLat, zoom = maxOf(c.zoom, 15.0), durationMs = 600) }
     }

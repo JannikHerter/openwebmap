@@ -20,6 +20,7 @@ app/src/main/java/org/openwebmap/app
   data/        Settings (SharedPreferences), PlaceStore (JSON file), OkHttp client, strings
   location/    LocationProvider: the platform's LocationManager; HeadingSource: the compass
   nav/         NavigationController, the foreground service, text-to-speech
+  offline/     the service that keeps a region's download going in the background
   map/         MapController: our layers on a MapLibre map (phone and car)
   ui/          Compose screens, AppViewModel, the layout rules for phones/tablets/foldables
   car/         Android Auto: session, screens, the map on the car's surface
@@ -111,6 +112,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   only finds such a route when it ignores the time. The previews warn; navigation never
   switches to one as a "faster way"; if a reroute has no other way, it takes it, says so and
   keeps the warning on the screen. The web app has the same rule for faster ways.
+- **Closures with no way round** (roadworks on the only road into a village): before
+  ignoring the time, the router is asked again with `ignore_closures` (still timed, so the
+  jams count) and the route is marked `passesClosure`. It is handled like the above, with its
+  own warning ("There is no way round a road closure"). The first answer had no path, so
+  the route passes at least one closure. With closures ignored it may also cross one that a
+  detour would have avoided (as the try without the time always could).
 - **Where the web app differs for now:** it does not call a reroute off when the driver is
   back on the route (its routes are loaded by the directions state, not by navigation), so
   its banner keeps the old route's next turn while a new route is on its way; it asks for a
@@ -121,6 +128,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   its retry rebuilds the trip as it is); and beside the route it shows the
   nearest turn where the Android app says "make your way to the route". Without a
   position, and for what is spoken, it follows the rules above.
+- **Pinch to zoom.** MapLibre can ignore a steady pinch below its minimum speed. The
+  app lowers that speed in `map_gestures.xml`. For slow touches, `MapSurface` waits
+  for more movement between the fingers so that tilting or rotating does not also
+  zoom. Quick pinches keep the original distance threshold. Run `MapOverlaysTest`
+  after upgrading MapLibre. Its three gesture tests use Android touch events with
+  explicit pressure, which the scale detector checks. In MapLibre 13.8 the private
+  `maplibre_minimum_scale_speed` dimension is read through the library's own
+  `R.dimen` in `MapGestureDetector`. App lint cannot see that use. The override
+  and the unused-resource exception apply only to that dimension.
 - **Requests stay on the configured server**, the map's own too: MapLibre gets an HTTP
   client that follows no redirects and refuses other hosts (`data/OkHttpApi.kt`).
 - **A data update on the server doesn't break the map** (`map/ArchiveVersions.kt`). MapLibre
@@ -129,8 +145,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   app ends. After the server replaced `basemap.pmtiles`, 0.5.0 read the new file with the old
   one's header: garbage tiles ("unknown pbf field type") and an empty map until the next start.
   So each archive's URL in the style names its build (`basemap.pmtiles?v=<token>`; the server
-  ignores the query), and the map's HTTP client compares every answer's ETag with the build
-  the token stands for. An answer from another build is refused, so it never lands among the
+  ignores the query), and the map's HTTP client compares the ETag of each success or 304
+  with the build the token stands for. A smaller archive can return 416 for an old tile.
+  The client checks its ETag only when `Content-Range` confirms the request starts past
+  the end of the file. Other error pages cannot trigger a style reload with their ETags.
+  An answer from another build is refused, so it never lands among the
   old build's cache entries. The archive gets a new token and the maps load their style
   again. The web app does the same in its range reader (`apps/web/src/map/pmtiles.ts`).
 - **Map style and icons are exported from the web app** and checked in:
@@ -179,6 +198,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   doesn't cover the trip (numbered on the map in the order they come), added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
   the web app's `directions/ev.ts` and `charging/charging.ts`). With two stops or more,
   "Optimise stop order" (Valhalla's `optimized_route`).
+- **Time to the first route**. The app asks for the selected route first. It can show
+  the route with its turns and start guidance while the extra road labels and usual
+  travel time are still loading. The other modes' times and the traffic comparison use
+  Valhalla's `directions_type: "none"`, which keeps the line, length and time. A custom
+  motorway speed still needs the individual turns to adjust their times.
 - **A car trip planned ahead** (leave at or arrive by a time, as in public transport): the
   usual traffic of that time instead of today's (Valhalla's `date_time`), the roadworks and
   closures scheduled then on the route, and "route around planned closures" (the closures the
@@ -194,7 +218,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   were found for, as the web app's `key`, so a moved pin or another mode hides them) and following a GPX file (`Router.trackRoute`, map matching).
 - **What a route is made of** (`Router.roadBreakdown`, `core/api/RoadBreakdown.kt`, the web
   app's `directions/RoadBreakdown.tsx`): way types (and surfaces by bike and on foot) as a bar
-  with a legend, and the traffic lights on the way, as dots on the map from zoom 13
+  with a legend, and the traffic lights on the way, as traffic-light icons on the map from zoom 13
   (`map/Sketch.kt`, what tools draw on the map). A car route names the low-emission zones it
   passes through and what they ask (`core/api/Lez.kt`, the web app's `lez/`: the server's
   `/tiles/lez.geojson`, German sticker zones not counted on motorways).
@@ -273,20 +297,35 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   doesn't yet, its labels stay drawn over the buildings. The exported styles hold
   every optional layer, tagged with its group (`metadata["owm:layer"]`, see
   `export-native-style.ts`); the app drops the groups that are off before it loads the style, so
-  each sits where the web app puts it. MapLibre Native has no 3D terrain: tilted, the relief stays
-  a shading (the web app raises the ground). Offline only the region's map is drawn. A tap on a
+  each sits where the web app puts it. Offline only the region's map is drawn. A tap on a
   hiking or cycle route, or a transit line, lists the routes or lines there with their network (`core/model/WaymarkedRoutes.kt`,
   web: `map/RoutePopups.tsx`); on the satellite map a line beside the ⓘ button names the
-  publishers of the aerial photos in view, or says to zoom in or that the area has none
+  publishers of the aerial photos in view for 5 seconds after the layer comes on or the app
+  starts (then they are behind the button), or says to zoom in or that the area has none
   (`core/api/ImagerySources.kt`, web: `LayersPanel.tsx` `ImageryCredit`).
+- **3D terrain** (online, on the phone or tablet). Turn on Terrain and 3D in Layers, in either
+  order. The full-screen viewer opens at the current location. Switch between the map and
+  satellite imagery, pinch to zoom, rotate or tilt with two fingers. Close or Back returns to
+  the native map at the last viewpoint. Search, route pins, live overlays and navigation stay
+  on the native map. Tilting that map by gesture still just raises buildings.
+  MapLibre Native 13.8 supports hillshade but cannot raise the ground
+  ([upstream work](https://github.com/maplibre/maplibre-native/pull/4190)). For this view
+  Gradle packs the web app's MapLibre GL JS version and its worker from Maven Central into
+  the APK. `ui/TerrainViewer.kt` runs them in a WebView with network and file access turned
+  off. `map/TerrainClient.kt` serves the app's styles, sprites and fonts and answers tile
+  requests via the app's map HTTP client and PMTiles reader. The viewer uses the same
+  Terrarium elevations and 1.3× height scale as the web map. On devices without usable
+  WebGL the app falls back to native tilt.
 - **Contour lines** (layers menu; `core/contours/`, `core/geo/PmTiles.kt`, `map/ContourSource.kt`):
   computed on the phone from the same terrain tiles as the hillshade, as the web app does with
   maplibre-contour (`map/contours.ts`): the app reads the tiles out of the server's
   `terrain.pmtiles` with range requests (`Http.getRange`, a port of the pmtiles library's
   reader), decodes the terrarium WebP, and runs maplibre-contour's `HeightTile` and marching
-  squares (ported with their tests) for each tile a `CustomGeometrySource` asks for (MapLibre
-  Native has no custom protocols). Same intervals per zoom (50/250 m at zoom 11 down to
-  5/25 m from 14), index lines and labels as the web app. Not offline: the regions carry no
+  squares (ported with their tests). The result is a vector tile, as on the web. MapLibre
+  Native has no custom protocols, so an ordinary vector source asks for the tiles at an
+  address that does not exist and the map's HTTP client answers them itself (`ContourCalls`).
+  Its custom sources crash or lose tiles when the map changes (see `ContourSource.kt`). Same
+  intervals per zoom (50/250 m at zoom 11 down to 5/25 m from 14), index lines and labels as the web app. Not offline: the regions carry no
   terrain.
 - **The phone's sheet** (`ui/Sheet.kt`): dragged anywhere on it, following the finger, it rests
   at its first rows, at half the screen or at all of its content (up to 88 %, then it
@@ -584,6 +623,9 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 Fixtures are real answers of a local stack, trimmed (`app/src/test/resources/fixtures` with
 a README, `app/src/androidTest/assets/fixtures`).
 
+For repeatable map frame timings, search, routing, loading and navigation replays, see
+[Measuring Android performance](android-performance.md).
+
 ### Core tests without Gradle
 
 A Gradle run is a heavy job: on the shared machine it waits for a slot
@@ -606,7 +648,11 @@ compiles the test packages the chosen tests are in and `testing/`. Files
 that import Android (Robolectric tests such as `OfflineSearchTest`) or the app's other
 packages (`ui`, `data`, …) are left out, and the script names them: those run only with
 Gradle. Versions come from `gradle/libs.versions.toml` and the jars from `~/.gradle/caches`;
-after a dependency update, run a Gradle build once so the new ones are there.
+after a dependency update, run a Gradle build once so the new ones are there. The
+dependencies of the compiler and the libraries come from their POM files. Gradle's cache
+cleanup drops POMs it doesn't read (CI's cache has none of them), so the script fetches a
+missing one from Maven Central, Google's mirror first, into the clone's
+`.git/owm-cache/poms`.
 
 It doesn't replace the full check: `./gradlew :app:lintDebug :app:testDebugUnitTest
 :app:assembleDebug` stays that (it also builds against Android's classes, runs lint, and the
@@ -630,7 +676,22 @@ cd apps/android && ./gradlew :app:phoneDebugAndroidTest    # or tabletDebugAndro
 
 The first run downloads the system image into the SDK (3 GB for the phone, 5 GB for the tablet, unpacked). The report is in
 `app/build/reports/androidTests/managedDevice/`; in CI it is the run's `android-ui-<device>`
-artifact, with the pictures `CarMapSurfaceTest` takes of the car map.
+artifact, with layout and car map screenshots. Look there before queueing a local emulator.
+The phone job also publishes `android-debug-apks` for three days. Its app and test APKs
+share a debug signing key for that run. Use a disposable emulator for installation, since
+a different run or local install may use a different key.
+
+For a focused run on both devices, push the branch and select the class or method under
+Actions → Android UI tests → Run workflow, or use
+
+```bash
+gh workflow run android-ui.yml --ref "$(git branch --show-current)" \
+  -f 'test=AppFlowTest#planFromTheMapBeforeChoosingADestination'
+```
+
+Omit the package prefix `org.openwebmap.app.`. A filtered job checks that its test ran.
+Leave the field empty to run the full suite. For new UI states, capture the layout in
+the relevant test with `AppFlowTest.saveScreen` or the same additional-output directory.
 
 For a smaller local phone run `apps/android/scripts/light-avd.sh` from the repository root.
 It needs `ANDROID_HOME`, the SDK command-line tools and the API 30 Google APIs x86_64 image.
@@ -657,6 +718,26 @@ posture (`adb emu posture 1|2|3`: closed, half-opened, opened).
 Emulators without GPS (the Pixel Tablet profile has `hw.gps=no`) never get a position: the app
 then asks for a start. That is the behaviour of a Wi-Fi tablet, not a bug.
 
+### Writing a device test
+
+`AppFlowTest` failed now and then for three reasons, fixed one test at a time until they were
+fixed where every test goes through (the helpers at the top of the class):
+
+- **No keyboard.** A real keyboard is another app: on an emulator drawing in software it opens
+  seconds late and resizes the window under a tap the test aimed elsewhere, or takes the tap
+  itself. `KeyboardRule` selects `NoKeyboard`, a keyboard of the test APK that never opens, and
+  gives the device its own back afterwards. Text goes in through the fields' semantics
+  (`enterText`). Only a test about the keyboard asks for the device's with `@RealKeyboard`.
+- **Every screen size.** On a phone the sheet clips what lies below its edge, so a control CI's
+  phone shows can be out of reach on a taller or shorter one. Click with `tap(tag)` and assert
+  with `scrollToInSheet(tag)`: they scroll to the control and open the sheet when needed, as a
+  user would. Not `performScrollTo().performClick()`.
+- **Time.** Compose's clock moves only while the test waits through Compose: `Thread.sleep`
+  stops the app's frames and effects. Wait for a condition (`waitForTag`, `compose.waitUntil`),
+  or let time pass with `settle(ms)`. Tap the map through the system (`tapScreen`, as MapLibre
+  gets touches) at `dotOnScreen`, which waits until the map has drawn the feature and stopped
+  moving there.
+
 ### When a device test fails
 
 Things that cost runs before:
@@ -678,6 +759,9 @@ Things that cost runs before:
   (`androidx.compose.ui.test.junit4.v2.*`): they run it on the main thread, as the app does.
 - **A test fails only on the small phone**: suspect a snackbar first. They sit at the bottom
   edge, where `performScrollTo()` leaves the target, and swallow the click.
+- **"keyboard … not selected"** at a test's start: the device wouldn't select the test APK's
+  keyboard (`ime set`, `KeyboardRule`). Check `adb shell ime list -a` for
+  `org.openwebmap.app.debug.test/org.openwebmap.app.NoKeyboard`.
 - **The web e2e suite's public-transport tests time out** while an emulator and Gradle run at
   the same time: rerun them on an otherwise idle machine before believing the failure. Emulators
   rendering in software cause most of that load: start them with `-gpu host`, and run heavy
@@ -813,7 +897,7 @@ install it from the track's opt-in link on the phone.
 - Devices in the network (Android 17+): only asked when the server is in the home network
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
-  next turn. Navigation works without.
+  next turn, and when a region starts downloading, for its progress. Both work without.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
@@ -863,17 +947,18 @@ or `adb -s <serial> emu geo fix <lon> <lat>` every few seconds, then open the da
 
 ## Offline
 
-A region is three files from the server, downloaded under Settings → Offline maps (or from the
+A region contains three or four files from the server, downloaded under Settings → Offline maps (or from the
 card the map shows, zoomed in on a place a region of the server covers that is not on the
 phone: "Herunterladen"; each region is offered in one run of the app only, the next start
 doesn't show it again, and closing it hides it at once) and kept in
 the app's folder on the shared storage (Android removes them with the app):
 
 - `<id>.<build>.pmtiles`, the region's map (cut from the basemap, one zoom level below the
-  server's). MapLibre draws it from the file (`pmtiles://file://…`); fonts come from the
-  app (the sprite always does, online too) (`assets/offline`, copied by `scripts/copy-offline-assets.sh`: every glyph
-  range of the style's three fonts, ~6 MB in the app. A range that is missing is a failed
-  request, which can hold up all the labels of a map tile, so a subset is not enough).
+  server's). MapLibre draws it from the file (`pmtiles://file://…`) with
+  [road shields](map-style.md#road-shields) derived from its roads. Both online and
+  offline the app supplies the sprite and every glyph range of the style's three fonts
+  (`assets/offline`, copied by `scripts/copy-offline-assets.sh`, ~6 MB in the app).
+  A missing range can hold up all the labels of a map tile.
 - `<id>.<build>.pois.pmtiles`, the region's extra POIs (the offices and healthcare places the
   basemap leaves out and the Overture places OSM lacks, the style's `pois_extra`; cut from
   `data/tiles/pois.pmtiles`, 15.8 MB for Nordrhein-Westfalen, 2.5 MB of them OSM's), listed
@@ -954,6 +1039,15 @@ that turns out to be of another size than `regions.json` says is not written bey
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
 
+A download goes on with the app in the background: `offline/OfflineDownloadService`, a
+foreground service of type `dataSync`, runs while it does (started by the tap on the app's
+screen; without it Android freezes the process soon after the app leaves the screen). Its
+notification shows the progress and a "Stop"; when the download arrives or fails, a
+notification says so. Android 15+ gives such services 6 hours a day (`onTimeout`): after that
+the download goes on only while the app is open. If Android ends the process anyway, what
+arrived stays and the next tap goes on from there. Google Play asks for the `dataSync` type to
+be declared (App content → Foreground service types), as for `location`.
+
 When they are used: in offline mode (a switch), or by itself while Android reports no
 connection. Offline mode covers the map and routes by car, bike and on foot; a trip that no
 downloaded region covers is still asked of the server while there is a connection (and
@@ -974,13 +1068,23 @@ still asked of the server. A route the phone computed by car says so on the dire
 ("without live traffic and closures", `Route.onPhone`; by bike and on foot, where live
 traffic plays no part, nothing is said), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never
-takes such a route as "faster": its time has no jams in it, the current route's has. While
-the app is offline, navigation does not look for a faster way at all, and the traffic shown
-before (on the map, and ahead on the route) is hidden: it is not of now. Navigation reroutes the same way, so a trip that began
-online goes on in a dead zone. When the map centre falls outside the downloaded regions
+takes such a route as "faster": its time has no jams in it, the current route's has.
+
+Navigation keeps what it heard of the traffic for while it hears nothing (`KnownTraffic`):
+the reports on the route, and the closures within 5 km of it (`/v1/events/along?closing=1`,
+every ten minutes while online). Offline, a closure or roadworks still hold until their end
+time (at most a day after they were heard of); a jam's report and the busy stretches of the
+route line for a quarter of an hour, then they are hidden: they are not of now. The phone's
+router avoids the closures known of on a route by a motor vehicle (the 40 nearest its start,
+as `exclude_locations`; long ones too, which the server only avoids where it can); if that
+leaves no way, as for a destination behind one, it gives the way through. Offline,
+navigation looks for another way only round a closure ahead it knows of, never a "faster"
+one. Navigation reroutes the same way, so a trip that began online goes on in a dead zone.
+The map's traffic layer (phone and car) is still empty while offline. When the map centre falls outside the downloaded regions
 while offline, the badge explains the gap for five seconds (longer if requested in Android's
 accessibility settings), then shrinks to "Offline". It explains again after coverage returns
-and is lost or a new offline session starts.
+and is lost or a new offline session starts. With offline mode on and a connection, the
+badge adds "Go online": a tap switches offline mode off, and a snackbar can undo it.
 
 Sizes: routing tiles are large (a city region ~250 MB, a federal state 1–2 GB with its map).
 Downloads resume where they stopped but run only while the app is open. Valhalla maps a
@@ -1018,7 +1122,8 @@ touch data/offline-search/eval-server.stop
 Not offline: public transport, live traffic, photos and weather, aerial photos, the world
 overview outside the region, trips across two regions, places outside the downloaded regions. The routing engine on the phone is the server's of a
 slightly older version (3.9.2 against 3.9.3); the device test `OfflineRoutingTest` routes on
-real tiles and is the check to run after a Valhalla update on either side:
+real tiles and compares the three mode estimates with the routes the phone computes.
+Run it after a Valhalla update on either side.
 
 ```bash
 REGION=$'koeln\tKöln\t6.8,50.85,7.1,51.05' scripts/data/build-offline.sh koeln
@@ -1026,6 +1131,49 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
   -Pandroid.testInstrumentationRunnerArguments.class=org.openwebmap.app.OfflineRoutingTest \
   -Pandroid.testInstrumentationRunnerArguments.owmOffline=true
 ```
+
+### Areas around routes
+
+A trip by car that no downloaded region covers would be lost once the connection goes: no
+way round a closure, no way back to the route. So when such a trip starts (navigation, not a
+simulated drive, not in offline mode), or the connection comes back during one, the app
+downloads the area around its route: the map and routing tiles of the 0.25° cells within
+5 km of the route, at most 256 cells (a straight route crosses a cell about every 12 km, so
+that is some 2,500 km; a longer route gets the area of its first part). The server makes the files from its archives
+([the area around a route](#the-area-around-a-route)). The code is in
+`core/offline/RouteAreas.kt` (cells, which areas are kept) and `core/offline/RouteAreaStore.kt`
+(downloads, the list).
+
+- **Wi-Fi or mobile data.** On a connection Android calls unmetered (Wi-Fi), the area is
+  downloaded without asking. On mobile data the app asks first and shows the size, which is
+  the map plus the packed routing tiles: about 4.5 MB of map per cell, and near Ulm about
+  18 MB for the main roads' tiles over the cells alone. The app asks once per trip: after
+  "Not now" (or "Stop" on a download) it asks again on the next trip, not when the
+  connection comes back. A trip of 600 km is some 46 cells: about 200 MB of map, downloaded
+  without asking on Wi-Fi.
+- **Used like a region.** An area counts as a downloaded region for the map and the phone's
+  routes (`AppContainer.offlineAll`), but it covers only its cells, not its box
+  (`OfflineRegion.cells`). So a reroute without a connection works only while the detour
+  stays near the route. Where a region and an area overlap, the region is used (all its
+  roads, its extra POIs). A trip that a region or an area on the phone covers downloads
+  nothing; an area counts as used then.
+- **Kept: 3 areas, 8 days.** At most three areas are kept (a holiday's trips there and back
+  home), each until 8 days after the last trip that used it. A fourth area replaces the one
+  used longest ago. Settings → Offline maps lists them under "Around recent routes", with a
+  "Delete" for each and a "Stop" for the download in progress. They live in their own folder
+  (`areas/` beside the regions, with `areas.json`); the regions' store and list know nothing
+  of them.
+- **Not resumed across restarts.** A download runs while the app does (navigation keeps the
+  process alive). The next start of the app deletes what was begun. During the trip, a
+  download that was cut off (or a server that didn't answer) is tried again every minute
+  and when the connection comes back, from where it stopped (in a dead zone, Android often
+  still reports a connection). What the user said yes to goes on without asking again; a
+  download begun on Wi-Fi asks for the rest once the phone is on mobile data. The trip's
+  first route decides the area: a reroute doesn't make another one.
+
+Not with areas: offline search (areas have no index) and public transport. The car's
+"No offline map here" goes by the area's cells, not its box: on a diagonal route, much of the
+box has no map.
 
 ### Packed routing tiles
 
@@ -1079,6 +1227,35 @@ Unpacking keeps up with ~440 Mbit/s, more than a phone's network, so on a real n
 hides behind the download, and what counts is the 1077 MB not downloaded: 7.2 min at
 20 Mbit/s, 2.9 min at 50 Mbit/s, 1.4 min at 100 Mbit/s for Bayern (all regions: about 9 GB less,
 of 15 GB). Both downloads gave the same file (same SHA-256).
+
+### The area around a route
+
+A trip that no downloaded region covers is lost when the connection goes: the phone can't
+find a way round a closure, nor back to the route. The places service therefore also makes
+the files of the area around a route, from the same archives as the regions
+(`apps/places/src/offline-corridor.ts`, served under `/tiles/offline/corridor/`):
+
+- **Cells.** The area is a set of 0.25° cells, Valhalla's level-2 tiles (about 28 × 18 km
+  here; at most 256: a straight route with the cells within 5 km of it takes one about
+  every 12 km, so some 2,500 km). Their file name is
+  their ids in base 36, ascending, joined by `-` (one name per set of cells).
+- **`<cells>.json`** says what they are made of now: `built` (a hash of the archives'
+  names, sizes and times: another graph or map is another build), the cells' box, and
+  `mapBytes`, `routingBytes` (the tar) and `routingGzBytes`. Never from a cache.
+- **`<built>/<cells>.pmtiles`**, the basemap's tiles over the cells up to zoom 14: the same
+  tiles, in the same order, as `offline-virtual.py map` takes for a box (a port of it; Node's
+  zlib packs the directories into other bytes). About 4.5 MB per cell (Ehingen's four cells:
+  17.9 MB, 1,145 tiles).
+- **`<built>/<cells>.routing.tar.gz`**, the cells' routing tiles and the level-0 and level-1
+  tiles over them (motorways and main roads are only there, 27 and 18 MB unpacked near
+  Ulm), taken from the packed store as they are (each tile is a gzip member there, with its
+  tar header), then the tar's end. It unpacks to the tar `offline-virtual.py routing` would
+  write for the same tiles; only the packed file is offered.
+
+A build's files never change; once the archives are replaced, a download of the old build
+ends with 404 and starts over with the new one (as a region's does). Range requests,
+If-Range and HEAD work as for the regions' files. The recipes are made on request (the map's
+reads the basemap's directories, ~20 ms) and the last 16 maps' are kept.
 
 ## Not in the app yet
 

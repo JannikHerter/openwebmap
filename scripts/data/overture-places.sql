@@ -4,7 +4,7 @@
 --   places      the release's place files (parquet, a glob; S3 or local)
 --   osm         OSM's named places of the region as points, one JSON object a line
 --               (overture-osm.ts)
---   categories  CSV category,key,value,detail (overture-categories.ts)
+--   categories  CSV category,key,value,detail,search_only (overture-categories.ts)
 --   countries   the region's country codes ['DE', …]
 --   bbox        [west, south, east, north]
 --   out         the folder for places.geojsonl (tippecanoe), places.jsonl (geocoder) and stats.csv
@@ -65,10 +65,11 @@ WITH levels AS (
   -- (_null: the CSV's empty fields are NULL, and arg_max would skip them, giving a dropped
   -- category its parent's key and a detail-less one its parent's detail)
   SELECT l.id, arg_max_null(c.key, l.depth) AS key, arg_max_null(c.value, l.depth) AS value,
-         arg_max_null(c.detail, l.depth) AS detail
+         arg_max_null(c.detail, l.depth) AS detail,
+         arg_max_null(c.search_only, l.depth) = 'true' AS search_only
   FROM levels l JOIN categories c USING (category) GROUP BY l.id
 )
-SELECT c.*, p.key, p.value, nullif(p.detail, '') AS detail, norm(c.name) AS folded,
+SELECT c.*, p.key, p.value, nullif(p.detail, '') AS detail, p.search_only, norm(c.name) AS folded,
        words(c.name) AS name_words
 FROM candidates c JOIN picked p USING (id)
 WHERE p.key IS NOT NULL AND p.key <> '' AND c.dataset IN (SELECT dataset FROM licensed);
@@ -141,16 +142,19 @@ WHERE d < 200 AND (
 );
 
 -- 4. Overture's own doubles: its sources describe one place twice now and then (the same
---    dentist from Meta and BrightQuery). The surer one stays.
+--    dentist from Meta and BrightQuery). The one of a narrow category stays (a bank, not the
+--    same bank as a search-only "financial service"), else the surer one.
 CREATE TABLE not_in_osm AS SELECT * FROM ov ANTI JOIN duplicates USING (id);
 CREATE TABLE doubles AS
 SELECT DISTINCT b.id FROM (
-  SELECT id, folded, confidence, lon, lat, cell_y(lat) + dy AS cy, cell_x(lon) + dx AS cx
+  SELECT id, folded, search_only, confidence, lon, lat, cell_y(lat) + dy AS cy, cell_x(lon) + dx AS cx
   FROM not_in_osm CROSS JOIN neighbours
 ) a JOIN (
-  SELECT id, folded, confidence, lon, lat, cell_y(lat) AS cy, cell_x(lon) AS cx FROM not_in_osm
+  SELECT id, folded, search_only, confidence, lon, lat, cell_y(lat) AS cy, cell_x(lon) AS cx
+  FROM not_in_osm
 ) b USING (cy, cx)
-WHERE a.id <> b.id AND (a.confidence > b.confidence OR (a.confidence = b.confidence AND a.id < b.id))
+WHERE a.id <> b.id
+  AND (NOT a.search_only, a.confidence, b.id) > (NOT b.search_only, b.confidence, a.id)
   AND jaro_winkler_similarity(a.folded, b.folded) >= 0.9
   AND 6371000 * 2 * asin(sqrt(pow(sin(radians(b.lat - a.lat) / 2), 2)
         + cos(radians(a.lat)) * cos(radians(b.lat)) * pow(sin(radians(b.lon - a.lon) / 2), 2))) < 50;
@@ -165,7 +169,8 @@ COPY (
          map_from_entries(list_filter([
            {'k': 'kind', 'v': value}, {'k': 'kind_detail', 'v': detail}, {'k': 'name', 'v': name},
            {'k': 'overture', 'v': dataset}], lambda e: e.v IS NOT NULL)) AS properties
-  FROM new_places ORDER BY id
+  -- (the broad categories only in search: SEARCH_ONLY in overture-categories.ts)
+  FROM new_places WHERE NOT search_only ORDER BY id
 ) TO (getvariable('out') || '/places.geojsonl') (FORMAT json);
 
 -- Search: Photon dump lines without an OSM id (like the register house numbers). Overture's
@@ -196,10 +201,11 @@ COPY (
   SELECT dataset, count(*) AS candidates,
          count(*) FILTER (WHERE id IN (SELECT id FROM duplicates)) AS in_osm,
          count(*) FILTER (WHERE id IN (SELECT id FROM doubles)) AS doubles,
-         count(*) FILTER (WHERE id IN (SELECT id FROM new_places)) AS added
+         count(*) FILTER (WHERE id IN (SELECT id FROM new_places)) AS added,
+         count(*) FILTER (WHERE id IN (SELECT id FROM new_places WHERE search_only)) AS search_only
   FROM ov GROUP BY ALL
   UNION ALL
-  SELECT dataset, count(*), 0, 0, 0 FROM candidates
+  SELECT dataset, count(*), 0, 0, 0, 0 FROM candidates
   WHERE dataset NOT IN (SELECT dataset FROM licensed) GROUP BY ALL
   ORDER BY candidates DESC
 ) TO (getvariable('out') || '/stats.csv') (HEADER);

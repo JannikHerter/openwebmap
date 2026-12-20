@@ -54,7 +54,12 @@ if (
     "apps/android/app/src/main/java/org/openwebmap/app/core/geo/Region.kt",
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
+    "apps/android/scripts/compare-performance.ts",
     "apps/android/scripts/light-avd.sh",
+    // android-perf's verdict, on the web job's
+    "apps/android/scripts/host-bench-verdict.ts",
+    "apps/android/scripts/host-bench-compare.ts",
+    "apps/web/scripts/bench-verdict.ts",
     // download-addresses.sh runs the real converter and its register parsers.
     "apps/geocoder/addresses/convert.ts",
     "apps/geocoder/addresses/registers.ts",

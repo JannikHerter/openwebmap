@@ -66,7 +66,8 @@ it("keeps the country list, trip probes, offline areas and all three region boxe
     if (!trip) throw new Error(`missing trip for ${code}`);
     expect(countryAt(trip[1])).toBe(code);
     expect(countryAt(trip[2])).toBe(code);
-    expect(kotlin).toContain(`-> "${code}"`);
+    if (code !== "de") expect(kotlin).toContain(`Country("${code}",`);
+    else expect(kotlin).toContain('return "de"');
   }
   for (const [[a, b], [start, end]] of borders) {
     expect(trips[a]).toBeDefined();

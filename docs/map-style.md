@@ -166,11 +166,12 @@ and gets no shield.
   (`backdrop-roads_shields`), without the outlines: every road there is outside our countries.
   For DE + NL + BE + LU the tiles are ~190 MB (z7–15, 777k tiles), about 14 CPU minutes and
   ~2.4 GB RAM with 8 threads (2026-12-10); the style is 131 kB instead of 671 kB.
-- **The Android app keeps the expressions** (`export-native-style.ts`, `shields:
-  "expressions"`, so its styles stay as they were): its offline regions are basemap extracts
-  (`build-offline.sh`) without the shields' tiles. Switching it means a shields extract per
-  region and a second file in the app's offline map; whether that pays off there isn't
-  measured.
+- **Android uses the same shield tiles online**. The four styles from
+  `export-native-style.ts` share a separate `local-shields.json` with the original
+  expressions. Downloaded regions only contain basemap extracts, so Android uses these
+  expressions to draw their shields. It also falls back to them on a server that cannot
+  serve the shield archive. Both the phone and Android Auto remember this per server
+  until the app process restarts. No extra download is needed for offline regions.
 
 ## Place names
 
@@ -201,6 +202,15 @@ or a curve that starts above 5 cut to its first value), and the ground under the
 imagery (land use, water, earth) and the casings end there. Shields and one-way arrows keep
 their look. The Android app ships `satellite.json` and `satellite-dark.json`.
 
+## The lite map
+
+Where the browser draws WebGL on the CPU (no graphics driver, for example a Flatpak browser
+whose NVIDIA runtime is older than the driver) or with Settings → Map detail → Light, the map
+is simpler (`lite` in `buildStyle`). It is also drawn at Full HD at most while it moves, and
+with the screen's own pixels once it rests (up to 2560 × 1440, `sharpenAtRest` in
+`src/map/software.ts`). If labels look smeared at rest, check that first: Settings says when
+the CPU draws the map.
+
 ## Changing the style
 
 1. Edit `palette.ts`, `layers.ts`, `pois.ts` or `shields.ts`.
@@ -230,7 +240,9 @@ their look. The Android app ships `satellite.json` and `satellite-dark.json`.
    tile: for an expensive expression, also open a dense area (Köln at zoom 12) and see that
    the map finishes loading.
 
-The style must stay valid (`validateStyleMin`, tested) and under 681 kB (tested). It is built
+The style must stay valid (`validateStyleMin`, tested) and within its budgets: 140 kB for the
+web map, 681 kB for the Android app's, and its layer counts (`map.style.*` in
+`scripts/ci/perf-budgets.json`, CI's `budgets` job, development.md#performance-budgets). It is built
 in the browser, not downloaded, so the size is what MapLibre parses and compiles, once per
 worker (~60 ms for the shields), and what the Android app ships per look (50 kB gzipped).
 

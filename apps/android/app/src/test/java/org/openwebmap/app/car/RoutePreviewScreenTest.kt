@@ -53,6 +53,46 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
+    fun `the route draws before the road labels and the host gets one complete list`() {
+        renderer.ready()
+        val screen = show(RoutePreviewScreen(env, Target.Known(RUDOLFPLATZ)))
+        // The recorded route takes 30 ms, its road labels another 30.
+        idle(40)
+        assertEquals(2, renderer.routes.size)
+        assertTrue(screen.template().isLoading)
+        val line = renderer.routes.first().shape
+        val moves = renderer.cameraMoves
+        idle(1_000)
+        assertFalse(screen.template().isLoading)
+        assertSame(line, renderer.routes.first().shape)
+        assertEquals(moves, renderer.cameraMoves)
+    }
+
+    @Test
+    fun `switching servers removes an early preview and retry resolves the spoken destination again`() {
+        container.settings.update { it.copy(serverUrl = "https://first.example") }
+        renderer.ready()
+        val screen = show(RoutePreviewScreen(env, Target.Query("Rudolfplatz Köln")))
+        // Finding the destination and getting the line take 30 ms each. Labels are pending.
+        idle(70)
+        assertTrue(screen.template().isLoading)
+        assertTrue(renderer.routes.isNotEmpty())
+        val count = http.requests.size
+        container.settings.update { it.copy(serverUrl = "https://second.example") }
+        idle(500)
+        assertEquals("Routing is not available right now.", screen.problem())
+        assertTrue(renderer.routes.isEmpty())
+        assertTrue(renderer.markers.isEmpty())
+        assertEquals(count, http.requests.size)
+
+        screen.template().navigateAction!!.click()
+        idle(500)
+        assertTrue(http.requests.drop(count).first().startsWith("GET /api/search/api "))
+        assertEquals("Start", screen.template().navigateAction!!.title.toString())
+        assertTrue(renderer.routes.isNotEmpty())
+    }
+
+    @Test
     fun `routes with time, distance and their roads, drawn on the map`() {
         val screen = preview()
         val template = screen.template()

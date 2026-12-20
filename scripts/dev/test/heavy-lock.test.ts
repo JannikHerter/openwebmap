@@ -1,5 +1,5 @@
 // scripts/dev/heavy-lock.sh: slots in a temporary OWM_HEAVY_DIR.
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -77,12 +77,19 @@ function exitOf(child: ChildProcess) {
 }
 
 /** Starts a job that holds a slot until `release()`; resolves once it holds it. */
-async function holdSlot(extra: Record<string, string> = {}) {
+async function holdSlot(extra: Record<string, string> = {}, profile = "batch") {
   const started = join(dir, `started-${Math.random()}`);
   const releaseFile = join(dir, `release-${Math.random()}`);
   const child = spawn(
     SCRIPT,
-    ["--", "bash", "-c", `touch ${started}; until [ -e ${releaseFile} ]; do sleep 0.1; done`],
+    [
+      "--profile",
+      profile,
+      "--",
+      "bash",
+      "-c",
+      `touch ${started}; until [ -e ${releaseFile} ]; do sleep 0.1; done`,
+    ],
     { env: env(extra), stdio: "ignore" },
   );
   const exited = exitOf(child);
@@ -136,6 +143,36 @@ describe("heavy-lock.sh", () => {
     expect(existsSync(marker)).toBe(true);
   });
 
+  it("shares only enforced budgets and records each outcome without command arguments", async () => {
+    const small = machine(15629);
+    const holder = await holdSlot(small, "web");
+    const attempt = ["--timeout", "0", "--", "echo", "private-argument"];
+    try {
+      // The scope is optional on CI. Without it even a small job must take both locks.
+      const group = readFileSync(`/proc/${holder.child.pid}/cgroup`, "utf8").trim().split("0::")[1];
+      const memory = join("/sys/fs/cgroup", group ?? "", "memory.max");
+      const cpu = join("/sys/fs/cgroup", group ?? "", "cpu.max");
+      const capped =
+        group?.endsWith(`/owm-heavy-${holder.child.pid}.scope`) &&
+        existsSync(memory) &&
+        Number(readFileSync(memory, "utf8")) === 4096 * 1024 ** 2 &&
+        existsSync(cpu) &&
+        !readFileSync(cpu, "utf8").startsWith("max");
+      expect((await run(["--profile", "focused", ...attempt], small)).code).toBe(capped ? 0 : 75);
+      expect((await run(["--profile", "android", ...attempt], small)).code).toBe(75);
+      expect(
+        (await run(["--profile", "web", ...attempt], { ...small, XDG_RUNTIME_DIR: dir })).code,
+      ).toBe(75);
+    } finally {
+      await holder.release();
+    }
+    const metrics = readFileSync(join(dir, "heavy.tsv"), "utf8");
+    expect(metrics).toContain("\tandroid\t");
+    expect(metrics).toContain("\ttimeout\t0\t90\n");
+    expect(metrics).not.toContain("private-argument");
+    expect(metrics.trim().split("\n")).toHaveLength(4);
+  });
+
   it("waits for an older job in slot 2 even when slot 1 is free", async () => {
     const small = machine(16384);
     const twoSlots = { ...small, OWM_HEAVY_SLOTS: "2" };
@@ -163,10 +200,95 @@ describe("heavy-lock.sh", () => {
     }
   });
 
+  it("lets a capped focused run share a 16 GiB machine with one Android job", async () => {
+    const small = machine(15629);
+    // The side slot needs enforced limits (a systemd user scope), optional on CI.
+    const memoryMax = "cat /sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max";
+    const limits = await run(["--profile", "focused", "--", "bash", "-c", memoryMax], small);
+    // The output has the script's own messages too: the number is on a line of its own.
+    const capped = limits.out.split("\n").includes(String(3072 * 1024 ** 2));
+    const attempt = ["--timeout", "0", "--", "true"];
+    const android = await holdSlot(small, "android");
+    let side: Awaited<ReturnType<typeof holdSlot>> | undefined;
+    try {
+      expect((await run(["--profile", "web", ...attempt], small)).code).toBe(75);
+      expect((await run(["--profile", "batch", ...attempt], small)).code).toBe(75);
+      expect((await run(["--profile", "focused", ...attempt], small)).code).toBe(capped ? 0 : 75);
+      if (capped) {
+        side = await holdSlot(small, "focused");
+        const full = await run(["--profile", "focused", ...attempt], small);
+        expect(full.code).toBe(75);
+        expect(full.out).toContain("slot side: pid");
+      }
+    } finally {
+      await android.release();
+    }
+    if (!side) return;
+    // The Android job has ended. The focused run in the side slot counts: one more job.
+    const web = await holdSlot(small, "web");
+    try {
+      expect((await run(["--profile", "web", ...attempt], small)).code).toBe(75);
+    } finally {
+      await web.release();
+      await side.release();
+    }
+  });
+
+  it("refuses research jobs on machines with 16 GiB or less, even inside a job", async () => {
+    const small = machine(15629);
+    const marker = join(dir, "ran");
+    const attempt = ["--profile", "research", "--", "touch", marker];
+    const refused = await run(attempt, small);
+    expect(refused.code).toBe(69);
+    expect(refused.out).toContain("15629 MiB");
+    expect(refused.out).toContain("remote-build.sh");
+    expect((await run(["--", SCRIPT, ...attempt], small)).code).toBe(69);
+    expect(existsSync(marker)).toBe(false);
+    expect((await run(attempt, { ...small, OWM_HEAVY_RESEARCH: "1" })).code).toBe(0);
+    rmSync(marker);
+    expect((await run(attempt, machine(32768))).code).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  it("runs one research job at a time and lets other jobs pass one that waits", async () => {
+    const large = machine(32768);
+    const first = await holdSlot(large, "research");
+    const second = spawn(SCRIPT, ["--profile", "research", "--timeout", "20", "--", "true"], {
+      env: env(large),
+      stdio: "ignore",
+    });
+    const secondExit = exitOf(second);
+    try {
+      await waitUntil(() => tickets().length === 1, "the second research job didn't queue");
+      expect((await run(["--timeout", "0", "--", "true"], large)).code).toBe(0);
+    } finally {
+      await first.release();
+    }
+    expect(await secondExit).toBe(0);
+  });
+
   it("runs the command and passes on its exit status and output", async () => {
     const r = await run(["--", "bash", "-c", "echo hello; exit 3"]);
     expect(r.code).toBe(3);
     expect(r.out).toContain("hello");
+  });
+
+  it("knows the web tests behind own-network.sh (`test:e2e`)", async () => {
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "playwright"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const ownNetwork = resolve(import.meta.dirname, "../own-network.sh");
+    for (const workers of ["1", "3"]) {
+      const extra = { PATH: `${bin}:${process.env.PATH}`, OWM_E2E_WORKERS: workers };
+      // OWM_OWN_NETWORK=0: the command as it is, without a namespace
+      const r = await run(["--", ownNetwork, "playwright", "test"], {
+        ...extra,
+        OWM_OWN_NETWORK: "0",
+      });
+      expect(r.code).toBe(0);
+    }
+    const rows = readFileSync(join(dir, "heavy.tsv"), "utf8").trim().split("\n");
+    expect(rows.map((row) => row.split("\t")[1])).toEqual(["focused", "web"]);
   });
 
   it("gives up after --timeout when all slots are busy, naming the job that holds them", async () => {
@@ -175,7 +297,9 @@ describe("heavy-lock.sh", () => {
       const r = await run(["--slots", "1", "--timeout", "2", "--", "true"]);
       expect(r.code).toBe(75);
       expect(r.out).toContain("no free slot after 2s");
-      expect(r.out).toMatch(/slot 1: pid \d+ since .*: bash -c touch/);
+      expect(r.out).toMatch(
+        /slot 1: pid \d+ since .*, at most until \d\d:\d\d, in .*: bash -c touch/,
+      );
       expect(tickets()).toEqual([]);
     } finally {
       await holder.release();
@@ -498,7 +622,8 @@ describe("heavy-lock.sh", () => {
       wrapperEnv.BASH_ENV = join(dir, "pause.bash");
       writeFileSync(
         wrapperEnv.BASH_ENV,
-        `unset BASH_ENV
+        // Install on both invocations when heavy-lock re-execs in a systemd scope.
+        `if [[ $0 != *heavy-lock.sh ]]; then unset BASH_ENV; return; fi
 trap 'if [[ -n \${!:-} ]]; then trap - DEBUG; kill -STOP "$$"; fi' DEBUG\n`,
       );
     }
@@ -675,9 +800,93 @@ while :; do sleep 0.1; done`;
     await waitForFile(marker);
   });
 
+  describe("the watchdog", () => {
+    /** The rows of heavy.tsv, split into columns. */
+    function metrics() {
+      return readFileSync(join(dir, "heavy.tsv"), "utf8")
+        .trim()
+        .split("\n")
+        .map((row) => row.split("\t"));
+    }
+
+    // A minute of one second. Without a systemd scope it watches the job's process group.
+    const modes = [
+      ["its scope", {}],
+      ["its process group", { XDG_RUNTIME_DIR: "" }],
+    ] as const;
+    function watchEnv(mode: Record<string, string>) {
+      const e: Record<string, string> = { OWM_HEAVY_MINUTE: "1", OWM_HEAVY_SLOTS: "1" };
+      for (const [k, v] of Object.entries(mode)) e[k] = v || dir;
+      return e;
+    }
+
+    it.each(modes)(
+      "frees the slot of a job that has gone idle, for the next one (%s)",
+      async (_, mode) => {
+        const e = watchEnv(mode);
+        const info = join(dir, "slot-1.info");
+        const idle = run(["--idle", "2", "--", "bash", "-c", "sleep 300; echo not reached"], e);
+        await waitForFile(info);
+        const next = await run(["--timeout", "20", "--", "echo", "next"], e);
+        expect(next.code).toBe(0);
+        // Waiters see how long the job may keep the slot.
+        expect(next.out).toMatch(/slot 1: pid \d+ since .*, at most until \d\d:\d\d, in /);
+        expect(next.out).toContain("next");
+        const r = await idle;
+        expect(r.code).toBe(143);
+        expect(r.out).toContain("has used no CPU or I/O for 2 min: stopping it");
+        expect(r.out).not.toContain("not reached");
+        // exit status, stopped as idle, limit in minutes
+        expect(metrics()[0]?.slice(6)).toEqual(["143", "1", "90"]);
+        expect(metrics()[1]?.slice(6)).toEqual(["0", "0", "90"]);
+      },
+    );
+
+    // A job that waits for a download reads from a socket with hardly any CPU, one that
+    // boots an emulator uses CPU. Neither starts new processes here.
+    it.each([
+      [
+        "only reads and writes",
+        "exec 3<>fifo; for i in {1..20}; do printf '%131072s' x >/dev/null; read -t 0.25 -u 3; done; exit 0",
+      ],
+      ["only computes", "end=$((SECONDS + 5)); while ((SECONDS < end)); do :; done"],
+    ])("lets a job run that %s", async (_, job) => {
+      spawnSync("mkfifo", [join(dir, "fifo")]);
+      for (const [, mode] of modes) {
+        const r = await new Promise<number | null>((done) => {
+          const child = spawn(SCRIPT, ["--idle", "2", "--", "bash", "-c", job], {
+            cwd: dir,
+            env: env(watchEnv(mode)),
+            stdio: "ignore",
+          });
+          exitOf(child).then(done);
+        });
+        expect(r).toBe(0);
+      }
+      expect(metrics().map((row) => row[7])).toEqual(["0", "0"]);
+    });
+
+    it.each(modes)(
+      "stops a job at its hold limit, with SIGKILL if it ignores SIGTERM (%s)",
+      async (_, mode) => {
+        const e = { ...watchEnv(mode), OWM_HEAVY_GRACE: "1" };
+        const job = "trap '' TERM; while :; do sleep 0.1; done";
+        const r = await run(["--idle", "0", "--max-hold", "2", "--", "bash", "-c", job], e);
+        expect(r.code).toBe(137);
+        expect(r.out).toContain("until");
+        expect(r.out).toContain("held slot 1 for its limit of 2 min: stopping it");
+        expect(r.out).toContain("still running 1s after SIGTERM: killed it");
+        expect(metrics()[0]?.slice(6)).toEqual(["137", "2", "2"]);
+        expect((await run(["--timeout", "0", "--", "true"], e)).code).toBe(0);
+      },
+    );
+  });
+
   it("refuses wrong usage", async () => {
     expect((await run([])).code).toBe(64);
     expect((await run(["true"])).code).toBe(64);
     expect((await run(["--slots", "0", "--", "true"])).code).toBe(64);
+    expect((await run(["--max-hold", "0", "--", "true"])).code).toBe(64);
+    expect((await run(["--idle", "soon", "--", "true"])).code).toBe(64);
   });
 });

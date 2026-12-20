@@ -226,6 +226,17 @@ class PlacesApiTest {
     }
 
     @Test
+    fun `the full card and row use the gateway that supplied the place`() = runTest {
+        val source = "https://first.example/maps"
+        http.serverUrl = "https://second.example"
+        val path = "/api/places/v1/media"
+        http.on(path) { ok("""{"summary":"Cathedral"}""") }
+        assertEquals("Cathedral", api.media(dom, source)?.summary)
+        assertEquals("Cathedral", api.rowMedia(dom.tags, source)?.summary)
+        assertEquals(listOf(source, source), http.to(path).map { it.server })
+    }
+
+    @Test
     fun `a list row asks briefly and takes the first photo's thumbnail, its credit and Wikidata's line`() = runTest {
         http.on("/api/places/v1/media") {
             ok(

@@ -5,6 +5,12 @@
 # test". Gradle stays the check before a commit (docs/android.md#core-tests-without-gradle).
 #
 #   apps/android/scripts/core-test.sh [<test> …]
+#   apps/android/scripts/core-test.sh --bench [<scenario prefix> …]   # host timings, not device tests
+#   apps/android/scripts/core-test.sh --bench-build <folder>   # only build them: <folder>/run starts them
+#
+# --bench-build writes the compiled benchmarks to <folder>/bench.jar and a script <folder>/run
+# that runs them with the JVM settings of --bench (arguments as for --bench, plus --json). CI's
+# A/B job (scripts/ci/android-bench-ab.sh) builds two revisions with it and runs them in turns.
 #
 # <test>: a test class (NavigationSessionTest or org.openwebmap.app.core.nav.NavigationSessionTest),
 # a test file, or a folder of tests (app/src/test/java/org/openwebmap/app/core/nav). Without
@@ -17,7 +23,8 @@
 # - Versions: Kotlin, kotlinx, JUnit and OkHttp (core/ parses links with its HttpUrl) from
 #   gradle/libs.versions.toml, the compiler's own libraries from its POM files, all from
 #   ~/.gradle/caches. A version Gradle hasn't downloaded yet (after a dependency update): run
-#   a Gradle build once.
+#   a Gradle build once. A POM Gradle's cache lacks (its cleanup drops them, as on CI) is
+#   fetched from Maven Central (Google's mirror first) into the clone's owm-cache.
 # - Runs in app/ with app/src/test/resources on the classpath, as Gradle does.
 #   Worktrees of one clone reuse the jar for identical inputs. JUnit runs every time.
 set -euo pipefail
@@ -39,6 +46,9 @@ cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 main_src=app/src/main/java/org/openwebmap/app
 test_src=app/src/test/java/org/openwebmap/app
 out=build/core-test
+# shared by the worktrees of this clone: compiled jars, fetched POMs
+shared="$(git rev-parse --path-format=absolute --git-common-dir)/owm-cache"
+poms="$shared/poms"
 mkdir -p "$out"
 # one run at a time per checkout (they share build/core-test)
 exec 9>"$out/.lock"
@@ -78,6 +88,25 @@ pom_deps() { # <pom>: "group artifact version" of its compile/runtime dependenci
       if (s != "test" && s != "provided" && s != "import" && s != "system" && !o) print g, a, v
     }' "$1"
 }
+fetch_pom() { # <group> <artifact> <version>: a POM Gradle's cache lacks, from Maven Central
+  # Gradle reads dependencies from its own metadata store, and its cache cleanup drops POMs
+  # it didn't read (CI's cache, setup-gradle): without them the compiler misses its own
+  # dependencies. Only the POM, once per clone. Google's mirror of Central first: Central
+  # answers parallel CI jobs with 429 (Too Many Requests).
+  local f="$poms/$1/$2-$3.pom" path="${1//.//}/$2/$3/$2-$3.pom" mirror
+  if [[ ! -s $f ]]; then
+    mkdir -p "${f%/*}"
+    for mirror in https://maven-central.storage-download.googleapis.com/maven2 https://repo.maven.apache.org/maven2; do
+      if curl -fsSL --retry 3 -o "$f.$$" "$mirror/$path"; then
+        mv "$f.$$" "$f"
+        echo "core-test: fetched the POM of $1:$2:$3 (not in Gradle's cache)" >&2
+        break
+      fi
+    done
+    rm -f "$f.$$"
+  fi
+  if [[ -s $f ]]; then printf '%s' "$f"; fi
+}
 has_jar() { # <group> <artifact> <version>
   [[ -n "$(find "$cache/$1/$2/$3" -name "$2-$3.jar" -print -quit 2>/dev/null)" ]]
 }
@@ -111,6 +140,7 @@ classpath() { # <group:artifact:version> …: the jars with their dependencies; 
       jars+=("$(file_of "$g" "$a" "$v" jar)")
     fi
     pom="$(find "$cache/$g/$a/$v" -name "$a-$v.pom" -print -quit 2>/dev/null)"
+    [[ -n $pom ]] || pom="$(fetch_pom "$g" "$a" "$v")"
     [[ -n $pom ]] || continue
     while read -r dg da dv; do queue+=("$dg:$da:$dv"); done < <(pom_deps "$pom")
   done
@@ -147,6 +177,17 @@ mapfile -t main_files < <(plain_files "$main_src/core")
 
 # the chosen test files and the test packages they are in
 chosen=() classes=()
+bench=() build_dir=""
+if [[ ${1:-} == --bench-build ]]; then
+  (($# == 2)) || die "usage: core-test.sh --bench-build <folder>"
+  build_dir="$(cd "$here" && mkdir -p "$2" && cd "$2" && pwd -P)"
+  set -- --bench
+fi
+if [[ ${1:-} == --bench ]]; then
+  bench=(org.openwebmap.app.benchmarks.RunnerKt "${@:2}")
+  main_files+=("$main_src/map/StyleLayers.kt" app/src/androidTest/java/org/openwebmap/app/RouteReplay.kt benchmarks/*.kt)
+  set -- "$test_src/testing/Fakes.kt"
+fi
 class_of() { # <test file>: its class name
   local pkg
   pkg="$(sed -n 's/^package \([a-zA-Z0-9_.]*\).*/\1/p' "$1" | head -1)"
@@ -181,7 +222,7 @@ for f in "${test_files[@]}"; do compiled[$f]=1; done
 for f in "${chosen[@]}"; do
   [[ -n ${compiled[$f]:-} ]] && grep -q '@Test' "$f" && classes+=("$(class_of "$f")")
 done
-((${#classes[@]})) || die "no test class to run here among: $*"
+((${#classes[@]} + ${#bench[@]})) || die "no test class to run here among: $*"
 
 # --- compile -----------------------------------------------------------------------------
 args=(-nowarn -no-stdlib -no-reflect -jvm-target 17 -module-name app -Xplugin="$plugin" -cp "$libs_cp")
@@ -194,7 +235,7 @@ input_key() {
     sha256sum scripts/core-test.sh "${main_files[@]}" "${test_files[@]}"
   } | sha256sum | cut -d' ' -f1
 }
-store="$(git rev-parse --path-format=absolute --git-common-dir)/owm-cache/core-test"
+store="$shared/core-test"
 mkdir -p "$store"
 key="$(input_key)"
 jar="$store/$key.jar"
@@ -228,4 +269,22 @@ exec 8>&-
 
 # --- run ---------------------------------------------------------------------------------
 cd app
+bench_jvm=(-Xms512m -Xmx512m)
+if [[ -n $build_dir ]]; then
+  # a copy: the store drops jars after a week
+  cp "$jar" "$build_dir/bench.jar"
+  {
+    echo '#!/usr/bin/env bash'
+    echo "# the host benchmarks of $(git rev-parse --short HEAD 2>/dev/null || echo '?'), built by core-test.sh --bench-build"
+    printf 'cd %q && exec java' "$PWD"
+    printf ' %q' "${bench_jvm[@]}" -cp "$build_dir/bench.jar:$PWD/src/test/resources:$PWD/src/main/assets:$libs_cp" "${bench[0]}"
+    printf ' "$@"\n'
+  } >"$build_dir/run"
+  chmod +x "$build_dir/run"
+  echo "core-test: built $build_dir/run"
+  exit 0
+fi
+if ((${#bench[@]})); then
+  exec java "${bench_jvm[@]}" -cp "$jar:src/test/resources:src/main/assets:$libs_cp" "${bench[@]}"
+fi
 exec java -cp "$jar:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"

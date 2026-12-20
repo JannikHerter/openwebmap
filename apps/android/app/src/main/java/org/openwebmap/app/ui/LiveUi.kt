@@ -83,7 +83,10 @@ private fun LiveDot(on: Boolean) {
 
 /** The running (or stopping, or ended) share and a watched one, over the map. */
 @Composable
-fun LiveBanners(vm: AppViewModel, ui: UiState) {
+fun LiveBanners(vm: AppViewModel) {
+    // Keep updates to the watched share local to the banners. The map's search
+    // bar and shortcuts have no need to observe the rest of the screen state.
+    val ui by vm.ui.collectAsStateWithLifecycle()
     val share by vm.liveShare.collectAsStateWithLifecycle()
     share?.let { LiveShareCard(vm, it) }
     ui.liveView?.let { LiveViewCard(vm, it) }

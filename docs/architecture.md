@@ -114,7 +114,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   (`src/traffic/grid.ts`), so people looking at the same city ask for the same views, which
   the traffic service answers from memory until a poll changes them. "Traffic on this route" and the schedule of a
   trip planned ahead ask `/v1/events/along?line=<polyline>` for the events near the route
-  only, not its bounding box.
+  only, not its bounding box. The Android app's navigation also asks `closing=1` (only the
+  closures the router applies, up to 5 km around): its own router avoids those offline.
 - **Area card** (`src/ui/AreaCard.tsx`, on the start screen from zoom 9): the town in view,
   the weather now with official warnings, and how the traffic is. It asks only after the map
   has settled, each part on its own grid (`src/ui/area.ts`): the name per ~2 km cell (one

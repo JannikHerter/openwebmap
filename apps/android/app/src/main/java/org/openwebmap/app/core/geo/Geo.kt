@@ -82,12 +82,32 @@ data class Snap(
  * metres per stretch, as `cumulative` counts them.
  */
 fun snapToLine(line: List<LngLat>, p: LngLat, fromM: Double = 0.0): Snap? {
-    if (line.size < 2) return null
+    if (fromM <= 0) return nearest(line, p, 0, line.lastIndex, null)
+    val metres = cumulative(line)
+    val first = firstSegment(metres, fromM)
+    if (first >= line.lastIndex) return null
+    // Only the first segment can be clipped by the lower bound.
+    val length = distanceM(line[first], line[first + 1])
+    val start = if (length == 0.0) 0.0 else max(0.0, (fromM - metres[first]) / length)
+    return nearest(line, p, first, line.lastIndex, metres, start)
+}
+
+private fun nearest(
+    line: List<LngLat>,
+    p: LngLat,
+    first: Int,
+    end: Int,
+    metres: DoubleArray?,
+    start: Double = 0.0,
+): Snap? {
     val kx = cos(p.lat * RAD) * R * RAD
     val ky = R * RAD
-    var best: Snap? = null
-    var along = 0.0
-    for (i in 0 until line.size - 1) {
+    var best = -1
+    var distance = Double.POSITIVE_INFINITY
+    var x = 0.0
+    var y = 0.0
+    var fraction = 0.0
+    for (i in first until end) {
         val a = line[i]
         val b = line[i + 1]
         val ax = (a.lon - p.lon) * kx
@@ -95,25 +115,59 @@ fun snapToLine(line: List<LngLat>, p: LngLat, fromM: Double = 0.0): Snap? {
         val dx = (b.lon - p.lon) * kx - ax
         val dy = (b.lat - p.lat) * ky - ay
         val len2 = dx * dx + dy * dy
-        // along the line in the same metres as `cumulative` (the flat projection around `p` is
-        // only for the nearest point and its distance: on a long line it is kilometres off)
-        val segLen = distanceM(a, b)
-        // only the line from `fromM` on
-        if (along + segLen < fromM) {
-            along += segLen
-            continue
-        }
-        val tMin = if (segLen == 0.0) 0.0 else max(0.0, (fromM - along) / segLen)
+        val tMin = if (i == first) start else 0.0
         val t = if (len2 == 0.0) 0.0 else max(tMin, min(1.0, -(ax * dx + ay * dy) / len2))
         val px = ax + dx * t
         val py = ay + dy * t
         val d = hypot(px, py)
-        if (best == null || d < best.distanceM) {
-            best = Snap(i, LngLat(p.lon + px / kx, p.lat + py / ky), d, along + segLen * t)
+        if (best < 0 || d < distance) {
+            best = i
+            distance = d
+            x = px
+            y = py
+            fraction = t
+            if (d == 0.0) break
         }
-        along += segLen
     }
-    return best
+    if (best < 0) return null
+    // Only the winning projection needs its distance along the line. Use the same
+    // great-circle metres as cumulative, never the projected length.
+    val before = metres?.get(best) ?: lineLength(line.subList(0, best + 1))
+    val along = before + distanceM(line[best], line[best + 1]) * fraction
+    return Snap(best, LngLat(p.lon + x / kx, p.lat + y / ky), distance, along)
+}
+
+/**
+ * Repeated lookups near a route (traffic checks, places along it). Rule out whole groups
+ * of segments by their bounds, then snap in route order with exactly the same projection,
+ * cumulative metres and tie-breaking as [snapToLine]. Neighbouring groups share a vertex.
+ */
+internal class LineIndex(val shape: List<LngLat>, private val metres: DoubleArray = cumulative(shape)) {
+    private val bounds = (0 until shape.lastIndex step BLOCK).map { first ->
+        bboxOf(shape.subList(first, min(shape.size, first + BLOCK + 1)))
+    }
+
+    fun near(p: LngLat, maxM: Double): Snap? {
+        val kx = cos(p.lat * RAD) * R * RAD
+        val ky = R * RAD
+        var best: Snap? = null
+        for (i in bounds.indices) {
+            val box = bounds[i]
+            // Only a coarse test. Leave a little room for rounding at a box edge.
+            val radius = (best?.distanceM ?: maxM) + 1e-6
+            if ((box.south - p.lat) * ky > radius || (p.lat - box.north) * ky > radius ||
+                (box.west - p.lon) * kx > radius || (p.lon - box.east) * kx > radius
+            ) continue
+            val first = i * BLOCK
+            val at = nearest(shape, p, first, min(shape.lastIndex, first + BLOCK), metres) ?: continue
+            if (at.distanceM <= maxM && (best == null || at.distanceM < best.distanceM)) best = at
+        }
+        return best
+    }
+
+    private companion object {
+        const val BLOCK = 24
+    }
 }
 
 /** Cumulative distance at each vertex. */
@@ -131,20 +185,27 @@ fun lineLength(line: List<LngLat>): Double {
 
 data class PointOnLine(val point: LngLat, val index: Int)
 
+/** First segment whose end reaches [meters], or the last vertex if the line ends sooner. */
+internal fun firstSegment(cum: DoubleArray, meters: Double): Int {
+    var lo = 0
+    var hi = cum.lastIndex
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (cum[mid + 1] >= meters) hi = mid else lo = mid + 1
+    }
+    return lo
+}
+
 /** Point at a given distance along the line. */
 fun pointAlong(line: List<LngLat>, cum: DoubleArray, meters: Double): PointOnLine {
     if (meters <= 0) return PointOnLine(line.first(), 0)
-    for (i in 1 until line.size) {
-        val c = cum[i]
-        if (c >= meters) {
-            val prev = cum[i - 1]
-            val f = if (c == prev) 0.0 else (meters - prev) / (c - prev)
-            val a = line[i - 1]
-            val b = line[i]
-            return PointOnLine(LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f), i - 1)
-        }
-    }
-    return PointOnLine(line.last(), max(0, line.size - 2))
+    val i = firstSegment(cum, meters)
+    if (i >= line.lastIndex) return PointOnLine(line.last(), max(0, line.size - 2))
+    val len = cum[i + 1] - cum[i]
+    val f = if (len == 0.0) 0.0 else (meters - cum[i]) / len
+    val a = line[i]
+    val b = line[i + 1]
+    return PointOnLine(LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f), i)
 }
 
 fun bboxOf(line: List<LngLat>): BBox {

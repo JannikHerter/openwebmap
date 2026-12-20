@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RefreshRoute } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
@@ -113,7 +113,8 @@ function UrlSync() {
               ? nearbyTitle(state.anchor)
               : t("nearby")
           : "";
-  useEffect(() => {
+  // The card's Back button needs its history entry as soon as the card is visible.
+  useLayoutEffect(() => {
     const url = urlFromState(state);
     const page = pageKey(state);
     const entry = { owm: snapshotOf(state) };
@@ -164,6 +165,23 @@ function SearchBar() {
     return incoming && "query" in incoming ? incoming.query : undefined;
   });
 
+  // Use the list's existing entry so browser Back doesn't reopen the card we just left.
+  const closePlace = useCallback(() => {
+    if (state.nearbyList) window.history.back();
+    else dispatch({ type: "closePlace" });
+  }, [state.nearbyList, dispatch]);
+
+  function goBack() {
+    if (view === "place") return closePlace();
+    // A list around a place returns to that place. "Near me" has no place card.
+    if (view === "category" && anchor && !anchor.isMyLocation)
+      return dispatch({ type: "showPlace", place: anchor });
+    if (view === "category" && areaFrom) return dispatch({ type: "backFromArea" });
+    if (view === "reach" && place) return dispatch({ type: "showPlace", place });
+    if (view === "addPlace") return dispatch({ type: "closeAddPlace" });
+    dispatch({ type: "home" });
+  }
+
   // Escape closes a place card, like its back button (not while typing or in a panel/popup)
   useEffect(() => {
     if (view !== "place") return;
@@ -174,11 +192,11 @@ function SearchBar() {
         return;
       // a native dialog closes on Escape itself; the card behind it stays
       if (document.querySelector("dialog[open]")) return;
-      dispatch({ type: "closePlace" });
+      closePlace();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, dispatch]);
+  }, [view, closePlace]);
 
   return (
     <div className="search-bar">
@@ -215,20 +233,7 @@ function SearchBar() {
               className="icon-button"
               aria-label={t("back")}
               title={t("back")}
-              onClick={() =>
-                // nearby/reach view opened from a place: back goes to that place; an area
-                // searched from its list: back to that list (as on Android)
-                // ("pizza near me": around the user, no place to go back to)
-                view === "category" && anchor && !anchor.isMyLocation
-                  ? dispatch({ type: "showPlace", place: anchor })
-                  : view === "category" && areaFrom
-                    ? dispatch({ type: "backFromArea" })
-                    : view === "reach" && place
-                      ? dispatch({ type: "showPlace", place })
-                      : view === "addPlace"
-                        ? dispatch({ type: "closeAddPlace" })
-                        : dispatch({ type: view === "place" ? "closePlace" : "home" })
-              }
+              onClick={goBack}
             >
               <Icon name="back" />
             </button>

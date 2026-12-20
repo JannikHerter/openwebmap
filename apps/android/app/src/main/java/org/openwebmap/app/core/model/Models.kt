@@ -204,6 +204,11 @@ data class Route(
      */
     val timeRestricted: Boolean = false,
     /**
+     * No way round a live closure (a road closed for roadworks, the only one to the
+     * destination): this route passes it. Shown with a warning, never taken by itself.
+     */
+    val passesClosure: Boolean = false,
+    /**
      * The phone's own router answered (a downloaded region, see `RoutingHttp`): the times are
      * without live traffic, and closures are not known to it.
      */

@@ -185,12 +185,15 @@ fun localized(names: Map<String, String>, lang: String, precedence: Boolean): St
 }
 
 /** Web-mercator tile of a point (store.rs `tile`). */
-fun tile(lon: Double, lat: Double, z: Int): Pair<Int, Int> {
+fun tile(lon: Double, lat: Double, z: Int): Pair<Int, Int> = tileXY(lon, lat, z) { x, y -> x to y }
+
+/** Let the region cache pack a candidate's tile without a Pair or boxed integers. */
+internal inline fun <T> tileXY(lon: Double, lat: Double, z: Int, result: (Int, Int) -> T): T {
     val n = (1L shl z).toDouble()
     val la = lat.coerceIn(-85.0511, 85.0511)
     val x = floor((lon + 180.0) / 360.0 * n).coerceIn(0.0, n - 1.0)
     val y = floor((1.0 - asinh(tan(Math.toRadians(la))) / Math.PI) / 2.0 * n).coerceIn(0.0, n - 1.0)
-    return x.toInt() to y.toInt()
+    return result(x.toInt(), y.toInt())
 }
 
 const val REV_ZOOM = 16
@@ -403,6 +406,11 @@ internal object W {
      * place otherwise: as exact, only a tie goes to the name in the request language (search.rs)
      */
     const val LOCAL_EXACT = 0.999
+    /**
+     * reranker score of a query that is a former name (old_name): as a current name that starts
+     * with it, below 0.95, so without the bonuses of an exact name (search.rs)
+     */
+    const val OLD_EXACT = 0.9
     const val SPLIT = 0.2
     const val POSTCODE = 0.3
     val PRE = doubleArrayOf(0.0, 3.0, 6.0, 10.0)
@@ -787,7 +795,10 @@ class OfflineSearch(val index: RegionIndex) {
      * written apart); `phrases`: the words written apart, which must be next to each other in the
      * name in this order ("rastatter strasse"; "Hermann-Müller-Würtz-Straße" is no "müller strasse").
      */
-    private inner class Ctx(val words: List<String>, val lastPartial: Boolean, val typing: Int, val phrases: List<List<String>>, val sets: Sets)
+    private inner class Ctx(val words: List<String>, val lastPartial: Boolean, val typing: Int, val phrases: List<List<String>>, val sets: Sets) {
+        // The typo retry scores against the same word frequencies as the exact search.
+        val frequencies by lazy { idf(this) }
+    }
 
     /**
      * The typo search's candidates: each long enough word as typed or within Photon's edit
@@ -838,12 +849,12 @@ class OfflineSearch(val index: RegionIndex) {
         val list = index.words()
         val out = IntList(256)
         if (last) {
-            for (v in oneEditAway(w, list.alphabet)) {
+            for (v in oneEditAway(w, list::lettersAfter)) {
                 val r = list.startingWith(v)
                 for (id in r) out.add(id)
             }
         } else if (max == 1) {
-            for (v in oneEditAway(w, list.alphabet)) list.find(v).let { if (it >= 0) out.add(it) }
+            for (v in oneEditAway(w, list::lettersAfter)) list.find(v).let { if (it >= 0) out.add(it) }
         }
         if (max >= 2) out.addAll(trigramNeighbours(w, max))
         return sortedDistinct(out.toArray())
@@ -951,7 +962,7 @@ class OfflineSearch(val index: RegionIndex) {
                 var best: Pair<Int, String>? = null
                 for (x in set) {
                     val full = editDistance(w, x, max, false)
-                    val pre = if (last) editDistance(w, x, 1, true) else null
+                    val pre = if (full == null && last) editDistance(w, x, 1, true) else null
                     val d = full ?: pre ?: continue
                     val cand = d to x
                     if (best == null || d < best.first || (d == best.first && x < best.second)) best = cand
@@ -999,8 +1010,11 @@ class OfflineSearch(val index: RegionIndex) {
         vw: View,
     ): Double {
         var best = rerank(RerankQuery(corrected.joinToString(" ")), vw)
+        // With just one name, the correction using all names already used precisely this one.
+        if (names.size == 1) return best
         for (n in names) {
             val (_, byName) = matches(words, lastPartial, wordSet(listOf(n)), ctxWords, true)
+            if (byName == corrected) continue
             best = max(best, rerank(RerankQuery(byName.joinToString(" ")), vw))
         }
         return best
@@ -1031,9 +1045,11 @@ class OfflineSearch(val index: RegionIndex) {
         return listOf(lang, "default").mapNotNull { c[it] }.map(::normPhrase)
     }
 
+    private data class Address(val parts: List<Int>, val postcode: String?, val country: String)
+
     /** The rescoring terms (build.rs rescoring_terms): address parts, postcode, country. */
-    private fun terms(info: DocInfo): MutableList<String> {
-        val out = ArrayList<String>()
+    private fun terms(info: DocInfo): List<String> {
+        val out = HashSet<String>()
         for (id in info.parts) index.part(id)?.values?.forEach { out += normPhrase(it) }
         info.postcode?.let {
             out += normPhrase(it)
@@ -1042,32 +1058,37 @@ class OfflineSearch(val index: RegionIndex) {
         val cc = info.countryCode.lowercase()
         index.countries[cc]?.values?.forEach { out += normPhrase(it) }
         out += cc
-        return out.filter { it.isNotEmpty() }.distinct().sortedWith(::compareBytes).toMutableList()
+        out.remove("")
+        return out.sortedWith(::compareBytes)
     }
 
-    private fun view(id: Int, info: DocInfo, lang: String): View {
+    private fun view(id: Int, info: DocInfo, lang: String, terms: List<String>, countries: List<String>): View {
         val secondary = ArrayList<String>()
         for (k in listOf("default", "alt")) {
-            info.names[k]?.let { n -> secondary.addAll(n.split(';').map(::normPhrase).filter { it.isNotEmpty() }) }
+            val n = info.names[k] ?: continue
+            for (part in n.split(';')) normPhrase(part).takeIf { it.isNotEmpty() }?.let { secondary += it }
         }
-        val name = localized(info.names, lang, true)?.let(::normPhrase)
+        val raw = localized(info.names, lang, true)
+        val name = raw?.let(::normPhrase)
         val others = ArrayList<String>()
         for ((k, v) in info.names.entries.sortedBy { it.key }) {
-            if (k == "default" || k == "alt") continue
+            if (k == "default" || k == "alt" || k == "old" || v == raw) continue
             val n = normPhrase(v)
             if (n != name && n !in secondary && n !in others) others += n
         }
+        val old = info.names["old"]?.split(';')?.map(::normPhrase).orEmpty()
         return View(
             name = name,
             secondary = secondary,
             others = others,
+            old = old,
             housenumber = info.housenumber?.let(::normPhrase),
             street = info.street?.let { localized(it, lang, false) }?.let(::normPhrase),
-            terms = terms(info),
+            terms = terms,
             countryCode = info.countryCode.lowercase(),
-            countryNames = countryNames(info.countryCode, lang),
+            countryNames = countries,
             importance = index.importance(id),
-            local = info.names["default"]?.let(::normPhrase)?.takeIf { it.isNotEmpty() },
+            local = info.names["default"]?.let { if (it == raw) name else normPhrase(it) }?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -1076,7 +1097,8 @@ class OfflineSearch(val index: RegionIndex) {
         if (!q.norm.contains(' ')) return false
         val qq = " ${q.norm} "
         val ownP = " $own "
-        return names.map(::normPhrase).any { n ->
+        return names.any {
+            val n = normPhrase(it)
             val pat = " $n "
             n.isNotEmpty() && qq.contains(pat) && !ownP.contains(pat)
         }
@@ -1141,6 +1163,7 @@ class OfflineSearch(val index: RegionIndex) {
         short: Boolean,
         fuzzy: Boolean,
     ): Scored {
+        if (found.isEmpty()) return Scored(emptyList(), false, false, emptySet())
         // the house numbers typed, each with its readings in order: "12a" and 12 for "12 a",
         // "14/1", "14-1", 14 and 1 for "14 1" (a number read with the next word is one number with
         // it); (number, reading)
@@ -1153,7 +1176,7 @@ class OfflineSearch(val index: RegionIndex) {
         val qq = " ${q.norm} "
         val codes = airportCodesCount(p)
         val wimp = if (bias != null) p.scale else 1.0
-        val idf = idf(ctx)
+        val idf = ctx.frequencies
         val allWords = idf.nameWord.sum()
         fun sel(text: Double, rr: Double, imp: Double, lon: Double, lat: Double, other: Boolean): Double {
             var s = W.SEL_TEXT * text + W.SEL_RERANK * rr + W.SEL_FACTOR * wimp * imp
@@ -1176,6 +1199,10 @@ class OfflineSearch(val index: RegionIndex) {
         val kept = streets.sortedWith(order).take(preN) + rest.sortedWith(order).take(preN)
         val cands = ArrayList<Cand>(preN * 2)
         val offPhrase = HashSet<Int>()
+        // Places around the map often share the same address parts in every language. Fold and
+        // sort them once per query, reusing the result for matching words and reranking.
+        val addresses = HashMap<Address, List<String>>()
+        val countries = HashMap<String, List<String>>()
         for (pr in kept) {
             val id = pr.id
             val fl = pr.f
@@ -1196,8 +1223,10 @@ class OfflineSearch(val index: RegionIndex) {
             }
             val nameWords = wordSet(info.names.values)
             val ctxWords = wordSet(info.street?.values.orEmpty())
-            val terms = terms(info)
-            for (t in terms) ctxWords.addAll(t.split(' '))
+            val address = Address(info.parts.asList(), info.postcode, info.countryCode)
+            val terms = addresses.getOrPut(address) { terms(info) }
+            val country = countries.getOrPut(info.countryCode) { countryNames(info.countryCode, p.lang) }
+            for (t in terms) if (' ' in t) ctxWords.addAll(t.split(' ')) else ctxWords += t
             val (m, corrected) = matches(ctx.words, ctx.lastPartial, nameWords, ctxWords, fuzzy)
             val cov = coverage(m, ctx.lastPartial)
             val textSel = idf.score(m, ctx.lastPartial)
@@ -1233,16 +1262,15 @@ class OfflineSearch(val index: RegionIndex) {
                 }
                 for (i in his.distinct().sorted()) {
                     val h = index.housenumbers(id)[i]
-                    val vw = view(id, info, p.lang)
-                    vw.street = vw.name
-                    vw.name = null
-                    vw.secondary.clear()
-                    vw.others.clear()
-                    vw.housenumber = normPhrase(h.text)
-                    index.postcodeText(h.postcode)?.let { pc ->
-                        vw.terms += normPhrase(pc)
-                        vw.terms += normPostcode(pc)
-                    }
+                    val pc = index.postcodeText(h.postcode)
+                    val vw = View(
+                        housenumber = normPhrase(h.text),
+                        street = localized(info.names, p.lang, true)?.let(::normPhrase),
+                        terms = if (pc == null) terms else terms + listOf(normPhrase(pc), normPostcode(pc)),
+                        countryCode = info.countryCode.lowercase(),
+                        countryNames = country,
+                        importance = imp,
+                    )
                     val rr = rerank(q, vw)
                     val streetName = vw.street.orEmpty()
                     val hkey = "$streetName ${vw.housenumber.orEmpty()}"
@@ -1274,21 +1302,21 @@ class OfflineSearch(val index: RegionIndex) {
                 }
             }
             val other = index.kind(id) == 8
-            val vw = view(id, info, p.lang)
+            val vw = view(id, info, p.lang, terms, country)
             val pcHit = flags and F_POSTCODE != 0 && info.names["default"]?.let { n ->
                 val pc = normPostcode(n)
                 ctx.words.any { it == pc } || normPostcode(ctx.words.joinToString("")).startsWith(pc)
             } == true
             val rr0 = if (fuzzy && corrected != ctx.words) typoRerank(ctx.words, corrected, ctx.lastPartial, info.names.values, ctxWords, vw) else rerank(q, vw)
-            val nameN = info.names["default"]?.let(::normPhrase).orEmpty()
+            val nameN = vw.local.orEmpty()
             val all = m.all { it == Match.NAME_WORD || it == Match.NAME_PREFIX || it == Match.CTX_WORD || it == Match.CTX_PREFIX }
             val rr = if (pcHit) rr0 + W.POSTCODE else rr0
-            val starts = q.norm.isNotEmpty() && (listOfNotNull(vw.name) + vw.secondary + vw.others).any { it.startsWith(q.norm) }
+            val starts = q.norm.isNotEmpty() && (listOfNotNull(vw.name) + vw.secondary + vw.others + vw.old).any { it.startsWith(q.norm) }
             cands += Cand(
                 Target(id), lon, lat, imp, cov, textDone, rr,
                 sel(textSel, rr, imp, lon, lat, other) + (if (starts) W.SEL_START else 0.0) + (if (rr >= 0.95) W.SEL_EXACT else 0.0),
                 all = all, other = other,
-                group = featureClass(info.osm, k)?.let { c -> info.names["default"]?.let { normPhrase(it) to c } },
+                group = featureClass(info.osm, k)?.let { c -> info.names["default"]?.let { nameN to c } },
                 city = cityNamed(info, q, nameN),
                 key = nameN,
             )
@@ -1323,12 +1351,14 @@ class OfflineSearch(val index: RegionIndex) {
             for (c in cands) if (c.city && !c.target.isHn) best[c.key]?.let { c.imp = it }
         }
         // a named place whose name is the address before the bare house at that address
-        val named = cands.filter { !it.target.isHn }.map { Triple(normPhrase(it.key), it.lon, it.lat) }
         val shadowed = HashSet<Int>()
-        for ((i, c) in cands.withIndex()) {
-            if (!c.target.isHn) continue
-            val k = normPhrase(c.key)
-            if (named.any { (n, lon, lat) -> n == k && distKm(lon, lat, c.lon, c.lat) < 0.2 }) shadowed += i
+        if (cands.any { it.target.isHn }) {
+            val named = cands.filter { !it.target.isHn }.map { Triple(normPhrase(it.key), it.lon, it.lat) }
+            for ((i, c) in cands.withIndex()) {
+                if (!c.target.isHn) continue
+                val k = normPhrase(c.key)
+                if (named.any { (n, lon, lat) -> n == k && distKm(lon, lat, c.lon, c.lat) < 0.2 }) shadowed += i
+            }
         }
         val maxCov = max(cands.take(head).maxOfOrNull { it.cov } ?: 0.0, 1e-9)
         val maxTx = max(cands.take(head).maxOfOrNull { it.tx } ?: 0.0, 1e-9)
@@ -1591,13 +1621,15 @@ class OfflineSearch(val index: RegionIndex) {
 
 /** Rust's `str` comparison: by UTF-8 bytes (house numbers are sorted that way in the index). */
 internal fun compareBytes(a: String, b: String): Int {
-    val x = a.toByteArray()
-    val y = b.toByteArray()
-    for (i in 0 until min(x.size, y.size)) {
-        val c = (x[i].toInt() and 0xFF) - (y[i].toInt() and 0xFF)
-        if (c != 0) return c
+    // UTF-8 sorts in code point order, including supplementary characters.
+    var i = 0
+    while (i < a.length && i < b.length) {
+        val x = a.codePointAt(i)
+        val y = b.codePointAt(i)
+        if (x != y) return x - y
+        i += Character.charCount(x)
     }
-    return x.size - y.size
+    return a.length - b.length
 }
 
 /** Ids in at least `required` of the ascending lists, ascending. */
@@ -1633,23 +1665,37 @@ internal fun atLeast(lists: List<IntArray>, required: Int): IntArray {
 }
 
 /**
- * `w` and every string one edit from it (a character left out, changed, put in, or two
- * neighbours swapped), with the characters of `alphabet`.
+ * One character deleted, changed, inserted or swapped with its neighbour. For a change or an
+ * insertion the prefix before it stays the same, so only try letters seen there in the index.
  */
-internal fun oneEditAway(w: String, alphabet: IntArray): Set<String> {
+internal fun oneEditAway(w: String, lettersAfter: (String) -> IntArray): Set<String> {
     val a = w.codePoints().toArray()
+    val edit = IntArray(a.size + 1)
     val out = LinkedHashSet<String>()
     out += w
-    fun add(cps: IntArray) {
-        out += String(cps, 0, cps.size)
-    }
-    for (i in a.indices) {
-        add(a.copyOfRange(0, i) + a.copyOfRange(i + 1, a.size))
-        if (i + 1 < a.size && a[i] != a[i + 1]) add(a.copyOf().also { it[i] = a[i + 1]; it[i + 1] = a[i] })
-        for (c in alphabet) if (c != a[i]) add(a.copyOf().also { it[i] = c })
-    }
     for (i in 0..a.size) {
-        for (c in alphabet) add(a.copyOfRange(0, i) + intArrayOf(c) + a.copyOfRange(i, a.size))
+        val letters = lettersAfter(String(a, 0, i))
+        a.copyInto(edit, endIndex = i)
+        if (i < a.size) {
+            a.copyInto(edit, i, i + 1)
+            out += String(edit, 0, a.size - 1)
+            a.copyInto(edit, i, i)
+            if (i + 1 < a.size && a[i] != a[i + 1]) {
+                edit[i] = a[i + 1]
+                edit[i + 1] = a[i]
+                out += String(edit, 0, a.size)
+                edit[i + 1] = a[i + 1]
+            }
+            for (c in letters) if (c != a[i]) {
+                edit[i] = c
+                out += String(edit, 0, a.size)
+            }
+        }
+        a.copyInto(edit, i + 1, i)
+        for (c in letters) {
+            edit[i] = c
+            out += String(edit, 0, edit.size)
+        }
     }
     return out
 }
