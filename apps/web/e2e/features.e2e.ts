@@ -2766,10 +2766,19 @@ test("short windows keep the map buttons clear of the categories", async ({ page
 test("landscape navigation keeps the rotated map controls above the trip bar", async ({ page }) => {
   // Start on a phone so the map credits are collapsed, leaving room for both zoom buttons.
   await page.setViewportSize({ width: 684, height: 384 });
-  await page.addInitScript(() =>
-    localStorage.setItem("owm:map-layers", JSON.stringify({ air: true })),
-  );
-  await page.goto(COLOGNE_DUESSELDORF.replace("?", "?simulate=1&"));
+  await page.addInitScript(() => {
+    localStorage.setItem("owm:map-layers", JSON.stringify({ air: true }));
+    // The first street in Cologne turns the map. Stay there: the simulated drive
+    // redraws it every second, slowing trial clicks to several seconds each on CI.
+    navigator.geolocation.watchPosition = (fix) => {
+      fix({
+        coords: { longitude: 6.9603, latitude: 50.9375, accuracy: 5, speed: 0 },
+        timestamp: Date.now(),
+      } as GeolocationPosition);
+      return 1;
+    };
+  });
+  await page.goto(COLOGNE_DUESSELDORF);
   await page.locator(".start-button").click({ timeout: 20_000 });
   await expect(page.locator(".navigation")).toBeVisible();
   await expect(page.locator(".air-legend")).toBeVisible();
