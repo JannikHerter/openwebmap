@@ -702,6 +702,7 @@ class OfflineRegionsTest {
         val response = routing.postJson("/api/route/route", request)
         assertEquals("through", response.body)
         assertTrue(response.local)
+        assertTrue(response.retriedWithoutClosures)
         assertEquals(2, bodies.size)
         assertEquals(emptyList<LngLat>(), excluded(bodies.last()))
     }

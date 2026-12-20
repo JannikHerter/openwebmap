@@ -649,6 +649,7 @@
     <string name="showFewer">Minder tonen</string>
     <string name="floorUnknown">Verdieping onbekend</string>
     <string name="floorPlan">Plattegrond</string>
+    <string name="placeTime">Reistijd vanaf mijn locatie</string>
     <string name="travelGuide">Reisgids</string>
     <string name="sourceInLanguage">%1$s (in het %2$s)</string>
     <string name="reviews">Beoordelingen</string>
