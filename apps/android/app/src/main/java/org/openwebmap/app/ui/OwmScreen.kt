@@ -879,7 +879,7 @@ private fun MapEffects(
     val liveName = stringResource(R.string.liveLocation)
     // the list's places that pass its filters, as the list shows them (web: CategoryPanel.tsx `visible`)
     // (the markers: which places, not their order, so `nearestFirst` and `categoryAt` aren't keys)
-    val categoryShown = remember(ui.categoryPlaces, ui.openOnly, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
+    val categoryShown = remember(ui.categoryPlaces, ui.nearbyHours, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
     // a shared list's places: while its panel is open, also under a place opened from it
     val sharedShown = sharedList?.places.orEmpty().takeIf { Panel.SHARED_LIST in ui.stack && (ui.panel == Panel.SHARED_LIST || ui.panel == Panel.PLACE) }.orEmpty()
     LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace) {

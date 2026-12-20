@@ -212,6 +212,11 @@
     <string name="routeAreaDelete">Gebied rond een route verwijderen</string>
     <string name="openingHours">Openingstijden</string>
     <string name="openNow">Nu geopend</string>
+    <string name="openAt">Open om…</string>
+    <string name="openAtTime">Open %1$s %2$s</string>
+    <string name="openAtHint">Kies een dag en de plaatselijke tijd. Je ziet alleen plekken met overeenkomende openingstijden.</string>
+    <string name="clearHours">Tijdfilter wissen</string>
+    <string name="noKnownOpen">Er zijn geen passende plekken bekend die dan open zijn.</string>
     <string name="opensAt">opent om %1$s</string>
     <string name="options">Opties</string>
     <string name="optionsOn">%1$s actief</string>

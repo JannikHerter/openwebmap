@@ -212,6 +212,11 @@
     <string name="routeAreaDelete">Supprimer la zone autour d\'un itinéraire</string>
     <string name="openingHours">Horaires d\'ouverture</string>
     <string name="openNow">Ouvert</string>
+    <string name="openAt">Ouvert à…</string>
+    <string name="openAtTime">Ouvert %1$s à %2$s</string>
+    <string name="openAtHint">Choisissez le jour et l’heure locale du lieu. Seuls les lieux dont les horaires correspondent sont affichés.</string>
+    <string name="clearHours">Effacer le filtre horaire</string>
+    <string name="noKnownOpen">Aucun lieu correspondant n’est indiqué comme ouvert à cette heure.</string>
     <string name="opensAt">ouvre à %1$s</string>
     <string name="options">Options</string>
     <string name="optionsOn">actives : %1$s</string>

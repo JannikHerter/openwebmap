@@ -414,8 +414,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   web app's `charging/` and `parking/`): the charging and parking lists add the stations of the
   NL and LU feeds and the car parks with live counts that the search index doesn't have, and
   show "2 of 4 free" or "12 spaces free" under each row; a card asks again every minute
-  (chargers) or two (car parks) while it is on the screen. The lists filter by "open now"
-  (simple hours only, as the card's "open now") and, for charging, by plug and fast charging
+  (chargers) or two (car parks) while it is on the screen. All nearby lists filter by "Open now"
+  or a day and hour in the coming week on the place’s clock. Both require opening hours the
+  app can read. The selected time stays on the phone. If the nearest 50 places have fewer
+  than three matches at that hour, the app also looks for less common kinds nearby, e.g.
+  takeaways among restaurants. Charging stations also filter by plug and fast charging
   (`core/model/ChargerFilters.kt`, the web app's `charging/filters.ts`), and offer "Search this
   area" once the map was moved by hand.
 - **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is

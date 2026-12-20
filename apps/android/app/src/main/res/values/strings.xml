@@ -218,6 +218,11 @@
     <string name="routeAreaDelete">Delete the area around a route</string>
     <string name="openingHours">Opening hours</string>
     <string name="openNow">Open now</string>
+    <string name="openAt">Open at…</string>
+    <string name="openAtTime">Open %1$s %2$s</string>
+    <string name="openAtHint">Choose a day and time at the place. Only places with matching published hours are shown.</string>
+    <string name="clearHours">Clear hours filter</string>
+    <string name="noKnownOpen">No matching places are known to be open at this time.</string>
     <string name="opensAt">opens %1$s</string>
     <string name="options">Options</string>
     <string name="optionsOn">%1$s on</string>
