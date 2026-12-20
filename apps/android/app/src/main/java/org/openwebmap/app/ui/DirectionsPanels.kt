@@ -147,8 +147,8 @@ internal fun clockTime(context: Context, at: Long): String = DateFormat.getTimeF
  * "17:50 – 18:26", with the day in front when it is not today's ("Mon 05:57 – 08:42"): the
  * next connection from a village may be the day after tomorrow's.
  */
-internal fun clockSpan(context: Context, start: Long, end: Long, now: Long = System.currentTimeMillis()): String {
-    val span = "${clockTime(context, start)} – ${clockTime(context, end)}"
+internal fun clockSpan(context: Context, start: Long, end: Long? = null, now: Long = System.currentTimeMillis()): String {
+    val span = clockTime(context, start) + (end?.let { " – ${clockTime(context, it)}" } ?: "")
     val day = Calendar.getInstance().apply { timeInMillis = start }
     val today = Calendar.getInstance().apply { timeInMillis = now }
     val sameDay = day.get(Calendar.YEAR) == today.get(Calendar.YEAR) && day.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)

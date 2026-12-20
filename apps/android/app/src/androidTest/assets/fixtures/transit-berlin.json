@@ -1,0 +1,141 @@
+{
+  "itineraries": [
+    {
+      "duration": 660,
+      "startTime": "2026-12-20T09:40:00Z",
+      "endTime": "2026-12-20T09:51:00Z",
+      "legs": [
+        {
+          "mode": "WALK",
+          "startTime": "2026-12-20T09:40:00Z",
+          "endTime": "2026-12-20T09:41:00Z",
+          "duration": 60,
+          "distance": 7,
+          "from": {
+            "name": "START",
+            "lat": 52.52508,
+            "lon": 13.3694
+          },
+          "to": {
+            "stopId": "de_de:11000:900003201:3:54",
+            "name": "S+U Berlin Hauptbahnhof",
+            "parentId": "de_de:11000:900003201",
+            "track": "15",
+            "lat": 52.525147000000004,
+            "lon": 13.369354000000001,
+            "description": "S-Bahnsteig Gleis 15"
+          }
+        },
+        {
+          "mode": "SUBURBAN",
+          "startTime": "2026-12-20T09:41:00Z",
+          "endTime": "2026-12-20T09:47:00Z",
+          "duration": 360,
+          "from": {
+            "stopId": "de_de:11000:900003201:3:54",
+            "name": "S+U Berlin Hauptbahnhof",
+            "parentId": "de_de:11000:900003201",
+            "track": "15",
+            "lat": 52.525147000000004,
+            "lon": 13.369354000000001,
+            "description": "S-Bahnsteig Gleis 15"
+          },
+          "to": {
+            "stopId": "de_de:11000:900100003:2:52",
+            "name": "S+U Alexanderplatz Bhf (Berlin)",
+            "parentId": "de_de:11000:900100003",
+            "lat": 52.52152,
+            "lon": 13.411226,
+            "description": "S-Bahnsteig Gleis 3"
+          },
+          "displayName": "S5",
+          "headsign": "S Strausberg Nord",
+          "routeColor": "eb7405"
+        },
+        {
+          "mode": "WALK",
+          "startTime": "2026-12-20T09:47:00Z",
+          "endTime": "2026-12-20T09:51:00Z",
+          "duration": 240,
+          "distance": 217,
+          "from": {
+            "stopId": "de_de:11000:900100003:2:52",
+            "name": "S+U Alexanderplatz Bhf (Berlin)",
+            "parentId": "de_de:11000:900100003",
+            "lat": 52.52152,
+            "lon": 13.411226,
+            "description": "S-Bahnsteig Gleis 3"
+          },
+          "to": {
+            "name": "END",
+            "lat": 52.5219,
+            "lon": 13.4132
+          }
+        }
+      ]
+    },
+    {
+      "duration": 720,
+      "startTime": "2026-12-20T09:43:00Z",
+      "endTime": "2026-12-20T09:55:00Z",
+      "legs": [
+        {
+          "mode": "WALK",
+          "startTime": "2026-12-20T09:43:00Z",
+          "endTime": "2026-12-20T09:45:00Z",
+          "duration": 120,
+          "distance": 92,
+          "from": {
+            "name": "START",
+            "lat": 52.52508,
+            "lon": 13.3694
+          },
+          "to": {
+            "stopId": "de_de:11000:900003201_G",
+            "name": "S+U Berlin Hauptbahnhof",
+            "lat": 52.52559200000001,
+            "lon": 13.369545000000002
+          }
+        },
+        {
+          "mode": "REGIONAL_RAIL",
+          "startTime": "2026-12-20T09:45:00Z",
+          "endTime": "2026-12-20T09:51:00Z",
+          "duration": 360,
+          "from": {
+            "stopId": "de_de:11000:900003201_G",
+            "name": "S+U Berlin Hauptbahnhof",
+            "lat": 52.52559200000001,
+            "lon": 13.369545000000002
+          },
+          "to": {
+            "stopId": "de_de:11000:900100003:1",
+            "name": "S+U Alexanderplatz Bhf (Berlin)",
+            "lat": 52.521480999999994,
+            "lon": 13.410960999999999
+          },
+          "displayName": "RE7",
+          "headsign": "Brand, Tropical Islands Bhf"
+        },
+        {
+          "mode": "WALK",
+          "startTime": "2026-12-20T09:51:00Z",
+          "endTime": "2026-12-20T09:55:00Z",
+          "duration": 240,
+          "distance": 229,
+          "from": {
+            "stopId": "de_de:11000:900100003:1",
+            "name": "S+U Alexanderplatz Bhf (Berlin)",
+            "lat": 52.521480999999994,
+            "lon": 13.410960999999999
+          },
+          "to": {
+            "name": "END",
+            "lat": 52.5219,
+            "lon": 13.4132
+          }
+        }
+      ]
+    }
+  ]
+}

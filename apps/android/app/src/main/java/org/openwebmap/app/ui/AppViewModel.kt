@@ -64,6 +64,7 @@ import org.openwebmap.app.core.api.StreetPictureRef
 import org.openwebmap.app.core.api.StreetResult
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
+import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
 import org.openwebmap.app.core.api.insertIndex
@@ -534,6 +535,8 @@ data class UiState(
     val timeline: TimelineDay? = null,
 ) {
     val panel: Panel get() = stack.last()
+    val arrivalDeadline get() = tripTime.takeIf { arriveBy }
+    val defaultTrip get() = transit?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: transit?.walk
     val route: Route? get() = routes.getOrNull(selectedRoute)
     val transit get() = transitSearch?.results
 
@@ -3694,8 +3697,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun fitTransit() {
         // what the map shows: the first connection, or the walk when there is none
-        val plan = _ui.value.transit ?: return
-        val shape = (plan.itineraries.firstOrNull() ?: plan.walk)?.legs?.flatMap { it.shape } ?: return
+        val shape = _ui.value.defaultTrip?.legs?.flatMap { it.shape } ?: return
         if (shape.size >= 2) _camera.trySend(CameraCommand.Fit(bboxOf(shape)))
     }
 

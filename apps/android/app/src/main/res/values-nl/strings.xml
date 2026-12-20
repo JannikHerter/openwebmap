@@ -91,6 +91,7 @@
     <string name="departAt">Vertrek %1$s</string>
     <string name="departLabel">Vertrek om…</string>
     <string name="departures">Vertrektijden</string>
+    <string name="journeyTimes">Hele reis · %1$s</string>
     <string name="departuresStale">Kon niet worden bijgewerkt: tijden kunnen gewijzigd zijn.</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>

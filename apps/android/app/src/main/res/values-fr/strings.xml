@@ -91,6 +91,7 @@
     <string name="departAt">Départ %1$s</string>
     <string name="departLabel">Départ à…</string>
     <string name="departures">Départs</string>
+    <string name="journeyTimes">Trajet complet · %1$s</string>
     <string name="departuresStale">Mise à jour impossible : les horaires ont pu changer.</string>
     <string name="destinationLeft">sur la gauche</string>
     <string name="destinationRight">sur la droite</string>

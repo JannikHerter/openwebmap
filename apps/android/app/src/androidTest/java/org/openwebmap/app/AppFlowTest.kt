@@ -2125,6 +2125,37 @@ class AppFlowTest {
     }
 
     @Test
+    fun switchingDeparturesReplacesTheWalkAndRideTogether() {
+        org.junit.Assume.assumeFalse("the recorded connections", live)
+        fakeHttp().transitPlan = "transit-berlin.json"
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("journeyDepartures")
+        assertEquals(0, shown("itinerary-1"))
+        waitForText("RE 7")
+        scrollToInSheet("journeyDepartures")
+        saveScreen("transit-group")
+        tap("itinerary-0")
+        waitForText("S Strausberg Nord")
+        tap("journeyDepartures")
+        waitForTag("journeyDeparture-1")
+        compose.onNodeWithTag("journeyDeparture-0").assertIsSelected()
+        saveScreen("transit-departures")
+        tap("journeyDeparture-1")
+        compose.waitUntil(5_000) { shown("journeyDeparture-1") == 0 }
+        waitForText("Tropical Islands")
+        val selected = vm().ui.value.itinerary!!
+        assertEquals("RE 7", selected.legs[1].line)
+        assertEquals(120.0, selected.legs.first().durationS, 0.0)
+        assertNull(selected.legs[1].from.track)
+        pressBack()
+        waitForTag("itinerary-0")
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         org.junit.Assume.assumeFalse("the recorded connections", live)
         launch()
