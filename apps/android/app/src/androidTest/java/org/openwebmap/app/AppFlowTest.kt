@@ -4,6 +4,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -2744,20 +2745,31 @@ class AppFlowTest {
         fun reading() = total.fetchSemanticsNode().config[SemanticsProperties.Text].single().text
         total.assertTextEquals("0 m")
         compose.onNodeWithTag("measureAdd").assertIsNotEnabled()
+        // MapLibre checks the pressure ratio between moves. Compose's performTouchInput
+        // leaves both pressures at zero, so send a finger with pressure to the MapView.
+        val view = onMap { _, view -> view }
+        val downTime = android.os.SystemClock.uptimeMillis()
+        var time = downTime
+        fun touch(action: Int, step: Int) {
+            val x = view.width * 0.75f - step * 6f * view.resources.displayMetrics.density
+            val event = MotionEvent.obtain(downTime, time, action, x, view.height * 0.25f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+            time += 16
+        }
         // Keep the finger down across two moves. Waiting for camera idle would miss both.
-        val root = compose.onNodeWithTag("root")
-        root.performTouchInput {
-            down(Offset(width * 0.75f, height * 0.25f))
-            repeat(8) { moveBy(Offset(-6.dp.toPx(), 0f)) }
+        compose.runOnIdle {
+            touch(MotionEvent.ACTION_DOWN, 0)
+            for (step in 1..8) touch(MotionEvent.ACTION_MOVE, step)
         }
         compose.waitUntil(5_000) { reading() != "0 m" }
         val first = reading()
-        root.performTouchInput { repeat(8) { moveBy(Offset(-6.dp.toPx(), 0f)) } }
+        compose.runOnIdle { for (step in 9..16) touch(MotionEvent.ACTION_MOVE, step) }
         compose.waitUntil(5_000) { reading() != first }
-        root.performTouchInput {
+        compose.runOnIdle {
             // End the gesture at rest, without a fling.
-            repeat(10) { moveBy(Offset.Zero) }
-            up()
+            repeat(10) { touch(MotionEvent.ACTION_MOVE, 16) }
+            touch(MotionEvent.ACTION_UP, 16)
         }
         assertEquals(1, vm.ui.value.measure?.size)
         compose.onNodeWithTag("measureUndo").assertIsNotEnabled()
