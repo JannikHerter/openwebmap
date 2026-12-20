@@ -114,6 +114,7 @@ import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.EnergySaving
+import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
@@ -248,6 +249,17 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             // an Outing's time is its Approach's
             if (prefs.transit || prefs.mode == TravelMode.CAR || ui.outing != null) WhenChip(ui.tripTime, ui.arriveBy, onTime = vm::setTripTime)
             OptionsChip(count = activeOptions(prefs), open = card == DirectionsCard.OPTIONS) { toggle(DirectionsCard.OPTIONS) }
+            if (prefs.transit) {
+                val count = prefs.preferredModes.size
+                DisclosureChip(
+                    label = stringResource(R.string.transitModes),
+                    open = card == DirectionsCard.MODES,
+                    onClick = { toggle(DirectionsCard.MODES) },
+                    modifier = Modifier.testTag("transitModes"),
+                    count = count,
+                    countLabel = if (count > 0) stringResource(R.string.optionsOn, count.toString()) else null,
+                )
+            }
             // GBFS is a snapshot for a trip now, between two points. A transit search can
             // still have a direct ride when it found no connections.
             val rentalTrip = if (prefs.transit) {
@@ -275,6 +287,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             }
         }
         DirectionsCardBox(card == DirectionsCard.OPTIONS) { OptionsCard(vm, prefs) }
+        DirectionsCardBox(card == DirectionsCard.MODES && prefs.transit) { TransitModes(vm, prefs.preferredModes) }
         DirectionsCardBox(card == DirectionsCard.TOOLS && !prefs.transit) { TripTools(vm, ui, prefs) }
         // its place is always there, so the panel keeps its height when the line comes and goes
         Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(4.dp)) {
@@ -296,6 +309,13 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transitPartlyUncovered"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (ui.transitSearch?.preferredModesMissing == true) {
+                    Text(
+                        stringResource(R.string.transitModesUnavailable),
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
                 TransitResults(vm, ui)
@@ -337,7 +357,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
 }
 
 /** The cards the chips under the mode tabs open (one at a time). */
-private enum class DirectionsCard { OPTIONS, TOOLS }
+private enum class DirectionsCard { OPTIONS, TOOLS, MODES }
 
 /** A card under the chips: it unfolds and folds. */
 @Composable
@@ -459,6 +479,31 @@ private fun OptionsChip(count: Int, open: Boolean, onClick: () -> Unit) {
         countLabel = if (count > 0) stringResource(R.string.optionsOn, count.toString()) else null,
         icon = R.drawable.ic_tune,
     )
+}
+
+private val transitModes = listOf(
+    VehicleKind.SUBWAY to R.string.ptSubway,
+    VehicleKind.TRAM to R.string.ptTram,
+    VehicleKind.TRAIN to R.string.ptRail,
+    VehicleKind.BUS to R.string.ptBus,
+)
+
+@Composable
+private fun TransitModes(vm: AppViewModel, preferred: Set<VehicleKind>) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(stringResource(R.string.transitModesNote), style = MaterialTheme.typography.bodyMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((mode, label) in transitModes) {
+                FilterChip(
+                    selected = mode in preferred,
+                    onClick = { vm.togglePreferredMode(mode) },
+                    label = { Text(stringResource(label)) },
+                    leadingIcon = { OwmIcon(mode.icon, null, size = 18.dp) },
+                    modifier = Modifier.testTag("prefer-${mode.name}"),
+                )
+            }
+        }
+    }
 }
 
 /** Public transport: step-free, local and regional trains only, shared bikes and scooters (web: TransitOptions). */

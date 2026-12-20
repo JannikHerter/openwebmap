@@ -426,7 +426,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   start and there is no position to make it the destination. Under the mode tabs one row of pill
   chips, each opening its card below (one at a time): "When" by car and public transport (a
   menu: leave now, depart at, arrive by; then a date chip), "Options" (its count when some are
-  on; the chips wrap inside the card, none is out of sight) and "Trip tools".
+  on; the chips wrap inside the card, none is out of sight) and "Trip tools". On public
+  transport the third chip is "Modes". The phone puts trips using any preferred mode
+  (metro, tram, train or bus) first, keeping mixed trips and alternatives in the results.
+  The choice stays on the phone and leaves the plan request unchanged.
 - **Undo**: removing a saved place from the list, or clearing the recent places, can be taken
   back from the snackbar.
 - **Tapping the map** (as the web app's `map/MapInteractions.tsx`): a labelled place opens its
