@@ -958,6 +958,28 @@ class AppFlowTest {
         }
     }
 
+    @Test
+    @RecordedOnly("holds the speed limits of the recorded drive to Düsseldorf")
+    fun theSignAppearsAfterStartWithoutWaitingForAnotherPosition() {
+        val limits = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        fakeHttp().limitsHeld = limits
+        launch()
+        val vm = vm()
+        scenario!!.onActivity { vm.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        waitForTag("route-0")
+        // 396 m along the recorded route, past the car park with no limit in the map.
+        val at = checkNotNull(vm.ui.value.route).shape[30]
+        runBlocking { (app.container.location as FakeLocation).moveTo(at) }
+        tap("startButton")
+        waitForTag("navSpeed")
+        val sign = compose.onNodeWithContentDescription(app.getString(R.string.speedLimit, 50))
+        sign.assertDoesNotExist()
+        limits.complete(Unit)
+        compose.waitUntil(10_000) { sign.isDisplayed() }
+        assertEquals(at, app.container.navigation.state.value?.fix?.lngLat)
+    }
+
     private fun startGuidanceFromSearch() {
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")

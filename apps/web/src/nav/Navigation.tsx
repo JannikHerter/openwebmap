@@ -315,21 +315,31 @@ function useWakeLock() {
 
 /** Speed limits + lanes for the route being navigated (motorised modes only). */
 function useRouteDetails(route: Guidance | undefined): RouteDetails | undefined {
-  const [details, setDetails] = useState<RouteDetails | undefined>();
   // A late route label or comparison time doesn't change the roads the router must match.
   const { shape, costing, maneuvers } = route ?? {};
+  const trace = useMemo(
+    () =>
+      shape && maneuvers && costing && isMotorised(costing)
+        ? { shape, costing, maneuvers }
+        : undefined,
+    [shape, costing, maneuvers],
+  );
+  const [result, setResult] = useState<{ trace: typeof trace; details: RouteDetails }>();
   useEffect(() => {
-    setDetails(undefined);
-    if (!shape || !maneuvers || !costing || !isMotorised(costing)) return;
+    if (!trace) return;
     const controller = new AbortController();
-    fetchRouteDetails({ shape, costing, maneuvers }, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) setDetails(result);
-      })
+    const publish = (details: RouteDetails) => {
+      if (!controller.signal.aborted) setResult({ trace, details });
+    };
+    fetchRouteDetails(trace, controller.signal, (speedLimits) =>
+      publish({ speedLimits, lanes: new Map() }),
+    )
+      .then(publish)
       .catch(() => {});
     return () => controller.abort();
-  }, [shape, costing, maneuvers]);
-  return details;
+  }, [trace]);
+  // Even the first render after a reroute (before effect cleanup) needs the new road's signs.
+  return result?.trace === trace ? result?.details : undefined;
 }
 
 /** "Exit 16 · A 3 A 4 · Oberhausen / Frankfurt" under the instruction. */
@@ -1000,7 +1010,9 @@ export function Navigation() {
   const next = progress?.next;
   const destination = waypoints[waypoints.length - 1];
   const limit =
-    details && progress ? speedLimitAt(details.speedLimits, progress.snap.alongM) : undefined;
+    details && progress && !gps.problem && progress.snap.distanceM <= OFF_ROUTE_M
+      ? speedLimitAt(details.speedLimits, progress.snap.alongM)
+      : undefined;
   const lanes =
     details && progress && progress.distanceToNext < 2000
       ? details.lanes.get(progress.nextIndex)

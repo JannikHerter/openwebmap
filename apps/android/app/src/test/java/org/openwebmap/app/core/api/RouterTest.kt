@@ -1647,6 +1647,30 @@ class RouterTest {
         assertEquals(lineLength(firstPiece) + 10_000, spans[1].toM, 1.0)
     }
 
+    @Test
+    fun `an early limit survives an overlapping match and a missing piece without filling the gap`() = runTest {
+        val shape = (50..54).map { LngLat(7.0, it.toDouble()) }
+        val route = routeFixture("route/koeln-car.json").copy(shape = shape, costing = "truck")
+        http.on("/api/route/trace_attributes") {
+            when (http.requests.size) {
+                1 -> ok("""{"edges":[{"speed_limit":80,"length":112}]}""")
+                2 -> ok("""{"edges":[{"speed_limit":50,"length":110}]}""")
+                3 -> throw ApiException("timeout")
+                else -> ok("""{"edges":[{"speed_limit":"unlimited","length":1}]}""")
+            }
+        }
+        val snapshots = mutableListOf<List<SpeedLimitSpan>>()
+        val spans = router.speedLimits(route) { snapshots += it }
+        assertEquals(4, http.requests.size)
+        assertTrue(http.requests.all { it.json["costing"].text == "truck" })
+        assertEquals(listOf(80, 50, null), spans.map { it.kph })
+        assertEquals(listOf(spans.take(1), spans.take(2), spans), snapshots)
+        for (prefix in snapshots) assertEquals(80, speedLimitAt(prefix, 111_500.0).kph)
+        assertEquals(50, speedLimitAt(spans, 112_000.0).kph)
+        assertFalse(speedLimitAt(spans, 300_000.0).known)
+        assertEquals(SpeedLimit(true, null), speedLimitAt(spans, 334_000.0))
+    }
+
     // ---- "via" labels ----
 
     // Freiburg → Konstanz: both routes were "via B31, B33"; the second turns off at Hüfingen

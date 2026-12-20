@@ -15,6 +15,7 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
       });
       const requests: string[] = [];
       const starts: number[] = [];
+      let finishReroute!: () => void;
       let bikeOffline = false;
       const send = window.fetch;
       window.fetch = async (input, init) => {
@@ -32,6 +33,11 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
           if (body.exclude_locations) return Response.json({ error_code: 442 }, { status: 400 });
           if (body.alternates) starts.push(body.locations[0].lon);
           requests.push(body.alternates ? "main" : body.costing);
+          if (body.alternates && requests.includes("limits")) {
+            await new Promise<void>((resolve) => {
+              finishReroute = resolve;
+            });
+          }
           if (body.costing === "bicycle" && bikeOffline) throw new TypeError("offline");
           if (body.costing === "pedestrian") await wait;
           if (body.costing !== "auto") return Response.json({ trip: { summary: { time: 600 } } });
@@ -44,13 +50,25 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
         }
         if (input === "/api/route/trace_route") {
           requests.push("lanes");
-          return Response.json({ matchings: [] });
+          if (starts.length > 1) return Response.json({ matchings: [] });
+          await wait;
+          const intersection = {
+            location: [9.40294, 48.234266], // the first turn, onto Im Brünnle
+            lanes: [
+              { indications: ["left"], valid: false },
+              { indications: ["right"], valid: true },
+            ],
+          };
+          const steps = [{ intersections: [intersection] }];
+          return Response.json({ matchings: [{ legs: [{ steps }] }] });
         }
         if (input === "/api/route/trace_attributes") {
           const attrs: string[] = JSON.parse(String(init?.body)).filters.attributes;
           if (attrs.includes("edge.speed_limit")) {
             requests.push("limits");
-            return Response.json({ edges: [{ speed_limit: 75, length: 38 }] });
+            return Response.json({
+              edges: [{ speed_limit: starts.length > 1 ? 30 : 75, length: 38 }],
+            });
           }
           if (attrs.includes("edge.names")) {
             await wait;
@@ -65,6 +83,7 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
         requests,
         starts,
         release,
+        finishReroute: () => finishReroute(),
         setOffline: (offline: boolean) => {
           bikeOffline = offline;
         },
@@ -197,24 +216,29 @@ test("a dropped pin routes before its address arrives and keeps a new edit", asy
 
 test("a late pin name does not count as another GPS fix toward a reroute", async ({ page }) => {
   const { pending, release } = await routeToPin(page);
-  await pending.evaluate(({ release }) => release());
   // Start off the planned route. A different speed lets us see each position arrive.
   const gps = await page.evaluateHandle(() => {
-    let send: (speed: number) => void;
+    let send: (speed: number, onRoute?: boolean) => void;
     navigator.geolocation.watchPosition = (fix) => {
-      send = (speed) =>
+      send = (speed, onRoute) =>
         fix({
           timestamp: Date.now(),
-          coords: { latitude: 48.2, longitude: 9.33 + speed / 100000, speed, accuracy: 2 },
+          coords: {
+            latitude: onRoute ? 48.23447 : 48.2,
+            longitude: onRoute ? 9.402801 : 9.33 + speed / 100000,
+            speed,
+            accuracy: 2,
+          },
         } as GeolocationPosition);
       send(10);
       return 1;
     };
-    return (speed: number) => send(speed);
+    return (speed: number, onRoute?: boolean) => send(speed, onRoute);
   });
   await page.getByRole("button", { name: "Start", exact: true }).click();
   const speed = page.locator(".speedometer");
   await expect(speed).toContainText("36");
+  await expect(page.locator(".speed-sign")).toHaveCount(0);
   release();
   await expect(page).toHaveURL(/Named(?:\+|%20)stop/);
   await gps.evaluate((send) => send(20));
@@ -222,6 +246,18 @@ test("a late pin name does not count as another GPS fix toward a reroute", async
   await gps.evaluate((send) => send(30));
   // The new route starts from the third fix, never the second one.
   await expect.poll(() => pending.evaluate(({ starts }) => starts[1])).toBeCloseTo(9.3303, 5);
+  // Back on the original road while the reroute is pending, its limit applies again.
+  await gps.evaluate((send) => send(5, true));
+  await expect(page.locator(".nav-status")).toBeVisible();
+  await expect(page.locator(".speed-sign")).toHaveText("75");
+  await pending.evaluate(({ finishReroute }) => finishReroute());
+  await expect(page.locator(".speed-sign")).toHaveText("30");
+  // The old route's lanes finally arrive, completing its details (75 km/h).
+  await pending.evaluate(({ release }) => release());
+  await gps.evaluate((send) => send(10, true));
+  await expect(speed).toContainText("36");
+  await expect(page.locator(".speed-sign")).toHaveText("30");
+  await expect(page.locator(".nav-lanes")).toHaveCount(0);
 });
 
 test("the selected route starts first and late labels don't repeat its map matching", async ({
@@ -360,6 +396,8 @@ test("the selected route starts navigation without repeating lookups or a spoken
   });
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.locator(".speed-sign")).toHaveText("75");
+  // The sign is already there with one fix, even while the lane lookup is pending.
+  await expect(page.locator(".nav-lanes")).toHaveCount(0);
   await expect.poll(() => spoken.jsonValue()).toEqual([expect.stringContaining("Im Brünnle")]);
   const calls = () =>
     pending.evaluate(({ requests }) => ({
@@ -375,5 +413,11 @@ test("the selected route starts navigation without repeating lookups or a spoken
   await expect.poll(async () => (await calls()).reports).toBe(before.reports + 1);
   expect(await calls()).toMatchObject({ limits: before.limits, lanes: before.lanes });
   await expect(page.locator(".speed-sign")).toHaveText("75");
+  await expect(page.locator(".nav-lanes .lane")).toHaveCount(2);
+  await expect(page.locator(".nav-lanes .lane").last()).toHaveClass(/valid/);
   expect(await spoken.jsonValue()).toHaveLength(1);
+
+  await context.setGeolocation({ longitude: 9.402801, latitude: 48.23447, accuracy: 3_000 });
+  await expect(page.locator(".nav-gps")).toBeVisible();
+  await expect(page.locator(".speed-sign")).toHaveCount(0);
 });
