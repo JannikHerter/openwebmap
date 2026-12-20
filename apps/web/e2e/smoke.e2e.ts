@@ -10,6 +10,19 @@ import {
   test,
 } from "./fixtures.ts";
 
+test.describe("homepage without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("explains the map in the initial HTML", async ({ page }) => {
+    await page.goto("/");
+    const overview = page.getByRole("main");
+    await expect(overview.getByRole("heading", { name: "OpenWebMap" })).toBeVisible();
+    await expect(overview).toContainText("OpenStreetMap", { useInnerText: true });
+    await expect(overview).toContainText("live traffic", { useInnerText: true });
+    await expect(overview.getByRole("link", { name: "Source code" })).toBeVisible();
+  });
+});
+
 test("map loads and shows the search box", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
