@@ -435,8 +435,10 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
       "owm-route-traffic",
       "owm-route-traveled",
       "owm-route-traveled-casing",
+      "owm-route-traveled-prefix",
+      "owm-route-traveled-prefix-casing",
     ]) {
-      const rim = id.endsWith("-casing") ? 4 : 0;
+      const rim = id.endsWith("-casing") ? 2 : 0;
       const width = map.getPaintProperty(id, "line-width");
       if (width !== undefined) widths.set(id, width);
       map.setPaintProperty(id, "line-width", [
@@ -444,11 +446,11 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
         ["exponential", 2],
         ["zoom"],
         16,
-        7 + rim,
+        5 + rim,
         18,
-        21 + rim,
+        10 + rim,
         19,
-        40 + rim,
+        19 + rim,
       ]);
     }
     return () => {

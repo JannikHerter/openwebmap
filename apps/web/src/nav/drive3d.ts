@@ -26,7 +26,7 @@ export function driveCamera(
   return {
     bearing,
     pitch: 63 + 5 * close,
-    zoom: 17.5 + 1.25 * close - fast * (1.55 - 0.5 * close),
+    zoom: 17.5 + 1.5 * close - fast * (1.55 - 0.5 * close),
   };
 }
 
@@ -95,7 +95,7 @@ export function turnArrow(
     const angle = (bearingDeg(a, b) * Math.PI) / 180;
     const dx = Math.cos(angle) / (111320 * Math.cos((y * Math.PI) / 180));
     const dy = -Math.sin(angle) / 111320;
-    for (const w of i === steps ? [1.25, 4.5] : [1.25]) {
+    for (const w of i === steps ? [0.85, 2.65] : [0.85]) {
       left.push([x - dx * w, y - dy * w]);
       right.push([x + dx * w, y + dy * w]);
     }
@@ -140,7 +140,7 @@ export function useTurnArrow(
       layout: { "line-join": "round" },
       paint: {
         "line-color": "#133880",
-        "line-width": 6,
+        "line-width": 4,
         "line-translate": [0, -3],
         "line-translate-anchor": "viewport",
       },

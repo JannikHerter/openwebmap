@@ -587,6 +587,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     ? shieldTileLayers(SHIELD_TILES_SOURCE)
     : shieldLayers(BASEMAP_SOURCE);
   let baseLayers = basemapLayers({
+    driving3d: !!options.driving3d,
     source: BASEMAP_SOURCE,
     palette: dark ? DARK : WARM_LIGHT,
     dark,
@@ -616,6 +617,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     };
     ground.push(imageryLayer());
     const looks = basemapLayers({
+      driving3d: !!options.driving3d,
       source: BASEMAP_SOURCE,
       palette: DARK,
       dark: true,

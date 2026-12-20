@@ -10,15 +10,19 @@ it("only starts the turn in a lane when its count and junction match the road", 
   ];
   const cum = cumulative(shape);
   const toM = cum[1] as number;
-  const streets = [{ fromM: 0, toM, lanes: 2, signal: true }];
-  const details = { streets, speedLimits: [], lanes: new Map() };
-  const lanes = [
-    { indications: ["straight"], valid: false },
-    { indications: ["right"], valid: true },
-  ];
+  const street = { fromM: 0, toM, roadClass: "primary", lanes: 2, signal: true };
+  const details = { streets: [street], speedLimits: [], lanes: new Map() };
+  const straight = { indications: ["straight"], valid: false };
+  const lanes = [straight, { indications: ["right"], valid: true }];
   const at = streetScene(shape, cum, details, 50, toM, lanes);
   expect(at.laneOffset).toBeGreaterThan(0);
   expect(at.signs).toHaveLength(1);
+  // Lane count changes the paint within the street, never its outer edge.
+  const five = { ...details, streets: [{ ...street, lanes: 5 }] };
+  const busy = streetScene(shape, cum, five, 50, toM, [straight, straight, straight, ...lanes]);
+  expect(busy.signs).toEqual(at.signs);
+  // The right lane centre is 4/5 of the half-width out, up from 1/2.
+  expect(busy.laneOffset).toBeCloseTo((at.laneOffset ?? 0) * 1.6);
   expect(streetScene(shape, cum, details, 50, toM - 15, lanes).laneOffset).toBeUndefined();
   expect(streetScene(shape, cum, details, 50, toM, lanes.slice(1)).laneOffset).toBeUndefined();
 });

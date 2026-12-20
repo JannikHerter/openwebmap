@@ -467,7 +467,7 @@ function JunctionSign({
 function positionIcon(costing: string, wheelchair: boolean, driving3d: boolean) {
   if (driving3d && costing === "auto") {
     return (
-      <svg role="img" aria-label={t("car")} viewBox="0 0 56 56" width="52" height="52">
+      <svg role="img" aria-label={t("car")} viewBox="0 0 56 56" width="40" height="40">
         <path
           fill="#10284d"
           stroke="#fff"

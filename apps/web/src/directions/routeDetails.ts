@@ -38,6 +38,7 @@ export interface RouteDetails {
 /** Roadside details on a matched stretch of the route. Only one-way roads have
  * unambiguous lane positions relative to a single centreline. */
 export interface Street {
+  roadClass: string;
   fromM: number;
   toM: number;
   lanes: number;
@@ -126,6 +127,8 @@ interface TraceAttributes {
     begin_shape_index?: number;
     end_shape_index?: number;
     lane_count?: number;
+    road_class?: string;
+    use?: string;
     traversability?: string;
     internal_intersection?: boolean;
     roundabout?: boolean;
@@ -199,6 +202,8 @@ async function roadDetailsOf(
             "edge.length",
             "edge.traffic_signal",
             "edge.lane_count",
+            "edge.road_class",
+            "edge.use",
             "edge.traversability",
             "edge.internal_intersection",
             "edge.roundabout",
@@ -238,6 +243,7 @@ async function roadDetailsOf(
         previous = e.speed_limit;
         if (lanes >= 2 || e.traffic_signal || limit)
           streets.push({
+            roadClass: e.use === "ramp" ? "link" : (e.road_class ?? "minor"),
             fromM: offset + from,
             toM: offset + to,
             lanes,

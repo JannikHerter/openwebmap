@@ -3,15 +3,14 @@ import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useMemo } from "react";
 import type { Lane, RouteDetails } from "../directions/routeDetails.ts";
 import { bearingDeg, type LngLat, pointAlong } from "../lib/geo.ts";
+import { useDark } from "../lib/theme.ts";
+import { streetColor, streetWidth } from "../map/basemap/layers.ts";
 import { gl } from "../map/gl.ts";
 import { BUILDINGS_3D_LAYER, LABELS_START_LAYER } from "../map/style.ts";
 
 const SOURCE = "owm-street";
 const PAINT = "owm-markings";
-const LANE = 3.5;
-const ASPHALT = "#536174";
-const ROUTE = "#365faa";
-const RECOMMENDED = "#007f82";
+const RECOMMENDED = "#007878";
 
 /** Schematic widths in metres. Only paint directions when the two traces agree
  * at the end of the approach. Never use a lane offset for position matching. */
@@ -22,6 +21,7 @@ export function streetScene(
   at: number,
   junction?: number,
   lanes?: Lane[],
+  dark = false,
 ) {
   const data: FeatureCollection = { type: "FeatureCollection", features: [] };
   const signs: { point: LngLat; limit?: number }[] = [];
@@ -38,10 +38,10 @@ export function streetScene(
     const dy = -Math.sin(angle) / 111320;
     return (offset: number): LngLat => [x + offset * dx, y + offset * dy];
   };
-  function polygon(color: string, ring: LngLat[]) {
+  function polygon(color: string, ring: LngLat[], guidance = false) {
     data.features.push({
       type: "Feature",
-      properties: { color },
+      properties: { color, guidance },
       geometry: { type: "Polygon", coordinates: [[...ring, ring[0] as LngLat]] },
     });
   }
@@ -49,76 +49,67 @@ export function streetScene(
     if (edge.toM < start) continue;
     if (edge.fromM > at + 400) break;
     const count = edge.lanes;
-    const half = (count * LANE) / 2;
     const from = Math.max(start, edge.fromM);
     const to = Math.min(at + 400, edge.toM);
-    const previous = details.streets[index - 1];
+    // Fit markings inside the existing basemap road. At z18 a Mercator
+    // world spans 512 * 2^18 pixels. Both widths double with each zoom.
+    const mpp = (40075017 * Math.cos((sample(from)[1] * Math.PI) / 180)) / (512 * 2 ** 18);
+    const half = (streetWidth(edge.roadClass) / 2 - 3) * mpp;
     const next = details.streets[index + 1];
-    const before = previous?.toM === edge.fromM ? previous.lanes : 0;
-    const after = next?.fromM === edge.toM ? next.lanes : 0;
     const approach =
-      lanes &&
+      lanes?.some((lane) => lane.valid) &&
       lanes.length === count &&
       junction !== undefined &&
       Math.abs(junction - edge.toM) < 1 &&
       to - from >= 20
         ? lanes
         : undefined;
-    // Let added lanes open out over the first few metres of a wider stretch.
-    const row = (m: number) => {
-      const point = across(m, edge.fromM, edge.toM);
-      const taper = Math.min(14, (edge.toM - edge.fromM) / 2);
-      const width = Math.min(
-        count,
-        before >= 2 ? before + (count - before) * Math.min(1, (m - edge.fromM) / taper) : count,
-        !approach && after >= 2
-          ? after + (count - after) * Math.min(1, (edge.toM - m) / taper)
-          : count,
-      );
-      return (x: number) => point(count ? (x * width) / count : x);
-    };
+    const row = (m: number) => across(m, edge.fromM, edge.toM);
     if (
       edge.signal &&
       edge.toM >= at &&
       edge.toM < at + 160 &&
       !(next?.fromM === to && next.limit)
     ) {
-      signs.push({ point: across(to, from, to)(Math.max(half, (after * LANE) / 2, 4) + 4) });
+      signs.push({ point: row(to)(half + 4) });
     }
     if (edge.limit && edge.fromM >= at && edge.fromM < at + 160)
-      signs.push({ point: across(from, from, to)(Math.max(half, 4) + 2), limit: edge.limit });
+      signs.push({ point: row(from)(half + 5), limit: edge.limit });
     if (count < 2 || count > 10 || to <= from) continue;
-    const rows: ReturnType<typeof row>[] = [];
-    for (let m = from; m < to; m += 3) rows.push(row(m));
-    rows.push(row(to));
-    function stripe(offset: number, width: number, color: string) {
-      polygon(color, [
-        ...rows.map((r) => r(offset - width / 2)),
-        ...rows.map((r) => r(offset + width / 2)).reverse(),
-      ]);
-    }
-    stripe(0, half * 2 + 0.9, approach ? ASPHALT : ROUTE);
-    for (const side of [-half, half]) stripe(side, 0.28, "#ffffff");
+    const laneWidth = (2 * half) / count;
     for (let i = 1; i < count; i++) {
-      const x = i * LANE - half;
+      const x = i * laneWidth - half;
       for (let m = edge.fromM + Math.ceil((from - edge.fromM) / 7) * 7; m < to; m += 7) {
         const a = row(m);
         const b = row(Math.min(to, m + 3.5));
-        polygon("#ffffff", [a(x - 0.16), b(x - 0.16), b(x + 0.16), a(x + 0.16)]);
+        polygon("#ffffff", [a(x - 0.09), b(x - 0.09), b(x + 0.09), a(x + 0.09)]);
       }
     }
     if (!approach) continue;
+    const rows: ReturnType<typeof row>[] = [];
+    for (let m = Math.max(from, to - 55); m < to; m += 2) rows.push(row(m));
+    rows.push(row(to));
+    // Hide the centre stripe under the lane guidance. Otherwise blue can
+    // point straight ahead through the arrows for a different turn.
+    function band(color: string, center: number, radius: number) {
+      polygon(
+        color,
+        [...rows.map((r) => r(center - radius)), ...rows.map((r) => r(center + radius)).reverse()],
+        true,
+      );
+    }
+    band(streetColor(dark), 0, 8 * mpp);
     for (const [i, lane] of approach.entries()) {
-      const center = (i + 0.5) * LANE - half;
+      const center = (i + 0.5) * laneWidth - half;
       if (lane.valid) {
-        stripe(center, LANE - 0.35, RECOMMENDED);
+        band(RECOMMENDED, center, laneWidth / 2 - 0.1);
         if (laneOffset === undefined || Math.abs(center) < Math.abs(laneOffset))
           laneOffset = center;
       }
       const paint = (coords: LngLat[]) =>
         polygon(
           lane.valid ? "#23ffd2" : "#ffffff",
-          coords.map(([x, y]) => row(to - 17 + y)(center + x)),
+          coords.map(([x, y]) => row(to - 17 + y)(center + x * Math.min(1, laneWidth / 3.5))),
         );
       for (const direction of lane.indications) {
         if (direction === "straight") {
@@ -176,13 +167,14 @@ export function useStreetScene(
   lanes?: Lane[],
 ) {
   // Retile only the few hundred metres near the vehicle, in batches.
+  const dark = useDark();
   const at = along === undefined ? undefined : Math.floor(along / 50) * 50;
   const scene = useMemo(
     () =>
       shape && details && at !== undefined
-        ? streetScene(shape, cum, details, at, junction, lanes)
+        ? streetScene(shape, cum, details, at, junction, lanes, dark)
         : undefined,
-    [shape, cum, details, at, junction, lanes],
+    [shape, cum, details, at, junction, lanes, dark],
   );
   const enabled = !!scene;
   useEffect(() => {
@@ -201,7 +193,7 @@ export function useStreetScene(
           source: SOURCE,
           minzoom: 16.5,
           metadata: { "owm:below-labels": true },
-          filter: [id === SOURCE ? "in" : "!in", "color", ASPHALT, ROUTE, RECOMMENDED],
+          filter: ["==", "guidance", id === SOURCE],
           paint: { "fill-color": ["get", "color"] },
         },
         id === SOURCE
