@@ -54,6 +54,7 @@ import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
 import type { WarningStore } from "./weather/dwd.ts";
 import type { ForecastService } from "./weather/mosmix.ts";
+import type { ZurichPools } from "./zurich-pools.ts";
 
 const num = (v: string | undefined) => {
   const n = Number(v);
@@ -138,6 +139,7 @@ export function createApp(
     imagery?: ImageryDeps;
     charging?: ChargingStore;
     parking?: ParkingStore;
+    pools?: ZurichPools;
     /** Fuel prices: official caps (BE, LU) and station prices (DE: MTS-K). */
     fuel?: Pick<FuelStore, "inBbox" | "sourceOf">;
     /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
@@ -236,6 +238,7 @@ export function createApp(
     "/v1/street",
     "/v1/street/:collection/:id",
     "/v1/parking",
+    "/v1/zurich-pools",
     "/v1/forecast",
   ])
     app.use(path, limitedLookups);
@@ -255,6 +258,7 @@ export function createApp(
   app.use("/v1/charging", compress());
   app.use("/v1/charging/along", compress());
   app.use("/v1/parking", compress());
+  app.use("/v1/zurich-pools", compress());
   app.use("/v1/fuel", compress());
   app.use("/v1/warnings", compress());
   app.use("/v1/forecast", compress());
@@ -500,6 +504,9 @@ export function createApp(
       deps.charging.along(line, within, minKw, 300, chargingSources(c.req.query("sources"))),
     );
   });
+
+  // All six together. A card lookup never polls the city or contributes to the chart.
+  app.get("/v1/zurich-pools", (c) => c.json(deps.pools?.snapshot() ?? {}));
 
   /** Live free spaces in car parks (DE: MobiData BW, NL: RDW, BE: Ghent) in a bbox of at most a city. */
   app.get("/v1/parking", async (c) => {

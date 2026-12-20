@@ -55,8 +55,11 @@ private const val REUSE_MS = 60_000L
  * operator's live counts, not from visitors (`/v1/parking/typical`; packages/shared
  * "ParkingTypical"). [week]: weekday (0 = Monday) × hour, percent taken, null where unknown.
  */
+typealias ParkingTypical = WeeklyOccupancy
+
+/** Hourly means in the source's units (percent for parking, sensor counts for pools). */
 @Serializable
-data class ParkingTypical(val id: String, val week: List<List<Int?>> = emptyList(), val since: String = "")
+data class WeeklyOccupancy(val id: String, val week: List<List<Int?>> = emptyList(), val since: String = "")
 
 /** The typical values are learnt over weeks: asked again after an hour (as the service's cache header). */
 private const val TYPICAL_MS = 3_600_000L
@@ -213,7 +216,7 @@ fun nowVsUsual(site: ParkingSite, typical: ParkingTypical, nowMs: Long): NowVsUs
 }
 
 /** The hours with a typical value on any day: one axis for every day (web: `hourRange`). */
-fun hourRange(typical: ParkingTypical): IntRange? {
+fun hourRange(typical: WeeklyOccupancy): IntRange? {
     var first = 24
     var last = -1
     for (day in typical.week) {

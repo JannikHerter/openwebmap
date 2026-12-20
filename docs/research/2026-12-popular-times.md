@@ -8,8 +8,8 @@ at what open or privacy-preserving data could stand in for it, and how far each 
 
 **Short answer:** for most places there is no honest substitute. Where an operator publishes
 live occupancy as open data, we can do better than an estimate: the real count now, and a
-"usually" chart learnt from those counts. Today that means **car parks** (MobiData BW, RDW),
-and that is what was built. Crowdsourcing from our own users would need a big user base
+"usually" chart learnt from those counts. This works for **car parks** and, since the
+expansion to Switzerland, **six Zürich indoor pools on Android**. Crowdsourcing from our own users would need a big user base
 before it shows anything, and a GDPR setup the project doesn't have.
 
 Facts marked _(verify)_ come from secondary sources and need a check before we build on them.
@@ -32,9 +32,32 @@ Checked on 2026-12-06 (requests to the feeds where they are public):
 | Transit crowding | OpenOV GTFS-RT `vehiclePositions` (NL): decoded, **no occupancy fields**. DELFI (DE): trip updates only. NS and DB have crowding forecasts in their own apps/APIs, not as open data | | | ❌ |
 | Museums | Wikidata "visitors per year" (P1174) for big museums | CC0 | yearly | a fact for the card ("2.7 million visitors in 2023"), not busyness |
 
-So car parks are the only place type with usable open live occupancy in our region. Cities
+At the time, car parks were the only place type with usable open live occupancy in our region. Cities
 buy footfall counters, pool counters and library seat counters, but publish their data under
 the vendor's terms or not at all.
+
+### Update 2026-12-20 · Zürich pools and Berlin Zoo
+
+The [Sportamt Stadt Zürich dataset](https://data.stadt-zuerich.ch/dataset/ssd_spo_badi_aktuell)
+(CC0) publishes a snapshot every 15 minutes. Its entrance sensors can count people
+repeatedly. The city reports counts about 20% above ticket figures. Android shows the
+published level (1–4) and sensor count without adjusting it or inferring capacity.
+We exclude outdoor sites because the sensors run through winter, even at closed pools.
+Android matches the six indoor sites by exact OSM way (Bläsi, Bungertwies, City,
+Käferberg, Leimbach, Oerlikon). Where it can read the weekly public hours, it hides
+closed hours. Counts can include non-public sessions, especially in partially open hours.
+
+The places service polls once for the whole city (`PLACES_ZURICH_POOLS=0` disables it).
+`GET /api/places/v1/zurich-pools` returns the same snapshot to every card. Android selects
+the site locally. Readings expire after 30 minutes. The history in `zurich-pools.json`
+uses the car park algorithm below with sensor counts in place of percentages and each
+reading's own local hour. An hour needs two completed days on the same weekday before
+it gets a bar. A live reading only overlays a bar for its own hour.
+
+For **Berlin Zoo** I found [annual reporting](https://www.zoo-berlin.de/fileadmin/zoo-berlin/downloads/Investor_Relations/Hauptversammlung/Jahresabschluss_2025.pdf)
+but no openly licensed live counts or hourly history on the zoo site or in
+[Berlin's data catalogue](https://daten.berlin.de/). The zoo card stays unchanged.
+Neither yearly attendance nor nearby station traffic measures crowds inside the zoo.
 
 ## 2. Typical patterns from opening hours and category
 
