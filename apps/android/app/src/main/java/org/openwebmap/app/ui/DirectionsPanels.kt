@@ -207,6 +207,10 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     Text(stringResource(R.string.addStop), Modifier.padding(start = 6.dp))
                 }
             }
+            // A ride takes just the two endpoints. Never silently drop a stop or a planned tour.
+            if (ui.to != null && ui.via.isEmpty() && ui.activeTrack == null && ui.outing == null) {
+                RideButton(vm, ui.from, ui.to)
+            }
             // with two stops or more, the quickest order of them
             if (!prefs.transit && ui.to != null && ui.via.size >= 2) {
                 TextButton(onClick = vm::optimizeStops, Modifier.padding(start = 8.dp).testTag("optimizeStops"), enabled = ui.optimizeLoad != Load.LOADING) {

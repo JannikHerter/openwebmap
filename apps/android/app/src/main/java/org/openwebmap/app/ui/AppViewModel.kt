@@ -2970,7 +2970,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var loopBearing = 45.0
 
     /** The trip's start as a place: the chosen one, or where the device is. */
-    private fun startPlace(): Place? =
+    fun startPlace(): Place? =
         _ui.value.from ?: c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
 
     /** A loop of about `km` from the start and back, through three stops on a circle (web: RoundTrip). */
