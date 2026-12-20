@@ -420,9 +420,9 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   useEffect(() => {
     if (!map || !active) return;
     for (const id of ["owm-route-alt", "owm-route-time"]) {
-      map.setLayoutProperty(id, "visibility", view === "navigating" ? "none" : "visible");
+      map.setLayoutProperty(id, "visibility", driving3d ? "none" : "visible");
     }
-  }, [map, routes, selectedRoute, view, active]);
+  }, [map, routes, selectedRoute, driving3d, active]);
 
   // Keep the casing, congestion and travelled line in register as the camera moves
   // in for the turn. Reuse the route tiles, including when switching back to 2D.

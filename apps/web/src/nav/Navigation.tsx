@@ -35,7 +35,7 @@ import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { MapControls } from "../ui/MapControls.tsx";
 import { DriveSearch } from "./DriveSearch.tsx";
-import { driveCamera, useTurnArrow } from "./drive3d.ts";
+import { driveCamera, turnExtent, useTurnArrow } from "./drive3d.ts";
 import { gpsLost, usablePosition } from "./gps.ts";
 import { positionIcons } from "./positionIcons.ts";
 import {
@@ -47,6 +47,7 @@ import {
   traveledLine,
   tripFrom,
 } from "./progress.ts";
+import { useStreetScene } from "./streetScene.ts";
 import {
   ANNOUNCE_M,
   avoidsClosures,
@@ -350,8 +351,9 @@ function useRouteDetails(route: Guidance | undefined): RouteDetails | undefined 
     const publish = (details: RouteDetails) => {
       if (!controller.signal.aborted) setResult({ trace, details });
     };
+    // The road markings come with the lanes: both decide what is painted.
     fetchRouteDetails(trace, controller.signal, (speedLimits) =>
-      publish({ speedLimits, lanes: new Map() }),
+      publish({ speedLimits, streets: [], lanes: new Map() }),
     )
       .then(publish)
       .catch(() => {});
@@ -674,15 +676,21 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     const remainingM = Math.max(0, total - snap.alongM);
     const remainingS = remainingTime(route, nextIndex, distanceToNext, remainingM, total);
     const a = route.shape[snap.index] as LngLat;
-    const b = (route.shape[snap.index + 1] ?? a) as LngLat;
+    // At a U-turn the shape can start with two identical points.
+    const b =
+      cum[snap.index + 1] === cum[snap.index]
+        ? pointAlong(route.shape, cum, snap.alongM + 2, snap.index).point
+        : (route.shape[snap.index + 1] ?? a);
+    const lastTurn = previous && nextIndex > 1 && !isArrival(previous.type) ? previous : undefined;
+    const tip = lastTurn && turnExtent(route.shape, cum, lastTurn, next?.beginShapeIndex)?.tip;
     return {
       snap,
       next,
       nextIndex,
       after,
       distanceToNext,
-      sinceTurn:
-        previous && nextIndex > 1 ? snap.alongM - (cum[previous.beginShapeIndex] ?? 0) : Infinity,
+      sinceTurn: tip === undefined ? Infinity : snap.alongM - tip,
+      turning: tip !== undefined && snap.alongM < tip ? lastTurn : undefined,
       remainingM,
       remainingS,
       bearing: bearingDeg(a, b),
@@ -719,18 +727,10 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
             pitch: immersive ? 62 : follow3d ? 50 : 0,
             zoom: (fix.speedMps ?? 0) > 22 ? 15.5 : 17,
           };
-    const vehicle = marker.current;
-    const locate = () =>
-      vehicle.setLngLat(position).setRotation(northUp ? (progress?.bearing ?? 0) : camera.bearing);
-    locate();
+    marker.current
+      .setLngLat(position)
+      .setRotation(northUp ? (progress?.bearing ?? 0) : camera.bearing);
     if (!following) return;
-    // On regular fixes move the vehicle with the camera, so it doesn't leap forward
-    // and swing sideways each second. Skip large jumps after a gap or recenter.
-    const glide = immersive && snapped && distanceM(map.getCenter().toArray(), position) < JUMP_M;
-    const move = (e: maplibregl.MapEventType["move"]) => {
-      if ("driving" in e) vehicle.setLngLat(map.getCenter()).setRotation(map.getBearing());
-    };
-    if (glide) map.on("move", move);
     const follow = (duration: number) => {
       // Narrow landscape: the bottom row leaves a gap for the marker in its centre.
       const landscape = matchMedia("(max-height: 480px) and (orientation: landscape)").matches;
@@ -759,11 +759,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
                 },
           // In landscape the marker must stay between the two panels even on a large jump.
           duration: landscape ? 0 : duration,
-          ...(glide && { easing: (t: number) => t }),
         },
         { driving: true },
       );
-      if (glide && map.isMoving()) map.once("moveend", locate);
     };
     follow(900);
     // Rotation can move the controls even with no new GPS fix.
@@ -771,8 +769,6 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     map.on("resize", resize);
     return () => {
       map.off("resize", resize);
-      map.off("move", move);
-      map.off("moveend", locate);
     };
   }, [map, fix, progress, following, markerElement, northUp, follow3d, immersive, cum, shape]);
 
@@ -1198,18 +1194,36 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   // (While a new route is on its way the old one's turn stays, unlike in the Android app:
   // back on the route it is the one to follow, and nothing here calls the reroute off.)
   const live = !gps.problem;
-  const approach =
+  const scene =
     immersive &&
     live &&
     following &&
     !arrived &&
     routeStatus === "ready" &&
     progress &&
-    progress.snap.distanceM < OFF_ROUTE_M &&
-    progress.distanceToNext < 300;
-  const turn = approach && next && !isArrival(next.type) ? next : undefined;
+    progress.snap.distanceM < OFF_ROUTE_M;
+  const turn =
+    scene && progress.distanceToNext < 300 && next && !isArrival(next.type) ? next : undefined;
   const junction = turn && shape?.[turn.beginShapeIndex];
-  useTurnArrow(map, shape, cum, turn, progress?.after?.beginShapeIndex);
+  const turning = scene ? progress.turning : undefined;
+  const arrow = turning ?? turn;
+  const laneOffset = useStreetScene(
+    map,
+    shape,
+    cum,
+    details,
+    scene ? progress.snap.alongM : undefined,
+    arrow && cum[arrow.beginShapeIndex],
+    turning && progress ? details?.lanes.get(progress.nextIndex - 1) : lanes,
+  );
+  useTurnArrow(
+    map,
+    shape,
+    cum,
+    arrow,
+    (turning ? next : progress?.after)?.beginShapeIndex,
+    laneOffset,
+  );
 
   const overlay = (
     <section className="navigation" aria-label={t("start")}>

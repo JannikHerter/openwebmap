@@ -30,8 +30,19 @@ export interface Lane {
 
 export interface RouteDetails {
   speedLimits: SpeedLimitSpan[];
+  streets: Street[];
   /** Lanes before a maneuver, by maneuver index (only where some lanes are wrong). */
   lanes: Map<number, Lane[]>;
+}
+
+/** Roadside details on a matched stretch of the route. Only one-way roads have
+ * unambiguous lane positions relative to a single centreline. */
+export interface Street {
+  fromM: number;
+  toM: number;
+  lanes: number;
+  signal: boolean;
+  limit?: number;
 }
 
 /** trace_* requests are limited to 200 km (service_limits.trace); stay well below. */
@@ -114,6 +125,11 @@ interface TraceAttributes {
     speed_limit?: number | string;
     begin_shape_index?: number;
     end_shape_index?: number;
+    lane_count?: number;
+    traversability?: string;
+    internal_intersection?: boolean;
+    roundabout?: boolean;
+    traffic_signal?: boolean;
     length?: number;
   }>;
 }
@@ -144,36 +160,87 @@ export function speedLimitSpans(edges: NonNullable<TraceAttributes["edges"]>, of
 
 type RouteTrace = Pick<Route, "shape" | "costing" | "maneuvers">;
 
-async function speedLimitsOf(
+type RoadDetails = Pick<RouteDetails, "speedLimits" | "streets">;
+
+async function roadDetailsOf(
   route: RouteTrace,
   signal?: AbortSignal,
   onLimits?: (limits: SpeedLimitSpan[]) => void,
-): Promise<SpeedLimitSpan[]> {
+): Promise<RoadDetails> {
   const cum = cumulative(route.shape);
   // Start all lookups together. Read them in route order: matched edges can extend
   // into the next piece, and speedLimitAt takes the first span in an overlap.
-  const parts = chunkShape(route.shape).map(({ start, points }) =>
-    post<TraceAttributes>(
+  const parts = chunkShape(route.shape).map(async ({ start, points }): Promise<RoadDetails> => {
+    const encoded = encodePolyline(points, 6);
+    const data = await post<TraceAttributes>(
       "trace_attributes",
       {
-        encoded_polyline: encodePolyline(points, 6),
+        encoded_polyline: encoded,
         shape_match: "walk_or_snap",
         costing: route.costing,
-        filters: { attributes: ["edge.speed_limit", "edge.length"], action: "include" },
+        filters: {
+          attributes: [
+            "edge.speed_limit",
+            "edge.length",
+            "edge.traffic_signal",
+            "edge.lane_count",
+            "edge.traversability",
+            "edge.internal_intersection",
+            "edge.roundabout",
+            "edge.begin_shape_index",
+            "edge.end_shape_index",
+            "shape",
+          ],
+          action: "include",
+        },
       },
       signal,
-    )
-      .then((data) => (data?.edges ? speedLimitSpans(data.edges, cum[start] ?? 0) : []))
-      .catch(() => []),
-  );
+    ).catch(() => undefined);
+    const offset = cum[start] ?? 0;
+    const streets: Street[] = [];
+    // map_snap can return a different road. Its indices don't describe our line.
+    if (data?.shape === encoded) {
+      const distances = cumulative(points);
+      let previous: number | string | undefined;
+      for (const e of data.edges ?? []) {
+        const from = distances[e.begin_shape_index ?? -1];
+        const to = distances[e.end_shape_index ?? -1];
+        if (from === undefined || to === undefined || to <= from) continue;
+        const lanes =
+          e.traversability === "forward" && !e.internal_intersection && !e.roundabout
+            ? (e.lane_count ?? 0)
+            : 0;
+        const limit =
+          previous !== undefined &&
+          previous !== e.speed_limit &&
+          typeof e.speed_limit === "number" &&
+          e.speed_limit > 0 &&
+          e.speed_limit < 200
+            ? e.speed_limit
+            : undefined;
+        previous = e.speed_limit;
+        if (lanes >= 2 || e.traffic_signal || limit)
+          streets.push({
+            fromM: offset + from,
+            toM: offset + to,
+            lanes,
+            signal: !!e.traffic_signal,
+            ...(limit && { limit }),
+          });
+      }
+    }
+    return { speedLimits: speedLimitSpans(data?.edges ?? [], offset), streets };
+  });
   let limits: SpeedLimitSpan[] = [];
+  const streets: Street[] = [];
   for (const part of parts) {
-    const spans = await part;
-    if (!spans.length) continue;
-    limits = limits.concat(spans);
+    const piece = await part;
+    streets.push(...piece.streets);
+    if (!piece.speedLimits.length) continue;
+    limits = limits.concat(piece.speedLimits);
     if (!signal?.aborted) onLimits?.(limits);
   }
-  return limits;
+  return { speedLimits: limits, streets };
 }
 
 interface OsrmTrace {
@@ -242,11 +309,11 @@ export async function fetchRouteDetails(
   /** Each known prefix, while further pieces or the lanes may still be on their way. */
   onLimits?: (limits: SpeedLimitSpan[]) => void,
 ): Promise<RouteDetails> {
-  const [speedLimits, lanes] = await Promise.all([
-    speedLimitsOf(route, signal, onLimits).catch(() => []),
+  const [roads, lanes] = await Promise.all([
+    roadDetailsOf(route, signal, onLimits).catch(() => ({ speedLimits: [], streets: [] })),
     lanesOf(route, signal).catch(() => new Map<number, Lane[]>()),
   ]);
-  return { speedLimits, lanes };
+  return { ...roads, lanes };
 }
 
 /** Speed limit at a position (metres along the route). */

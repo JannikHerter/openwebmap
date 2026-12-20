@@ -26,7 +26,7 @@ export function driveCamera(
   return {
     bearing,
     pitch: 63 + 5 * close,
-    zoom: 17.35 + 0.9 * close - fast * (1.45 - 0.65 * close),
+    zoom: 17.5 + 1.25 * close - fast * (1.55 - 0.5 * close),
   };
 }
 
@@ -35,7 +35,7 @@ export function driveCamera(
  * each cross section to round the bend and smooth small steps in a divided road.
  * The tip stops before the next instruction, even at two very close turns.
  */
-export function turnArrow(
+export function turnExtent(
   shape: LngLat[],
   cum: number[],
   turn: Pick<Maneuver, "beginShapeIndex" | "type">,
@@ -45,7 +45,7 @@ export function turnArrow(
   const at = cum[index];
   const end = cum[after ?? shape.length - 1];
   if (at === undefined || end === undefined || end - at < 9) return;
-  const start = Math.max(0, at - 32);
+  const start = Math.max(0, at - 9);
   let first = index;
   while (first > 0 && (cum[first] ?? 0) > start) first--;
   const sample = (d: number) => pointAlong(shape, cum, d, first).point;
@@ -53,16 +53,35 @@ export function turnArrow(
   // A turn lane can start well before the road turns (e.g. Cologne, Tunisstraße).
   // Follow it through the bend instead of ending with a straight-ahead arrow.
   if (turn.type >= 10 && turn.type <= 15) {
-    const incoming = bearingDeg(sample(Math.max(start, at - 12)), sample(at));
-    const angle = turn.type === 12 || turn.type === 13 ? 145 : 55;
-    while (tip + 8 < Math.min(end, at + 145)) {
-      const heading = bearingDeg(sample(tip - 10), sample(tip));
+    const incoming = bearingDeg(sample(start), sample(at));
+    const uTurn = turn.type === 12 || turn.type === 13;
+    for (let d = tip; d < Math.min(end, at + 145); d += 8) {
+      const heading = bearingDeg(sample(d - 10), sample(d));
       const delta = ((heading - incoming + 540) % 360) - 180;
-      if ((turn.type <= 12 ? delta : -delta) >= angle) break;
-      tip += 8;
+      if (uTurn ? Math.abs(delta) >= 145 : (turn.type < 12 ? delta : -delta) >= 40) {
+        tip = d;
+        break;
+      }
     }
   }
+  return { start, at, tip, sample };
+}
+
+export function turnArrow(
+  { start, at, tip, sample: road }: NonNullable<ReturnType<typeof turnExtent>>,
+  laneOffset = 0,
+) {
   const neck = tip - 8;
+  // Start in the highlighted lane and rejoin the exit before the arrowhead.
+  const incoming = (bearingDeg(road(start), road(at)) * Math.PI) / 180;
+  const sample = (d: number): LngLat => {
+    const [x, y] = road(d);
+    const offset = laneOffset * Math.max(0, Math.min(1, (Math.min(neck, at + 15) - d) / 15));
+    return [
+      x + (offset * Math.cos(incoming)) / (111320 * Math.cos((y * Math.PI) / 180)),
+      y - (offset * Math.sin(incoming)) / 111320,
+    ];
+  };
   const left: LngLat[] = [];
   const right: LngLat[] = [];
   const steps = Math.max(1, Math.ceil((neck - start) / 2));
@@ -92,11 +111,13 @@ export function useTurnArrow(
   cum: number[],
   turn?: Maneuver,
   after?: number,
+  laneOffset?: number,
 ) {
   useEffect(() => {
     if (!map || !shape || !turn) return;
-    const ring = turnArrow(shape, cum, turn, after);
-    if (!ring) return;
+    const extent = turnExtent(shape, cum, turn, after);
+    if (!extent) return;
+    const ring = turnArrow(extent, laneOffset);
     map.addSource(ARROW, {
       type: "geojson",
       tolerance: 0,
@@ -132,5 +153,5 @@ export function useTurnArrow(
       map.removeLayer(`${ARROW}-rim`);
       map.removeSource(ARROW);
     };
-  }, [map, shape, cum, turn, after]);
+  }, [map, shape, cum, turn, after, laneOffset]);
 }

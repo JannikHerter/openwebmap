@@ -1,6 +1,27 @@
 import { expect, it } from "vitest";
 import { cumulative, type LngLat, snapToLine } from "../lib/geo.ts";
-import { driveCamera, turnArrow } from "./drive3d.ts";
+import { driveCamera, turnArrow, turnExtent } from "./drive3d.ts";
+import { streetScene } from "./streetScene.ts";
+
+it("only starts the turn in a lane when its count and junction match the road", () => {
+  const shape: LngLat[] = [
+    [7, 51],
+    [7, 51.001],
+  ];
+  const cum = cumulative(shape);
+  const toM = cum[1] as number;
+  const streets = [{ fromM: 0, toM, lanes: 2, signal: true }];
+  const details = { streets, speedLimits: [], lanes: new Map() };
+  const lanes = [
+    { indications: ["straight"], valid: false },
+    { indications: ["right"], valid: true },
+  ];
+  const at = streetScene(shape, cum, details, 50, toM, lanes);
+  expect(at.laneOffset).toBeGreaterThan(0);
+  expect(at.signs).toHaveLength(1);
+  expect(streetScene(shape, cum, details, 50, toM - 15, lanes).laneOffset).toBeUndefined();
+  expect(streetScene(shape, cum, details, 50, toM, lanes.slice(1)).laneOffset).toBeUndefined();
+});
 
 it("keeps the camera on the approach even when the look-ahead would cross the turn", () => {
   const shape: LngLat[] = [
@@ -24,10 +45,28 @@ it("draws through a long left-turn lane and stops before the next junction", () 
     [6.9997, 51.0018],
     [6.9997, 51.003],
   ];
-  const arrow = turnArrow(shape, cumulative(shape), { beginShapeIndex: 1, type: 15 }, 3);
+  const cum = cumulative(shape);
+  const extent = turnExtent(shape, cum, { beginShapeIndex: 1, type: 15 }, 3);
+  if (!extent) throw new Error("missing turn");
+  const arrow = turnArrow(extent);
+  const snap = snapToLine(shape, [7, 51.0014]);
+  if (!snap) throw new Error("missing turn lane");
+  expect(snap.alongM).toBeLessThan(extent.tip);
+  expect(driveCamera(shape, cum, snap, 600, 10, 0, snap.alongM - extent.tip).pitch).toBe(68);
   // The closed ring repeats the first point after the two sides and the tip.
-  const tip = arrow?.[arrow.length / 2 - 1];
+  const tip = arrow[arrow.length / 2 - 1];
   expect(tip?.[0]).toBeLessThan(6.9999);
   expect(tip?.[0]).toBeGreaterThan(6.9997);
   expect(tip?.[1]).toBeCloseTo(51.0018, 6);
+});
+
+it("ends the arrow just after a shallow right or a U-turn across 180 degrees", () => {
+  for (const [type, end] of [
+    [10, [7.004, 51.003]],
+    [12, [6.9999, 50.998]],
+  ] as const) {
+    const shape: LngLat[] = [[7, 51], [7, 51.001], [...end]];
+    const cum = cumulative(shape);
+    expect(turnExtent(shape, cum, { type, beginShapeIndex: 1 })?.tip).toBe((cum[1] as number) + 26);
+  }
 });

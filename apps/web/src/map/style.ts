@@ -685,15 +685,17 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     baseLayers = baseLayers.map(transitPois);
   }
   if (options.driving3d) {
-    baseLayers = baseLayers.map((l) =>
-      l.type === "symbol" &&
-      (POI_LAYERS.includes(l.id) ||
-        l.id === "address_label" ||
+    baseLayers = baseLayers.map((l) => {
+      if (l.type !== "symbol") return l;
+      // Keep the tiles available to querySourceFeatures for spoken landmarks.
+      if (POI_LAYERS.includes(l.id)) return { ...l, filter: ["any"] };
+      return l.id === "address_label" ||
         l.id.startsWith("roads_shields") ||
-        l.id === "roads_oneway")
+        l.id.startsWith("roads_labels") ||
+        l.id === "roads_oneway"
         ? { ...l, layout: { ...l.layout, visibility: "none" } }
-        : l,
-    );
+        : l;
+    });
   }
   // always: the extra POIs come from there too (basemap/pois.ts EXTRA_POI_LAYER), with the
   // places from Overture Maps OSM lacks (ADR 0020)
