@@ -218,6 +218,8 @@
     <string name="routeAreaFailed">Onderbroken. Gaat tijdens de rit verder zodra de verbinding terug is.</string>
     <string name="routeAreaDelete">Gebied rond een route verwijderen</string>
     <string name="openingHours">Openingstijden</string>
+    <string name="averageVisit">Gemiddelde bezoekduur · %1$s\n%2$s · bezoekersenquête %3$d (PDF)</string>
+    <string name="openVisitReport">Onderzoeksrapport openen (PDF)</string>
     <string name="openNow">Nu geopend</string>
     <string name="openAt">Open om…</string>
     <string name="openAtTime">Open %1$s %2$s</string>

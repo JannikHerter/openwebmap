@@ -230,6 +230,8 @@
     <string name="routeAreaFailed">Interrupted. It goes on during the trip once the connection is back.</string>
     <string name="routeAreaDelete">Delete the area around a route</string>
     <string name="openingHours">Opening hours</string>
+    <string name="averageVisit">Average visit · %1$s\n%2$s visitor survey, %3$d (PDF)</string>
+    <string name="openVisitReport">Open survey report (PDF)</string>
     <string name="openNow">Open now</string>
     <string name="openAt">Open at…</string>
     <string name="openAtTime">Open %1$s %2$s</string>

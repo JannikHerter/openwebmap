@@ -137,6 +137,7 @@ import org.openwebmap.app.core.model.rowMediaWanted
 import org.openwebmap.app.core.place.cardAddress
 import org.openwebmap.app.core.place.cardPhones
 import org.openwebmap.app.core.place.dialDigits
+import org.openwebmap.app.core.place.visitSurvey
 import org.openwebmap.app.core.text.menuUrl
 import org.openwebmap.app.core.text.servesFood
 import org.openwebmap.app.core.text.AppStrings
@@ -647,6 +648,16 @@ private fun PlacePanel(
                 onClick = if (simple) ({ showWeek = !showWeek }) else null,
             )
             if (simple && showWeek) WeekHours(value)
+        }
+        visitSurvey(place)?.let { survey ->
+            val duration = formatDuration(survey.averageMinutes * 60.0, vm.strings)
+            DetailRow(
+                R.drawable.ic_timer,
+                stringResource(R.string.openVisitReport),
+                stringResource(R.string.averageVisit, duration, survey.source.name, survey.year),
+            ) {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, survey.source.url.toUri())) }
+            }
         }
         for (number in phones.numbers) {
             val formatted = remember(number, locale) { displayPhone(number, locale.country.ifEmpty { "DE" }) }

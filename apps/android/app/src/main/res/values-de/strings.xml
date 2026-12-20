@@ -218,6 +218,8 @@
     <string name="routeAreaFailed">Unterbrochen. Geht während der Fahrt weiter, sobald die Verbindung zurück ist.</string>
     <string name="routeAreaDelete">Gebiet um eine Route löschen</string>
     <string name="openingHours">Öffnungszeiten</string>
+    <string name="averageVisit">Besuchsdauer im Schnitt · %1$s\n%2$s · Besucherbefragung %3$d (PDF)</string>
+    <string name="openVisitReport">Umfragebericht öffnen (PDF)</string>
     <string name="openNow">Jetzt geöffnet</string>
     <string name="openAt">Geöffnet um…</string>
     <string name="openAtTime">Geöffnet %1$s %2$s</string>

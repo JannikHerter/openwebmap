@@ -624,6 +624,21 @@ class AppFlowTest {
         waitForTag("weekHours")
     }
 
+    @Test
+    fun zooCardShowsAverageVisitWithSurveySource() {
+        launch()
+        val model = vm()
+        val zoo = Place(
+            "way/9393789", "Berlin Zoo", LngLat(13.33923, 52.50845), address = "Hardenbergplatz 8, Berlin",
+            category = "tourism=zoo", tags = mapOf("wikidata" to "Q154828", "opening_hours" to "09:00-16:30"),
+        )
+        compose.runOnIdle { model.showPlace(zoo) }
+        waitForTag("placePanel")
+        val duration = formatDuration(220 * 60.0, model.strings)
+        scrollToInSheet(hasText(app.getString(R.string.averageVisit, duration, "Zoo Berlin", 2024)))
+        saveScreen("zoo-visit")
+    }
+
     /** Failed 9 of 10 times on the Android 11 phone before `closeStrayKeyboard` (MainActivity). */
     @Test
     @RealKeyboard("a keyboard that comes up after the search field has gone")

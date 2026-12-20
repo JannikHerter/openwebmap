@@ -218,6 +218,8 @@
     <string name="routeAreaFailed">Interrompu. Reprend pendant le trajet dès le retour de la connexion.</string>
     <string name="routeAreaDelete">Supprimer la zone autour d\'un itinéraire</string>
     <string name="openingHours">Horaires d\'ouverture</string>
+    <string name="averageVisit">Durée moyenne de visite · %1$s\n%2$s · enquête visiteurs %3$d (PDF)</string>
+    <string name="openVisitReport">Ouvrir le rapport d’enquête (PDF)</string>
     <string name="openNow">Ouvert</string>
     <string name="openAt">Ouvert à…</string>
     <string name="openAtTime">Ouvert %1$s à %2$s</string>

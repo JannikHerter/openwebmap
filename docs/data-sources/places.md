@@ -1,6 +1,6 @@
 # Place data: photos, descriptions, travel guides, reviews, street photos
 
-Everything here is fetched by `apps/places` and handed to the browser through our own origin
+The sources in this table are fetched by `apps/places` and handed to the browser through our own origin
 (ADR 0005). Texts are untrusted and rendered as text, never as HTML.
 
 | What | Source | Licence | Notes |
@@ -13,6 +13,18 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 | Street photos | Panoramax federated catalogue (`api.panoramax.xyz`), files from each picture's instance | mostly CC BY-SA 4.0, shown per picture; non-commercial (NC) and no-derivatives (ND) pictures are left out | Nearest picture in a box of 30 m, else 150 m (any direction, not `place_position`); its sequence neighbours and `related` pictures (side streets, other dates) with positions; 360° pictures' full-resolution tiles at `/v1/street/<collection>/<id>/tiles/<col>/<row>`. The image proxy allows the federation's instances (`/api/instances`, refreshed daily, NC instances excluded). An instance may refuse requests after many in a short time (OSM-FR: about 100 in a minute, 2026-12-20; no limit published), and all our visitors are one client to it. After a 429 or 503 the proxy leaves it alone for its `Retry-After` (else 2 s), asks once more, and for a minute fetches tiles one per second; nobody waits over 10 s, then it's a 503 with `Retry-After`. [Research 2026-12](../research/2026-12-street-imagery.md) |
 | Street photos (second source) | Wikimedia Commons files with `{{Pano360}}` (search `hastemplate:Pano360 nearcoord:`) | the file's licence (CC BY-SA, CC0…), shown per picture | Only when Panoramax has no 360° picture near the point: 2:1 files with a camera location within 30 m, else 150 m, compete with Panoramax's flat picture. Served as the 3840 px thumbnail through the image proxy; no heading, no neighbours, no tiles |
 | Street photo coverage | Panoramax vector tiles (`api.panoramax.xyz/api/map/{z}/{x}/{y}.mvt`, all instances; OSM-FR's `panoramax.openstreetmap.fr/api/map` when it fails) | as above | The "Street photos" map layer: sequences and pictures, z10–15, only tiles in our region; cached (LRU), 4 requests at a time |
+
+## Average visit length (Android)
+
+Zoo Berlin and Tierpark Berlin surveyed visitors at the exits from 13 May to 31 October
+2024. The [2024 annual report, pp. 68–69](https://www.zoo-berlin.de/fileadmin/zoo-berlin/downloads/Investor_Relations/Geschaeftsberichte/ZOO-TIERPARK-Jahresbericht2024.pdf#page=68)
+gives the same mean for each venue, 220 minutes. Android matches the zoo's own Wikidata
+ID (Q154828 or Q702771) and labels the average with the survey year and source. It makes
+no request for this information. Tapping the row opens the German PDF (24 MB).
+
+We use the single numerical fact in our own words ([§ 2 UrhG](https://www.gesetze-im-internet.de/urhg/__2.html)).
+The [publisher's copyright notice](https://www.zoo-berlin.de/de/impressum) gives no open
+licence for the report. We reproduce none of its text, graphics or survey records.
 
 ## Reviews
 
