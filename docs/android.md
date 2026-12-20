@@ -1149,11 +1149,17 @@ that is some 2,500 km; a longer route gets the area of its first part). The serv
 
 - **Wi-Fi or mobile data.** On a connection Android calls unmetered (Wi-Fi), the area is
   downloaded without asking. On mobile data the app asks first and shows the size, which is
-  the map plus the packed routing tiles: about 4.5 MB of map per cell, and near Ulm about
-  18 MB for the main roads' tiles over the cells alone. The app asks once per trip: after
+  the missing map bytes plus the missing **packed** routing tiles. A new area needs about
+  4.5 MB of map per cell, and near Ulm about 18 MB for the main roads' tiles over the cells
+  alone. If a local file disappears or fails its checksum, the app asks again before
+  downloading the extra bytes. The same applies to a different build or server. After
   "Not now" (or "Stop" on a download) it asks again on the next trip, not when the
-  connection comes back. A trip of 600 km is some 46 cells: about 200 MB of map, downloaded
-  without asking on Wi-Fi.
+  connection comes back.
+- **Overlapping trips.** When the new drive extends beyond a recent area, the phone can
+  copy parts of its map and routing tar from that area. It still reserves space for both
+  complete files. The new files stand alone, so deleting either trip leaves the other
+  usable. The phone compares layouts locally. Only the new trip's cells and requests for
+  bytes of its files go to the server.
 - **Used like a region.** An area counts as a downloaded region for the map and the phone's
   routes (`AppContainer.offlineAll`), but it covers only its cells, not its box
   (`OfflineRegion.cells`). So a reroute without a connection works only while the detour
@@ -1259,6 +1265,25 @@ A build's files never change; once the archives are replaced, a download of the 
 ends with 404 and starts over with the new one (as a region's does). Range requests,
 If-Range and HEAD work as for the regions' files. The recipes are made on request (the map's
 reads the basemap's directories, ~20 ms) and the last 16 maps' are kept.
+
+With `?layout=1`, the JSON can also include `layout.map` and `layout.routing`. Each is a
+flat list of triples in file order giving the offset in the build's source, length on
+the wire and length on disk. A map range has the same length twice. A routing tile
+includes its tar header and padding, packed as one or more complete gzip members.
+Offset `-1` marks the map header and directories or the tar end, always downloaded.
+File responses with the same query carry `X-Corridor-Layout`, the SHA-256 hex digest of
+`<cells>.<built>.<kind>:<comma-separated triples>`. This lets the phone reject a range
+whose layout differs from the estimate. Older servers and very fragmented maps omit
+the layout, and the phone downloads the full files as before.
+
+During installation the phone records a CRC32 per part as the bytes pass through
+(`AreaFile.kt`). Its `.parts` file holds the layout and checksums. The entry in
+`areas.json` binds it to the server and file name with SHA-256. For each file the
+phone picks the recent area of the same build with the most matching bytes on the
+wire. It copies at most ten runs of at least 1 MiB each, checking each part as it
+goes. Each gap takes one sequential request, at most eleven per file. A retry checks
+the partial file against the checksums kept in memory and resumes the map at the last
+write and the routing tar at the last verified gzip member or copied tile.
 
 ## Not in the app yet
 
