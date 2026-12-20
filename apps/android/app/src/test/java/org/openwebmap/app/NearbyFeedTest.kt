@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.api.boxAround
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Place
@@ -52,6 +53,25 @@ class NearbyFeedTest : ViewModelTestBase() {
         assertEquals(1.719, ui.categoryFuel.getValue("mtsk:new").price, 0.0)
         assertEquals(1, moves.count { it is CameraCommand.Fit })
         assertEquals(1, http.to(feed).size)
+    }
+
+    @Test
+    fun `a wide parking search uses stored counts even when the only site is right in the middle`() {
+        val center = LngLat(6.406, 50.5178)
+        val parking = "/api/places/v1/parking"
+        http.on("/api/search/reverse") { ok("""{"features":[]}""") }
+        http.on(parking) {
+            ok("""{"sites":[{"id":"rdw:a","name":"Garage","lngLat":[6.406,50.5178],"free":12}]}""")
+        }
+        vm.onViewChanged(center, 16.0, boxAround(center, 500.0))
+        vm.openCategory(Category.PARKING)
+        idle()
+        val ui = vm.ui.value
+        assertEquals(Load.DONE, ui.categoryLoad)
+        assertEquals("rdw:a", ui.categoryPlaces.single().id)
+        assertEquals(12, ui.categoryLive.getValue("rdw:a").free)
+        assertEquals(2, http.to(parking).size)
+        assertTrue(http.to(parking).all { it.param("cachedBbox") != null && it.param("bbox") == null })
     }
 
     @Test

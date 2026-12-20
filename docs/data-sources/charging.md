@@ -8,6 +8,10 @@ per plug ("CCS · 150 kW DC · 2 of 4 free") and, where the operator publishes i
 endpoint is no bulk download. The app matches an OSM charging station to the nearest feed
 location within 60 m. Browsers never contact the operators.
 
+When more than 500 locations fit, the service keeps the 500 nearest the box centre or
+an optional `near=lon,lat` inside the box. Android splits a larger Nearby search in two
+and sends the same search centre for both halves, on their shared edge.
+
 Both charging endpoints take `&sources=ndw,chargy,…`: the publishers the client can credit.
 Without it they answer with those known before BFE (`ndw,chargy,ocpdb,bnetza`), so an
 Android build from before Switzerland never shows a Swiss site as "Source: bfe" instead of
