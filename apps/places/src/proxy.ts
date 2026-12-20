@@ -91,11 +91,50 @@ export interface CachedImage {
   contentType: string;
 }
 
+/** After a refusal without `Retry-After` a Panoramax instance is left alone this long. */
+const PAUSE_MS = 2_000;
+/** For a while after a refusal, the tiles of 360° pictures are asked for one by one. */
+const CAREFUL_MS = 60_000;
+const TILE_GAP_MS = 1_000;
+/** Nobody waits longer than this for an instance (the Android app gives up after 15 s). */
+const MAX_WAIT_MS = 10_000;
+
+/** The image's server has too many requests from us: there may be an image, later. */
+export class UpstreamBusy extends Error {
+  readonly retryAfterS: number;
+
+  constructor(waitMs: number) {
+    super("upstream busy");
+    this.retryAfterS = Math.max(5, Math.ceil(waitMs / 1000));
+  }
+}
+
+/** Rejects at once when `signal` aborts. */
+function sleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const timer = setTimeout(resolve, ms);
+    const left = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener("abort", left, { once: true });
+  });
+}
+
+/** A Panoramax instance that refused a request: to it, all our visitors are one client. */
+interface Refusal {
+  pausedUntil: number;
+  nextTileAt: number;
+  carefulUntil: number;
+}
+
 export class ImageCache {
   private readonly dir: string;
   private readonly maxBytes: number;
   private writes = 0;
   private readonly inflight = new Map<string, Promise<CachedImage | undefined>>();
+  private readonly refusals = new Map<string, Refusal>();
   private readonly userAgent: string;
 
   constructor(dir: string, maxBytes: number, userAgent: string) {
@@ -113,21 +152,71 @@ export class ImageCache {
     this.get(src).catch(() => {});
   }
 
-  async get(src: string): Promise<CachedImage | undefined> {
+  /**
+   * The image, or undefined if there is none. One that its server refused (429) is asked for
+   * once more after a pause; throws `UpstreamBusy` if that fails too or takes too long.
+   * `signal`: the client has gone, so stop waiting. `tile`: of a 360° picture, which is
+   * shown blurry until its tiles arrive: they go behind whole pictures.
+   */
+  async get(src: string, signal?: AbortSignal, tile = false): Promise<CachedImage | undefined> {
     const key = createHash("sha256").update(src).digest("hex");
     const file = join(this.dir, key);
-    // async: a burst of photo requests must not stall everything else on disk reads
-    const hit = await Promise.all([
-      readFile(`${file}.bin`),
-      readFile(`${file}.type`, "utf8"),
-    ]).catch(() => undefined);
-    if (hit) return { body: hit[0], contentType: hit[1] };
-    let pending = this.inflight.get(key);
-    if (!pending) {
-      pending = this.fetchAndStore(src, file).finally(() => this.inflight.delete(key));
-      this.inflight.set(key, pending);
+    const host = URL.parse(src)?.hostname ?? "";
+    const giveUpAt = Date.now() + MAX_WAIT_MS;
+    let refused = false;
+    for (;;) {
+      // async: a burst of photo requests must not stall everything else on disk reads
+      const hit = await Promise.all([
+        readFile(`${file}.bin`),
+        readFile(`${file}.type`, "utf8"),
+      ]).catch(() => undefined);
+      if (hit) return { body: hit[0], contentType: hit[1] };
+      let pending = this.inflight.get(key);
+      if (!pending) {
+        const waitMs = this.takeTurn(host, tile);
+        if (waitMs > 0) {
+          if (Date.now() + waitMs > giveUpAt) throw new UpstreamBusy(waitMs);
+          await sleep(waitMs, signal);
+          continue;
+        }
+        pending = this.fetchAndStore(src, file).finally(() => this.inflight.delete(key));
+        this.inflight.set(key, pending);
+      }
+      try {
+        return await pending;
+      } catch (err) {
+        if (!(err instanceof UpstreamBusy) || refused) throw err;
+        refused = true;
+      }
     }
-    return pending;
+  }
+
+  /** 0: ask `host` now; else how long to leave it alone before trying again. */
+  private takeTurn(host: string, tile: boolean): number {
+    const refusal = this.refusals.get(host);
+    const now = Date.now();
+    if (!refusal || now >= refusal.carefulUntil) return 0;
+    const at = tile ? refusal.nextTileAt : refusal.pausedUntil;
+    if (now < at) return at - now;
+    refusal.nextTileAt = now + TILE_GAP_MS;
+    return 0;
+  }
+
+  private refusedBy(host: string, res: Response): UpstreamBusy {
+    const now = Date.now();
+    // seconds or a date; at most an hour, whatever it says
+    const header = res.headers.get("retry-after") ?? "";
+    const asked = Number(header) * 1000 || Date.parse(header) - now || 0;
+    const pauseMs = Math.min(Math.max(asked, PAUSE_MS), 3600_000);
+    const before = this.refusals.get(host);
+    if (!before || now >= before.carefulUntil)
+      console.warn(
+        `${new Date(now).toISOString()} images: ${host} refuses requests (HTTP ${res.status}), slowing down`,
+      );
+    const pausedUntil = Math.max(now + pauseMs, before?.pausedUntil ?? 0);
+    const carefulUntil = pausedUntil + CAREFUL_MS;
+    this.refusals.set(host, { pausedUntil, nextTileAt: pausedUntil, carefulUntil });
+    return new UpstreamBusy(pauseMs);
   }
 
   private async fetchAndStore(src: string, file: string): Promise<CachedImage | undefined> {
@@ -148,6 +237,12 @@ export class ImageCache {
       res = undefined;
     }
     if (!res) return undefined;
+    // not Wikimedia: it also answers 429 for a single thumbnail it can't draw
+    const { hostname } = new URL(src);
+    if ((res.status === 429 || res.status === 503) && !hostname.endsWith("wikimedia.org")) {
+      await res.body?.cancel();
+      throw this.refusedBy(hostname, res);
+    }
     const contentType = res.headers.get("content-type") ?? "";
     if (!res.ok || !contentType.startsWith("image/")) {
       await res.body?.cancel();

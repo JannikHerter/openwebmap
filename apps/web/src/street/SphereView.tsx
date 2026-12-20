@@ -127,6 +127,15 @@ function loadImage(src: string, signal: AbortSignal): Promise<HTMLImageElement> 
   });
 }
 
+/** A sharp tile; a number if the server is too busy for it: ask again in that many ms. */
+async function loadTile(src: string, signal: AbortSignal): Promise<ImageBitmap | number> {
+  const res = await fetch(src, { signal });
+  if (res.status === 503 || res.status === 429)
+    return (Number(res.headers.get("retry-after")) || 5) * 1000;
+  if (!res.ok) throw new Error(`tile ${src}: HTTP ${res.status}`);
+  return createImageBitmap(await res.blob());
+}
+
 export default function SphereView({
   picture,
   view,
@@ -293,6 +302,7 @@ export default function SphereView({
     const heading = picture.azimuth ?? 0;
     let hd: { tex: WebGLTexture | null; width: number; height: number } | undefined;
     const loaded = new Set<string>();
+    const askedAgain = new Set<string>();
     let active = 0;
     const queue: Array<[number, number]> = [];
 
@@ -323,11 +333,22 @@ export default function SphereView({
         const target = hd;
         const grid = picture.tiles;
         active += 1;
-        loadImage(
+        loadTile(
           `/api/places/v1/street/${picture.collection}/${picture.id}/tiles/${col}/${row}`,
           abort.signal,
         )
           .then((img) => {
+            if (typeof img === "number") {
+              // later it may be asked for again: once by itself, then when the view turns
+              const key = `${col},${row}`;
+              setTimeout(() => {
+                loaded.delete(key);
+                if (askedAgain.has(key)) return;
+                askedAgain.add(key);
+                loadTiles();
+              }, img);
+              return;
+            }
             if (abort.signal.aborted || glRef.current?.gl !== gl) return;
             const w = Math.round(target.width / grid.cols);
             const h = Math.round(target.height / grid.rows);
@@ -335,6 +356,7 @@ export default function SphereView({
             cell.width = w;
             cell.height = h;
             cell.getContext("2d")?.drawImage(img, 0, 0, w, h);
+            img.close();
             gl.bindTexture(gl.TEXTURE_2D, target.tex);
             gl.texSubImage2D(gl.TEXTURE_2D, 0, col * w, row * h, gl.RGB, gl.UNSIGNED_BYTE, cell);
             draw();
