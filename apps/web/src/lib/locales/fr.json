@@ -170,6 +170,8 @@
   "travelGuide": "Guide de voyage",
   "sourceInLanguage": "{source} (en {language})",
   "reviews": "Avis",
+  "searchReviews": "Rechercher dans les avis ({n})",
+  "noMatchingReviews": "Aucun avis correspondant.",
   "reviewAverage": "{n} sur 5 étoiles",
   "noReviews": "Pas encore d'avis ouverts.",
   "reviewStars_one": "{n} étoile",

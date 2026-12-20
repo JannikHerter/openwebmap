@@ -170,6 +170,8 @@
   "travelGuide": "Reisgids",
   "sourceInLanguage": "{source} (in het {language})",
   "reviews": "Beoordelingen",
+  "searchReviews": "Beoordelingen doorzoeken ({n})",
+  "noMatchingReviews": "Geen overeenkomende beoordelingen.",
   "reviewAverage": "{n} van 5 sterren",
   "noReviews": "Nog geen open beoordelingen.",
   "reviewStars_one": "{n} ster",
