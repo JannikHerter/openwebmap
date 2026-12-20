@@ -162,6 +162,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
+  Manual saves default to Wi-Fi only. The browser has to report Wi-Fi without Data Saver
+  or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
+  connection. A change that disallows the download cancels the save and removes its
+  partial cache. Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can
