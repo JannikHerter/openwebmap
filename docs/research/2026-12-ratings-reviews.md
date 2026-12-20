@@ -62,8 +62,9 @@ Two things we got wrong before:
 ## Berlin follow-up (2026-12-20)
 
 Replayed 134 [Mangrove records](https://api.mangrove.reviews/reviews?bbox=13.32,52.49,13.41,52.55&limit=1000)
-through the places service with English search results. Two empty Android cards had a rating
-each in the existing mirror. The same matches work for list summaries.
+through the places service with English search results. Two places that showed no ratings
+had one each in the existing mirror. Web and Android use the same matching rules for
+cards and nearby lists.
 
 - Berlin Zoo at Hardenbergplatz 8 (`way/9393789`) has one first-hand rating about 70 m
   from the pin under “Zoologischer Garten Berlin”. Neither “Berlin Zoo” nor “Zoo Berlin”

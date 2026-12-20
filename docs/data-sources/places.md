@@ -36,8 +36,8 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
 - `POST /v1/reviews/summary {places: [{name, lat, lon, osm?, alt?, wikipedia?, city?}]}` (at most 50):
   count and average per place for result lists, from the copy only, so a list never makes us
   ask Mangrove; null for a place without reviews.
-- Android sends the place's OSM `wikipedia` tag alongside its OSM id. A review without an
-  object id within 150 m can match the full article title after normalising case, accents and
+- Web and Android send the place's OSM `wikipedia` tag alongside its OSM id. A review
+  within 150 m that has no object id can match the full article title after normalising case, accents and
   punctuation. This uses the tag already on the search result and makes no extra requests.
   The service also recognises Mangrove's `type/id/version` as `type/id`.
 - Left out: reviews written by a program (`metadata.is_generated`, e.g. the "Review
