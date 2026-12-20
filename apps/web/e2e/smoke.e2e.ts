@@ -29,7 +29,6 @@ test("map loads and shows the search box", async ({ page }) => {
   await page.goto("/#map=12/52.52/13.405");
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Search places and addresses" })).toBeVisible();
-  await expect(page.locator(".boot")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

@@ -10,18 +10,13 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>OpenWebMap</title>
-  </head>
-  <body>
-    <!-- shown until the app has loaded (replaced by React): not a blank page on a slow line -->
     <style>
       .boot {
         position: fixed;
         inset: 0;
         display: grid;
         place-items: center;
-        align-content: safe center;
-        overflow: auto;
-        padding: 1.5rem;
+        align-content: center;
         gap: 12px;
         font: 500 1.1rem system-ui, sans-serif;
         color: #475569;
@@ -32,18 +27,7 @@
         font: inherit;
       }
       .boot article {
-        max-inline-size: 60ch;
-        font: 400 1rem/1.5 system-ui, sans-serif;
-      }
-      .boot a {
-        color: inherit;
-      }
-      /* Keep the loading screen short while React starts. The overview is ordinary
-         HTML so readers that skip scripts and noscript blocks can still find it. */
-      @media (scripting: enabled) {
-        .boot article {
-          display: none;
-        }
+        display: none;
       }
       @media (prefers-color-scheme: dark) {
         .boot {
@@ -52,6 +36,27 @@
         }
       }
     </style>
+    <!-- Keep the text outside noscript so readers that skip that element can find it. -->
+    <noscript>
+      <style>
+        .boot {
+          align-content: start;
+          overflow: auto;
+          padding: 1.5rem;
+        }
+        .boot article {
+          display: block;
+          max-inline-size: 60ch;
+          font: 400 1rem/1.5 system-ui, sans-serif;
+        }
+        .boot a {
+          color: inherit;
+        }
+      </style>
+    </noscript>
+  </head>
+  <body>
+    <!-- React replaces the loading screen and overview when the app is ready. -->
     <div id="root">
       <main class="boot">
         <img src="/icon.svg" width="56" height="56" alt="" />
