@@ -1,0 +1,18 @@
+{
+  "TILES_BBOX": "-7.0,41.2,24.2,58.1",
+  "add": [
+    ["fr", 2202162, "europe/france", "europe/france-monacco"],
+    ["mc", 1124039, "europe/monaco", "europe/france-monacco"],
+    ["dk", 50046, "europe/denmark"],
+    ["cz", 51684, "europe/czech-republic"],
+    ["pl", 49715, "europe/poland"],
+    ["ad", 9407, "europe/andorra"],
+    ["ba", 2528142, "europe/bosnia-herzegovina"],
+    ["hr", 214885, "europe/croatia"],
+    ["hu", 21335, "europe/hungary"],
+    ["me", 53296, "europe/montenegro"],
+    ["rs", 1741311, "europe/serbia"],
+    ["sk", 14296, "europe/slovakia"],
+    ["si", 218657, "europe/slovenia"]
+  ]
+}

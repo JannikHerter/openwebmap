@@ -392,6 +392,9 @@ by bbox.
 
 ## How to add a country
 
+See the [twenty-country trial](2026-12-twenty-country-trial.md) for a read-only
+preview of the expanded inputs, probes and remaining rollout checks.
+
 For country XX (examples: Austria, Switzerland). Data scripts run in the main checkout only
 (AGENTS.md); build and deploy with `scripts/data/update-region.sh` / `remote-build.sh`.
 
