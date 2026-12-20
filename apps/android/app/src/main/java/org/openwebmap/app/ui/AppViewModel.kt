@@ -3059,7 +3059,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The link of the trip on the screen, for the web app and this app (web: RouteActions' share). */
-    fun tripLink(): String? {
+    fun tripLink(forShortcut: Boolean = false): String? {
         val s = _ui.value
         val to = s.to ?: return null
         // a link leaves "my location" empty for whoever opens it: as the destination (a swapped
@@ -3067,7 +3067,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (to.isMyLocation) return null
         val p = prefs.value
         if (p.serverUrl.isEmpty()) return null
-        return directionsLink(p.serverUrl, listOf(s.from) + s.via + to, p.mode, p.transit, routing, s.tripTime, s.arriveBy, s.outing)
+        // A reusable shortcut always leaves now, even when pinned from a scheduled journey.
+        return directionsLink(
+            p.serverUrl, listOf(s.from) + s.via + to, p.mode, p.transit, routing,
+            if (forShortcut) null else s.tripTime, !forShortcut && s.arriveBy, s.outing,
+        )
     }
 
     /** The route on the screen as a GPX file's text (web: RouteActions' "Export GPX"). */

@@ -175,7 +175,7 @@ export interface AppState {
    */
   outing?: OutingSettings;
   /**
-   * What a designed Tour or a two-wheeler link changed for its trip only:
+   * What a designed Tour, a two-wheeler link or a pinned route changed for its trip only:
    * the options and time from before, back on the next trip and kept on this device
    * (Android: `linkOptions`).
    */
@@ -307,7 +307,7 @@ export type Action =
   | { type: "startNavigation" }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
-  | { type: "restore"; snapshot: import("./lib/url.ts").HistorySnapshot };
+  | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
 
 const OPTIONS_KEY = "route-options";
 
@@ -951,9 +951,19 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "setTrafficVisible":
       return { ...state, trafficVisible: action.visible };
+    case "openPinnedRoute": {
+      // The pinned options apply to this trip only. A track left in this tab may have
+      // the same endpoints, but isn't part of the pin.
+      const { track: _track, ...rest } = state;
+      const beforeTour = { options: state.options, transitTime: state.transitTime };
+      return reducer(rest, { type: "restore", snapshot: { ...action.snapshot, beforeTour } });
+    }
     case "restore": {
       const {
         destinationQuery: _query,
+        // Back can leave navigation without Stop. The snapshot already has the planned trip.
+        plannedTransitTime: _plannedTime,
+        plannedWaypoints: _plannedStops,
         place: _place,
         pendingLabel: _label,
         anchor: _anchor,

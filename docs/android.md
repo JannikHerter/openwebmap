@@ -575,8 +575,8 @@ GPX file (`core/text/Share.kt` `directionsLink`, the web app's `RouteActions`).
 
 On supported launchers, **Add route to home screen** asks Android to pin the trip. The
 launcher gets the destination label, mode icon and a random ID. The trip link stays in private
-preferences excluded from backup. OpenWebMap uses it to plan the trip again with the saved
-mode and stops. “Your location” as the start stays empty in the link, so the phone uses its
+preferences excluded from backup. OpenWebMap plans the trip again with the saved mode and
+stops, leaving now. “Your location” as the start stays empty in the link, so the phone uses its
 location when the shortcut opens. A track's exact path and “Your location” as the destination
 can't be represented by a trip link, so those trips have no shortcut.
 
