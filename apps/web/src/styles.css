@@ -1372,6 +1372,7 @@ details[open] > summary:not(.plain)::after {
 
 .waypoint-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   /* the + under the dots */
@@ -1381,6 +1382,26 @@ details[open] > summary:not(.plain)::after {
 
 .waypoint-tools .swap {
   margin-inline-start: auto;
+}
+
+.ride-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ride-dialog {
+  overflow-wrap: anywhere;
+}
+
+.ride-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.ride-actions .action {
+  justify-content: center;
+  white-space: normal;
 }
 
 .waypoints .hint {
