@@ -430,12 +430,12 @@ before, after or instead of transit (`preTransitModes`/`postTransitModes`/`direc
 `WALK,RENTAL`), in MOTIS' format ([Streets](#streets)). A rental leg shows the system, the
 vehicle type, the pick-up station and the operator's web link.
 
-- Feeds are listed in `TRANSIT_GBFS_FEEDS` in `scripts/data/transit-feeds.sh`
-  (`id|url|licence|publisher`; `import-transit.sh` writes them to
-  `data/transit/live/gbfs-feeds.json`), 62 systems: MobiData BW (DL-DE-BY-2.0; Call a Bike,
-  RegioRad, stadtmobil, and the Baden-Württemberg fleets of Dott, Lime and Bolt, which
-  MobiData BW republishes under its licence), nextbike (CC0), Donkey Republic (CC0),
-  esel.ac (CC BY 4.0), JCDecaux Villo/Vel'OH (Licence Ouverte). The transit service polls
+- [`TRANSIT_GBFS_FEEDS`](../../scripts/data/transit-feeds.sh) lists each system as
+  `id|url|licence|publisher`. `import-transit.sh` writes the IDs and URLs to
+  `data/transit/live/gbfs-feeds.json`. MobiData BW republishes Call a Bike, stadtmobil
+  and the Baden-Württemberg fleets of Dott, Lime and Bolt under DL-DE-BY-2.0.
+  Other sources are nextbike and Donkey Republic (CC0), esel.ac (CC BY 4.0) and
+  JCDecaux Villo/Vel'OH (Licence Ouverte). The transit service polls
   them (`apps/transit/src/gbfs/`, GBFS v1–v3), honouring each file's `ttl` but at most once
   a minute, with conditional requests; vehicle and station status is dropped 15 min after
   it expired (the feed's `ttl` counted up to 5 min), and while a feed's station status is
@@ -443,6 +443,9 @@ vehicle type, the pick-up station and the operator's web link.
   when its status is too old). Feeds are untrusted: the files a feed lists (and redirects)
   must be https on the feed's own domain, never an IP address or internal host; responses
   are capped at 16 MiB; implausible timestamps, coordinates and station areas are dropped.
+- If a MobiData BW feed returns 404, check the
+  [GBFS manifest](https://api.mobidata-bw.de/sharing/gbfs/v3/manifest.json) and
+  [change log](https://mobidata-bw.de/pages/breaking-changes) for renames and removals.
 - **Not included:** the operators' own feeds of Lime (own terms), Dott and Zeus (no licence
   stated) outside Baden-Württemberg, and De Lijn's Blue-bike (no licence stated).
 - Attribution of the sharing operators is shown under results that use them
