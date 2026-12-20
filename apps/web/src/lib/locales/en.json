@@ -180,6 +180,7 @@
   "reviewPublic": "Published openly on Mangrove Reviews (CC BY 4.0), signed with a key kept on this device; no account. A published review can't be taken back completely.",
   "reviewPublish": "Publish review",
   "reviewThanks": "Thanks – your review is published.",
+  "reviewModified": "Edited for display",
   "reviewFailed": "The review couldn't be published. Please try again later.",
   "reviewNeedsRating": "Choose stars or write a few words.",
   "writeReview": "Write a review",

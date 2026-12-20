@@ -1959,14 +1959,18 @@ test("place card shows open reviews, the description and travel guide as plain t
             // Mangrove: 0 is one star, 100 five
             rating: 75,
             opinion: "<b>Lovely</b> beer",
+            license: "CC BY-SA 4.0",
+            url: "https://mangrove.reviews/list?signature=import-1",
+            modified: true,
             nickname: "Ann",
             date: "2026-05-01T00:00:00Z",
           },
+          { rating: 75, license: "CC BY 4.0" },
         ],
-        count: 1,
+        count: 2,
         average: 75,
         source: "Mangrove Reviews",
-        license: "CC BY 4.0",
+        license: "CC BY-SA 4.0, CC BY 4.0",
       },
     }),
   );
@@ -1996,6 +2000,16 @@ test("place card shows open reviews, the description and travel guide as plain t
   const reviews = page.getByRole("region", { name: "Reviews" });
   await expect(reviews).toContainText("<b>Lovely</b> beer");
   await expect(reviews.getByRole("img", { name: "4 of 5 stars" })).toBeVisible();
+  const first = reviews.getByRole("listitem").first();
+  await expect(first).toContainText("Edited for display");
+  await expect(first.getByRole("link", { name: /Mangrove Reviews/ })).toHaveAttribute(
+    "href",
+    "https://mangrove.reviews/list?signature=import-1",
+  );
+  await expect(first.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
   // written in the app (signed on the device), not on Mangrove's site
   await expect(reviews.getByRole("button", { name: "Write a review" })).toBeVisible();
   await expect(page.locator(".place-travel")).toContainText("Cologne is a city on the Rhine.");
