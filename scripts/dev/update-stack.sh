@@ -126,9 +126,11 @@ else
     mine=$(ancestors)
     for p in /proc/[0-9]*; do
       [[ $mine == *" ${p#/proc/} "* ]] && continue
-      cmd=$(tr '\0' ' ' 2>/dev/null <"$p/cmdline") || continue
-      cwd=$(readlink "$p/cwd" 2>/dev/null) || cwd=""
-      if [[ $cmd == *"$main/scripts/data/"* || ($cwd == "$main" && $cmd == *" scripts/data/"*) ]]; then
+      # Use shell builtins: forking tr and readlink for every process on a busy host
+      # can take longer than the update itself. Only check cwd for a relative path.
+      mapfile -d '' -t argv 2>/dev/null <"$p/cmdline" || continue
+      cmd="${argv[*]}"
+      if [[ $cmd == *"$main/scripts/data/"* || ($cmd == *" scripts/data/"* && $p/cwd -ef $main) ]]; then
         fail "a data script of the main checkout runs (pid ${p#/proc/}: ${cmd:0:100}); try again when it's done"
       fi
     done
