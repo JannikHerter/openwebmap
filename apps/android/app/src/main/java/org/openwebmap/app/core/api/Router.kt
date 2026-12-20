@@ -7,6 +7,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
@@ -49,6 +52,7 @@ import org.openwebmap.app.core.model.WalkType
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -635,6 +639,19 @@ fun routeLimitM(mode: TravelMode, options: RouteOptions): Double =
     // every costing is listed; an unknown one gets the car's limit
     COSTING_LIMIT_M[costingFor(mode, options)] ?: 1_500_000.0
 
+/**
+ * From this far on (straight line) a bike or walking search can take the router seconds (web:
+ * valhalla.ts, with the measurements).
+ */
+private const val LONG_SEARCH_M = 40_000.0
+
+/** How many of one trip's extra searches are asked for at once then (web: valhalla.ts). */
+private const val LONG_SEARCHES_AT_ONCE = 2
+
+/** Whether the router can take seconds for this trip (never by car). */
+internal fun isLongSearch(mode: TravelMode, waypoints: List<LngLat>): Boolean =
+    mode != TravelMode.CAR && lineLength(waypoints) > LONG_SEARCH_M
+
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine): steps, escalator. */
 private val STEPS = setOf(40, 41)
 
@@ -679,12 +696,16 @@ class Router(
     /** "Arrive at stop 2" in the UI language. */
     private val arriveAtStop: (Int) -> String,
 ) {
-    /** A mode tab can use the phone's estimate. A comparison or an extra alternative cannot. */
-    private enum class Purpose(val serverOnly: Boolean = false, val estimate: Boolean = false) {
+    /**
+     * A mode tab can use the phone's estimate. A comparison or an extra alternative cannot.
+     * `speculative`: nobody is waiting for the answer, so a long search leaves the router to
+     * those who are ([BackgroundSearch]).
+     */
+    private enum class Purpose(val serverOnly: Boolean = false, val estimate: Boolean = false, val speculative: Boolean = false) {
         DIRECTIONS,
-        MODE_TIME(estimate = true),
+        MODE_TIME(estimate = true, speculative = true),
         COMPARISON(serverOnly = true, estimate = true),
-        ALTERNATIVE(serverOnly = true),
+        ALTERNATIVE(serverOnly = true, speculative = true),
     }
 
     private suspend fun <T> routeDetail(onPhone: Boolean = false, lookup: suspend () -> T?): T? = try {
@@ -795,7 +816,9 @@ class Router(
             }
         }
         val res = try {
-            if (purpose.serverOnly) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
+            withContext(if (purpose.speculative && isLongSearch(mode, waypoints)) BackgroundSearch else EmptyCoroutineContext) {
+                if (purpose.serverOnly) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
+            }
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }
@@ -1055,8 +1078,8 @@ class Router(
      * Routes without stops: the alternatives Valhalla didn't give (it gave one route in
      * `listed`, the answer of `routes`), found by asking again with one spot of the best route
      * excluded, and for bikes and walks also weighed another way, a few requests in parallel
-     * (Alternatives.kt). With their "via" labels; ids go on
-     * from the listed ones. Best effort: nothing when a request fails, and nothing for routes
+     * (Alternatives.kt; fewer for a long trip, `LONG_SEARCHES_AT_ONCE`). With their "via"
+     * labels; ids go on from the listed ones. Best effort: nothing when a request fails, and nothing for routes
      * the phone's own router computed (no traffic, and its battery). A car trip planned ahead
      * ([planned], as given to `routes`) asks at that time, without live traffic; none when its
      * planned closures are avoided (only those along the best route were looked up).
@@ -1099,13 +1122,16 @@ class Router(
         // the spots, and bike and walking trips weighed another way too
         val asks = exclusionSpots(best, mode = mode).map { listOf(it) to emptyMap<String, Double>() } +
             reweighed(mode).map { emptyList<ExcludedSpot>() to it }
+        val turns = Semaphore(if (isLongSearch(mode, waypoints)) LONG_SEARCHES_AT_ONCE else maxOf(1, asks.size))
         val answers = asks.map { (exclude, weights) ->
             async {
                 try {
-                    request(
-                        waypoints, mode, options, live = planned == null, alternates = 0, exclude = exclude, purpose = Purpose.ALTERNATIVE,
-                        planned = planned, weights = weights, elevation = true,
-                    )
+                    turns.withPermit {
+                        request(
+                            waypoints, mode, options, live = planned == null, alternates = 0, exclude = exclude, purpose = Purpose.ALTERNATIVE,
+                            planned = planned, weights = weights, elevation = true,
+                        )
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

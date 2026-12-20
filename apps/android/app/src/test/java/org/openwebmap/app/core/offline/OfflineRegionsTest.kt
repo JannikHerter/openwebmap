@@ -2,6 +2,7 @@ package org.openwebmap.app.core.offline
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.ExcludedSpot
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.Router
@@ -516,6 +518,25 @@ class OfflineRegionsTest {
             assertTrue(routing.postJson(path, request) is ValidatedRouteResponse)
             assertTrue(asked.isEmpty())
         }
+    }
+
+    @Test
+    fun `a long search waiting for its turn at the gateway says nothing of whether the server is up`() = runTest {
+        val path = "/api/route/route"
+        val turn = 20_000L
+        http.on(path) {
+            if (it.background) delay(turn)
+            ok(serverRoute)
+        }
+        // a tab's time: the phone's after the usual patience, as ever …
+        assertTrue(withContext(BackgroundSearch) { routing.postJson(path, request) }.local)
+        assertEquals(RoutingHttp.PATIENCE_MS, testScheduler.currentTime)
+        // … and the next route is still the server's, with live traffic
+        assertFalse(routing.postJson(path, request).local)
+        assertEquals(RoutingHttp.PATIENCE_MS, testScheduler.currentTime)
+        // an extra alternative, which the phone can't give: when its turn comes
+        assertFalse(withContext(BackgroundSearch) { routing.postJsonToServer(path, request) }.local)
+        assertEquals(RoutingHttp.PATIENCE_MS + turn, testScheduler.currentTime)
     }
 
     @Test

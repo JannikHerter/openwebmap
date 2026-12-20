@@ -1,10 +1,12 @@
 package org.openwebmap.app.testing
 
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.VResponse
@@ -48,6 +50,9 @@ fun withTripTime(body: String, timeS: Double): String {
 class Request(val method: String, val path: String, val query: List<Pair<String, String>>, val body: String?, val bearer: String? = null, val server: String? = null) {
     fun param(name: String): String? = query.firstOrNull { it.first == name }?.second
     fun params(name: String): List<String> = query.filter { it.first == name }.map { it.second }
+
+    /** Sent as a long search nobody is waiting for (`BackgroundSearch`). */
+    var background = false
 
     /** The JSON a POST sent. */
     val json: JsonObject get() = Json.parseToJsonElement(checkNotNull(body) { "$method $path has no body" }).jsonObject
@@ -99,6 +104,7 @@ class FakeHttp : Http {
         answer(Request(method, path, emptyList(), body, bearer, server))
 
     private suspend fun answer(request: Request): HttpResponse {
+        request.background = currentCoroutineContext()[BackgroundSearch] != null
         requests += request
         onRequest(request)
         for ((path, rule) in rules.asReversed()) {

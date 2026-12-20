@@ -494,6 +494,84 @@ describe("fetchRoutes: bike alternatives", () => {
   });
 });
 
+describe("long bike and walking searches nobody is waiting for", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const near: [[number, number], [number, number]] = [
+    [6.9583, 50.9413],
+    [6.7735, 51.2277],
+  ]; // Köln → Düsseldorf, 34 km
+  const far: [[number, number], [number, number]] = [
+    [11.0767, 49.4521],
+    [9.99, 48.4],
+  ]; // Nürnberg → Ulm, 141 km
+
+  /** Answers every route with a short recorded one; says which requests went to the gateway's queue. */
+  function answer() {
+    const asked: Array<{ costing: string; extra: boolean; lane: string | null }> = [];
+    const seen = { running: 0, most: 0 };
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (!input.endsWith("/route")) return new Response("{}", { status: 500 }); // road labels
+      const body = JSON.parse(init.body as string) as { costing: string; alternates?: number };
+      const extra = !body.alternates;
+      asked.push({
+        costing: body.costing,
+        extra,
+        lane: new Headers(init.headers).get("x-owm-lane"),
+      });
+      seen.most = Math.max(seen.most, ++seen.running);
+      // later than everything that is asked for at once
+      await new Promise((r) => setTimeout(r));
+      seen.running--;
+      return new Response(JSON.stringify({ trip: muenster.trip }));
+    });
+    return { asked, seen };
+  }
+  const times = (points: [[number, number], [number, number]]) =>
+    Promise.all(
+      (["auto", "bicycle", "pedestrian"] as const).map((mode) =>
+        fetchModeDuration(points, mode, DEFAULT_ROUTE_OPTIONS),
+      ),
+    );
+  const routes = (points: [[number, number], [number, number]], mode: "auto" | "bicycle") =>
+    fetchRoutes(points, mode, DEFAULT_ROUTE_OPTIONS, undefined, undefined, undefined, true);
+
+  it("queues the bike and walking tabs' times on a long trip, never the car's", async () => {
+    const { asked } = answer();
+    expect((await times(far)).every((s) => s === muenster.trip.summary.time)).toBe(true);
+    expect(asked.map((a) => [a.costing, a.lane])).toEqual([
+      ["auto", null],
+      ["bicycle", "background"],
+      ["pedestrian", "background"],
+    ]);
+  });
+
+  it("queues nothing on a short trip", async () => {
+    const { asked, seen } = answer();
+    await times(near);
+    expect(asked.map((a) => a.lane)).toEqual([null, null, null]);
+    seen.most = 0;
+    await routes(near, "bicycle");
+    expect(asked.every((a) => a.lane === null)).toBe(true);
+    // the extra searches all at once, as ever
+    expect(seen.most).toBe(5);
+  });
+
+  it("queues the extra searches of a long ride two at a time, not the ride itself", async () => {
+    const { asked, seen } = answer();
+    await routes(far, "bicycle");
+    expect(asked).toHaveLength(6);
+    expect(asked.every((a) => a.lane === (a.extra ? "background" : null))).toBe(true);
+    expect(seen.most).toBe(2);
+  });
+
+  it("queues nothing for a long drive: not its alternatives, not the time without traffic", async () => {
+    const { asked } = answer();
+    await routes(far, "auto");
+    expect(asked.length).toBeGreaterThan(2);
+    expect(asked.every((a) => a.lane === null)).toBe(true);
+  });
+});
+
 describe("fetchRoutes: wheelchair alternatives", () => {
   afterEach(() => vi.unstubAllGlobals());
   const [from, to] = muenster.locations as [[number, number], [number, number]];

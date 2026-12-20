@@ -520,6 +520,28 @@ function clamp(value: number, min: number, max: number): number {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
 }
 
+/**
+ * From this far on (straight line) a bike or walking search can take seconds: Valhalla has no
+ * road hierarchy for either, so the work grows with the area. Measured for 35 / 70 / 150 km by
+ * bike: 0.4 / 1.6 / 5 s on a desktop, about twice that on openwebmap.org.
+ */
+const LONG_SEARCH_M = 40_000;
+/**
+ * A long search nobody is waiting for may wait for its turn at the gateway, which runs two at
+ * once (infra/caddy/Caddyfile) and stops one that has run for the usual 15 s itself.
+ */
+const BACKGROUND_TIMEOUT_MS = 45_000;
+/**
+ * How many of one trip's extra searches are asked for at once then. All five together would
+ * stay ahead of what somebody else asks for a moment later.
+ */
+const LONG_SEARCHES_AT_ONCE = 2;
+
+/** Whether the router can take seconds for this trip (never by car). */
+export function isLongSearch(mode: StreetMode, waypoints: LngLat[]): boolean {
+  return mode !== "auto" && lineLength(waypoints) > LONG_SEARCH_M;
+}
+
 const MAX_TRACK_POINTS = 1500;
 /** Valhalla's default limit is 50; a planned trip rarely meets more than a few closures. */
 const MAX_EXCLUDED = 20;
@@ -570,13 +592,15 @@ async function request(
    * `weights`: costing options over the chosen ones (`reweighed`). `elevation`: the heights
    * along a bike or walking route (always with alternates: those are routes to show).
    * `nearby`: a truck's stops on a road nearby (`TRUCK_NEARBY`). `throughClosures`: live
-   * closures don't stop the route (it still keeps the jams).
+   * closures don't stop the route (it still keeps the jams). `speculative`: nobody is waiting
+   * for this answer, so a long search (`isLongSearch`) leaves the router to those who are.
    */
   extra: {
     weights?: Record<string, unknown>;
     elevation?: boolean;
     nearby?: boolean;
     throughClosures?: boolean;
+    speculative?: boolean;
   } = {},
 ): Promise<ValhallaResponse> {
   const costing = costingFor(mode, options);
@@ -611,11 +635,15 @@ async function request(
       ? { elevation_interval: ELEVATION_INTERVAL_M }
       : {}),
   };
+  const background = extra.speculative && isLongSearch(mode, waypoints);
   const res = await fetch("/api/route/route", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(background && { "x-owm-lane": "background" }),
+    },
     body: JSON.stringify(body),
-    signal: withTimeout(signal),
+    signal: withTimeout(signal, background ? BACKGROUND_TIMEOUT_MS : undefined),
   });
   let data: ValhallaResponse;
   try {
@@ -1067,8 +1095,8 @@ function readable(route: Pick<Route, "shape" | "lengthM" | "timeS">): boolean {
 /**
  * Alternatives Valhalla didn't give: the best route asked again with one of its spots
  * excluded, and bike and walking trips also weighed another way (`reweighed`), a few
- * requests in parallel; the answers that are a real choice (`pickAlternatives`). Returns the
- * trips to add.
+ * requests in parallel (fewer for a long bike or walking trip, `LONG_SEARCHES_AT_ONCE`); the
+ * answers that are a real choice (`pickAlternatives`). Returns the trips to add.
  */
 async function moreAlternatives(
   listed: Route[],
@@ -1089,12 +1117,17 @@ async function moreAlternatives(
   const ask = (exclude: ExcludedSpot[], weights?: Record<string, unknown>) =>
     request(waypoints, mode, options, live, "single", signal, when, exclude, true, false, {
       elevation: true,
+      speculative: true,
       ...(weights ? { weights } : {}),
     }).catch(() => undefined);
-  const answers = await Promise.all([
-    ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
-    ...reweighed(mode).map((weights) => ask([], weights)),
-  ]);
+  const probes = [
+    ...exclusionSpots(best, undefined, mode).map((spot) => () => ask([spot])),
+    ...reweighed(mode).map((weights) => () => ask([], weights)),
+  ];
+  const answers = await inTurns(
+    probes,
+    isLongSearch(mode, waypoints) ? LONG_SEARCHES_AT_ONCE : probes.length,
+  );
   // Some probes may have finished just before the user changed the trip. Decoding
   // and comparing those long shapes would block the request they actually want.
   if (signal?.aborted) return [];
@@ -1113,6 +1146,17 @@ async function moreAlternatives(
     }
   });
   return pickAlternatives(listed, candidates, mode);
+}
+
+/** Runs the tasks in order, at most `atOnce` at a time. The answers keep the tasks' order. */
+async function inTurns<T>(tasks: Array<() => Promise<T>>, atOnce: number): Promise<T[]> {
+  const answers: T[] = [];
+  const left = tasks.entries();
+  const worker = async () => {
+    for (const [i, task] of left) answers[i] = await task();
+  };
+  await Promise.all(Array.from({ length: Math.min(atOnce, tasks.length) }, worker));
+  return answers;
 }
 
 const REF = /^(A|B|E|N|L|K|S|St|R|M) ?\d+[a-z]?$/;
@@ -1239,6 +1283,10 @@ export async function fetchModeDuration(
     "summary",
     signal,
     when,
+    [],
+    true,
+    true,
+    { speculative: true },
   );
   return result.trip?.summary.time ?? null;
 }

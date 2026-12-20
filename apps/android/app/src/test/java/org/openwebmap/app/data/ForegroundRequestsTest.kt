@@ -13,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.openwebmap.app.core.api.BackgroundSearch
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -58,6 +59,43 @@ class ForegroundRequestsTest {
             }
         } finally {
             server.stop(0)
+        }
+    }
+
+    @Test
+    fun `long searches waiting at the gateway are marked and don't hold up the route to drive`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val pool = Executors.newCachedThreadPool()
+        val waiting = CountDownLatch(5)
+        val release = CountDownLatch(1)
+        server.executor = pool
+        server.createContext("/api/route/route") { exchange ->
+            exchange.use {
+                if (it.requestHeaders.getFirst("X-Owm-Lane") == "background") {
+                    waiting.countDown()
+                    release.await()
+                }
+                it.sendResponseHeaders(200, -1)
+            }
+        }
+        server.start()
+        try {
+            val api = OkHttpApi { "http://127.0.0.1:${server.address.port}" }
+            runBlocking {
+                val searches = List(5) {
+                    async(BackgroundSearch, CoroutineStart.UNDISPATCHED) { api.postJsonToServer("/api/route/route", "{}") }
+                }
+                try {
+                    assertTrue(waiting.await(60, TimeUnit.SECONDS))
+                    assertTrue(api.postJson("/api/route/route", "{}").ok)
+                } finally {
+                    release.countDown()
+                }
+                assertTrue(searches.awaitAll().all { it.ok })
+            }
+        } finally {
+            server.stop(0)
+            pool.shutdownNow()
         }
     }
 

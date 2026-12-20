@@ -352,6 +352,34 @@ To see it on the box, as the user the stack runs as:
 `grep Anonymous /proc/$(pgrep -o valhalla_serv)/smaps_rollup`. To run Valhalla with glibc
 again, set `LD_PRELOAD: ""` in its environment.
 
+### Router queue
+
+Bike and walking routes have no road hierarchy in Valhalla, so a long one takes seconds
+(Köln–Frankfurt by bike: 12.6 s on openwebmap.org, the same trip by car 0.25 s), and Valhalla
+works on `VALHALLA_THREADS` requests at a time (4). Most of those long searches are ones nobody
+waits for: the times on the Bike and Walk tabs, also when somebody looks up a drive, and up to
+five extra searches for alternatives. One person's long ride held every thread, and everybody
+else's route waited for seconds.
+
+So the clients mark these searches (`X-Owm-Lane: background`; web `valhalla.ts`, Android
+`Router.kt`: bike and walking, over 40 km in a straight line), and the gateway passes on
+`VALHALLA_BACKGROUND_SEARCHES` of them at a time (2). The others wait in the gateway, in the
+order they came. Everything else goes straight to Valhalla as before: the route of the selected
+tab, every car route, shorter trips, map matching and the transit service.
+
+- Change it with `VALHALLA_THREADS`: about half of them, at least 1. With as many as there are
+  threads, the queue protects nobody.
+- The gateway stops a search that has run for 15 s, as the clients did. They wait up to 45 s,
+  because the time in the queue comes on top.
+- A search whose client hangs up leaves the queue, or is stopped if it runs.
+- An older app sends no mark and an older gateway ignores it: both work as before.
+
+Measured on 2026-12-20 on a development machine (4 threads, three people within three seconds: a
+bike trip Nürnberg–Ulm and two long drives), before → after: somebody else's 3 km car route at
+worst 3.3 → 0.3 s, the two drives with their alternatives 6.3 → 0.6 s. The cyclist's own
+alternatives came later, after 15–19 s instead of 9.5 s, and alone after 8–9 s instead of 6.5–7.5 s.
+`scripts/ci/smoke-route-queue.ts` checks the queue on every PR.
+
 ### Places memory
 
 Between 2026-12-12 and 2026-12-17 places was killed seven times at its 768 MB limit
@@ -621,6 +649,8 @@ of the static files is the answer.
   It also lets requests set map matching's `breakage_distance`, which the traffic service
   needs for feed lines with points several km apart (a box set up before 2026-12-03: run it
   again and restart Valhalla).
+- Long bike and walking searches that nobody waits for queue in the gateway, so they can't hold
+  all of Valhalla's threads ([Router queue](#router-queue)).
 - No CORS: the gateway sends no `Access-Control-Allow-Origin` (and strips Valhalla's/Photon's
   `*`), so other websites can't call our APIs from their visitors' browsers.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).

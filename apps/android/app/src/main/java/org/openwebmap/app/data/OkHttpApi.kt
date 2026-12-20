@@ -19,6 +19,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
@@ -46,6 +47,12 @@ internal fun contentRange(header: String?): ContentRange? {
 
 /** How long a public transport plan may take (the server's own budget, and some). */
 private const val TRANSIT_PLAN_TIMEOUT_S = 45L
+
+/**
+ * How long a long bike or walking search that nobody is waiting for may take: it may wait for
+ * its turn at the gateway, which stops one that has run for the usual 15 s (web: valhalla.ts).
+ */
+private const val BACKGROUND_SEARCH_TIMEOUT_S = 45L
 
 /** The tile archives a range of bytes may be asked of (the terrain, for contour lines). */
 private val RANGE_PATH = Regex("^/tiles/[a-z0-9-]+\\.pmtiles$")
@@ -194,13 +201,14 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         return execute(Request.Builder().url(url(path, query, server)).header("Accept", "application/json").build(), via)
     }
 
-    override suspend fun postJson(path: String, body: String): HttpResponse =
-        execute(
-            Request.Builder().url(url(path, emptyList()))
-                .post(body.toRequestBody("application/json".toMediaType()))
-                .build(),
-            if (path == "/api/route/route" || path == "/api/route/optimized_route") foreground else client,
-        )
+    override suspend fun postJson(path: String, body: String): HttpResponse {
+        val request = Request.Builder().url(url(path, emptyList())).post(body.toRequestBody("application/json".toMediaType()))
+        // the gateway's queue for these (infra/caddy/Caddyfile); an older one ignores the header
+        if (currentCoroutineContext()[BackgroundSearch] != null) {
+            return execute(request.header("X-Owm-Lane", "background").build(), backgroundSearches)
+        }
+        return execute(request.build(), if (path == "/api/route/route" || path == "/api/route/optimized_route") foreground else client)
+    }
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
         val builder = Request.Builder().url(url(path, emptyList(), server ?: baseUrl())).header("Accept", "application/json")
@@ -459,6 +467,12 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
      */
     private val planClient by lazy {
         foreground.newBuilder().callTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).build()
+    }
+
+    /** With slots of their own: waiting for the gateway, they must not keep the route to drive from being asked. */
+    private val backgroundSearches by lazy {
+        client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 })
+            .callTimeout(BACKGROUND_SEARCH_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(BACKGROUND_SEARCH_TIMEOUT_S, TimeUnit.SECONDS).build()
     }
 
     private suspend fun execute(request: Request, via: OkHttpClient = client): HttpResponse = suspendCancellableCoroutine { cont ->

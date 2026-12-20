@@ -417,6 +417,37 @@ class RouterTest {
         assertEquals("0.5", mainRoads.json.at("costing_options", "bicycle", "use_ferry").text)
     }
 
+    /** A bike trip with its extra searches: which of them were marked, and how many ran at once. */
+    private suspend fun bikeTrip(to: LngLat): Pair<List<Request>, Int> {
+        http.requests.clear()
+        answerMuenster()
+        var running = 0
+        var most = 0
+        http.on("/api/route/route") {
+            most = maxOf(most, ++running)
+            delay(100)
+            running--
+            null // the recorded answer
+        }
+        val waypoints = listOf(muensterHbf, to)
+        assertEquals(2, router.moreAlternatives(router.routes(waypoints, TravelMode.BIKE, RouteOptions()), waypoints, RouteOptions()).size)
+        assertEquals(6, routeRequests().size)
+        return routeRequests() to most
+    }
+
+    @Test
+    fun `a long ride's extra searches leave the router to others, two at a time, and not the ride itself`() = runTest {
+        // Münster → Köln, 130 km (answered with the short ride: only the distance asked counts)
+        val (asked, most) = bikeTrip(dom)
+        assertFalse(asked.first().background)
+        assertTrue(asked.drop(1).all { it.background })
+        assertEquals(2, most)
+        // a short one: all at once, in nobody's queue
+        val (near, together) = bikeTrip(schloss)
+        assertTrue(near.none { it.background })
+        assertEquals(5, together)
+    }
+
     /** A trip with steps on its second maneuver. */
     private fun stepped(trip: JsonObject): JsonObject {
         val legs = trip["legs"]!!.jsonArray
@@ -792,10 +823,15 @@ class RouterTest {
         assertEquals(fixtureJson("route/koeln-walk-de.json").at("trip", "summary", "time").text!!.toDouble(), times[TravelMode.WALK]!!, 0.0)
         assertEquals(2, routeRequests().size)
         assertTrue(routeRequests().all { it.json["directions_type"].text == "none" })
-        // 140 km: a walk is asked too
+        assertTrue(routeRequests().none { it.background })
+        // 140 km: a walk is asked too. It and the ride leave the router to others, the car's time
+        // takes no time to find
         http.requests.clear()
         router.modeDurations(listOf(dom, LngLat(8.9, 50.9)), RouteOptions(), skip = null)
-        assertEquals(3, routeRequests().size)
+        assertEquals(
+            mapOf("auto" to false, "bicycle" to true, "pedestrian" to true),
+            routeRequests().associate { it.json["costing"].text to it.background },
+        )
         // 480 km (Berlin): too far to walk or cycle, not asked
         http.requests.clear()
         val far = router.modeDurations(listOf(dom, LngLat(13.4, 52.52)), RouteOptions(), skip = null)

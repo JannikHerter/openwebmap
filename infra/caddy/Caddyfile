@@ -73,10 +73,39 @@ http://:8080 {$OWM_SITE} {
 	#   sources_to_targets       travel-time matrix
 	# Not /height: route elevation profiles come with the route (elevation_interval, from the
 	# graph), and the serve host's Valhalla has no elevation tiles (ADR 0017).
+	#
+	# A long bike or walking search that nobody is waiting for (another tab's time, extra
+	# alternatives: web valhalla.ts, Android Router.kt) says so in X-Owm-Lane. It can take
+	# 3-15 s, and a handful of them held every worker thread of Valhalla while everybody else's
+	# route waited. So only VALHALLA_BACKGROUND_SEARCHES of them run at once (half of
+	# VALHALLA_THREADS), and the others wait here, in the order they came. One whose client
+	# hangs up leaves the queue, or is stopped. The 15 s are for the search alone, as long as
+	# clients used to wait for it. Not marked, so never in this queue: what somebody waits
+	# for, every car route, and shorter trips.
+	@backgroundSearch {
+		path /api/route/route
+		header X-Owm-Lane background
+	}
+	handle @backgroundSearch {
+		uri strip_prefix /api/route
+		reverse_proxy {$VALHALLA_UPSTREAM:valhalla:8002} {
+			header_up -X-Owm-Lane
+			header_down -Access-Control-Allow-Origin
+			# A place in the queue is for a search, not for a phone's connection: take the
+			# question in and the answer off Valhalla whole. Otherwise two phones that went into
+			# a tunnel while they were sent 80 kB would keep both places for minutes.
+			request_buffers 64KiB
+			response_buffers 4MiB
+			transport http {
+				max_conns_per_host {$VALHALLA_BACKGROUND_SEARCHES:2}
+				response_header_timeout 15s
+			}
+		}
+	}
 	@route path /api/route/route /api/route/status /api/route/trace_attributes /api/route/trace_route /api/route/optimized_route /api/route/isochrone /api/route/sources_to_targets
 	handle @route {
 		uri strip_prefix /api/route
-		reverse_proxy valhalla:8002 {
+		reverse_proxy {$VALHALLA_UPSTREAM:valhalla:8002} {
 			# Valhalla sends "Access-Control-Allow-Origin: *" itself
 			header_down -Access-Control-Allow-Origin
 		}

@@ -1,5 +1,7 @@
 package org.openwebmap.app.core.api
 
+import kotlin.coroutines.CoroutineContext
+
 /**
  * The few HTTP calls the app makes, all to the OpenWebMap gateway (one origin, like the web
  * app). Paths start with "/api/…". Implementations give every request a deadline and cancel
@@ -46,6 +48,15 @@ interface Http {
      */
     suspend fun send(method: String, path: String, body: String? = null, bearer: String? = null, server: String? = null): HttpResponse =
         throw ApiException("$method not supported")
+}
+
+/**
+ * In the context of a route request that nobody is waiting for and that can take the router
+ * seconds (Router.kt `isLongSearch`). The gateway runs two of those at once and queues the
+ * rest (infra/caddy/Caddyfile), so such an answer may be late without the server being down.
+ */
+object BackgroundSearch : CoroutineContext.Element, CoroutineContext.Key<BackgroundSearch> {
+    override val key get() = this
 }
 
 /** Large files of the gateway (the regions for offline use), written to disk as they arrive. */
