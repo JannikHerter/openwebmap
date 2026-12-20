@@ -123,7 +123,10 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/fuel" ->
                 """{"stations":[{"id":"mtsk:0e2a1c3b-0000-4000-8000-000000000009","name":"TotalEnergies Köln","brand":"TotalEnergies","address":"Luxemburger Str. 1, 50674 Köln","lngLat":[6.96215,50.93139],"prices":{"e5":1.789,"e10":1.729,"diesel":1.659},"source":"example"}],"max":[]}"""
             path == "/tiles/offline/regions.json" ->
-                """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"}]}"""
+                """{"regions":[
+                    {"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"},
+                    {"id":"belgie","name":"België / Belgique","bbox":[2.5,49.4,6.5,51.6],"mapBytes":12000000,"routingBytes":250000000,"built":"20261128T130623Z"}
+                ]}"""
             else -> return HttpResponse(404, "Not found")
         }
         return HttpResponse(200, body)

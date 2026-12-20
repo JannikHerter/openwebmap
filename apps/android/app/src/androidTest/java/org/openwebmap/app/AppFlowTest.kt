@@ -2705,6 +2705,9 @@ class AppFlowTest {
         // what the server offers, with its size
         waitForTag("available-koeln")
         waitForText("Köln")
+        val language = java.util.Locale.forLanguageTag(app.container.strings.language)
+        val belgium = java.util.Locale.Builder().setRegion("BE").build().getDisplayCountry(language)
+        compose.onNode(hasText(belgium) and hasAnyAncestor(hasTestTag("available-belgie"))).assertExists()
         waitForText(app.getString(R.string.offlineNoneInstalled))
         // offline mode: kept, and said on the map (here: no region is on the phone)
         assertEquals(0, shown("offlineBadge"))
