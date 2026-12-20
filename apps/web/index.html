@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="description" content="OpenWebMap — open-source maps, search, directions and live traffic based on OpenStreetMap." />
+    <meta name="description" content="OpenWebMap is an open-source map built on OpenStreetMap. Find places, plan routes and get turn-by-turn directions with live traffic from road authorities." />
     <meta name="theme-color" content="#16a34a" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -19,11 +19,31 @@
         inset: 0;
         display: grid;
         place-items: center;
-        align-content: center;
+        align-content: safe center;
+        overflow: auto;
+        padding: 1.5rem;
         gap: 12px;
         font: 500 1.1rem system-ui, sans-serif;
         color: #475569;
         background: #f1f5f4;
+      }
+      .boot h1 {
+        margin: 0;
+        font: inherit;
+      }
+      .boot article {
+        max-inline-size: 60ch;
+        font: 400 1rem/1.5 system-ui, sans-serif;
+      }
+      .boot a {
+        color: inherit;
+      }
+      /* Keep the loading screen short while React starts. The overview is ordinary
+         HTML so readers that skip scripts and noscript blocks can still find it. */
+      @media (scripting: enabled) {
+        .boot article {
+          display: none;
+        }
       }
       @media (prefers-color-scheme: dark) {
         .boot {
@@ -33,7 +53,30 @@
       }
     </style>
     <div id="root">
-      <div class="boot"><img src="/icon.svg" width="56" height="56" alt="" /><span>OpenWebMap</span></div>
+      <main class="boot">
+        <img src="/icon.svg" width="56" height="56" alt="" />
+        <h1>OpenWebMap</h1>
+        <article>
+          <p>
+            OpenWebMap is an open-source map and route planner built on OpenStreetMap.
+            Search for places and addresses, check opening hours and get turn-by-turn
+            directions on foot, by bike or by car.
+          </p>
+          <p>
+            The map covers Germany, the Netherlands, Belgium, Luxembourg, Austria,
+            Switzerland and Liechtenstein. Public transport and live traffic coverage
+            vary by region. Where available, OpenWebMap uses reports from road authorities
+            to route drivers around closures and traffic jams.
+          </p>
+          <p>
+            You can use OpenWebMap without an account. Saved places and search history
+            stay in your browser.
+          </p>
+          <p>Enable JavaScript to use the interactive map.</p>
+          <a href="https://github.com/JannikHerter/openwebmap">Source code</a> ·
+          <a href="/privacy">Privacy</a> · <a href="/legal-notice">Legal notice</a>
+        </article>
+      </main>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
