@@ -1,5 +1,6 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import type { LatLon } from "./geo.ts";
+import { type LaneRequest, laneResponse } from "./lanes.ts";
 import {
   type CompactExpansion,
   compactFromGeoJson,
@@ -75,6 +76,26 @@ export class Valhalla {
   }
   get bikeSpeed(): number {
     return this.opts.bikeSpeed;
+  }
+
+  /** One navigation trace, independent of the queue of street searches for transit plans. */
+  async lanes(body: LaneRequest, signal: AbortSignal) {
+    const res = await this.fetch(`${this.opts.baseUrl}/trace_route`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "accept-encoding": "identity" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      redirect: "error",
+    });
+    const init = { status: res.status, headers: { "content-type": "application/json" } };
+    // Don't parse a huge trace on the event loop. Stream it intact up to the phone's
+    // normal response limit. Valhalla supplies Content-Length.
+    const length = Number(res.headers.get("content-length"));
+    const max = 2 * 1024 * 1024;
+    if (length > max && length <= 16 * 1024 * 1024 && !res.headers.get("content-encoding"))
+      return new Response(res.body, init);
+    const bytes = await readLimited(res, max);
+    return new Response(res.status === 200 ? laneResponse(bytes) : bytes, init);
   }
 
   costingOptions(costing: Costing): Record<string, unknown> {

@@ -734,6 +734,11 @@ of the static files is the answer.
 - No CORS: the gateway sends no `Access-Control-Allow-Origin` (and strips Valhalla's/Photon's
   `*`), so other websites can't call our APIs from their visitors' browsers.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).
+- Lane guidance stays under the same `/api/route` limits. The transit service accepts
+  only the lane trace options and up to 256 KiB per request. It handles up to 12
+  matches at a time, independently of transit plans. If the service is absent, too
+  old or at capacity, Caddy sends the request directly to Valhalla. The gateway
+  never retries a match that reached Valhalla.
 - The services' own ports are bound to `127.0.0.1` in compose: Valhalla 8002, geocoder 2322,
   Photon (fallback) 2323, traffic 8090, places 8091, MOTIS 8095, transit 8096. Only the
   gateway is meant to be reachable from outside.

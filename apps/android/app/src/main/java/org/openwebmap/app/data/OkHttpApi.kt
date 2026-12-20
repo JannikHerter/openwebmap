@@ -10,6 +10,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -59,6 +62,13 @@ private val RANGE_PATH = Regex("^/tiles/[a-z0-9-]+\\.pmtiles$")
 
 /** The path of the configured server's address ("" for https://example.org, "/maps" for …/maps). */
 internal fun basePath(serverUrl: String): String = serverUrl.toHttpUrlOrNull()?.encodedPath?.trimEnd('/').orEmpty()
+
+// Only Router.lanes asks for OSRM. Skip parsing imported tracks and live time requests.
+private fun laneTrace(path: String, body: String): Boolean {
+    if (path != "/api/route/trace_route" || "\"format\"" !in body) return false
+    val request = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
+    return request?.get("format") == JsonPrimitive("osrm")
+}
 
 /** Whether a URL is on the configured server: same scheme, host and port. */
 fun onServer(url: okhttp3.HttpUrl, serverUrl: String): Boolean {
@@ -228,6 +238,8 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         val request = Request.Builder().url(url(path, emptyList())).post(body.toRequestBody("application/json".toMediaType()))
         // the gateway's queue for these (infra/caddy/Caddyfile); an older one ignores the header
         currentCoroutineContext()[BackgroundSearch]?.let { request.header("X-Owm-Lane", it.lane) }
+        // Older gateways ignore the preference. The phone's router still gets the same JSON.
+        if (laneTrace(path, body)) request.header("Prefer", "owm-lanes")
         return execute(request.build(), clientFor(path))
     }
 

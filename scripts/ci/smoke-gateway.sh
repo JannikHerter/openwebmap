@@ -39,6 +39,7 @@ fi
 
 # host ports from Docker (free ones): runs from other worktrees at the same time don't collide
 docker run -d --name "$NAME" -p 127.0.0.1::8080 \
+  --add-host transit:127.0.0.1 --add-host valhalla:127.0.0.1 \
   -e TRAFFIC_UPSTREAM=127.0.0.1:1 "${site[@]}" \
   -v "$EMPTY/tiles:/srv/tiles:ro" -v "$EMPTY/none:/srv/map-assets:ro" \
   "$IMAGE" >/dev/null
@@ -48,6 +49,34 @@ HTTP="127.0.0.1:$(host_port "$NAME" 8080)"
 for _ in $(seq 1 30); do curl -sf -o /dev/null http://$HTTP/ && break; sleep 0.5; done
 
 fail=0
+# Two stand-ins inside the same container. An old transit service answers 404 before
+# calling Valhalla. A failed match must not be sent to Valhalla a second time.
+docker exec -i "$NAME" sh -ec 'cat >/tmp/traces; caddy start --adapter caddyfile --config /tmp/traces >/dev/null 2>&1' <<'EOF'
+{
+  admin off
+}
+:8096 {
+  @old header X-Test old
+  respond @old "404 Not Found" 404
+  @failed header X-Test failed
+  respond @failed "error" 502
+  respond /trace_route "lanes {http.request.body}"
+}
+:8002 {
+  respond /trace_route "full {http.request.body}"
+}
+EOF
+check_trace() {
+  local expected=$1 answer
+  shift
+  answer=$(curl -s -w ' %{http_code}' -d shape "$@" "http://$HTTP/api/route/trace_route")
+  if [[ $answer == "$expected" ]]; then echo "ok   trace -> $answer"; else echo "FAIL trace expected $expected, got $answer"; fail=1; fi
+}
+check_trace "full shape 200"
+check_trace "lanes shape 200" -H "Prefer: owm-lanes"
+check_trace "error 502" -H "Prefer: owm-lanes" -H "X-Test: failed"
+check_trace "full shape 200" -H "Prefer: owm-lanes" -H "X-Test: old"
+
 check() {
   local code
   code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP$1")"

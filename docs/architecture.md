@@ -287,6 +287,15 @@ points at `traffic.tar`, a tar with one 8-byte `TrafficSpeed` slot per directed 
 `valhalla_service` memory-maps. Writing a slot changes routing immediately. See
 [ADR 0002](decisions/0002-valhalla-for-routing.md).
 
+For lane guidance the web and Android apps send `Prefer: owm-lanes` on their usual
+`POST /api/route/trace_route`. The gateway sends only those requests through the transit
+service, which already talks to Valhalla. It makes the same OSRM trace once per 150 km
+piece and returns each step's first intersection with its location and complete lanes
+(`apps/transit/src/lanes.ts`). Both clients still match turns by position. Keeping the
+steps in order matters when the route passes the same junction twice. Older gateways
+ignore the header and both clients can read the full response. Track imports, travel
+times and the phone's own router are unchanged.
+
 ### Public transport: MOTIS 2
 
 Self-hosted [MOTIS](https://github.com/motis-project/motis) with the key-free GTFS feeds of

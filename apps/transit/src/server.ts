@@ -1,7 +1,9 @@
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { departures } from "./departures.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
+import { laneRequest } from "./lanes.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
 import type { RtAnswer } from "./realtime.ts";
@@ -80,6 +82,26 @@ export function createApp(deps: AppDeps): Hono {
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
   const gate = new Gate(deps.maxPlans ?? 16, deps.maxQueued ?? 64);
   const limits = deps.limits ?? defaultLimits();
+
+  // A long drive can ask for ten 150 km pieces together. Don't queue them behind
+  // transit plans or each other. Only decline BEFORE calling Valhalla: Caddy can
+  // then give the client the ordinary trace without doing the match twice.
+  const lanesGate = new Gate(12, 0);
+  app.post("/trace_route", bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
+    const body = laneRequest(await c.req.json().catch(() => undefined));
+    if (!body) return c.json({ error: "lane trace expected" }, 400);
+    const leave = await lanesGate.enter();
+    if (!leave) return c.json({ error: "busy" }, 503, { "X-OWM-Trace-Declined": "1" });
+    try {
+      return await deps.valhalla.lanes(body, c.req.raw.signal);
+    } catch (e) {
+      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
+      if (e instanceof Error && e.name === "TimeoutError") return c.json({ error: "timeout" }, 504);
+      return c.json({ error: "lane trace failed" }, 502);
+    } finally {
+      leave();
+    }
+  });
 
   app.get("/api/v6/stoptimes", async (c) => {
     try {

@@ -92,7 +92,11 @@ export async function post<T>(
   const send = (payload: Record<string, unknown>) =>
     fetch(`/api/route/${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        // Same endpoint and OSRM reader on older gateways, which ignore this preference.
+        ...(path === "trace_route" && payload.format === "osrm" && { Prefer: "owm-lanes" }),
+      },
       body: JSON.stringify(payload),
       signal: withTimeout(signal),
     });
