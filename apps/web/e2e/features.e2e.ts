@@ -920,9 +920,9 @@ test("route: send to phone (QR), GPX export and print", async ({ page, devBuild 
     (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
   );
   await page.getByRole("button", { name: "Print" }).click();
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed))
-    .toBe(1);
+  // Taking the map picture can outlast expect.poll's 5 s under load. Wait in the page
+  // for the print call within the test's timeout, as for the map above.
+  await page.waitForFunction(() => (window as unknown as { printed: number }).printed === 1);
   // the printout has a picture of the map and the turn list, no map controls
   await page.emulateMedia({ media: "print" });
   await expect(page.locator("img.print-map")).toBeVisible();
