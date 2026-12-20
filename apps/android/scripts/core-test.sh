@@ -130,14 +130,16 @@ classpath() { # <group:artifact:version> …: the jars with their dependencies; 
     [[ $g == org.jetbrains.kotlin && $a =~ ^kotlin-stdlib-(jdk7|jdk8|common)$ ]] && continue
     if [[ $v == *'$'* || -z $v ]]; then # a version from a property: any version in the cache
       v="$(newest "$g" "$a")"
-    elif [[ -n $transitive ]] && ! has_jar "$g" "$a" "$v"; then
+    fi
+    if [[ -z $transitive ]] || has_jar "$g" "$a" "$v"; then
+      jars+=("$(file_of "$g" "$a" "$v" jar)")
+    # A multiplatform root (okio) has no jar. Follow its requested POM to the JVM part
+    # even when an older release of the root has a jar in the cache.
+    elif [[ -z $(newest "$g" "$a-jvm") ]]; then
       # a dependency's dependency that Gradle resolved to another version (the highest asked
       # for): it downloaded only that one's jar
       found="$(newest "$g" "$a")"
       [[ -n $found ]] && v="$found"
-    fi
-    # a multiplatform library's root (okio) has no jar: its POM names the JVM part
-    if ! [[ -n $transitive ]] || has_jar "$g" "$a" "$v" || [[ -z $(newest "$g" "$a-jvm") ]]; then
       jars+=("$(file_of "$g" "$a" "$v" jar)")
     fi
     pom="$(find "$cache/$g/$a/$v" -name "$a-$v.pom" -print -quit 2>/dev/null)"
