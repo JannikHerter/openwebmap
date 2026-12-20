@@ -677,10 +677,13 @@ scripts/data/monthly-update.sh owm@62.83.174.116
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
    build is listed. Only this step again: `... monthly-update.sh owm@62.83.174.116 offline`.
 
-With `UPDATE_SERIAL=1` the default update stages search first, then the tiles, before
-building and uploading the remaining data. Local build steps run one at a time too.
-This keeps temporary storage and memory from overlapping at the cost of a longer
-update. All data, zooms and checks are the same. See the [capacity measurements and
+For a country expansion, `UPDATE_SERIAL=1` runs local build steps one at a
+time, stops if Overture fails and transfers the extra places for search first.
+The box checks this file against the build's checksum, imports search, then
+downloads tiles. The large upload follows those steps. This keeps temporary
+storage and memory from overlapping at the cost of a longer update.
+The default parallel update uses the previous Overture file in search.
+See the [capacity measurements and
 build options](research/2026-12-country-capacity.md#monthly-builds-on-the-same-machines).
 
 When: the data is from Geofabrik's daily extracts, so any day works; the monitor's
@@ -955,6 +958,10 @@ scripts/data/hcloud-build-server.sh delete
    phase again follows the running job if the generated command still matches.
    The same check applies to all detached phases, including the swap and the
    scripts sent with it. If the command differs, wait for that job to finish and retry.
+   For a serial update with Overture and search on the serve host, the default
+   order changes to `push seed build places search tiles fetch swap`. The
+   **places** phase transfers only the search input. To resume after the build,
+   keep the same `STEPS` and use `places search tiles fetch swap`.
 6. **fetch**: the serve host **pulls** the results (detached as well). It first checks its
    free disk against the size of the results. Its own key (`~/.ssh/owm_build_pull`, created
    on first use) is added to the build host's `authorized_keys` as

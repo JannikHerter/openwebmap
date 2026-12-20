@@ -89,6 +89,10 @@ case "$*" in
       echo "ERROR: no conversion of: de-be" >&2; exit 1
     fi ;;
   *"geocoder build"*)
+    if [[ $STUB_PLACES == 1 ]]; then
+      file=$(mount /overture.jsonl)
+      echo "search saw $(cat "$file")" >>"${log}"
+    fi
     [[ $STUB_BUILD == fail ]] && { echo "build failed" >&2; exit 1; }
     g=$(mount /data); out=$(echo "$*" | sed -n 's/.*--out \\/data\\/\\([a-z]*\\).*/\\1/p')
     mkdir -p "$g/$out"; printf '{\\n  "docs": 100,\\n  "country_codes": ${JSON.stringify(countries)},\\n  "build": "new"\\n}\\n' >"$g/$out/meta.json" ;;
@@ -414,6 +418,79 @@ if [[ $1 == -xf ]]; then echo "# different checkout" >> "$4/scripts/data/regions
     expect(r.code).not.toBe(0);
     expect(r.out).toContain(`${bundle} changed during upload`);
     expect(calls()).not.toContain("docker run");
+    expect(build("index")).toBe("old");
+  });
+
+  function placesFixture() {
+    const scripts = join(root, "build/scripts/data");
+    const directory = join(serveData(), "overture/search");
+    mkdirSync(scripts, { recursive: true });
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "places.jsonl"), "old\n");
+    stub(
+      join(scripts, "update-region.sh"),
+      `set -eu
+mkdir -p data/overture/search
+echo new >data/overture/search/places.jsonl
+echo "built $STEPS" >>"${root}/calls.log"`,
+    );
+    stub(
+      join(root, "bin/rsync"),
+      `set -eu
+[[ "$*" == *"overture/search/"* ]]
+echo "uploaded places" >>"${root}/calls.log"
+if [[ \${STUB_UPLOAD:-ok} == ok ]]; then
+  cp "${root}/build/data/overture/search/places.jsonl" "${directory}/"
+fi`,
+    );
+    return { STEPS: "overture search", UPDATE_SERIAL: "1", STUB_PLACES: "1" };
+  }
+
+  it("uses the same extra places in search as on the map in the first serial update", async () => {
+    const result = await remoteBuild(placesFixture(), []);
+    expect(result.code, result.out).toBe(0);
+    expect(calls()).toContain("search saw new");
+    expect(calls().match(/uploaded places/g)).toHaveLength(1);
+    expect(build("index")).toBe("new");
+  });
+
+  it("stops a serial update before import if an upload left last month's places in place", async () => {
+    const result = await remoteBuild({ ...placesFixture(), STUB_UPLOAD: "skip" }, []);
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain("Overture search input");
+    expect(calls()).not.toContain("geocoder build");
+    expect(build("index")).toBe("old");
+  });
+
+  it("only sends places before the import and leaves heavy transfers until after search", async () => {
+    const result = await remoteBuild(
+      {
+        STEPS: "download tiles terrain overture search routing overlays",
+        UPDATE_SERIAL: "1",
+        DRY_RUN: "1",
+      },
+      [],
+    );
+    expect(result.code, result.out).toBe(0);
+    const [before = "", after = ""] = result.out.split("detached job search on serve");
+    expect(before).toMatch(
+      /detached job build on build.*detached job fetch on build.*from overture\/search/s,
+    );
+    expect(before).not.toContain("pull_dir valhalla-next");
+    expect(before).not.toContain("from tiles)");
+    expect(after).toMatch(/detached job tiles on serve.*from tiles\).*pull_dir valhalla-next/s);
+    expect(after).not.toContain("from overture/search");
+  });
+
+  it("rejects a resumed import for another places file", async () => {
+    const env = placesFixture();
+    const prepared = await remoteBuild(env, ["build", "places", "search"]);
+    expect(prepared.code, prepared.out).toBe(0);
+    expect(build("index.next")).toBe("new");
+    writeFileSync(join(root, "build/data/overture/search/places.jsonl"), "updated\n");
+    const retry = await remoteBuild({ ...env, STUB_BUILD: "fail" }, ["places", "swap"]);
+    expect(retry.code).not.toBe(0);
+    expect(retry.out).toContain("Stopping before the swap");
     expect(build("index")).toBe("old");
   });
 

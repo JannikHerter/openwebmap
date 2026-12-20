@@ -24,6 +24,7 @@ beforeEach(() => {
     "download",
     "download-terrain",
     "download-addresses",
+    "build-overture",
     "import-geocoder",
     "build-overlays",
     "build-transit-lines",
@@ -47,7 +48,7 @@ echo "${step}\${1:+ $1}" >>ran
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function run(fail = "") {
+function run(fail = "", steps = "download search routing tiles terrain overlays venues transit") {
   return spawnSync("bash", ["scripts/data/update-region.sh"], {
     cwd: root,
     env: {
@@ -56,12 +57,18 @@ function run(fail = "") {
       OWM_NO_SLEEP: "1",
       UPDATE_SERIAL: "1",
       FAIL: fail,
-      STEPS: "download search routing tiles terrain overlays venues transit",
+      STEPS: steps,
     },
     encoding: "utf8",
     timeout: 30_000,
   });
 }
+
+it("blocks stale extra places before building search or overlays in serial mode", () => {
+  const result = run("build-overture", "overture search overlays");
+  expect(result.status).toBe(1);
+  expect(readFileSync(join(root, "ran"), "utf8")).toBe("build-overture\n");
+});
 
 it("runs all selected build steps in order, including address registers and overlays", () => {
   const result = run();

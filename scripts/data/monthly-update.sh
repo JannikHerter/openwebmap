@@ -19,12 +19,14 @@
 #
 # Interrupted (a reboot here)? Run it again: remote-build.sh picks up its detached jobs and
 # rsync resumes. After a finished build, `scripts/data/remote-build.sh local <serve-host>
-# fetch swap` continues at the upload, then `... offline` here.
+# fetch swap` continues at the upload, then `... offline` here. For a serial expansion,
+# resume after the build with `places search tiles fetch swap` and the same STEPS.
 #
 # Env: MIN_FREE_GB (the build's peak: 12, 18 with SEARCH_ON=build; stop the local stack if
 #      short, docker compose -f infra/docker-compose.yml stop), STEPS (default: download tiles
 #      terrain overture search routing overlays), TILES_ON and SEARCH_ON (serve, the default, or
-#      build), UPDATE_SERIAL=1 (one job at a time, search first), SEARCH_KEEP_DUMPS=0
+#      build), UPDATE_SERIAL=1 (one job at a time, with this build's places in search),
+#      SEARCH_KEEP_DUMPS=0
 #      (release the serve host's new search downloads after import), FORCE=1 (everything
 #      downloaded again here, and the box's terrain, otherwise
 #      kept for 90 days; the box keeps what it downloaded in the last 7 days),

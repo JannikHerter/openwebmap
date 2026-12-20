@@ -99,14 +99,19 @@ are marked `both` in `POI_KINDS` (`apps/web/src/map/basemap/pois.ts`): the extra
 draws them, from tier 3's zoom at the earliest (a supermarket only Overture knows: zoom 16,
 OSM's: 15). Small shops stay at zoom 17.
 
-A failed build (S3 down, a new schema) doesn't fail the update: tiles and search take the
-last places, if any, and `update-region.sh`'s summary says STALE for the step.
+In a parallel update a failed build (S3 down, a new schema) leaves the last places
+in use, if any. The summary in `update-region.sh` says STALE for the step.
+With `UPDATE_SERIAL=1` the build stops there so a country expansion cannot silently
+reuse a smaller region's places.
 
-With `remote-build.sh` the search index is built on the serve host before the build host
+With the parallel default of `remote-build.sh` the search index is built on the serve host before the build host
 has built this month's places: it takes those of the run before (fetched to
 `data/overture/search/`), so for a month a new place is on the map but not yet found, and a
 click on it opens a card from the map label (name, kind and the source's credit).
-`SEARCH_ON=build` keeps them in step.
+`SEARCH_ON=build` keeps them in step. To use the serve host's geocoder and
+include this build's places on the first update, use `UPDATE_SERIAL=1`. Its
+default phases upload the Overture search file before the import. The serve
+host checks the checksum from the builder under a lock held through the import.
 
 ## Firms and trades
 

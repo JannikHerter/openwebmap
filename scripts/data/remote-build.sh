@@ -4,8 +4,8 @@
 #
 #   scripts/data/remote-build.sh <build-host> <serve-host> [phase ...]
 #
-# Hosts are anything ssh accepts (user@host, an ~/.ssh/config alias). Phases, in this
-# order (default: all seven):
+# Hosts are anything ssh accepts (user@host, an ~/.ssh/config alias). The normal parallel
+# order is push seed tiles search build fetch swap. See UPDATE_SERIAL for expansions.
 #   push    rsync this checkout to the build host (tracked and untracked files that git
 #           doesn't ignore; never .env files or data/)
 #   seed    the serve host copies its elevation tiles, if it still has some (from before
@@ -34,6 +34,8 @@
 #           afterwards). Runs alongside the build when build comes later; swap waits for it.
 #   build   update-region.sh on the build host with SWAP=0 (nothing is swapped in or started
 #           there); runs detached, so a dropped ssh connection doesn't stop it
+#   places  transfer only this build's Overture search file. The next search phase in
+#           the same command verifies its checksum before importing it.
 #   fetch   the serve host pulls the results from the build host (detached) into
 #           X.next.partial and renames each to X.next once its rsync succeeded; tiles are
 #           renamed into data/tiles at the end (rsync --delay-updates, temporary files
@@ -79,12 +81,12 @@
 # Environment:
 #   STEPS        update-region.sh steps (default: download tiles terrain overture search
 #                routing overlays transit); only their results are fetched and swapped.
-#                overture: the Overture places for search are fetched too, for the serve
-#                host's next search import (this run's started before the build: it takes
-#                the previous run's; SEARCH_ON=build takes this run's)
+#                In parallel, search on the serve host starts before this build's
+#                Overture file arrives. Use serial mode or SEARCH_ON=build for an expansion.
 #   UPDATE_SERIAL=1  finish each job before starting the next. With the default phases,
-#                stage search first so its temporary files are gone before the large tile
-#                downloads. Passed to update-region.sh on the build host too.
+#                finish search before downloading tiles on the serve host. With overture
+#                and search on the serve host the order is push seed build places search
+#                tiles fetch swap. Overture failure stops the expansion.
 #   TILES_ON     where the tiles and terrain steps run: serve (default: the tiles phase on
 #                the serve host) or build (built with the rest and fetched, as before)
 #   SEARCH_ON    where the search step runs: serve (default: the search phase on the serve
@@ -152,12 +154,8 @@ shift 2
 PHASES=("$@")
 serial=${UPDATE_SERIAL:-0}
 [[ $serial == 0 || $serial == 1 ]] || { echo "UPDATE_SERIAL must be 0 or 1" >&2; exit 1; }
-if [[ ${#PHASES[@]} == 0 ]]; then
-  if [[ $serial == 1 ]]; then PHASES=(push seed search tiles build fetch swap)
-  else PHASES=(push seed tiles search build fetch swap); fi
-fi
 for p in "${PHASES[@]}"; do
-  [[ $p =~ ^(push|seed|tiles|search|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
+  [[ $p =~ ^(push|seed|tiles|places|search|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
 done
 
 STEPS=" ${STEPS:-download tiles terrain overture search routing overlays transit} "
@@ -224,6 +222,14 @@ has() { [[ "$STEPS" == *" $1 "* ]]; }
 built() { [[ "$BUILD_STEPS" == *" $1 "* ]]; }
 # the search phase builds the index on the serve host
 serve_search() { has search && ! built search; }
+# In a serial expansion use this build's extra places in both products. Only
+# the search input crosses before the import, keeping the big fetch last.
+places_sha=""
+if ((${#PHASES[@]} == 0)); then
+  if [[ $serial == 0 ]]; then PHASES=(push seed tiles search build fetch swap)
+  elif built overture && serve_search; then PHASES=(push seed build places search tiles fetch swap)
+  else PHASES=(push seed search tiles build fetch swap); fi
+fi
 # tile files come from the build host
 has_tiles() { ((${#TILE_FILES[@]})); }
 log() { echo "==> $(date +%H:%M:%S) $*"; }
@@ -567,7 +573,7 @@ SEARCH_FILES=("${SEARCH_INPUTS[@]}"
 search_request() {
   (cd "$ROOT" && sha256sum "${SEARCH_INPUTS[@]}" &&
    printf '%s\0' "${SEARCH_OSM_ONLY:-0}" "${ADDRESSES_ALLOW_MISSING:-0}" "${SEARCH_BUILD_ENV:-}" \
-     "${SEARCH_IMAGE:-}" "${ADDRESSES_IMAGE:-node:24-bookworm}") | sha256sum | cut -c1-16
+     "${SEARCH_IMAGE:-}" "${ADDRESSES_IMAGE:-node:24-bookworm}" "$places_sha") | sha256sum | cut -c1-16
 }
 search_script() {
   cat <<EOF
@@ -578,6 +584,14 @@ export OWM_DATA=\$D
 exec 7>>"\$D/.region-search.lock"
 flock -n 7 || { echo 'a search index is already being staged on this host' >&2; exit 1; }
 exec 6>>"\$D/.region-stage.lock"; flock -s 6
+if [[ -n "$places_sha" ]]; then
+  # Keep a concurrent fetch from replacing the input between this check and
+  # the geocoder opening it, potentially hours later.
+  exec 5>>"\$D/.region-fetch.lock"
+  flock -sn 5 || { echo 'a fetch is still running' >&2; exit 1; }
+  (cd "\$D" && echo '$places_sha  overture/search/places.jsonl' | sha256sum -c --status -) ||
+    { echo 'Overture search input differs from the build. Repeat the places and search phases.' >&2; exit 1; }
+fi
 G=\$((1024 ** 3))
 # the image the geocoder serves with (the running container's, else infra/.env's as
 # build-offline.sh picks it): the restarted geocoder then reads the new index's format
@@ -797,11 +811,32 @@ transfers() {
   if built search; then echo "dir $SEARCH_DATA $SEARCH_DATA.next"; fi
   # the Overture places for the search import (build-overture.sh; the map's are in
   # overlays.pmtiles)
-  if built overture; then echo "files overture/search overture/search"; fi
+  if built overture && [[ -z $places_sha ]]; then echo "files overture/search overture/search"; fi
   if has transit; then
     echo "files transit/feeds transit/feeds"
     echo "dir $TRANSIT_BUILD_DATA $TRANSIT_DATA.next"
   fi
+}
+
+# Transfer only this run's Overture file before search. Reuse fetch's disk
+# checks, transfer locks and remote credentials. The last fetch skips it.
+places() {
+  if ! built overture || ! serve_search; then
+    echo "places requires STEPS with overture and search, and SEARCH_ON=serve" >&2
+    return 1
+  fi
+  local digest
+  if [[ $DRY_RUN == 1 ]]; then digest=from-build
+  else
+    digest="$(peek build "cd $(q "$BUILD_DIR/data") && test -s overture/search/places.jsonl && sha256sum overture/search/places.jsonl")" ||
+      { echo "missing Overture search input on the build host" >&2; return 1; }
+    digest=${digest%% *}
+    [[ $digest =~ ^[0-9a-f]{64}$ ]] || { echo "invalid Overture search input checksum" >&2; return 1; }
+  fi
+  local STEPS=" overture " BUILD_STEPS=" overture " RSYNC_OPTS="${RSYNC_OPTS:-} --checksum"
+  local -a TILE_FILES=() SERVE_TILES=()
+  fetch
+  places_sha=$digest
 }
 
 # A partial tar can be almost the size of the whole graph. rsync writes
@@ -941,6 +976,10 @@ swap() {
   local parts=() checks=() script request="" search_failed=0
   # a failed import keeps the live index: the rest is swapped all the same
   if ! wait_search; then
+    if [[ -n $places_sha ]]; then
+      echo "search failed for this build's places. Stopping before the swap." >&2
+      return 1
+    fi
     echo "search: the import on $SERVE failed (log: $SERVE_DIR/data/jobs/search.log): the live index stays" >&2
     search_failed=1
   fi

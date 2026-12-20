@@ -229,9 +229,9 @@ during an update, checking response times and failures in both.
   [France and Monaco](https://download1.graphhopper.com/public/europe/france-monacco/)
   use `europe/france-monacco`. The [Overture import](../data-sources/overture-places.md)
   gets the same country list in upper case. With search on the serve host,
-  the monthly job imports the previous Overture file. Stage a matching file
-  there before the expansion or use `SEARCH_ON=build` for the first update
-  so the initial search index includes the new countries' extra places.
+  the parallel monthly job imports the previous Overture file. Use
+  `UPDATE_SERIAL=1` for the first update so the initial search index
+  includes the new countries' extra places.
 - For large areas, avoid downloading every country's outline through the
   [OSM editing API](https://operations.osmfoundation.org/policies/api/).
   [Complete the merged extract](2026-12-twenty-country-trial.md#completing-the-borders)
@@ -534,7 +534,7 @@ whole offline trip to fit one download.
 
 I rehearsed the build scripts in an isolated copy with the twenty ISO codes,
 twenty OSM sources, eighteen distinct Photon dumps and the wider box.
-All 128 tests covering downloads, boundary completion, layer extraction,
+All 133 tests covering downloads, boundary completion, layer extraction,
 offline articles, routing builds, imports, tile and search staging, recovery and update order
 passed. These use stand-ins for the build tools and remote host. The
 [separate data trial](2026-12-twenty-country-trial.md) uses real inputs.
@@ -542,10 +542,15 @@ Before launching, check the proposed feeds and user journeys on the combined dat
 
 ## Monthly builds on the same machines
 
-`UPDATE_SERIAL=1` trades elapsed time for less overlap. The default remote job
-then finishes search before downloading the basemap, shields, world overview
-and terrain, then builds and uploads the remaining data. Local `update-region.sh`
-also runs one step at a time. A phase list supplied explicitly keeps its order.
+`UPDATE_SERIAL=1` trades elapsed time for less overlap. Local `update-region.sh`
+runs one step at a time and stops on a failed Overture import. With the default
+steps the builder goes first. The `places` phase sends just the new Overture
+search file. The serving host checks its SHA-256 and holds a read lock on
+the upload directory during the import. This prevents a second upload from
+replacing the file before the geocoder reads it. It then downloads the
+basemap, shields, world overview and terrain. The remaining files come last.
+If the builder already finished, resume with `places search tiles fetch swap`
+and the same `STEPS`. An explicit list of phases keeps its order.
 All validation, data sources and outputs stay enabled. When space is tight,
 the fetch credits only completed files in the right stage whose relative path,
 length and modification time match rsync's default quick check. A replaced

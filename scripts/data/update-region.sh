@@ -104,9 +104,15 @@ if has download; then
   [[ $osm_code == 0 && $photon_code == 0 ]] || { echo "downloads failed — stopping"; wait; exit 1; }
 fi
 # the Overture places OSM lacks, from the fresh extract (~5 min): search and our own tiles
-# take them, so that a place on the map is found too. A failed build (Overture's S3 down, a
-# changed schema) doesn't fail the update: the last places stay, and the summary says STALE
-has overture && run_bg overture "$ROOT/scripts/data/build-overture.sh"
+# take them, so that a place on the map is found too. The usual parallel refresh can reuse
+# the last places. A serial expansion needs places for the new countries on the first run.
+if has overture; then
+  run_bg overture "$ROOT/scripts/data/build-overture.sh"
+  if [[ $serial == 1 ]]; then
+    read -r _ places_code <"$LOGS/.overture.result"
+    [[ $places_code == 0 ]] || { echo "Overture failed. Stopping before using stale places." >&2; exit 1; }
+  fi
+fi
 # waits_for <step>: until the step (if it runs at all) has ended, well or not
 waits_for() { while has "$1" && [[ ! -f "$LOGS/.$1.result" ]]; do sleep 5; done; }
 # the address registers first (house numbers OSM lacks): one that fails keeps its previous
