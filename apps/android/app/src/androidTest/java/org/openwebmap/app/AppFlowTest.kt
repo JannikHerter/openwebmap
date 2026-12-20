@@ -991,10 +991,11 @@ class AppFlowTest {
         val vm = vm()
         scenario!!.onActivity { vm.directionsTo(Place("test", "Rudolfplatz", TRAM_STOP)) }
         val text = app.getString(R.string.avoidsClosure, "K1") + " · " + app.getString(R.string.causeConstruction)
-        waitForText(text)
-        scrollToInSheet("route-0")
-        compose.onNodeWithTag("avoidedClosure", useUnmergedTree = true).assertTextEquals(text).assertIsDisplayed()
+        // The card's top can be visible while the phone sheet clips its last line.
+        waitForTag("avoidedClosure")
+        scrollToInSheet("avoidedClosure").assertTextEquals(text)
         compose.onNodeWithTag("noTrafficDelay", useUnmergedTree = true).assertDoesNotExist()
+        saveScreen("avoided-closure")
     }
 
     @Test
