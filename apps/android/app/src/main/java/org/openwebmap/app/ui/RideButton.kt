@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.util.Locale
@@ -58,6 +59,7 @@ internal fun RideButton(vm: AppViewModel, from: Place?, to: Place) {
     if (!open) return
 
     val context = LocalContext.current
+    val resources = LocalResources.current
     // Swapping the ends can leave an old "Your location" at either end of the trip.
     fun point(place: Place?): RidePoint? =
         (place?.takeUnless { it.isMyLocation } ?: vm.recentLocationPlace())?.let(::RidePoint)
@@ -91,9 +93,9 @@ internal fun RideButton(vm: AppViewModel, from: Place?, to: Place) {
                     if (failed) Text(stringResource(R.string.rideUnavailable), color = MaterialTheme.colorScheme.error)
                     OutlinedButton(
                         onClick = {
-                            val details = context.getString(R.string.rideDetails, start.description, end.description)
+                            val details = resources.getString(R.string.rideDetails, start.description, end.description)
                             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                .putExtra(Intent.EXTRA_TEXT, context.getString(R.string.rideRequest, details))
+                                .putExtra(Intent.EXTRA_TEXT, resources.getString(R.string.rideRequest, details))
                             launch(Intent.createChooser(send, null))
                         },
                         modifier = Modifier.fillMaxWidth(),
