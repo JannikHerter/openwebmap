@@ -9,15 +9,19 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -481,23 +485,49 @@ private const val MAX_TRACK_POINTS = 1500
 @Serializable
 internal data class VTrace(val shape: String? = null, val edges: List<VEdge>? = null)
 
+// The decoder accepts quoted numbers and booleans. Check the JSON types before
+// trusting a turn's position or telling the driver which lanes lead on.
 @Serializable
-internal data class OsrmLane(val indications: List<String> = emptyList(), val valid: Boolean = false, val valid_indication: String? = null)
+internal data class OsrmLane(val indications: List<String>, val valid: JsonPrimitive, val valid_indication: String? = null) {
+    init { require(!valid.isString && valid.booleanOrNull != null) }
+}
 
 @Serializable
-internal data class OsrmIntersection(val location: List<Double> = emptyList(), val lanes: List<OsrmLane>? = null)
+internal data class OsrmIntersection(val location: List<JsonPrimitive>, val lanes: List<OsrmLane>? = null) {
+    val point: LngLat get() = LngLat(location[0].double, location[1].double)
+    init { require(location.size == 2 && location.none { it.isString } && point.isValid) }
+}
 
 @Serializable
-internal data class OsrmStep(val intersections: List<OsrmIntersection> = emptyList())
+internal data class OsrmStep(val intersections: List<OsrmIntersection>) {
+    init { require(intersections.isNotEmpty()) }
+}
 
 @Serializable
-internal data class OsrmLeg(val steps: List<OsrmStep> = emptyList())
+internal data class OsrmLeg(val steps: List<OsrmStep>) {
+    init { require(steps.isNotEmpty()) }
+}
 
 @Serializable
-internal data class OsrmMatching(val legs: List<OsrmLeg> = emptyList())
+internal data class OsrmMatching(val legs: List<OsrmLeg>) {
+    init { require(legs.isNotEmpty()) }
+}
 
 @Serializable
-internal data class OsrmTrace(val matchings: List<OsrmMatching>? = null)
+internal data class OsrmTrace(val code: String, val matchings: List<OsrmMatching>) {
+    init { require(code == "Ok" && matchings.isNotEmpty()) }
+}
+
+private val osrmJson = Json { ignoreUnknownKeys = true }
+
+/** Reuse the trace decoded while deciding whether to fall back to the phone. */
+internal class ValidatedLaneResponse(response: HttpResponse, val trace: OsrmTrace) :
+    HttpResponse(response.status, response.body, response.local)
+
+/** A match needs steps we can locate. A road with no lane guidance is still a match. */
+internal fun validatedLanes(response: HttpResponse): ValidatedLaneResponse? = runCatching {
+    ValidatedLaneResponse(response, osrmJson.decodeFromString<OsrmTrace>(response.body))
+}.getOrNull()
 
 /** A maneuver's lanes are those of an OSRM step that begins this close to it. */
 private const val LANE_MATCH_M = 15.0
@@ -514,11 +544,11 @@ internal fun lanesAtManeuvers(traces: List<OsrmTrace?>, route: Route): Map<Int, 
         for (matching in trace?.matchings.orEmpty()) {
             for (leg in matching.legs) {
                 for (step in leg.steps) {
-                    val first = step.intersections.firstOrNull() ?: continue
+                    val first = step.intersections.first()
                     val lanes = first.lanes
-                    if (lanes.isNullOrEmpty() || lanes.all { it.valid } || first.location.size < 2) continue
-                    atManeuvers += LngLat(first.location[0], first.location[1]) to
-                        lanes.map { Lane(it.indications, it.valid, it.valid_indication?.takeIf { v -> v.isNotEmpty() }) }
+                    if (lanes.isNullOrEmpty() || lanes.all { it.valid.boolean }) continue
+                    atManeuvers += first.point to
+                        lanes.map { Lane(it.indications, it.valid.boolean, it.valid_indication?.takeIf { v -> v.isNotEmpty() }) }
                 }
             }
         }
@@ -1511,7 +1541,7 @@ class Router(
                             putJsonObject("directions_options") { put("language", locale()) }
                         }.toString(),
                     )
-                    if (!res.ok) null else runCatching { lenientJson.decodeFromString<OsrmTrace>(res.body) }.getOrNull()
+                    if (!res.ok) null else (res as? ValidatedLaneResponse ?: validatedLanes(res))?.trace
                 } catch (_: ApiException) {
                     null
                 }
