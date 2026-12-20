@@ -1,5 +1,6 @@
 package org.openwebmap.app.data
 
+import kotlinx.coroutines.runBlocking
 import okhttp3.Call
 import okhttp3.Interceptor
 import okhttp3.Protocol
@@ -57,6 +58,34 @@ class MapArchiveRangesTest {
         val (start, end) = range.split("-").map(String::toInt)
         assertEquals((end - start + 1).toString(), it.header("Content-Length"))
         it.body!!.bytes().also { data -> assertArrayEquals(file.copyOfRange(start, end + 1), data) }
+    }
+
+    @Test
+    fun `initial headers overlap view setup once and later probes still notice a replacement`() {
+        runBlocking { startMapHeaders(server, versions, client) }
+        assertEquals(listOf("0-18431", "0-2047", "0-2047", "0-4095"), requests.sorted())
+        for (name in listOf("basemap", "world-low", "shields", "overlays")) read(request("0-126", name))
+        read(request("1550-2728"))
+        read(request("127-1549"))
+        runBlocking { startMapHeaders(server, versions, client) }
+        assertEquals(4, requests.size)
+        etag = "\"next\""
+        assertThrows(IOException::class.java) { read(request("0-126")) }
+        assertEquals(5, requests.size)
+        assertEquals(1, versions.generation)
+    }
+
+    @Test
+    fun `no early reads of known builds and a failed early request never hides shields`() {
+        request("0-126")
+        adjust = { code(503).header("ETag", "\"busy\"") }
+        runBlocking { startMapHeaders(server, versions, client) }
+        assertEquals(listOf("0-18431", "0-2047", "0-2047"), requests.sorted())
+        assertFalse(versions.useLocalShields(server))
+        adjust = {}
+        read(request("0-126", "shields"))
+        assertFalse(versions.useLocalShields(server))
+        assertEquals(0, versions.generation)
     }
 
     @Test

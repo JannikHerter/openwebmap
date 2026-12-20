@@ -71,6 +71,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
     // the controller once the map is there: its POIs name landmarks at turns while it is
     val shown = remember { arrayOfNulls<MapController>(1) }
     val drag = remember { WaypointDrag() }
+    val headers = remember { container.startHeaders() }
     val mapView = remember {
         startMapLibre(context, container.mapHttp)
         MapView(context).apply {
@@ -178,6 +179,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
         }
         lifecycle.addObserver(observer)
         onDispose {
+            headers?.cancel()
             shown[0]?.let(container.mapPois::remove)
             shown[0]?.destroy()
             lifecycle.removeObserver(observer)

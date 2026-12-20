@@ -80,6 +80,8 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
         if (!onServer(request.url, server) || !request.url.encodedPath.startsWith(basePath(server) + "/")) {
             throw IOException("map request outside the configured server")
         }
+        // Only a reply Native actually uses can replace a build or switch off tiled shields.
+        if (request.tag() === InitialHeader) return@addInterceptor chain.proceed(request)
         val token = request.url.queryParameter(ARCHIVE_TOKEN)
         val range = request.header("Range")
         val shields = archives?.takeIf { token != null && range != null && request.url.encodedPath.endsWith(ArchiveVersions.SHIELDS_PATH) }

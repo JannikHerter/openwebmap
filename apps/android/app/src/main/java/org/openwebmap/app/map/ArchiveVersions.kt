@@ -76,6 +76,11 @@ class ArchiveVersions(private val store: Store, private val newToken: () -> Stri
         }
     }
 
+    /** Only an archive absent from our store is certain to need a new header in Native. */
+    internal fun firstToken(archive: String): String? = synchronized(this) {
+        if (archiveKey(archive) in builds) null else token(archive)
+    }
+
     /**
      * Whether an answer may be used: `token` is the URL's, `etag` the answer's (null: the server
      * sends none, nothing to compare). False for another build than the token's.

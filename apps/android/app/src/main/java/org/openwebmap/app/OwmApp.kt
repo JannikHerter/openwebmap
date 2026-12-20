@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -40,6 +41,7 @@ import org.openwebmap.app.core.offline.SearchHttp
 import org.openwebmap.app.core.offline.search.OfflineGeocoder
 import org.openwebmap.app.data.OfflineSearchRegions
 import org.openwebmap.app.data.mapHttpClient
+import org.openwebmap.app.data.startMapHeaders
 import org.openwebmap.app.map.ArchiveVersions
 import org.openwebmap.app.map.ContourCalls
 import org.openwebmap.app.map.terrainDem
@@ -124,6 +126,14 @@ class AppContainer(
 
     /** The one HTTP client of every map view (phone and car): see `mapHttpClient` and `ContourCalls`. */
     val mapHttp: Call.Factory by lazy { ContourCalls(mapHttpClient({ settings.serverUrl }, archiveVersions)) { terrainDem(http) } }
+
+    fun startHeaders(): Job? {
+        val server = settings.serverUrl
+        if (server.isEmpty() || offlineActive) return null
+        return scope.launch(Dispatchers.IO) {
+            if (server == settings.serverUrl && !offlineActive) startMapHeaders(server, archiveVersions, mapHttp)
+        }
+    }
 
     /** Android's view of the connection, and the regions downloaded for when there is none. */
     val connectivity = Connectivity(context, onlineOverride)

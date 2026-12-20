@@ -11,6 +11,7 @@ import android.view.Surface
 import android.view.WindowManager
 import androidx.car.app.SurfaceCallback
 import androidx.car.app.SurfaceContainer
+import kotlinx.coroutines.Job
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.map.startMapLibre
@@ -51,6 +52,7 @@ class SurfaceMapRenderer(
     private var surface: Surface? = null
     private var display: VirtualDisplay? = null
     private var presentation: Presentation? = null
+    private var headers: Job? = null
     private var mapView: MapView? = null
     private var controller: MapController? = null
     private var notice: OfflineMapNotice? = null
@@ -91,7 +93,9 @@ class SurfaceMapRenderer(
             display = created
             val window = Presentation(carContext, created.display)
             presentation = window
-            startMapLibre(carContext, (carContext.applicationContext as OwmApp).container.mapHttp)
+            val container = (carContext.applicationContext as OwmApp).container
+            headers = container.startHeaders()
+            startMapLibre(carContext, container.mapHttp)
             // a TextureView is drawn as part of the presentation's own window; the default
             // SurfaceView would be a second layer for the system to put on the virtual display
             val view = MapView(window.context, MapLibreMapOptions.createFromAttributes(window.context).textureMode(true))
@@ -241,6 +245,8 @@ class SurfaceMapRenderer(
     }
 
     private fun release() {
+        headers?.cancel()
+        headers = null
         controller?.let {
             (carContext.applicationContext as OwmApp).container.mapPois.remove(it)
             // its scans stop and their thread ends (before the view goes)

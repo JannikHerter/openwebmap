@@ -1,6 +1,10 @@
 package org.openwebmap.app.data
 
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.EventListener
 import okhttp3.Headers
 import okhttp3.HttpUrl
@@ -20,6 +24,33 @@ import java.net.ProtocolException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
+import kotlin.coroutines.resume
+
+internal object InitialHeader
+
+/** Overlap the first network trip with starting the renderer. These archives are common to
+ * the online phone and car styles. No coordinates or optional layers, and no warm requests. */
+internal suspend fun startMapHeaders(server: String, versions: ArchiveVersions, client: Call.Factory) = coroutineScope {
+    for (name in listOf("basemap", "shields", "world-low", "overlays")) {
+        val url = "$server/tiles/$name.pmtiles"
+        val token = versions.firstToken(url) ?: continue
+        val request = Request.Builder().url("$url?$ARCHIVE_TOKEN=$token").tag(InitialHeader)
+            .header("Range", "bytes=0-${PM_HEADER_BYTES - 1}").build()
+        launch {
+            suspendCancellableCoroutine<Unit> { continuation ->
+                val call = client.newCall(request)
+                continuation.invokeOnCancellation { call.cancel() }
+                call.enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) = continuation.resume(Unit)
+                    override fun onResponse(call: Call, response: Response) {
+                        response.close()
+                        continuation.resume(Unit)
+                    }
+                })
+            }
+        }
+    }
+}
 
 /**
  * Native reads the header, metadata, root directory and then a leaf before it can ask for a
@@ -32,10 +63,10 @@ internal class MapArchiveRanges(
 ) : EventListener(), Interceptor {
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
-    private class Read { var result: Part? = null }
+    private class Read(var unclaimed: Boolean) { var result: Part? = null }
     private val reading = HashMap<Pair<HttpUrl, LongRange>, Read>()
-    private val prefixes = object : LinkedHashMap<HttpUrl, Part>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<HttpUrl, Part>?) = size > 8
+    private val prefixes = object : LinkedHashMap<HttpUrl, Read>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<HttpUrl, Read>?) = size > 8
     }
 
     // Cancelling a waiting call must release its dispatcher slot even if the reader is stuck.
@@ -48,16 +79,24 @@ internal class MapArchiveRanges(
         val server = serverUrl()
         val range = request.smallRange(server) ?: return chain.proceed(request)
         val key = request.url to range
-        val mine = Read()
+        val initial = request.tag() === InitialHeader
+        val mine = Read(initial)
         fun checkActive() {
             if (chain.call().isCanceled() || server != serverUrl()) throw IOException("map request no longer active")
         }
         val other = lock.withLock {
-            // A new header request always goes to the server, even for the same token.
-            if (range == HEADER) prefixes.remove(request.url)
-            else prefixes[request.url]?.reuse(request, range)?.let { return it }
+            val prefix = prefixes[request.url]
+            if (initial && (prefix != null || key in reading)) throw IOException("header already requested")
+            // Only the first Native request can claim an early header. Further probes always
+            // go to the server, even under the same token.
+            if (range == HEADER && prefix?.unclaimed != true) prefixes.remove(request.url)
+            else prefix?.result?.reuse(request, range)?.let {
+                if (range == HEADER) prefix.unclaimed = false
+                return it
+            }
             val active = reading.putIfAbsent(key, mine)
             if (active != null) {
+                active.unclaimed = false
                 // The reader already has its own OkHttp slot. No network I/O under this lock.
                 try {
                     while (reading[key] === active) {
@@ -87,7 +126,7 @@ internal class MapArchiveRanges(
             } catch (e: IOException) {
                 // A custom server may only support the smaller range. Never expose an answer
                 // to the larger request (including its error ETag) as one to the smaller.
-                if (!wider) throw e
+                if (!wider || initial) throw e
                 return fetch(range.last)
             }
             checkActive()
@@ -110,7 +149,7 @@ internal class MapArchiveRanges(
         } finally {
             lock.withLock {
                 reading.remove(key)
-                if (range == HEADER) mine.result?.let { prefixes[request.url] = it }
+                if (range == HEADER && mine.result != null) prefixes[request.url] = mine
                 changed.signalAll()
             }
         }
