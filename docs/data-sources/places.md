@@ -107,7 +107,9 @@ it is a 360° picture (170–400 kB; a flat one's is 0.3–1.5 MB and waits for 
 starts once the picture is drawn and the view rests, the file once the sharp tiles in view are
 here. Turning another way, closing the viewer or hiding the page stops both. From each picture
 at most two lookups and two files are started, failures included (no retry: the step asks
-again). Nothing is fetched ahead with Save-Data, on a connection the browser calls slower than
+again). Once a file didn't come, the viewer only looks pictures up until it is opened again:
+Panoramax' image server refuses requests after many in a short time, and to it all visitors are
+one address. Nothing is fetched ahead with Save-Data, on a connection the browser calls slower than
 4g, or, where the browser doesn't say (Firefox, Safari), when the current file took over 3 s.
 The service asks Panoramax once for a picture wanted several times meanwhile.
 

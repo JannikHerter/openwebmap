@@ -9,6 +9,10 @@ import type { StreetPicture } from "@openwebmap/shared";
  * one stands in at most `MAX_AHEAD` lookups (~1 kB each) and as many 360° pictures
  * (170–400 kB) are started, whichever way one turns. A failure counts too: it is never
  * retried, the tap asks again. Flat pictures are only looked up: their files are 0.3–1.5 MB.
+ *
+ * After a file that didn't come, no more are fetched ahead: Panoramax refuses files when it gets
+ * many requests, all visitors' come from our one address, and what it still gives belongs to the
+ * pictures one looks at. The lookups go on, they are another server's.
  */
 const MAX_AHEAD = 2;
 
@@ -46,6 +50,7 @@ export class PictureAhead {
   private taken: Entry | undefined;
   private images = 0;
   private lookups = 0;
+  private refused = false;
   private readonly lookUp: (url: string, signal: AbortSignal) => Promise<StreetPicture | null>;
   private readonly createImage: () => HTMLImageElement;
 
@@ -130,16 +135,20 @@ export class PictureAhead {
   private loadImage(entry: Entry): void {
     if (!this.standing?.still || !this.standing.sharp || entry.image || this.images >= MAX_AHEAD)
       return;
-    if (!entry.found?.panorama) return;
+    if (!entry.found?.panorama || this.refused) return;
     this.images += 1;
     const image = this.createImage();
     image.fetchPriority = "low";
     image.decoding = "async";
-    const done = () => {
+    image.onload = () => {
       entry.loading = false;
     };
-    image.onload = done;
-    image.onerror = done;
+    image.onerror = () => {
+      // not when it was stopped: emptying `src` is an error too
+      if (entry.image !== image) return;
+      entry.loading = false;
+      this.refused = true;
+    };
     entry.image = image;
     entry.loading = true;
     image.src = entry.found.url;
@@ -152,8 +161,9 @@ export class PictureAhead {
 
   private stopImage(entry: Entry): void {
     entry.loading = false;
-    if (entry.image) entry.image.src = "";
+    const image = entry.image;
     entry.image = undefined;
+    if (image) image.src = "";
   }
 }
 

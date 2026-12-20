@@ -5,11 +5,18 @@ import { mayFetchAhead, PictureAhead, type Standing } from "./ahead.ts";
 const picture = (id: string, panorama = true) =>
   ({ id, url: `/image/${id}.jpg`, panorama }) as StreetPicture;
 
-/** An image element, as far as `PictureAhead` uses it. */
+/** An image element, as far as `PictureAhead` uses it: an emptied `src` is an error. */
 class FakeImage {
-  src = "";
+  private url = "";
   onload?: () => void;
   onerror?: () => void;
+  get src() {
+    return this.url;
+  }
+  set src(url: string) {
+    this.url = url;
+    if (!url) this.onerror?.();
+  }
 }
 
 function setup() {
@@ -162,6 +169,19 @@ describe("PictureAhead", () => {
     for (let i = 0; i < 5; i++) ahead.update(at());
     expect(lookups).toHaveLength(1);
     await expect(ahead.take("/a", signal())).rejects.toThrow("down");
+  });
+
+  it("fetches no more files ahead once one was refused, but still looks pictures up", async () => {
+    const { ahead, lookups, images, at } = setup();
+    ahead.update(at());
+    await lookups[0]?.answer(picture("a"));
+    images[0]?.onerror?.();
+    expect(await ahead.take("/a", signal())).toMatchObject({ id: "a" });
+    ahead.update(at({ from: "a", url: "/b" }));
+    await lookups[1]?.answer(picture("b"));
+    ahead.update(at({ from: "a", url: "/b" }));
+    expect(images).toHaveLength(1);
+    expect(await ahead.take("/b", signal())).toMatchObject({ id: "b" });
   });
 
   it("passes on that a picture is missing", async () => {
