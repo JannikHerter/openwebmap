@@ -252,6 +252,16 @@ describe("label passes", () => {
     );
   });
 
+  it("keeps labels when a tower above the camera misses them on screen", () => {
+    vi.useFakeTimers();
+    const { map, idle, tower, pois } = scene();
+    tower.properties.height = 500;
+    map.queryRenderedFeatures.mockImplementation((point) => (Array.isArray(point) ? [] : pois));
+    idle(false);
+    vi.runAllTimers();
+    expect(map.setFeatureState).not.toHaveBeenCalled();
+  });
+
   it("uses the last building scan once, checking raised parts and wall anchors against the renderer", () => {
     vi.useFakeTimers();
     const { map, idle, fire, tower } = scene();
@@ -283,11 +293,12 @@ describe("label passes", () => {
   it("drops interrupted setup, rechecks new tiles and clears hidden state on terrain", () => {
     vi.useFakeTimers();
     let time = 0;
-    vi.spyOn(performance, "now").mockImplementation(() => (time += 5));
+    vi.spyOn(performance, "now").mockImplementation(() => (time += 8));
     const { map, idle, fire, features, tower } = scene();
     features.push(...Array(64).fill(tower));
     for (const event of ["movestart", "sourcedata", "resize", "styledata", "remove"]) {
       idle(false);
+      vi.advanceTimersToNextTimer(); // after the source query and the first batch of buildings
       fire(event, { sourceId: "protomaps", tile: {} });
       vi.runAllTimers();
       expect(map.setFeatureState).not.toHaveBeenCalled();

@@ -30,8 +30,8 @@ export interface Hit {
   height: number;
   /** Where its block starts, in metres above the ground (`min_height`, a part on a roof). */
   base: number;
-  /** The ray may only meet this tile's buffer. Confirm with a rendered query if it blocks. */
-  buffered?: boolean;
+  /** Confirm with a rendered query if this is the only evidence of a blocker. */
+  verify?: boolean;
 }
 
 function contains(building: Hit, p: Point): boolean {
@@ -315,7 +315,10 @@ function* collectCandidates(
           poi.queryGround = true;
         }
       }
-      poi.candidates.push(buffered ? { ...hit, buffered } : hit);
+      // When a tower reaches above the camera, its projected faces can miss a point
+      // even though the sight line crosses its footprint.
+      if (hit.height >= camera.u) hit.verify = true;
+      poi.candidates.push(buffered ? { ...hit, verify: true } : hit);
     }
   }
 }
@@ -411,25 +414,24 @@ export function trackLabelOcclusion(
           return at && hitsAt(map, at);
         };
         // A roof clamped just below the camera projects far beyond the buildings in view.
-        let uncertain = false;
+        let verifyAt: number | undefined;
         const hidden = isOccluded(
           anchor,
           ground,
           (height) => (scan && height < ceiling ? candidates : rendered(height)),
           (b, h) => {
             if (!check(b, h)) return false;
-            if (!b.buffered) return true;
-            uncertain = true;
+            if (!b.verify) return true;
+            verifyAt = h;
             return false;
           },
           ceiling,
         );
-        set(
-          f,
-          hidden ||
-            (uncertain &&
-              isOccluded(anchor, hitsAt(map, map.project(anchor)), rendered, check, ceiling)),
-        );
+        if (!hidden && verifyAt !== undefined) {
+          // Only repeat the query at the disputed height. Ownership is already known.
+          const hits = verifyAt === 0 ? hitsAt(map, map.project(anchor)) : ground;
+          set(f, isOccluded(anchor, hits, rendered, check, ceiling));
+        } else set(f, hidden);
         yield;
       }
     }
