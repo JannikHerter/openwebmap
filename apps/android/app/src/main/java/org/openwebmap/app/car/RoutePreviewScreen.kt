@@ -350,7 +350,9 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 add("$count (≈ ${formatDuration(chargingS, container.strings)})")
             }
             if (plan?.needsMore == true) add(carContext.getString(s.note.takeIf { s.noteFor === route } ?: R.string.evNeedsCharging))
-            if (s.routes.size > 1) {
+            // With charging stops the host shows a total including charging time.
+            // Keep the summary and traffic delay together, without a driving-time label.
+            if (s.chargers.isEmpty() && s.routes.size > 1) {
                 if (index == s.routes.fastestRouteIndex()) add(carContext.getString(R.string.fastest))
                 if (index == s.routes.shortestRouteIndex()) add(carContext.getString(R.string.shortest))
             }
