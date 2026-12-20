@@ -212,7 +212,9 @@ test("a full charging feed adds rows and addresses but the visible box decides l
   // Keep the data on rows that stay while another category is added at the same centre.
   await page.getByRole("button", { name: "Parking", exact: true }).click();
   const fresh = await request(charging, 3);
-  await expect(names).toHaveText(["East", "West"]);
+  await expect(page.locator(".category .place-list")).toHaveAttribute("aria-busy", "true");
+  await expect(names).toHaveText(["Middle", "East", "West"]);
+  await expect(page.locator(".category .result-address").nth(1)).toContainText("Station Road East");
   await expect(badges).toHaveText(["3 of 4 free"]);
   await expect(page.locator(".category .result-summary")).toHaveText("By the market");
   // Same final station ids, but only Middle now has a live count.
@@ -220,6 +222,7 @@ test("a full charging feed adds rows and addresses but the visible box decides l
   await (await request(parking)).fulfill({ json: { sites: [] } });
   await expect(badges).toHaveText(["1 of 4 free"]);
   await expect(page.locator(".category .list-item").first()).toContainText("1 of 4 free");
+  await expect(page.locator(".category")).not.toContainText("Station Road East");
 });
 
 test("open now replaces a pending lookup and a late answer respects the user's zoom", async ({

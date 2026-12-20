@@ -154,6 +154,7 @@ function openStatesOf(places: Place[]): Promise<Map<string, OpenState>> {
 type Nearby = Place & {
   distance: number;
   def: CategoryDef | undefined;
+  feedOnly?: true;
   /** Station feeds give the town as part of a formatted address. */
   feedAddress?: string;
   addressSource?: ChargeLocation["source"];
@@ -566,6 +567,7 @@ export function CategoryPanel() {
   const resumeCenter = saved?.center;
   const [center, setCenter] = useState<LngLat | undefined>(resumeCenter ?? anchor?.lngLat);
   const [results, setResults] = useState<Nearby[]>([]);
+  const lastComplete = useRef<Nearby[]>([]);
   const [status, setStatus] = useState<
     "loading" | "adding" | "ready" | "error" | "zoom-in" | "no-location"
   >("loading");
@@ -852,6 +854,7 @@ export function CategoryPanel() {
     // another category at the same middle they stay until the new list is there
     if (rowsCenter.current !== center) {
       rowsCenter.current = center;
+      lastComplete.current = [];
       setResults([]);
     }
     setStatus("loading");
@@ -915,19 +918,35 @@ export function CategoryPanel() {
         const chargingDef = defs.find((d) => d.id === "charging");
         const parkingDef = defs.find((d) => d.id === "parking");
         const fuelDef = defs.find((d) => d.id === "fuel");
+        // Adding a category at the same centre mustn't drop the others' stations and
+        // addresses while we wait. Match fresh answers only against the geocoder's list.
+        const adding = chargingDef || parkingDef || fuelDef;
+        const preview = adding ? [...list] : [];
+        if (adding && lastComplete.current.length) {
+          const prior = new Map(lastComplete.current.map((p) => [p.id, p]));
+          for (const [i, p] of list.entries()) {
+            const old = prior.get(p.id);
+            if (old?.feedAddress)
+              preview[i] = { ...p, feedAddress: old.feedAddress, addressSource: old.addressSource };
+          }
+          for (const p of prior.values()) {
+            if (!p.feedOnly || !p.def || !defs.includes(p.def)) continue;
+            if (p.distance <= radiusKm * 1000 && passes(p)) preview.push(p);
+          }
+        }
         // Ask once at the confirmed radius. A complete answer also covers the narrower
         // availability lookup. A full 500-location charging answer may have left some out.
         const box = nearbyBox(center, radiusKm);
-        const knownFor = (def: CategoryDef) => list.filter((p) => p.def === def);
-        const loading =
-          chargingDef || parkingDef || fuelDef
-            ? Promise.all([
-                chargingDef &&
-                  listFeed(knownFor(chargingDef), fetchCharging, box, controller.signal),
-                parkingDef && listFeed(knownFor(parkingDef), fetchParking, box, controller.signal),
-                fuelDef && listFeed(knownFor(fuelDef), fetchFuel, box, controller.signal),
-              ])
-            : undefined;
+        const knownFor = (def: CategoryDef, rows = list) => rows.filter((p) => p.def === def);
+        const loading = adding
+          ? Promise.all([
+              chargingDef &&
+                listFeed(knownFor(chargingDef, preview), fetchCharging, box, controller.signal),
+              parkingDef &&
+                listFeed(knownFor(parkingDef, preview), fetchParking, box, controller.signal),
+              fuelDef && listFeed(knownFor(fuelDef, preview), fetchFuel, box, controller.signal),
+            ])
+          : undefined;
         // Only the geocoder's places carry opening hours. With "open now", never publish
         // them without their states. Otherwise the list needn't wait for the hours parser.
         const hours = openStatesOf(list);
@@ -943,7 +962,7 @@ export function CategoryPanel() {
         }
         if (loading) {
           // Keep the original order for matching ties and don't mutate a row already on screen.
-          setResults([...list].sort((a, b) => a.distance - b.distance));
+          setResults(preview.sort((a, b) => a.distance - b.distance));
           setStatus("adding");
         }
         const [chargers, parks, fuel] = loading ? await loading : [];
@@ -970,7 +989,12 @@ export function CategoryPanel() {
               })
             )
               continue;
-            list.push({ ...placeFromLocation(loc, t("charging")), def: chargingDef, distance });
+            list.push({
+              ...placeFromLocation(loc, t("charging")),
+              def: chargingDef,
+              distance,
+              feedOnly: true,
+            });
           }
         }
         if (parkingDef && parks) {
@@ -995,6 +1019,7 @@ export function CategoryPanel() {
               lngLat: at,
               category: "amenity=parking",
               def: parkingDef,
+              feedOnly: true,
               distance,
             });
           }
@@ -1011,7 +1036,7 @@ export function CategoryPanel() {
           for (const station of fuel.stations) {
             const distance = distanceM(center, station.lngLat);
             if (matched.has(station.id) || distance > radiusKm * 1000) continue;
-            list.push({ ...placeFromStation(station), def: fuelDef, distance });
+            list.push({ ...placeFromStation(station), def: fuelDef, distance, feedOnly: true });
           }
         }
         // live-feed places carry no OSM tags: they can't show they pass a filter
@@ -1063,8 +1088,8 @@ export function CategoryPanel() {
   }, [results, openOnly, openStates, chargerFilters, filters, nearbyIntent]);
   // Only a final list starts lookups. Keep the last answers for rows still on screen
   // while adding a category. Moving to a new area clears results (and these answers).
-  const lastComplete = useRef<Nearby[]>([]);
-  const complete = status === "ready" || !results.length ? visible : lastComplete.current;
+  const pending = status === "loading" || status === "adding";
+  const complete = pending && results.length ? lastComplete.current : visible;
   useLayoutEffect(() => {
     lastComplete.current = complete;
   }, [complete]);
