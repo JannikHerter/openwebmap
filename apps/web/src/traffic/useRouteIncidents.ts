@@ -79,11 +79,10 @@ export function useRouteIncidents(route: Route | undefined, refreshMs?: number):
   );
   const current = useReports(shape, at, tick);
   const comparison = useReports(baseline, undefined, tick);
-  // Navigation needs the reports but doesn't display a detour explanation.
+  // Only the route summary displays a detour explanation.
   const probe = refreshMs === undefined ? route?.closureComparison : undefined;
   const [shown, setShown] = useState<{
     shape: LngLat[];
-    baseline: LngLat[] | undefined;
     at: number | undefined;
     result: RouteIncidents;
   }>();
@@ -100,7 +99,7 @@ export function useRouteIncidents(route: Route | undefined, refreshMs?: number):
         .filter(matches)
         .sort((a, b) => Number(b.kind === "closure") - Number(a.kind === "closure"));
       const result = planned ? { ...NONE, planned } : { ...NONE, plannedFailed: true };
-      setShown({ shape, at, baseline, result });
+      setShown({ shape, at, result });
       return;
     }
     const seen = new Set<string>();
@@ -124,7 +123,7 @@ export function useRouteIncidents(route: Route | undefined, refreshMs?: number):
     }
     // Show warnings immediately, even when the optional comparison fails.
     const result = { ...NONE, onRoute };
-    setShown({ shape, at, baseline, result });
+    setShown({ shape, at, result });
     if (!probe || !baseline || !paired || !candidates.length) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -132,12 +131,10 @@ export function useRouteIncidents(route: Route | undefined, refreshMs?: number):
       .then((avoided) => {
         if (signal.aborted || !avoided.length) return;
         const remaining = onRoute.filter((e) => !avoided.includes(e));
-        setShown({ shape, at, baseline, result: { ...result, onRoute: remaining, avoided } });
+        setShown({ shape, at, result: { ...result, onRoute: remaining, avoided } });
       })
       .catch(() => {});
     return () => controller.abort();
   }, [shape, baseline, current, comparison, at, tick, probe]);
-  return shown && shown.shape === shape && shown.at === at && shown.baseline === baseline
-    ? shown.result
-    : NONE;
+  return shown && shown.shape === shape && shown.at === at ? shown.result : NONE;
 }

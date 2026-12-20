@@ -1026,7 +1026,8 @@ export async function fetchThroughClosures(
   const data = await request(
     waypoints,
     "auto",
-    options,
+    // Only the path matters. Skip retiming motorways for a personal driving speed.
+    { ...options, speeds: {} },
     true,
     "summary",
     signal,
@@ -1037,7 +1038,7 @@ export async function fetchThroughClosures(
     { throughClosures: true },
   );
   const probe = data.trip && routeSummary(data.trip);
-  return probe && !probe.speedIncomplete && readable(probe) ? probe.shape : undefined;
+  return probe && readable(probe) ? probe.shape : undefined;
 }
 
 export async function fetchRoutes(

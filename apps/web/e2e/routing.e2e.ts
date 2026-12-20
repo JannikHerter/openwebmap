@@ -684,12 +684,8 @@ test("active reports arrive independently of a slow or failed comparison", {
   });
   const pending = await chooseStart(page, baseline, true);
   await expect.poll(() => reports.length).toBe(1);
-  // A late "via" label brings in the comparison before the first reports arrive.
-  await pending.evaluate(({ release }) => release());
-  await expect.poll(() => reports.length).toBe(2);
-  const [active, comparison] = reports;
-  if (!active || !comparison) throw new Error("Missing report request");
-  expect(active.request().url()).not.toBe(comparison.request().url());
+  const [active] = reports;
+  if (!active) throw new Error("Missing report request");
   await active.fulfill({
     json: {
       type: "FeatureCollection",
@@ -710,9 +706,15 @@ test("active reports arrive independently of a slow or failed comparison", {
     },
   });
   const warnings = page.locator(".route-incidents");
-  await expect(warnings).toBeVisible();
-  await comparison.fulfill({ status: 503 });
   await warnings.locator("summary").click();
+  await expect(warnings.getByText("A slowdown")).toBeVisible();
+  // The late "via" label brings in the comparison. Keep the report open.
+  await pending.evaluate(({ release }) => release());
+  await expect.poll(() => reports.length).toBe(2);
+  const comparison = reports[1];
+  if (!comparison) throw new Error("Missing comparison request");
+  expect(active.request().url()).not.toBe(comparison.request().url());
+  await comparison.fulfill({ status: 503 });
   await expect(warnings.getByText("A slowdown")).toBeVisible();
   expect(
     await pending.evaluate(({ requests }) => requests.filter((r) => r === "reports")),
