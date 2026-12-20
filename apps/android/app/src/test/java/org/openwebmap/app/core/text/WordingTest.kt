@@ -43,6 +43,7 @@ class WordingTest {
         assertEquals("In 0.5 miles, turn left.", withDistance("Turn left.", 805.0, miles))
         val joined = "Turn right. Then, in 30 meters, turn left."
         assertEquals("Turn right. Then, in 100 feet, turn left.", spokenInstruction(joined, miles))
+        assertEquals("Then, in less than 30 feet, turn left.", spokenInstruction("Then, in less than 10 meters, turn left.", miles))
         assertEquals(joined, spokenInstruction(joined, english))
     }
 
