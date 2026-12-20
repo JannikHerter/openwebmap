@@ -555,6 +555,69 @@ test("active reports arrive independently of a slow or failed comparison", async
   ).toHaveLength(2);
 });
 
+test("alerts only speaks traffic near a turn and keeps directions on screen", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("radio", { name: "Muted", exact: true }).check();
+  await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
+  await page.goto("/?dir=;9.211414,48.491951&names=|Reutlingen&mode=auto");
+  await page.route("**/api/traffic/v1/events/along?*", (route) =>
+    route.fulfill({
+      json: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [9.404526, 48.23364] },
+            properties: {
+              id: "jam",
+              active: true,
+              kind: "jam",
+              title: "Slow traffic",
+              description: [],
+            },
+          },
+        ],
+      },
+    }),
+  );
+  const pending = await chooseStart(page, undefined, true);
+  await pending.evaluate(({ release }) => release());
+  const speech = await page.evaluateHandle(() => {
+    const calls = { said: [] as string[], cancelled: 0 };
+    speechSynthesis.getVoices = () => [];
+    speechSynthesis.speak = (utterance) => calls.said.push(utterance.text);
+    speechSynthesis.cancel = () => calls.cancelled++;
+    return calls;
+  });
+  await context.setGeolocation({ longitude: 9.402801, latitude: 48.23447, accuracy: 3 });
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  const picker = page.getByRole("combobox", { name: "Voice guidance" });
+  await expect(picker).toHaveValue("muted");
+  await expect(page.locator(".nav-traffic-title")).toHaveText("Slow traffic");
+  await expect(page.locator(".nav-main")).toContainText("Im Brünnle");
+  expect((await speech.jsonValue()).said).toEqual([]);
+
+  await picker.click({ trial: true });
+  await picker.selectOption({ label: "Alerts only" });
+  const report = expect.stringMatching(/^Traffic report ahead .*Slow traffic\.$/);
+  await expect.poll(async () => (await speech.jsonValue()).said).toEqual([report]);
+  // Pass the first turn and approach the next. The report isn't repeated.
+  await context.setGeolocation({ longitude: 9.40328, latitude: 48.234245, accuracy: 3 });
+  await expect(page.locator(".nav-main")).toContainText("Maueräcker");
+  await picker.selectOption({ label: "Directions and alerts" });
+  await context.setGeolocation({ longitude: 9.404047, latitude: 48.234181, accuracy: 3 });
+  await expect
+    .poll(async () => (await speech.jsonValue()).said)
+    .toEqual([report, expect.stringContaining("Kettenacker")]);
+  const before = (await speech.jsonValue()).cancelled;
+  await picker.selectOption({ label: "Muted" });
+  await expect.poll(async () => (await speech.jsonValue()).cancelled).toBeGreaterThan(before);
+});
+
 test("the selected route starts navigation without repeating lookups or a spoken turn when the comparison arrives", async ({
   page,
   context,
