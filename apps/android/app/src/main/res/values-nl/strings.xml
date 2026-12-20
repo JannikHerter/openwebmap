@@ -647,6 +647,8 @@
     <string name="liveSendLink">Link versturen</string>
     <string name="liveOtherServer">Deze live locatie wordt gedeeld via een andere server dan die van deze app.</string>
     <string name="yourData">Je gegevens</string>
+    <string name="rememberRecent">Recente plaatsen onthouden</string>
+    <string name="rememberRecentHint">Bewaar op dit apparaat de plaatsen die je kiest in de zoekresultaten of waar je naartoe navigeert. Als je dit uitzet, blijven eerdere plaatsen staan.</string>
     <string name="dataHint">Bewaarde plaatsen staan alleen op deze telefoon. Exporteer ze als back-up of om ze naar een ander apparaat of andere app over te zetten.</string>
     <string name="exportGeoJSON">Bewaarde plaatsen exporteren (GeoJSON)</string>
     <string name="exportGPX">Bewaarde plaatsen exporteren (GPX)</string>

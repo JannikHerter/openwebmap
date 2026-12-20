@@ -647,6 +647,8 @@
     <string name="liveSendLink">Link senden</string>
     <string name="liveOtherServer">Dieser Live-Standort wird über einen anderen Server geteilt als den dieser App.</string>
     <string name="yourData">Ihre Daten</string>
+    <string name="rememberRecent">Zuletzt gesuchte Orte merken</string>
+    <string name="rememberRecentHint">Orte auf diesem Gerät speichern, die Sie in der Suche auswählen oder zu denen Sie navigieren. Beim Ausschalten bleiben bisherige Einträge erhalten.</string>
     <string name="dataHint">Gespeicherte Orte liegen nur auf diesem Telefon. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen.</string>
     <string name="exportGeoJSON">Gespeicherte Orte exportieren (GeoJSON)</string>
     <string name="exportGPX">Gespeicherte Orte exportieren (GPX)</string>

@@ -659,6 +659,8 @@
     <string name="liveSendLink">Send link</string>
     <string name="liveOtherServer">This live location is shared through another server than this app’s.</string>
     <string name="yourData">Your data</string>
+    <string name="rememberRecent">Remember recent places</string>
+    <string name="rememberRecentHint">Keep a list on this device of places you choose in search or navigate to. Turning this off keeps earlier entries.</string>
     <string name="dataHint">Saved places only live on this phone. Export them as a backup or to move them to another device or app.</string>
     <string name="exportGeoJSON">Export saved places (GeoJSON)</string>
     <string name="exportGPX">Export saved places (GPX)</string>

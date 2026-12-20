@@ -23,7 +23,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import okhttp3.Call
 import org.openwebmap.app.core.api.FileDownloads
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.AREA_RETRY_MS
@@ -242,6 +244,12 @@ class AppContainer(
     val reviewKeys = ReviewKeys(context)
     val images = Images(http) { settings.serverUrl }
     val places = PlaceStore(context, scope)
+
+    /** Search picks and navigation starts on the phone and Android Auto share one Recent list. */
+    fun recordRecent(place: Place) {
+        if (settings.prefs.value.rememberRecent) places.update { it.copy(recent = withRecent(it.recent, place)) }
+    }
+
     val location: LocationProvider = locationOverride ?: LocationSource(context, scope)
     val heading = HeadingSource(context)
 

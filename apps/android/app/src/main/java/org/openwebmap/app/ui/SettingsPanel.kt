@@ -123,6 +123,10 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         Title(stringResource(R.string.timeline))
         TimelineSettings(vm, prefs, requestLocation)
         Title(stringResource(R.string.yourData))
+        SwitchRow(
+            stringResource(R.string.rememberRecent), prefs.rememberRecent,
+            hint = stringResource(R.string.rememberRecentHint), onChange = vm::setRememberRecent,
+        )
         DataSettings(vm)
 
         Title(stringResource(R.string.theme))
