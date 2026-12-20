@@ -132,6 +132,12 @@ beforeEach(() => {
 
   const stub = join(tmp, "stub");
   mkdirSync(join(stub, "bin"), { recursive: true });
+  // No data jobs run in this throwaway checkout. Give the initial shell an empty
+  // process list so it doesn't fork tr and readlink for every PID on the host.
+  writeFileSync(
+    join(stub, "bash-env"),
+    "unset BASH_ENV\nshopt -s nullglob\nGLOBIGNORE='/proc/[0-9]*'\n",
+  );
   writeFileSync(
     join(stub, "bin/docker"),
     DOCKER.replace("@COMMIT_A@", commitA).replace("@MAIN@", main),
@@ -159,6 +165,7 @@ function run(env: Record<string, string> = {}): Promise<{ code: number; out: str
         env: {
           ...process.env,
           PATH: `${join(stub, "bin")}:${process.env.PATH}`,
+          BASH_ENV: join(stub, "bash-env"),
           STUB_DIR: stub,
           IMAGES_PREFIX: IMAGES,
           OWM_STACK_MAIN: main,
@@ -185,6 +192,7 @@ const running = () => readFileSync(join(tmp, "stub/running"), "utf8");
 const envFile = () => readFileSync(join(main, "infra/.env"), "utf8");
 
 describe("update-stack.sh", () => {
+  // Allow for two sequential run() calls with a 50 s timeout each.
   it("fast-forwards main, pulls CI's images and switches the running services to them", async () => {
     const r = await run();
     expect(r.out).toContain("main checkout: ");
@@ -210,7 +218,7 @@ describe("update-stack.sh", () => {
     expect(again.code).toBe(0);
     expect(again.out).toContain("nothing to do");
     expect(calls().match(/ up -d/g)).toHaveLength(1);
-  });
+  }, 120_000);
 
   it("takes the size file by RAM for a stack started without one, after an earlier rollback", async () => {
     // pnpm infra:up's files, and the rollback file an earlier failed update left in the label
