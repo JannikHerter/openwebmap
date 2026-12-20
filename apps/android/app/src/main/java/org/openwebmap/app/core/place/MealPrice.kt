@@ -37,7 +37,8 @@ private val prices = mapOf(
 
 /** A new tenant can inherit the same OSM object. Never transfer the old price to another name. */
 fun mealPrice(place: Place, today: LocalDate? = null): MealPrice? {
-    if (place.category != "amenity=restaurant" || place.isPin || place.isMyLocation) return null
+    // The same restaurant may be returned as a hotel or brewery in a search by name.
+    if (place.osmId == null) return null
     val price = prices["${place.osmType}/${place.osmId}"] ?: return null
     return price.takeIf { it.name == place.name && (today ?: LocalDate.now()) in it.checked..it.checked.plusYears(2) }
 }

@@ -27,10 +27,18 @@ class MealPriceTest {
     }
 
     @Test
+    fun aRestaurantAlsoListedAsAHotelKeepsItsMealEstimateInNameSearch() {
+        val hotel = Place(
+            "N409812366", "Zum Kranz", LngLat(7.6598434, 47.606307),
+            category = "tourism=hotel", osmType = "node", osmId = 409812366,
+        )
+        assertEquals(25..45, mealPrice(hotel, today)?.euros)
+    }
+
+    @Test
     fun noEstimateForANamesakeNewTenantOrUnlistedPizzeria() {
         assertNull(mealPrice(restaurant.copy(osmType = "way"), today))
         assertNull(mealPrice(restaurant.copy(name = "New restaurant"), today))
-        assertNull(mealPrice(restaurant.copy(category = "tourism=hotel"), today))
         assertNull(mealPrice(restaurant.copy(name = "Piazza Rossa", osmId = 437190321, tags = mapOf("cuisine" to "italian", "fee" to "yes")), today))
     }
 }
