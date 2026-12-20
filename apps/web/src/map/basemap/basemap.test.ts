@@ -1073,5 +1073,5 @@ describe("road shields", () => {
       "roads_shields_1",
       "roads_shields",
     ]);
-  }, 20_000);
+  });
 });
