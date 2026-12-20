@@ -246,7 +246,7 @@ class AppContainer(
 
     /** Ask to show notifications when navigation starts (UI tests can't answer system dialogs). */
     var askForNotifications = true
-    private val voice = TtsVoice(context) { strings.locale }
+    private val voice = TtsVoice(context, { strings.locale }) { settings.prefs.value.guidanceVoice }
     /** The maps on the screens, for landmarks at turns. */
     val mapPois = org.openwebmap.app.map.MapPois()
     private val navigationSession = NavigationSession(scope, router, traffic, strings, voice, knownTraffic) { !offlineActive }.also { it.landmarks = mapPois }

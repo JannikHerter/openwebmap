@@ -913,9 +913,12 @@ install it from the track's opt-in link on the phone.
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
   backup, so nothing moves there). Requests go only to the configured server; map tiles too.
-- Voices that need the network are not used for spoken directions (they would send street
-  names to their maker). Without an on-device voice for the language there is no speech, and
-  the navigation banner (and the car screen) says so.
+- Settings → Navigation → Guidance voice lists installed offline voices for the app's
+  language. Test voice speaks a fixed example even when directions are muted. The choice
+  stays on this phone. If it disappears or the language changes, Automatic picks a
+  compatible offline voice, preferring the app's region and then voice quality. Without
+  one, the navigation banner and car screen warn that directions are silent. Network
+  voices would send street names to their maker, so the app never selects them.
 - Credits for the map are behind the ⓘ button on the map, also while navigating (with aerial
   photos: their publishers too), and under Settings → About. The car's templates leave no
   room on the map: it says "Map data © OpenStreetMap contributors" when it connects.

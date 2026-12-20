@@ -5,14 +5,30 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice as EngineVoice
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.openwebmap.app.core.nav.Voice
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
+
+private fun EngineVoice.installedFor(wanted: Locale): Boolean =
+    locale.language == wanted.language && !isNetworkConnectionRequired &&
+        features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+
+/** Automatic prefers the app's region, then quality. The engine returns an unordered set. */
+internal fun offlineVoices(voices: Collection<EngineVoice>, wanted: Locale): List<EngineVoice> =
+    voices.filter { it.installedFor(wanted) }
+        .sortedWith(compareByDescending<EngineVoice> { it.locale.country == wanted.country }
+            .thenByDescending { it.quality }.thenBy { it.name })
+
+internal fun List<EngineVoice>.chosenVoice(preferred: String?): EngineVoice? =
+    firstOrNull { it.name == preferred } ?: firstOrNull()
 
 /**
  * Spoken directions with the phone's text-to-speech engine, as navigation guidance: other
@@ -22,7 +38,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * Only voices that work on the device are used. A voice that needs the network would send
  * every instruction, street names included, to its maker (the web app has the same rule).
  */
-class TtsVoice(private val context: Context, private val locale: () -> String) : Voice {
+class TtsVoice(
+    private val context: Context,
+    private val locale: () -> String,
+    private val preferred: () -> String?,
+) : Voice {
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val attributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
@@ -34,8 +54,10 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
 
     private var tts: TextToSpeech? = null
     private var ready = false
-    private var spokenLocale: String? = null
-    private var usable = false
+    private var loadedLocale: String? = null
+    private var selected: EngineVoice? = null
+    private val _choices = MutableStateFlow<List<EngineVoice>?>(null)
+    val choices = _choices.asStateFlow()
     private val pending = ArrayList<Pair<String, Boolean>>()
     private val speaking = AtomicInteger(0)
     private var utterance = 0
@@ -50,20 +72,31 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
 
     override val isSpeaking: Boolean get() = speaking.get() > 0
 
-    /** The engine starts with the first instruction and is released when navigation ends. */
+    /** The settings dialog loads the list without speaking or taking audio focus. */
+    fun loadVoices() {
+        engine()
+    }
+
     private fun engine(): TextToSpeech {
         tts?.let { return it }
-        val created = TextToSpeech(context.applicationContext) { status ->
-            ready = status == TextToSpeech.SUCCESS
-            if (ready) {
-                tts?.setAudioAttributes(attributes)
-                tts?.setOnUtteranceProgressListener(listener)
-                val queued = ArrayList(pending)
-                pending.clear()
-                for ((text, interrupt) in queued) speak(text, interrupt)
-            } else {
-                pending.clear()
-                _unavailable.value = true
+        lateinit var created: TextToSpeech
+        created = TextToSpeech(context.applicationContext) { status ->
+            // Init may fail in the constructor, or finish after the dialog was dismissed.
+            Handler(Looper.getMainLooper()).post {
+                if (tts !== created) return@post
+                ready = status == TextToSpeech.SUCCESS
+                if (ready) {
+                    created.setAudioAttributes(attributes)
+                    created.setOnUtteranceProgressListener(listener)
+                    refreshChoices(created)
+                    val queued = ArrayList(pending)
+                    pending.clear()
+                    for ((text, interrupt) in queued) speak(text, interrupt)
+                } else {
+                    pending.clear()
+                    _choices.value = emptyList()
+                    _unavailable.value = true
+                }
             }
         }
         tts = created
@@ -90,50 +123,50 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
         finished()
     }
 
-    private fun notInstalled(voice: android.speech.tts.Voice): Boolean =
-        voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true
-
     private fun finished() {
         if (speaking.updateAndGet { maxOf(0, it - 1) } == 0) audio.abandonAudioFocusRequest(focus)
     }
 
-    /** Picks a voice for the language that runs on the device; false if there is none. */
-    private fun chooseVoice(engine: TextToSpeech, tag: String): Boolean {
-        val wanted = Locale.forLanguageTag(tag)
-        val result = engine.setLanguage(wanted)
-        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) return false
-        val current = runCatching { engine.voice }.getOrNull()
-        if (current != null && !current.isNetworkConnectionRequired && current.locale.language == wanted.language && !notInstalled(current)) return true
-        val local = runCatching { engine.voices }.getOrNull().orEmpty()
-            // not one whose data still has to be downloaded: it would stay silent
-            .filter { !it.isNetworkConnectionRequired && it.locale.language == wanted.language && !notInstalled(it) }
-            .sortedWith(compareByDescending<android.speech.tts.Voice> { it.locale.country == wanted.country }.thenByDescending { it.quality })
-            .firstOrNull()
-        // only a voice the engine itself says runs on the device: one we can't tell about
-        // might send the street names away
-        return local != null && engine.setVoice(local) == TextToSpeech.SUCCESS
+    private fun refreshChoices(engine: TextToSpeech) {
+        val tag = locale()
+        // The driver may have installed a voice after seeing the warning.
+        if (tag == loadedLocale && !_choices.value.isNullOrEmpty()) return
+        loadedLocale = tag
+        selected = null
+        // setLanguage can trigger a download. Inspect the installed voices first.
+        val voices = runCatching { engine.voices }.getOrNull().orEmpty()
+        _choices.value = offlineVoices(voices, Locale.forLanguageTag(tag))
+    }
+
+    private fun chooseVoice(engine: TextToSpeech): Boolean {
+        refreshChoices(engine)
+        val choice = _choices.value.orEmpty().chosenVoice(preferred()) ?: return false
+        if (choice != selected) {
+            if (engine.setVoice(choice) != TextToSpeech.SUCCESS) return false
+            selected = choice
+        }
+        // Never hand text to an unknown voice, even if the engine reported success.
+        val active = runCatching { engine.voice }.getOrNull() ?: return false
+        return active.name == choice.name && active.installedFor(choice.locale)
     }
 
     override fun speak(text: String, interrupt: Boolean) {
         val engine = engine()
         if (!ready) {
+            if (_choices.value != null) return // init failed
             // the engine is still starting: the newest instruction is the one worth saying
             if (interrupt) pending.clear()
             pending += text to interrupt
             return
         }
-        val tag = locale()
-        if (tag != spokenLocale) {
-            spokenLocale = tag
-            usable = chooseVoice(engine, tag)
-            _unavailable.value = !usable
-        }
+        val usable = chooseVoice(engine)
+        _unavailable.value = !usable
         if (!usable) return
         audio.requestAudioFocus(focus)
         speaking.incrementAndGet()
         val id = "owm-${utterance++}"
         val queue = if (interrupt) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-        if (engine.speak(text, queue, Bundle(), id) != TextToSpeech.SUCCESS) finished()
+        if (engine.speak(text, queue, Bundle(), id) != TextToSpeech.SUCCESS) failed()
     }
 
     override fun stop() {
@@ -149,7 +182,9 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
         tts?.shutdown()
         tts = null
         ready = false
-        spokenLocale = null
+        loadedLocale = null
+        selected = null
+        _choices.value = null
         _unavailable.value = false
     }
 }

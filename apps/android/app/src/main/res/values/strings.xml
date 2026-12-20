@@ -356,6 +356,14 @@
     <string name="unmute">Unmute voice guidance</string>
     <string name="viaRoads">via</string>
     <string name="voiceGuidance">Spoken directions</string>
+    <string name="guidanceVoice">Guidance voice</string>
+    <string name="voiceAutomatic">Automatic</string>
+    <string name="voiceLanguage">Offline voices for %1$s</string>
+    <string name="voiceFallback">Your saved voice is unavailable. Using Automatic.</string>
+    <string name="voiceFailed">Could not play this voice. Try another or check your text-to-speech settings.</string>
+    <string name="voiceSettings">Open system settings</string>
+    <string name="voiceTest">Test voice</string>
+    <string name="voiceSample">In 200 metres, turn right.</string>
     <string name="walk">Walk</string>
     <string name="walkFor">Walk %1$s</string>
     <string name="driveTo">Drive %1$s to %2$s</string>

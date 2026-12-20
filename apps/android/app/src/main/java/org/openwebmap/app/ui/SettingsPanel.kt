@@ -80,6 +80,7 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
 
         Title(stringResource(R.string.navigation))
         SwitchRow(stringResource(R.string.voiceGuidance), !prefs.voiceMuted) { vm.setMuted(!it) }
+        GuidanceVoiceSetting(prefs.guidanceVoice, vm::setGuidanceVoice)
         SwitchRow(stringResource(R.string.simulation), prefs.simulate, hint = stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
 
         Title(stringResource(R.string.liveShare))

@@ -54,6 +54,8 @@ data class Prefs(
     val parked: ParkedCar? = null,
     /** Record a timeline of where the phone was, on this phone only (off until switched on). */
     val timeline: Boolean = false,
+    /** Name in this phone's speech engine. Null lets the app choose an offline voice. */
+    val guidanceVoice: String? = null,
     /** Ask about once a day whether a newer app is out (only builds with an update check: `AppUpdater`). */
     val updateCheck: Boolean = true,
 ) {
@@ -171,6 +173,7 @@ class Settings(context: Context) {
             camera = camera,
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
             timeline = local.getBoolean("timeline", false),
+            guidanceVoice = local.getString("guidanceVoice", null),
             updateCheck = local.getBoolean("updateCheck", true),
         )
     }
@@ -210,6 +213,7 @@ class Settings(context: Context) {
         }
         local.edit {
             putBoolean("timeline", p.timeline)
+            putString("guidanceVoice", p.guidanceVoice)
             putBoolean("updateCheck", p.updateCheck)
         }
     }
