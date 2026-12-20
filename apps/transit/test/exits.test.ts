@@ -14,6 +14,7 @@ it("follows directed pathways inside one station, stopping at street exits", asy
 platform,0,station,,,
 hall,3,station,,,
 lift,2,station,"Zugang Platz, Aufzug",52.52107,13.412632
+track,2,station,Zugang Gl. 81 Süd,52.52107,13.412632
 in,2,station,Zugang Rolltreppe,52.52107,13.412632
 outside,2,station,Zugang Süd,52.52107,13.412632
 other,2,neighbour,Zugang Nord,52.52107,13.412632
@@ -24,6 +25,7 @@ other,2,neighbour,Zugang Nord,52.52107,13.412632
       `from_stop_id,to_stop_id,is_bidirectional
 hall,platform,1
 hall,lift,0
+hall,track,1
 in,hall,0
 lift,outside,1
 hall,other,1

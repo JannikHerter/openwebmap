@@ -1,6 +1,7 @@
 """DELFI station exits reachable from each platform, for apps/transit."""
 import csv
 import json
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -29,12 +30,18 @@ def station_exits(feed):
             label = row.get("stop_desc", "").strip()
             if not label.startswith("Zugang "):
                 continue
+            # "Zugang Gl. 81 Süd" can be reached from track 82. Naming another
+            # platform here would look like an instruction to change tracks.
+            label = label.removeprefix("Zugang ").strip()
+            if re.match(r"(?:(?:\d+|Aufzug|Rampe|Treppe)\s+)?"
+                        r"(?:Gleise?|Gl\.?|(?:Bahn)?steig)(?:\b|\d)", label, re.I):
+                continue
             try:
                 lat, lon = float(row["stop_lat"]), float(row["stop_lon"])
             except ValueError:
                 continue
             if abs(lat) <= 90 and abs(lon) <= 180:
-                exits[stop] = dict(lat=lat, lon=lon, label=label.removeprefix("Zugang "))
+                exits[stop] = dict(lat=lat, lon=lon, label=label)
 
     links = defaultdict(list)
     for row in rows(feed / "pathways.txt"):

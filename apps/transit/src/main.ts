@@ -74,10 +74,13 @@ if (config.rtFeeds && existsSync(config.rtFeeds)) {
   log(`GTFS-RT: no feed list at ${config.rtFeeds}, MOTIS fetches realtime itself`);
 else log("GTFS-RT: no relay (TRANSIT_RT_FEEDS_FILE not set)");
 
+const stationExits = await loadStationExits(config.stationExits);
+log(`station exits: ${stationExits.size} platforms from ${config.stationExits}`);
+
 const deps: AppDeps = {
   motis,
   valhalla,
-  stationExits: await loadStationExits(config.stationExits),
+  stationExits,
   ...(store
     ? { rental: new RentalPlanner(store, motis, valhalla), sharingStatus: () => store?.status() }
     : {}),
