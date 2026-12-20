@@ -44,6 +44,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   during a trip by GPS until the arrival, and for as long as a car screen is connected
   (Android counts an app that is only on the car's screen as in the background, where it gets
   no positions without such a service). A simulated drive needs none.
+  On the phone, **Steps** in the turn banner lists the remaining maneuvers with the live
+  arrival time. The first distance counts down to the next turn, the others run from one
+  turn to the next. Back returns to the map. The list closes when the banner loses its
+  live turn, including during rerouting.
 - **Map orientation during guidance.** By default the camera looks along the route.
   Settings → Navigation → "Keep north at the top" switches the phone and Android Auto
   to a flat map centred on the position. The vehicle still points along the road.
