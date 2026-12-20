@@ -376,6 +376,9 @@ export function createApp(
     const q = c.req.query();
     const lat = num(q.lat);
     const lon = num(q.lon);
+    // A card can ask for confirmed content while a Commons search is still running.
+    // Its ordinary GET then joins that same lookup or reads the completed cache entry.
+    const progressive = c.req.header("Prefer") === "respond-async" && q.brief !== "1";
     let media: Awaited<ReturnType<typeof getMedia>>;
     try {
       media = await getMedia(
@@ -392,6 +395,7 @@ export function createApp(
           ...(q.brief === "1" ? { brief: true } : {}),
         },
         deps,
+        progressive,
       );
     } catch (err) {
       logUpstream("media", err);
@@ -408,6 +412,7 @@ export function createApp(
           : undefined;
     const heroSrc = hero && new URL(hero, "http://x").searchParams.get("src");
     if (heroSrc && allowedSource(heroSrc)) deps.images.warm(heroSrc);
+    if (media.pending) return c.json(media, 202, { "cache-control": "no-store" });
     // (one that lacks a source that didn't answer: not kept anywhere, asked again)
     // (one whose search was skipped: the browser keeps it a few minutes, not the hour the
     // service keeps it on top)
