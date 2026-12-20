@@ -102,10 +102,10 @@ that rating chosen.
 
 **The next street photo ahead** (web, `apps/web/src/street/ahead.ts`): a step needs a lookup at
 Panoramax (0.6–1.3 s, also for a picture next door) before its file can be asked for. So while
-one looks at a picture, the one the ↑ key would walk to is looked up, and its file loaded if
-it is a 360° picture (170–400 kB; a flat one's is 0.3–1.5 MB and waits for the step). The lookup
-starts once the picture is drawn and the view rests, the file once the sharp tiles in view are
-here. Turning another way, closing the viewer or hiding the page stops both. From each picture
+one looks at a picture, the one to walk to next is looked up: on along the way one took last, or
+the way one looks after a turn. Its file is loaded if it is a 360° picture (170–400 kB; a flat
+one's is 0.3–1.5 MB and waits for the step). The lookup starts once the picture is drawn and the
+view rests, the file once the sharp tiles in view are here. Turning another way, closing the viewer or hiding the page stops both. From each picture
 at most two lookups and two files are started, failures included (no retry: the step asks
 again). Once a file didn't come, the viewer only looks pictures up until it is opened again:
 Panoramax' image server refuses requests after many in a short time, and to it all visitors are

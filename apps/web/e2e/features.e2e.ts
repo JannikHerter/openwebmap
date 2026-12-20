@@ -1831,6 +1831,42 @@ test("street photos: a 360° picture on a sphere, walking, dates and the heading
   await expect(dialog).toBeHidden();
 });
 
+test("street photos: looking across the street, the next picture along it is fetched ahead", async ({
+  page,
+}) => {
+  const C = "c0000000-0000-4000-8000-000000000000";
+  // a street eastwards, 10 m south of the place: one looks north, the arrows are at the side
+  const ref = (n: number) => ({
+    collection: C,
+    id: `a0000000-0000-4000-8000-00000000000${n}`,
+    lngLat: [6.9583 + (n * 6) / 70_150, 50.9413 - 10 / 111_320],
+  });
+  const answer = (n: number) => ({
+    picture: {
+      ...ref(n),
+      url: `/test-pano-${n}.png`,
+      panorama: true,
+      azimuth: 0,
+      license: "CC BY-SA 4.0",
+      source: "Panoramax",
+      sourceUrl: "https://example.org/pic",
+      next: ref(n + 1),
+    },
+  });
+  await page.route("**/test-pano-*.png", (route) =>
+    route.fulfill({ contentType: "image/png", body: PANO_PNG }),
+  );
+  await page.route("**/api/places/v1/street?*", (route) => route.fulfill({ json: answer(0) }));
+  await page.route(`**/api/places/v1/street/${C}/*`, (route) =>
+    route.fulfill({ json: answer(Number(route.request().url().at(-1))) }),
+  );
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Street photos" }).click();
+  const ahead = page.waitForRequest("**/test-pano-2.png");
+  await page.getByRole("button", { name: "Walk east, 6 m" }).click();
+  await ahead;
+});
+
 test("street photos: a Commons 360° picture, credited, without a heading", async ({ page }) => {
   await page.route("**/test-pano.png", (route) =>
     route.fulfill({ contentType: "image/png", body: PANO_PNG }),

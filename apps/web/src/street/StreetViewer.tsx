@@ -1,9 +1,4 @@
-import type {
-  StreetLink,
-  StreetPicture,
-  StreetPictureRef,
-  StreetPictureResponse,
-} from "@openwebmap/shared";
+import type { StreetPicture, StreetPictureRef, StreetPictureResponse } from "@openwebmap/shared";
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -182,7 +177,7 @@ function WalkRing({
   ways: Way[];
   yaw: number;
   disabled: boolean;
-  onWalk: (link: StreetLink) => void;
+  onWalk: (way: Way) => void;
 }) {
   if (!ways.length) return null;
   return (
@@ -198,7 +193,7 @@ function WalkRing({
             m: Math.max(1, Math.round(w.distance)),
           })}
           disabled={disabled}
-          onClick={() => onWalk(w.link)}
+          onClick={() => onWalk(w)}
         >
           <Icon name="arrow-up" size={22} />
         </button>
@@ -226,6 +221,8 @@ export function StreetViewer({
   const [picture, setPicture] = useState<StreetPicture>();
   const [status, setStatus] = useState<Status>("loading");
   const [view, setView] = useState<View>({ yaw: 0, pitch: 0, fov: START_FOV });
+  /** The direction of the last step, and where one looked then. */
+  const [walking, setWalking] = useState<{ bearing: number; yaw: number }>();
   const [noWebGl, setNoWebGl] = useState(false);
   const [panel, setPanel] = useState<HTMLElement | null>(null);
   const [ahead] = useState(() => new PictureAhead(loadPicture));
@@ -312,6 +309,11 @@ export function StreetViewer({
   const step = (ref: StreetPictureRef | undefined) => {
     if (ref) load(pictureUrl(ref));
   };
+  /** `bearing`: the direction one walks in, kept until one turns. */
+  const walk = (way: Way, bearing: number) => {
+    setWalking({ bearing, yaw: view.yaw });
+    step(way.link);
+  };
 
   const sphere = Boolean(picture?.panorama && !noWebGl);
   const ways = useMemo(() => (picture && sphere ? walkTargets(picture) : []), [picture, sphere]);
@@ -332,7 +334,9 @@ export function StreetViewer({
       ahead.close();
     };
   }, [ahead]);
-  const next = sphere ? wayToward(ways, view.yaw)?.link : picture?.next;
+  // on the way one took last, or the way one looks after a turn
+  const onward = walking?.yaw === view.yaw ? walking.bearing : view.yaw;
+  const next = sphere ? wayToward(ways, onward)?.link : picture?.next;
   const nextUrl = next && pictureUrl(next);
   useEffect(() => {
     const standing = picture && rest?.id === picture.id && status === "ready" && !hidden;
@@ -356,8 +360,9 @@ export function StreetViewer({
     if (turn) setView((v) => ({ ...v, yaw: (v.yaw + turn + 360) % 360 }));
     else if (zoom) setView((v) => ({ ...v, fov: Math.max(25, Math.min(100, v.fov * zoom)) }));
     else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      const way = wayToward(ways, view.yaw + (e.key === "ArrowUp" ? 0 : 180));
-      if (way && status !== "loading") step(way.link);
+      const bearing = view.yaw + (e.key === "ArrowUp" ? 0 : 180);
+      const way = wayToward(ways, bearing);
+      if (way && status !== "loading") walk(way, bearing);
     } else return;
     e.preventDefault();
     e.stopPropagation();
@@ -448,7 +453,7 @@ export function StreetViewer({
             ways={ways}
             yaw={view.yaw}
             disabled={status === "loading"}
-            onWalk={(link) => step(link)}
+            onWalk={(way) => walk(way, way.bearing)}
           />
         ) : null}
         {picture && status !== "none" && !sphere ? (

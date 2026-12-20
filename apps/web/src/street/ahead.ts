@@ -22,7 +22,7 @@ const SLOW_MS = 3000;
 export interface Standing {
   /** The picture one stands in. */
   from: string;
-  /** The picture to walk to from here the way one looks: where it is looked up. */
+  /** The picture to walk to from here the way one walks or looks: where it is looked up. */
   url: string | undefined;
   /** The current picture is drawn and the view rests: only then something is started. */
   still: boolean;
