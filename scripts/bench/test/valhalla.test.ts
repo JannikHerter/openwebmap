@@ -166,6 +166,64 @@ describe("request set", () => {
     }
   });
 
+  it("keeps all directed capital pairs, distance limits and bad elevations in the report", async () => {
+    const dir = mkdtempSync(resolve(tmpdir(), "owm-capitals-"));
+    const out = resolve(dir, "all.jsonl");
+    const modes: string[] = [];
+    const server = createServer(async (req, res) => {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const { costing, locations } = JSON.parse(raw);
+      modes.push(costing);
+      if (modes.length === 2) {
+        res.writeHead(400).end(JSON.stringify({ error_code: 154 }));
+        return;
+      }
+      const shape = encodePolyline(
+        locations.map(({ lon, lat }: { lon: number; lat: number }) => [lon, lat]),
+      );
+      const elevation = [15, modes.length === 3 ? null : 30];
+      const summary = { length: 1500, time: 60000 };
+      res.end(JSON.stringify({ trip: { status: 0, legs: [{ shape, elevation }], summary } }));
+    });
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const run = (costing: string, countries = "lu,ch,li") =>
+      promisify(execFile)("node", [
+        resolve(import.meta.dirname, "../valhalla.ts"),
+        "capitals",
+        "--countries",
+        countries,
+        "--costing",
+        costing,
+        "--url",
+        `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        "--out",
+        out,
+      ]);
+    try {
+      await expect(run("bike")).rejects.toThrow("--costing");
+      await expect(run("truck", "lu")).rejects.toThrow("at least two countries");
+      await expect(run("truck")).rejects.toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining("6 trips, 2 failed, 4 at least twice"),
+      });
+      expect(modes).toEqual(Array(6).fill("truck"));
+      const rows = readFileSync(out, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(rows).toHaveLength(6);
+      expect(rows[0]).toMatchObject({ from: "Luxembourg", to: "Bern", ok: true, roadKm: 1500 });
+      expect(rows[1]).toMatchObject({ to: "Vaduz", ok: false, error: 154, status: 400 });
+      expect(rows[2]).toMatchObject({ from: "Bern", to: "Luxembourg", ok: false, status: 200 });
+      expect(rows[5].ratio).toBeGreaterThan(2);
+      await expect(run("truck")).rejects.toThrow("EEXIST");
+    } finally {
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("cuts long shapes into pieces that share their ends", () => {
     const shape: LngLat[] = Array.from({ length: 31 }, (_, i) => [6 + i * 0.1, 50]);
     const pieces = chunk(shape, 50_000);

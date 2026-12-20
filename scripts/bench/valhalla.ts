@@ -13,6 +13,10 @@
 //       --countries all (or e.g. --countries at,ch,li) samples around the coverage probes
 //       with equal weight. Includes a checked car route in every selected country. Without
 //       the flag, reproduce the original four-country sample.
+//   node scripts/bench/valhalla.ts capitals --url http://localhost:8002 --countries all --costing auto
+//       one request in each direction per pair, including failures, on a private graph.
+//       Writes JSON lines to stdout or --out. Run again with --costing truck or motorcycle.
+//       A large road / direct ratio invites a check for a missing country along the way.
 //   node scripts/bench/valhalla.ts run --url http://localhost:8012 --requests <file> \
 //       [--clients 1,4,8] [--seconds 120] [--warmup] [--container <name>] [--label <text>] [--out <file.jsonl>]
 //       closed loop: each client sends the next request when the last one answered. One line
@@ -62,6 +66,7 @@ const { positionals, values: opts } = parseArgs({
     seed: { type: "string", default: "1" },
     total: { type: "string", default: "600" },
     countries: { type: "string" },
+    costing: { type: "string", default: "auto" },
     clients: { type: "string", default: "1,4,8" },
     seconds: { type: "string", default: "120" },
     hours: { type: "string", default: "6" },
@@ -222,24 +227,104 @@ function trafficShapes(path: string, n: number, rand: () => number): LngLat[][] 
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+function regionTrips(countries: string): Array<{ name: string; at: LngLat; end: LngLat }> {
+  return JSON.parse(
+    execFileSync(
+      "python3",
+      ["-I", resolve(import.meta.dirname, "../data/check-coverage.py"), "--trips", countries],
+      { encoding: "utf8" },
+    ),
+  );
+}
+
+async function capitals() {
+  const { costing } = opts;
+  if (!["auto", "truck", "motorcycle"].includes(costing))
+    throw new Error("--costing must be auto, truck or motorcycle");
+  const trips = regionTrips(opts.countries ?? "all");
+  if (trips.length < 2) throw new Error("Select at least two countries");
+  if (opts.out) {
+    mkdirSync(dirname(opts.out), { recursive: true });
+    writeFileSync(opts.out, "", { flag: "wx" });
+  }
+  let failed = 0;
+  let long = 0;
+  for (const from of trips) {
+    for (const to of trips) {
+      if (from === to) continue;
+      const { locations, directions_options } = carRoute([from.at, to.at]).body;
+      const directKm = distanceM(from.at, to.at) / 1000;
+      const pair = { from: from.name, to: to.name, costing, directKm };
+      const body = {
+        locations,
+        directions_options,
+        costing,
+        elevation_interval: 100,
+        ...(costing === "auto" && {
+          date_time: { type: 1, value: "2026-12-09T08:30" },
+          costing_options: {
+            auto: { speed_types: ["freeflow", "constrained", "predicted", "current"] },
+          },
+        }),
+      };
+      const { status, json } = await sendJson({ action: "route", kind: "car", body });
+      const result = json as
+        | {
+            error_code?: number;
+            trip?: {
+              status: number;
+              summary: { length: number; time: number };
+              legs: Array<{ shape: string; elevation: number[] }>;
+            };
+          }
+        | undefined;
+      const trip = result?.trip;
+      const leg = trip?.legs?.[0];
+      const shape = decodePolyline(leg?.shape ?? "");
+      const start = shape[0];
+      const end = shape.at(-1);
+      const roadKm = trip?.summary?.length;
+      const ratio = roadKm && directKm > 0 ? roadKm / directKm : undefined;
+      const ok = Boolean(
+        status === 200 &&
+          trip?.status === 0 &&
+          roadKm &&
+          roadKm > 0 &&
+          start &&
+          end &&
+          distanceM(start, from.at) <= 600 &&
+          distanceM(end, to.at) <= 600 &&
+          leg?.elevation?.length &&
+          leg.elevation.every((h) => Number.isFinite(h) && h >= -500 && h <= 9000),
+      );
+      if (!ok) failed++;
+      if (ok && ratio && ratio >= 2) long++;
+      const line = JSON.stringify({
+        ...pair,
+        status,
+        ok,
+        error: result?.error_code,
+        roadKm,
+        ratio,
+        seconds: trip?.summary?.time,
+      });
+      if (opts.out) appendFileSync(opts.out, `${line}\n`);
+      else console.log(line);
+    }
+  }
+  console.error(
+    `${trips.length * (trips.length - 1)} trips, ${failed} failed, ${long} at least twice the direct distance`,
+  );
+  if (failed) process.exitCode = 1;
+}
+
 async function buildRequests() {
   const rand = rng(Number(opts.seed));
   const total = Number(opts.total);
   const probes: BenchRequest[] = [];
   let cities: Array<{ name: string; at: LngLat; weight: number }> | undefined;
   if (opts.countries !== undefined) {
-    const trips: Array<{ name: string; at: LngLat; end: LngLat }> = JSON.parse(
-      execFileSync(
-        "python3",
-        [
-          "-I",
-          resolve(import.meta.dirname, "../data/check-coverage.py"),
-          "--trips",
-          opts.countries,
-        ],
-        { encoding: "utf8" },
-      ),
-    );
+    const trips = regionTrips(opts.countries);
     if (!Number.isSafeInteger(total) || Math.round(total * MIX.car) < trips.length)
       throw new Error("Increase --total to include a car trip in each selected country");
     cities = trips.map(({ name, at }) => ({ name, at, weight: 1 }));
@@ -446,11 +531,14 @@ function report(dir: string) {
 
 const cmd = positionals[0];
 if (cmd === "requests") await buildRequests();
+else if (cmd === "capitals") await capitals();
 else if (cmd === "run") await run();
 else if (cmd === "soak") await soak();
 else if (cmd === "memory") console.log(memory());
 else if (cmd === "report") report(opts.dir ?? ".");
 else {
-  console.error("usage: valhalla.ts requests|run|soak|memory|report [options] (see the header)");
+  console.error(
+    "usage: valhalla.ts requests|capitals|run|soak|memory|report [options] (see the header)",
+  );
   process.exit(64);
 }

@@ -11,7 +11,9 @@ import {
   simplifyLine,
   unpackFlowShapes,
 } from "@openwebmap/shared/polyline";
+import { cumulative, densify, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
+import { needsNewShapes } from "./flow.ts";
 
 const BASE = "/api/traffic/v1";
 
@@ -38,12 +40,34 @@ export async function fetchFlowSpeeds(
   bbox: [number, number, number, number],
   zoom: number,
   signal?: AbortSignal,
+  fresh = false,
 ): Promise<FlowSpeedsResponse> {
   const res = await fetch(`${BASE}/flow/speeds?${flowQuery(bbox, zoom)}`, {
     signal: withTimeout(signal),
+    ...(fresh ? { cache: "no-cache" as const } : {}),
   });
   if (!res.ok) throw new Error(`traffic flow speeds: HTTP ${res.status}`);
   return (await res.json()) as FlowSpeedsResponse;
+}
+
+/** Match both halves of a flow update, even if the service reassigned ids between requests. */
+export async function fetchFlow(
+  bbox: [number, number, number, number],
+  zoom: number,
+  signal?: AbortSignal,
+  known?: FlowShapesResponse,
+) {
+  let [shapes, speeds] = await Promise.all([
+    known ?? fetchFlowShapes(bbox, zoom, signal),
+    fetchFlowSpeeds(bbox, zoom, signal),
+  ]);
+  if (needsNewShapes(shapes, speeds)) {
+    shapes = await fetchFlowShapes(bbox, zoom, signal, true);
+    // The speeds can be the older cached response. Retry each half at most once.
+    if (shapes.epoch !== speeds.epoch) speeds = await fetchFlowSpeeds(bbox, zoom, signal, true);
+    if (shapes.epoch !== speeds.epoch) throw new Error("traffic flow: inconsistent segment ids");
+  }
+  return { shapes, speeds };
 }
 
 export async function fetchEvents(
@@ -81,6 +105,25 @@ export async function fetchEvent(
 
 /** Up to this many points per request (the service takes 20,000 characters of polyline). */
 const ALONG_POINTS = 1500;
+/** Leave room below the 1,500 km limit for rounding each point to polyline5. */
+const ALONG_METRES = 1_450_000;
+
+function alongPieces(shape: LngLat[]): LngLat[][] {
+  // A nearly straight route can simplify to a single segment longer than the limit.
+  const line = densify(simplifyLine(shape, 20), ALONG_METRES);
+  const metres = cumulative(line);
+  const pieces: LngLat[][] = [];
+  let start = 0;
+  while (start < line.length - 1) {
+    const limit = (metres[start] as number) + ALONG_METRES;
+    const stop = Math.min(line.length, start + ALONG_POINTS);
+    let end = start + 1;
+    while (end + 1 < stop && (metres[end + 1] as number) <= limit) end++;
+    pieces.push(line.slice(start, end + 1));
+    start = end; // share the boundary point so no part of the road goes unchecked
+  }
+  return pieces;
+}
 
 /**
  * Traffic events near a route, in full (the service checks each event against the line):
@@ -91,12 +134,8 @@ export async function fetchEventsAlong(
   shape: Array<[number, number]>,
   opts: { signal?: AbortSignal; activeOnly?: boolean; at?: number; withinM?: number } = {},
 ): Promise<EventsResponse> {
-  const line = simplifyLine(shape, 20);
-  const pieces: Array<Array<[number, number]>> = [];
-  for (let i = 0; i < line.length - 1; i += ALONG_POINTS - 1)
-    pieces.push(line.slice(i, i + ALONG_POINTS));
   const parts = await Promise.all(
-    pieces.map(async (piece) => {
+    alongPieces(shape).map(async (piece) => {
       const params = new URLSearchParams({
         line: encodePolyline(piece, 5),
         within: String(opts.withinM ?? 100),

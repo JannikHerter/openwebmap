@@ -533,3 +533,159 @@ three nodes with too many shortcuts and 548 edges exceeding the elevation
 difference limit. The finished graph also reported 16 possible duplicates
 at the local level. These are reasons to test journey results as well as
 file contents.
+
+### Can the countries route to each other?
+
+On 20 December, the complete graph passed all **94** path checks in
+`check-coverage.py --router "$url" --trace`. That is a short drive in
+each country and both directions across 37 land borders. The checks
+include elevation at 100 m intervals and country codes from walking the
+exact route through the graph. Every route had to be shorter than 100 km
+and come within 600 m of both endpoints.
+
+Four original probes needed correction. The Flensburg drive stopped
+on the German side. One point was 666 m from its road in
+Slovakia. Pécs to Osijek was slightly over 100 km. One path into Monaco
+could not be followed by the exact edge matcher. I changed the test
+locations and kept the same acceptance criteria, including exact matching.
+
+For the longer trips I requested every ordered pair of the 20 capitals,
+once by car and once by truck. Four more pairs in both directions used
+car, truck and motorcycle. These were Brest to Białystok, Bayonne to
+Lublin, Vannes to Niš and Aalborg to Budva. The car departure was fixed
+at 08:30 on 9 December and the traffic archive was empty. These direct
+API probes used each costing's default vehicle dimensions. They requested
+one route, detailed directions in German and elevation every 100 m.
+
+| Private Valhalla 3.9.3, same graph | Current 1,500 km limit | Trial 2,500 km limit |
+|---|---:|---:|
+| Car trips with valid geometry and elevation | 370 / 388 | 388 / 388 |
+| Truck | 338 / 388 | 350 / 388 |
+| Motorcycle | 0 / 8 | 8 / 8 |
+| Over distance limit (154) | 44 | 0 |
+| No path found (442) | 32 | 38 |
+| All successful trips | 708 / 784 | 746 / 784 |
+| Valid height samples on successful trips | 7,629,989 | 8,534,416 |
+
+Valhalla checks straight-line distances between stops. A road trip can
+be longer. The longest direct distance tested was 2,001 km. The higher
+limit restored 38 trips and all 708 existing successes returned identical
+complete JSON responses. The other six requests over the old limit still
+failed. All 38 no-path responses involved Andorra and truck costing.
+All 40 car and truck answers between the five Western Balkan capitals
+also matched their [smaller graph](2026-12-routing-build-capacity.md#five-more-countries-in-one-graph).
+
+**A successful response can still be a poor route.** Fourteen of the
+388 car trips were at least twice the straight-line distance. The
+Ljubljana to Monaco trip was 1,632 km by road for 614 km direct. The
+selected countries leave out Italy between these points. There is also
+no route through Spain from Andorra. Inspect these gaps before expanding
+the public region. Mountains, ferries and vehicle restrictions can also
+produce large ratios. The benchmark reports them for review.
+
+Repeat the capital checks on a private router after configuring the
+desired countries. With `--countries all` this sends N × (N − 1) requests
+per mode, one at a time. Use e.g. `--countries fr,mc,si` for a smaller set.
+Report files are new JSON lines files. An HTTP error or a failed geometry
+or elevation check is recorded and sets the process exit code to 1.
+
+```bash
+url=http://127.0.0.1:8002
+python3 -I scripts/data/check-coverage.py --router "$url" --trace
+node scripts/bench/valhalla.ts capitals --url "$url" --countries all --out data/bench/car.jsonl
+node scripts/bench/valhalla.ts capitals --url "$url" --countries all --costing truck --out data/bench/truck.jsonl
+```
+
+### What would the countries along the way cost?
+
+The Italy and Spain rows below are estimates only. I added the sizes of
+the complete extracts to the twenty-country input. On 20 December HTTP
+headers gave 2.264 GB of OSM data and 0.602 GB of Photon data for Italy,
+1.514 GB and 0.515 GB for Spain. The [Geofabrik index](https://download.geofabrik.de/index-v1.json)
+gave the larger rectangles. The new dry runs used the same Protomaps
+build as before and Mapterhorn through z12. No map detail was removed.
+
+| Cumulative proposal | Bounds W, S, E, N | Basemap, GB | Terrain, GB | Monthly, overlapping jobs, GB | Monthly, serial and releasing dumps, GB |
+|---|---|---:|---:|---:|---:|
+| Twenty | −7, 41.2, 24.2, 58.1 | 28 | 7.2 | 175.03 | 156.31 |
+| With Italy | −7, 35, 24.2, 58.1 | 31 | 8.8 | 194.34 | 174.12 |
+| With Italy and Spain | −9.8, 35, 24.2, 58.1 | 32 | 9.2 | 204.46 | 182.95 |
+
+These are European extract bounds. No claim is made for other
+territories, timetable coverage or resolving all truck routes. Check
+the extra outlines, including San Marino and Vatican City, when selecting
+administrative relations and Photon sources. Neither larger graph was
+built. To repeat the disk calculation, including the [same exclusions
+and margin](2026-12-country-capacity.md#how-much-disk-to-allow), run
+
+```bash
+python3 -I scripts/bench/footprint.py --reference --disk-gb 314 \
+  --scenario PlusItaly 21.079324604 8.123599132 31 8.8 \
+  --scenario PlusItalySpain 22.592852456 8.639077376 32 9.2
+```
+
+### Traffic on the larger graph
+
+The [shortcut verifier](../../packages/valhalla-traffic/scripts/verify-shortcuts.ts)
+walked the shortcuts and then looked up each of the 25,244,830 edges
+on all 351 upper-level tiles independently. Both methods found exactly
+the same shortcuts for every edge. Of 2,063,338 shortcuts, 2,063,330
+could be expanded into their 19,906,707 constituent edges. Both methods
+miss the same eight, so the comparison cannot establish whether traffic
+updates reach those eight. The passes took 363 and 344 seconds.
+
+I ran the old and new traffic writers in turn on a separate writable
+archive, with the same simulated measuring sites, travel time and closure.
+Both returned identical flow, speeds, closures, summary, three route
+responses and archive contents. The route ignoring live speeds crossed
+the closed edge. Both departure-time and bidirectional routing with
+current speeds avoided it. Driving time rose from 1,348 to 1,682 seconds.
+Stopping each writer restored the empty archive and the original route.
+The writer test used the production limit of 1,088 MiB and no swap.
+This tests the integration on a large graph with a small feed. See
+[feed capacity](2026-12-feed-capacity.md) for the separate large-feed tests.
+
+I also replayed the web client's traffic lookups on 50 long route
+geometries. Splitting only at 1,500 points put the first part of the
+Białystok to Brest trip over the service's **1,500 km** limit for all
+three vehicles. This would lose the entire lookup. The web and Android
+clients now split at 1,450 km or 1,500 points, whichever comes first.
+The shared endpoint keeps the whole road covered. On this replay the
+longest request fell from 1,588 to 1,447 km with **142 requests in both
+runs**. Joining the decoded pieces recovered all 174,232 points of the
+usual 20 m simplification at the same precision and in the same order.
+The replay checked request payloads with a local substitute for the API.
+
+### Routing under memory pressure
+
+The router used four workers on three CPUs, jemalloc and no swap. At
+each limit it ran the normal build, two trials with `POSIX_MADV_RANDOM`
+on the graph and traffic archives, then the normal build again. All
+trials used the same measurement hook. Both private archives had zero
+resident pages before each start. The experiment changes the kernel's
+read-ahead behaviour without changing any graph data.
+
+Each run had four concurrent clients. It began with 400 requests around
+Berlin, then 400 distributed around all twenty capitals, the same 400
+again, 106 car trips with direct distances from 980 to 1,480 km, and the
+same long trips again. The local and distributed mixes used
+`valhalla.ts requests --total 400 --seed 76` with `--countries de` or
+`--countries all`. Across eight runs all **11,296** responses were HTTP
+200 and matched the reference after JSON key ordering. No traffic feeds
+or timetable router ran during this test.
+
+| Limit and read advice | First distributed p95, ms | Repeat p95, ms | First long p95, ms | Repeat long p95, ms | Archive pages resident after first long trips, MiB |
+|---|---:|---:|---:|---:|---:|
+| 6 GiB normal | 158 | 135 | 817 | 791 | 5,363 |
+| 6 GiB random | 280 | 141 | 962 | 748 | 1,917 |
+| 3 GiB normal | 174 | 179 | 1,291 | 986 | 2,325 |
+| 3 GiB random | 318 | 164 | 1,146 | 896 | 1,855 |
+
+Entries are medians of two runs. Archive residency was measured with
+`mincore` and includes pages the OS can reclaim. Process RSS alone can
+exceed the container limit when a file is mapped several times. Normal
+read-ahead at 3 GiB forced over a million file-page refaults on the
+first long batch in each run. Random advice mitigated this pressure,
+but slowed the first distributed pass at both limits. Leave the normal
+setting in place. These results also do not justify cutting the 9.5 GiB
+production routing limit without an application workload.

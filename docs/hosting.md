@@ -927,6 +927,9 @@ scripts/data/hcloud-build-server.sh delete
    local build machines. A second uploader must retry after the first finishes.
    A search upload and an import on the serve host also share
    `data/.region-search.lock`, because both write `geocoder/index.next`.
+   Fetch transfers only the tile groups selected in `STEPS`. For example, a
+   terrain-only update leaves the live basemap and overlays alone even if
+   the build host still has an older region.
    After an interruption, wait for the other job to finish and resume with the
    same inputs. Leave the lock files in place. The kernel releases their locks
    when the processes exit.
@@ -1073,6 +1076,9 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   other parts goes ahead, and the update stops before the offline regions.
 - **Run again.** The job records which build it staged in `data/jobs/search.staged`,
   including the directory's inode, the requested countries, dumps and import options.
+  Keep `SEARCH_ON` consistent through the swap. Fetching a replacement from the
+  build host invalidates the serve host's staging record, even if rsync reuses
+  the directory. Switching hosts requires staging the index from the new host first.
   An old stage for different inputs requires a new import. Swap follows a matching import, swaps that
   build when it is staged (if from the last 7 days) or a swap of it was cut off, does
   nothing when it is live already, and stops when it failed its check after a swap

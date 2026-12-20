@@ -697,6 +697,37 @@ if [[ $1 == -xf ]]; then echo "# different checkout" >> "$4/scripts/data/regions
     expect(calls()).toContain("geocoder build");
   });
 
+  it("does not mistake an upload into the same directory for the earlier serve import", async () => {
+    const staged = await remoteBuild({}, ["search"]);
+    expect(staged.code, staged.out).toBe(0);
+    expect(build("index.next")).toBe("new");
+    const wrongMode = await remoteBuild({ SEARCH_ON: "build" }, ["swap"]);
+    expect(wrongMode.code).not.toBe(0);
+    expect(wrongMode.out).toContain("built on the serving host");
+    expect(build("index")).toBe("old");
+    expect(build("index.next")).toBe("new");
+    const incoming = join(root, "build/data/geocoder/index");
+    mkdirSync(incoming, { recursive: true });
+    writeFileSync(
+      join(incoming, "meta.json"),
+      JSON.stringify({ docs: 101, country_codes: countries, build: "other" }),
+    );
+    const partial = join(serveData(), "geocoder/index.next.partial");
+    stub(join(root, "bin/rsync"), `cp "${incoming}/meta.json" "${partial}/"`);
+    const fetch = await remoteBuild({ SEARCH_ON: "build" }, ["fetch"]);
+    expect(fetch.code, fetch.out).toBe(0);
+    expect(build("index.next")).toBe("other");
+    expect(existsSync(join(serveData(), "jobs/search.staged"))).toBe(false);
+    writeFileSync(join(root, "calls.log"), "");
+    const swap = await remoteBuild({}, ["swap"]);
+    expect(swap.code, swap.out).toBe(0);
+    expect(build("index")).toBe("new");
+    expect(calls()).toContain("geocoder build");
+    const uploaded = await remoteBuild({ SEARCH_ON: "build" }, ["fetch", "swap"]);
+    expect(uploaded.code, uploaded.out).toBe(0);
+    expect(build("index")).toBe("other");
+  }, 30_000);
+
   it("changes nothing in a dry run", async () => {
     const r = await remoteBuild({ DRY_RUN: "1" });
     expect(r.code, r.out).toBe(0);

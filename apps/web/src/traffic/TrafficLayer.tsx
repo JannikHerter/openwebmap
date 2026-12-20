@@ -13,8 +13,8 @@ import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds } from "./api.ts";
-import { type FlowData, flowChange, joinFlow, needsNewShapes } from "./flow.ts";
+import { fetchEvent, fetchEvents, fetchFlow } from "./api.ts";
+import { type FlowData, flowChange, joinFlow } from "./flow.ts";
 import { snapToGrid } from "./grid.ts";
 import { iconForKind, installTrafficIcons } from "./icons.ts";
 import { causeLabel, eventTitle } from "./labels.ts";
@@ -512,16 +512,8 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
             update(FLOW_SOURCE, empty);
             return { shapesAt: now };
           }
-          const [cachedShapes, speeds] = await Promise.all([
-            keep?.shapes ?? fetchFlowShapes(bbox, atZoom, signal),
-            fetchFlowSpeeds(bbox, atZoom, signal),
-          ]);
-          let shapes = cachedShapes;
-          let shapesAt = keep?.shapesAt ?? now;
-          if (needsNewShapes(shapes, speeds)) {
-            shapes = await fetchFlowShapes(bbox, atZoom, signal, true);
-            shapesAt = now;
-          }
+          const { shapes, speeds } = await fetchFlow(bbox, atZoom, signal, keep?.shapes);
+          const shapesAt = keep?.shapes === shapes ? keep.shapesAt : now;
           if (!signal.aborted) update(FLOW_SOURCE, joinFlow(shapes, speeds));
           return { shapes, shapesAt };
         };

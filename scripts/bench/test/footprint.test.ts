@@ -16,9 +16,10 @@ it("reproduces the published budgets without local data and accepts a measured c
   );
   expect(out).toContain("No host measurements");
   expect(out).toMatch(/Seven +Twelve +Twenty +Europe +candidate/);
-  expect(out).toMatch(/parallel incl\. margin +80\.13 +158\.89 +166\.49 +293\.69 +166\.49/);
-  expect(out).toMatch(/serial, release dumps +69\.37 +140\.43 +146\.32 +257\.60 +146\.32/);
-  expect(out).toMatch(/left after release \(serial\) +244\.63 +173\.57 +167\.68 +56\.40 +167\.68/);
+  expect(out).toMatch(/served +37\.97 +78\.46 +82\.40 +147\.87 +82\.40/);
+  expect(out).toMatch(/parallel incl\. margin +84\.33 +166\.72 +175\.03 +309\.40 +175\.03/);
+  expect(out).toMatch(/serial, release dumps +74\.34 +149\.58 +156\.31 +275\.89 +156\.31/);
+  expect(out).toMatch(/left after release \(serial\) +239\.66 +164\.42 +157\.69 +38\.11 +157\.69/);
   const invalid = spawnSync("python3", [...command, "--stack"], { encoding: "utf8" });
   expect(invalid.status).not.toBe(0);
   expect(invalid.stderr).toContain("--reference only takes");
@@ -314,6 +315,7 @@ it("counts a live archive only once and keeps old links and build caches out of 
     const out = execFileSync("python3", ["-I", script, "--data", dir], { encoding: "utf8" });
     expect(out).toContain("Listed downloads using old archives: ch, lu");
     expect(out).toContain("served subtotal");
+    expect(out.split("projection, GB")[1]).toContain("transit lines");
     expect(out).toContain("No monthly estimate");
     expect(out).toContain("current offline data");
     expect(out).not.toContain("without OSM extracts");

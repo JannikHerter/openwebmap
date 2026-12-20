@@ -15,7 +15,9 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.bearingDeg
+import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.geo.densify
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.simplifyLine
 import org.openwebmap.app.core.geo.snapToLine
@@ -162,6 +164,25 @@ fun eventOnRoute(geometry: EventGeometry, route: List<LngLat>): Boolean {
 
 /** Up to this many points per request (the service takes 20,000 characters of polyline). */
 private const val ALONG_POINTS = 1500
+/** Leave room below the 1,500 km limit for rounding each point to polyline5. */
+private const val ALONG_METRES = 1_450_000.0
+
+private fun alongPieces(shape: List<LngLat>): List<List<LngLat>> {
+    // A nearly straight route can simplify to a single segment longer than the limit.
+    val line = densify(simplifyLine(shape, 20.0), ALONG_METRES)
+    val metres = cumulative(line)
+    val pieces = ArrayList<List<LngLat>>()
+    var start = 0
+    while (start < line.lastIndex) {
+        val limit = metres[start] + ALONG_METRES
+        val stop = minOf(line.size, start + ALONG_POINTS)
+        var end = start + 1
+        while (end + 1 < stop && metres[end + 1] <= limit) end++
+        pieces += line.subList(start, end + 1)
+        start = end // share the boundary point so no part of the road goes unchecked
+    }
+    return pieces
+}
 
 /** A traffic feed and how it is doing (packages/shared `SourceStatus`): the web app's TrafficPanel. */
 @Serializable
@@ -229,14 +250,7 @@ class TrafficApi(private val http: Http) {
      * line). The shape is simplified to 20 m and sent in pieces if it is long.
      */
     suspend fun eventsAlong(shape: List<LngLat>, withinM: Int = 100, at: Long? = null): List<TrafficEvent> = coroutineScope {
-        val line = simplifyLine(shape, 20.0)
-        val pieces = ArrayList<List<LngLat>>()
-        var i = 0
-        while (i < line.size - 1) {
-            pieces += line.subList(i, minOf(line.size, i + ALONG_POINTS))
-            i += ALONG_POINTS - 1
-        }
-        pieces.map { piece ->
+        alongPieces(shape).map { piece ->
             async {
                 val res = http.get(
                     "/api/traffic/v1/events/along",

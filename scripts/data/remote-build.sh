@@ -204,17 +204,20 @@ if [[ $SEARCH_ON == serve && " $STEPS " == *" search "* && $SEARCH_DATA != geoco
   echo "SEARCH_ON=serve builds the geocoder's index, not $SEARCH_DATA: use SEARCH_ON=build" >&2
   exit 1
 fi
-# the tile files fetch copies (from the build host's data/tiles): with TILES_ON=serve never
-# the basemap, world overview and terrain, which the build host then has only from earlier
-TILE_FILES=(overlays.pmtiles pois.pmtiles boundaries.pmtiles transit.pmtiles lez.geojson junctions-cycling.json junctions-hiking.json carparks.json hiking-routes.json)
-[[ $TILES_ON == build ]] && TILE_FILES+=(basemap.pmtiles shields.pmtiles world-low.pmtiles terrain.pmtiles)
-# what the tiles phase downloads on the serve host (and the road shields' tiles it builds from
-# the basemap, build-shields.sh)
-SERVE_TILES=()
-if [[ $TILES_ON == serve ]]; then
-  [[ $STEPS == *" tiles "* ]] && SERVE_TILES+=(basemap.pmtiles shields.pmtiles world-low.pmtiles)
-  [[ $STEPS == *" terrain "* ]] && SERVE_TILES+=(terrain.pmtiles)
+# A reused builder can have files from another region. Count and transfer
+# only outputs of the selected steps in update-region.sh.
+TILE_FILES=() SERVE_TILES=()
+[[ $STEPS == *" tiles "* ]] && SERVE_TILES+=(basemap.pmtiles shields.pmtiles world-low.pmtiles)
+[[ $STEPS == *" terrain "* ]] && SERVE_TILES+=(terrain.pmtiles)
+if [[ $TILES_ON == build ]]; then
+  TILE_FILES=("${SERVE_TILES[@]}")
+  SERVE_TILES=()
 fi
+if [[ $BUILD_STEPS == *" overlays "* ]]; then
+  TILE_FILES+=(overlays.pmtiles pois.pmtiles boundaries.pmtiles transit.pmtiles
+    junctions-cycling.json junctions-hiking.json carparks.json hiking-routes.json)
+fi
+[[ $BUILD_STEPS == *" download "* ]] && TILE_FILES+=(lez.geojson)
 PULL_TAG="owm-serve-pull"
 
 has() { [[ "$STEPS" == *" $1 "* ]]; }
@@ -222,7 +225,7 @@ built() { [[ "$BUILD_STEPS" == *" $1 "* ]]; }
 # the search phase builds the index on the serve host
 serve_search() { has search && ! built search; }
 # tile files come from the build host
-has_tiles() { built tiles || built terrain || built overlays || built download; }
+has_tiles() { ((${#TILE_FILES[@]})); }
 log() { echo "==> $(date +%H:%M:%S) $*"; }
 q() { printf '%q ' "$@"; } # quotes words for a remote shell
 q1() { printf '%q' "$1"; }  # one word, no trailing space
@@ -879,8 +882,11 @@ target() {
 stage_dir() { target "flock -s .region-stage.lock bash -ec '$1'"; }
 # Reuse a finished but unswapped directory as the transfer's starting point.
 pull_dir() {
-  local src=$1 name=$2; shift 2
-  stage_dir "if [ -d $name ]; then if [ -d $name.partial ]; then rm -rf $name; else mv $name $name.partial; fi; fi; mkdir -p $name.partial"
+  local src=$1 name=$2 invalidate=""; shift 2
+  # rsync can replace the contents of a serve-built index without changing
+  # the directory inode. Retire that request under the same locks as the move.
+  if [[ $name == geocoder/index.next ]]; then invalidate="rm -f jobs/search.staged; "; fi
+  stage_dir "${invalidate}if [ -d $name ]; then if [ -d $name.partial ]; then rm -rf $name; else mv $name $name.partial; fi; fi; mkdir -p $name.partial"
   echo "==> $src/ → data/$name"
   "${RS[@]}" --delete "$@" "$(from "$src")/" "$(to "$name.partial")/"
   stage_dir "mv -T $name.partial $name"

@@ -24,7 +24,7 @@ The projection scales each component by what it is built from: the OSM extracts 
 graph, overlays, offline regions), the Photon dumps (search index), or the size
 `pmtiles extract --dry-run` gave for the scenario's box (basemap, terrain). The elevation
 tiles are a build input since ADR 0017 (the serve host needs none): listed under inputs.
-Timetables and transit lines are per feed and not projected. The scenario inputs are
+Timetables vary by feed. Transit lines come from the OSM road extract. The scenario inputs are
 download sizes measured on 2026-12-10 (Geofabrik, GraphHopper's Photon dumps, Protomaps
 build 20261210, Mapterhorn z0-12): refresh them when they matter
 (docs/research/2026-12-scale-limits.md says how).
@@ -51,7 +51,7 @@ BASE = "+ AT CH"  # current region including Liechtenstein
 # Independent of data/ and of changes to the configured region. Inputs and
 # measurement dates: docs/research/2026-12-country-capacity.md.
 REFERENCE = {
-    "Seven": {"pbf": 8.445899, "photon": 4.014430, "basemap": 12.602305, "terrain": 2.402046},
+    "Seven": {"pbf": 8.445899, "photon": 4.014430, "basemap": 12.602305171, "terrain": 2.402046292},
     "Twelve": {"pbf": 17.168281, "photon": 6.884502, "basemap": 28.0, "terrain": 7.2},
     "Twenty": {"pbf": 18.815332, "photon": 7.521786, "basemap": 28.0, "terrain": 7.2},
     "Europe": SCENARIOS["Europe"],
@@ -66,7 +66,7 @@ SCALES = {
     "Overture search input": "pbf",
     "road shields": "basemap",
     "hikes and places": "pbf",
-    "transit lines": "feeds",
+    "transit lines": "pbf",
     "routing tiles": "pbf",
     "routing admins": "pbf",
     "routing support files": None,
@@ -407,30 +407,36 @@ def update_budget(projected, dumps, recipes, capacity):
 
 
 def reference_components(target):
-    """Scale the observed files from their own regions. All inputs are decimal GB."""
+    """Scale the 20 December seven-country snapshot. Target inputs are decimal GB."""
     seven = REFERENCE["Seven"]
-    osm = target["pbf"] / 7.07
-    photon = target["photon"] / 3.42
-    public = target["pbf"] / seven["pbf"]
-    components = {
-        # Seven-country public archives, 16 December. Use new dry runs directly.
-        "basemap": target["basemap"],
-        "terrain": target["terrain"],
-        "world overview": 0.566198,
-        "overlays": 0.765629 * public,
-        "hikes and places": 0.018122 * public,
-        "road shields": 0.249926 * target["basemap"] / seven["basemap"],
-        # Four-country measurement, 11 December. Older standalone downloads
-        # stay constant. The remaining regions use recipes and one packed store.
-        "routing tiles": 6.89 * osm,
-        "live traffic archive": 0.63 * osm,
-        "search index": 2.80 * photon,
-        "offline: search": 1.979580 * photon,
-        "offline: packed store": 2.85 * osm,
-        "offline: recipes": 0.0054 * osm,
-        "offline: standalone": 0.518440,
+    measured = {
+        "world overview": 566_198_172,
+        "overlays": 831_017_034,
+        "extra POI tiles": 102_191_294,
+        "Overture search input": 722_845_077,
+        "road shields": 249_925_840,
+        "transit lines": 94_746_472,
+        "hikes and places": 41_259_276,
+        "routing tiles": 8_404_428_800,
+        "routing admins": 34_795_520,
+        "routing support files": 125_884_106,
+        "live traffic archive": 764_661_760,
+        "search index": 4_056_318_445,
+        "offline: search": 2_921_201_664,
+        "offline: packed store": 3_515_490_381,
     }
-    return {k: v * GB for k, v in components.items()}
+    # Keep both legacy downloads, including their search files, at their real size.
+    # Only the seventeen configured regions share the graph and map archives.
+    result = {
+        "basemap": target["basemap"] * GB,
+        "terrain": target["terrain"] * GB,
+        "offline: standalone": 518_440_016 + 10_551_296,
+        "offline: recipes": 7_698_739 * target["pbf"] / seven["pbf"],
+    }
+    for key, size in measured.items():
+        scale = SCALES[key]
+        result[key] = size if scale is None else size * target[scale] / seven[scale]
+    return result
 
 
 def report_budgets(scenarios, projections, recipes, disk_gb):
@@ -444,7 +450,7 @@ def report_budgets(scenarios, projections, recipes, disk_gb):
         print(f"{key:28}" + "".join(f"{gb(b[key]):>15}" for b in budgets))
     print("Each update includes a 5 GiB margin. The temporary stages do not add together.")
     print("Release dumps with UPDATE_SERIAL=1 SEARCH_KEEP_DUMPS=0. Existing caches stay on disk.")
-    print("Allow separately for the OS, containers, transit data and imports, registers, caches,")
+    print("Allow separately for the OS, containers, timetables and imports, registers, caches,")
     print("earlier pinned archives, interrupted jobs and any regions still missing here.")
 
 
@@ -512,7 +518,7 @@ def report(now, before=None, disk_gb=SERVE_DISK_GB):
         print(f"{k:28}" + "".join(f"{x:>15}" for x in cells))
     print(f"{'served subtotal':28}" + "".join(f"{gb(sum(p.values())):>15}" for p in projections))
     feeds = sum(v for k, v in c.items() if SCALES[k] == "feeds")
-    print(f"Timetables and transit lines vary per feed ({feeds / GB:.2f} GB here).")
+    print(f"Timetables vary per feed ({feeds / GB:.2f} GB here).")
     missing = [k for k in ("basemap", "terrain", "routing tiles", "search index", "road shields") if not c[k]]
     if not d["offline regions"] or not c["offline: search"] or (d["offline recipes"] and not c["offline: packed store"]):
         missing.append("current offline data")
@@ -572,8 +578,8 @@ def main():
         if a.base or a.data or a.compare or a.json or a.sample or a.stack:
             ap.error("--reference only takes --scenario and --disk-gb")
         print(f"Reference estimates from December 2026, assuming {a.disk_gb:g} GB of usable disk.")
-        print("No host measurements. See docs/research/2026-12-country-capacity.md for the regions and inputs.")
-        print("Routing admin and time zone databases and indoor venue outlines are excluded.")
+        print("No host measurements taken by this command. See docs/research/2026-12-country-capacity.md.")
+        print("Based on the seven-country files served on 20 December, including Overture and offline downloads.")
         report_budgets(scenarios, map(reference_components, scenarios.values()), True, a.disk_gb)
         return
     if a.base is not None and a.base not in SCENARIOS:

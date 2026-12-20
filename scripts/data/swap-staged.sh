@@ -308,6 +308,13 @@ swap_dir() {
     return 1
   fi
   if [[ $DRY_RUN != 1 && $service == geocoder && -n ${STAGED_SEARCH_COUNTRIES:-} ]]; then
+    # A serve-side import may have replaced an upload since the fetch.
+    if [[ -z ${STAGED_SEARCH_REQUEST:-} && -f $DATA/jobs/search.staged ]] &&
+      grep -Eq "^$(stat -c %i "$next")( |$)" "$DATA/jobs/search.staged"; then
+      echo "staged search index was built on the serving host — fetch the requested build again" >&2
+      restart_pending "$1" || true
+      return 1
+    fi
     # Compare against this host's index after any interrupted renames.
     local codes
     read -r -a codes <<<"$STAGED_SEARCH_COUNTRIES"

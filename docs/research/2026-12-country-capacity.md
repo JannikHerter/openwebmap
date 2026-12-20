@@ -1,9 +1,11 @@
 # Adding countries on the 16 GB host
 
-17 December 2026. **Twenty countries look plausible on disk.** Eight of the
+20 December 2026. **Twenty countries look plausible on disk.** Eight of the
 countries in this example fit in the rectangle already needed for the other
 twelve. Adding them raises the estimated monthly disk requirement by
-5.9 GB with the two storage options below. The next decision depends on the
+6.7 GB with the two storage options below. Check the countries in between
+as well. The trial graph routed Ljubljana to Monaco via a long detour
+because it lacks Italy. The next decision depends on journey quality, the
 number of live measurements, transit stops and trips, and how much of the
 routing graph people use at the same time.
 A country count alone predicts none of those. Measure them with the proposed feeds
@@ -57,7 +59,45 @@ These are different workloads on different machines. Their savings cannot be add
 together as spare memory on the server. In particular the build machine's scratch
 disk and the serving machine's disk have separate budgets.
 
-### Public coverage on 16 December
+### Public coverage and server measurements
+
+On 20 December at 09:09 UTC the server ran `af24c49e`. Its filesystem
+reported 247.38 GB available, 75.66 GB used and 336.85 GB total. Some
+space is reserved. The 314 GB planning limit below remains conservative.
+The [footprint tool](../../scripts/bench/footprint.py) counted 40.24 GB
+of served files including a 2.27 GB timetable. Inputs included a further
+4.01 GB of Photon dumps, 3.61 GB of address registers, 0.93 GB of transit
+feeds and 0.12 GB of cached articles. There were no old archives pinned.
+This was a read-only measurement.
+
+The host reported 10.3 GiB available out of 15.6 GiB and no swap. These
+are container readings in MiB, including charged file cache. Each peak
+starts at the last restart of that container. Traffic, places, routing and
+the gateway had run about 42 hours, search 41 hours and transit four hours.
+
+| Service | Current | Peak | Limit | Times at the limit | Memory kills |
+|---|---:|---:|---:|---:|---:|
+| Valhalla | 2,740 | 3,333 | 9,728 | 0 | 0 |
+| Timetable router | 398 | 539 | 2,048 | 0 | 0 |
+| Search | 193 | 206 | 1,280 | 0 | 0 |
+| Traffic | 743 | 1,003 | 1,088 | 0 | 0 |
+| Places | 549 | 665 | 768 | 0 | 0 |
+| Transit | 221 | 289 | 768 | 0 | 0 |
+| Gateway | 107 | 128 | 128 | 762 | 0 |
+
+The gateway hit the limit during this interval. That counter includes
+attempts to reclaim file cache. None of the seven containers recorded
+an out-of-memory event. Traffic got within **85 MiB** of its cap.
+Unused memory in the routing container does not enlarge the traffic limit.
+
+At 09:12 UTC all 17 configured regions in the [public
+catalogue](https://openwebmap.org/tiles/offline/regions.json) had format
+2 search indexes and extra POI tiles. All 85 listed lengths matched HTTP
+headers. Two older custom areas were still listed. All search, reverse,
+local and border probes passed. The shield header was the sole failure.
+The fix in this branch takes effect when the shields are rebuilt.
+
+#### Earlier measurements
 
 The [gateway](https://openwebmap.org) passed the original 34 online checks at 16:17 UTC.
 These covered the three archive headers, a search, a reverse lookup and a
@@ -85,13 +125,12 @@ The catalogue listed no separate [extra POI files](../data-sources/overture-plac
 Those files are for offline use. The online map can serve the same
 points from the combined overlays archive.
 
-For the missing downloads, check the last offline build log and the version in
-`infra/.env` first. Once the online data is verified and the deployed geocoder
-can cut format 2, the operator can refresh only the downloads from the current
-checkout with `scripts/data/monthly-update.sh owm@62.83.174.116 offline`. Follow
-the detached job to its exit code and repeat the coverage check. This study used
-public endpoints. SSH host verification prevented a new reading of private disk
-usage and container peaks.
+Both missing areas were present in the 20 December check. To diagnose a
+future gap, check the last offline build log and the version in `infra/.env`
+first. Once the online data and the deployed geocoder are verified, the
+operator can refresh just the downloads from the current checkout with
+`scripts/data/monthly-update.sh owm@62.83.174.116 offline`. Follow the
+detached job to its exit code and repeat the coverage check.
 
 ## What to do for the next expansion
 
@@ -111,6 +150,8 @@ usage and container peaks.
    searches, border crossings, closures and transport connections on that build.
    The [regional search sampler](../development.md#search-geocoder) compares
    the original countries on both indexes and tests the additions separately.
+   The [capital route checks](2026-12-twenty-country-trial.md#can-the-countries-route-to-each-other)
+   flag missing connections, large detours and gaps in elevation data.
    Replay proposed feeds at their real sizes, including simultaneous refreshes.
 4. **Publish the clients and data together.** Follow the [expansion
    checklist](2026-12-expansion-audit.md#how-to-add-a-country) with the changes below.
@@ -294,14 +335,14 @@ Slovenia. The last column uses the earlier study's Europe scenario, a box from
 
 | Estimated disk at the target size | Seven | Twelve | Twenty | Europe scenario |
 |---|---:|---:|---:|---:|
-| Live map, routing, search and offline files | 35.13 | 73.25 | 76.71 | 137.48 |
+| Live map, routing, search and offline files | 37.97 | 78.46 | 82.40 | 147.87 |
 | Cached Photon dumps | 4.01 | 6.88 | 7.52 | 13.46 |
-| Additional files staged before swap | 28.87 | 61.81 | 64.24 | 114.75 |
-| Additional data held during offline publication | 27.09 | 56.17 | 58.81 | 100.55 |
-| Monthly allowance with overlapping jobs | 80.13 | 158.89 | 166.49 | 293.69 |
-| Monthly allowance with `UPDATE_SERIAL=1` | 73.39 | 147.31 | 153.84 | 271.06 |
-| Also release the new dumps with `SEARCH_KEEP_DUMPS=0` | 69.37 | 140.43 | 146.32 | 257.60 |
-| **Left for everything else on 314 GB, both options** | **244.63** | **173.57** | **167.68** | **56.40** |
+| Additional files staged before swap | 31.00 | 65.76 | 68.54 | 122.65 |
+| Additional data held during offline publication | 28.08 | 57.99 | 60.80 | 104.20 |
+| Monthly allowance with overlapping jobs | 84.33 | 166.72 | 175.03 | 309.40 |
+| Monthly allowance with `UPDATE_SERIAL=1` | 78.35 | 156.46 | 163.83 | 289.35 |
+| Also release the new dumps with `SEARCH_KEEP_DUMPS=0` | 74.34 | 149.58 | 156.31 | 275.89 |
+| **Left for everything else on 314 GB, both options** | **239.66** | **164.42** | **157.69** | **38.11** |
 
 This suggests a useful order of expansion. Size the map around the largest
 planned markets, then look for countries inside those bounds. The extra eight
@@ -310,14 +351,13 @@ own routing, search and offline data. The cost of the new public transport,
 traffic and other live feeds needs measuring independently.
 
 **These are planning estimates.** Budget separately for the OS, containers and
-logs, timetables and their uploads, transit line tiles, indoor venue outlines,
-the routing admin and time zone databases and other small support files,
-address registers, Overture places, Wikipedia and other caches, any partial transfers, failed
-builds and older generations. The last column leaves little room for these.
-The tool includes routing support files, venue outlines, the Overture search
-input, and the extra POI tiles and recipes when it can measure them on the target
-machine. The reference predates those extra POIs. In particular, its search
-estimate is low even for [the Photon-only trial](2026-12-twenty-country-trial.md#search).
+logs, timetables and their uploads, address registers, Wikipedia and other
+caches, partial transfers, failed builds and older generations. The last
+column leaves little room for these. An earlier estimate of 146.32 GB for
+twenty countries used four-country routing and search measurements. It
+underestimated [search](2026-12-twenty-country-trial.md#search) and omitted
+Overture, transit line tiles and support files. The seven-country data
+includes those files.
 
 The model in `scripts/bench/footprint.py` budgets one normal monthly refresh after
 the expansion, with search on the serve host, index format 3, a full terrain
@@ -345,12 +385,14 @@ dumps](https://download1.graphhopper.com/public/europe/) for the seven countries
 summed to 8.446 and 4.014 GB respectively by HTTP content length. The twelve
 totalled 17.168 and 6.885 GB. All twenty totalled 18.815 and 7.522 GB.
 
-For the projected components use the [four-country measurement](2026-12-scale-limits.md#the-comparison).
-Scale the 6.89 GB routing tar, 0.63 GB traffic archive, 2.85 GB packed graph and
-5.4 MB of recipes by OSM size divided by 7.07 GB. Scale the 2.80 GB geocoder and
-1.98 GB of listed offline search files by Photon size divided by 3.42 GB. Keep
-the two older standalone regions (0.518 GB of maps and routing) constant. Scale
-the public overlays and small files by OSM size and shields by basemap size.
+For projected components use the [20 December measurements](#public-coverage-and-server-measurements).
+Scale the 8.40 GB routing tar, 0.76 GB traffic archive, 3.52 GB packed graph,
+7.7 MB of recipes and other OSM-derived data by OSM size divided by 8.446 GB.
+The transit line archive is built from OSM. Its timetable is a separate
+input with separate storage. Scale the 4.06 GB geocoder and 2.92 GB of
+configured offline search files by Photon size divided by 4.014 GB. Keep
+the two older standalone regions (0.529 GB including search), the world
+overview and routing support files constant. Scale shields by basemap size.
 The older Europe inputs are 35.72 GB OSM, 13.46 GB Photon, 43 GB map and 18 GB
 terrain. Round only after combining the stages. Overlap between future offline
 regions, address register sizes and OSM density will change these ratios.
@@ -775,9 +817,10 @@ The [kernel's cache accounting](2026-12-server-limits.md#finding-2-the-hard-limi
 makes the sum of those limits a poor measure of free space.
 
 - **Traffic.** The [public status](https://openwebmap.org/api/traffic/v1/sources)
-  showed 14 sources in two samples. On 16 December at 09:52 UTC there were
+  showed 14 sources in three samples. On 16 December at 09:52 UTC there were
   129,536 directed edges with live traffic and 637 MiB of process RSS.
   At 12:35 UTC the next day there were 135,308 edges and 843 MiB of RSS.
+  At 09:12 UTC on 20 December there were 63,617 edges and 625 MiB of RSS.
   These are snapshots of the existing deployment. They measure neither
   peak usage nor the headroom under the container limit, which includes
   the file cache. Replay the combined current and proposed
