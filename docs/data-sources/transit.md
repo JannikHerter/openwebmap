@@ -218,8 +218,8 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
 
 The daily timetable import with `ch` downloads SBB's [occupancy forecast](https://opentransportdata.swiss/en/cookbook/realtime-prediction-cookbook/belegungsprognose/)
 from [opentransportdata.swiss](https://data.opentransportdata.swiss/en/dataset/occupancy-forecast-json-dataset)
-under its [terms of use](https://opentransportdata.swiss/en/terms-of-use/). The Android
-connection already credits opentransportdata.swiss. The archive covers three months
+under its [terms of use](https://opentransportdata.swiss/en/terms-of-use/). Both apps
+credit opentransportdata.swiss with the connection. The archive covers three months
 (137 MB zipped on 2026-12-20). `transit-occupancy.py` indexes today and tomorrow in
 `occupancy.sqlite` alongside the timetables, for SBB, BLS, Thurbo, SOB and Zentralbahn.
 Each import replaces the index. A self-hosted server that skips imports when its timetables
@@ -227,7 +227,7 @@ are unchanged runs out of forecasts after the second operating day. If the downl
 conversion fails, the new timetable goes live without forecasts.
 
 On `/v6/plan`, `secondClassDepartureForecast` is the operator's forecast for the section
-leaving the boarding stop. Android shows it there. It says nothing about later sections
+leaving the boarding stop. Android and web show it there. It says nothing about later sections
 or live passenger counts. The Swiss feed, operator, train number, scheduled departure
 (Swiss local date and time including the operating day's offset), station name and next
 stop name must match exactly. Duplicate, unknown and unmatched forecasts are omitted.
