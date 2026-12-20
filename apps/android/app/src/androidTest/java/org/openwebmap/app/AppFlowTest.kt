@@ -270,6 +270,11 @@ class AppFlowTest {
         waitForTag("routeSummary")
         compose.onNodeWithTag("routeSummary").assert(hasText(" mi · ", substring = true))
         tap("startButton")
+        waitForTag("navFooter")
+        // The cathedral square is off the route. Turn distances appear on the road.
+        val start = app.container.navigation.state.value!!.route.shape.first()
+        runBlocking { (app.container.location as FakeLocation).moveTo(start) }
+        waitForTag("navDistance")
         waitForTag("navEta")
         val progress = app.container.navigation.state.value!!.progress!!
         val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
