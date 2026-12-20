@@ -2662,7 +2662,7 @@ class AppFlowTest {
         waitForTag("begun-koeln")
         waitForTag("continue-koeln")
         assertEquals(0, shown("available-koeln"))
-        compose.onNodeWithTag("discard-koeln", useUnmergedTree = true).performClick()
+        tap("discard-koeln")
         compose.waitUntil(10_000) { shown("begun-koeln") == 0 && !part.exists() }
         // back among the regions to download
         waitForTag("available-koeln")
@@ -2805,6 +2805,12 @@ class AppFlowTest {
         val belgium = java.util.Locale.Builder().setRegion("BE").build().getDisplayCountry(language)
         compose.onNode(hasText(belgium) and hasAnyAncestor(hasTestTag("available-belgie"))).assertExists()
         waitForText(app.getString(R.string.offlineNoneInstalled))
+        // The network choice survives a restart and is independent of offline mode.
+        assertTrue(app.container.settings.prefs.value.regionWifiOnly)
+        tap(hasText(app.getString(R.string.offlineWifiOnly)))
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.regionWifiOnly }
+        assertFalse(org.openwebmap.app.data.Settings(app).prefs.value.regionWifiOnly)
+        saveScreen("offline-downloads")
         // offline mode: kept, and said on the map (here: no region is on the phone)
         assertEquals(0, shown("offlineBadge"))
         tap(hasText(app.getString(R.string.offlineMode)))

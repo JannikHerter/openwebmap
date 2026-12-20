@@ -193,6 +193,9 @@
     <string name="offlineMaps">Offline-Karten</string>
     <string name="offlineMapsHint">Regionen auf diesem Gerät, für unterwegs ohne Verbindung</string>
     <string name="offlineMode">Offline-Modus</string>
+    <string name="offlineWifiOnly">Regionen nur über WLAN laden</string>
+    <string name="offlineWifiHint">Nur WLAN ohne Datenlimit nutzen. Ausschalten, um auch mobile Daten und getaktetes WLAN zu erlauben.</string>
+    <string name="offlineWifiRequired">Download gestoppt. Ungetaktetes WLAN nutzen oder „Nur über WLAN“ ausschalten.</string>
     <string name="offlineModeOff">Offline-Modus ist aus</string>
     <string name="offlineModeHint">Karten und Routen vom Gerät, auch mit Verbindung. Fahrten außerhalb seiner Regionen fragt die App weiter beim Server an.</string>
     <string name="offlineNoMapHere">Offline: Für diesen Kartenausschnitt ist keine Region heruntergeladen.</string>

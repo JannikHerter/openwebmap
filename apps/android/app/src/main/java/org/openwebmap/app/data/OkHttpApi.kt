@@ -145,6 +145,11 @@ internal class RequestServer(val url: String) : AbstractCoroutineContextElement(
     companion object Key : CoroutineContext.Key<RequestServer>
 }
 
+/** A Wi-Fi-only region file must use this network, even on a connection retry. */
+internal data class DownloadNetwork(val network: android.net.Network) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<DownloadNetwork>
+}
+
 /**
  * Requests to the configured server. Every request has a deadline, so a hanging backend shows
  * an error with "Try again" instead of a spinner forever (the web app's 15 s).
@@ -312,7 +317,16 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
 
     /** Runs a transfer of `request` on the IO threads; stopping the download ends the transfer at once. */
     private suspend fun transferring(request: Request, transfer: (Call) -> Boolean): Boolean = coroutineScope {
-        val call = downloads.newCall(request)
+        // A pooled connection may still be on mobile data after the default changed to Wi-Fi.
+        val network = coroutineContext[DownloadNetwork]?.network
+        val client = if (network == null) downloads else downloads.newBuilder()
+            .connectionPool(okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS))
+            .socketFactory(network.socketFactory)
+            .dns(object : okhttp3.Dns {
+                override fun lookup(hostname: String) = network.getAllByName(hostname).toList()
+            })
+            .build()
+        val call = client.newCall(request)
         // stopping the download ends the transfer at once (its blocking read fails); this
         // function still only returns when the file below is closed
         val watcher = launch(start = CoroutineStart.UNDISPATCHED) {

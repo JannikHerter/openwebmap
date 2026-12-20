@@ -48,6 +48,8 @@ data class Prefs(
     val simulate: Boolean = false,
     /** Maps and routes from the regions on the phone, also while there is a connection. */
     val offline: Boolean = false,
+    /** Manual region downloads only. Areas around routes have their own consent prompt. */
+    val regionWifiOnly: Boolean = true,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
     /** Where the car was parked (the last car trip that arrived), until forgotten. */
@@ -168,6 +170,7 @@ class Settings(context: Context) {
             routeOptions = options ?: RouteOptions(),
             simulate = store.getBoolean("simulate", false),
             offline = store.getBoolean("offline", false),
+            regionWifiOnly = store.getBoolean("regionWifiOnly", true),
             camera = camera,
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
             timeline = local.getBoolean("timeline", false),
@@ -205,6 +208,7 @@ class Settings(context: Context) {
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putBoolean("simulate", p.simulate)
             putBoolean("offline", p.offline)
+            putBoolean("regionWifiOnly", p.regionWifiOnly)
             putString("camera", p.cameraText())
             putString("parked", p.parked?.let { Json.encodeToString(it) })
         }

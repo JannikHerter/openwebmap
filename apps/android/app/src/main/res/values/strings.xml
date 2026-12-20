@@ -199,6 +199,9 @@
     <string name="offlineMaps">Offline maps</string>
     <string name="offlineMapsHint">Regions on this phone, for when there is no connection</string>
     <string name="offlineMode">Offline mode</string>
+    <string name="offlineWifiOnly">Download regions over Wi-Fi only</string>
+    <string name="offlineWifiHint">Use only unmetered Wi-Fi. Turn this off to allow mobile data and metered Wi-Fi.</string>
+    <string name="offlineWifiRequired">Download stopped. Use unmetered Wi-Fi or turn off Wi-Fi only.</string>
     <string name="offlineModeOff">Offline mode is off</string>
     <string name="offlineModeHint">Maps and routes from this phone, also with a connection. Trips outside its regions still go to your server.</string>
     <string name="offlineNoMapHere">Offline: no downloaded region covers this part of the map.</string>

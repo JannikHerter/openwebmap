@@ -3592,6 +3592,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setOfflineMode(on: Boolean) = c.settings.update { it.copy(offline = on) }
+    fun setRegionWifiOnly(on: Boolean) = c.settings.update { it.copy(regionWifiOnly = on) }
 
     /**
      * Downloads a region: the build the server has now, whatever the list on the screen says
