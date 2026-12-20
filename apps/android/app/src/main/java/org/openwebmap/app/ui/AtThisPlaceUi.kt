@@ -91,7 +91,7 @@ internal fun VenueDirectoryPanel(vm: AppViewModel, directory: VenueDirectory) {
                 )
                 DirectoryFilters(directory) { vm.setDirectory(directory.copy(kind = it)) }
                 if (directory.inside.places.size >= MAX_INSIDE) {
-                    StatusRow(stringResource(R.string.insideLimit, MAX_INSIDE))
+                    StatusRow(stringResource(R.string.insideLimit, MAX_INSIDE.toString()))
                 }
             }
             if (floors.isEmpty()) item { StatusRow(stringResource(R.string.noResults)) }
