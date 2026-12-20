@@ -978,6 +978,35 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("uses the recorded walk and its two alternatives")
+    fun returningToAWalkLetsMeStartTheSecondRoute() {
+        app.container.settings.update { it.copy(mode = TravelMode.WALK) }
+        val http = fakeHttp()
+        http.routeFixture = "route/koeln-walk-de.json"
+        http.labelsHeld = kotlinx.coroutines.CompletableDeferred(Unit)
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("park", "Rheinpark", LngLat(6.9745, 50.948))) }
+        fun waitForWalk() = compose.waitUntil(10_000) {
+            val s = model.ui.value
+            s.routeLoad == RouteLoad.READY && s.routes.size == 3 &&
+                s.routes.all { it.mode == TravelMode.WALK && "Teststraße" in it.via }
+        }
+        waitForWalk()
+        val walks = model.ui.value.routes
+        http.routeFixture = "route/koeln-bike.json"
+        tap("mode-BIKE")
+        compose.waitUntil(10_000) { model.ui.value.route?.mode == TravelMode.BIKE }
+        http.routeFixture = "route/koeln-walk-de.json"
+        tap("mode-WALK")
+        waitForWalk()
+        tap("route-1")
+        tap("startButton")
+        waitForTag("navBanner")
+        assertEquals(walks[1], model.nav.value?.route)
+    }
+
+    @Test
     fun directionsCanStartWhileLabelsLoadAndTheComparisonKeepsTheSelectedEvRoute() {
         org.junit.Assume.assumeFalse("holds optional router responses", live)
         app.container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }

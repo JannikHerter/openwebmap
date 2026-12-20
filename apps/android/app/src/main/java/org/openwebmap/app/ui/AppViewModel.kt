@@ -856,6 +856,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var suggestions = phoneSuggestions()
     private var placeJob: Job? = null
     private var routeJob: Job? = null
+    private var modeComparison: ModeComparison? = null
     private var modeTimesJob: Job? = null
     private var incidentsJob: Job? = null
     private var categoryJob: Job? = null
@@ -1093,6 +1094,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun stopPreview() {
+        modeComparison = null
         routeJob?.cancel()
         modeTimesJob?.cancel()
         incidentsJob?.cancel()
@@ -2779,18 +2781,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setMode(mode: TravelMode) {
+        // Tapping the current tab again is a fresh request, just like Refresh.
+        if (!prefs.value.transit && prefs.value.mode == mode) modeComparison = null
         c.settings.update { it.copy(mode = mode, transit = false) }
         // an Outing's Tour is a walk or a ride
         _ui.update { it.copy(transitSearch = null, itinerary = null, outing = it.outing.takeIf { mode != TravelMode.CAR }) }
         // the routes on the screen stay until the new ones are there: no empty panel in between
-        loadRoutes(keepShown = true)
+        requestRoutes(keepShown = true)
     }
 
     /** Directions by public transport. */
     fun setTransit() {
         c.settings.update { it.copy(transit = true) }
         _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), outing = null) }
-        loadRoutes()
+        requestRoutes()
     }
 
     /** The route options of the trip: a link's, or the settings' own. */
@@ -3368,6 +3372,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             c.offline.installed.collect {
+                modeComparison = null
                 refreshOffline()
                 refreshOffer()
                 // a region arrived: the timeline's visits without a name may have one now
@@ -3376,7 +3381,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch { c.offline.download.collect { refreshOffer() } }
         // an area around a route arrived or went: the map follows as for a region
-        viewModelScope.launch { c.routeAreas.areas.collect { refreshOffline() } }
+        viewModelScope.launch {
+            c.routeAreas.areas.collect {
+                modeComparison = null
+                refreshOffline()
+            }
+        }
         viewModelScope.launch { c.settings.prefs.collect { refreshOffline() } }
     }
 
@@ -3417,6 +3427,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Which downloaded region the map is drawn from: the one under the middle of the view. */
     private fun refreshOffline() {
         val active = c.offlineActive
+        if (active) modeComparison = null
         val at = viewCenter ?: c.location.anyFix()?.lngLat
         // the region under the middle of the view, or the nearest one: looking just past a
         // region's edge must not take its map away
@@ -3984,11 +3995,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun showSteps() = push(Panel.STEPS)
 
     /**
+     * One open comparison on the main thread. Keep at most the walk and the ride,
+     * including the bounds already computed on the worker. Switching never renews them.
+     */
+    private class ModeComparison(val points: List<LngLat>, val options: RouteOptions, val locale: String, val server: String) {
+        class Plan(val routes: List<Route>, val bounds: BBox, val requestedAt: Long)
+        val plans = mutableMapOf<TravelMode, Plan>()
+
+        fun recent(mode: TravelMode, now: Long): Plan? {
+            plans.values.removeAll { now - it.requestedAt !in 0L until 30_000L }
+            return plans[mode]
+        }
+    }
+
+    /**
      * Looks for routes (or, in the public transport tab, connections) for what the directions
      * panel holds. `keepShown`: the routes on the screen stay there, dimmed, until the new
      * ones arrive (a changed option must not empty the panel for a moment).
      */
     fun loadRoutes(keepShown: Boolean = false, refreshLocation: Boolean = false) {
+        // Only switching tabs continues the comparison. A retry, an edit or a refresh
+        // starts over even if the resulting coordinates and options are identical.
+        modeComparison = null
+        requestRoutes(keepShown, refreshLocation)
+    }
+
+    private fun requestRoutes(keepShown: Boolean = false, refreshLocation: Boolean = false) {
         val s = _ui.value
         val destination = s.to ?: return
         val server = c.settings.serverUrl
@@ -4041,6 +4073,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (start != null) _ui.update { it.copy(routeLoad = RouteLoad.LOADING) }
             if (start == null) {
+                modeComparison = null
                 _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), routeLoad = RouteLoad.NO_LOCATION) }
                 clearModeTimes()
                 if (!c.location.hasPermission) _locationRequests.trySend(Unit)
@@ -4048,6 +4081,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             // the router has no roads beyond the region: say so rather than "too far"
             if (!REGION_BOUNDS.contains(start) || !REGION_BOUNDS.contains(to.lngLat)) {
+                modeComparison = null
                 _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), routeLoad = RouteLoad.OUTSIDE_REGION) }
                 clearModeTimes()
                 return@launch
@@ -4055,6 +4089,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val currentMode = if (transit) TRANSIT_TAB else mode.name
             val waypoints = listOf(start) + s.via.map { it.lngLat } + to.lngLat
             c.ensureServer(server)
+            val comparison = if (waypoints.size != 2 || s.track != null || s.tripTime != null ||
+                nav.value != null || c.routingHttp.prefersPhone()
+            ) null else {
+                val locale = c.strings.locale
+                modeComparison?.takeIf {
+                    it.points == waypoints && it.options == options && it.locale == locale && it.server == server
+                } ?: ModeComparison(waypoints, options, locale, server)
+            }
+            modeComparison = comparison
             loadModeTimes(waypoints, s, currentMode, options, server)
             if (transit) {
                 loadTransit(start, to, s, server)
@@ -4084,6 +4127,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     showRoutes(listOf(route), bboxOf(route.shape))
                     return@launch
                 }
+                val requestedAt = android.os.SystemClock.elapsedRealtime()
+                val kept = comparison?.recent(mode, requestedAt)
+                if (kept != null) {
+                    showRoutes(kept.routes, kept.bounds)
+                    return@launch
+                }
                 fun updateRoutes(routes: List<Route>) {
                     if (generation != trafficServerGeneration) return
                     val lone = _ui.value.routes.size == 1
@@ -4103,8 +4152,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.update { it.copy(modeTimes = it.modeTimes + (currentMode to routes[fastest].timeS)) }
                     if (fastest != 0 && _ui.value.panel == Panel.DIRECTIONS && _ui.value.along == null) selectRoute(fastest)
                 }
-                val routes = c.computeForServer(server) {
-                    c.router.routes(waypoints, mode, options, planned, findMore = { primary ->
+                lateinit var bounds: BBox
+                val preview = c.computeForServer(server) {
+                    c.router.preview(waypoints, mode, options, planned, findMore = { primary ->
                         c.ensureServer(server)
                         nav.value == null && _ui.value.routes.firstOrNull()?.shape === primary.shape
                     }, awaitShown = ::awaitDrawn, onProgress = { choices ->
@@ -4114,7 +4164,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }, onReady = { ready ->
                         val selected = if (mode == TravelMode.CAR) ready.fastestRouteIndex() else 0
-                        val bounds = bboxOf(ready[selected].shape)
+                        bounds = bboxOf(ready[selected].shape)
                         withContext(Dispatchers.Main.immediate) {
                             c.ensureServer(server)
                             showRoutes(ready, bounds, selected)
@@ -4122,8 +4172,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         c.ensureServer(server)
                     })
                 }
-                updateRoutes(routes)
+                updateRoutes(preview.routes)
+                // Keep only a finished choice that is still the one on the screen: every route
+                // with its road names, nothing left to look for, no guidance started meanwhile.
+                if (preview.reusable && comparison != null && comparison === modeComparison &&
+                    generation == trafficServerGeneration && nav.value == null &&
+                    _ui.value.routes.firstOrNull()?.shape === preview.routes.first().shape &&
+                    comparison.locale == c.strings.locale && !c.routingHttp.prefersPhone()
+                ) comparison.plans[mode] = ModeComparison.Plan(preview.routes, bounds, requestedAt)
             } catch (e: RoutingException) {
+                modeComparison = null
                 _ui.update {
                     it.copy(
                         routes = emptyList(),
@@ -4273,6 +4331,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val sameServer = url == c.settings.serverUrl
         c.settings.update { it.copy(serverUrl = url) }
         if (sameServer) {
+            modeComparison = null
             rowMediaCache.clear()
             trafficFeed.reset(serverChanged = false)
         }
@@ -4284,11 +4343,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Android 17: the user refused access to devices in the network, where the server is. */
     fun onLocalNetworkRefused() {
+        modeComparison = null
         _notices.trySend(Notice.LOCAL_NETWORK_REFUSED)
     }
 
     /** Access to the local network was just granted: what failed before can load now. */
     fun onServerReachable() {
+        modeComparison = null
         trafficFeed.reset(serverChanged = false)
         resumeLiveViewer()
         if (_ui.value.panel == Panel.DIRECTIONS && _ui.value.routes.isEmpty()) loadRoutes()
@@ -4299,8 +4360,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // The car screen can end navigation while the phone is asking.
         viewModelScope.launch {
-            nav.map { it?.arrived == true }.distinctUntilChanged().collect { arrived ->
-                if (!arrived) dismissNextTrip()
+            nav.map { it?.arrived }.distinctUntilChanged().collect { arrived ->
+                // Android Auto can start guidance while the phone still has its planner.
+                if (arrived != null) modeComparison = null
+                if (arrived != true) dismissNextTrip()
             }
         }
     }
