@@ -165,7 +165,6 @@ type RouteTrace = Pick<Route, "shape" | "costing" | "maneuvers">;
 export function traceDistances(points: LngLat[], matched: LngLat[]) {
   const route = cumulative(points);
   const distances = cumulative(matched);
-  if (Math.abs((route.at(-1) ?? 0) - (distances.at(-1) ?? 0)) > 2) return;
   let index = 0;
   for (const [i, p] of matched.entries()) {
     const here = pointAlong(points, route, distances[i] as number, index);
