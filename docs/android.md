@@ -152,6 +152,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   An answer from another build is refused, so it never lands among the
   old build's cache entries. The archive gets a new token and the maps load their style
   again. The web app does the same in its range reader (`apps/web/src/map/pmtiles.ts`).
+- **Opening a map** (`data/MapArchiveRanges.kt`). On the phone and Android Auto, Native
+  asks for a PMTiles header, metadata and directories in sequence before it can request a
+  tile. The map client reads the first 2–18 KiB with the header and answers each range
+  that fits from those bytes. It reuses at most eight prefixes for up to ten seconds each.
+  Tiles asking for the same small directory at once can share the download. Both paths
+  require a fresh public response with a strong ETag. Every answer goes through the
+  build check above, and conditional requests still go to the server.
 - **Map style and icons are exported from the web app** and checked in:
   - `pnpm --filter @openwebmap/web export-native-style` → `app/src/main/assets/style/*.json`
     (run after changing `apps/web/src/map/style.ts` or `src/map/basemap/`; a test

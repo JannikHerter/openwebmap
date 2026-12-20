@@ -36,19 +36,22 @@ private const val MAX_BODY_BYTES = 16L * 1024 * 1024
 /** The part of a file a server says it sends (`Content-Range: bytes 5-9/10`). */
 internal data class ContentRange(val start: Long, val end: Long, /** null: a star there, the server doesn't say. */ val total: Long?)
 
+private val CONTENT_RANGE = Regex("bytes (\\d+)-(\\d+)/(\\d+|\\*)")
+
 internal fun contentRange(header: String?): ContentRange? {
-    val m = Regex("^bytes (\\d+)-(\\d+)/(\\d+|\\*)$").find(header.orEmpty().trim()) ?: return null
+    val m = CONTENT_RANGE.matchEntire(header.orEmpty().trim()) ?: return null
     val start = m.groupValues[1].toLongOrNull() ?: return null
     val end = m.groupValues[2].toLongOrNull() ?: return null
     if (end < start) return null
-    return ContentRange(start, end, m.groupValues[3].toLongOrNull())
+    val total = m.groupValues[3]
+    return ContentRange(start, end, if (total == "*") null else total.toLongOrNull() ?: return null)
 }
 
 /** How long a public transport plan may take (the server's own budget, and some). */
 private const val TRANSIT_PLAN_TIMEOUT_S = 45L
 
 /** The tile archives a range of bytes may be asked of (the terrain, for contour lines). */
-private val RANGE_PATH = Regex("^/tiles/[a-z0-9-]+\\.pmtiles$")
+internal val RANGE_PATH = Regex("^/tiles/[a-z0-9-]+\\.pmtiles$")
 
 /** The path of the configured server's address ("" for https://example.org, "/maps" for …/maps). */
 internal fun basePath(serverUrl: String): String = serverUrl.toHttpUrlOrNull()?.encodedPath?.trimEnd('/').orEmpty()
@@ -73,7 +76,10 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
     .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 20 })
     .addInterceptor { chain ->
         val request = chain.request()
-        if (!onServer(request.url, serverUrl())) throw IOException("map request outside the configured server")
+        val server = serverUrl()
+        if (!onServer(request.url, server) || !request.url.encodedPath.startsWith(basePath(server) + "/")) {
+            throw IOException("map request outside the configured server")
+        }
         val token = request.url.queryParameter(ARCHIVE_TOKEN)
         val range = request.header("Range")
         val shields = archives?.takeIf { token != null && range != null && request.url.encodedPath.endsWith(ArchiveVersions.SHIELDS_PATH) }
@@ -83,8 +89,12 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
         } catch (e: IOException) {
             // A cancelled prefetch while panning says nothing about the server. A failure
             // reading the archive's header leaves no shields anywhere, so use the basemap's.
-            if (shieldHeader && !chain.call().isCanceled()) shields.shieldsUnavailable(request.url)
+            if (shieldHeader && !chain.call().isCanceled() && server == serverUrl()) shields.shieldsUnavailable(request.url)
             throw e
+        }
+        if (chain.call().isCanceled() || server != serverUrl()) {
+            response.close()
+            throw IOException("map request cancelled or server changed")
         }
         val validRange = shields == null || response.isShieldRange(shieldHeader)
         // An error page can have an ETag of its own. A 416 can also be the
@@ -108,6 +118,14 @@ fun mapHttpClient(serverUrl: () -> String, archives: ArchiveVersions? = null): O
             throw IOException("the server did not supply a range of its road shield archive")
         }
         response
+    }
+    // Inside the server and build checks: even a slice answered from memory must pass both.
+    .apply {
+        if (archives != null) {
+            val ranges = MapArchiveRanges(serverUrl, archives)
+            addInterceptor(ranges)
+            eventListener(ranges)
+        }
     }
     .build()
 
