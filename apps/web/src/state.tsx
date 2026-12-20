@@ -53,6 +53,8 @@ export interface NearbyList {
   nearestFirst: boolean;
   cheapestFirst: boolean;
   scrollTop: number;
+  /** Feed rows can arrive above the tapped place before the user returns. */
+  scrollRow?: { id: string; offset: number };
 }
 
 export type View =
