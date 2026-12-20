@@ -736,7 +736,6 @@ test("place card: Wikidata's address instead of the nearest street, phone, copy 
 });
 
 test("a dropped pin's card shows the address its lookup found", async ({ page, isMobile }) => {
-  test.skip(isMobile, "right-click menu; touch uses long press");
   // the geocoder's answer at the spot, wherever that is
   await page.route("**/api/search/reverse?*", (route) => {
     const q = new URL(route.request().url()).searchParams;
@@ -762,10 +761,22 @@ test("a dropped pin's card shows the address its lookup found", async ({ page, i
     });
   });
   await page.goto("/#map=17/50.9413/6.9583");
-  const box = await page.locator(".maplibregl-canvas").boundingBox();
+  // MapKeyboard sets this role once the map's interaction handlers are attached.
+  const box = await page.getByRole("application", { name: "Map" }).boundingBox();
   if (!box) throw new Error("no map");
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
-  await page.locator(".context-menu").getByRole("button", { name: "What's here?" }).click();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const here = page.locator(".context-menu").getByRole("button", { name: "What's here?" });
+  if (isMobile) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await expect(here).toBeVisible();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await here.tap();
+  } else {
+    await page.mouse.click(x, y, { button: "right" });
+    await here.click();
+  }
   await expect(page.locator(".place-details")).toContainText("Domkloster 4, 50667 Köln, Germany", {
     timeout: 15_000,
   });
