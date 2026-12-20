@@ -45,6 +45,20 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
 - Hotel classification (OSM `stars` on places to stay, "4 stars superior") is shown next to
   the kind of place; it is the official classification, not a rating by visitors.
 
+## Visitor access on Android
+
+The card uses the selected sight’s own OpenStreetMap `access=private` or `access=no`
+on historic and tourism features, parks and gardens. It skips conditional rules and
+conflicting pedestrian access. These tags reach new search indexes after the next
+geocoder import. A restriction on one feature says nothing about nearby paths,
+viewpoints or separately mapped buildings.
+
+For [Vaduz Castle](https://www.openstreetmap.org/relation/1252853) (`historic=castle`,
+`wikidata=Q694782`), [Liechtenstein Marketing](https://en.tourismus.li/map/poi/schloss-vaduz-8fb7e6cf-99b5-4ffb-b600-9e4c66398e1f.html)
+confirms that visitors cannot enter the castle and describes the uphill walk from town
+(checked 2026-12-20). The app summarises those facts in its own words and links to the
+guide on tap. This also works with the existing index, which already carries the ID.
+
 ## Addresses and phone numbers
 
 The geocoder's address of a place comes from the Photon/Nominatim dumps: a place without its

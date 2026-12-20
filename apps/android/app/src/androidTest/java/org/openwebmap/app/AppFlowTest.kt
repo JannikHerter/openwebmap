@@ -585,6 +585,21 @@ class AppFlowTest {
     }
 
     @Test
+    fun castleCardShowsVisitorAccessAndItsSource() {
+        launch()
+        val model = vm()
+        val castle = Place(
+            "R1252853", "Vaduz Castle", LngLat(9.5245157, 47.1395686),
+            address = "Fürst-Franz-Josef-Strasse 150, 9490 Vaduz, Liechtenstein",
+            category = "historic=castle", tags = mapOf("wikidata" to "Q694782"),
+        )
+        compose.runOnIdle { model.showPlace(castle) }
+        waitForTag("placePanel")
+        scrollToInSheet(hasText(app.getString(R.string.accessVaduz))).assert(hasText("Liechtenstein Marketing")).assertHasClickAction()
+        saveScreen("vaduz-access")
+    }
+
+    @Test
     fun aPlusCodeInSearchIsASpotWhoseCardShowsTheCode() {
         launch()
         // a short code alone needs a spot to be near: the map's, once it has drawn

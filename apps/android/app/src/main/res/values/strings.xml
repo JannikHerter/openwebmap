@@ -721,6 +721,9 @@
     <string name="editOsm">Improve this place on OpenStreetMap</string>
     <string name="addPhoto">Add a photo on MapComplete</string>
     <string name="features">Features</string>
+    <string name="accessPrivate">Private access. Permission required.</string>
+    <string name="accessNoPublic">No public access.</string>
+    <string name="accessVaduz">The castle is closed to visitors. The uphill path from town offers views over the Rhine Valley.</string>
     <string name="reportPlaceholder">e.g. \"The café closed in 2026\" or \"The path continues to the river\"</string>
     <string name="surfacePaved">Paved</string>
     <string name="surfaceCompacted">Gravel / compacted</string>
