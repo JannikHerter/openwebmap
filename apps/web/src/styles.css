@@ -980,6 +980,7 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   gap: 12px;
   align-items: flex-start;
+  overflow-wrap: anywhere;
 }
 
 .place-header h2 {
