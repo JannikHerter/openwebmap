@@ -8,7 +8,7 @@
 //! is a separate node. The places inside are the index's own documents (their point in the
 //! venue's polygon), found through the reverse grid (rev.bin).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{self, BufRead};
 use std::path::Path;
 
@@ -191,10 +191,17 @@ const NEAR_DEG: f64 = 0.0008;
 const MAX_PARTS: usize = 30;
 const MAX_REACH_DEG: f64 = 0.012;
 
+/// Latitude bands about 1 km high. Only a coarse filter: longitude and shape still matter.
+fn band(lat: f64) -> i32 {
+    (lat * 100.0).floor() as i32
+}
+
 #[derive(Default)]
 pub struct Venues {
     pub list: Vec<Venue>,
     by_osm: HashMap<String, usize>,
+    bands: BTreeMap<i32, Vec<usize>>,
+    large: Vec<usize>,
 }
 
 impl Venues {
@@ -214,8 +221,36 @@ impl Venues {
         if self.by_osm.contains_key(&venue.osm) {
             return;
         }
-        self.by_osm.insert(venue.osm.clone(), self.list.len());
+        let id = self.list.len();
+        self.by_osm.insert(venue.osm.clone(), id);
+        // Include the station fallback even across band boundaries. Keep a single copy of
+        // very tall boxes (e.g. universities with campuses in different cities).
+        let margin = if venue.group == Group::Station { NEAR_DEG } else { 0.0 };
+        let south = band(venue.bbox[1] - margin);
+        let north = band(venue.bbox[3] + margin);
+        if north.abs_diff(south) > 8 {
+            self.large.push(id);
+        } else {
+            for y in south..=north {
+                self.bands.entry(y).or_default().push(id);
+            }
+        }
         self.list.push(venue);
+    }
+
+    fn candidates(&self, south: f64, north: f64, keep: impl Fn(&Venue) -> bool) -> Vec<usize> {
+        let mut ids: Vec<_> = self
+            .bands
+            .range(band(south)..=band(north))
+            .flat_map(|(_, ids)| ids)
+            .chain(&self.large)
+            .copied()
+            .filter(|&i| keep(&self.list[i]))
+            .collect();
+        // A venue can span bands. Restore file order for ties and the MAX_PARTS cutoff.
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
     pub fn len(&self) -> usize {
@@ -232,28 +267,23 @@ impl Venues {
         }
         let Some(kind) = kind else { return Vec::new() };
         let Some(group) = kind.split_once('=').and_then(|(k, v)| group_of(k, v)) else { return Vec::new() };
-        let around = self
-            .list
+        let candidates = self.candidates(lat, lat, |v| same_kind(v, group, kind));
+        let around = candidates
             .iter()
-            .enumerate()
-            .filter(|(_, v)| same_kind(v, group, kind) && v.contains(lon, lat))
-            .min_by(|a, b| a.1.area.total_cmp(&b.1.area))
-            .map(|(i, _)| i);
+            .copied()
+            .filter(|&i| self.list[i].contains(lon, lat))
+            .min_by(|&a, &b| self.list[a].area.total_cmp(&self.list[b].area));
         if let Some(i) = around {
             return vec![i];
         }
         if group != Group::Station {
             return Vec::new();
         }
-        let mut near: Vec<(f64, usize)> = self
-            .list
-            .iter()
-            .enumerate()
-            .filter(|(_, v)| v.group == Group::Station)
-            .filter_map(|(i, v)| {
-                let b = grow(v.bbox, NEAR_DEG);
-                (lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3])
-                    .then(|| (box_distance(v.bbox, lon, lat), i))
+        let mut near: Vec<(f64, usize)> = candidates
+            .into_iter()
+            .filter_map(|i| {
+                let b = self.list[i].bbox;
+                in_box(grow(b, NEAR_DEG), lon, lat).then(|| (box_distance(b, lon, lat), i))
             })
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -278,17 +308,16 @@ impl Venues {
             }
             Group::Station => {
                 let reach = grow(s.bbox, MAX_REACH_DEG);
+                let candidates = self.candidates(reach[1], reach[3], |v| {
+                    v.group == Group::Station && inside_box(reach, v.bbox)
+                });
                 let mut parts = vec![seed];
                 let mut seen: HashSet<usize> = HashSet::from([seed]);
                 let mut i = 0;
                 while i < parts.len() && parts.len() < MAX_PARTS {
                     let b = grow(self.list[parts[i]].bbox, JOIN_DEG);
-                    for (j, v) in self.list.iter().enumerate() {
-                        if v.group == Group::Station
-                            && !seen.contains(&j)
-                            && overlaps(b, v.bbox)
-                            && inside_box(reach, v.bbox)
-                        {
+                    for &j in &candidates {
+                        if !seen.contains(&j) && overlaps(b, self.list[j].bbox) {
                             seen.insert(j);
                             parts.push(j);
                             if parts.len() == MAX_PARTS {
@@ -546,6 +575,10 @@ mod tests {
         let v = parse_venue(line).unwrap();
         assert_eq!((v.bbox, v.boxes.len(), v.kind.as_str()), ([0.0, 0.0, 6.0, 6.0], 2, "amenity=university"));
         assert!(v.contains(0.5, 0.5) && v.contains(5.5, 5.5) && !v.contains(3.0, 3.0));
+        let mut venues = Venues::default();
+        venues.push(v);
+        assert_eq!(venues.find(None, Some("amenity=university"), 5.5, 5.5), vec![0]);
+        assert!(venues.find(None, Some("amenity=university"), 3.0, 3.0).is_empty());
         // not a venue: a plain building, a point
         assert!(parse_venue(r#"{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]},"properties":{"@type":"way","@id":1,"building":"yes"}}"#).is_none());
         assert!(parse_venue(r#"{"type":"Feature","geometry":{"type":"Point","coordinates":[0,0]},"properties":{"@type":"node","@id":1,"shop":"mall"}}"#).is_none());
@@ -584,6 +617,32 @@ mod tests {
         // from any building: none
         assert_eq!(v.find(None, Some("public_transport=station"), 6.9605, 50.9437), vec![1, 0]);
         assert!(v.find(None, Some("railway=station"), 6.9650, 50.9460).is_empty());
+    }
+
+    #[test]
+    fn station_candidates_cross_bands_in_file_order() {
+        let station = r#""building":"train_station""#;
+        let mut v = Venues::default();
+        // The first wing is north of the second. Both touch the hall across a band boundary.
+        v.push(square(1, station, [5.0, 50.001, 5.001, 50.002]));
+        v.push(square(2, station, [5.0, 49.998, 5.001, 49.999]));
+        v.push(square(3, station, [5.0, 49.999, 5.001, 50.001]));
+        v.push(square(4, station, [5.0, 51.0, 5.001, 51.001]));
+        assert_eq!(v.candidates(49.98, 50.02, |_| true), vec![0, 1, 2]);
+        assert_eq!(v.complex(2), vec![2, 0, 1]);
+    }
+
+    #[test]
+    fn station_ties_keep_file_order_at_the_limit() {
+        let mut v = Venues::default();
+        for i in 0..=MAX_PARTS {
+            // The point just north of the building is in the next band.
+            v.push(square(i as u64, r#""railway":"station""#, [5.0, 49.999, 5.001, 49.9999]));
+        }
+        let expected: Vec<_> = (0..MAX_PARTS).collect();
+        assert_eq!(v.find(None, Some("railway=station"), 5.0005, 49.9995), vec![0]);
+        assert_eq!(v.find(None, Some("railway=station"), 5.0005, 50.0001), expected);
+        assert_eq!(v.complex(0), expected);
     }
 
     #[test]
