@@ -48,11 +48,16 @@ function ensureLayers(map: maplibregl.Map) {
       id: "owm-route-time",
       type: "symbol",
       source: LABELS,
+      filter: ["has", "label"],
       layout: {
         "text-field": ["get", "label"],
         "text-font": ["Noto Sans Medium"],
         "text-size": ["case", ["get", "selected"], 15, 13],
         "text-padding": 6,
+        // Try the line first. The other anchors leave room for a stop and the pill's
+        // rounded ends (offsets in em, so the horizontal gap is larger).
+        "text-variable-anchor": ["center", "top", "bottom", "right", "left"],
+        "text-offset": [2.2, 1.3],
         "icon-image": ["case", ["get", "selected"], "owm-pill-selected", "owm-pill"],
         "icon-text-fit": "both",
         "icon-text-fit-padding": [2, 6, 2, 6],
@@ -64,6 +69,16 @@ function ensureLayers(map: maplibregl.Map) {
         // white on a pill in the route's colour: readable on the line, the map and photos
         "text-color": "#ffffff",
       },
+    });
+    // MapLibre places the top layer first. A transparent, unstretched pill (24 × 20
+    // plus 2px padding) reserves the space of each 22px draggable DOM stop marker.
+    map.addLayer({
+      id: "owm-route-stops",
+      type: "symbol",
+      source: LABELS,
+      filter: ["!", ["has", "label"]],
+      layout: { "icon-image": "owm-pill", "icon-allow-overlap": true },
+      paint: { "icon-opacity": 0 },
     });
   }
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
@@ -274,11 +289,15 @@ export function RouteLayer() {
     });
   }, [map, congestion, visible]);
 
+  // Only numbered stops need space. A fresh GPS fix can move the start of the trip
+  // while the same route is still on screen.
+  const stopsKey = active && ends.length > 2 ? JSON.stringify(ends.slice(1, -1)) : "";
   const drawn = useRef<
     | {
         map: maplibregl.Map;
         routes: Route[];
         selectedRoute: number;
+        stopsKey: string;
       }
     | undefined
   >(undefined);
@@ -291,11 +310,12 @@ export function RouteLayer() {
       active &&
       last?.map === map &&
       last.selectedRoute === selectedRoute &&
+      last.stopsKey === stopsKey &&
       routes.length === last.routes.length &&
       routes.every((r, i) => r.shape === last.routes[i]?.shape && r.timeS === last.routes[i]?.timeS)
     )
       return;
-    drawn.current = active ? { map, routes, selectedRoute } : undefined;
+    drawn.current = active ? { map, routes, selectedRoute, stopsKey } : undefined;
     const data = {
       type: "FeatureCollection" as const,
       features: visible
@@ -310,7 +330,7 @@ export function RouteLayer() {
     data.features.sort((a, b) => Number(a.properties.selected) - Number(b.properties.selected));
     updateOverlay(map, SOURCE, ["owm-route-alt", "owm-route-casing", "owm-route"], data);
     // labels at different points along each route so they don't sit on top of each other
-    updateOverlay(map, LABELS, ["owm-route-time"], {
+    const labels: FeatureCollection = {
       type: "FeatureCollection",
       features: visible
         ? routes.map((r, i) => {
@@ -323,8 +343,18 @@ export function RouteLayer() {
             };
           })
         : [],
-    });
-  }, [map, routes, selectedRoute, visible, active]);
+    };
+    if (stopsKey) {
+      for (const coordinates of JSON.parse(stopsKey) as LngLat[]) {
+        labels.features.push({
+          type: "Feature",
+          properties: {},
+          geometry: { type: "Point", coordinates },
+        });
+      }
+    }
+    updateOverlay(map, LABELS, ["owm-route-time", "owm-route-stops"], labels);
+  }, [map, routes, selectedRoute, visible, active, stopsKey]);
 
   useEffect(() => {
     if (!map) return;
