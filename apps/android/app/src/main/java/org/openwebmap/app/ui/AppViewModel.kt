@@ -84,6 +84,7 @@ import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.mediaQuery
 import org.openwebmap.app.core.model.movedAway
 import org.openwebmap.app.core.model.Cuisine
+import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.Filter
 import org.openwebmap.app.core.model.Note
 import org.openwebmap.app.core.model.QueryIntent
@@ -2767,6 +2768,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.settings.update { it.copy(routeOptions = options, wheelchair = link?.wheelchair ?: it.wheelchair) }
         _ui.update { it.copy(linkOptions = null) }
         loadRoutes(keepShown = true)
+    }
+
+    /** Changing fuel alone keeps the selected route. Leaving electric also clears charging plans. */
+    fun setCarFuel(fuel: CarFuel) {
+        c.settings.update { it.copy(carFuel = fuel) }
+        val options = _ui.value.linkOptions ?: prefs.value.routeOptions
+        if (options.electric) setOptions(options.copy(evRangeKm = 0))
     }
 
     fun setWheelchair(on: Boolean) {

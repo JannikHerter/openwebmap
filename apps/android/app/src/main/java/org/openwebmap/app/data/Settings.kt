@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.BuildConfig
+import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.TravelMode
@@ -48,6 +49,8 @@ data class Prefs(
     val regionalOnly: Boolean = false,
     val fewerTransfers: Boolean = false,
     val routeOptions: RouteOptions = RouteOptions(),
+    /** For local estimates only. An electric range takes precedence. */
+    val carFuel: CarFuel = CarFuel.PETROL,
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
     /** Maps and routes from the regions on the phone, also while there is a connection. */
@@ -175,6 +178,7 @@ class Settings(context: Context) {
             regionalOnly = store.getBoolean("regionalOnly", false),
             fewerTransfers = store.getBoolean("fewerTransfers", false),
             routeOptions = options ?: RouteOptions(),
+            carFuel = enumOr(store.getString("carFuel", null), CarFuel.PETROL),
             simulate = store.getBoolean("simulate", false),
             offline = store.getBoolean("offline", false),
             camera = camera,
@@ -214,6 +218,7 @@ class Settings(context: Context) {
             putBoolean("regionalOnly", p.regionalOnly)
             putBoolean("fewerTransfers", p.fewerTransfers)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
+            putString("carFuel", p.carFuel.name)
             putBoolean("simulate", p.simulate)
             putBoolean("offline", p.offline)
             putString("camera", p.cameraText())
