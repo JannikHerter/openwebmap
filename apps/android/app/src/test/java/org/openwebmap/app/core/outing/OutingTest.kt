@@ -1,5 +1,7 @@
 package org.openwebmap.app.core.outing
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +23,7 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
 
@@ -78,7 +81,7 @@ class OutingTest {
     /** Fakes: public transport answers by question, the router by the mode and its ends. */
     private class Fakes(val answer: (TransitQuery) -> List<TransitItinerary>, val routes: Map<TravelMode, Route>, val parkingsAt: List<LngLat> = emptyList()) : OutingDeps {
         val asked = mutableListOf<TransitQuery>()
-        override suspend fun plan(q: TransitQuery): TransitPlan {
+        override suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit): TransitPlan {
             synchronized(asked) { asked += q }
             return TransitPlan(answer(q))
         }
@@ -120,6 +123,106 @@ class OutingTest {
         val plan = planOuting(input(ApproachMode.TRANSIT, t0), fakes)
         assertNull(plan.ret)
         assertTrue(plan.late)
+    }
+
+    private val morning = LocalDate.of(2026, 10, 24).atTime(8, 0).atZone(ZoneId.systemDefault())
+    private val day = morning.toInstant().toEpochMilli()
+
+    private inner class SlowApproach(val retry: String? = null) : OutingDeps by Fakes({ emptyList() }, emptyMap()) {
+        val outward = CompletableDeferred<TransitItinerary?>()
+        val firstReturn = CompletableDeferred<Unit>()
+        val asked = mutableListOf<TransitQuery>()
+        val retries = mutableListOf<TransitQuery>()
+        override suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit): TransitPlan {
+            asked += q
+            if (q.from == home) {
+                if (retry == "approach") beforeLongWalk()
+                return TransitPlan(listOfNotNull(outward.await()))
+            }
+            val time = requireNotNull(q.time)
+            if (!q.arriveBy) {
+                if (retry == "return") {
+                    firstReturn.await()
+                    beforeLongWalk()
+                    retries += q
+                }
+                return TransitPlan(listOf(itinerary(time, time + h)))
+            }
+            beforeLongWalk()
+            retries += q
+            return TransitPlan(listOf(itinerary(time - h, time)))
+        }
+    }
+
+    @Test
+    fun `overlaps only the last train and lets the two Returns retry longer walks together`() = runTest {
+        val deps = SlowApproach(retry = "return")
+        val result = async { planOuting(input(ApproachMode.TRANSIT, day), deps) }
+        testScheduler.advanceUntilIdle()
+        assertEquals(2, deps.asked.size)
+        assertEquals(TransitQuery(end, home, endOfDay(day), true), deps.asked.last())
+        assertTrue(deps.retries.isEmpty())
+        deps.outward.complete(itinerary(day, day + h))
+        testScheduler.advanceUntilIdle()
+        assertEquals(3, deps.asked.size)
+        assertTrue(deps.retries.isEmpty())
+        deps.firstReturn.complete(Unit)
+        val plan = result.await()
+        assertEquals(plan.tourEnd, deps.asked.last().time)
+        assertEquals(2, deps.retries.size)
+        assertEquals(endOfDay(day) - h, plan.lastReturn?.start)
+    }
+
+    @Test
+    fun `drops the early request and its retry if the first connection leaves tomorrow`() = runTest {
+        val deps = SlowApproach()
+        val result = async { planOuting(input(ApproachMode.TRANSIT, day), deps) }
+        testScheduler.advanceUntilIdle()
+        val next = morning.plusDays(1).toInstant().toEpochMilli()
+        deps.outward.complete(itinerary(next, next + h))
+        val plan = result.await()
+        assertEquals(listOf(endOfDay(day), endOfDay(next)), deps.asked.filter { it.arriveBy }.map { it.time })
+        assertEquals(listOf(endOfDay(next)), deps.retries.map { it.time })
+        assertEquals(endOfDay(next) - h, plan.lastReturn?.start)
+    }
+
+    @Test
+    fun `doesn't start a search home while the Approach retries with a longer walk`() = runTest {
+        val deps = SlowApproach(retry = "approach")
+        val result = async { runCatching { planOuting(input(ApproachMode.TRANSIT, day), deps) } }
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, deps.asked.size)
+        deps.outward.complete(null)
+        assertEquals("approach", (result.await().exceptionOrNull() as OutingException).part)
+    }
+
+    @Test
+    fun `doesn't retry or publish a superseded plan even if the Approach still arrives`() = runTest {
+        val deps = SlowApproach()
+        val result = async { planOuting(input(ApproachMode.TRANSIT, day), deps) }
+        testScheduler.advanceUntilIdle()
+        result.cancel()
+        deps.outward.complete(itinerary(day, day + h))
+        result.join()
+        assertTrue(result.isCancelled)
+        assertEquals(2, deps.asked.size)
+        assertTrue(deps.retries.isEmpty())
+    }
+
+    @Test
+    fun `never looks ahead for park and ride, arrive by, or a late departure`() = runTest {
+        for (trip in listOf(
+            input(ApproachMode.PARK_RIDE, day),
+            input(ApproachMode.TRANSIT, day, arriveBy = true),
+            input(ApproachMode.TRANSIT, endOfDay(day) - 60_000),
+        )) {
+            val deps = SlowApproach()
+            val result = async { runCatching { planOuting(trip, deps) } }
+            testScheduler.advanceUntilIdle()
+            assertEquals(1, deps.asked.size)
+            deps.outward.complete(null)
+            assertEquals("approach", (result.await().exceptionOrNull() as OutingException).part)
+        }
     }
 
     @Test
@@ -216,7 +319,7 @@ class OutingTest {
         val modes = mutableListOf<TravelMode>()
         val fakes = object : OutingDeps {
             val asked = mutableListOf<TransitQuery>()
-            override suspend fun plan(q: TransitQuery): TransitPlan {
+            override suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit): TransitPlan {
                 synchronized(asked) { asked += q }
                 return TransitPlan(listOf(itinerary(q.time!! + h / 10, q.time!! + h)))
             }
@@ -247,7 +350,7 @@ class OutingTest {
         val carPark = LngLat(6.6, 50.7)
         val asked = mutableListOf<TransitQuery>()
         val deps = object : OutingDeps {
-            override suspend fun plan(q: TransitQuery): TransitPlan {
+            override suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit): TransitPlan {
                 synchronized(asked) { asked += q }
                 val it = itinerary(q.time!! + h / 10, q.time!! + h)
                 // there: a drive to the car park first (only when asked for park and ride)

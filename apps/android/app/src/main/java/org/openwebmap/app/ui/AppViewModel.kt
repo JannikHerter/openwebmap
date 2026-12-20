@@ -3129,7 +3129,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val outingDeps = object : OutingDeps {
-        override suspend fun plan(q: TransitQuery) = c.transit.plan(q)
+        override suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit) = c.transit.plan(q, beforeLongWalk)
         // one route, no alternatives or labels: only the first is used
         override suspend fun route(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime?) =
             listOf(c.router.liveRoute(waypoints, mode, options, id = "outing", planned = planned))

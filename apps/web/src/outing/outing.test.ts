@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE_OPTIONS, type Route } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
 import type { TransitItinerary, TransitQuery } from "../transit/motis.ts";
@@ -8,6 +8,7 @@ import {
   din33466S,
   endOfDay,
   type OutingDeps,
+  type OutingInput,
   planOuting,
   tourDuration,
 } from "./outing.ts";
@@ -158,6 +159,129 @@ describe("planOuting by public transport", () => {
     );
     expect(plan.ret).toBeUndefined();
     expect(plan.late).toBe(true);
+  });
+});
+
+describe("the last train during a slow Approach", () => {
+  const morning = new Date(2026, 9, 24, 8).getTime();
+  const input: OutingInput = {
+    home: HOME,
+    tour,
+    tourMode: "pedestrian",
+    approach: "transit",
+    time: { arriveBy: false, time: morning },
+    options: DEFAULT_ROUTE_OPTIONS,
+  };
+  afterEach(() => vi.useRealTimers());
+
+  function holdApproach(retry?: "approach" | "return") {
+    vi.useFakeTimers();
+    const { deps, asked } = fakes(() => [], {});
+    let release!: (it?: TransitItinerary) => void;
+    const outward = new Promise<TransitItinerary | undefined>((resolve) => {
+      release = resolve;
+    });
+    let releaseReturn!: () => void;
+    const firstReturn = new Promise<void>((resolve) => {
+      releaseReturn = resolve;
+    });
+    const retries: TransitQuery[] = [];
+    deps.plan = async (q, signal, beforeLongWalk) => {
+      asked.push(q);
+      if (q.from === HOME) {
+        if (retry === "approach") await beforeLongWalk?.();
+        const it = await outward;
+        return { itineraries: it ? [it] : [] };
+      }
+      if (q.arriveBy) {
+        await beforeLongWalk?.();
+        signal?.throwIfAborted();
+        retries.push(q);
+        const end = q.time as number;
+        return { itineraries: [itinerary(end - H, end)] };
+      }
+      if (retry === "return") {
+        await firstReturn;
+        await beforeLongWalk?.();
+        retries.push(q);
+      }
+      return { itineraries: [itinerary(q.time as number, (q.time as number) + H)] };
+    };
+    return { deps, asked, release, releaseReturn, retries };
+  }
+
+  it("overlaps only the last train and lets the two Returns retry longer walks together", async () => {
+    const { deps, asked, release, releaseReturn, retries } = holdApproach("return");
+    const result = planOuting(input, undefined, deps);
+    await vi.runAllTimersAsync();
+    expect(asked).toHaveLength(2);
+    expect(asked[1]).toMatchObject({
+      from: END,
+      to: HOME,
+      time: endOfDay(morning),
+      arriveBy: true,
+    });
+    expect(retries).toHaveLength(0);
+    release(itinerary(morning, morning + H));
+    await vi.runAllTimersAsync();
+    expect(asked).toHaveLength(3);
+    expect(retries).toHaveLength(0);
+    releaseReturn();
+    const plan = await result;
+    expect(asked[2]?.time).toBe(plan.tourEnd);
+    expect(retries).toHaveLength(2);
+    expect(plan.lastReturn?.start).toBe(endOfDay(morning) - H);
+  });
+
+  it("drops the early request and its retry if the first connection leaves tomorrow", async () => {
+    const { deps, asked, release, retries } = holdApproach();
+    const result = planOuting(input, undefined, deps);
+    await vi.runAllTimersAsync();
+    const next = new Date(2026, 9, 25, 8).getTime();
+    release(itinerary(next, next + H));
+    const plan = await result;
+    expect(asked.filter((q) => q.arriveBy).map((q) => q.time)).toEqual([
+      endOfDay(morning),
+      endOfDay(next),
+    ]);
+    expect(retries.map((q) => q.time)).toEqual([endOfDay(next)]);
+    expect(plan.lastReturn?.start).toBe(endOfDay(next) - H);
+  });
+
+  it("doesn't start a search home while the Approach retries with a longer walk", async () => {
+    const { deps, asked, release } = holdApproach("approach");
+    const result = planOuting(input, undefined, deps);
+    await vi.runAllTimersAsync();
+    expect(asked).toHaveLength(1);
+    release();
+    await expect(result).rejects.toMatchObject({ part: "approach" });
+  });
+
+  it("doesn't retry or publish a superseded plan even if the Approach still arrives", async () => {
+    const { deps, asked, release, retries } = holdApproach();
+    const cancel = new AbortController();
+    const result = planOuting(input, cancel.signal, deps);
+    await vi.runAllTimersAsync();
+    cancel.abort();
+    release(itinerary(morning, morning + H));
+    await expect(result).rejects.toMatchObject({ name: "AbortError" });
+    expect(asked).toHaveLength(2);
+    expect(retries).toHaveLength(0);
+  });
+
+  it("never looks ahead for park and ride, arrive by, or a late departure", async () => {
+    for (const change of [
+      { approach: "parkride" as const },
+      { time: { arriveBy: true, time: morning } },
+      { time: { arriveBy: false, time: endOfDay(morning) - 60_000 } },
+    ]) {
+      const { deps, asked, release } = holdApproach();
+      const result = planOuting({ ...input, ...change }, undefined, deps);
+      await vi.runAllTimersAsync();
+      expect(asked).toHaveLength(1);
+      release();
+      await expect(result).rejects.toMatchObject({ part: "approach" });
+    }
   });
 });
 

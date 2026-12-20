@@ -12,9 +12,9 @@ What is new is the timing between them: the Return is searched from the Tour's e
 after an Approach by car the Return goes back to the parked car first.
 
 Options looked at:
-1. **In the clients** (chosen): the web app and the Android app call the existing APIs one
-   after another and combine the answers. Android ports the web module file by file, as it
-   does for routing and navigation (ADR 0013).
+1. **In the clients** (chosen): the web app and the Android app call the existing APIs and
+   combine the answers. Android ports the web module file by file, as it does for routing
+   and navigation (ADR 0013).
 2. **A server endpoint** (`/api/outing` in `apps/transit`) that returns the whole Outing: the
    timing logic exists once, but a feature that only combines public APIs becomes a server
    dependency, and the endpoint would have to repeat every routing option the clients
@@ -33,9 +33,13 @@ Options looked at:
   `apps/transit`.
 
 ## Consequences
-- An Outing is one request to the transit service for the Approach, one to Valhalla for the
-  Tour (plus `trace_attributes` for its difficulty) and one more to the transit service for
-  the Return, in that order. The Return can't be asked before the Tour's duration is known.
+- The Return after the Tour needs both the Approach's arrival and the Tour's duration.
+  The search for the last connection home only needs the day and the two endpoints. For a
+  daytime departure by transit, the clients can start that search during a slow Approach.
+  They check the day against the actual departure before using the answer or retrying with
+  longer walks. A failed Approach or a departure on a different day can waste one request.
+  Arrive-by trips and park and ride wait for the Approach, which can change the day or
+  leave the car at a different stop.
 - The timing rules exist twice (TypeScript and Kotlin) and must change together; the ported
   test keeps them in step.
 - On Android, the Tour can be planned again offline (on-device Valhalla; its heights come

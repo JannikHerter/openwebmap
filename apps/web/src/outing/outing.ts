@@ -101,6 +101,10 @@ const PARKING_RADIUS_KM = 1;
 const NO_WALK_M = 50;
 /** Walking back to the car this much longer than the last bus would have taken is worth a warning. */
 const LATE_WALK_EXTRA_S = 30 * 60;
+/** Give fast answers (including no nearby stop) time to rule out a needless plan home. */
+const LAST_RETURN_DELAY_MS = 400;
+/** Only look ahead when the Tour and up to three hours each way still fit today. */
+const TRAVEL_BOTH_WAYS_MS = 6 * 3_600_000;
 
 const leg = (it: TransitItinerary): OutingLeg => ({ start: it.start, end: it.end, itinerary: it });
 
@@ -127,6 +131,7 @@ export interface OutingDeps {
   plan(
     q: TransitQuery,
     signal?: AbortSignal,
+    beforeLongWalk?: () => Promise<void> | void,
   ): Promise<{ itineraries: TransitItinerary[]; walk?: TransitItinerary }>;
   route(
     waypoints: LngLat[],
@@ -174,8 +179,14 @@ async function transitLeg(
   arriveBy: boolean,
   options: RouteOptions,
   signal?: AbortSignal,
-  /** Epoch ms: leaving later is no way back that day. */
-  latestStart = Number.POSITIVE_INFINITY,
+  {
+    latestStart = Number.POSITIVE_INFINITY,
+    beforeLongWalk,
+  }: {
+    /** Epoch ms: leaving later is no way back that day. */
+    latestStart?: number;
+    beforeLongWalk?: () => Promise<void> | void;
+  } = {},
 ): Promise<OutingLeg | undefined> {
   const plan = await deps.plan(
     {
@@ -186,6 +197,7 @@ async function transitLeg(
       ...optionsQuery({ ...options, sharing: false }),
     },
     signal,
+    beforeLongWalk,
   );
   const it =
     bestItinerary(
@@ -251,8 +263,46 @@ export async function planOuting(
 
   if (input.approach !== "car") {
     const there: RouteOptions = { ...riding, parkRide: input.approach === "parkride" };
-    const approach = await transitLeg(deps, input.home, tourFrom, time, arriveBy, there, signal);
-    if (!approach) throw new OutingError("approach");
+    const ridingBack: RouteOptions = { ...riding, parkRide: false };
+    const expectedEnd = endOfDay(time);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stopTimer = () => clearTimeout(timer);
+    // On a slow first search the last train can take just as long. Only start its
+    // first request early. The two Returns can share the expensive longer walks
+    // on the server only if they retry together.
+    const early = new AbortController();
+    let pending: Promise<OutingLeg | undefined> | undefined;
+    let allowRetry: (() => void) | undefined;
+    const discard = () => {
+      early.abort();
+      allowRetry?.();
+      pending = undefined;
+    };
+    if (!there.parkRide && !arriveBy && expectedEnd - time >= tourS * 1000 + TRAVEL_BOTH_WAYS_MS) {
+      timer = setTimeout(() => {
+        if (signal?.aborted) return;
+        const cancel = signal ? AbortSignal.any([signal, early.signal]) : early.signal;
+        const firstReturn = new Promise<void>((resolve) => {
+          allowRetry = resolve;
+        });
+        pending = transitLeg(deps, tourTo, input.home, expectedEnd, true, ridingBack, cancel, {
+          beforeLongWalk: () => firstReturn,
+        });
+        // The Approach can still fail or leave another day. Only propagate a matching error.
+        void pending.catch(() => {});
+      }, LAST_RETURN_DELAY_MS);
+    }
+    let approach: OutingLeg | undefined;
+    try {
+      approach = await transitLeg(deps, input.home, tourFrom, time, arriveBy, there, signal, {
+        beforeLongWalk: stopTimer,
+      });
+      signal?.throwIfAborted();
+      if (!approach) throw new OutingError("approach");
+    } finally {
+      stopTimer();
+      if (!approach || signal?.aborted) discard();
+    }
     const tourStart = approach.end;
     const tourEnd = tourStart + tourS * 1000;
     // park and ride: back to the car park (when the Approach did drive to one), then home
@@ -261,13 +311,20 @@ export async function planOuting(
       ? { id: `pr:${carLeg.to.lngLat.join(",")}`, name: carLeg.to.name, lngLat: carLeg.to.lngLat }
       : undefined;
     const backTo = parking?.lngLat ?? input.home;
-    const ridingBack: RouteOptions = { ...riding, parkRide: false };
     // the day of the Outing is the day it starts: a connection the next morning is no way back
     const dayEnd = endOfDay(approach.start);
+    if (parking || dayEnd !== expectedEnd) discard();
+    const timed = transitLeg(deps, tourTo, backTo, tourEnd, false, ridingBack, signal, {
+      latestStart: dayEnd,
+      beforeLongWalk: allowRetry,
+    });
+    // If the timed Return needs no retry, its first answer is already the final one.
+    if (pending) void timed.then(allowRetry, discard);
     const [back, lastReturn] = await Promise.all([
-      transitLeg(deps, tourTo, backTo, tourEnd, false, ridingBack, signal, dayEnd),
-      transitLeg(deps, tourTo, backTo, dayEnd, true, ridingBack, signal),
+      timed,
+      pending ?? transitLeg(deps, tourTo, backTo, dayEnd, true, ridingBack, signal),
     ]);
+    signal?.throwIfAborted();
     let ret = back;
     if (back && parking) {
       const home = await firstRoute(
@@ -335,7 +392,9 @@ export async function planOuting(
   if (distanceM(tourTo, car) > BACK_TO_CAR_WALK_M) {
     const [walkBack, transit, last] = await Promise.all([
       firstRoute(deps, [tourTo, car], backMode, backOptions, signal).catch(() => undefined),
-      transitLeg(deps, tourTo, car, tourEnd, false, riding, signal, dayEnd).catch(() => undefined),
+      transitLeg(deps, tourTo, car, tourEnd, false, riding, signal, { latestStart: dayEnd }).catch(
+        () => undefined,
+      ),
       transitLeg(deps, tourTo, car, dayEnd, true, riding, signal).catch(() => undefined),
     ]);
     const walked = walkBack
