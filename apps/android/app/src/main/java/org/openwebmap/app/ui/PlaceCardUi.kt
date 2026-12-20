@@ -47,7 +47,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -62,7 +67,9 @@ import org.openwebmap.app.core.api.ReviewsResponse
 import org.openwebmap.app.core.api.ratingToStars
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.place.MealPrice
 import org.openwebmap.app.core.place.OVERTURE_ID
+import org.openwebmap.app.core.place.mealPrice
 import org.openwebmap.app.core.place.overtureCredit
 import org.openwebmap.app.core.place.overtureSource
 import org.openwebmap.app.core.text.cuisineLabel
@@ -152,6 +159,7 @@ fun PlaceKind(place: Place, language: String) {
             style = MaterialTheme.typography.bodyMedium,
         )
     }
+    MealPriceLabel(mealPrice(place), onCard = true)
     if (attributes.isEmpty()) return
     val features = stringResource(R.string.features)
     FlowRow(
@@ -166,6 +174,33 @@ fun PlaceKind(place: Place, language: String) {
                 }
                 Text(a.label, style = MaterialTheme.typography.bodySmall)
             }
+        }
+    }
+}
+
+/** The whole row opens the place. Only the card has links to the guide revision and licence. */
+@Composable
+internal fun MealPriceLabel(price: MealPrice?, onCard: Boolean = false) {
+    if (price == null) return
+    val source = "Wikivoyage ${price.checked.year}"
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(if (onCard) Modifier.padding(horizontal = 16.dp) else Modifier) {
+        Text(stringResource(R.string.mealForOne, price.euros.first, price.euros.last), style = MaterialTheme.typography.bodyMedium)
+        if (onCard) {
+            val context = LocalContext.current
+            val link = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Underline))
+            val licence = licensed("CC BY-SA 4.0")
+            Text(
+                buildAnnotatedString {
+                    withLink(LinkAnnotation.Url(price.sourceUrl, link) { openPage(context, price.sourceUrl) }) { append(source) }
+                    append(" · ")
+                    append(licence)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+            )
+        } else {
+            Text(source, style = MaterialTheme.typography.bodySmall, color = muted)
         }
     }
 }

@@ -26,6 +26,7 @@ import org.openwebmap.app.core.api.MAX_INSIDE
 import org.openwebmap.app.core.api.groupByFloor
 import org.openwebmap.app.core.api.levelsOfPlace
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.place.mealPrice
 import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.kindLabel
 
@@ -88,6 +89,7 @@ private fun InsideRow(vm: AppViewModel, p: Place, language: String) {
         onClick = { vm.showPlace(p) },
         testTag = "insidePlace",
         extra = {
+            MealPriceLabel(mealPrice(p))
             p.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
                 Text(
                     text,

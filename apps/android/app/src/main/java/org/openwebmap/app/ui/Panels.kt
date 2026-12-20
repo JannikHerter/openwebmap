@@ -132,6 +132,7 @@ import org.openwebmap.app.core.model.rowMediaWanted
 import org.openwebmap.app.core.place.cardAddress
 import org.openwebmap.app.core.place.cardPhones
 import org.openwebmap.app.core.place.dialDigits
+import org.openwebmap.app.core.place.mealPrice
 import org.openwebmap.app.core.text.menuUrl
 import org.openwebmap.app.core.text.servesFood
 import org.openwebmap.app.core.text.AppStrings
@@ -467,6 +468,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         onClick = { choose(place) },
                         // (from the place searched around, if it was)
                         trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
+                        extra = { MealPriceLabel(mealPrice(place)) },
                     )
                 }
                 // the one searched for may be missing from the map: easy to tell OpenStreetMap
@@ -998,6 +1000,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                         extra = {
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
                             if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            MealPriceLabel(mealPrice(place))
                             place.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = goodOrBad(open))
                             }

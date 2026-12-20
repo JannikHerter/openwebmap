@@ -679,6 +679,7 @@
     </plurals>
     <string name="hotelStars">%1$s Sterne</string>
     <string name="hotelStarsSuperior">%1$s Sterne Superior</string>
+    <string name="mealForOne">Essen pro Person ≈ %1$d–%2$d €</string>
     <string name="overturePlace">Noch nicht in OpenStreetMap. Daten:</string>
     <string name="reportProblem">Problem melden</string>
     <string name="reportWhat">Was ist hier falsch oder fehlt?</string>
