@@ -559,7 +559,7 @@ data class UiState(
     val timeline: TimelineDay? = null,
 ) {
     val panel: Panel get() = stack.last()
-    val visiblePlan: TransitPlan? get() = if (panel == Panel.RENTALS) rentals else transit
+    val visiblePlan: TransitPlan? get() = if (Panel.RENTALS in stack) rentals else transit
     val arrivalDeadline get() = tripTime.takeIf { arriveBy }
     val defaultTrip get() = visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
     val route: Route? get() = routes.getOrNull(selectedRoute)
@@ -1042,8 +1042,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         null
     }
 
-    private fun push(panel: Panel) = _ui.update {
-        it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
+    private fun push(panel: Panel) {
+        // A place can open over a rental preview. Starting a new trip there replaces the
+        // old directions and their detail panels together, including any pending lookup.
+        if (panel == Panel.DIRECTIONS) rentalJob?.cancel()
+        _ui.update {
+            if (panel == Panel.DIRECTIONS) it.copy(
+                stack = it.stack.filterNot { p -> p in ROUTE_PANELS } + panel, collapsed = false,
+                rentals = null, rentalLoad = Load.IDLE,
+            ) else it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
+        }
     }
 
     /** Leaves the current panel; false if there is nothing to go back to (the system takes it). */

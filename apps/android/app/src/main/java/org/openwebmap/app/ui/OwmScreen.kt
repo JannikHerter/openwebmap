@@ -876,7 +876,7 @@ private fun MapEffects(
     LaunchedEffect(c, flow, ui.offline) { c.setFlow(if (ui.offline) emptyList() else flow) }
     LaunchedEffect(c, events, ui.offline) { c.setEvents(if (ui.offline) emptyList() else events) }
     LaunchedEffect(c, prefs.showTraffic) { c.setTrafficVisible(prefs.showTraffic) }
-    val hideRoutes = ui.panel == Panel.RENTALS || ui.itinerary != null
+    val hideRoutes = Panel.RENTALS in ui.stack
     LaunchedEffect(c, ui.routes, ui.selectedRoute, route, hideRoutes) {
         val active = route
         when {

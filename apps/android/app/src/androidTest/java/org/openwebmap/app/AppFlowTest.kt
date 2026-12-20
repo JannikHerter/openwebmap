@@ -2534,6 +2534,17 @@ class AppFlowTest {
         pressBack()
         waitForText("RB 48")
         assertFalse(app.container.settings.prefs.value.routeOptions.sharing)
+
+        // A map place can cover the preview. Only starting a new trip replaces it.
+        tap("directRentals")
+        waitForText("DemoRad")
+        val model = vm()
+        compose.runOnIdle { model.onPoiTapped("Tram Rudolfplatz", TRAM_STOP) }
+        waitForTag("placePanel")
+        assertEquals("DemoRad", model.ui.value.visiblePlan?.itineraries?.singleOrNull()?.legs?.getOrNull(1)?.rentalSystem)
+        tap("directionsButton")
+        waitForTag("directionsPanel")
+        assertFalse(Panel.RENTALS in model.ui.value.stack)
     }
 
     @Test
