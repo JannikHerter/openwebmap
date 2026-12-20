@@ -102,7 +102,7 @@ class CorridorDownloadTest {
                 if (partial) it.responseHeaders.add("Content-Range", "bytes $start-$end/$total")
                 val length = end - start + 1
                 it.sendResponseHeaders(if (partial) 206 else 200, length.toLong())
-                if (!isMap && fault == "stall") {
+                if ((!isMap && fault == "stall") || (isMap && start == 0 && fault == "stall map")) {
                     stalled.complete(Unit)
                     release.await()
                 }
@@ -221,6 +221,21 @@ class CorridorDownloadTest {
         store.decline()
         assertFalse(retry.await())
         assertTrue(store.areas.value.isEmpty())
+    }
+
+    @Test
+    fun `ending navigation leaves an approved mobile download running through its remaining ranges`() = runBlocking {
+        val store = installed()
+        wifi = false
+        fault = "stall map"
+        val job = async { store.prepare(next, emptyList()) }
+        store.offer.filterNotNull().first()
+        store.accept()
+        stalled.await()
+        store.tripEnded()
+        release.countDown()
+        assertFalse(job.await())
+        checkFiles(store)
     }
 
     @Test

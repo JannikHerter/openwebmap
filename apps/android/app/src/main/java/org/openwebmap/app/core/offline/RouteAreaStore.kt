@@ -304,12 +304,14 @@ class RouteAreaStore(
             return
         }
         job?.cancel()
+        // The user's yes covers this run even if navigation ends before the last range.
+        val consented = request === accepted
         // (started once it is `job`: a failure at once is then still shown)
         val next = scope.launch(io, CoroutineStart.LAZY) {
             val me = coroutineContext[Job]
             val ok = writer.withLock {
                 try {
-                    receive(request, downloads, me)
+                    receive(request, downloads, me, consented)
                 } catch (_: LocalBytesLost) {
                     // A deleted or damaged source can make the rest more expensive.
                     if (accepted === request) accepted = null
@@ -332,7 +334,7 @@ class RouteAreaStore(
         next.start()
     }
 
-    private suspend fun receive(request: AreaRequest, downloads: FileDownloads, me: Job?): Boolean {
+    private suspend fun receive(request: AreaRequest, downloads: FileDownloads, me: Job?, consented: Boolean): Boolean {
         val area = request.area
         val server = request.server
         val transfer = request.transfer
@@ -351,7 +353,7 @@ class RouteAreaStore(
         val missing = area.mapBytes + area.routingBytes - done
         if (missing > Long.MAX_VALUE - SPARE_BYTES || !reserve(missing + SPARE_BYTES)) return false
         val base = "/tiles/offline/corridor/${area.built}/${cellsName(area.cells)}"
-        fun allowed() = job === me && serverOf() == server && (unmetered() || request === accepted)
+        fun allowed() = job === me && serverOf() == server && (consented || unmetered())
         fun progress(done: Long) {
             _download.update { if (job === me && it != null && done > it.doneBytes) it.copy(doneBytes = done) else it }
         }

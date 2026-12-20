@@ -106,22 +106,23 @@ internal class AreaFile(
                 context.ensureActive()
                 val copy = copies[index]
                 if (copy != null) {
-                    try {
-                        // All copies for this file come from a single previous area.
-                        val old = source ?: RandomAccessFile(copy.file, "r").also { source = it }
-                        old.seek(copy.offset)
-                        val end = bytes[index + 1]
-                        while (position < end) {
-                            val n = minOf(end - position, buffer.size.toLong()).toInt()
+                    val end = bytes[index + 1]
+                    while (position < end) {
+                        val n = minOf(end - position, buffer.size.toLong()).toInt()
+                        try {
+                            // All copies for this file come from a single previous area.
+                            val old = source ?: RandomAccessFile(copy.file, "r").also { source = it }
+                            if (position == bytes[index]) old.seek(copy.offset)
                             old.readFully(buffer, 0, n)
                             check(buffer, 0, n)
-                            out.write(buffer, 0, n)
+                        } catch (_: IOException) {
+                            copies = emptyMap()
+                            throw LocalBytesLost()
                         }
-                        checkpoint(wire[index])
-                    } catch (_: IOException) {
-                        copies = emptyMap()
-                        throw LocalBytesLost()
+                        // A write failure says nothing about the old area.
+                        out.write(buffer, 0, n)
                     }
+                    checkpoint(wire[index])
                     continue
                 }
                 if (!allowed()) return false
