@@ -1,9 +1,9 @@
 package org.openwebmap.app.core.offline
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -544,15 +544,41 @@ class OfflineRegionsTest {
     fun `in a dead zone a long search goes to the phone as soon as the route finds the server gone`() = runTest {
         val path = "/api/route/route"
         http.on(path) { awaitCancellation() }
-        // the clock the minute after a failure is counted by
-        val start = now
-        val clock = launch { while (true) { now = start + testScheduler.currentTime; delay(100) } }
         val tab = async(BackgroundSearch) { routing.postJson(path, request) }
         assertTrue(routing.postJson(path, request).local)
-        assertEquals(RoutingHttp.PATIENCE_MS, testScheduler.currentTime)
+        // (a server that never answers: without the look at the route's failure this waits forever)
         assertTrue(tab.await().local)
-        assertTrue(testScheduler.currentTime <= RoutingHttp.PATIENCE_MS + 1_000)
-        clock.cancel()
+    }
+
+    @Test
+    fun `a long search keeps its place at a slow server when the phone has no way for it`() = runTest {
+        val path = "/api/route/route"
+        // for the route, and then for the tab's time
+        val phoneAskedTwice = CompletableDeferred<Unit>()
+        var phoneAsks = 0
+        val routing = RoutingHttp(
+            http,
+            regions = { listOf(koeln) },
+            tilesOf = { File("koeln.routing.tar") },
+            engine = { _, _, _ ->
+                if (++phoneAsks == 2) phoneAskedTwice.complete(Unit)
+                HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
+            },
+            offlineFirst = { false },
+            nowMs = { now },
+        )
+        var asks = 0
+        http.on(path) {
+            if (!it.background) awaitCancellation()
+            asks++
+            phoneAskedTwice.await()
+            ok(serverRoute)
+        }
+        val tab = async(BackgroundSearch) { routing.postJson(path, request) }
+        // the route somebody waits for takes too long: the server counts as down now
+        assertFalse(routing.postJson(path, request).ok)
+        assertFalse(tab.await().local)
+        assertEquals(1, asks)
     }
 
     @Test

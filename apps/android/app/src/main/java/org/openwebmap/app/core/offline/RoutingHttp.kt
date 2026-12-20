@@ -156,25 +156,24 @@ class RoutingHttp(
     private fun isDown(key: String): Boolean = nowMs() < (serverDownUntil[key] ?: 0L)
 
     /**
-     * The server's answer to a search in the background, however long its turn takes, unless
-     * another request finds the server gone meanwhile (a dead zone): null then, for the phone.
+     * The answer to a search in the background: the server's, however long its turn takes. When
+     * another request finds the server gone meanwhile (a dead zone), the phone's if it has a way.
      */
-    private suspend fun queued(path: String, body: String, key: String): HttpResponse? = coroutineScope {
+    private suspend fun queued(tiles: List<File>, path: String, body: String, key: String): HttpResponse = coroutineScope {
         val answer = async { server(path, body) }
-        while (withTimeoutOrNull(LOOK_AGAIN_MS) { answer.join() } == null) {
-            if (isDown(key)) {
-                answer.cancel()
-                return@coroutineScope null
-            }
+        var own: HttpResponse? = null
+        while (own == null && withTimeoutOrNull(LOOK_AGAIN_MS) { answer.join() } == null) {
+            if (isDown(key)) own = phone(tiles, path, body)
         }
-        answer.await()
+        if (own?.ok == true) own.also { answer.cancel() }
+        else answer.await() ?: own ?: phone(tiles, path, body)
     }
 
     /** The server's answer if it gives one in time and it is a router's; null otherwise. */
     private suspend fun server(path: String, body: String): HttpResponse? {
-        val patienceMs = if (inBackground()) Long.MAX_VALUE else PATIENCE_MS
         val answer = try {
-            withTimeoutOrNull(patienceMs) { online.postJson(path, body) }
+            if (inBackground()) online.postJson(path, body)
+            else withTimeoutOrNull(PATIENCE_MS) { online.postJson(path, body) }
         } catch (_: ApiException) {
             null
         }
@@ -205,7 +204,7 @@ class RoutingHttp(
             if (own.ok) return own
             return server(path, body)?.also { serverDownUntil.remove(key) } ?: own
         }
-        if (inBackground()) return queued(path, body, key) ?: phone(tiles, path, body)
+        if (inBackground()) return queued(tiles, path, body, key)
         server(path, body)?.let { return it }
         serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
         return phone(tiles, path, body)
