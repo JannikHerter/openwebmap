@@ -94,8 +94,8 @@ if (typeof window === "undefined" && typeof self !== "undefined") {
   }
 }
 
-function inWorkers(terrain: Reader, fallback: Reader, count: number): Reader {
-  if (!globalThis.Worker || !globalThis.MessageChannel || !AbortSignal.any) return fallback;
+function startWorkers(terrain: Reader, count: number) {
+  if (!globalThis.Worker || !globalThis.MessageChannel || !AbortSignal.any) return;
   const workers: Worker[] = [];
   const stopped = new AbortController();
   // A blocked worker or missing canvas support must also release in-flight
@@ -117,21 +117,9 @@ function inWorkers(terrain: Reader, fallback: Reader, count: number): Reader {
     }
   } catch {
     stop();
-    return fallback;
+    return;
   }
-  return async (url, abort) => {
-    // dem-contour://z/x/y. Keep a column with its cached tiles on pans and revisits.
-    const worker = workers[Number(url.split("/")[3]) % count];
-    if (worker && !stopped.signal.aborted) {
-      try {
-        return await request(worker, url, AbortSignal.any([abort.signal, stopped.signal]));
-      } catch (error) {
-        if (!stopped.signal.aborted) throw error;
-      }
-    }
-    abort.signal.throwIfAborted();
-    return fallback(url, abort);
-  };
+  return { workers, stop, signal: stopped.signal };
 }
 
 export function registerContours(
@@ -147,7 +135,28 @@ export function registerContours(
     return data as Uint8Array<ArrayBuffer>;
   };
   const source = contourSource(terrain, 100);
-  const load = inWorkers(terrain, source.read, Math.min(2, count));
-  register(source.id, async ({ url }, abort) => ({ data: await load(url, abort) }));
-  return source.template;
+  const start = () => startWorkers(terrain, Math.min(2, count));
+  let pool = start();
+  function restart() {
+    pool?.stop();
+    pool = start();
+  }
+  register(source.id, async ({ url }, abort) => {
+    // dem-contour://z/x/y. Keep a column with its cached tiles on pans and revisits.
+    const column = Number(url.split("/")[3]);
+    while (pool && !pool.signal.aborted) {
+      const { workers, signal } = pool;
+      const worker = workers[column % workers.length];
+      if (!worker) break;
+      try {
+        return { data: await request(worker, url, AbortSignal.any([abort.signal, signal])) };
+      } catch (error) {
+        // The map may still need the tile after a restart.
+        if (!signal.aborted || abort.signal.aborted) throw error;
+      }
+    }
+    abort.signal.throwIfAborted();
+    return { data: await source.read(url, abort) };
+  });
+  return { template: source.template, restart };
 }

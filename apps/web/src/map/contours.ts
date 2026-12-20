@@ -31,5 +31,9 @@ async function setup(map: MapLibreMap): Promise<string> {
     );
   }
   const { registerContours } = await import("./contourTiles.ts");
-  return registerContours(gl.addProtocol, pmtilesTile, gl.getWorkerCount());
+  const { template, restart } = registerContours(gl.addProtocol, pmtilesTile, gl.getWorkerCount());
+  // iOS can silently discard workers while the page is hidden. Recover with
+  // MapLibre when it detects this on returning to the foreground.
+  gl.getGlobalDispatcher().on("workerscreate", restart);
+  return template;
 }

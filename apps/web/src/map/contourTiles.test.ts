@@ -13,7 +13,7 @@ afterEach(() => {
 function protocol(request: AddProtocolAction) {
   vi.stubGlobal("location", { origin: "https://owm.test" });
   const register = vi.fn<typeof addProtocol>();
-  const template = registerContours(register, request, 2);
+  const { template } = registerContours(register, request, 2);
   const load = register.mock.calls[0]?.[1];
   if (!load) throw new Error("Missing contour protocol");
   return (tile: string, abort = new AbortController()) =>
