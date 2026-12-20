@@ -1,4 +1,4 @@
-import type { ParkingSite, ParkingTypical } from "@openwebmap/shared";
+import type { ParkingSite, ParkingTypical, WeeklyOccupancy } from "@openwebmap/shared";
 import { REGION_TIME_ZONE, weekHour } from "@openwebmap/shared/week";
 import { useEffect, useState } from "react";
 import { locale, t } from "../lib/i18n.ts";
@@ -6,6 +6,7 @@ import { fetchTypical, hourRange, nowVsUsual } from "./parking.ts";
 
 const percentFmt = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
 const pct = (n: number) => percentFmt.format(n / 100);
+const count = new Intl.NumberFormat(locale).format;
 // 2026-11-30 was a Monday: day names from Monday on, in the app's language
 const dayNames = Array.from({ length: 7 }, (_, d) =>
   new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(
@@ -26,8 +27,6 @@ const sinceFmt = new Intl.DateTimeFormat(locale, {
  */
 export function UsualOccupancy({ site }: { site: ParkingSite }) {
   const [typical, setTypical] = useState<ParkingTypical>();
-  const today = weekHour(Date.now());
-  const [day, setDay] = useState(today.day);
   useEffect(() => {
     setTypical(undefined);
     const controller = new AbortController();
@@ -37,9 +36,33 @@ export function UsualOccupancy({ site }: { site: ParkingSite }) {
     return () => controller.abort();
   }, [site.id]);
 
-  const range = typical ? hourRange(typical) : undefined;
-  if (!typical || !range) return null;
-  const compare = nowVsUsual(site, typical);
+  return typical?.id === site.id ? <OccupancyChart site={site} typical={typical} /> : null;
+}
+
+/** Car parks report percentages. Pools report sensor counts, on one scale across all days. */
+export function OccupancyChart({
+  typical,
+  site,
+  liveCount,
+}: {
+  typical: WeeklyOccupancy;
+  site?: ParkingSite;
+  liveCount?: number;
+}) {
+  const now = Date.now();
+  const today = weekHour(now);
+  const [day, setDay] = useState(today.day);
+  const range = hourRange(typical);
+  if (!range) return null;
+  const usual = typical.week[today.day]?.[today.hour];
+  const compare = site
+    ? nowVsUsual(site, typical, now)
+    : liveCount !== undefined && usual != null
+      ? { now: liveCount, usual, verdict: undefined }
+      : undefined;
+  const format = site ? pct : count;
+  const scale = site ? 100 : Math.max(1, liveCount ?? 0, ...typical.week.flat().map((n) => n ?? 0));
+  const height = (v: number) => `${Math.max((100 * v) / scale, 2)}%`;
   const hours = Array.from({ length: range[1] - range[0] + 1 }, (_, i) => range[0] + i);
   const values = typical.week[day] ?? [];
   const isToday = day === today.day;
@@ -53,7 +76,7 @@ export function UsualOccupancy({ site }: { site: ParkingSite }) {
   return (
     <div className="usual-occupancy">
       <div className="usual-head">
-        <h4>{t("parkingUsual")}</h4>
+        <h4>{t(site ? "parkingUsual" : "poolUsual")}</h4>
         <label>
           <span className="visually-hidden">{t("parkingUsualDay")}</span>
           <select value={day} onChange={(e) => setDay(Number(e.target.value))}>
@@ -66,16 +89,17 @@ export function UsualOccupancy({ site }: { site: ParkingSite }) {
         </label>
       </div>
       {compare && isToday ? (
-        <p className={`usual-now ${compare.verdict}`}>
-          {t(
-            compare.verdict === "fuller"
-              ? "parkingFullerThanUsual"
-              : compare.verdict === "emptier"
-                ? "parkingEmptierThanUsual"
-                : "parkingAsUsual",
-          )}{" "}
+        <p className={`usual-now ${compare.verdict ?? ""}`}>
+          {compare.verdict &&
+            t(
+              compare.verdict === "fuller"
+                ? "parkingFullerThanUsual"
+                : compare.verdict === "emptier"
+                  ? "parkingEmptierThanUsual"
+                  : "parkingAsUsual",
+            )}{" "}
           <span className="muted">
-            {t("parkingNowUsual", { now: pct(compare.now), usual: pct(compare.usual) })}
+            {t("parkingNowUsual", { now: format(compare.now), usual: format(compare.usual) })}
           </span>
         </p>
       ) : null}
@@ -89,7 +113,7 @@ export function UsualOccupancy({ site }: { site: ParkingSite }) {
                 ? t("parkingUsualPeak", {
                     day: dayNames[day] ?? "",
                     hour: hourName(peak),
-                    pct: pct(values[peak] ?? 0),
+                    pct: format(values[peak] ?? 0),
                   })
                 : ""
             }
@@ -104,17 +128,16 @@ export function UsualOccupancy({ site }: { site: ParkingSite }) {
                   title={
                     v === null || v === undefined
                       ? undefined
-                      : t("parkingUsualAt", { hour: hourName(h), pct: pct(v) })
+                      : site
+                        ? t("parkingUsualAt", { hour: hourName(h), pct: pct(v) })
+                        : t("poolUsualAt", { hour: hourName(h), count: count(v) })
                   }
                 >
                   {v === null || v === undefined ? null : (
-                    <span className="usual-bar" style={{ height: `${Math.max(v, 2)}%` }} />
+                    <span className="usual-bar" style={{ height: height(v) }} />
                   )}
                   {current && compare ? (
-                    <span
-                      className="usual-live"
-                      style={{ height: `${Math.max(compare.now, 2)}%` }}
-                    />
+                    <span className="usual-live" style={{ height: height(compare.now) }} />
                   ) : null}
                 </div>
               );
