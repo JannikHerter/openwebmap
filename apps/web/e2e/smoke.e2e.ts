@@ -35,6 +35,7 @@ test("map loads and shows the search box", async ({ page }) => {
 test("the map downloads alongside the app and slow map code doesn't hold up search", async ({
   page,
   devBuild,
+  isMobile,
 }) => {
   test.skip(devBuild, "the production build splits the app and map into bundles");
   let releaseApp = () => {};
@@ -49,7 +50,9 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   let mapRequested = false;
   let dictionaryRequested = false;
   let cardRequested = false;
+  let overviewRequested = false;
   page.on("request", (request) => {
+    if (/\/tiles\/basemap\.pmtiles\?r=[1-9]/.test(request.url())) overviewRequested = true;
     if (/\/assets\/de-.*\.js$/.test(request.url())) dictionaryRequested = true;
     if (/\/assets\/PlaceCard-.*\.js$/.test(request.url())) cardRequested = true;
   });
@@ -71,6 +74,8 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   await search.fill("Amsterdam");
   await expect(page.getByRole("option").filter({ hasText: "Amsterdam" }).first()).toBeVisible();
   await expect(page.locator(".maplibregl-canvas")).toHaveCount(0);
+  // The phone's first tile requests should already be under way with MapLibre held back.
+  if (isMobile) await expect.poll(() => overviewRequested).toBe(true);
   releaseMap();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   await expect(search).toHaveValue("Amsterdam");

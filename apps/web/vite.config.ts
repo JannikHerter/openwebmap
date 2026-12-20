@@ -27,7 +27,11 @@ function parallelDownloads(): Plugin {
       handler(_html, ctx) {
         const tags: HtmlTagDescriptor[] = [];
         for (const file of Object.keys(ctx.bundle ?? {})) {
-          if (file.startsWith("assets/language-") && file.endsWith(".js"))
+          if (
+            (file.startsWith("assets/language-") ||
+              (ctx.path.endsWith("/index.html") && file.startsWith("assets/tiles-"))) &&
+            file.endsWith(".js")
+          )
             tags.push({
               tag: "script",
               attrs: { type: "module", async: true, crossorigin: true, src: `/${file}` },
@@ -308,13 +312,16 @@ export default defineConfig({
             // app's first chunk depend on the library's (loaded later, see src/map/gl.ts)
             { name: "maplibre", test: /node_modules[\\/].*maplibre-gl[\\/].*\.m?js$/ },
             { name: "react", test: /node_modules[\\/].*[\\/](react|react-dom|scheduler)[\\/]/ },
-            { name: "language", test: /src[\\/]lib[\\/]i18n\.ts$/ },
+            // The tiles module also runs in a short-lived worker. Keep the
+            // polyfill (which needs document) in the page's language module.
+            { name: "language", test: /src[\\/]lib[\\/]i18n\.ts$|modulepreload-polyfill/ },
+            { name: "tiles", test: /src[\\/]map[\\/](pmtiles|startup)\.ts$/ },
             // Group the static imports of App together. Otherwise every different set of
             // lazy views that shares a helper with App makes another file at startup.
             // The map and its helpers come first so the embed never pulls in the React UI.
             {
               name: "base",
-              test: /src[\\/](map[\\/](style|pmtiles|gl|software)|embed[\\/]params)\.ts$|maplibre-gl[\\/]dist[\\/]maplibre-gl\.css$/,
+              test: /src[\\/](map[\\/](style|gl|software)|embed[\\/]params)\.ts$|maplibre-gl[\\/]dist[\\/]maplibre-gl\.css$/,
             },
             { name: "shell", test: /src[\\/]App\.tsx$/ },
           ],

@@ -1,6 +1,8 @@
 import { EtagMismatch } from "pmtiles";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  InitialRanges,
+  initialRanges,
   pmtilesArchive,
   prepareDirectory,
   RangeSource,
@@ -121,7 +123,49 @@ describe("SharedTiles", () => {
 });
 
 describe("RangeSource", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    initialRanges.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("shares the first view whether the worker or MapLibre gets to a range first", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const url = "https://x.org/a.pmtiles";
+    const early = new InitialRanges();
+    initialRanges.set(url, early);
+    const source = new RangeSource(url);
+    const header = { data: new ArrayBuffer(4), etag: '"build"' };
+    early.put(rangeUrl(url, 0, 4), header);
+    expect(await source.getBytes(0, 4)).toEqual(header);
+    const tile = source.getBytes(8, 1, undefined, header.etag);
+    const bytes = { data: new Uint8Array([42]).buffer, etag: header.etag };
+    // A drag leaves this download running but releases requests outside the first view.
+    const other = early.take("outside");
+    early.finish(new Set([rangeUrl(url, 8, 1)]));
+    expect(await other).toBeUndefined();
+    early.put(rangeUrl(url, 8, 1), bytes);
+    early.finish();
+    expect(await tile).toEqual(bytes);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("fetches normally after a worker failure or a different archive version", async () => {
+    const url = "https://x.org/a.pmtiles";
+    const early = new InitialRanges();
+    initialRanges.set(url, early);
+    const source = new RangeSource(url);
+    const fetch = vi.fn(
+      async () => new Response(new Uint8Array([42]), { status: 206, headers: { etag: '"new"' } }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    early.put(rangeUrl(url, 8, 1), { data: new Uint8Array([0]).buffer, etag: '"old"' });
+    const pending = source.getBytes(9, 1, undefined, '"new"');
+    early.finish();
+    for (const result of [await pending, await source.getBytes(8, 1, undefined, '"new"')])
+      expect(new Uint8Array(result.data)).toEqual(new Uint8Array([42]));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 
   it("uses a directory inside the header read, while respecting the range and the version", async () => {
     const fetch = vi.fn(
