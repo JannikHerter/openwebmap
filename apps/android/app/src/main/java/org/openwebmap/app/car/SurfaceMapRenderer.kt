@@ -54,6 +54,7 @@ class SurfaceMapRenderer(
     private var presentation: Presentation? = null
     private var headers: Job? = null
     private var mapView: MapView? = null
+    val timedView: MapView get() = checkNotNull(mapView)
     private var controller: MapController? = null
     private var notice: OfflineMapNotice? = null
 

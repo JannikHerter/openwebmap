@@ -1,10 +1,18 @@
 package org.openwebmap.app
 
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.graphics.PointF
+import android.graphics.Rect
 import android.graphics.RectF
+import android.media.ImageReader
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
+import androidx.car.app.SurfaceContainer
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -19,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +36,8 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import org.openwebmap.app.car.CarMapRenderer
+import org.openwebmap.app.car.SurfaceMapRenderer
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.TrafficApi
@@ -55,6 +66,141 @@ class PerformanceBenchmark {
     }
 
     private fun ms(start: Long) = (System.nanoTime() - start) / 1e6
+
+    @Test
+    fun mapRanges() {
+        runBlocking {
+            val tape = ArchiveTape()
+            val container = withContext(Dispatchers.Main) {
+                AppContainer(
+                    app, httpOverride = FakeHttp(testContext), locationOverride = FakeLocation(COLOGNE),
+                    onlineOverride = true, offlineDirOverride = File(app.cacheDir, "range-trials"),
+                ).also {
+                    it.askForNotifications = false
+                    app.containerOverride = it
+                }
+            }
+            try {
+                for (scene in listOf("app", "auto")) {
+                    val target = tape.detailOffset(if (scene == "app") 13 else 15)
+                    for (n in 0..12) {
+                        for (after in if (n % 2 == 0) listOf(false, true) else listOf(true, false)) {
+                            val label = "$n-$scene-" + if (after) "after" else "before"
+                            val trial = tape.Trial(label, 120L, target)
+                            val server = "http://localhost:8080/$label"
+                            withContext(Dispatchers.Main) {
+                                container.settings.update {
+                                    it.copy(serverUrl = server, camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0), theme = ThemeChoice.LIGHT)
+                                }
+                                trial.install(container, after)
+                            }
+                            for (stage in listOf("cold", "warm")) {
+                                val initial = tape.blocks
+                                trial.reset()
+                                val measure: suspend (MapView, Long) -> Unit = { view, start ->
+                                    val ready = CompletableDeferred<MapLibreMap>()
+                                    view.getMapAsync { ready.complete(it) }
+                                    val map = ready.await()
+                                    val samples = ArrayList<Pair<Long, List<Int>>>()
+                                    fun nearbyRoads(): List<Int> {
+                                        val p = map.projection.toScreenLocation(LatLng(COLOGNE.lat, COLOGNE.lon))
+                                        val r = minOf(view.width, view.height) * 0.14f
+                                        val area = RectF(p.x - r, p.y - r, p.x + r, p.y + r)
+                                        return map.queryRenderedFeatures(area, "roads_minor", "roads_major", "roads_highway")
+                                            .map { it.geometry().hashCode() }.sorted()
+                                    }
+                                    val frames = MapView.OnDidFinishRenderingFrameWithStatsListener { full, _ ->
+                                        val now = System.nanoTime()
+                                        if (full) trial.fullFrame()
+                                        if ((stage == "warm" || trial.hasDetail()) && map.style != null) {
+                                            samples += now to nearbyRoads()
+                                        }
+                                    }
+                                    view.addOnDidFinishRenderingFrameListener(frames)
+                                    while (map.style?.getLayer("owm-route") == null) {
+                                        tape.checkOk()
+                                        frame()
+                                    }
+                                    settled(view) { map.triggerRepaint() }
+                                    suspend fun record(name: String, from: Long) {
+                                        val end = System.nanoTime()
+                                        view.removeOnDidFinishRenderingFrameListener(frames)
+                                        tape.checkOk()
+                                        val nearby = nearbyRoads()
+                                        val same = samples.firstOrNull { it.second.isNotEmpty() && it.second == nearby }
+                                        trial.visible(stage, from, same?.first, nearby.size, nearby.hashCode(), samples.size)
+                                        val rect = RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
+                                        val style = checkNotNull(map.style)
+                                        val signs = style.layers.map { it.id }.filter { it.startsWith("roads_shields") }
+                                        check(style.getSource("owm-shields") != null && signs.isNotEmpty())
+                                        val signCount = map.queryRenderedFeatures(rect, *signs.toTypedArray()).size
+                                        val roads = map.queryRenderedFeatures(rect, "roads_minor", "roads_major", "roads_highway")
+                                        val fingerprint = roads.map { it.geometry()?.toJson().hashCode() }.sorted().hashCode()
+                                        val poi = map.queryRenderedFeatures(rect, "pois").size
+                                        val buildings = map.queryRenderedFeatures(rect, "buildings").size
+                                        trial.report(name, end, from, "${roads.size} $signCount $fingerprint $poi $buildings ${map.cameraPosition.zoom}", initial)
+                                        check(roads.isNotEmpty() && signCount > 0)
+                                        if (n == 12 && name == "warm") {
+                                            val next = CompletableDeferred<Bitmap>()
+                                            map.snapshot { next.complete(it) }
+                                            map.triggerRepaint()
+                                            val image = withTimeoutOrNull(10_000) { next.await() }
+                                            if (image != null) withContext(Dispatchers.IO) { tape.snapshot("$label-$name", image) }
+                                        }
+                                    }
+                                    record(stage, start)
+                                }
+                                if (scene == "app") {
+                                    val start = System.nanoTime()
+                                    ActivityScenario.launch(MainActivity::class.java).use { activity ->
+                                        lateinit var main: MainActivity
+                                        activity.onActivity { main = it }
+                                        withContext(Dispatchers.Main) {
+                                            withTimeout(60_000) { measure(mapView(main), start) }
+                                        }
+                                    }
+                                } else withContext(Dispatchers.Main) {
+                                    val reader = ImageReader.newInstance(800, 480, PixelFormat.RGBA_8888, 3)
+                                    reader.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, Handler(Looper.getMainLooper()))
+                                    val ready = CompletableDeferred<Unit>()
+                                    val car = SurfaceMapRenderer(app)
+                                    car.listener = object : CarMapRenderer.Listener {
+                                        override fun onMapReady() { ready.complete(Unit) }
+                                        override fun onAreaChanged(width: Int, height: Int, area: Rect) {}
+                                        override fun onMovedByUser() {}
+                                        override fun onZoomedByUser(delta: Double, focus: PointF?) {}
+                                    }
+                                    try {
+                                        withTimeout(60_000) {
+                                            val start = System.nanoTime()
+                                            car.onSurfaceAvailable(SurfaceContainer(reader.surface, 800, 480, 160))
+                                            ready.await()
+                                            car.setStyle(false, server, "en")
+                                            car.onVisibleAreaChanged(Rect(300, 0, 800, 480))
+                                            car.setPadding(300, 0, 0, 0)
+                                            car.follow(COLOGNE, 0.0, 15.0, 45.0, false)
+                                            measure(car.timedView, start)
+                                        }
+                                    } finally {
+                                        car.destroy()
+                                        reader.setOnImageAvailableListener(null, null)
+                                        reader.close()
+                                    }
+                                }
+                                trial.drain()
+                            }
+                        }
+                    }
+                }
+                tape.log("DONE ${tape.blocks} static ranges downloaded once")
+            } finally {
+                withContext(Dispatchers.Main) {
+                    container.scope.cancel()
+                    app.containerOverride = null
+                }
+            }
+        }
+    }
 
     @Test
     fun replay() {

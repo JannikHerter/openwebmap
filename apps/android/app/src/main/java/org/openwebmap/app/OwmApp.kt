@@ -125,9 +125,12 @@ class AppContainer(
     val archiveVersions: ArchiveVersions by lazy { ArchiveVersions.of(context) }
 
     /** The one HTTP client of every map view (phone and car): see `mapHttpClient` and `ContourCalls`. */
-    val mapHttp: Call.Factory by lazy { ContourCalls(mapHttpClient({ settings.serverUrl }, archiveVersions)) { terrainDem(http) } }
+    var testMapHttp: Call.Factory? = null
+    private val regularMapHttp: Call.Factory by lazy { ContourCalls(mapHttpClient({ settings.serverUrl }, archiveVersions)) { terrainDem(http) } }
+    val mapHttp: Call.Factory get() = testMapHttp ?: regularMapHttp
 
     fun startHeaders(): Job? {
+        if (testMapHttp != null && settings.serverUrl.endsWith("-before")) return null
         val server = settings.serverUrl
         if (server.isEmpty() || offlineActive) return null
         return scope.launch(Dispatchers.IO) {
