@@ -832,10 +832,16 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   again at junctions and their ends often miss each other by more than 5 m, so the angles
   mislead. The lines that walk more than 0.5 km over ground they covered before (1,495 routes,
   ~2,000 km of it) are mostly right: lollipops, out along a stem, round the loop and back.
-- **In memory.** The lines as typed arrays and a grid of 0.01° cells over their box, built in
-  passes straight into typed arrays (`apps/transit/src/hikes.ts` `HikingRoutes`): ~100 MB
-  live, loaded in ~1.2 s, a lookup under 1 ms. As objects they took 550 MB; built with lists of
-  numbers, the start alone peaked at 570 MB, over the container's limit.
+- **In memory.** `HikingRoutes` indexes runs of segments in a sparse grid of 0.01° cells.
+  The builder writes one route per line inside the same JSON array. Both readers can
+  read both files. With the new layout the service keeps the encoded lines and decodes
+  coordinates and distances on demand. The cache holds up to 5,000 routes or 250,000
+  points, whichever comes first, with room for one oversized route by itself.
+  In a December 2026 comparison on 34,538 routes, all 626,271 hits from 103,614 searches
+  matched in order. Process RSS after loading fell from 247 to 131 MB, after lookups
+  from 324 to 313 MB and at peak through reload from 430 to 331 MB (decimal MB, Node 24,
+  index alone). Cache misses can cost more CPU. The full service still needs a separate
+  memory check when expanding coverage.
 - `GET /api/transit/v1/hikes?lat&lon&time[&min][&max][&travel][&mintravel]`: from the 2
   nearest stops (one per name, within a 20 min walk) MOTIS' one-to-all gives every stop a trip
   reaches within `travel` (≤ 3 h; `onetoall_max_travel_minutes: 180` and
@@ -866,9 +872,9 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   `node:http`, not `fetch` (Node 24's undici fails an assertion that ends the process when a
   large answer ends with the connection, as MOTIS' do: no Content-Length), and its stops are
   parsed one by one as they arrive, keeping only id, name and position.
-- **Memory.** With the routes the service needs `TRANSIT_MEMORY=768m` (the compose files' box
-  sizes): its heap is capped at 256 MB, the routes' arrays are ~70 MB outside it. It starts at
-  344 MB; three 2–3 h discoveries at once took it to 430 MB. The terrain lookups add ~85 MB
+- **Memory.** The service keeps `TRANSIT_MEMORY=768m` and a 256 MiB V8 heap. With the
+  earlier index it started at 344 MB and three 2–3 h discoveries at once took it to
+  430 MB. The terrain lookups added ~85 MB
   (RSS after 900 route lookups with Stages, stable after the first 300: 437 against 353 MB
   without; the last 16 decoded tiles, ~1.3 MB each, and what malloc keeps of the decoding).
 - **Web** (`outing/HikesPanel.tsx`, the "Hikes" chip; a hiking route's popup has "Stages by

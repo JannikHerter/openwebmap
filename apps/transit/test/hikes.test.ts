@@ -1,6 +1,9 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
-import { distanceM, type LatLon } from "../src/geo.ts";
+import { distanceM, type LatLon, METRES_PER_DEG_LAT } from "../src/geo.ts";
 import {
   candidates,
   climb,
@@ -117,6 +120,153 @@ describe("HikingRoutes", () => {
   it("skips rows without a line", () => {
     expect(new HikingRoutes([{ id: "r1" } as HikingRouteRow, ...ROUTES]).size).toBe(1);
   });
+
+  it("finds route 65,537 across an ocean of empty cells", { timeout: 60_000 }, () => {
+    const short = {
+      ...line(0, 1, "r0", "Nearby"),
+      line: encodePolyline(
+        [
+          [-150, -31],
+          [-149.99, -31],
+        ],
+        5,
+      ),
+    };
+    const rows = Array.from({ length: 65_536 }, (_, i) => ({ ...short, id: `r${i}` }));
+    rows.push(line(0, 1, "r65536", "Here"));
+    const routes = new HikingRoutes(rows);
+    expect(routes.size).toBe(65_537);
+    expect([...routes.near(along(0.1), 100).keys()]).toEqual([65_536]);
+    expect(routes.route("r65536")?.name).toBe("Here");
+  });
+
+  it("indexes a line past 32,767 points and the next route", { timeout: 60_000 }, () => {
+    const points = Array.from({ length: 32_780 }, (_, i): [number, number] => [
+      -1 + i * 0.0001,
+      -0.16,
+    ]);
+    const long = { id: "long", name: "Long", line: encodePolyline(points, 5), lengthM: 365_000 };
+    const routes = new HikingRoutes([long, ...ROUTES]);
+    for (const i of [1, 255, 256, 257, 32_769, points.length - 1]) {
+      const [lon, lat] = points[i] as [number, number];
+      const hit = routes.near({ lon, lat }, 1).get(0);
+      expect(hit?.offM).toBeLessThan(0.1);
+      expect(hit?.alongM).toBeCloseTo(i * 11.12, -3);
+    }
+    expect([...routes.near(along(8), 50).keys()]).toEqual([1]);
+  });
+
+  it("finds all 256 segments in a cell, including the next range after a cache eviction", () => {
+    const points = Array.from({ length: 270 }, (_, i): [number, number] => [
+      0.001 + 0.00002 * i,
+      0.003,
+    ]);
+    const row = { id: "r", name: "R", line: encodePolyline(points, 5), lengthM: 600 };
+    const others = Array.from({ length: 5_001 }, (_, i) => line(0, 1, `x${i}`, "Far away"));
+    const routes = new HikingRoutes([row, ...others]);
+    // Inside segment 256, then on the last point of the following range.
+    const query = () =>
+      [0.00611, 0.00638].map((lon) => routes.near({ lon, lat: 0.003 }, 0.5).get(0));
+    const before = query();
+    expect(before.map((hit) => Math.round(hit?.alongM ?? 0))).toEqual([568, 598]);
+    for (const other of others) routes.route(other.id);
+    expect(query()).toEqual(before);
+  });
+
+  it("keeps the first equal hit on a retraced line, including the exact search radius", () => {
+    const row = {
+      id: "return",
+      name: "Out and back",
+      line: encodePolyline(
+        [
+          [-0.02, 0],
+          [0.02, 0],
+          [-0.02, 0],
+        ],
+        5,
+      ),
+      lengthM: 8_896,
+    };
+    const routes = new HikingRoutes([row]);
+    const p = { lon: 0, lat: 0.01 };
+    const radius = p.lat * METRES_PER_DEG_LAT;
+    const hit = routes.near(p, radius).get(0);
+    expect(hit?.offM).toBe(radius);
+    expect(hit?.alongM).toBeCloseTo(2_224, -1);
+    expect(routes.near(p, radius - 0.01).size).toBe(0);
+  });
+
+  it("handles huge jumps without filling a continent of cells and bounds polar searches", () => {
+    const row = {
+      id: "r",
+      name: "R",
+      line: encodePolyline(
+        [
+          [-120, -40],
+          [120, 40],
+          [120.01, 40],
+        ],
+        5,
+      ),
+      lengthM: 10_000_000,
+    };
+    const routes = new HikingRoutes([row]);
+    expect(routes.near({ lon: 0, lat: 0 }, 1).get(0)?.offM).toBeLessThan(0.1);
+    expect(routes.near({ lon: 120.01, lat: 40 }, 1).get(0)?.offM).toBeLessThan(1);
+    expect(routes.near({ lon: 0, lat: 90 }, 600).size).toBe(0);
+  });
+
+  it("merges large jumps in cell and segment order, preserving tied hits and route order", () => {
+    const row = (id: string, points: [number, number][]) => ({
+      id,
+      name: id,
+      line: encodePolyline(points, 5),
+      lengthM: 320_000,
+    });
+    const p = { lon: 0, lat: 0 };
+    const retraced = row("r", [
+      [0, 0],
+      [1, 1],
+      [0.2, 0],
+      [0, 0],
+      [0.02, 0],
+    ]);
+    expect(new HikingRoutes([retraced]).near(p, 600).get(0)).toEqual({ alongM: 0, offM: 0 });
+    const jump = row("a", [
+      [0, 0],
+      [1, 1],
+    ]);
+    const short = row("b", [
+      [0, 0],
+      [0.02, 0],
+    ]);
+    const firstCell = row("c", [
+      [-0.01, 0],
+      [0, 0],
+    ]);
+    const routes = new HikingRoutes([jump, short, firstCell]);
+    expect([...routes.near(p, 600).keys()]).toEqual([2, 0, 1]);
+  });
+
+  it("reads compact and one-route-per-line JSON identically, even after the file changes", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "hikes-"));
+    try {
+      const file = join(dir, "hiking-routes.json");
+      const rows = [...ROUTES, line(0, 20, "r2", 'Δρομή\n"a",\u2028𐍈')];
+      await writeFile(file, JSON.stringify({ routes: rows }));
+      const compact = await HikingRoutes.load(file);
+      await writeFile(file, `{"routes":[\n${rows.map((r) => JSON.stringify(r)).join(",\n")}\n]}`);
+      const indexed = await HikingRoutes.load(file);
+      await writeFile(file, '{"routes":[\n\n]}');
+      expect((await HikingRoutes.load(file)).size).toBe(0);
+      expect(indexed.size).toBe(2);
+      expect(indexed.route("r2")?.name).toBe(rows[1]?.name);
+      expect(indexed.near(along(10), 600)).toEqual(compact.near(along(10), 600));
+      expect([...indexed.near(along(10), 600).keys()]).toEqual([0, 1]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("discoverHikes", () => {
@@ -144,6 +294,16 @@ describe("discoverHikes", () => {
     expect(motis.calls[0]?.stopId).toBe("H");
     expect(Math.abs((motis.calls[0]?.time ?? 0) - (t + walkS * 1000))).toBeLessThan(5000);
     expect(motis.calls[0]?.maxMinutes).toBeCloseTo((3 * 3600 - walkS) / 60, 0);
+  });
+
+  it("keeps MOTIS order on a tie even when the western stop is looked up first", async () => {
+    const { deps, motis } = setup();
+    motis.oneToAll = async () => [
+      { stop: stop("East", 20), minutes: 40 },
+      { stop: stop("West", 0), minutes: 40 },
+    ];
+    const [stage] = await discoverHikes(deps, HOME, new Date(), MIN_S, 6 * 3600, 3 * 3600);
+    expect([stage?.from.name, stage?.to.name]).toEqual(["East", "West"]);
   });
 
   it("starts out of town when asked to: no Stage from a stop reached sooner", async () => {
@@ -236,6 +396,21 @@ describe("discoverHikes", () => {
       ["A", "B"],
       ["B", "A"],
     ]);
+  });
+
+  it("keeps the order of tied pairs when reserving a height lookup for a longer stretch", () => {
+    const stops = [0, ...Array.from({ length: 30 }, (_, i) => 2100 + i), 4100].map((alongM) => ({
+      stopId: String(alongM),
+      name: String(alongM),
+      ...along(alongM / KM),
+      alongM,
+      offM: 0,
+    }));
+    const score = (a: { alongM: number }) => (a.alongM === 0 ? 1 : Number.POSITIVE_INFINITY);
+    const best = (mode: "discovery" | "route") =>
+      candidates(0, stops, 0, 7200, score, mode).map((c) => c.to.alongM);
+    expect(best("discovery")).toEqual([2100, 2101, 2102]);
+    expect(best("route")).toEqual([...Array.from({ length: 23 }, (_, i) => 2100 + i), 4100]);
   });
 
   it("finds nothing without a stop to start from", async () => {
