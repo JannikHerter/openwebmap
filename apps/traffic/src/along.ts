@@ -1,20 +1,48 @@
-import type { Position } from "@openwebmap/shared";
+import type { BBox, Position } from "@openwebmap/shared";
+
+type Node = { box: BBox } & ({ left: Node; right: Node } | { start: number; end: number });
+
+/** Split in route order. The two halves share a vertex, but no segment. */
+function build(line: Position[], start: number, end: number, padX: number, padY: number): Node {
+  if (end - start <= 4) {
+    let west = Infinity;
+    let south = Infinity;
+    let east = -Infinity;
+    let north = -Infinity;
+    for (let i = start; i <= end; i++) {
+      const p = line[i] as Position;
+      west = Math.min(west, p[0]);
+      south = Math.min(south, p[1]);
+      east = Math.max(east, p[0]);
+      north = Math.max(north, p[1]);
+    }
+    return { box: [west - padX, south - padY, east + padX, north + padY], start, end };
+  }
+  const mid = Math.floor((start + end) / 2);
+  const left = build(line, start, mid, padX, padY);
+  const right = build(line, mid, end, padX, padY);
+  const a = left.box;
+  const b = right.box;
+  return {
+    box: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])],
+    left,
+    right,
+  };
+}
 
 /**
- * "Is this near the route?" for many points against one long line: the line's segments in a
- * grid of ~1 km cells, so each point is checked against the few segments around it, not all
- * of them. Pure, unit-tested.
+ * Adjacent route segments usually stay close together. A tree of padded bounding boxes
+ * lets a point skip whole stretches of the route. Each segment belongs to one leaf even
+ * for a 5 km detour, where a grid would copy it into many cells.
  */
-const CELL = 0.01;
-
 export class LineIndex {
-  private readonly cells = new Map<string, number[]>();
+  private readonly root: Node;
   private readonly line: Position[];
   private readonly withinM: number;
   private readonly kx: number;
   private readonly ky = 110_540;
   /** The line's bbox padded by `withinM`: anything outside can't be near. */
-  readonly bbox: [number, number, number, number];
+  readonly bbox: BBox;
 
   /** `line` needs two points or more. */
   constructor(line: Position[], withinM: number) {
@@ -22,29 +50,8 @@ export class LineIndex {
     this.withinM = withinM;
     const lat0 = ((line[0]?.[1] ?? 50) * Math.PI) / 180;
     this.kx = 111_320 * Math.cos(lat0);
-    const padX = withinM / this.kx;
-    const padY = withinM / this.ky;
-    const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let i = 0; i + 1 < line.length; i++) {
-      const a = line[i] as Position;
-      const b = line[i + 1] as Position;
-      const x0 = Math.min(a[0], b[0]) - padX;
-      const x1 = Math.max(a[0], b[0]) + padX;
-      const y0 = Math.min(a[1], b[1]) - padY;
-      const y1 = Math.max(a[1], b[1]) + padY;
-      box[0] = Math.min(box[0], x0);
-      box[1] = Math.min(box[1], y0);
-      box[2] = Math.max(box[2], x1);
-      box[3] = Math.max(box[3], y1);
-      for (let x = Math.floor(x0 / CELL); x <= Math.floor(x1 / CELL); x++)
-        for (let y = Math.floor(y0 / CELL); y <= Math.floor(y1 / CELL); y++) {
-          const key = `${x}:${y}`;
-          const list = this.cells.get(key);
-          if (list) list.push(i);
-          else this.cells.set(key, [i]);
-        }
-    }
-    this.bbox = box;
+    this.root = build(line, 0, line.length - 1, withinM / this.kx, withinM / this.ky);
+    this.bbox = this.root.box;
   }
 
   /** Whether `p` lies within `withinM` of the line. */
@@ -53,9 +60,15 @@ export class LineIndex {
   }
 
   nearLonLat(lon: number, lat: number): boolean {
-    const segments = this.cells.get(`${Math.floor(lon / CELL)}:${Math.floor(lat / CELL)}`);
-    if (!segments) return false;
-    for (const i of segments) {
+    return this.nearNode(this.root, lon, lat);
+  }
+
+  private nearNode(node: Node, lon: number, lat: number): boolean {
+    const box = node.box;
+    if (lon < box[0] || lon > box[2] || lat < box[1] || lat > box[3]) return false;
+    if ("left" in node)
+      return this.nearNode(node.left, lon, lat) || this.nearNode(node.right, lon, lat);
+    for (let i = node.start; i < node.end; i++) {
       const a = this.line[i] as Position;
       const b = this.line[i + 1] as Position;
       const ax = (lon - a[0]) * this.kx;
