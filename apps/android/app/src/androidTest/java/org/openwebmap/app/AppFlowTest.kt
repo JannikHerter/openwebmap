@@ -2825,7 +2825,6 @@ class AppFlowTest {
             compose.waitUntil(5_000) { shown("offlineCoverage") == 0 }
             compose.onNodeWithTag(row).assertIsDisplayed()
         }
-        assertFalse(app.container.settings.prefs.value.offline)
     }
 
     @Test

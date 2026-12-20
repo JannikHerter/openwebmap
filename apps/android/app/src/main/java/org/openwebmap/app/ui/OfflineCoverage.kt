@@ -122,6 +122,10 @@ private fun CoverageMap(boxes: List<BBox>, json: String) {
                     map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds.build(), padding))
                     project()
                     map.addOnCameraMoveListener { project() }
+                    // Rotation and folding can resize the map without moving its camera.
+                    addOnLayoutChangeListener { _, l, t, r, b, oldL, oldT, oldR, oldB ->
+                        if (r - l != oldR - oldL || b - t != oldB - oldT) project()
+                    }
                 }
             }
         }
