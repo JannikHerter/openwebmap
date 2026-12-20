@@ -52,7 +52,7 @@ interface Http {
 
 /**
  * In the context of a route request that nobody is waiting for and that can take the router
- * seconds (Router.kt `isLongSearch`). The gateway runs two of those at once and queues the
+ * seconds (Router.kt `isLongSearch`). The gateway runs a few of those at once and queues the
  * rest (infra/caddy/Caddyfile), so such an answer may be late without the server being down.
  */
 object BackgroundSearch : CoroutineContext.Element, CoroutineContext.Key<BackgroundSearch> {

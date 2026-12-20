@@ -372,8 +372,8 @@ transit service. Two of the six threads are always left for it.
   threads, the queue protects nobody. With four threads and two searches, a cyclist who is alone
   waits about 1.5 s longer for the alternatives (9.2 instead of 7.7 s).
 - The two extra threads cost Valhalla 0.2 GB of memory when idle and 0.4 GB under load (0.43
-  instead of 0.23, 0.71 instead of 0.31, after about 100 long searches). Where that is too much: `VALHALLA_THREADS=4` and
-  `VALHALLA_BACKGROUND_SEARCHES=2`.
+  instead of 0.23, 0.71 instead of 0.31, after about 100 long searches). Where that is too
+  much: `VALHALLA_THREADS=4` and `VALHALLA_BACKGROUND_SEARCHES=2`.
 - The gateway stops a search that has run for 15 s, as the clients did. They wait up to 45 s,
   because the time in the queue comes on top.
 - A search whose client hangs up leaves the queue, or is stopped if it runs.
@@ -526,6 +526,10 @@ on the box (which would compile Rust and bundle the app next to the running serv
   service whose image changed is recreated; since PR #155 that includes Valhalla (our
   image with jemalloc), which answers again ~2 s after its start (the tiles stay in the
   page cache).
+- **A box whose `infra/.env` sets `VALHALLA_THREADS`**: since 2026-12-20 the gateway lets
+  four long searches run at once, for Valhalla's new default of six threads ([Router
+  queue](#router-queue)). Remove the line, or set `VALHALLA_BACKGROUND_SEARCHES` with it (2 for
+  four threads): otherwise one person's searches can still hold every thread, as before.
 - **The data a release needs first**: since 2026-12-10 the web app draws the road shields
   from `data/tiles/shields.pmtiles` (built from the basemap, [map-style.md](map-style.md#road-shields));
   without it the map has none. The tiles phase of every data update builds it; a box whose
