@@ -117,6 +117,14 @@ export function useTurnArrow(
     if (!map || !shape || !turn) return;
     const extent = turnExtent(shape, cum, turn, after);
     if (!extent) return;
+    // At a shallow fork, joining an outside lane back to the centreline
+    // would point across traffic. The painted arrows show which branch to take.
+    if (laneOffset) {
+      const { start, at, tip, sample } = extent;
+      const incoming = bearingDeg(sample(start), sample(at));
+      const outgoing = bearingDeg(sample(tip - 10), sample(tip));
+      if (Math.abs(((outgoing - incoming + 540) % 360) - 180) < 25) return;
+    }
     const ring = turnArrow(extent, laneOffset);
     map.addSource(ARROW, {
       type: "geojson",

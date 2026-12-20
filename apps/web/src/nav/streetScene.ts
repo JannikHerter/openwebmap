@@ -26,7 +26,9 @@ export function streetScene(
   const data: FeatureCollection = { type: "FeatureCollection", features: [] };
   const signs: { point: LngLat; limit?: number }[] = [];
   let laneOffset: number | undefined;
-  const first = pointAlong(shape, cum, at - 110).index;
+  // Keep the approach intact until even a long turn has cleared its tip.
+  const start = at - 170;
+  const first = pointAlong(shape, cum, start - 3).index;
   const sample = (m: number) => pointAlong(shape, cum, m, first).point;
   const across = (m: number, from: number, to: number) => {
     const [x, y] = sample(m);
@@ -44,16 +46,24 @@ export function streetScene(
     });
   }
   for (const [index, edge] of details.streets.entries()) {
-    if (edge.toM < at - 90) continue;
+    if (edge.toM < start) continue;
     if (edge.fromM > at + 400) break;
     const count = edge.lanes;
     const half = (count * LANE) / 2;
-    const from = Math.max(at - 90, edge.fromM);
+    const from = Math.max(start, edge.fromM);
     const to = Math.min(at + 400, edge.toM);
     const previous = details.streets[index - 1];
     const next = details.streets[index + 1];
     const before = previous?.toM === edge.fromM ? previous.lanes : 0;
     const after = next?.fromM === edge.toM ? next.lanes : 0;
+    const approach =
+      lanes &&
+      lanes.length === count &&
+      junction !== undefined &&
+      Math.abs(junction - edge.toM) < 1 &&
+      to - from >= 20
+        ? lanes
+        : undefined;
     // Let added lanes open out over the first few metres of a wider stretch.
     const row = (m: number) => {
       const point = across(m, edge.fromM, edge.toM);
@@ -61,15 +71,22 @@ export function streetScene(
       const width = Math.min(
         count,
         before >= 2 ? before + (count - before) * Math.min(1, (m - edge.fromM) / taper) : count,
-        after >= 2 ? after + (count - after) * Math.min(1, (edge.toM - m) / taper) : count,
+        !approach && after >= 2
+          ? after + (count - after) * Math.min(1, (edge.toM - m) / taper)
+          : count,
       );
       return (x: number) => point(count ? (x * width) / count : x);
     };
-    if (edge.signal && edge.toM >= at && edge.toM < at + 160) {
+    if (
+      edge.signal &&
+      edge.toM >= at &&
+      edge.toM < at + 160 &&
+      !(next?.fromM === to && next.limit)
+    ) {
       signs.push({ point: across(to, from, to)(Math.max(half, (after * LANE) / 2, 4) + 4) });
     }
     if (edge.limit && edge.fromM >= at && edge.fromM < at + 160)
-      signs.push({ point: row(from)(Math.max(half, 4) + 2), limit: edge.limit });
+      signs.push({ point: across(from, from, to)(Math.max(half, 4) + 2), limit: edge.limit });
     if (count < 2 || count > 10 || to <= from) continue;
     const rows: ReturnType<typeof row>[] = [];
     for (let m = from; m < to; m += 3) rows.push(row(m));
@@ -80,14 +97,6 @@ export function streetScene(
         ...rows.map((r) => r(offset + width / 2)).reverse(),
       ]);
     }
-    const approach =
-      lanes &&
-      lanes.length === count &&
-      junction !== undefined &&
-      Math.abs(junction - edge.toM) < 1 &&
-      to - from >= 20
-        ? lanes
-        : undefined;
     stripe(0, half * 2 + 0.9, approach ? ASPHALT : ROUTE);
     for (const side of [-half, half]) stripe(side, 0.28, "#ffffff");
     for (let i = 1; i < count; i++) {
@@ -122,23 +131,34 @@ export function streetScene(
             [0.24, 2],
             [0.24, -3],
           ]);
-        } else if (direction === "left" || direction === "right") {
-          const s = direction === "left" ? -1 : 1;
-          paint(
-            (
-              [
-                [-0.24, -3],
-                [-0.24, 1],
-                [0.55, 1],
-                [0.55, 2.4],
-                [1.55, 0.5],
-                [0.55, -1.4],
-                [0.55, 0],
-                [0.24, 0],
-                [0.24, -3],
-              ] as LngLat[]
-            ).map(([x, y]) => [x * s, y]),
-          );
+        } else if (direction === "uturn") {
+          paint([
+            [0.3, -3],
+            [0.3, 2],
+            [-0.5, 2],
+            [-0.5, 0],
+            [0, 0],
+            [-0.75, -2.5],
+            [-1.5, 0],
+            [-1, 0],
+            [-1, 3],
+            [0.8, 3],
+            [0.8, -3],
+          ]);
+        } else if (direction.endsWith("left") || direction.endsWith("right")) {
+          const s = direction.endsWith("left") ? -1 : 1;
+          const rise = direction.startsWith("slight") ? 2 : direction.startsWith("sharp") ? -2 : 0;
+          paint([
+            [-0.24 * s, -3],
+            [-0.24 * s, 1],
+            [0.55 * s, 1 + rise * 0.4],
+            [0.55 * s, 2.4 + rise * 0.4],
+            [1.55 * s, 0.5 + rise],
+            [0.55 * s, -1.4 + rise * 0.4],
+            [0.55 * s, rise * 0.4],
+            [0.24 * s, 0],
+            [0.24 * s, -3],
+          ]);
         }
       }
     }

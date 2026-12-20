@@ -1,5 +1,5 @@
-import { encodePolyline } from "@openwebmap/shared/polyline";
-import { cumulative, densify, distanceM, type LngLat } from "../lib/geo.ts";
+import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
+import { cumulative, densify, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { speechLocale } from "../lib/i18n.ts";
 import type { Maneuver, Route } from "./valhalla.ts";
@@ -160,6 +160,21 @@ export function speedLimitSpans(edges: NonNullable<TraceAttributes["edges"]>, of
 
 type RouteTrace = Pick<Route, "shape" | "costing" | "maneuvers">;
 
+/** Edge indices refer to the returned line. Valhalla may repeat a stop or
+ * drop points we added on straights. Reject a match onto a different road. */
+export function traceDistances(points: LngLat[], matched: LngLat[]) {
+  const route = cumulative(points);
+  const distances = cumulative(matched);
+  if (Math.abs((route.at(-1) ?? 0) - (distances.at(-1) ?? 0)) > 2) return;
+  let index = 0;
+  for (const [i, p] of matched.entries()) {
+    const here = pointAlong(points, route, distances[i] as number, index);
+    if (distanceM(p, here.point) > 2) return;
+    index = here.index;
+  }
+  return distances;
+}
+
 type RoadDetails = Pick<RouteDetails, "speedLimits" | "streets">;
 
 async function roadDetailsOf(
@@ -170,7 +185,8 @@ async function roadDetailsOf(
   const cum = cumulative(route.shape);
   // Start all lookups together. Read them in route order: matched edges can extend
   // into the next piece, and speedLimitAt takes the first span in an overlap.
-  const parts = chunkShape(route.shape).map(async ({ start, points }): Promise<RoadDetails> => {
+  const chunks = chunkShape(route.shape, undefined, stopShapeIndices(route.maneuvers));
+  const parts = chunks.map(async ({ start, points }): Promise<RoadDetails> => {
     const encoded = encodePolyline(points, 6);
     const data = await post<TraceAttributes>(
       "trace_attributes",
@@ -198,11 +214,13 @@ async function roadDetailsOf(
     ).catch(() => undefined);
     const offset = cum[start] ?? 0;
     const streets: Street[] = [];
-    // map_snap can return a different road. Its indices don't describe our line.
-    if (data?.shape === encoded) {
-      const distances = cumulative(points);
+    const distances =
+      data?.shape === encoded
+        ? cumulative(points)
+        : data?.shape && traceDistances(points, decodePolyline(data.shape, 6));
+    if (distances) {
       let previous: number | string | undefined;
-      for (const e of data.edges ?? []) {
+      for (const e of data?.edges ?? []) {
         const from = distances[e.begin_shape_index ?? -1];
         const to = distances[e.end_shape_index ?? -1];
         if (from === undefined || to === undefined || to <= from) continue;
@@ -260,7 +278,7 @@ interface OsrmTrace {
 async function lanesOf(route: RouteTrace, signal?: AbortSignal): Promise<Map<number, Lane[]>> {
   const lanes = new Map<number, Lane[]>();
   const results = await Promise.all(
-    chunkShape(route.shape).map(({ points }) =>
+    chunkShape(route.shape, undefined, stopShapeIndices(route.maneuvers)).map(({ points }) =>
       post<OsrmTrace>(
         "trace_route",
         {
