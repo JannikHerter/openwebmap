@@ -430,6 +430,8 @@ data class UiState(
     val routeLoad: RouteLoad = RouteLoad.IDLE,
     /** Public transport: the connections found. */
     val transit: TransitPlan? = null,
+    /** Requested origin of the transit result, including when no connection was found. */
+    val transitFrom: LngLat? = null,
     /** Earlier or later connections are being fetched. */
     val transitPaging: Boolean = false,
     /** The connection that is open (its legs are on the map). */
@@ -2612,12 +2614,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** The trip's places as far as they are known (my location: where the routes were asked from). */
-    fun tripPoints(): List<LngLat> {
-        val s = _ui.value
-        return listOfNotNull(s.from?.lngLat ?: routesFrom) + s.via.map { it.lngLat } + listOfNotNull(s.to?.lngLat)
-    }
-
     // ---- directions ---------------------------------------------------------------------------
 
     /**
@@ -3669,7 +3665,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val plan = s.transit ?: return
         val server = s.routeServer ?: return
         val cursor = (if (earlier) plan.earlierCursor else plan.laterCursor) ?: return
-        val from = transitFrom ?: return
+        val from = s.transitFrom ?: return
         val to = s.to ?: return
         if (s.transitPaging) return
         _ui.update { it.copy(transitPaging = true) }
@@ -3698,25 +3694,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Where the connections on the screen start (the position, or the chosen start). */
-    private var transitFrom: LngLat? = null
-
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
         try {
             val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
             val plan = c.computeForServer(server) { c.transit.plan(query) }
-            transitFrom = start
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
             _ui.update {
                 it.copy(
-                    transit = plan, routeServer = server, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
+                    transit = plan, transitFrom = start, routeServer = server, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )
             }
             if (found) fitTransit()
         } catch (e: TransitException) {
-            _ui.update { it.copy(transit = null, routeLoad = if (e.noRoute) RouteLoad.NO_ROUTE else RouteLoad.ERROR, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
+            _ui.update {
+                it.copy(
+                    transit = null, transitFrom = start, routeLoad = if (e.noRoute) RouteLoad.NO_ROUTE else RouteLoad.ERROR,
+                    modeTimes = it.modeTimes + (TRANSIT_TAB to null),
+                )
+            }
         }
     }
 
@@ -3925,7 +3922,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else it.copy(
                 routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList(), along = null,
                 optimizeLoad = Load.IDLE, ev = null,
-                transit = null, itinerary = null, transitPaging = false,
+                transit = null, transitFrom = null, itinerary = null, transitPaging = false,
             )
         }
         val mode = prefs.value.mode
@@ -3941,7 +3938,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val from = if (here != null && s.from?.isMyLocation == true) s.from.copy(lngLat = here) else s.from
             if (from != s.from || to != destination) _ui.update { it.copy(from = from, to = to) }
             val previous = if (refreshLocation && s.routeLoad == RouteLoad.READY) {
-                if (transit) transitFrom else routesFrom
+                if (transit) s.transitFrom else routesFrom
             } else null
             val start = from?.lngLat ?: here ?: previous ?: run {
                 if (!c.location.hasPermission) null

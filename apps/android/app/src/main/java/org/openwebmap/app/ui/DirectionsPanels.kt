@@ -159,6 +159,9 @@ internal fun clockSpan(context: Context, start: Long, end: Long, now: Long = Sys
     return if (far) "${DateFormat.getMediumDateFormat(context).format(Date(start))} $span" else "$weekday $span"
 }
 
+/** Transit only requests the two endpoints, even if the road trip has intermediate stops. */
+private fun UiState.uncoveredTransitCountry() = outsideTransitCoverage(listOfNotNull(transitFrom, to?.lngLat))
+
 @Composable
 internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, requestLocation: () -> Unit) {
     val prefs = tripPrefs(ui, settings)
@@ -258,7 +261,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         when {
             ui.routeLoad == RouteLoad.READY && prefs.transit -> {
                 // some trains of the neighbours' feeds may show: the country's own lines are missing
-                val uncovered = outsideTransitCoverage(vm.tripPoints())
+                val uncovered = ui.uncoveredTransitCountry()
                 if (uncovered != null) {
                     Text(
                         stringResource(if (uncovered == "be") R.string.transitPartlyBelgium else R.string.transitPartlyAustria),
@@ -277,7 +280,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 StatusRow(stringResource(if (prefs.transit) R.string.transitSearching else R.string.routing), loading = true)
             ui.routeLoad == RouteLoad.NO_ROUTE -> {
                 // (web: transit/coverage.ts: no Belgian or Austrian timetables yet)
-                val uncovered = if (prefs.transit) outsideTransitCoverage(vm.tripPoints()) else null
+                val uncovered = if (prefs.transit) ui.uncoveredTransitCountry() else null
                 StatusRow(
                     stringResource(
                         when {
