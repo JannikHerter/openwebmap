@@ -596,7 +596,7 @@ that file is missing (a fresh worktree), through `ANDROID_HOME`.
 cd apps/android
 ./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:testDebugUnitTest      # JVM tests: core, layout, Android Auto screens
-scripts/core-test.sh NavigationSessionTest   # one core test in ~30 s, no Gradle (#core-tests-without-gradle)
+scripts/core-test.sh NavigationSessionTest   # one core test without Gradle (#core-tests-without-gradle)
 ./gradlew :app:lintDebug              # warnings are errors
 adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -631,11 +631,9 @@ For repeatable map frame timings, search, routing, loading and navigation replay
 
 ### Core tests without Gradle
 
-A Gradle run is a heavy job: on the shared machine it waits for a slot
-(docs/development.md#shared-machine), which can take longer than the change. For the inner
-loop on `core/` (change a line, run its test) `scripts/core-test.sh` compiles core/ and the
-chosen tests with the Kotlin compiler from Gradle's cache and runs them with JUnit, without
-Gradle and without a slot:
+For the inner loop on `core/` (change a line, run its test), `scripts/core-test.sh` compiles
+core/ and the chosen tests with the Kotlin compiler from Gradle's cache and runs them with
+JUnit, without starting Gradle.
 
 ```bash
 apps/android/scripts/core-test.sh NavigationSessionTest          # a class (or org.openwebmap.app.core.nav.NavigationSessionTest)
@@ -643,7 +641,9 @@ apps/android/scripts/core-test.sh app/src/test/java/org/openwebmap/app/core/nav 
 apps/android/scripts/core-test.sh                                # every core test that runs here
 ```
 
-A cold compile takes about 20–30 s on an idle machine. Worktrees of one clone share compiled
+Run the script directly. On a cache miss it queues for an [Android slot](development.md#shared-machine)
+and checks the cache again when the slot opens. A cold compile takes about 20–30 s on an
+idle machine. Cache hits skip the queue. Worktrees of one clone share compiled
 jars in the common Git directory under `owm-cache/core-test`. The key includes the source
 files, compiler and libraries, options, script and Java version. JUnit always runs against
 the current checkout's resources. The script
