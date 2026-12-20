@@ -100,4 +100,15 @@ preferences) and never sent. On a place card
 without reviews, five stars stand in for the "write a review" link; a tap opens the form with
 that rating chosen.
 
+**The next street photo ahead** (web, `apps/web/src/street/ahead.ts`): a step needs a lookup at
+Panoramax (0.6–1.3 s, also for a picture next door) before its file can be asked for. So while
+one looks at a picture, the one the ↑ key would walk to is looked up, and its file loaded if
+it is a 360° picture (170–400 kB; a flat one's is 0.3–1.5 MB and waits for the step). The lookup
+starts once the picture is drawn and the view rests, the file once the sharp tiles in view are
+here. Turning another way, closing the viewer or hiding the page stops both. From each picture
+at most two lookups and two files are started, failures included (no retry: the step asks
+again). Nothing is fetched ahead with Save-Data, on a connection the browser calls slower than
+4g, or, where the browser doesn't say (Firefox, Safari), when the current file took over 3 s.
+The service asks Panoramax once for a picture wanted several times meanwhile.
+
 Caching: media 24 h, reviews 30 min, street pictures 6 h, coverage tiles in an LRU (in memory); images on disk.

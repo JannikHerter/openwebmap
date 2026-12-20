@@ -22,6 +22,15 @@ export interface View {
   fov: number;
 }
 
+/** How far a picture is: the sharp tiles come first, then whatever else there is to load. */
+export interface Rest {
+  id: string;
+  /** Drawn, and the view rests. */
+  still: boolean;
+  /** No sharp tile of the view is on its way. */
+  sharp: boolean;
+}
+
 const VERT = `attribute vec2 p; varying vec2 v; void main() { v = p; gl_Position = vec4(p, 0.0, 1.0); }`;
 const FRAG = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -135,6 +144,7 @@ export default function SphereView({
   onUnsupported,
   onError,
   onKey,
+  onRest,
 }: {
   picture: StreetPicture;
   view: View;
@@ -145,6 +155,8 @@ export default function SphereView({
   /** The picture didn't load. */
   onError: () => void;
   onKey?: (e: React.KeyboardEvent) => void;
+  /** The picture is drawn (a moment later), the view turns or rests, its tiles are here. */
+  onRest?: (rest: Rest) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glRef = useRef<Gl | undefined>(undefined);
@@ -155,6 +167,8 @@ export default function SphereView({
   const frame = useRef(0);
   const onViewRef = useRef(onView);
   onViewRef.current = onView;
+  const onRestRef = useRef(onRest);
+  onRestRef.current = onRest;
   /** Set while a picture is shown: loads the full-resolution tiles of a new view. */
   const viewTurned = useRef<(() => void) | undefined>(undefined);
 
@@ -295,6 +309,13 @@ export default function SphereView({
     const loaded = new Set<string>();
     let active = 0;
     const queue: Array<[number, number]> = [];
+    /** Drawn, and its sharp tiles asked for (a moment later). */
+    let settled = false;
+    let turning = false;
+    const report = () => {
+      if (!settled || abort.signal.aborted) return;
+      onRestRef.current?.({ id: picture.id, still: !turning, sharp: !active && !queue.length });
+    };
 
     const loadTiles = () => {
       if (!hd || !picture.tiles || abort.signal.aborted) return;
@@ -343,6 +364,7 @@ export default function SphereView({
           .finally(() => {
             active -= 1;
             pump();
+            if (!active) report();
           });
       }
     };
@@ -366,9 +388,10 @@ export default function SphereView({
         shown.current = { tex: texture(gl, source), heading, vspan };
         if (previous) gl.deleteTexture(previous);
         draw();
-        if (!picture.tiles || ctx.maxTexture < HD_WIDTH) return;
         timer = setTimeout(() => {
           if (abort.signal.aborted || !shown.current) return;
+          settled = true;
+          if (!picture.tiles || ctx.maxTexture < HD_WIDTH) return report();
           const width = HD_WIDTH;
           const height = Math.round((HD_WIDTH * img.naturalHeight) / img.naturalWidth);
           // start from the small picture, scaled up: tiles replace it where they arrive
@@ -382,6 +405,7 @@ export default function SphereView({
           shown.current = { ...shown.current, tex };
           hd = { tex, width, height };
           loadTiles();
+          report();
         }, HD_DELAY_MS);
       })
       .catch((err: Error) => {
@@ -396,7 +420,13 @@ export default function SphereView({
     let viewTimer: ReturnType<typeof setTimeout> | undefined;
     viewTurned.current = () => {
       clearTimeout(viewTimer);
-      viewTimer = setTimeout(loadTiles, 150);
+      turning = true;
+      report();
+      viewTimer = setTimeout(() => {
+        turning = false;
+        loadTiles();
+        report();
+      }, 150);
     };
     return () => {
       abort.abort();

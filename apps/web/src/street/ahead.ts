@@ -1,0 +1,171 @@
+import type { StreetPicture } from "@openwebmap/shared";
+
+/**
+ * The picture one would walk to next, fetched while one still looks at the current one, so the
+ * tap shows it at once: a lookup at Panoramax takes 0.6–1.3 s, and only its answer says where
+ * the picture is.
+ *
+ * Bounded, as most of it is for a tap that may never come: one at a time, and from the picture
+ * one stands in at most `MAX_AHEAD` lookups (~1 kB each) and as many 360° pictures
+ * (170–400 kB) are started, whichever way one turns. A failure counts too: it is never
+ * retried, the tap asks again. Flat pictures are only looked up: their files are 0.3–1.5 MB.
+ */
+const MAX_AHEAD = 2;
+
+/** A picture whose file took longer than this to show came over a slow connection. */
+const SLOW_MS = 3000;
+
+export interface Standing {
+  /** The picture one stands in. */
+  from: string;
+  /** The picture to walk to from here the way one looks: where it is looked up. */
+  url: string | undefined;
+  /** The current picture is drawn and the view rests: only then something is started. */
+  still: boolean;
+  /** The sharp tiles in view are here: they go before the next picture's file. */
+  sharp: boolean;
+}
+
+interface Entry {
+  url: string;
+  abort: AbortController;
+  data: Promise<StreetPicture | null>;
+  /** The answer, once it is here. */
+  found?: StreetPicture | null;
+  image?: HTMLImageElement;
+  /** The lookup or the picture's file is on its way. */
+  looking: boolean;
+  loading: boolean;
+}
+
+export class PictureAhead {
+  private from: string | undefined;
+  private entries: Entry[] = [];
+  private standing: Standing | undefined;
+  /** The picture stepped to: kept until the viewer has asked for it, the browser may drop it. */
+  private taken: Entry | undefined;
+  private images = 0;
+  private lookups = 0;
+  private readonly lookUp: (url: string, signal: AbortSignal) => Promise<StreetPicture | null>;
+  private readonly createImage: () => HTMLImageElement;
+
+  constructor(
+    lookUp: (url: string, signal: AbortSignal) => Promise<StreetPicture | null>,
+    createImage = () => new Image(),
+  ) {
+    this.lookUp = lookUp;
+    this.createImage = createImage;
+  }
+
+  /** Where one stands and looks now; undefined: nothing to fetch (a step, the page hidden). */
+  update(standing: Standing | undefined): void {
+    this.standing = standing;
+    // another way, or a step somewhere else: what is on its way isn't needed
+    for (const e of this.entries) if (e.url !== standing?.url) this.stop(e);
+    if (!standing) return;
+    if (standing.from !== this.from) {
+      this.from = standing.from;
+      this.entries = [];
+      this.letGo();
+      this.images = 0;
+      this.lookups = 0;
+    }
+    const entry = this.entries.find((e) => e.url === standing.url);
+    if (entry?.loading && !standing.sharp) this.stopImage(entry);
+    if (!standing.still || !standing.url) return;
+    if (entry) this.loadImage(entry);
+    else if (this.lookups < MAX_AHEAD) this.start(standing.url);
+  }
+
+  /**
+   * The answer for a picture one steps to, if it was looked up (or is being): the step waits
+   * for that request instead of making its own. `signal` then ends it.
+   */
+  take(url: string, signal: AbortSignal): Promise<StreetPicture | null> | undefined {
+    this.letGo();
+    const entry = this.entries.find((e) => e.url === url && !e.abort.signal.aborted);
+    if (!entry) return undefined;
+    // the step's from here on: the next `update` doesn't stop it. Its picture's file goes on
+    // loading too, the viewer's own request for it joins that one
+    this.entries = this.entries.filter((e) => e !== entry);
+    this.taken = entry;
+    signal.addEventListener("abort", () => entry.abort.abort());
+    return entry.data;
+  }
+
+  /** The viewer closes: nothing is loaded any more. */
+  close(): void {
+    this.update(undefined);
+    this.letGo();
+  }
+
+  private letGo(): void {
+    if (this.taken?.loading) this.stopImage(this.taken);
+    this.taken = undefined;
+  }
+
+  private start(url: string): void {
+    this.lookups += 1;
+    const abort = new AbortController();
+    const entry: Entry = {
+      url,
+      abort,
+      data: this.lookUp(url, abort.signal),
+      looking: true,
+      loading: false,
+    };
+    this.entries.push(entry);
+    entry.data
+      .then((found) => {
+        entry.found = found;
+        if (this.entries.includes(entry) && this.standing?.url === url) this.loadImage(entry);
+      })
+      // stays silent: the step asks again
+      .catch(() => {})
+      .finally(() => {
+        entry.looking = false;
+      });
+  }
+
+  private loadImage(entry: Entry): void {
+    if (!this.standing?.still || !this.standing.sharp || entry.image || this.images >= MAX_AHEAD)
+      return;
+    if (!entry.found?.panorama) return;
+    this.images += 1;
+    const image = this.createImage();
+    image.fetchPriority = "low";
+    image.decoding = "async";
+    const done = () => {
+      entry.loading = false;
+    };
+    image.onload = done;
+    image.onerror = done;
+    entry.image = image;
+    entry.loading = true;
+    image.src = entry.found.url;
+  }
+
+  private stop(entry: Entry): void {
+    if (entry.looking) entry.abort.abort();
+    if (entry.loading) this.stopImage(entry);
+  }
+
+  private stopImage(entry: Entry): void {
+    entry.loading = false;
+    if (entry.image) entry.image.src = "";
+    entry.image = undefined;
+  }
+}
+
+/**
+ * Whether to fetch ahead over this connection: not when the browser asks to save data or
+ * knows the connection as slow. Firefox and Safari don't say: there the time the current
+ * picture took to show (`tookMs`) tells.
+ */
+export function mayFetchAhead(tookMs: number): boolean {
+  const { connection, onLine } = navigator as Navigator & {
+    connection?: { saveData?: boolean; effectiveType?: string };
+  };
+  if (onLine === false || connection?.saveData) return false;
+  return connection?.effectiveType ? connection.effectiveType === "4g" : tookMs < SLOW_MS;
+}

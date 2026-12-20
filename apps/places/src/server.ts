@@ -231,7 +231,7 @@ export function createApp(
   app.use("/v1/forecast", compress());
   app.use("/v1/imagery/sources", compress());
   app.use("/v1/street/*", compress());
-  const street = new StreetPictures(deps);
+  const street = new StreetPictures({ ...deps, warm: (src) => deps.images.warm(src) });
   const streetTiles = new StreetTiles(deps.userAgent);
   const reviews = new Reviews(deps.userAgent, deps.fetchJson, deps.reviewMirror);
   app.use("/v1/reviews", compress());

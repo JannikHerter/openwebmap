@@ -1779,7 +1779,7 @@ test("street photos: a 360° picture on a sphere, walking, dates and the heading
     sourceUrl: "https://example.org/pic",
     ...extra,
   });
-  await page.route("**/test-pano.png", (route) =>
+  await page.route("**/test-pano*.png", (route) =>
     route.fulfill({ contentType: "image/png", body: PANO_PNG }),
   );
   const first = { picture: pano(here, { next: north, related: [older] }) };
@@ -1787,11 +1787,17 @@ test("street photos: a 360° picture on a sphere, walking, dates and the heading
   await page.route(`**/api/places/v1/street/${C}/${here.id}`, (route) =>
     route.fulfill({ json: first }),
   );
-  let walked = false;
+  let lookups = 0;
   await page.route(`**/api/places/v1/street/${C}/${north.id}`, (route) => {
-    walked = true;
-    return route.fulfill({ json: { picture: pano(north, { prev: here }) } });
+    lookups += 1;
+    return route.fulfill({
+      json: {
+        picture: pano(north, { prev: here, url: "/test-pano-north.png", author: "North" }),
+      },
+    });
   });
+  // the picture ahead: looked up and loaded while one still looks at the first
+  const ahead = page.waitForRequest("**/test-pano-north.png");
   await page.route(`**/api/places/v1/street/${C}/${older.id}`, (route) =>
     route.fulfill({ json: { picture: pano(older, { takenAt: older.takenAt }) } }),
   );
@@ -1811,9 +1817,12 @@ test("street photos: a 360° picture on a sphere, walking, dates and the heading
   // one arrow per way: north along the sequence (the older picture is the same spot)
   const arrow = dialog.getByRole("button", { name: "Walk north, 6 m" });
   await expect(dialog.locator(".street-arrow")).toHaveCount(1);
+  await ahead;
+  await expect(dialog).not.toContainText("© North");
   await arrow.click();
-  await expect.poll(() => walked).toBe(true);
   await expect(dialog.getByRole("button", { name: "Walk south, 6 m" })).toBeVisible();
+  await expect(dialog).toContainText("© North · CC BY-SA 4.0");
+  expect(lookups).toBe(1);
   // ↓ walks back, the way one came
   await sphere.focus();
   await page.keyboard.press("ArrowDown");
