@@ -197,6 +197,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val air by vm.air.collectAsStateWithLifecycle()
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
+    var snapshot by remember { mutableStateOf<org.openwebmap.app.core.model.Place?>(null) }
+    snapshot?.let { pin ->
+        LocationDialog(vm, pin, prefs.serverUrl, !ui.offline && ui.liveView == null) { snapshot = null }
+    }
     // the indoor maps' levels in view, and the one picked (web: IndoorLevels)
     var indoorLevels by remember { mutableStateOf(emptyList<String>()) }
     // (the same list until its rooms change: compared by reference, not polygon by polygon)
@@ -281,6 +285,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 // "Add a missing place": a tap puts its pin there, also on a label (web: MapInteractions)
                 if (vm.ui.value.panel == Panel.ADD_PLACE) return vm.moveAddPlace(at)
                 when (tap) {
+                    MapTap.MyLocation -> if (!navigating) snapshot = vm.locationSnapshot()
                     is MapTap.Event -> vm.openEvent(tap.id)
                     // not while the routes are being replaced (their cards can't be chosen either)
                     is MapTap.AlternativeRoute -> if (!keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)) vm.selectRoute(tap.index)

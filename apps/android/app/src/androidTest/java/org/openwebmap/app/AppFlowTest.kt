@@ -1,5 +1,6 @@
 package org.openwebmap.app
 
+import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
@@ -1417,6 +1418,55 @@ class AppFlowTest {
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
         compose.waitUntil(5_000) { vm.ui.value.place?.name == "Rudolfplatz" }
+    }
+
+    @Test
+    fun tappingTheBlueDotSharesOnlyTheFixAtTheTap() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 15.0)) }
+        launch()
+        val dot = dotOnScreen(org.maplibre.android.geometry.LatLng(COLOGNE.lat, COLOGNE.lon), "owm-me-dot")
+        val phone = app.container.location as FakeLocation
+        // A small movement within the dot's accuracy: share the raw fix, not the steadied dot.
+        runBlocking { phone.moveTo(LngLat(6.958321, 50.941312)) }
+        tapScreen(dot)
+        waitForText("50.941312, 6.958321")
+        val lookup = app.getString(R.string.lookupLocationAddress)
+        waitForText(lookup)
+        assertTrue(fakeHttp().reverseAsked.isEmpty())
+        compose.onNodeWithTag("placePanel").assertDoesNotExist()
+
+        runBlocking { phone.moveTo(TRAM_STOP) }
+        compose.onNodeWithText(lookup).performScrollTo().performClick()
+        waitForText("Domkloster 4")
+        val query = fakeHttp().reverseAsked.single()
+        assertEquals("6.958321", query["lon"])
+        assertEquals("50.941312", query["lat"])
+        saveScreen("location-snapshot")
+
+        // Intercept the chooser without handing the position to another app.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            var send: Intent? = null
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_CHOOSER) return null
+                send = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+                return Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null)
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        try {
+            compose.onNodeWithText(app.getString(R.string.shareLocationOnce)).performScrollTo().performClick()
+            compose.waitForIdle()
+            assertEquals(Intent.ACTION_SEND, monitor.send?.action)
+            assertEquals("${app.container.settings.serverUrl}/?place=6.958321,50.941312", monitor.send?.getStringExtra(Intent.EXTRA_TEXT))
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+        assertNull(app.container.live.state.value)
+        compose.onNodeWithText(app.getString(R.string.liveShare)).performScrollTo().performClick()
+        waitForTag("liveStart")
+        assertNull(app.container.live.state.value)
     }
 
     @Test

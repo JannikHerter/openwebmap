@@ -72,6 +72,7 @@ class FakeHttp(private val context: Context) : Http {
     }
 
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
+        if (path == "/api/search/reverse" && query.none { it.first == "osm_tag" }) reverseAsked += query.toMap()
         // (when it is sent, as a server would see it: one cancelled during the latency too)
         if (path.startsWith("/api/traffic/v1/")) query.firstOrNull { it.first == "bbox" }?.let { trafficBoxes += it.second }
         when (path) {
@@ -162,6 +163,7 @@ class FakeHttp(private val context: Context) : Http {
 
     /** The parameters of each nearby lookup (a category list) asked for, in order. */
     val nearbyAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+    val reverseAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
 
     /** The parameters of each search asked for, in order. */
     val searchAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()

@@ -153,6 +153,10 @@
     <string name="movePoint">%1$s verplaatsen</string>
     <string name="moveUp">Omhoog</string>
     <string name="myLocation">Mijn locatie</string>
+    <string name="shareLocationOnce">Deze locatie eenmalig delen</string>
+    <string name="lookupLocationAddress">Adres op de server opzoeken</string>
+    <string name="nearbyAddress">Adres in de buurt\n%1$s</string>
+    <string name="noNearbyAddress">Geen adres in de buurt gevonden.</string>
     <string name="plusCode">Pluscode</string>
     <string name="copyPlusCode">Pluscode kopiëren</string>
     <string name="plusCodeCopied">Pluscode gekopieerd</string>
