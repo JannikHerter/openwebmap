@@ -126,6 +126,8 @@
   "website": "Site web",
   "phone": "Téléphone",
   "openingHours": "Horaires d'ouverture",
+  "averageVisit": "Durée moyenne de visite · {duration}",
+  "visitSurvey": "{source} · enquête visiteurs {year} (PDF)",
   "openNow": "Ouvert",
   "openAt": "Ouvert à…",
   "openAtTime": "Ouvert {time}",

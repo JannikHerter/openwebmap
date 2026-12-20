@@ -134,6 +134,8 @@
   "website": "الموقع الإلكتروني",
   "phone": "الهاتف",
   "openingHours": "ساعات العمل",
+  "averageVisit": "متوسط مدة الزيارة · {duration}",
+  "visitSurvey": "استطلاع زوّار {source} لعام {year} (PDF)",
   "openNow": "مفتوح الآن",
   "openAt": "مفتوح في…",
   "openAtTime": "مفتوح {time}",

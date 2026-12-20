@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
-import { formatTime } from "../lib/format.ts";
+import { formatDuration, formatTime } from "../lib/format.ts";
 import { language, t } from "../lib/i18n.ts";
 import { isBuilding } from "../map/house.ts";
 import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
@@ -40,6 +40,7 @@ import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
 import { useSaved, withSaved } from "./saved.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
+import { visitSurvey } from "./visitSurvey.ts";
 import { zurichPoolId } from "./zurichPools.ts";
 
 /** "Wikipedia", or "Wikipedia (in German)" for a text in another language than the UI's. */
@@ -212,6 +213,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const addPhoto = addPhotoUrl(place);
   const address = cardAddress(place, media?.contact);
   const phones = cardPhones(place, media?.contact);
+  const survey = visitSurvey(place);
   const attributes = placeAttributes(tags);
   const email = tags.email ?? tags["contact:email"];
   const menu = menuUrl(tags);
@@ -460,6 +462,18 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
               ) : (
                 <span>{tags.opening_hours}</span>
               )}
+            </div>
+          </li>
+        ) : null}
+        {survey ? (
+          <li>
+            <Icon name="reach" />
+            <div>
+              {t("averageVisit", { duration: formatDuration(survey.averageMinutes * 60) })}
+              <br />
+              <a href={survey.url} target="_blank" rel="noopener noreferrer">
+                {t("visitSurvey", { source: survey.source, year: survey.year })}
+              </a>
             </div>
           </li>
         ) : null}

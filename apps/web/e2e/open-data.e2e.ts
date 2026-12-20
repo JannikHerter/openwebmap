@@ -758,6 +758,19 @@ test("Belgian gas stations show the official maximum prices", async ({ page }) =
   await expect(card.locator('a[href^="https://economie.fgov.be/"]').first()).toBeVisible();
 });
 
+test("Berlin Zoo's place card links its average visit to the dated visitor survey", async ({
+  page,
+}) => {
+  await page.goto("/?place=13.339231,52.508449&name=Berlin%20Zoo&osm=w9393789&cat=tourism%3Dzoo");
+  const row = page.locator(".place-details li").filter({ hasText: "Average visit · 3 h 40 min" });
+  const source = row.getByRole("link", { name: "Zoo Berlin visitor survey, 2024 (PDF)" });
+  await expect(source).toHaveAttribute(
+    "href",
+    /^https:\/\/www\.zoo-berlin\.de\/.*Jahresbericht2024\.pdf#page=68$/,
+    { timeout: 15_000 },
+  );
+});
+
 test("place card: Wikidata's address instead of the nearest street, phone, copy buttons", async ({
   page,
   context,

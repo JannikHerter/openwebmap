@@ -126,6 +126,8 @@
   "website": "Website",
   "phone": "Telefoon",
   "openingHours": "Openingstijden",
+  "averageVisit": "Gemiddelde bezoekduur · {duration}",
+  "visitSurvey": "{source} · bezoekersenquête {year} (PDF)",
   "openNow": "Nu geopend",
   "openAt": "Open om…",
   "openAtTime": "Open {time}",

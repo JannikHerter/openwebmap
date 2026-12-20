@@ -14,13 +14,13 @@ The sources in this table are fetched by `apps/places` and handed to the browser
 | Street photos (second source) | Wikimedia Commons files with `{{Pano360}}` (search `hastemplate:Pano360 nearcoord:`) | the file's licence (CC BY-SA, CC0…), shown per picture | Only when Panoramax has no 360° picture near the point: 2:1 files with a camera location within 30 m, else 150 m, compete with Panoramax's flat picture. Served as the 3840 px thumbnail through the image proxy; no heading, no neighbours, no tiles |
 | Street photo coverage | Panoramax vector tiles (`api.panoramax.xyz/api/map/{z}/{x}/{y}.mvt`, all instances; OSM-FR's `panoramax.openstreetmap.fr/api/map` when it fails) | as above | The "Street photos" map layer: sequences and pictures, z10–15, only tiles in our region; cached (LRU), 4 requests at a time |
 
-## Average visit length (Android)
+## Average visit length
 
 Zoo Berlin and Tierpark Berlin surveyed visitors at the exits from 13 May to 31 October
 2024. The [2024 annual report, pp. 68–69](https://www.zoo-berlin.de/fileadmin/zoo-berlin/downloads/Investor_Relations/Geschaeftsberichte/ZOO-TIERPARK-Jahresbericht2024.pdf#page=68)
-gives the same mean for each venue, 220 minutes. Android matches the zoo's own Wikidata
-ID (Q154828 or Q702771) and labels the average with the survey year and source. It makes
-no request for this information. Tapping the row opens the German PDF (24 MB).
+gives the same mean for each venue, 220 minutes. The web and Android place cards match
+`tourism=zoo` and the zoo's own Wikidata ID (Q154828 or Q702771). Both label the average
+with the survey year and source. Only following the link requests the German PDF (24 MB).
 
 We use the single numerical fact in our own words ([§ 2 UrhG](https://www.gesetze-im-internet.de/urhg/__2.html)).
 The [publisher's copyright notice](https://www.zoo-berlin.de/de/impressum) gives no open

@@ -126,6 +126,8 @@
   "website": "Web sitesi",
   "phone": "Telefon",
   "openingHours": "Açılış saatleri",
+  "averageVisit": "Ortalama ziyaret süresi · {duration}",
+  "visitSurvey": "{source} · {year} ziyaretçi anketi (PDF)",
   "openNow": "Şu anda açık",
   "openAt": "Açık olduğu saat…",
   "openAtTime": "{time} açık",
