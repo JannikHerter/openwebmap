@@ -94,15 +94,19 @@ internal fun RouteTimeLabels(map: MapLibreMap, ui: UiState, area: RectF, strings
             // Keep each label on its own line. Try the next point if a pin, another label
             // or the sheet is in the way. Route order keeps labels still on selection.
             labels.forEachIndexed { i, label ->
+                // In a narrow gap the line can pass through either end of the pill.
+                val offsets = floatArrayOf(label.width / 2f, gap, label.width - gap)
                 for (point in points[i]) {
                     val p = screen(point)
                     val box = RectF(0f, 0f, label.width.toFloat(), label.height.toFloat())
-                    box.offset(p.x - box.centerX(), p.y - box.centerY())
-                    if (!area.contains(box) || occupied.any { RectF.intersects(it, box) }) continue
-                    label.place(box.left.roundToInt(), box.top.roundToInt())
-                    box.inset(-gap, -gap)
-                    occupied.add(box)
-                    break
+                    for (offset in offsets) {
+                        box.offsetTo(p.x - offset, p.y - label.height / 2f)
+                        if (!area.contains(box) || occupied.any { RectF.intersects(it, box) }) continue
+                        label.place(box.left.roundToInt(), box.top.roundToInt())
+                        box.inset(-gap, -gap)
+                        occupied.add(box)
+                        return@forEachIndexed
+                    }
                 }
             }
         }

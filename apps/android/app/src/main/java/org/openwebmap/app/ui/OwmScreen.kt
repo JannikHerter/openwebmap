@@ -991,7 +991,10 @@ private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
             when (command) {
                 is CameraCommand.FlyTo -> c.flyTo(command.at, command.zoom)
                 is CameraCommand.JumpTo -> c.jumpTo(command.at, command.zoom)
-                is CameraCommand.Fit -> c.fit(command.box, margin, command.animate)
+                is CameraCommand.Fit -> {
+                    val ui = vm.ui.value
+                    c.fit(command.box, margin, command.animate, routePreview = ui.panel == Panel.DIRECTIONS && ui.routes.isNotEmpty())
+                }
                 CameraCommand.ResetNorth -> c.resetNorth()
                 is CameraCommand.ZoomBy -> c.zoomBy(command.delta)
                 is CameraCommand.Reveal -> c.reveal(command.at)
