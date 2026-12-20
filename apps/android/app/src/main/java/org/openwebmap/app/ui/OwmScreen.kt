@@ -379,9 +379,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             }
         }
         // A tap, Add point or Undo changes the committed line. Aim again on the next gesture.
-        val measureTarget = remember(controller, ui.panel, ui.measure) { mutableStateOf<LngLat?>(null) }
+        val measureTarget = remember(controller, ui.panel, ui.measure, windowWidthPx, windowHeightPx) { mutableStateOf<LngLat?>(null) }
         if (ui.panel == Panel.MEASURE && !navigating) {
-            controller?.let { map -> ui.measure?.let { MeasureOverlay(map, freeMap, it.last(), measureTarget) } }
+            controller?.let { map -> ui.measure?.let { MeasureOverlay(map, it.last(), measureTarget) } }
         }
         // the levels come with the tiles, which go on loading after the map stopped moving (and
         // anew at once when a panel changes what is free)

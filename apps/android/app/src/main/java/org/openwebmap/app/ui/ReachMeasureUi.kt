@@ -1,7 +1,6 @@
 package org.openwebmap.app.ui
 
 import android.graphics.PointF
-import android.graphics.RectF
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -116,17 +115,20 @@ fun ReachPanel(vm: AppViewModel, reach: ReachUi) {
 
 /** Project just the provisional leg each frame, leaving the committed sketch in MapLibre. */
 @Composable
-fun MeasureOverlay(controller: MapController, freeMap: RectF, last: LngLat, target: MutableState<LngLat?>) {
-    val aim = Offset(freeMap.centerX(), freeMap.centerY())
+fun MeasureOverlay(controller: MapController, last: LngLat, target: MutableState<LngLat?>) {
+    var aim by remember(target) { mutableStateOf(Offset.Zero) }
     var start by remember(target) { mutableStateOf(Offset.Zero) }
-    DisposableEffect(target, aim) {
+    DisposableEffect(target) {
         val map = controller.map
         val from = LatLng(last.lat, last.lon)
-        val point = PointF(aim.x, aim.y)
         fun update() {
+            // Zoom and rotation pivot around the padded centre, including the map buttons.
+            // Read the live projection here as the cached camera target can lag a drag.
+            val (left, top, right, bottom) = map.cameraPosition.padding ?: DoubleArray(4)
+            aim = Offset((map.width + left - right).toFloat() / 2, (map.height + top - bottom).toFloat() / 2)
             val p = map.projection.toScreenLocation(from)
             start = Offset(p.x, p.y)
-            target.value = controller.toLngLat(point)
+            target.value = controller.toLngLat(PointF(aim.x, aim.y))
         }
         // Opening the sheet also moves the camera. Only a gesture starts a preview.
         val gesture = MapLibreMap.OnCameraMoveStartedListener { reason ->
@@ -134,7 +136,6 @@ fun MeasureOverlay(controller: MapController, freeMap: RectF, last: LngLat, targ
         }
         val moving = MapLibreMap.OnCameraMoveListener { if (target.value != null) update() }
         val idle = MapLibreMap.OnCameraIdleListener { if (target.value != null) update() }
-        if (target.value != null) update()
         map.addOnCameraMoveStartedListener(gesture)
         map.addOnCameraMoveListener(moving)
         map.addOnCameraIdleListener(idle)
@@ -166,7 +167,10 @@ fun MeasureOverlay(controller: MapController, freeMap: RectF, last: LngLat, targ
 fun MeasurePanel(vm: AppViewModel, points: List<LngLat>, target: State<LngLat?>) {
     val committed = remember(points) { lineLength(points) }
     val format = remember(vm.strings.locale) {
-        NumberFormat.getNumberInstance(Locale.forLanguageTag(vm.strings.locale)).apply { maximumFractionDigits = 3 }
+        NumberFormat.getNumberInstance(Locale.forLanguageTag(vm.strings.locale)).apply {
+            minimumFractionDigits = 3
+            maximumFractionDigits = 3
+        }
     }
     val at = target.value
     // Keep metre precision while aiming and after adding, including across the kilometre mark.
