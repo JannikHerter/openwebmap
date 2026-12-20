@@ -9,6 +9,7 @@ import {
   DEFAULT_ROUTE_OPTIONS,
   distinctVia,
   fetchModeDuration,
+  fetchPlaceDuration,
   fetchRoutes,
   forgetTabRide,
   pickVia,
@@ -763,6 +764,17 @@ describe("fetchRoutes: wheelchair alternatives", () => {
       { findMore: true },
     );
 
+  it("only quotes a step-free trip reaching the place for a wheelchair", async () => {
+    const options = { ...DEFAULT_ROUTE_OPTIONS, wheelchair: true };
+    const time = (end = to) =>
+      fetchPlaceDuration(from, end, "pedestrian", options, new AbortController().signal);
+    answer(muenster.trip);
+    expect(await time()).toBe(muenster.trip.summary.time);
+    expect(await time([to[0] + 0.02, to[1]])).toBeNull();
+    answer(stepped(muenster.trip));
+    expect(await time()).toBeNull();
+  });
+
   it("drops alternatives over steps, and answers that can't be read leave the others", async () => {
     const bodies = answer(muenster.trip);
     const found = await routes();
@@ -891,6 +903,14 @@ describe("fetchRoutes: no path to a stop", () => {
       },
     ],
   };
+
+  it("doesn't quote a place time by moving the truck stop or ignoring restrictions", async () => {
+    const asked = answer((r) => r.nearby.length > 0 || !!r.through || !r.timed);
+    await expect(
+      fetchPlaceDuration(berlinHbf, potsdamHbf, "auto", truck, new AbortController().signal),
+    ).rejects.toMatchObject({ noRoute: true });
+    expect(asked).toEqual([{ timed: true, nearby: [] }]);
+  });
 
   it("a truck starts and ends on a road nearby it may use", async () => {
     const asked = answer((r) => r.nearby.length === 2);
