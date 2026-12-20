@@ -523,6 +523,25 @@ class AppFlowTest {
         compose.waitUntil(5_000) { app.container.places.places.value.saved.first().label == PlaceLabel.HOME }
     }
 
+    @Test
+    fun seasonalHoursShowTheStatusAndOpenTheWeekOnThePlaceCard() {
+        org.junit.Assume.assumeFalse("recorded Berlin Zoo hours", live)
+        launch()
+        val model = vm()
+        val hours = "Oct 28-Feb 25 Mo-Su,PH 09:00-16:30; Feb 26-Mar 24 Mo-Su,PH 09:00-18:00; " +
+            "Mar 26-Sep 22 Mo-Su,PH 09:00-18:30; Sep 23-Oct 27 Mo-Su,PH 09:00-18:00"
+        val zoo = Place(
+            "W9393789", "Berlin Zoo", LngLat(13.3392306, 52.5084494), address = "Hardenbergplatz 8, 10787 Berlin",
+            category = "tourism=zoo", tags = mapOf("opening_hours" to hours),
+        )
+        compose.runOnIdle { model.showPlace(zoo) }
+        waitForTag("openState")
+        scrollToInSheet("openState").assert(hasText("·", substring = true))
+        saveScreen("seasonal-hours")
+        tap(hasText("Oct 28-Feb 25", substring = true))
+        waitForTag("weekHours")
+    }
+
     /** Failed 9 of 10 times on the Android 11 phone before `closeStrayKeyboard` (MainActivity). */
     @Test
     @RealKeyboard("a keyboard that comes up after the search field has gone")
