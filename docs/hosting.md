@@ -1048,8 +1048,9 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   numbers only.
 - **No Node on the box:** `download-addresses.sh` runs in a `node:24-bookworm` container
   (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
-  (Node's heap 2.5 GB: the converter keeps a set of the addresses it has seen). A register
-  that fails keeps its previous conversion on the box; when it has none, the job fails
+  with a 2.5 GB Node heap. The converter keeps duplicate keys in a temporary SQLite
+  database under `data/addresses`. A register that fails keeps its previous conversion
+  on the box. When it has none, the job fails
   before the import and the live index stays, for the same reason as above: the index would
   be staged without that register's house numbers and pass the swap's check (2026-12-11:
   Berlin's, [addresses.md](data-sources/addresses.md#production)).
