@@ -1,17 +1,16 @@
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { formatAgo, formatTime } from "../lib/format.ts";
-import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
-import { decryptPosition, importKey, type LivePosition } from "./crypto.ts";
+import type { LivePosition } from "./crypto.ts";
 import { currentLive, NoLocationError, startLive, stopLive, subscribeLive } from "./session.ts";
+import { watchLive } from "./viewer.ts";
 
 const DURATIONS = [15, 60, 240];
-const POLL_MS = 10_000;
 
 export const canShareLive = () => "geolocation" in navigator && "subtle" in crypto;
 
@@ -278,10 +277,11 @@ export function useViewingLive(): boolean {
   );
 }
 
-/** Someone's shared live location on the map, updated every 10 seconds. */
+/** Someone's shared live location on the map. */
 export function LiveViewer() {
   const map = useMap();
   const [position, setPosition] = useState<LivePosition>();
+  const [now, setNow] = useState(Date.now);
   const [status, setStatus] = useState<"loading" | "live" | "ended" | "invalid">("loading");
   const [closed, setClosed] = useState(false);
   const marker = useRef<maplibregl.Marker | undefined>(undefined);
@@ -307,37 +307,14 @@ export function LiveViewer() {
 
   useEffect(() => {
     if (!opened || closed) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      const key = await importKey(opened.key);
-      if (!key) return setStatus("invalid");
-      try {
-        const res = await fetch(`/api/places/v1/live/${encodeURIComponent(opened.id)}`, {
-          signal: withTimeout(),
-        });
-        if (res.status === 404) return !cancelled && setStatus("ended");
-        if (res.ok) {
-          const blob = (await res.json()) as { iv?: string; data?: string };
-          if (blob.iv && blob.data) {
-            const p = await decryptPosition(key, { iv: blob.iv, data: blob.data });
-            if (!p) return !cancelled && setStatus("invalid");
-            if (!cancelled) {
-              setPosition(p);
-              setStatus("live");
-            }
-          }
-        }
-      } catch {
-        // try again with the next poll
+    return watchLive(opened, (result) => {
+      setNow(Date.now());
+      if (typeof result === "string") setStatus(result);
+      else if (result) {
+        setPosition(result);
+        setStatus("live");
       }
-      if (!cancelled) timer = setTimeout(() => void poll(), POLL_MS);
-    };
-    void poll();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
+    });
   }, [closed]);
 
   useEffect(() => {
@@ -384,7 +361,7 @@ export function LiveViewer() {
       : status === "invalid"
         ? t("liveViewerInvalid")
         : position
-          ? t("liveViewerUpdated", { ago: formatAgo(new Date(position.t).toISOString()) })
+          ? t("liveViewerUpdated", { ago: formatAgo(new Date(position.t).toISOString(), now) })
           : t("liveViewerWaiting");
   return (
     <div className="live-banner" role="status">

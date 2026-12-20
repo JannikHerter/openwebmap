@@ -121,12 +121,11 @@ import org.openwebmap.app.core.api.sameCarPark
 import org.openwebmap.app.core.api.tidyName
 import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.nav.ParkedCar
-import org.openwebmap.app.core.live.LIVE_POLL_MS
 import org.openwebmap.app.core.live.LiveLink
 import org.openwebmap.app.core.live.LivePosition
 import org.openwebmap.app.core.live.LiveViewResult
 import org.openwebmap.app.core.live.NoLocationException
-import org.openwebmap.app.core.live.fetchLive
+import org.openwebmap.app.core.live.liveUpdates
 import org.openwebmap.app.core.model.matchesCharger
 import org.openwebmap.app.core.model.NearbyFilter
 import org.openwebmap.app.core.model.byRelevance
@@ -957,9 +956,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * again (the loop's delay doesn't count while the phone sleeps).
      */
     fun onStarted() {
+        started = true
+        resumeLiveViewer()
         val at = _air.value.atMs
         // (0: the first answer is still on its way)
         if (prefs.value.layers.air && at > 0 && now() - at > AIR_REFRESH_MS) syncAir(keep = true)
+    }
+
+    fun onStopped() {
+        started = false
+        liveJob?.cancel()
     }
 
     val hasLocationPermission: Boolean get() = c.location.hasPermission
@@ -1270,13 +1276,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A new share (a new link) as long as the one that ended. */
     fun shareLiveAgain() = startLive(c.live.lastMinutes)
 
+    private var started = false
     private var liveJob: Job? = null
 
     /** Where the map was before it went to the shared position: back there on closing. */
     private var beforeLive: CameraCommand? = null
 
     /**
-     * Watches a shared live location (`<server>/?live=<id>#k=<key>`): its position every 10 s,
+     * Watches a shared live location (`<server>/?live=<id>#k=<key>`): its latest position,
      * decrypted here. Meanwhile the traffic overlay, which asks about the area in view, is off:
      * the view follows the sharer, and those requests would tell the server where they are.
      */
@@ -1293,12 +1300,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         _ui.update { it.copy(liveView = LiveViewUi(link, if (link == null) LiveViewStatus.OTHER_SERVER else LiveViewStatus.LOADING)) }
         syncTraffic()
-        if (link == null) return
+        resumeLiveViewer()
+    }
+
+    /** Resume from the latest snapshot without changing the map's follow setting. */
+    private fun resumeLiveViewer() {
+        val view = _ui.value.liveView ?: return
+        val link = view.link ?: return
+        if (!started || (view.status != LiveViewStatus.LOADING && view.status != LiveViewStatus.LIVE)) return
+        liveJob?.cancel()
         liveJob = viewModelScope.launch {
-            var centred = false
-            while (true) {
-                val result = fetchLive(c.http, link)
-                val stop = result is LiveViewResult.Ended || result is LiveViewResult.Invalid
+            var centred = view.position != null
+            liveUpdates(c.http, link).collect { result ->
                 _ui.update { s ->
                     val v = s.liveView ?: return@update s
                     s.copy(
@@ -1318,8 +1331,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         _camera.trySend(CameraCommand.FlyTo(at, max(viewZoom, 15.0)))
                     } else if (_ui.value.liveView?.following == true) _camera.trySend(CameraCommand.FlyTo(at, null))
                 }
-                if (stop) break
-                delay(LIVE_POLL_MS)
             }
         }
     }
@@ -2595,6 +2606,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Another activity can change the shared server while this map is in the background.
         viewModelScope.launch {
             prefs.map { it.serverUrl }.distinctUntilChanged().drop(1).collect {
+                // A live link belongs only to the server on which it was opened.
+                if (_ui.value.liveView?.link != null) watchLive(null)
                 trafficServerGeneration++
                 trafficCountriesJob?.cancel()
                 eventJob?.cancel()
@@ -3323,7 +3336,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         // the connection comes and goes, a region arrives: the map follows
-        viewModelScope.launch { c.connectivity.online.collect { refreshOffline() } }
+        viewModelScope.launch {
+            c.connectivity.online.collect { online ->
+                refreshOffline()
+                if (online) resumeLiveViewer()
+            }
+        }
         viewModelScope.launch {
             c.offline.installed.collect {
                 refreshOffline()
@@ -4187,6 +4205,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Access to the local network was just granted: what failed before can load now. */
     fun onServerReachable() {
         trafficFeed.reset(serverChanged = false)
+        resumeLiveViewer()
         if (_ui.value.panel == Panel.DIRECTIONS && _ui.value.routes.isEmpty()) loadRoutes()
     }
 
