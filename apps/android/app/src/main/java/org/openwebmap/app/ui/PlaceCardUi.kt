@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -62,6 +63,7 @@ import org.openwebmap.app.core.api.ReviewsResponse
 import org.openwebmap.app.core.api.ratingToStars
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.normalizeQuery
 import org.openwebmap.app.core.place.OVERTURE_ID
 import org.openwebmap.app.core.place.overtureCredit
 import org.openwebmap.app.core.place.overtureSource
@@ -266,7 +268,36 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
             if (data.reviews.isEmpty()) {
                 Text(stringResource(R.string.noReviews), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            for (r in data.reviews.take(3)) {
+            // The service sends up to ten recent reviews. Search them all, not just the preview.
+            var query by remember(place.id, data.reviews) { mutableStateOf("") }
+            val written = data.reviews.count { !it.opinion.isNullOrBlank() }
+            if (written >= 2) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(stringResource(R.string.searchReviews, written)) },
+                    leadingIcon = { OwmIcon(R.drawable.ic_search, null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) { OwmIcon(R.drawable.ic_close, stringResource(R.string.clearSearch)) }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag("reviewSearch"),
+                )
+            }
+            val term = normalizeQuery(query)
+            val visible = if (term.isEmpty()) data.reviews.take(3) else data.reviews.filter {
+                term in normalizeQuery(it.opinion.orEmpty())
+            }
+            if (term.isNotEmpty() && visible.isEmpty()) {
+                Text(
+                    stringResource(R.string.noMatchingReviews),
+                    Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            for (r in visible) {
                 Column(Modifier.padding(top = 6.dp)) {
                     r.rating?.let { rating ->
                         val label = starsLabel((ratingToStars(rating.toDouble()) * 10).roundToInt() / 10.0, locale)

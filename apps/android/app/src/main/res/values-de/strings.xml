@@ -652,6 +652,8 @@
     <string name="travelGuide">Reiseführer</string>
     <string name="sourceInLanguage">%1$s (auf %2$s)</string>
     <string name="reviews">Bewertungen</string>
+    <string name="searchReviews">Bewertungen durchsuchen (%1$d)</string>
+    <string name="noMatchingReviews">Keine passenden Bewertungen.</string>
     <string name="writeReview">Bewertung schreiben</string>
     <string name="reviewThanks">Danke – Ihre Bewertung ist veröffentlicht.</string>
     <string name="reviewModified">Für die Anzeige bearbeitet</string>

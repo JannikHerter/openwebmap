@@ -58,6 +58,9 @@ class FakeHttp(private val context: Context) : Http {
 
     val weatherRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    @Volatile
+    var reviews: String? = null
+
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -135,6 +138,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/reviews" && query.contains("osm" to "node/5245035979") ->
                 """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},
                    {"rating":75,"license":"CC BY 4.0"}],"count":2,"average":75,"source":"Mangrove Reviews","license":"CC BY-SA 3.0, CC BY 4.0"}"""
+            path == "/api/places/v1/reviews" -> reviews ?: return HttpResponse(404, "")
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
