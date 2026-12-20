@@ -13,7 +13,15 @@ import { LicensedText } from "../ui/LicensedText.tsx";
 import { isMobile, mapPadding, SheetExpanded } from "../ui/layout.ts";
 import { mayFetchAhead, PictureAhead } from "./ahead.ts";
 import type { Rest, View } from "./SphereView.tsx";
-import { compassPoint, initialYaw, otherDates, type Way, walkTargets, wayToward } from "./walk.ts";
+import {
+  angleBetween,
+  compassPoint,
+  initialYaw,
+  otherDates,
+  type Way,
+  walkTargets,
+  wayToward,
+} from "./walk.ts";
 
 /** WebGL viewer, loaded with the first 360° picture. */
 const SphereView = lazyNamed(() => import("./SphereView.tsx"), "default");
@@ -334,8 +342,9 @@ export function StreetViewer({
       ahead.close();
     };
   }, [ahead]);
-  // on the way one took last, or the way one looks after a turn
-  const onward = walking?.yaw === view.yaw ? walking.bearing : view.yaw;
+  // on the way one took last, or the way one looks after a turn (zooming rounds the yaw)
+  const turned = !walking || angleBetween(walking.yaw, view.yaw) > 1;
+  const onward = turned ? view.yaw : walking.bearing;
   const next = sphere ? wayToward(ways, onward)?.link : picture?.next;
   const nextUrl = next && pictureUrl(next);
   useEffect(() => {
