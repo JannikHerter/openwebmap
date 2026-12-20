@@ -1,6 +1,8 @@
 package org.openwebmap.app.core.api
 
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
@@ -152,6 +154,69 @@ class EvTest {
     fun `a range that covers the trip asks for nothing`() = runTest {
         assertEquals(emptyList<ChargingStop>(), planChargingStops(charging, long, 500))
         assertTrue(http.requests.isEmpty())
+    }
+
+    @Test
+    fun `parallel stretches stay on the selected server and keep the original window order`() = runTest {
+        // Same small bend and tie on the fourth stop as evWindows.test.ts.
+        val line = List(771) { LngLat(6 + it * 0.0142, if (it == 280) 50.941 else 50.94) }
+        val stations = (1..10).map { i ->
+            val point = line[70 * i]
+            charger("s$i", point.lon, 150.0).copy(lngLat = listOf(point.lon, point.lat + i * 0.00005))
+        }
+        val other = stations[3].copy(id = "nearer the outer line", lngLat = listOf(line[280].lon, 50.9401))
+        val server = "https://first.example/maps"
+        var pending = 0
+        var peak = 0
+        var full = false
+        http.on("/api/places/v1/charging/along") { r ->
+            assertEquals(server, r.server)
+            assertEquals("50", r.param("minKw"))
+            assertEquals(CHARGING_SOURCE_IDS.joinToString(","), r.param("sources"))
+            peak = maxOf(peak, ++pending)
+            yield()
+            pending--
+            val part = decodePolyline(r.param("line")!!, 5)
+            val wide = r.param("within") != "2000"
+            val sites = if (wide && full) List(300) { other } else {
+                val ordered = if (wide) listOf(other) + stations else stations + other
+                ordered.filter { it.at.lon in part.first().lon..part.last().lon }
+            }
+            ok(lenientJson.encodeToString(ChargingResponse(sites)))
+        }
+        suspend fun plan() = planChargingStops(charging, line, 100, server = server)?.map { it.location }
+        assertEquals(stations, plan())
+        assertTrue(peak in 2..4)
+        assertTrue(http.requests.size <= 6)
+        assertTrue(http.requests.take(2).all { it.param("within") == "2000" })
+
+        full = true
+        http.requests.clear()
+        assertEquals(stations, plan())
+        assertEquals(stations.size, http.requests.count { it.param("within") == "2000" })
+
+        // No charger in the first stretch. A later one mustn't hold up that result.
+        var first = true
+        var cancelled = false
+        http.on("/api/places/v1/charging/along") { r ->
+            if (r.param("within") == "2000") return@on null
+            if (first) {
+                first = false
+                yield()
+                ok("""{"locations":[]}""")
+            } else try {
+                awaitCancellation()
+            } finally {
+                cancelled = true
+            }
+        }
+        assertNull(plan())
+        assertTrue(cancelled)
+    }
+
+    @Test
+    fun `an equal distance at different sites needs the service's grid order`() {
+        assertNull(chargersInWindow(listOf(charger("a", 7.1, 150.0), charger("b", 7.6, 150.0)), shape))
     }
 
     @Test

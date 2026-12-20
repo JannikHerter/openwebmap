@@ -1,6 +1,13 @@
 import type { ChargeLocation } from "@openwebmap/shared";
 import { fetchChargingAlong } from "../charging/charging.ts";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
+import {
+  ALONG_M,
+  chargersInWindow,
+  chargingStretches,
+  POINT_EVERY_M,
+  STRETCH_RADIUS_M,
+} from "./evWindows.ts";
 
 /** A charger to stop at, and where it lies along the route. */
 export interface ChargingStop {
@@ -14,10 +21,7 @@ const MIN_POWER_KW = 50;
 /** Arrive with some range left, and don't stop for the last few kilometres. */
 export const EV_USABLE = 0.8;
 const MAX_DETOUR_M = 1500;
-/** Chargers this far from the route are looked at (the detour check decides). */
-const ALONG_M = 2000;
-/** The stretch is sent as a line with a point every so often, in pieces of at most … */
-const POINT_EVERY_M = 500;
+/** Leave room below the service's 300 km limit for the last segment. */
 const PIECE_M = 250_000;
 
 /** The fastest CCS charging point: the plug every electric car sold in Europe takes. */
@@ -135,6 +139,8 @@ export async function planChargingStops(
   const reach = rangeKm * 1000 * EV_USABLE;
   const stops: ChargingStop[] = [];
   const charged = [...chargedAt].sort((a, b) => a - b);
+  let pending: AbortController | undefined;
+  let ahead: { from: number; to: number; answer: Promise<ChargeLocation[] | undefined> }[] = [];
   let from = 0;
   while (total - from > reach) {
     // a stop the user already added within reach: charge there and go on from it (with some
@@ -169,21 +175,48 @@ export async function planChargingStops(
       }
     }
     if (piece.length >= 2) pieces.push(piece);
-    const answers = await Promise.all(
-      pieces.map((line) =>
-        fetchChargingAlong(line, signal, MIN_POWER_KW, ALONG_M).catch((err: unknown) => {
-          if ((err as Error).name === "AbortError") throw err;
-          return undefined;
-        }),
-      ),
-    );
+    const single = pieces.length === 1 ? pieces[0] : undefined;
+    // Leave short trips and early misses alone. Only look ahead once, after two
+    // successful stops with at least four more needed and no manual chargers.
+    if (stops.length === 2 && !charged.length && total - from > 4 * reach && single) {
+      pending = new AbortController();
+      const request = signal ? AbortSignal.any([signal, pending.signal]) : pending.signal;
+      ahead = chargingStretches(shape, cum, windowFrom, reach).map(({ from, to, line }) => ({
+        from,
+        to,
+        answer: fetchChargingAlong(line, request, MIN_POWER_KW, STRETCH_RADIUS_M).then(
+          (r) => r.locations,
+          () => undefined,
+        ),
+      }));
+    }
+    // Wait only for this window. A later request might stall even when we
+    // already know there's no suitable charger here.
+    const area = ahead.find((a) => a.from <= windowFrom && a.to >= windowTo);
+    const locations = single && area && (await area.answer);
+    signal?.throwIfAborted();
+    const cached = single && locations && chargersInWindow(locations, single);
+    const answers = cached
+      ? [{ locations: cached }]
+      : await Promise.all(
+          pieces.map((line) =>
+            fetchChargingAlong(line, signal, MIN_POWER_KW, ALONG_M).catch((err: unknown) => {
+              if ((err as Error).name === "AbortError") throw err;
+              return undefined;
+            }),
+          ),
+        );
     const found = answers.flatMap((r) => r?.locations ?? []);
     const stop = pickCharger(found, shape, cum, windowFrom, windowTo, last ? "middle" : "far");
     // nothing found because the service didn't answer is not "no charger there"
-    if (!stop && answers.some((a) => a === undefined)) throw new ChargersUnavailableError();
-    if (!stop) return undefined;
+    if (!stop) {
+      pending?.abort();
+      if (answers.some((a) => a === undefined)) throw new ChargersUnavailableError();
+      return undefined;
+    }
     stops.push(stop);
     from = stop.alongM;
   }
+  pending?.abort();
   return stops;
 }

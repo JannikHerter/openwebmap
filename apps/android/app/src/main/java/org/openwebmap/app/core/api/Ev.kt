@@ -1,9 +1,11 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
@@ -38,12 +40,7 @@ private const val MIN_POWER_KW = 50.0
 /** Arrive with some range left, and don't stop for the last few kilometres. */
 const val EV_USABLE = 0.8
 private const val MAX_DETOUR_M = 1500.0
-
-/** Chargers this far from the route are looked at (the detour check decides). */
-private const val ALONG_M = 2000.0
-
-/** The stretch is sent as a line with a point every so often, in pieces of at most … */
-private const val POINT_EVERY_M = 500.0
+/** Leave room below the service's 300 km limit for the last segment. */
 private const val PIECE_M = 250_000.0
 
 private fun fastCcs(c: ChargeConnectors) = c.dc && c.plug == "ccs" && c.powerKw >= MIN_POWER_KW
@@ -153,12 +150,20 @@ fun pickCharger(candidates: List<ChargeLocation>, shape: List<LngLat>, cum: Doub
 suspend fun planChargingStops(
     charging: ChargingApi, shape: List<LngLat>, rangeKm: Int,
     chargedAt: List<Double> = emptyList(), server: String? = null,
-): List<ChargingStop>? {
+): List<ChargingStop>? = coroutineScope {
     val cum = cumulative(shape)
     val total = cum.lastOrNull() ?: 0.0
     val reach = rangeKm * 1000 * EV_USABLE
     val stops = ArrayList<ChargingStop>()
     val charged = chargedAt.sorted()
+    suspend fun ask(line: List<LngLat>, radius: Double): List<ChargeLocation>? = try {
+        charging.along(line, MIN_POWER_KW, radius, server).locations
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+    var ahead = emptyList<Pair<ChargingStretch, Deferred<List<ChargeLocation>?>>>()
     var from = 0.0
     while (total - from > reach) {
         // a stop the user already added within reach: charge there and go on from it (with some
@@ -192,28 +197,28 @@ suspend fun planChargingStops(
             }
         }
         if (piece.size >= 2) pieces.add(piece)
-        val answers = coroutineScope {
-            pieces.map { line ->
-                async {
-                    try {
-                        charging.along(line, MIN_POWER_KW, ALONG_M, server)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
-            }.awaitAll()
+        // Leave short trips and early misses alone. Only look ahead once, after two
+        // successful stops with at least four more needed and no manual chargers.
+        if (stops.size == 2 && charged.isEmpty() && total - from > 4 * reach && pieces.size == 1) {
+            ahead = chargingStretches(shape, cum, windowFrom, reach).map { stretch ->
+                stretch to async { ask(stretch.line, STRETCH_RADIUS_M) }
+            }
         }
-        val found = answers.flatMap { it?.locations.orEmpty() }
+        // Wait only for this window. Cancel unused lookups when the plan ends.
+        val area = ahead.firstOrNull { (a, _) -> a.from <= windowFrom && a.to >= windowTo }
+        val cached = if (pieces.size == 1) area?.second?.await()?.let { chargersInWindow(it, pieces.single()) } else null
+        val answers = if (cached != null) listOf(cached) else pieces.map { line -> async { ask(line, ALONG_M) } }.awaitAll()
+        ensureActive()
+        val found = answers.flatMap { it.orEmpty() }
         val stop = pickCharger(found, shape, cum, windowFrom, windowTo, middle = last)
         // nothing found because the service didn't answer is not "no charger there"
         if (stop == null && answers.any { it == null }) throw ChargersUnavailableException()
-        if (stop == null) return null
+        if (stop == null) break
         stops.add(stop)
         from = stop.alongM
     }
-    return stops
+    ahead.forEach { (_, answer) -> answer.cancel() }
+    if (total - from > reach) null else stops
 }
 
 /**

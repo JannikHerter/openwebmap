@@ -266,16 +266,29 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
 - Usable range is 80 % of the given range (start full, arrive with reserve); a stop is
   looked for when the battery would fall below that, between 60 % and 100 % of the usable
   range driven since the last charge.
-- Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50`
-  (DOT-NL, Chargy, BNetzA): one request for that stretch of the route (up to 300 km, a
-  point every 500 m), answered from the same grid. Of those, fast CCS chargers (≥ 50 kW DC)
-  within 1.5 km of the route, the most powerful first, then the nearest; ones the live
-  feeds report as fully taken only as a last resort.
+- Each stop depends on the one before it. Its search window uses
+  `GET /v1/charging/along` with a precision-5 line sampled every 500 m, `within=2000`,
+  `minKw=50` and the sources the client credits. The planner checks fast CCS chargers
+  (≥ 50 kW DC) against the original route vertices within the window, allowing a 1.5 km
+  detour. It prefers a free or unknown point, then the higher power class, then a stop
+  further along. For the last stop it prefers the middle of the window.
+- For configured ranges up to about 160 km, web and Android can ask for up to four
+  overlapping stretches in parallel. This starts only after two successful stops,
+  with more than four usable ranges left and no manual chargers. Each stretch covers
+  up to 180 km. The wider search (`within=2900`) includes the
+  candidates along the original line even after simplifying the request to within 200 m
+  (`evWindows.ts`, `EvWindows.kt`). This can download more stations but saves round
+  trips, so browsers reporting data saver stick to the smaller requests.
+  The client reproduces the service's distance filter and
+  order for each window from one complete answer. A missing stretch, a failed request,
+  the 300-site cap or an ambiguous tie sends that window to the service as usual.
+  Answers stay local to the plan, with the usual 60-second HTTP cache lifetime.
 - That endpoint has a per-client rate limit of its own (60 at once, then one a second), not
   shared with the place cards' lookups: browsing places doesn't stop a trip from being planned.
 - The suggested stops are drawn on the map, numbered as in the list.
 - "Add them to the route" inserts the stops as via points in order, so Valhalla routes
-  through them and the times include the detour (charging time itself isn't modelled).
+  through them and the times include the detour. The plan estimates charging time
+  separately from the energy needed for each leg and the charger's power.
 
 The same panel shows an energy estimate for the route (petrol litres and CO2, or kWh for
 an electric car; `fuel.ts`), and "Eco" routing caps the speed at 100 km/h (Valhalla
