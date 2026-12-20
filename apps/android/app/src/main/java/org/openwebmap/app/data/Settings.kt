@@ -50,6 +50,8 @@ data class Prefs(
     val routeOptions: RouteOptions = RouteOptions(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
+    /** Follow the position from above with north at the top during guidance. */
+    val navigationNorthUp: Boolean = false,
     /** Maps and routes from the regions on the phone, also while there is a connection. */
     val offline: Boolean = false,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
@@ -176,6 +178,7 @@ class Settings(context: Context) {
             fewerTransfers = store.getBoolean("fewerTransfers", false),
             routeOptions = options ?: RouteOptions(),
             simulate = store.getBoolean("simulate", false),
+            navigationNorthUp = store.getBoolean("navigationNorthUp", false),
             offline = store.getBoolean("offline", false),
             camera = camera,
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
@@ -215,6 +218,7 @@ class Settings(context: Context) {
             putBoolean("fewerTransfers", p.fewerTransfers)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putBoolean("simulate", p.simulate)
+            putBoolean("navigationNorthUp", p.navigationNorthUp)
             putBoolean("offline", p.offline)
             putString("camera", p.cameraText())
             putString("parked", p.parked?.let { Json.encodeToString(it) })

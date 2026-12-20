@@ -266,6 +266,7 @@
     <string name="serverSaved">Serveur enregistré.</string>
     <string name="settings">Paramètres</string>
     <string name="share">Partager</string>
+    <string name="navigationNorthUp">Garder le nord en haut</string>
     <string name="simulation">Trajet simulé</string>
     <string name="simulationHint">La navigation parcourt l\'itinéraire toute seule, sans GPS : pour l\'essayer à son bureau.</string>
     <string name="skyClear">dégagé</string>

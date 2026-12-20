@@ -266,6 +266,7 @@
     <string name="serverSaved">Server opgeslagen.</string>
     <string name="settings">Instellingen</string>
     <string name="share">Delen</string>
+    <string name="navigationNorthUp">Noorden altijd boven</string>
     <string name="simulation">Gesimuleerde rit</string>
     <string name="simulationHint">De navigatie rijdt de route vanzelf, zonder gps: om het aan je bureau uit te proberen.</string>
     <string name="skyClear">helder</string>
