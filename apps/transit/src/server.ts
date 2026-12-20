@@ -20,6 +20,8 @@ export interface AppDeps extends PlanDeps {
   limits?: { plans: RateLimiter; sharing: RateLimiter };
   /** The waymarked hiking routes (hikes.ts); none: no hikes by public transport. */
   hikingRoutes?: HikingRoutes;
+  /** MOTIS' timetable file when the two services share it. */
+  hikeTimetable?: string;
   /** Ground heights along a hiking Stage (heights.ts); none: Valhalla's `/height`. */
   heights?: Heights;
 }
@@ -209,9 +211,8 @@ export function createApp(deps: AppDeps): Hono {
     if (!(travel >= 900 && travel <= MAX_HIKE_TRAVEL_S && minTravel >= 0 && minTravel < travel))
       return c.json({ error: `travel: 900–${MAX_HIKE_TRAVEL_S} s, mintravel below it` }, 400);
     return hikesCall(c, async (hikingRoutes) => {
-      const d = { motis: deps.motis, valhalla: deps.valhalla, heights: deps.heights, hikingRoutes };
       const stages = await discoverHikes(
-        d,
+        { ...deps, hikingRoutes },
         { lat, lon },
         new Date(time),
         stage.min,
