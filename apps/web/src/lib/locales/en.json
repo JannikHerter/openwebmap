@@ -56,6 +56,7 @@
   "transitPartlyBelgium": "Belgian buses, trams and trains aren't included yet: only cross-border trains are shown here.",
   "transitNotInAustria": "Public transport in Austria is not available yet: its timetables are not in OpenWebMap.",
   "transitPartlyAustria": "Austrian buses, trams and trains aren't included yet: only lines crossing the border are shown here.",
+  "transitTimetablesMissing": "Local timetables are missing for this trip. Some cross-border services may still appear.",
   "routeError": "Routing is not available right now.",
   "transitError": "Public transport planning is not available right now.",
   "fastest": "Fastest",

@@ -9,20 +9,23 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CONFIG="$ROOT/data/valhalla/valhalla.json"
 [[ -f "$CONFIG" ]] || { echo "no $CONFIG — build the graph first (pnpm infra:up)" >&2; exit 1; }
 
-python3 -I - "$CONFIG" <<'PY'
+# shellcheck source=regions.sh
+source "$ROOT/scripts/data/regions.sh"
+python3 -I - "$CONFIG" "$ROAD_ROUTE_LIMIT_M" <<'PY'
 import json, os, sys
 path = sys.argv[1]
+road_limit = int(sys.argv[2])
+if road_limit <= 0:
+    raise SystemExit("ROAD_ROUTE_LIMIT_M must be positive")
 c = json.load(open(path))
 sl = c["service_limits"]
-# Region: DE + NL + BE + LU (longest sensible trip ≈ 1,300 km). The app allows 6 waypoints.
-sl["auto"].update(max_distance=1_500_000, max_locations=10)
+for costing in ("auto", "truck", "motorcycle"):
+    sl[costing].update(max_distance=road_limit, max_locations=10)
 sl["bicycle"].update(max_distance=300_000, max_locations=10)
 # Walking as far as cycling: a walk costs Valhalla about half of a bike route of the same
 # distance (benchmark 2026-12-10, 22 city pairs up to 255 km: at most 5 s and 0.6 GB per
 # walk; the bike up to 8 s). Keep apps/web valhalla.ts and the Android Router.kt in step.
 sl["pedestrian"].update(max_distance=300_000, max_locations=10)
-sl["truck"].update(max_distance=1_500_000, max_locations=10)
-sl["motorcycle"].update(max_distance=1_500_000, max_locations=10)
 sl["motor_scooter"].update(max_distance=300_000, max_locations=10)
 # Matrices (sources_to_targets, optimized_route): the app needs at most 6×6 stops
 for costing in ("auto", "truck", "motorcycle", "motor_scooter", "bicycle", "pedestrian"):

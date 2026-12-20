@@ -1,5 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
+import { ROAD_ROUTE_LIMIT_M } from "@openwebmap/shared/region";
 import { bearingDeg, type LngLat, lineLength } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
@@ -1207,9 +1208,9 @@ async function roadsAlong(encodedShape: string, costing: string, signal?: AbortS
  * straight-line distances between the waypoints.
  */
 const COSTING_LIMIT_M: Record<string, number | undefined> = {
-  auto: 1_500_000,
-  truck: 1_500_000,
-  motorcycle: 1_500_000,
+  auto: ROAD_ROUTE_LIMIT_M,
+  truck: ROAD_ROUTE_LIMIT_M,
+  motorcycle: ROAD_ROUTE_LIMIT_M,
   motor_scooter: 300_000,
   bicycle: 300_000,
   pedestrian: 300_000,
@@ -1218,7 +1219,7 @@ const COSTING_LIMIT_M: Record<string, number | undefined> = {
 /** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
 export function routeLimitM(mode: StreetMode, options: RouteOptions): number {
   // every costing is listed; an unknown one gets the car's limit
-  return COSTING_LIMIT_M[costingFor(mode, options)] ?? 1_500_000;
+  return COSTING_LIMIT_M[costingFor(mode, options)] ?? ROAD_ROUTE_LIMIT_M;
 }
 
 /** Travel time for one of the other mode tabs. The selected tab uses its full route. */

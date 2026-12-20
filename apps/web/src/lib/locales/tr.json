@@ -56,6 +56,7 @@
   "transitPartlyBelgium": "Belçika otobüsleri, tramvayları ve trenleri henüz dahil değil: burada yalnızca sınır ötesi trenler gösteriliyor.",
   "transitNotInAustria": "Avusturya'da toplu taşıma henüz kullanılamıyor: tarifeleri OpenWebMap'te yok.",
   "transitPartlyAustria": "Avusturya otobüsleri, tramvayları ve trenleri henüz dahil değil: burada yalnızca sınırı geçen hatlar gösteriliyor.",
+  "transitTimetablesMissing": "Bu yolculuk için yerel sefer saatleri eksik. Bazı sınır ötesi seferler yine de görünebilir.",
   "routeError": "Güzergâh hesaplama şu anda kullanılamıyor.",
   "transitError": "Toplu taşıma planlaması şu anda kullanılamıyor.",
   "fastest": "En hızlı",

@@ -1,7 +1,9 @@
+import { decodePolyline } from "@openwebmap/shared/polyline";
+import { ADDITIONAL_AREAS, type REGION_CODES } from "@openwebmap/shared/region";
 import { REGION_BOUNDS } from "../config.ts";
 import type { LngLat } from "./geo.ts";
 
-export type Country = "de" | "nl" | "be" | "lu" | "at" | "ch" | "li";
+export type Country = (typeof REGION_CODES)[number];
 
 /*
  * Rough outlines (about 1–3 km off along the borders; border towns can come out wrong). Good
@@ -281,19 +283,39 @@ export function insideRing([x, y]: LngLat, ring: LngLat[]): boolean {
   return inside;
 }
 
-/**
- * Roughly within the countries we have data for (Germany, the Netherlands, Belgium,
- * Luxembourg, Austria, Switzerland, Liechtenstein): the region's box. Strasbourg, Prague,
- * Bratislava and Ljubljana are inside too. There a failed route says "No route" rather than
- * "outside the region", and the area card names the nearest place of ours within 3 km.
- */
+/** The map box also contains some places across the border without a routable road. */
 export function inCountries([lon, lat]: LngLat): boolean {
   const [[w, s], [e, n]] = REGION_BOUNDS;
   return lon >= w && lon <= e && lat >= s && lat <= n;
 }
 
+/** One polygon per island or mainland. Decode a polygon once, when a lookup first
+ * hits its box. Inner rings are holes (e.g. another country inside the outline). */
+export function countryLookup<T extends string>(
+  areas: [T, [number, number, number, number], string[]][],
+) {
+  const polygons = areas.map(([code, [w, s, e, n], lines]) => {
+    let rings: LngLat[][] | undefined;
+    return (p: LngLat) => {
+      if (p[0] < w || p[0] > e || p[1] < s || p[1] > n) return;
+      rings ??= lines.map((line) => decodePolyline(line, 5));
+      if (rings[0] && insideRing(p, rings[0]) && !rings.some((r, i) => i > 0 && insideRing(p, r)))
+        return code;
+    };
+  });
+  return (p: LngLat) => {
+    for (const find of polygons) {
+      const code = find(p);
+      if (code) return code;
+    }
+  };
+}
+const additionalCountry = countryLookup(ADDITIONAL_AREAS);
+
 /** The country of a point in our region. */
 export function countryAt(p: LngLat): Country {
+  const extra = additionalCountry(p);
+  if (extra) return extra;
   if (insideRing(p, NETHERLANDS)) return "nl";
   if (insideRing(p, BELGIUM)) return "be";
   if (insideRing(p, LUXEMBOURG)) return "lu";

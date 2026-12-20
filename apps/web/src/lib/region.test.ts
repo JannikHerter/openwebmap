@@ -1,5 +1,28 @@
+import { encodePolyline } from "@openwebmap/shared/polyline";
+import { REGION_BOX } from "@openwebmap/shared/region";
 import { describe, expect, it } from "vitest";
-import { countryAt, germanStateCode, inCountries } from "./region.ts";
+import { countryAt, countryLookup, germanStateCode, inCountries } from "./region.ts";
+
+it("recognizes additional islands and holes in a mainland", () => {
+  const square = (a: number, b: number) =>
+    encodePolyline(
+      [
+        [a, a],
+        [b, a],
+        [b, b],
+        [a, b],
+      ],
+      5,
+    );
+  const lookup = countryLookup([
+    ["fr", [-3, -3, 3, 3], [square(-3, 3), square(-1, 1)]],
+    ["fr", [5, 5, 7, 7], [square(5, 7)]],
+  ]);
+  expect(lookup([-2, 0])).toBe("fr");
+  expect(lookup([0, 0])).toBeUndefined();
+  expect(lookup([4, 4])).toBeUndefined();
+  expect(lookup([6, 6])).toBe("fr");
+});
 
 describe("countryAt", () => {
   it("knows the cities of the region", () => {
@@ -62,7 +85,10 @@ describe("inCountries", () => {
     expect(inCountries([16.37, 48.21])).toBe(true); // Wien
     expect(inCountries([8.951, 46.004])).toBe(true); // Lugano
     expect(inCountries([6.143, 46.204])).toBe(true); // Genève
-    expect(inCountries([2.35, 48.86])).toBe(false); // Paris
-    expect(inCountries([9.19, 45.46])).toBe(false); // Milano
+    const [west, south, east, north] = REGION_BOX;
+    expect(inCountries([west, north])).toBe(true);
+    expect(inCountries([east, south])).toBe(true);
+    expect(inCountries([west - 0.1, north])).toBe(false);
+    expect(inCountries([east, south - 0.1])).toBe(false);
   });
 });

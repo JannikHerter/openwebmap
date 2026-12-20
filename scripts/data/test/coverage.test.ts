@@ -11,6 +11,8 @@ import { REGION } from "../../../apps/places/src/region.ts";
 import { REGION_BOUNDS } from "../../../apps/web/src/config.ts";
 import { countryAt } from "../../../apps/web/src/lib/region.ts";
 import { encodePolyline } from "../../../packages/shared/src/polyline.ts";
+import { REGION_CODES, ROAD_ROUTE_LIMIT_M } from "../../../packages/shared/src/region.ts";
+import { readRegion } from "../region-clients.ts";
 import {
   archive,
   bounds,
@@ -55,19 +57,24 @@ it("keeps the country list, trip probes, offline areas and all three region boxe
   expect(new Set(photonInputs).size).toBe(photon.length);
   expect(photon).toContain("europe/switzerland-liechtenstein");
   expect(photon).toContain("europe/luxemburg");
+  expect(REGION_CODES).toEqual(countries);
+  expect(readRegion()).toEqual({ countries, bounds, roadLimit: ROAD_ROUTE_LIMIT_M });
   expect(REGION_BOUNDS.flat()).toEqual(bounds);
   expect([REGION.west, REGION.south, REGION.east, REGION.north]).toEqual(bounds);
   const kotlin = readFileSync(resolve(app, "core/geo/Region.kt"), "utf8");
-  const box = /val REGION_BOUNDS = BBox\(([^)]+)\)/.exec(kotlin)?.[1];
+  const data = readFileSync(resolve(app, "core/geo/RegionData.kt"), "utf8");
+  const box = /val REGION_BOUNDS = BBox\(([^)]+)\)/.exec(data)?.[1];
   expect(box?.split(",").map(Number)).toEqual(bounds);
+  expect(data).toContain(`val ROAD_ROUTE_LIMIT_M = ${ROAD_ROUTE_LIMIT_M}.0\n`);
   execFileSync("python3", ["-I", script, "--config"]);
   for (const code of countries) {
     const trip = trips[code];
     if (!trip) throw new Error(`missing trip for ${code}`);
     expect(countryAt(trip[1])).toBe(code);
     expect(countryAt(trip[2])).toBe(code);
-    if (code !== "de") expect(kotlin).toContain(`Country("${code}",`);
-    else expect(kotlin).toContain('return "de"');
+    if (code === "de") expect(kotlin).toContain('return "de"');
+    else if (!kotlin.includes(`Country("${code}",`))
+      expect(data).toContain(`CountryArea("${code}",`);
   }
   for (const [[a, b], [start, end]] of borders) {
     expect(trips[a]).toBeDefined();

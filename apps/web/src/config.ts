@@ -1,17 +1,22 @@
-/**
- * Region the deployment has data for. Keep in sync with TILES_BBOX in
- * scripts/data/regions.sh (basemap extract) — outside it there are no map tiles.
- */
-export const REGION_BOUNDS: [[number, number], [number, number]] = [
-  [2.5, 45.8], // west, south
-  [17.2, 55.1], // east, north
-];
+import { INITIAL_BOX, REGION_BOX } from "@openwebmap/shared/region";
+
+type Corners = [[number, number], [number, number]];
+
+function corners([w, s, e, n]: readonly [number, number, number, number]): Corners {
+  return [
+    [w, s],
+    [e, n],
+  ];
+}
+
+/** Full-detail map and route coverage rectangle from scripts/data/regions.sh. */
+export const REGION_BOUNDS = corners(REGION_BOX);
 
 /**
  * How far the camera may go on a desktop: the region with a small margin (a Flensburg →
  * Konstanz route fits; beyond the region the map is empty). Phones: PHONE_CAMERA_BOUNDS.
  */
-export const CAMERA_BOUNDS: [[number, number], [number, number]] = [
+export const CAMERA_BOUNDS: Corners = [
   [REGION_BOUNDS[0][0] - 1, REGION_BOUNDS[0][1] - 1],
   [REGION_BOUNDS[1][0] + 1, REGION_BOUNDS[1][1] + 1],
 ];
@@ -20,13 +25,11 @@ export const CAMERA_BOUNDS: [[number, number], [number, number]] = [
  * On a phone the sheet covers the lower half: a fitted Flensburg → Konstanz trip has its
  * map centre near the Alps and the screen's lower edge at about 33° N, under the sheet.
  */
-export const PHONE_CAMERA_BOUNDS: [[number, number], [number, number]] = [
-  [-20, 25],
-  [35, 70],
+const [west, south, east, north] = REGION_BOX;
+export const PHONE_CAMERA_BOUNDS: Corners = [
+  [Math.min(-20, west - (east - west)), Math.max(-85, Math.min(25, south - (north - south)))],
+  [Math.max(35, east + (east - west)), Math.min(85, Math.max(70, north + (north - south)))],
 ];
 
 /** The countries themselves: the first view of a new visitor. */
-export const COUNTRIES_BOUNDS: [[number, number], [number, number]] = [
-  [2.54, 45.82],
-  [17.16, 55.06],
-];
+export const COUNTRIES_BOUNDS = corners(INITIAL_BOX);

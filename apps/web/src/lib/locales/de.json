@@ -56,6 +56,7 @@
   "transitPartlyBelgium": "Belgische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Züge.",
   "transitNotInAustria": "Öffentlicher Verkehr in Österreich ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.",
   "transitPartlyAustria": "Österreichische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Linien.",
+  "transitTimetablesMissing": "Für diese Fahrt fehlen lokale Fahrpläne. Einige grenzüberschreitende Verbindungen können trotzdem erscheinen.",
   "routeError": "Routenplanung ist gerade nicht verfügbar.",
   "transitError": "Die ÖPNV-Verbindungssuche ist gerade nicht verfügbar.",
   "fastest": "Schnellste",

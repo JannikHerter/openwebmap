@@ -1,4 +1,5 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import { ROAD_ROUTE_LIMIT_M } from "@openwebmap/shared/region";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import recorded from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
 import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
@@ -607,7 +608,8 @@ describe("fetchModeDuration: the router's distance limits", () => {
     const o = DEFAULT_ROUTE_OPTIONS;
     expect(routeLimitM("pedestrian", o)).toBe(300_000);
     expect(routeLimitM("bicycle", o)).toBe(300_000);
-    expect(routeLimitM("auto", o)).toBe(1_500_000);
+    for (const vehicle of ["car", "truck", "motorcycle"] as const)
+      expect(routeLimitM("auto", { ...o, vehicle })).toBe(ROAD_ROUTE_LIMIT_M);
     expect(routeLimitM("auto", { ...o, vehicle: "scooter" })).toBe(300_000);
   });
 });

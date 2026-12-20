@@ -41,10 +41,13 @@ unset -f country
 # The Overture places use the same list of ISO codes, in upper case.
 # shellcheck disable=SC2034 # read by build-overture.sh after sourcing this file
 OVERTURE_COUNTRIES=("${COUNTRY_CODES[@]^^}")
-# west,south,east,north — also update REGION_BOUNDS in apps/web/src/config.ts and
-# apps/android/.../core/geo/Region.kt (Android refuses routes outside its copy), REGION in
-# apps/places/src/region.ts, then export-native-style (the Android styles carry the box)
+# After changing the list or either value, run region-clients.ts and export-native-style.
+# west,south,east,north — full detail rectangle, including the space between countries
 TILES_BBOX="2.5,45.8,17.2,55.1"
+# Sum of straight-line legs for cars, trucks and motorcycles. Benchmark the longest
+# trips before raising this: ordinary far-apart endpoints can already take seconds.
+# shellcheck disable=SC2034 # valhalla-limits.sh and region-clients.ts
+ROAD_ROUTE_LIMIT_M=1500000
 # Opt-in, off by default: TILES_REGION=<GeoJSON Polygon/MultiPolygon file> makes the basemap
 # and terrain extracts (download.sh tiles, download-terrain.sh) follow that outline instead
 # of the bbox, e.g. DE, NL, BE and LU + 10 km: basemap 9.4 → 7.6 GB, terrain 1.5 → 1.1 GB.

@@ -48,13 +48,13 @@ def resident_pages(path: str) -> bytes:
         os.close(fd)
 
 
-def gb(pages: int) -> str:
-    return f"{pages * PAGE / 2**30:.2f} GB"
+def gib(pages: int) -> str:
+    return f"{pages * PAGE / 2**30:.2f} GiB"
 
 
 def line(name: str, resident: int, total: int) -> str:
     share = 100 * resident / total if total else 0
-    return f"{name}: {gb(resident)} of {gb(total)} resident ({share:.0f} %)"
+    return f"{name}: {gib(resident)} of {gib(total)} resident ({share:.0f} %)"
 
 
 def files_under(path: str):

@@ -1,8 +1,8 @@
-/**
- * Our region: TILES_BBOX in scripts/data/regions.sh (DE, NL, BE, LU, AT, CH, LI; the web app's
- * REGION_BOUNDS). Elsewhere isn't ours to proxy, keep or pass on.
- */
-export const REGION = { west: 2.5, south: 45.8, east: 17.2, north: 55.1 };
+import { REGION_BOX } from "@openwebmap/shared/region";
+
+/** TILES_BBOX in scripts/data/regions.sh. Elsewhere isn't ours to proxy, keep or pass on. */
+const [west, south, east, north] = REGION_BOX;
+export const REGION = { west, south, east, north };
 
 /** The region with `margin` degrees around it (places just across the box's edge). */
 export function regionWithMargin(margin: number) {

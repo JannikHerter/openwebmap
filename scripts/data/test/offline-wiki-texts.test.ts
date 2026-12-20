@@ -80,6 +80,36 @@ assert cut([{"cc": "li", "x": {"wikidata": "Q1"}}]) == {
 `);
 });
 
+it("keeps a neighbouring country's languages from invalidating every cached place", () => {
+  checkCache(`
+cache.executemany("INSERT INTO entity VALUES (?, ?, 100, ?)", [
+    ("Q1", '{"de":"Bahn"}', "de en"),
+    ("Q2", '{"pl":"Park"}', "en pl"),
+    ("Q3", '{"fr":"Pont"}', "en fr"),
+])
+cache.executemany("INSERT INTO extract VALUES (?, ?, ?, 100)", [
+    ("de:Bahn", "A.", "Bahn"), ("pl:Park", "B.", "Park"),
+    ("de:Brücke", "C.", "Brücke"), ("pl:Most", "D.", "Most"), ("fr:Pont", "E.", "Pont"),
+])
+requests = []
+def respond(url):
+    q = parse_qs(urlparse(url).query)
+    requests.append(q["ids"][0])
+    assert set(q["sitefilter"][0].split("|")) == {"dewiki", "plwiki", "enwiki", "frwiki"}
+    return {"entities": {"Q3": {"sitelinks": {
+        "dewiki": {"title": "Brücke"}, "plwiki": {"title": "Most"}, "frwiki": {"title": "Pont"}
+    }}}}
+wiki.get_json = respond
+docs = [{"cc": cc, "x": {"wikidata": q}} for cc,q in [("de","Q1"), ("pl","Q2"), ("de","Q3"), ("pl","Q3")]]
+got = cut(docs)
+assert requests == ["Q3"], requests
+assert [list(got[i]) for i in range(4)] == [["de"],["pl"],["de"],["pl"]]
+wiki.get_json = no_network
+assert cut(docs) == got
+assert cut([{"cc": "fr", "x": {"wikidata": "Q3"}}])[0]["fr"]["p"] == "Pont"
+`);
+});
+
 it("reads only regional keys in bounded batches, including repeated places", () => {
   checkCache(`
 class IndexedReads:

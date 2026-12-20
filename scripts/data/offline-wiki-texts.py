@@ -38,7 +38,11 @@ DELAY_S = float(os.environ.get("WIKI_DELAY_S", "0.5"))
 LANGUAGES = {
     "de": ["de"], "at": ["de"], "ch": ["de", "fr"], "li": ["de"],
     "nl": ["nl"], "be": ["nl", "fr"], "lu": ["fr", "de"], "fr": ["fr"],
+    "mc": ["fr"], "dk": ["da"], "cz": ["cs"], "pl": ["pl"], "ad": ["ca"],
+    "ba": ["bs", "hr", "sr"], "hr": ["hr"], "hu": ["hu"], "me": ["sr"],
+    "rs": ["sr"], "sk": ["sk"], "si": ["sl"],
 }
+ARTICLE_LANGS = {cc: (*langs, "en") for cc, langs in LANGUAGES.items()}
 WIKIDATA_BATCH = 50
 EXTRACT_BATCH = 20  # the API's limit for intros
 CACHE_BATCH = 500  # leave room for the timestamp under SQLite's older limit of 999 parameters
@@ -106,19 +110,26 @@ def cached_rows(cache: sqlite3.Connection, sql: str, keys: Iterable[str], fresh:
         yield from cache.execute(sql.format(keys=placeholders), (fresh, *batch))
 
 
-def fetch_entities(cache: sqlite3.Connection, qids: list[str], langs: set[str], fresh: float) -> dict[str, dict[str, str]]:
+def fetch_entities(cache: sqlite3.Connection, required: dict[str, tuple[str, ...]], fresh: float) -> dict[str, dict[str, str]]:
     """Sitelinks (article titles per language) of Wikidata items, into the cache.
 
-    Asked for every language of LANGUAGES at once (the same request): an item cached for one
-    country's build is cached for the others'.
+    A Polish place near the German border shouldn't make us ask for Polish
+    sitelinks for every cached German place. Check each item's languages and
+    keep the languages already cached if a later cut needs another one.
     """
-    asked = sorted({l for ls in LANGUAGES.values() for l in ls} | {"en"} | langs)
-    rows = cached_rows(cache, "SELECT qid, sitelinks, sites FROM entity WHERE fetched >= ? AND qid IN ({keys})", qids, fresh)
-    known = {q: json.loads(links) for q, links, had in rows if langs <= set(had.split())}
-    todo = [q for q in qids if q not in known]
-    sites = "|".join(f"{l}wiki" for l in asked)
+    rows = cached_rows(cache, "SELECT qid, sitelinks, sites FROM entity WHERE fetched >= ? AND qid IN ({keys})", required, fresh)
+    known = {}
+    for qid, links, sites in rows:
+        had = set(sites.split())
+        if had.issuperset(required[qid]):
+            known[qid] = json.loads(links)
+        else:
+            required[qid] = tuple(had.union(required[qid]))
+    todo = sorted(q for q in required if q not in known)
     for i in range(0, len(todo), WIKIDATA_BATCH):
         batch = todo[i : i + WIKIDATA_BATCH]
+        asked = sorted({lang for qid in batch for lang in required[qid]})
+        sites = "|".join(f"{lang}wiki" for lang in asked)
         q = urllib.parse.urlencode({
             "action": "wbgetentities", "ids": "|".join(batch), "props": "sitelinks", "sitefilter": sites,
             "format": "json", "maxlag": "5",
@@ -185,7 +196,8 @@ def add_texts(region: sqlite3.Connection, cache: sqlite3.Connection, fresh: floa
     block = int(dict(region.execute("SELECT k, v FROM meta"))["doc_block"])
 
     # the places with a tag, and the languages wanted for each
-    wanted: dict[int, tuple[list[str], dict[str, str], str | None]] = {}
+    wanted: dict[int, tuple[tuple[str, ...], dict[str, str], str | None]] = {}
+    required: dict[str, tuple[str, ...]] = {}
     for b, z in region.execute("SELECT b, z FROM doc ORDER BY b"):
         for i, line in enumerate(zlib.decompress(z).split(b"\n")):
             if not line:
@@ -197,14 +209,16 @@ def add_texts(region: sqlite3.Connection, cache: sqlite3.Connection, fresh: floa
             qid = qid if QID.match(qid) else None
             if not tag and not qid:
                 continue
-            langs = LANGUAGES.get(d.get("cc", "").lower(), []) + ["en"]
+            langs = ARTICLE_LANGS.get(d.get("cc", "").lower(), ("en",))
+            if qid and required.setdefault(qid, langs) != langs:
+                # The same item can be tagged on both sides of a border.
+                required[qid] = tuple(set(required[qid]).union(langs))
             titles = {tag.group(1): tag.group(2).strip()} if tag and tag.group(1) in langs else {}
             wanted[b * block + i] = (langs, titles, qid)
     print(f"==> {len(wanted)} places with Wikipedia or Wikidata tags", file=sys.stderr)
 
     all_langs = {l for langs, _, _ in wanted.values() for l in langs}
-    qids = sorted({q for _, _, q in wanted.values() if q})
-    sitelinks = fetch_entities(cache, qids, all_langs, fresh)
+    sitelinks = fetch_entities(cache, required, fresh)
     per_lang: dict[str, set[str]] = {l: set() for l in all_langs}
     for langs, titles, qid in wanted.values():
         links = sitelinks.get(qid, {}) if qid else {}
@@ -213,7 +227,7 @@ def add_texts(region: sqlite3.Connection, cache: sqlite3.Connection, fresh: floa
             if t:
                 titles[l] = t
                 per_lang[l].add(t)
-    del qids, sitelinks
+    del required, sitelinks
     extracts = {l: fetch_extracts(cache, l, sorted(titles), fresh) for l, titles in sorted(per_lang.items())}
 
     region.execute("DROP TABLE IF EXISTS wiki")
