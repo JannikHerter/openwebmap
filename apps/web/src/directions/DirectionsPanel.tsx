@@ -26,7 +26,7 @@ import { OutingCard } from "../outing/OutingCard.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, type TransitTime, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { fetchSources } from "../traffic/api.ts";
-import { eventTitle } from "../traffic/labels.ts";
+import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage } from "../transit/coverage.ts";
 import { optionsQuery, planTransit } from "../transit/motis.ts";
@@ -662,7 +662,18 @@ function useTrafficCountries(): Set<string> | undefined {
   return countries;
 }
 
-function TrafficSummary({ route }: { route: Route }) {
+function AvoidedClosure({ event }: { event: TrafficEvent }) {
+  const road = event.road?.trim();
+  return (
+    <span>
+      {road ? t("avoidsClosure", { road }) : t("avoidsAClosure")}
+      {event.cause ? ` · ${causeLabel(event.cause)}` : null}
+      {event.direction ? <span className="muted"> · {event.direction}</span> : null}
+    </span>
+  );
+}
+
+function TrafficSummary({ route, detour }: { route: Route; detour: boolean }) {
   const covered = useTrafficCountries();
   const uncovered = useMemo(() => {
     if (!covered) return false;
@@ -683,6 +694,7 @@ function TrafficSummary({ route }: { route: Route }) {
         <span>{t("trafficPartlyUnknown")}</span>
       </p>
     );
+  if (delayMin < 1 && detour) return null;
   if (delayMin < 1)
     return (
       <p className="fact traffic-summary ok">
@@ -909,6 +921,7 @@ export function DirectionsPanel() {
   const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
   const fastest = choices?.fastest ?? fastestIndex(routes);
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
+  const detour = selectedRoute === 0 ? avoided[0] : undefined;
   const simulated = new URLSearchParams(window.location.search).has("simulate");
   const { itineraries } = state;
   const shape = route?.shape;
@@ -1126,6 +1139,11 @@ export function DirectionsPanel() {
                   {t("viaRoads", { roads: route.via.join(", ") })}
                 </span>
               ) : null}
+              {detour ? (
+                <span className="route-detour">
+                  <AvoidedClosure event={detour} />
+                </span>
+              ) : null}
               {/* a trip planned from elsewhere: Start guides from where the device is, not from
                   there (a simulated drive does start there). Beside Start, also while it sticks */}
               {waypoints[0] && !waypoints[0].isMyLocation && !simulated ? (
@@ -1175,7 +1193,7 @@ export function DirectionsPanel() {
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />
             <div className="route-facts">
-              {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
+              {selectedRoute === 0 ? <TrafficSummary route={route} detour={!!detour} /> : null}
               {mode === "auto" && options.vehicle !== "truck" ? (
                 <EnergyLine route={route} electric={electric} />
               ) : null}
@@ -1219,19 +1237,12 @@ export function DirectionsPanel() {
                   <span>{t("usesMotorwayAnyway")}</span>
                 </p>
               ) : null}
-              {selectedRoute === 0 && avoided.length ? (
+              {detour && avoided.length > 1 ? (
                 <ul className="avoided-closures">
-                  {avoided.slice(0, 3).map((e) => (
+                  {avoided.slice(1, 3).map((e) => (
                     <li key={e.id}>
                       <Icon name="warning" size={16} />
-                      <span>
-                        {e.road || !e.measure
-                          ? t("avoidsClosure", {
-                              road: e.road ?? e.title.split("|")[0]?.trim() ?? "",
-                            })
-                          : `${t("avoidsAClosure")}: ${eventTitle(e)}`}
-                        {e.direction ? <span className="muted"> · {e.direction}</span> : null}
-                      </span>
+                      <AvoidedClosure event={e} />
                     </li>
                   ))}
                 </ul>

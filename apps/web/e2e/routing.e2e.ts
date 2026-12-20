@@ -587,6 +587,92 @@ const baseline = encodePolyline(
   6,
 );
 
+test("the Start bar explains a closure only once lifting it changes the live route", async ({
+  page,
+}) => {
+  const straight = encodePolyline(
+    [
+      [7, 51],
+      [7.02, 51],
+    ],
+    6,
+  );
+  const detour = encodePolyline(
+    [
+      [7, 51],
+      [7.002, 51.0002],
+      [7.01, 51.01],
+      [7.02, 51],
+    ],
+    6,
+  );
+  const trip = (shape: string) => ({
+    trip: { summary: { length: 2, time: 180 }, legs: [{ shape, maneuvers: [] }] },
+  });
+  const probes: Route[] = [];
+  await page.route("**/api/route/route", (route) => {
+    const body = route.request().postDataJSON();
+    if (body.exclude_locations) return route.fulfill({ status: 400, json: { error_code: 442 } });
+    const auto = body.costing_options?.auto;
+    if (auto?.ignore_closures) {
+      probes.push(route);
+      return;
+    }
+    return route.fulfill({ json: trip(auto?.speed_types.includes("current") ? detour : straight) });
+  });
+  await page.route("**/api/route/trace_attributes", (route) =>
+    route.fulfill({ json: { edges: [] } }),
+  );
+  await page.route("**/api/traffic/v1/sources", (route) =>
+    route.fulfill({
+      json: { sources: [{ country: "DE", lastSuccessAt: new Date().toISOString() }] },
+    }),
+  );
+  await page.route("**/api/traffic/v1/events/along?*", (route) =>
+    route.fulfill({
+      json: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [7, 51],
+                [7.001, 51],
+                [7.02, 51],
+              ],
+            },
+            properties: {
+              id: "block",
+              active: true,
+              blocking: true,
+              kind: "closure",
+              road: "K1",
+              cause: "constructionWork",
+              title: "K1",
+              description: [],
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/?dir=7,51;7.02,51&names=Origin|Destination&mode=auto&simulate=1");
+  await expect.poll(() => probes.length).toBe(1);
+  const [probe] = probes;
+  if (!probe) throw new Error("Missing live comparison");
+  expect(probe.request().postDataJSON().costing_options.auto.speed_types).toContain("current");
+  const summary = page.locator(".route-summary");
+  await expect(summary).not.toContainText("Avoids");
+  await expect(page.locator(".traffic-summary")).toContainText("No delays known");
+  await probe.fulfill({ json: trip(straight) });
+  await expect(summary.getByText("Avoids closure on K1 · Construction work")).toBeInViewport();
+  await expect(page.getByText("No delays known")).toHaveCount(0);
+  await expect(page.locator(".route-incidents")).toHaveCount(0);
+  await summary.locator(".start-button").click({ trial: true });
+});
+
 test("active reports arrive independently of a slow or failed comparison", {
   tag: "@desktop",
 }, async ({ page, context }) => {

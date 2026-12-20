@@ -1,6 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { distanceM, type LngLat, snapToLine, snapWithin } from "../lib/geo.ts";
-import { routeEventMatcher } from "../traffic/useRouteIncidents.ts";
+import { routeEventMatcher } from "../traffic/routeEvents.ts";
 
 /**
  * Live traffic while navigating: the next traffic report ahead on the route, and whether a

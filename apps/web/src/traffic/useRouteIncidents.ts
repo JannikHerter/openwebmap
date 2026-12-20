@@ -1,45 +1,9 @@
 import type { EventsResponse, TrafficEvent } from "@openwebmap/shared";
 import { useEffect, useMemo, useState } from "react";
-import type { Route } from "../directions/valhalla.ts";
-import { bearingDeg, type LngLat, snapWithin } from "../lib/geo.ts";
+import { fetchThroughClosures, type Route } from "../directions/valhalla.ts";
+import type { LngLat } from "../lib/geo.ts";
 import { fetchEventsAlong, fetchPlannedAlong } from "./api.ts";
-
-const MAX_DISTANCE_M = 40;
-
-function angleDiff(a: number, b: number): number {
-  const d = Math.abs(a - b) % 360;
-  return d > 180 ? 360 - d : d;
-}
-
-/**
- * Whether an event lies on the route and points in the same direction. A closure the route
- * only partly uses (it joins or leaves the closed road midway) counts too: at least two of its
- * points on the route, in driving order.
- */
-export function routeEventMatcher(route: LngLat[]) {
-  // Build once per batch, only if there are reports to check.
-  let near: ReturnType<typeof snapWithin> | undefined;
-  return ({ geometry }: Pick<TrafficEvent, "geometry">): boolean => {
-    near ??= snapWithin(route, MAX_DISTANCE_M);
-    if (geometry.type === "Point") return !!near(geometry.coordinates);
-    const coords = geometry.coordinates;
-    if (coords.length === 1) return !!near(coords[0] as LngLat);
-    // Only the first and last points on the route determine the direction.
-    for (let i = 0; i < coords.length - 1; i++) {
-      const a = near(coords[i] as LngLat);
-      if (!a) continue;
-      const eventBearing = bearingDeg(coords[i] as LngLat, coords[i + 1] as LngLat);
-      const routeBearing = bearingDeg(route[a.index] as LngLat, route[a.index + 1] as LngLat);
-      if (angleDiff(eventBearing, routeBearing) >= 60) return false;
-      for (let j = coords.length - 1; j > i; j--) {
-        const b = near(coords[j] as LngLat);
-        if (b) return b.alongM > a.alongM;
-      }
-      return false;
-    }
-    return false;
-  };
-}
+import { avoidedClosures, routeEventMatcher } from "./routeEvents.ts";
 
 export interface RouteIncidents {
   /** Active events on the route itself (jams, accidents, penalized closures, ...). */
@@ -115,6 +79,8 @@ export function useRouteIncidents(route: Route | undefined, refreshMs?: number):
   );
   const current = useReports(shape, at, tick);
   const comparison = useReports(baseline, undefined, tick);
+  // Navigation needs the reports but doesn't display a detour explanation.
+  const probe = refreshMs === undefined ? route?.closureComparison : undefined;
   const [shown, setShown] = useState<{
     shape: LngLat[];
     baseline: LngLat[] | undefined;
@@ -139,8 +105,7 @@ export function useRouteIncidents(route: Route | undefined, refreshMs?: number):
     }
     const seen = new Set<string>();
     const onRoute: TrafficEvent[] = [];
-    const avoided: TrafficEvent[] = [];
-    const onBaseline = baseline && routeEventMatcher(baseline);
+    const candidates: TrafficEvent[] = [];
     // Only combine responses from the same refresh. An older response from the
     // comparison route can still contain a jam the selected route just cleared.
     const paired = comparison?.tick === tick;
@@ -152,22 +117,27 @@ export function useRouteIncidents(route: Route | undefined, refreshMs?: number):
         if (!active || kind === "roadworks") continue;
         const event = { ...f.properties, geometry: f.geometry };
         if (matches(event)) onRoute.push(event);
-        else if (event.blocking && onBaseline?.(event)) avoided.push(event);
+        // The two junctions of a detour can both match the warning radius.
+        // Check the intervening stretch even for those reports.
+        if (event.blocking) candidates.push(event);
       }
     }
-    setShown((previous) => {
-      // While waiting, keep only the closures already known to be avoided.
-      const keep =
-        baseline && !paired && previous?.shape === shape && previous.baseline === baseline
-          ? previous.result.avoided.filter((e) => !seen.has(e.id))
-          : [];
-      return {
-        shape,
-        at,
-        baseline,
-        result: { onRoute, avoided: [...avoided, ...keep], planned: [] },
-      };
-    });
-  }, [shape, baseline, current, comparison, at, tick]);
-  return shown && shown.shape === shape && shown.at === at ? shown.result : NONE;
+    // Show warnings immediately, even when the optional comparison fails.
+    const result = { ...NONE, onRoute };
+    setShown({ shape, at, baseline, result });
+    if (!probe || !baseline || !paired || !candidates.length) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void avoidedClosures(candidates, shape, baseline, () => fetchThroughClosures(probe, signal))
+      .then((avoided) => {
+        if (signal.aborted || !avoided.length) return;
+        const remaining = onRoute.filter((e) => !avoided.includes(e));
+        setShown({ shape, at, baseline, result: { ...result, onRoute: remaining, avoided } });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [shape, baseline, current, comparison, at, tick, probe]);
+  return shown && shown.shape === shape && shown.at === at && shown.baseline === baseline
+    ? shown.result
+    : NONE;
 }
