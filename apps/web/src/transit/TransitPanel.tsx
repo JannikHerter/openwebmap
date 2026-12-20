@@ -1,5 +1,12 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { formatDistance, formatDuration, formatPrice, formatTime } from "../lib/format.ts";
+import {
+  formatCount,
+  formatDateTime,
+  formatDistance,
+  formatDuration,
+  formatPrice,
+  formatTime,
+} from "../lib/format.ts";
 import { t, tn } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import {
@@ -14,6 +21,7 @@ import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal } from "../ui/layout.ts";
 import { type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
+import { type Connection, departureGroups } from "./journeyDepartures.ts";
 import {
   optionsQuery,
   planTransit,
@@ -322,6 +330,130 @@ function ItineraryOption({
         </span>
       ) : null}
     </button>
+  );
+}
+
+/** Keep overnight departures and later pages distinguishable from the selected day. */
+function journeyTime(ms: number, anchor: number) {
+  const date = new Date(ms);
+  return date.toDateString() === new Date(anchor).toDateString()
+    ? formatTime(date)
+    : formatDateTime(date.toISOString());
+}
+
+function DeparturePreview({ group }: { group: Connection }) {
+  const { transitTime } = useAppState();
+  const { departures, index, trip } = group;
+  const pos = departures.findIndex((d) => d.index === index);
+  const deadline = transitTime.arriveBy ? transitTime.time : undefined;
+  const backwards = deadline !== undefined && trip.end <= deadline;
+  const options = backwards
+    ? departures.slice(0, pos + 1).filter((d) => d.trip.end <= deadline)
+    : departures.slice(pos);
+  const preview = backwards ? options.slice(-3) : options.slice(0, 3);
+  const otherLines = new Map(options.map((d) => [d.ride.line, d.ride]));
+  for (const d of preview) otherLines.delete(d.ride.line);
+  return (
+    <span className="leg-chips">
+      {preview.map((d) => (
+        <span className="journey-time" key={d.index}>
+          <LineChip leg={d.ride} /> {journeyTime(d.ride.start, trip.start)}
+        </span>
+      ))}
+      {Array.from(otherLines, ([line, leg]) => (
+        <LineChip key={line} leg={leg} />
+      ))}
+    </span>
+  );
+}
+
+function JourneyDepartures({ group, compact }: { group: Connection; compact?: boolean }) {
+  const dispatch = useDispatch();
+  const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const current = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) {
+      dialog.current?.showModal();
+      current.current?.focus();
+    }
+  }, [open]);
+  const { departures, index, trip } = group;
+  const ride = departures.find((d) => d.index === index)?.ride;
+  if (!ride || departures.length < 2) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="journey-departures"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        <strong>
+          {t("departures")} ({formatCount(departures.length)}){" "}
+          <Icon name="chevron-right" size={16} />
+        </strong>
+        {compact ? null : <DeparturePreview group={group} />}
+      </button>
+      {open ? (
+        <dialog
+          ref={dialog}
+          className="journey-dialog"
+          aria-label={t("departures")}
+          onClose={() => setOpen(false)}
+        >
+          <header>
+            <h2 dir="ltr">
+              <bdi>{ride.from.name}</bdi> → <bdi>{ride.to.name}</bdi>
+            </h2>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("close")}
+              onClick={() => dialog.current?.close()}
+            >
+              <Icon name="close" />
+            </button>
+          </header>
+          <div className="journey-choices">
+            {departures.map(({ ride: leg, trip: choice, index: i }) => (
+              <button
+                type="button"
+                key={choice.id}
+                ref={i === index ? current : null}
+                aria-pressed={i === index}
+                onClick={() => {
+                  dialog.current?.close();
+                  dispatch({ type: "selectRoute", index: i });
+                }}
+              >
+                <span className="leg-chips">
+                  <LineChip leg={leg} />
+                  <RtTime
+                    ms={leg.start}
+                    realTime={leg.realTime}
+                    {...(leg.departureDelayMin !== undefined
+                      ? { delayMin: leg.departureDelayMin }
+                      : {})}
+                  />
+                  {leg.from.track ? (
+                    <span className={leg.from.trackChanged ? "track changed" : "track"}>
+                      {trackLabel(leg.from.track, leg.vehicle)}
+                    </span>
+                  ) : null}
+                </span>
+                {leg.headsign ? <bdi>{leg.headsign}</bdi> : null}
+                <span className="muted small">
+                  {t("journeyTimes", {
+                    times: `${journeyTime(choice.start, trip.start)} – ${journeyTime(choice.end, trip.start)}`,
+                  })}
+                </span>
+              </button>
+            ))}
+          </div>
+        </dialog>
+      ) : null}
+    </>
   );
 }
 
@@ -671,10 +803,16 @@ function usePaging() {
 /** `actions`: shown after the connections, before the timetable credits (the last line). */
 export function TransitResults({ actions }: { actions?: ReactNode }) {
   const state = useAppState();
-  const { itineraries, selectedRoute } = state;
+  const { itineraries, selectedRoute, transitTime } = state;
   const dispatch = useDispatch();
   const { busy, load, cursors } = usePaging();
   const selected = itineraries[selectedRoute];
+  const groups = departureGroups(
+    transitOrder(state),
+    selectedRoute,
+    transitTime.arriveBy ? transitTime.time : undefined,
+  );
+  const current = groups.find((group) => group.index === selectedRoute);
   const every = frequencies(itineraries);
   const fare = selected ? itineraryFare(selected) : undefined;
   return (
@@ -692,14 +830,15 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
             </button>
           ) : null}
           <ul className="route-list">
-            {transitOrder(state).map(([i, it]) => (
-              <li key={it.id}>
+            {groups.map((group) => (
+              <li key={group.departures[0]?.trip.id ?? group.trip.id}>
                 <ItineraryOption
-                  itinerary={it}
-                  everyMin={every.get(it.id)}
-                  selected={i === selectedRoute}
-                  onSelect={() => dispatch({ type: "selectRoute", index: i })}
+                  itinerary={group.trip}
+                  everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
+                  selected={group === current}
+                  onSelect={() => dispatch({ type: "selectRoute", index: group.index })}
                 />
+                <JourneyDepartures group={group} />
               </li>
             ))}
           </ul>
@@ -726,13 +865,14 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               </span>
               <WalkWarnings itinerary={selected} />
             </div>
+            {current ? <JourneyDepartures group={current} compact /> : null}
           </div>
           {fare ? (
             <p className="fare-note muted small">
               <strong>{fareLabel(fare)}</strong> · {fareNote(fare)}
             </p>
           ) : null}
-          <ItineraryDetails itinerary={selected} />
+          <ItineraryDetails key={selected.id} itinerary={selected} />
         </div>
       ) : null}
       {actions}

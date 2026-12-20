@@ -945,6 +945,7 @@
   "earlierConnections": "رحلات أبكر",
   "laterConnections": "رحلات لاحقة",
   "departures": "المغادرات",
+  "journeyTimes": "الرحلة كاملة · {times}",
   "noDepartures": "لا توجد مغادرات في الساعات القادمة.",
   "departuresError": "المغادرات غير متاحة حاليًا.",
   "nowLabel": "الآن",

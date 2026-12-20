@@ -853,6 +853,7 @@
   "earlierConnections": "Daha erken bağlantılar",
   "laterConnections": "Daha geç bağlantılar",
   "departures": "Kalkışlar",
+  "journeyTimes": "Tüm yolculuk · {times}",
   "noDepartures": "Önümüzdeki saatlerde kalkış yok.",
   "departuresError": "Kalkışlar şu anda kullanılamıyor.",
   "nowLabel": "şimdi",
