@@ -156,21 +156,17 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val preview = container.computeForServer(server) {
                 // Draw the route while its labels are on the way. Only send the host a single
                 // completed list, as adding rows later costs another step of the driver's task.
-                val found = container.router.routes(waypoints, TravelMode.CAR, options, onReady = { ready ->
+                val routes = container.router.routes(waypoints, TravelMode.CAR, options, findMore = {
+                    container.ensureServer(server)
+                    limit > 1
+                }, withinMs = MORE_ALTERNATIVES_WAIT_MS, onReady = { ready ->
                     withContext(Dispatchers.Main.immediate) {
                         container.ensureServer(server)
                         env.map.showPreview(ready.take(limit), 0, to, stops)
                     }
                     // Back on the worker, before the router asks for the road names.
                     container.ensureServer(server)
-                })
-                val more = if (found.size < limit) {
-                    container.ensureServer(server)
-                    container.router.moreAlternatives(found, waypoints, options, withinMs = MORE_ALTERNATIVES_WAIT_MS)
-                } else {
-                    emptyList()
-                }
-                val routes = (found + more).take(limit)
+                }).take(limit)
                 // Measure each alternative once on the worker. The template, the charging
                 // action and Start all use the same leg ends, even after a failed retry.
                 val plans = if (options.electric) routes.map { charging(it, chargers, options.evRangeKm) } else emptyList()

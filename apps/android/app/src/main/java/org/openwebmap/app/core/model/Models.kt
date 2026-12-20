@@ -225,6 +225,8 @@ data class Route(
     val plannedIncomplete: Boolean = false,
     /** Don't compare times if a stretch could not be timed at the personal speed. */
     val speedIncomplete: Boolean = false,
+    /** Before choosing a different road to distinguish this label from an earlier route's. */
+    internal val originalVia: List<String>? = null,
 ) {
     /** Seconds the live traffic costs on this route, if known and worth saying (≥ 1 min). */
     val trafficDelayS: Double?

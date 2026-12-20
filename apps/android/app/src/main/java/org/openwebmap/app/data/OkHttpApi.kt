@@ -163,6 +163,12 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
 
+    // Leave room for all route probes and up to two labels. Don't spend their timeouts waiting
+    // behind the primary comparison or label when other requests already occupy the remaining slots.
+    override fun canOverlapAlternatives(probes: Int): Boolean =
+        foreground.dispatcher.run { runningCallsCount() + probes <= maxRequestsPerHost } &&
+            client.dispatcher.run { runningCallsCount() + 2 <= maxRequestsPerHost }
+
     private suspend fun checkServer(base: String) {
         val context = currentCoroutineContext()
         val expected = context[RequestServer] ?: return

@@ -15,6 +15,7 @@ import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.fixture
+import org.openwebmap.app.testing.fixtureJson
 import org.openwebmap.app.testing.ok
 import org.openwebmap.app.ui.Load
 import org.openwebmap.app.ui.RouteLoad
@@ -131,6 +132,40 @@ class RouteServerTest : ViewModelTestBase() {
     private val route = "/api/route/route"
     private val labels = "/api/route/trace_attributes"
     private val stations = "/api/places/v1/charging/along"
+
+    @Test
+    fun `choosing an alternative while the primary roads load keeps that trip and its charging plan`() {
+        container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }
+        idle()
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        http.on(route) {
+            val answer = if ("exclude_locations" in it.json) recorded.getValue("holzelfingen") else recorded
+            ok(answer.toString())
+        }
+        val primary = CompletableDeferred<Unit>()
+        http.on(labels) {
+            if (http.to(labels).size == 1) {
+                primary.await()
+                ok("""{"edges":[{"names":["B 312"],"length":36}]}""")
+            } else ok("""{"edges":[{"names":["B 312"],"length":35},{"names":["L 387"],"length":3}]}""")
+        }
+        vm.directionsTo(to)
+        idle()
+        assertEquals(2, vm.ui.value.routes.size)
+        vm.selectRoute(1)
+        val chosen = checkNotNull(vm.ui.value.route)
+        assertEquals(listOf("B312"), chosen.via)
+        assertNull(vm.ui.value.routes.first().baselineTimeS)
+        primary.complete(Unit)
+        idle()
+        val shown = vm.ui.value
+        assertEquals(listOf("B312"), shown.routes.first().via)
+        assertEquals(shown.routes.first().timeS, shown.routes.first().baselineTimeS)
+        assertEquals(1, shown.selectedRoute)
+        assertEquals(listOf("L387", "B312"), shown.route?.via)
+        assertSame(chosen.shape, shown.route?.shape)
+        assertSame(shown.route, shown.ev?.route)
+    }
 
     @Test
     fun `a switch clears weather already shown and ignores a late warning for the same route`() {
