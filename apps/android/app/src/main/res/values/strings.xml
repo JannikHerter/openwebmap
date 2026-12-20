@@ -232,7 +232,10 @@
     <string name="routeArea">Area around a route</string>
     <string name="routeAreaKept">%1$s · kept until %2$s</string>
     <string name="routeAreaFailed">Interrupted. It goes on during the trip once the connection is back.</string>
-    <string name="routeAreaDelete">Delete the area around a route</string>
+    <string name="offlineRename">Rename %1$s</string>
+    <string name="offlineName">Name on this device</string>
+    <string name="offlineNameHint">Leave blank to use “%1$s”.</string>
+    <string name="offlineRenameFailed">Could not save the name. Try again.</string>
     <string name="openingHours">Opening hours</string>
     <string name="openNow">Open now</string>
     <string name="openAt">Open at…</string>

@@ -3786,6 +3786,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelDownload() = c.offline.cancel()
+    suspend fun renameOfflineMap(region: OfflineRegion, name: String): Boolean =
+        if (region.isArea) c.routeAreas.rename(region, name) else c.offline.rename(region.id, name)
+
     fun deleteRegion(id: String) {
         c.offline.delete(id)
     }

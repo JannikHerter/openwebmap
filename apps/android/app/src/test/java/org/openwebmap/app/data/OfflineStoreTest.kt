@@ -230,6 +230,26 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `the latest local name survives an update and restart but not deletion`() = runTest {
+        val store = store()
+        store.start(koeln)
+        advanceUntilIdle()
+        serveRebuilt()
+        files.closing = CompletableDeferred()
+        store.start(rebuilt)
+        runCurrent()
+        assertTrue(store.rename(koeln.id, "  Family / Köln  "))
+        files.closing!!.complete(Unit)
+        advanceUntilIdle()
+        val again = store()
+        assertEquals(rebuilt.copy(localName = "Family / Köln"), again.installed.value.single())
+        again.delete(koeln.id)?.join()
+        again.start(rebuilt)
+        advanceUntilIdle()
+        assertEquals(rebuilt, again.installed.value.single())
+    }
+
+    @Test
     fun `a region with a search index has three files, and an index of a newer app is left out`() = runTest {
         val withSearch = koeln.copy(searchBytes = 6, searchFormat = SEARCH_INDEX_FORMAT)
         files.served["/tiles/offline/koeln.20261128T130623Z.search.sqlite"] = "search".toByteArray()
