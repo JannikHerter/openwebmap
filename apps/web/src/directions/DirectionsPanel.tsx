@@ -19,7 +19,7 @@ import {
 } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
-import { countryAt, inCountries } from "../lib/region.ts";
+import { countryAt, expandedRegion, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
@@ -28,7 +28,7 @@ import { activeTrack, type TransitTime, tripKey, useAppState, useDispatch } from
 import { fetchSources } from "../traffic/api.ts";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
-import { outsideTransitCoverage } from "../transit/coverage.ts";
+import { outsideTransitCoverage, timetableNotice } from "../transit/coverage.ts";
 import { optionsQuery, planTransit } from "../transit/motis.ts";
 import {
   TransitDateTime,
@@ -1013,9 +1013,9 @@ export function DirectionsPanel() {
       {routeStatus === "no-route" ? (
         <p className="status error" role="alert">
           {waypoints.some((w) => w && !inCountries(w.lngLat))
-            ? t("outsideRegion")
+            ? t(expandedRegion ? "outsideRoutingArea" : "outsideRegion")
             : mode === "transit" && uncovered
-              ? t(uncovered === "be" ? "transitNotInBelgium" : "transitNotInAustria")
+              ? t(timetableNotice(uncovered, false))
               : t("noRoute")}
         </p>
       ) : null}
@@ -1037,7 +1037,7 @@ export function DirectionsPanel() {
         // missing
         <p className="fact info">
           <Icon name="info" size={16} />
-          <span>{t(uncovered === "be" ? "transitPartlyBelgium" : "transitPartlyAustria")}</span>
+          <span>{t(timetableNotice(uncovered, true))}</span>
         </p>
       ) : null}
       {mode === "transit" ? <TransitResults actions={<LiveShareSection />} /> : null}

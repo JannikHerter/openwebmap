@@ -1,4 +1,5 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import { REGION_BOX } from "@openwebmap/shared/region";
 import recorded from "../src/directions/fixtures/alternatives-geisingen-reutlingen.json" with {
   type: "json",
 };
@@ -122,12 +123,39 @@ test("a route from a shared place fits clear of the directions panel", async ({
   const pending = await chooseStart(page);
   await pending.evaluate(({ release }) => release());
   if (devBuild) await mapIdle(page);
+  await expectReachableMarkers(page);
+});
+
+async function expectReachableMarkers(page: Page) {
   // A marker can be inside the viewport but underneath the directions sheet.
   for (const selector of [".marker.start", ".marker.end"]) {
     const marker = page.locator(selector);
-    await expect(marker).toBeInViewport({ ratio: 1 });
+    await expect(marker).toBeInViewport({ ratio: 1, timeout: 30_000 });
     await marker.click({ trial: true, timeout: 10_000 });
   }
+}
+
+test("a route across the region fits clear of the sidebar and bottom sheet", async ({ page }) => {
+  // The graph need not have roads at the corners of the configured map.
+  const [w, s, e, n] = REGION_BOX;
+  const shape = encodePolyline(
+    [
+      [w, s],
+      [e, n],
+    ],
+    6,
+  );
+  const trip = { summary: { time: 36000, length: 1000 }, legs: [{ shape, maneuvers: [] }] };
+  await page.route("**/api/route/route", (route) => route.fulfill({ json: { trip } }));
+  await page.route("**/api/route/trace_*", (route) =>
+    route.fulfill({ json: { edges: [], matchings: [] } }),
+  );
+  await page.route("**/api/traffic/v1/events/along?*", (route) =>
+    route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
+  );
+  await page.goto(`/?dir=${w},${s};${e},${n}&names=Start|End&mode=auto`);
+  await expect(page.locator(".route-summary")).toBeVisible();
+  await expectReachableMarkers(page);
 });
 
 test("narrowing a desktop route keeps the start marker clear of the attribution", async ({

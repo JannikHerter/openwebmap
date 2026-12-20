@@ -25,6 +25,7 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.ROAD_ROUTE_LIMIT_M
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.chunkShape
 import org.openwebmap.app.core.geo.decodePolyline
@@ -622,9 +623,9 @@ private const val EDGE_WALK_FAILED = 443
 
 /** Valhalla's `max_distance` per costing (scripts/data/valhalla-limits.sh), straight line. */
 private val COSTING_LIMIT_M = mapOf(
-    "auto" to 1_500_000.0,
-    "truck" to 1_500_000.0,
-    "motorcycle" to 1_500_000.0,
+    "auto" to ROAD_ROUTE_LIMIT_M,
+    "truck" to ROAD_ROUTE_LIMIT_M,
+    "motorcycle" to ROAD_ROUTE_LIMIT_M,
     "motor_scooter" to 300_000.0,
     "bicycle" to 300_000.0,
     "pedestrian" to 300_000.0,
@@ -633,7 +634,7 @@ private val COSTING_LIMIT_M = mapOf(
 /** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
 fun routeLimitM(mode: TravelMode, options: RouteOptions): Double =
     // every costing is listed; an unknown one gets the car's limit
-    COSTING_LIMIT_M[costingFor(mode, options)] ?: 1_500_000.0
+    COSTING_LIMIT_M[costingFor(mode, options)] ?: ROAD_ROUTE_LIMIT_M
 
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine): steps, escalator. */
 private val STEPS = setOf(40, 41)

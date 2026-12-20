@@ -1,8 +1,16 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
+import type { Place } from "../search/photon.ts";
 import type { CategoryId } from "../state.tsx";
 import { CATEGORIES } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
+
+/** The chips and page title need this before the nearby results load. */
+export function nearbyTitle(anchor: Place): string {
+  if (anchor.isMyLocation) return t("nearby");
+  const unresolvedPin = anchor.isPin && /^-?\d+\.\d+, -?\d+\.\d+$/.test(anchor.name);
+  return unresolvedPin ? t("nearbyPin") : t("nearbyPlace", { place: anchor.name });
+}
 
 /**
  * Horizontally scrollable chip row: a soft fade appears on the side(s) where more chips are

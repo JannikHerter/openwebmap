@@ -27,16 +27,15 @@ jobs:
           persist-credentials: false
       - name: Build a single-country graph in the disposable checkout
         run: |
-          source scripts/data/regions.sh
-          for i in "${!GEOFABRIK_EXTRACTS[@]}"; do
-            if [[ ${GEOFABRIK_EXTRACTS[i]} == "europe/$COUNTRY" ]]; then
-              printf '\nGEOFABRIK_EXTRACTS=(%q)\nCOUNTRY_RELATIONS=(%q)\n' \
-                "${GEOFABRIK_EXTRACTS[i]}" "${COUNTRY_RELATIONS[i]}" >> scripts/data/regions.sh
-              break
-            fi
-          done
-          source scripts/data/regions.sh
+          # Keep the declaration itself so the extract, input filename, ISO code
+          # and boundary relation all describe the same single-country build.
+          region=scripts/data/regions.sh
+          awk -v target="europe/$COUNTRY" '$1 != "country" || $4 == target' "$region" > "$region.one"
+          mv "$region.one" "$region"
+          source "$region"
           [[ ${#GEOFABRIK_EXTRACTS[@]} == 1 && ${GEOFABRIK_EXTRACTS[0]} == "europe/$COUNTRY" ]]
+          [[ ${#COUNTRY_CODES[@]} == 1 && ${#COUNTRY_RELATIONS[@]} == 1 ]]
+          [[ ${#OSM_INPUTS[@]} == 1 && ${OSM_INPUTS[0]} == "$COUNTRY-latest.osm.pbf" ]]
           scripts/data/download.sh osm
           SWAP=0 BUILD_ELEVATION=0 VALHALLA_BUILD_MEMORY=7g scripts/data/build-routing.sh
           cd data/valhalla-next

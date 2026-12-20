@@ -33,6 +33,7 @@ import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.geo.REGION_BOUNDS
+import org.openwebmap.app.core.geo.expandedRegion
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
@@ -316,7 +317,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 val message = when (s.problem) {
                     Problem.NO_POSITION -> R.string.locationUnavailable
                     Problem.NO_MATCH -> R.string.noResults
-                    Problem.OUTSIDE_REGION -> R.string.outsideRegion
+                    Problem.OUTSIDE_REGION -> if (expandedRegion) R.string.outsideRoutingArea else R.string.outsideRegion
                     Problem.NO_ROUTE -> R.string.noRoute
                     Problem.TOO_FAR -> R.string.carRouteTooFar
                     Problem.ERROR -> R.string.routeError

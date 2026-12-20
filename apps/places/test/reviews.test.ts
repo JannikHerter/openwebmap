@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { regionWithMargin } from "../src/region.ts";
 import { geoSubject, selectReviews } from "../src/reviews.ts";
 import { createApp } from "../src/server.ts";
 
@@ -352,13 +353,16 @@ describe("ReviewMirror", () => {
     expect(mirror.covers(50.94, 6.95)).toBe(false);
     await mirror.refresh();
     expect(urls.map((u) => new URL(u).searchParams.get("offset"))).toEqual(["0", "1000"]);
-    expect(new URL(urls[0] ?? "").searchParams.get("bbox")).toBe("2.3,45.6,17.4,55.3");
+    const { west, south, east, north } = regionWithMargin(0.2);
+    expect(new URL(urls[0] ?? "").searchParams.get("bbox")).toBe(
+      [west, south, east, north].join(","),
+    );
     expect(mirror.size).toBe(1001);
     expect(mirror.covers(50.94, 6.95)).toBe(true);
     expect(mirror.covers(48.21, 16.37)).toBe(true); // Wien
     expect(mirror.covers(48.14, 11.58)).toBe(true); // München
-    // outside the region: not ours to answer
-    expect(mirror.covers(45.46, 9.19)).toBe(false); // Milano
+    const outsideLat = south - 0.01;
+    expect(mirror.covers(outsideLat, 9.19)).toBe(false);
 
     next = [
       signed("new", "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom", { iat: 200 }),
@@ -368,7 +372,7 @@ describe("ReviewMirror", () => {
         original_sub: "geo:50.9413,6.9583?q=Fr%C3%BCh%20am%20Dom",
       },
       // somewhere else: not kept
-      signed("milano", "geo:45.46,9.19?q=Caf%C3%A9"),
+      signed("outside", `geo:${outsideLat},9.19?q=Caf%C3%A9`),
     ];
     expect(await mirror.update()).toBe(2);
     expect(urls.at(-1)).toContain("gt_iat=100");

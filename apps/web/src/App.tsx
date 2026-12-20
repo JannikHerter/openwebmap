@@ -32,8 +32,7 @@ import { type AppState, initialState, useAppState, useDispatch } from "./state.t
 import { StreetPhotosLayer } from "./street/StreetPhotosLayer.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
-import { CategoryChips } from "./ui/CategoryChips.tsx";
-import { CategoryPanel, nearbyTitle } from "./ui/CategoryPanel.tsx";
+import { CategoryChips, nearbyTitle } from "./ui/CategoryChips.tsx";
 import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
@@ -52,6 +51,7 @@ const DirectionsPanel = lazyNamed(
   "DirectionsPanel",
 );
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
+const CategoryPanel = lazyNamed(() => import("./ui/CategoryPanel.tsx"), "CategoryPanel");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
 const TrafficPanel = lazyNamed(() => import("./traffic/TrafficPanel.tsx"), "TrafficPanel");
@@ -516,7 +516,7 @@ export function App() {
       </button>
       {/* directions has its panel title as the page heading; elsewhere panels start at h2 */}
       {view !== "directions" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
-      <MapView>
+      <MapView directions={view === "directions"}>
         {view !== "home" ? <MapFailure /> : null}
         <SheetExpanded.Provider value={setExpanded}>
           <TrafficLayer visible={trafficVisible && !unmotorised && !watchingLive} />

@@ -1,3 +1,4 @@
+import { REGION_CODES } from "@openwebmap/shared/region";
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import { itineraryFare, nsFareCents, stopCountry } from "./fares.ts";
@@ -118,10 +119,14 @@ describe("stopCountry", () => {
   it("uses the outlines for other feeds, but no guess of Germany from them", () => {
     expect(stopCountry(amsterdam)).toBe("nl");
     expect(stopCountry(luxGare)).toBe("lu");
-    // the Dutch and Luxembourg feeds' stops outside their country: unknown, not Germany
+    // The German fallback for these stops is too uncertain for a fare.
     expect(stopCountry(emmerich)).toBeUndefined();
     expect(stopCountry(trier)).toBeUndefined();
-    expect(stopCountry({ stopId: "lu_1", lngLat: [6.17, 49.36] })).toBeUndefined(); // Thionville (FR)
+    // Only assign a cross-border stop to France once there is a French outline.
+    const countries: readonly string[] = REGION_CODES;
+    expect(stopCountry({ stopId: "lu_1", lngLat: [6.17, 49.36] })).toBe(
+      countries.includes("fr") ? "fr" : undefined, // Thionville
+    );
   });
   it("takes Luxembourg from ATP's ids, not the outline", () => {
     expect(stopCountry(oberbillig)).toBeUndefined();

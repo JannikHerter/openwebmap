@@ -57,7 +57,7 @@ import { FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
 import { brandStores, namedNearby, nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
 import { type NearbyList, useAppState, useDispatch } from "../state.tsx";
-import { CategoryChips } from "./CategoryChips.tsx";
+import { CategoryChips, nearbyTitle } from "./CategoryChips.tsx";
 import { CATEGORIES, type CategoryDef, categoryIcon } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
@@ -125,14 +125,6 @@ const defOf = (category: string | undefined) =>
 export function shortAddress(address: string | undefined): string | undefined {
   const parts = address?.split(", ") ?? [];
   return parts.length > 1 ? parts.slice(0, -1).join(", ") : address;
-}
-
-/** "Near Eisenmarkt 4" — a pin that could not be resolved to an address is named generically. */
-export function nearbyTitle(anchor: Place): string {
-  // "pizza near me": around the user
-  if (anchor.isMyLocation) return t("nearby");
-  const unresolvedPin = anchor.isPin && /^-?\d+\.\d+, -?\d+\.\d+$/.test(anchor.name);
-  return unresolvedPin ? t("nearbyPin") : t("nearbyPlace", { place: anchor.name });
 }
 
 function ensureLayers(map: MapLibreMap) {

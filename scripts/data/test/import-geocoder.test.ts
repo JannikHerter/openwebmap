@@ -2,7 +2,7 @@
 // checkout (its data/ is a temporary folder) against a stub `docker`, a stub `docker compose`
 // and a stub geocoder. Like the real one (Engine::open), the stub geocoder only answers when
 // the index's format is the one its image reads.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -56,13 +56,17 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
-/** The dumps regions.sh lists ("europe/luxemburg" → "luxemburg"): the script wants each one. */
-const PHOTON_DUMPS = [
-  ...(
-    /^PHOTON_COUNTRIES=\(([^)]*)\)/m.exec(readFileSync(join(SCRIPTS, "regions.sh"), "utf8"))?.[1] ??
-    ""
-  ).matchAll(/"[^"]*\/([^"/]+)"/g),
-].map((m) => m[1]);
+// Use the same input filenames as regions.sh, including shared country dumps.
+const PHOTON_DUMPS = execFileSync(
+  "bash",
+  ["-ec", `source ./regions.sh; printf "%s\\n" "\${PHOTON_INPUTS[@]}"`],
+  {
+    cwd: SCRIPTS,
+    encoding: "utf8",
+  },
+)
+  .trim()
+  .split("\n");
 
 const stub = (path: string, body: string) => {
   writeFileSync(path, `#!/bin/sh\n${body}`);
@@ -77,7 +81,7 @@ beforeEach(() => {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   }
   mkdirSync(join(root, "data/photon"), { recursive: true });
-  for (const c of PHOTON_DUMPS) writeFileSync(join(root, `data/photon/${c}.jsonl.zst`), "");
+  for (const dump of PHOTON_DUMPS) writeFileSync(join(root, "data/photon", dump), "");
   // the live index: format 1, served by the image that reads format 1
   mkdirSync(join(G(), "index"), { recursive: true });
   writeFileSync(

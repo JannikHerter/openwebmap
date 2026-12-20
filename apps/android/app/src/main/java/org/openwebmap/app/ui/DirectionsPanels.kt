@@ -119,6 +119,7 @@ import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.api.routeLimitM
 import org.openwebmap.app.core.api.missedStop
 import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.expandedRegion
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.Place
@@ -260,7 +261,13 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 val uncovered = outsideTransitCoverage(vm.tripPoints())
                 if (uncovered != null) {
                     Text(
-                        stringResource(if (uncovered == "be") R.string.transitPartlyBelgium else R.string.transitPartlyAustria),
+                        stringResource(
+                            when (uncovered) {
+                                "be" -> R.string.transitPartlyBelgium
+                                "at" -> R.string.transitPartlyAustria
+                                else -> R.string.transitTimetablesMissing
+                            },
+                        ),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transitPartlyUncovered"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -275,13 +282,13 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             ui.routeLoad == RouteLoad.LOADING ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitSearching else R.string.routing), loading = true)
             ui.routeLoad == RouteLoad.NO_ROUTE -> {
-                // (web: transit/coverage.ts: no Belgian or Austrian timetables yet)
                 val uncovered = if (prefs.transit) outsideTransitCoverage(vm.tripPoints()) else null
                 StatusRow(
                     stringResource(
                         when {
                             uncovered == "be" -> R.string.transitNotInBelgium
-                            uncovered != null -> R.string.transitNotInAustria
+                            uncovered == "at" -> R.string.transitNotInAustria
+                            uncovered != null -> R.string.transitTimetablesMissing
                             prefs.transit -> R.string.transitNone
                             else -> R.string.noRoute
                         },
@@ -290,7 +297,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             }
             ui.routeLoad == RouteLoad.TOO_FAR ->
                 StatusRow(stringResource(R.string.routeTooFar, formatDistance(routeLimitM(prefs.mode, prefs.routeOptions), locale)))
-            ui.routeLoad == RouteLoad.OUTSIDE_REGION -> StatusRow(stringResource(R.string.outsideRegion))
+            ui.routeLoad == RouteLoad.OUTSIDE_REGION ->
+                StatusRow(stringResource(if (expandedRegion) R.string.outsideRoutingArea else R.string.outsideRegion))
             ui.routeLoad == RouteLoad.ERROR ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
             else -> StatusRow(

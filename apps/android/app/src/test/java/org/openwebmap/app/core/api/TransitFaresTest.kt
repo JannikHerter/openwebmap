@@ -3,6 +3,7 @@ package org.openwebmap.app.core.api
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.openwebmap.app.core.geo.ADDITIONAL_AREAS
 import org.openwebmap.app.core.geo.LngLat
 
 /** Port of apps/web/src/transit/fares.test.ts (fares and frequencies). */
@@ -67,7 +68,8 @@ class TransitFaresTest {
         assertEquals("lu", stopCountry(luxGare))
         assertNull(stopCountry(emmerich))
         assertNull(stopCountry(trier))
-        assertNull(stopCountry(stop("Thionville", 6.17, 49.36, "lu_1")))
+        val france = if (ADDITIONAL_AREAS.any { it.code == "fr" }) "fr" else null
+        assertEquals(france, stopCountry(stop("Thionville", 6.17, 49.36, "lu_1")))
         assertNull(stopCountry(oberbillig))
         assertNull(stopCountry(stop("Thionville, Gare", 6.17, 49.354, "lu_000400000098")))
         assertEquals("lu", stopCountry(stop("Colmar-Berg", 6.09, 49.8, "lu_000100000001")))

@@ -223,6 +223,7 @@
     <string name="options">Options</string>
     <string name="optionsOn">%1$s on</string>
     <string name="outsideRegion">No route: OpenWebMap covers Germany, Austria, Switzerland, Liechtenstein and the Benelux countries.</string>
+    <string name="outsideRoutingArea">A stop is outside the area where OpenWebMap can plan routes.</string>
     <string name="parking">Parking</string>
     <string name="pharmacy">Pharmacies</string>
     <string name="phone">Phone</string>
@@ -840,6 +841,7 @@
     <string name="transitPartlyBelgium">Belgian buses, trams and trains aren\'t included yet: only cross-border trains are shown here.</string>
     <string name="transitNotInAustria">Public transport in Austria is not available yet: its timetables are not in OpenWebMap.</string>
     <string name="transitPartlyAustria">Austrian buses, trams and trains aren\'t included yet: only lines crossing the border are shown here.</string>
+    <string name="transitTimetablesMissing">Local timetables are missing for this trip. Some cross-border services may still appear.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>
     <string name="networkRegional">Regional route</string>
