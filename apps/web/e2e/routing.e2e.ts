@@ -374,6 +374,9 @@ test("returning to Bike or Walk keeps complete directions but checks live report
 test("opening Bike shows the ride its time came from, until the trip is refreshed or changed", async ({
   page,
 }) => {
+  await page.route("**/api/transit/**", (route) =>
+    route.fulfill({ json: { itineraries: [], direct: [] } }),
+  );
   const trip = {
     ...recorded.trip,
     legs: recorded.trip.legs.map((leg) => ({ ...leg, elevation: [42, 48, 45] })),
@@ -448,6 +451,15 @@ test("opening Bike shows the ride its time came from, until the trip is refreshe
   expect(rides).toHaveLength(4);
   // the tab's question was the same as the opened route's
   expect(rides[3]).toEqual(rides[2]);
+
+  // An Outing started on foot stays when its Tour becomes a ride, and gets one of its own.
+  await swap(5);
+  await tab("pedestrian").click();
+  await opened("pedestrian");
+  await page.locator(".tools-toggle").click();
+  await page.getByRole("button", { name: "By public transport" }).click();
+  await tab("bicycle").click();
+  await expect.poll(() => rides.length).toBe(6);
 });
 
 // A different comparison route should trigger a check for avoided closures.

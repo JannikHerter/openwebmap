@@ -67,7 +67,7 @@ export function RouteController() {
       comparisons.current = {};
       forgetTabRide();
     },
-    [stops, options, state.transitTime, state.routeAttempt],
+    [stops, options, state.transitTime, state.routeAttempt, state.outing],
   );
 
   // remember vehicle, bike type, avoid options … on this device; not the ones a shared link

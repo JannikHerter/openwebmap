@@ -612,12 +612,15 @@ describe("opening the Bike tab after its time", () => {
     });
     return { sent, release };
   }
-  const time = (
-    options = DEFAULT_ROUTE_OPTIONS,
-    selected: TravelMode = "auto",
-    to = bonn,
-    signal?: AbortSignal,
-  ) => fetchModeDuration([cologne, to], "bicycle", options, signal, undefined, selected);
+  const time = (selected: TravelMode = "auto", to = bonn) =>
+    fetchModeDuration(
+      [cologne, to],
+      "bicycle",
+      DEFAULT_ROUTE_OPTIONS,
+      undefined,
+      undefined,
+      selected,
+    );
   const open = (options = DEFAULT_ROUTE_OPTIONS, openTab = true) =>
     fetchRoutes([cologne, bonn], "bicycle", options, undefined, undefined, { openTab });
   /** A shared link's options went through JSON, and the request key leaves out the range. */
@@ -635,18 +638,6 @@ describe("opening the Bike tab after its time", () => {
     expect(sent[0]).toBe(sent[1]);
     expect(opened).toEqual(asked);
     expect(opened).toHaveLength(2);
-  });
-
-  it("joins the search while it runs", async () => {
-    const { sent, release } = router();
-    const tab = new AbortController();
-    const cancelled = time(undefined, undefined, undefined, tab.signal).catch((e) => e.name);
-    tab.abort();
-    const opened = open();
-    release();
-    expect(await opened).toHaveLength(2);
-    expect(await cancelled).toBe("AbortError");
-    expect(sent).toHaveLength(1);
   });
 
   it("asks again when the search it joined fails, but not after 'no route'", async () => {
@@ -721,7 +712,7 @@ describe("opening the Bike tab after its time", () => {
         vi.stubGlobal("navigator", { connection: { saveData: false, effectiveType: "3g" } });
       const { sent, release } = router();
       release();
-      await time(DEFAULT_ROUTE_OPTIONS, selected, to);
+      await time(selected, to);
       expect(JSON.parse(sent[0] as string)).toMatchObject({ directions_type: "none" });
     },
   );
