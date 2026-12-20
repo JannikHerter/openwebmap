@@ -17,7 +17,7 @@ import kotlin.math.floor
 
 /** A cell's side, in degrees: Valhalla's level-2 tiles. */
 const val CELL_DEG = 0.25
-private const val CELL_COLS = 1440
+internal const val CELL_COLS = 1440
 private const val CELL_ROWS = 720
 
 /**

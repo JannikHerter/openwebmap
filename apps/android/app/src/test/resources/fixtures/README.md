@@ -34,6 +34,12 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 hand: the last walk of its first connection carries `"steps": true`, as our transit service
 marks a walk of a step-free plan that has steps (`apps/transit/src/plan.ts`).
 
+`offline/munich.pmtiles.base64` is a trimmed map from OpenWebMap's
+`/tiles/offline/corridor/20499b179c1f53b7/h1xa.pmtiles`. It keeps the named points for
+München, München Hauptbahnhof and Marienplatz in 9/272/177, 14/8717/5685 and 14/8718/5685,
+with their geometry, kind and name. © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)).
+
 `offline/tuebingen-mitte.search.sqlite` is a region search index (ADR 0014), cut on 2026-12-02
 by `geocoder offline --bbox 9.045,48.515,9.065,48.525 --region tuebingen-mitte` from the search
 index of the Photon dumps of 2026-11-15 (Tübingen's old town, 1,521 places), with Wikipedia's

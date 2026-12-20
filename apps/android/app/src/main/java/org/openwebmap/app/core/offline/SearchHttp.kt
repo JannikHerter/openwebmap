@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.offline
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -13,6 +14,7 @@ import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.PhotonResponse
 import org.openwebmap.app.core.api.lenientJson
+import org.openwebmap.app.core.offline.search.AreaSearch
 import org.openwebmap.app.core.offline.search.GeocoderAnswer
 
 /** Search on the phone: answers the geocoder's requests ("/api/search/api", "…/reverse") from the regions' indexes. */
@@ -22,8 +24,8 @@ fun interface SearchEngine {
 
 /**
  * The geocoder's connection (ADR 0014): the server while it answers, the phone's own search when
- * it doesn't (or when offline mode is on) and a downloaded region has a search index. Everything
- * else goes to the server as before.
+ * it doesn't (or when offline mode is on) and a downloaded region has a search index or a
+ * route map can answer a name query.
  *
  * "Doesn't answer" is what it is for routing (`RoutingHttp`): no connection, no answer within
  * `PATIENCE_MS`, a gateway error (5xx), or something that is no geocoder's answer (a hotel
@@ -46,6 +48,7 @@ class SearchHttp(
      * the test's virtual clock would skip ahead while it waits for one.
      */
     private val phoneContext: kotlin.coroutines.CoroutineContext = searchThread,
+    private val areaSearch: AreaSearch? = null,
 ) : Http {
     /**
      * What a server's last answers said, by the order the searches began in (`ticket`): an answer
@@ -78,13 +81,23 @@ class SearchHttp(
         online.getBytes(pathAndQuery, maxBytes, server)
 
     /** Whether the next search will be answered by the phone (without asking the server first). */
-    fun answersOnPhone(): Boolean = hasIndex() && (offlineFirst() || isDown(serverOf()))
+    fun answersOnPhone(): Boolean = (hasIndex() || areaSearch?.available() == true) && (offlineFirst() || isDown(serverOf()))
 
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
-        if (!isSearch(path) || !hasIndex()) return online.get(path, query)
-        if (offlineFirst()) return phone(path, query)
+        if (!isSearch(path)) return online.get(path, query)
+        // Map labels answer only ordinary name queries, never reverse or filtered searches.
+        val labels = areaSearch?.takeIf {
+            path == "/api/search/api" && it.available() &&
+                query.none { (key, _) -> key == "osm_tag" || key == "layer" || key == "bbox" }
+        }
+        if (labels == null && !hasIndex()) {
+            // Don't send a filtered follow-up (e.g. an airport code) while searching a map offline.
+            if (offlineFirst() && areaSearch?.available() == true) return HttpResponse(503, "", local = true)
+            return online.get(path, query)
+        }
+        if (offlineFirst()) return phone(path, query, labels)
         val key = serverOf()
-        if (isDown(key)) return phone(path, query)
+        if (isDown(key)) return phone(path, query, labels)
         val ticket = tickets.incrementAndGet()
         val response = server(path, query)
         // Photon can refuse the optional wider radii with a plain 400. Let Nearby retry
@@ -104,12 +117,12 @@ class SearchHttp(
                 h.downUntil = nowMs() + SERVER_DOWN_MS
             }
         }
-        return answer ?: phone(path, query)
+        return answer ?: phone(path, query, labels)
     }
 
     private fun isSearch(path: String) = path == "/api/search/api" || path == "/api/search/reverse"
 
-    private suspend fun phone(path: String, query: List<Pair<String, String>>): HttpResponse = withContext(phoneContext) {
+    private suspend fun phone(path: String, query: List<Pair<String, String>>, labels: AreaSearch?): HttpResponse = withContext(phoneContext) {
         // a damaged file or no memory for it: no answer, as from a server that has none
         val answer = try {
             engine.answer(path.removePrefix("/api/search"), query)
@@ -123,7 +136,14 @@ class SearchHttp(
         } catch (e: OutOfMemoryError) {
             GeocoderAnswer(503, """{"message":"search on the phone failed"}""")
         }
-        HttpResponse(answer.status, answer.body, local = true)
+        val regional = HttpResponse(answer.status, answer.body, local = true)
+        try {
+            labels?.supplement(query, regional) ?: regional
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: OutOfMemoryError) {
+            regional
+        }
     }
 
     /** The server's response if it gives one in time. */

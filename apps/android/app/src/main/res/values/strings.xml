@@ -212,7 +212,7 @@
     <string name="routeAreaAskText">Without a connection, the app can then still find a way round a closure, or back to the route. %1$s over mobile data.</string>
     <string name="routeAreaNotNow">Not now</string>
     <string name="routeAreasTitle">Around recent routes</string>
-    <string name="routeAreasHint">When a trip by car starts outside your regions, the area around its route is downloaded: by itself on Wi-Fi, after asking on mobile data. Kept for 8 days after its last trip, three at most.</string>
+    <string name="routeAreasHint">For drives outside your regions, the app saves the route area automatically on Wi-Fi and asks first on mobile data. Search nearby places by name or include the town. Up to three areas stay for 8 days after their last trip.</string>
     <string name="routeArea">Area around a route</string>
     <string name="routeAreaKept">%1$s · kept until %2$s</string>
     <string name="routeAreaFailed">Interrupted. It goes on during the trip once the connection is back.</string>
@@ -263,7 +263,7 @@
     <string name="saved">Saved</string>
     <string name="savedPlaces">Saved places</string>
     <string name="searchError">Search is not available right now.</string>
-    <string name="searchOfflineHint">Offline: results from downloaded regions</string>
+    <string name="searchOfflineHint">Offline results from saved maps</string>
     <string name="searchPlaceholder">Search places and addresses</string>
     <string name="searching">Searching…</string>
     <string name="server">Server</string>

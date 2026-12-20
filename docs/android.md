@@ -1110,8 +1110,9 @@ something that is no FeatureCollection, or an error other than its 400 with a me
 then by the phone first for a minute. The phone searches all downloaded regions together and
 shows each place once. Names, addresses with house numbers, categories around a place, the
 address of a pin, a tapped label and typos (a wrong first letter too) work; results say
-"Offline: results from downloaded regions". Offline without a region: the usual error, and a
-link to Offline maps. A place card offline shows what the index has: name, kind, address,
+"Offline results from saved maps". [Areas around routes](#areas-around-routes) can also
+answer name searches. Without a download that can answer, a failed search offers a link
+to Offline maps. A place card offline shows what the index has: name, kind, address,
 position, its details (opening hours, phone, …) and Wikipedia's first sentences; no photos
 or reviews.
 
@@ -1182,7 +1183,16 @@ that is some 2,500 km; a longer route gets the area of its first part). The serv
   download begun on Wi-Fi asks for the rest once the phone is on mobile data. The trip's
   first route decides the area: a reroute doesn't make another one.
 
-Not with areas: offline search (areas have no index) and public transport. The car's
+**Finding places by name.** With no connection, the phone also looks in these areas'
+existing map files. It reads town labels at zoom 9 along the route, then named points in
+the 5 × 5 zoom-14 tiles around the search position and a town named in the query. So
+“Marienplatz München” works even with the map on Nürnberg. Only points in the downloaded
+cells count. The phone keeps recently read labels in memory and needs no extra download,
+including for areas already saved. Try moving the map closer or including the town name.
+This is limited to map labels. Addresses, reverse lookup and category search still need a
+region's search index (`core/offline/search/AreaSearch.kt`).
+
+Public transport still needs a connection. The car's
 "No offline map here" goes by the area's cells, not its box: on a diagonal route, much of the
 box has no map.
 
