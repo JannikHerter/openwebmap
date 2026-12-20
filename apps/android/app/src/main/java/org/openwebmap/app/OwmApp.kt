@@ -116,7 +116,7 @@ class AppContainer(
     private val unexpected = CoroutineExceptionHandler { _, e -> Log.e("OpenWebMap", "unexpected error", e) }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + unexpected)
     val settings = Settings(context)
-    val strings = AndroidStrings(context)
+    val strings = AndroidStrings(context, settings)
     val http: Http = httpOverride ?: OkHttpApi { settings.serverUrl }
 
     /** The builds of the server's tile archives the maps read (see `ArchiveVersions`). */

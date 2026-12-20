@@ -340,7 +340,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         // show their combined time in the trip total, with one short summary underneath.
         val plan = s.charging.getOrNull(index)
         val chargingS = plan?.minutes.orEmpty().sum() * 60.0
-        val row = Row.Builder().setTitle(durationAndDistance(route.timeS + chargingS, route.lengthM))
+        val row = Row.Builder().setTitle(durationAndDistance(route.timeS + chargingS, route.lengthM, env.distanceUnits))
         val delay = route.trafficDelayS?.let { carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString()) }
         val notes = buildList {
             // computed on the phone, and closed at this hour (which takes the second line):

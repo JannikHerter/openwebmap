@@ -35,6 +35,9 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import org.openwebmap.app.data.Accent
+import org.openwebmap.app.data.Settings
+import org.openwebmap.app.core.text.DistanceUnits
+import org.openwebmap.app.core.text.formatDistance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -248,6 +251,32 @@ class AppFlowTest {
         compose.onNodeWithTag("licenceText:BSD-2-Clause").assertTextContains("Redistributions in binary form", substring = true)
         compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
         waitForTag("settingsPanel")
+    }
+
+    @Test
+    fun milesAreKeptAndUsedForTheRouteAndGuidance() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        scrollToInSheet("distanceUnits:KILOMETRES").assertIsSelected()
+        tap("distanceUnits:MILES")
+        compose.onNodeWithTag("distanceUnits:MILES").assertIsSelected()
+        assertEquals(DistanceUnits.MILES, Settings(app).prefs.value.distanceUnits)
+        saveScreen("distance-units")
+        pressBack()
+        waitForTag("searchBar")
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("routeSummary")
+        compose.onNodeWithTag("routeSummary").assert(hasText(" mi · ", substring = true))
+        tap("startButton")
+        waitForTag("navEta")
+        val progress = app.container.navigation.state.value!!.progress!!
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        val remaining = formatDistance(progress.remainingM, locale, DistanceUnits.MILES)
+        compose.onNode(hasAnyAncestor(hasTestTag("navFooter")) and hasText(remaining, substring = true)).assertIsDisplayed()
+        compose.onNodeWithTag("navDistance").assertTextEquals(formatDistance(progress.distanceToNextM, locale, DistanceUnits.MILES))
+        saveScreen("guidance-miles")
     }
 
     @Test

@@ -262,6 +262,7 @@ import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.location.recentFix
 import org.openwebmap.app.location.SteadyPosition
 import org.openwebmap.app.data.ThemeChoice
+import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
 import org.openwebmap.app.map.TrafficFeed
 import org.openwebmap.app.data.normalizeServerUrl
@@ -4444,6 +4445,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- settings -----------------------------------------------------------------------------
 
     fun setTheme(theme: ThemeChoice) = c.settings.update { it.copy(theme = theme) }
+    fun setDistanceUnits(units: DistanceUnits) = c.settings.update { it.copy(distanceUnits = units) }
 
     fun setAccent(accent: Accent) = c.settings.update { it.copy(accent = accent) }
 
@@ -4588,7 +4590,7 @@ sealed interface JunctionsOutcome {
 }
 
 /** Valhalla's limit for matching a track to the roads (service_limits.trace). */
-private const val MAX_TRACK_M = 195_000.0
+internal const val MAX_TRACK_M = 195_000.0
 
 /** Valhalla's service_limits allow 10 locations per bike or walking route. */
 private const val LOCATIONS_PER_REQUEST = 10

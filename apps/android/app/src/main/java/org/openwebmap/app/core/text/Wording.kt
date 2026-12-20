@@ -21,6 +21,7 @@ interface AppStrings {
 
     /** BCP-47 tag for Valhalla's instructions and number formatting ("de-DE"). */
     val locale: String
+    val distanceUnits: DistanceUnits
     val myLocation: String
 
     /** "Plus code", under a search result that is one. */
@@ -44,7 +45,8 @@ interface AppStrings {
     fun arriveAtStop(n: Int): String
 
     /** "In 400 metres, turn right" (the caller has already lower-cased `text` if needed). */
-    fun inDistance(metres: Int, text: String): String
+    fun inDistance(distance: String, text: String): String
+    fun spokenDistance(distance: DistanceReading): String
     fun stopReached(name: String): String
     fun trafficAhead(what: String, distance: String): String
     fun fasterRouteSpoken(minutes: Int): String
@@ -63,7 +65,7 @@ interface AppStrings {
 // NumberFormat is mutable. Keep just the last locale on each calling thread.
 private val distanceFormats = ThreadLocal<Pair<Locale, NumberFormat>>()
 
-private fun kilometreFormat(locale: Locale): NumberFormat {
+private fun distanceFormat(locale: Locale): NumberFormat {
     val cached = distanceFormats.get()
     if (cached != null && cached.first == locale) return cached.second
     val format = NumberFormat.getNumberInstance(locale).apply {
@@ -74,21 +76,37 @@ private fun kilometreFormat(locale: Locale): NumberFormat {
     return format
 }
 
-fun formatDistance(meters: Double, locale: Locale): String {
-    // from 975 m on, "1 km" (not "1000 m")
-    if (meters < 975) {
-        val rounded = if (meters < 100) (meters / 10).roundToInt() * 10 else (meters / 50).roundToInt() * 50
-        return "$rounded m"
+enum class DistanceUnits(val kmPerUnit: Double, val symbol: String) {
+    KILOMETRES(1.0, "km"), MILES(1.609344, "mi")
+}
+
+enum class DistanceUnit(val symbol: String) { METRE("m"), KILOMETRE("km"), FOOT("ft"), MILE("mi") }
+
+/** One rounded value for the phone, speech and the car host's numeric distance spans. */
+data class DistanceReading(val value: Double, val unit: DistanceUnit, val tenths: Boolean = false) {
+    fun number(locale: Locale): String =
+        if (tenths) distanceFormat(locale).format(value) else value.toInt().toString()
+}
+
+fun distanceReading(meters: Double, units: DistanceUnits): DistanceReading {
+    val m = meters.coerceAtLeast(0.0)
+    val miles = units == DistanceUnits.MILES
+    val large = m / (units.kmPerUnit * 1000)
+    // Keep feet up to a quarter mile, where rounding to tenths becomes useful.
+    if (miles && large < 0.25 || !miles && m < 975) {
+        val small = if (miles) m / 0.3048 else m
+        val step = if (small < 100) 10.0 else 50.0
+        return DistanceReading((small / step).roundToInt() * step, if (miles) DistanceUnit.FOOT else DistanceUnit.METRE)
     }
-    val km = meters / 1000
-    val text = if (km < 10) {
-        // halves go up, as in the web app (Intl.NumberFormat): 1250 m is "1.3 km", 9950 m "10 km".
-        // From the decimal as written, not from the double behind it (1.65 is 1.6499…).
-        kilometreFormat(locale).format(BigDecimal.valueOf(km))
-    } else {
-        km.roundToInt().toString()
-    }
-    return "$text km"
+    // Round the decimal as written, as on the web: 1.65 km → 1.7 km.
+    val rounded = if (large < 10) BigDecimal.valueOf(large).setScale(1, RoundingMode.HALF_UP).toDouble()
+        else large.roundToInt().toDouble()
+    return DistanceReading(rounded, if (miles) DistanceUnit.MILE else DistanceUnit.KILOMETRE, large < 10)
+}
+
+fun formatDistance(meters: Double, locale: Locale, units: DistanceUnits = DistanceUnits.KILOMETRES): String {
+    val distance = distanceReading(meters, units)
+    return "${distance.number(locale)} ${distance.unit.symbol}"
 }
 
 fun formatDuration(seconds: Double, strings: AppStrings): String {
@@ -144,10 +162,26 @@ fun withOneLanguage(text: String, streetNames: List<String>, language: String): 
 
 /** "In 400 metres, turn right onto Heumarkt." (rounded to 50 m, 100 m from 500 m on). */
 fun withDistance(text: String, metres: Double, strings: AppStrings): String {
-    val n = if (metres >= 500) (metres / 100).roundToInt() * 100 else (metres / 50).roundToInt() * 50
+    val distance = if (strings.distanceUnits == DistanceUnits.KILOMETRES) {
+        val step = if (metres >= 500) 100.0 else 50.0
+        DistanceReading((metres / step).roundToInt() * step, DistanceUnit.METRE)
+    } else distanceReading(metres, strings.distanceUnits)
     // English joins with a comma and goes on in lower case; the others use a colon
     val rest = if (strings.language == "en") text.replaceFirstChar { it.lowercase(Locale.ROOT) } else text
-    return strings.inDistance(n, rest)
+    return strings.inDistance(strings.spokenDistance(distance), rest)
+}
+
+// Valhalla can join two turns: "Turn right. Then, in 30 meters, turn left."
+// Only replace distances introduced by a preposition, leaving route numbers alone.
+private val spokenMetres = Regex("""\b(in|over|dans)\s+(\d+)\s+(?:meters?|metres?|metern|mètres?)\b""", RegexOption.IGNORE_CASE)
+
+fun spokenInstruction(text: String, strings: AppStrings): String {
+    if (strings.distanceUnits == DistanceUnits.KILOMETRES) return text
+    return spokenMetres.replace(text) { match ->
+        val (prefix, metres) = match.destructured
+        val value = metres.toIntOrNull() ?: return@replace match.value
+        "$prefix ${strings.spokenDistance(distanceReading(value.toDouble(), DistanceUnits.MILES))}"
+    }
 }
 
 /** Valhalla's English capitalises the verb after "Then": "Bear right. Then Turn right." */

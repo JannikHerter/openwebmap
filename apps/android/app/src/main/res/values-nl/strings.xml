@@ -309,6 +309,14 @@
     <string name="skyThunder">onweer</string>
     <string name="speedLimit">Maximumsnelheid %1$s km/u</string>
     <string name="spokenMetres">%1$s meter</string>
+    <string name="distanceUnits">Afstandseenheden</string>
+    <string name="kilometres">Kilometers</string>
+    <string name="miles">Mijlen</string>
+    <string name="spokenFeet">%1$s voet</string>
+    <string name="spokenKilometre">%1$s kilometer</string>
+    <string name="spokenKilometres">%1$s kilometer</string>
+    <string name="spokenMile">%1$s mijl</string>
+    <string name="spokenMiles">%1$s mijl</string>
     <string name="start">Starten</string>
     <string name="startSimulated">Start (gesimuleerd)</string>
     <string name="stayOn">Blijf zitten</string>
@@ -492,7 +500,7 @@
     <string name="optimizeStops">Stops optimaliseren</string>
     <string name="optimizing">Bezig met optimaliseren…</string>
     <string name="optimizeFailed">De stops konden niet worden geoptimaliseerd.</string>
-    <string name="evRange">Elektrische auto: bereik (km)</string>
+    <string name="evRange">Elektrische auto: bereik (%1$s)</string>
     <string name="evStops">Laadstops</string>
     <string name="evNeedsCharging">Langer dan het bereik</string>
     <string name="evStopsN">Laadstops: %1$s</string>
@@ -815,7 +823,7 @@
     <string name="trackNotShared">Gedeelde links bevatten alleen start en einde.</string>
     <string name="trackClear">Stoppen</string>
     <string name="trackInvalid">Dit bestand bevat geen bruikbare GPX-track.</string>
-    <string name="trackTooLong">Tracks tot 195 km kunnen worden gevolgd.</string>
+    <string name="trackTooLong">Tracks tot %1$s kunnen worden gevolgd.</string>
     <string name="trackStart">Start van de track</string>
     <string name="trackEnd">Einde van de track</string>
     <string name="junctionsCycling">Fietsknooppunten</string>

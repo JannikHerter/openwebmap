@@ -309,6 +309,14 @@
     <string name="skyThunder">Gewitter</string>
     <string name="speedLimit">Tempolimit %1$s km/h</string>
     <string name="spokenMetres">%1$s Metern</string>
+    <string name="distanceUnits">Entfernungseinheiten</string>
+    <string name="kilometres">Kilometer</string>
+    <string name="miles">Meilen</string>
+    <string name="spokenFeet">%1$s Fuß</string>
+    <string name="spokenKilometre">%1$s Kilometer</string>
+    <string name="spokenKilometres">%1$s Kilometern</string>
+    <string name="spokenMile">%1$s Meile</string>
+    <string name="spokenMiles">%1$s Meilen</string>
     <string name="start">Starten</string>
     <string name="startSimulated">Start (simuliert)</string>
     <string name="stayOn">Sitzen bleiben</string>
@@ -492,7 +500,7 @@
     <string name="optimizeStops">Stopps optimieren</string>
     <string name="optimizing">Wird optimiert …</string>
     <string name="optimizeFailed">Die Stopps konnten nicht optimiert werden.</string>
-    <string name="evRange">Elektroauto: Reichweite (km)</string>
+    <string name="evRange">Elektroauto: Reichweite (%1$s)</string>
     <string name="evStops">Ladestopps</string>
     <string name="evNeedsCharging">Länger als die Reichweite</string>
     <string name="evStopsN">Ladestopps: %1$s</string>
@@ -815,7 +823,7 @@
     <string name="trackNotShared">Geteilte Links enthalten nur Start und Ziel.</string>
     <string name="trackClear">Beenden</string>
     <string name="trackInvalid">Diese Datei enthält keinen nutzbaren GPX-Track.</string>
-    <string name="trackTooLong">Tracks bis 195 km können gefolgt werden.</string>
+    <string name="trackTooLong">Tracks bis %1$s können gefolgt werden.</string>
     <string name="trackStart">Track-Start</string>
     <string name="trackEnd">Track-Ende</string>
     <string name="junctionsCycling">Radknotenpunkte</string>

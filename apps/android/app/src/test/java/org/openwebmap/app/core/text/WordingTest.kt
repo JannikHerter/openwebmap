@@ -29,6 +29,23 @@ class WordingTest {
     @After
     fun restore() = Locale.setDefault(systemLocale)
 
+    @Test
+    fun `miles use local decimals and feet near the turn`() {
+        val units = DistanceUnits.MILES
+        assertEquals("108 mi", formatDistance(173_100.0, Locale.ENGLISH, units))
+        assertEquals("173 km", formatDistance(173_100.0, Locale.US))
+        assertEquals("1,5 mi", formatDistance(2414.016, Locale.GERMANY, units))
+        assertEquals("0 ft", formatDistance(0.0, Locale.US, units))
+        assertEquals("1300 ft", formatDistance(400.0, Locale.US, units))
+        assertEquals("0.3 mi", formatDistance(402.336, Locale.US, units))
+        val miles = EnglishStrings(units)
+        assertEquals("In 800 feet, turn right.", withDistance("Turn right.", 245.0, miles))
+        assertEquals("In 0.5 miles, turn left.", withDistance("Turn left.", 805.0, miles))
+        val joined = "Turn right. Then, in 30 meters, turn left."
+        assertEquals("Turn right. Then, in 100 feet, turn left.", spokenInstruction(joined, miles))
+        assertEquals(joined, spokenInstruction(joined, english))
+    }
+
     // ---- street names in one language ----
 
     @Test
