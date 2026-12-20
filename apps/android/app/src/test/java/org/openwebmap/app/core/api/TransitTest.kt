@@ -324,6 +324,35 @@ class TransitTest {
     }
 
     @Test
+    fun `direct rentals keep each operator and both walks without asking for connections`() = runTest {
+        val http = FakeHttp()
+        http.on("/api/transit/v6/plan") {
+            ok(
+                """{"direct":[
+                    {"duration":1662,"legs":[{"mode":"WALK","duration":253},
+                        {"mode":"RENTAL","duration":1193,"rental":{"providerId":"a","systemName":"A","formFactor":"BICYCLE","propulsionType":"ELECTRIC_ASSIST"}},
+                        {"mode":"WALK","duration":216}]},
+                    {"duration":1300,"legs":[{"mode":"WALK"},{"mode":"RENTAL","rental":{"providerId":"b","systemName":"B","formFactor":"SCOOTER_STANDING"}},{"mode":"WALK"}]},
+                    {"legs":[{"mode":"RENTAL","rental":{"formFactor":"CAR"}}]},
+                    {"legs":[{"mode":"WALK"}]}]}""",
+            )
+        }
+        val rides = TransitApi(http) { "en" }.directRentals(LngLat(11.56, 48.14), LngLat(11.5564, 48.1768)).itineraries
+        val params = http.requests.single().query.toMap()
+        assertEquals("48.140000,11.560000", params["fromPlace"])
+        assertEquals("48.176800,11.556400", params["toPlace"])
+        assertEquals("", params["preTransitModes"])
+        assertEquals("", params["postTransitModes"])
+        assertEquals("RENTAL", params["directModes"])
+        assertEquals("3600", params["maxDirectTime"])
+        assertEquals(listOf("B", "A"), rides.map { it.legs[1].rentalSystem })
+        assertEquals(2, rides.distinctBy { it.id }.size)
+        assertEquals(listOf(253.0, 1193.0, 216.0), rides.last().legs.map { it.durationS })
+        assertTrue(rides.last().legs[1].rentalElectric)
+        assertNull(itineraryFare(rides.last()))
+    }
+
+    @Test
     fun `asks MOTIS for rental legs only when wanted, never in a wheelchair`() {
         val from = LngLat(13.41, 52.52)
         val to = LngLat(13.39, 52.5)

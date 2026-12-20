@@ -181,6 +181,7 @@ fun PanelContent(
         }
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
+        Panel.RENTALS -> RentalsPanel(vm, ui)
         Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
         Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
             key(trip) { TransitTripPanel(vm, trip, ui) }

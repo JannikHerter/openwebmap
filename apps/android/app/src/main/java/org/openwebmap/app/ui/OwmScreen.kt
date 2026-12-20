@@ -876,9 +876,14 @@ private fun MapEffects(
     LaunchedEffect(c, flow, ui.offline) { c.setFlow(if (ui.offline) emptyList() else flow) }
     LaunchedEffect(c, events, ui.offline) { c.setEvents(if (ui.offline) emptyList() else events) }
     LaunchedEffect(c, prefs.showTraffic) { c.setTrafficVisible(prefs.showTraffic) }
-    LaunchedEffect(c, ui.routes, ui.selectedRoute, route) {
+    val hideRoutes = ui.panel == Panel.RENTALS || ui.itinerary != null
+    LaunchedEffect(c, ui.routes, ui.selectedRoute, route, hideRoutes) {
         val active = route
-        if (active != null) c.setRoutes(listOf(active), 0) else c.setRoutes(ui.routes, ui.selectedRoute)
+        when {
+            active != null -> c.setRoutes(listOf(active), 0)
+            hideRoutes -> c.setRoutes(emptyList(), 0)
+            else -> c.setRoutes(ui.routes, ui.selectedRoute)
+        }
     }
     // public transport: the open connection, or the first of the list
     val transitLegs = when {
@@ -924,7 +929,7 @@ private fun MapEffects(
                 }
                 // (web: SharedListMarkers' purple dots)
                 sharedShown.forEach { add(it.place to "shared") }
-                if (ui.panel == Panel.DIRECTIONS || ui.panel == Panel.STEPS || ui.panel == Panel.TRANSIT_TRIP) {
+                if (ui.panel in ROUTE_PANELS) {
                     ui.from?.let { add(it to "start") }
                     // a train plan goes from start to destination: the stops on the way are the car's
                     if (!prefs.transit) ui.via.forEach { add(it to "stop") }

@@ -242,6 +242,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `RENTAL` modes through the transit service's GBFS feeds): before, after or instead of the
   connections; a rental leg names the system, the station and opens the operator's page; the
   feeds' credits under the plan. Not with step-free walks. Kept in links (`rent=1`).
+  For a trip now, **Rent a bike or scooter** in Bike or Transit asks separately for direct
+  rides up to an hour including both walks (`directModes=RENTAL`, empty pre/post modes).
+  It shows each operator returned by the gateway without changing the saved sharing option.
+  The plan has no vehicle counts, remaining ranges or prices.
 - **Traffic sources** (the layers menu; the web app's `traffic/TrafficPanel.tsx`): each feed
   the traffic service polls, how fresh it is, how many reports it has and how many of them
   are on the road network, its publisher and licence, and how many road segments live speeds

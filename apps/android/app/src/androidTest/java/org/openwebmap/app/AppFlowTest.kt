@@ -2506,6 +2506,37 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("the shared ride and connections")
+    fun rentDirectlyFromBikeOrTransitAndReturnToTheOriginalTrip() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        tap("mode-BIKE")
+        waitForTag("directRentals")
+        assertTrue(fakeHttp().planQueries.none { it["directModes"] == "RENTAL" })
+        tap("directRentals")
+        waitForText("DemoRad")
+        waitForTag("transitAttribution")
+        saveScreen("direct-rentals")
+        tap("itinerary-0")
+        waitForTag("rentalLeg")
+        waitForText("Domplatz")
+        waitForText("Hahnenstraße")
+        assertEquals(0, shown("transitFare"))
+        pressBack()
+        waitForText("DemoRad")
+        pressBack()
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForText("RB 48")
+        tap("directRentals")
+        waitForText("DemoRad")
+        pressBack()
+        waitForText("RB 48")
+        assertFalse(app.container.settings.prefs.value.routeOptions.sharing)
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         org.junit.Assume.assumeFalse("the recorded connections", live)
         launch()
