@@ -9,6 +9,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
@@ -714,6 +716,8 @@ class Router(
     /** A mode tab can use the phone's estimate. A comparison or an extra alternative cannot. */
     private enum class Purpose(val serverOnly: Boolean = false, val estimate: Boolean = false) {
         DIRECTIONS,
+        /** The driver left the route and waits for this one alone. */
+        REROUTE,
         MODE_TIME(estimate = true),
         PLACE_TIME(estimate = true),
         COMPARISON(serverOnly = true, estimate = true),
@@ -908,9 +912,28 @@ class Router(
             )
         }
         if (speed == null) return if (res.local) data.copy(local = true) else data
+        // Native alternatives (no stops) must all be ready to drive together.
+        // Share the HTTP client's five slots instead of queuing every trip at once.
+        if (!res.local && !data.alternates.isNullOrEmpty()) return coroutineScope {
+            val slots = Semaphore(5)
+            val primary = async { adjustMotorwayTime(data.trip, speed, live, serverOnly = true, slots) }
+            val others = data.alternates.map { alt ->
+                async { VAlternate(alt.trip?.let { adjustMotorwayTime(it, speed, live, serverOnly = true, slots) }) }
+            }
+            data.copy(trip = primary.await(), alternates = others.awaitAll())
+        }
+        // Live directions share the work with the comparison without traffic. Stop previews
+        // while driving ask for several routes at once, and the check for a faster way runs
+        // in the background: those match one leg at a time.
+        val parallel = when {
+            planned != null || purpose == Purpose.REROUTE -> 4
+            purpose == Purpose.DIRECTIONS && alternates == 0 -> 1
+            else -> 2
+        }
         return data.copy(
             local = res.local,
-            trip = adjustMotorwayTime(data.trip, speed, live, serverOnly = !res.local),
+            trip = adjustMotorwayTime(data.trip, speed, live, serverOnly = !res.local, parallel = parallel),
+            // Only phone alternatives remain here. Keep them in order on the single offline router.
             alternates = data.alternates?.map { VAlternate(it.trip?.let { t -> adjustMotorwayTime(t, speed, live, serverOnly = !res.local) }) },
         )
     }
@@ -1317,8 +1340,13 @@ class Router(
         planned: PlannedTime? = null,
         /** With the heights along a bike or walking route (a designed Tour's DIN 33466 time). */
         elevation: Boolean = false,
+        /** The driver left the route and waits for this answer. */
+        reroute: Boolean = false,
     ): Route {
-        var data = request(waypoints, mode, options, live = planned == null, alternates = 0, headingDeg = headingDeg, planned = planned, elevation = elevation)
+        var data = request(
+            waypoints, mode, options, live = planned == null, alternates = 0, headingDeg = headingDeg, planned = planned, elevation = elevation,
+            purpose = if (reroute) Purpose.REROUTE else Purpose.DIRECTIONS,
+        )
         // a reroute in a wheelchair goes round steps as the first route did
         if (mode == TravelMode.WALK && options.wheelchair) data = withoutSteps(data, waypoints, mode, options)
         return toRoute(data.trip ?: throw RoutingException("no route", noRoute = true), id, mode, costingFor(mode, options), arriveAtStop)
@@ -1429,29 +1457,39 @@ class Router(
      * For a server trip, matching on the phone could miss live speeds and queue work
      * ahead of a real offline route. Keep both matching attempts on the server.
      */
-    private suspend fun adjustMotorwayTime(trip: VTrip, speed: Double, live: Boolean, serverOnly: Boolean): VTrip {
+    private suspend fun adjustMotorwayTime(
+        trip: VTrip, speed: Double, live: Boolean, serverOnly: Boolean, shared: Semaphore? = null, parallel: Int = 1,
+    ): VTrip {
         if (!trip.summary.has_highway) return trip
+        val byLeg = trip.legs.map { chunkShape(it.points) }
+        val longest = byLeg.maxOfOrNull { it.size } ?: 0
+        val slots = shared ?: Semaphore(maxOf(parallel, longest))
+        suspend fun match(points: List<LngLat>) = try {
+            trace("trace_attributes", buildJsonObject {
+                put("encoded_polyline", encodePolyline(points, 6))
+                put("shape_match", "walk_or_snap")
+                put("costing", "auto")
+                if (live) putJsonObject("date_time") { put("type", 0) }
+                filters("edge.length", "edge.road_class", "edge.use", "edge.speed_limit", "edge.speeds_non_faded")
+            }, serverOnly)?.edges
+        } catch (_: ApiException) {
+            null
+        }
+        // Keep the phone's single router and its server fallback in leg order. When
+        // one leg already needs more requests, keep the old per-leg batches too.
+        val start = if (serverOnly && longest <= parallel) CoroutineStart.DEFAULT else CoroutineStart.LAZY
+        val matches = coroutineScope {
+            byLeg.map { chunks ->
+                chunks.map { points ->
+                    async(start = start) { slots.withPermit { match(points) } }
+                }
+            }.map { it.awaitAll() }
+        }
         var time = trip.summary.time
         var incomplete = false
-        val legs = trip.legs.map { leg ->
-            val chunks = chunkShape(leg.points)
-            val parts = coroutineScope {
-                chunks.map { points ->
-                    async {
-                        try {
-                            trace("trace_attributes", buildJsonObject {
-                                put("encoded_polyline", encodePolyline(points, 6))
-                                put("shape_match", "walk_or_snap")
-                                put("costing", "auto")
-                                if (live) putJsonObject("date_time") { put("type", 0) }
-                                filters("edge.length", "edge.road_class", "edge.use", "edge.speed_limit", "edge.speeds_non_faded")
-                            }, serverOnly)?.edges
-                        } catch (_: ApiException) {
-                            null
-                        }
-                    }
-                }.awaitAll()
-            }
+        val legs = trip.legs.mapIndexed { legIndex, leg ->
+            val chunks = byLeg[legIndex]
+            val parts = matches[legIndex]
             // Skip just the missing stretch, advancing by its length so later chunks
             // still line up. A broken match can return only the first stretch.
             val edges = parts.flatMapIndexed { index, part ->

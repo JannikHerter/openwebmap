@@ -686,9 +686,13 @@ async function request(
   }
   const speed = mode === "auto" && routeSpeed(mode, options);
   if (speed) {
+    // Live directions share the work with the comparison without traffic, which a planned trip
+    // doesn't have. Stop previews while driving ask for several routes at once, and the check for
+    // a faster way runs in the background: those match one leg at a time.
+    const parallel = when?.time !== undefined ? 4 : detail === "single" ? 1 : 2;
     await Promise.all(
       [data.trip, ...(data.alternates ?? []).map((a) => a.trip)].map((trip) =>
-        adjustMotorwayTime(trip, speed, live, signal),
+        adjustMotorwayTime(trip, speed, live, signal, parallel),
       ),
     );
   }
