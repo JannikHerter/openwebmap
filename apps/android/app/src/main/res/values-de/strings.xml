@@ -739,6 +739,8 @@
     <string name="lezCheckVehicle">prüfen Sie, ob Ihr Fahrzeug einfahren darf</string>
     <string name="lezInfo">Regeln</string>
     <string name="exportRouteGpx">GPX-Datei</string>
+    <string name="pinRoute">Route zum Startbildschirm hinzufügen</string>
+    <string name="pinRouteFailed">Die Verknüpfung ist nicht verfügbar.</string>
     <string name="tripTools">Routen-Werkzeuge</string>
     <string name="roundTrip">Rundtour</string>
     <string name="roundTripLength">Länge der Rundtour</string>

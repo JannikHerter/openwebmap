@@ -49,6 +49,8 @@ import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.AppViewModel
+import org.openwebmap.app.ui.routeShortcut
+import org.openwebmap.app.core.text.directionsLink
 import org.openwebmap.app.map.LAYER_EVENT_LINES
 import org.openwebmap.app.map.LAYER_EVENT_POINTS
 import androidx.lifecycle.ViewModelProvider
@@ -1767,6 +1769,34 @@ class AppFlowTest {
         launch(intent)
         waitForTag("placePanel")
         waitForText("Kölner Dom")
+    }
+
+    @Test
+    @RecordedOnly("reads the fake router's requests")
+    fun routeShortcutUsesTheCurrentLocationAndThePinnedMode() {
+        val here = Place("here", "Your location", COLOGNE, isMyLocation = true)
+        val to = Place("to", "Rudolfplatz", LngLat(6.9399, 50.9362))
+        val link = directionsLink("https://maps.example", listOf(here, to), TravelMode.CAR, false, RouteOptions())
+        val shortcut = routeShortcut(app, link, to.name, R.drawable.ic_car)
+        assertEquals(to.name, shortcut.shortLabel)
+        assertEquals(MainActivity::class.java.name, shortcut.intent!!.component!!.className)
+        assertNull(shortcut.intent!!.data)
+        assertEquals(shortcut.id, shortcut.intent!!.getStringExtra("id"))
+
+        app.container.settings.update { it.copy(mode = TravelMode.BIKE) }
+        runBlocking { (app.container.location as FakeLocation).moveTo(LngLat(6.9531, COLOGNE.lat)) }
+        launch(shortcut.intent!!)
+        waitForTag("route-0")
+        val model = vm()
+        assertNull(model.ui.value.from)
+        assertEquals(to.name, model.ui.value.to?.name)
+        assertEquals(TravelMode.CAR, model.ui.value.route?.mode)
+        assertTrue("6.9531" in lastTripAsked()!!)
+        if (app.getSystemService(android.content.pm.ShortcutManager::class.java)!!.isRequestPinShortcutSupported) {
+            scrollToInSheet("pinRoute").assertIsEnabled()
+        } else {
+            compose.onNodeWithTag("pinRoute").assertDoesNotExist()
+        }
     }
 
     @Test

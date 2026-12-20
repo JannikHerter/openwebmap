@@ -740,6 +740,8 @@
     <string name="lezCheckVehicle">vérifiez si votre véhicule peut y entrer</string>
     <string name="lezInfo">Règles</string>
     <string name="exportRouteGpx">Fichier GPX</string>
+    <string name="pinRoute">Ajouter l’itinéraire à l’écran d’accueil</string>
+    <string name="pinRouteFailed">Ce raccourci est indisponible.</string>
     <string name="tripTools">Outils de trajet</string>
     <string name="roundTrip">Boucle</string>
     <string name="roundTripLength">Longueur de la boucle</string>
