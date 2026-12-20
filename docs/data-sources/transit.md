@@ -484,6 +484,9 @@ reclaim any of it. Everything else is `mmap`ed page cache. No newer release chan
 `localhost/openwebmap-motis:2.11.4-mmap` with the patches in `scripts/data/transit-motis/` (and
 an upstream PR draft there): both files are mapped copy-on-write instead. The build checks
 afterwards that the memory patches and the [ticketing fix](#import) are still applied.
+The [optional builds and measurements](../../scripts/data/transit-motis/README.md#optional-builds-for-comparison)
+cover a more compact GTFS import and smaller per-query buffers. Both are off for the
+daily import and the server. Mixed requests can still lose journeys at the usual timeout.
 
 - **Getting it onto the server:** the `localhost/` name can't be pulled from any registry,
   so a host without it fails instead of fetching a stranger's image. Either run the build
