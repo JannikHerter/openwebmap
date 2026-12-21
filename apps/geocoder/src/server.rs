@@ -175,7 +175,7 @@ pub fn handle_reverse(e: &Engine, query: &str) -> Result<String, String> {
         return Err("lat and lon are required".into());
     };
     let lang = lang(e, &p);
-    let rp = ReverseParams {
+    let mut rp = ReverseParams {
         lon,
         lat,
         radius: p.float("radius")?.unwrap_or(1.0).clamp(0.0, search::MAX_RADIUS_KM),
@@ -188,8 +188,43 @@ pub fn handle_reverse(e: &Engine, query: &str) -> Result<String, String> {
             .map(|t| ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string()))
             .collect::<Result<_, _>>()?,
     };
-    let hits = search::reverse(e, &rp);
-    Ok(format::collection(e, &hits, &lang))
+    let Some(steps) = p.get("radius_steps") else {
+        return Ok(format::collection(e, &search::reverse(e, &rp), &lang));
+    };
+    let minimum = p.num::<usize>("min_results")?.unwrap_or(rp.limit);
+    if rp.tags.is_empty() || !(1..=rp.limit).contains(&minimum) {
+        return Err("radius_steps requires osm_tag and min_results between 1 and limit".into());
+    }
+    let mut radii = Vec::new();
+    for step in steps.split(',') {
+        let km = step.parse::<f64>().unwrap_or(f64::NAN);
+        let previous = radii.last().copied().unwrap_or(rp.radius);
+        if radii.len() == 3 || !(km > previous && km <= search::MAX_RADIUS_KM) {
+            return Err("Expected up to three increasing radii after radius, in km".into());
+        }
+        radii.push(km);
+    }
+
+    // Raw hits are an upper bound on the rows after the client's filters. Only skip
+    // answers that cannot be enough. Each radius needs its own cells and match cap.
+    let mut hits = search::reverse(e, &rp);
+    for km in radii {
+        if hits.len() >= minimum || search::past_deadline() {
+            break;
+        }
+        let previous = rp.radius;
+        rp.radius = km;
+        let wider = search::reverse(e, &rp);
+        if search::past_deadline() {
+            // The wider search may be partial. Let the client try it with a fresh deadline.
+            rp.radius = previous;
+            break;
+        }
+        hits = wider;
+    }
+    let mut answer = format::collection_value(e, &hits, &lang);
+    answer["radius_km"] = rp.radius.into();
+    Ok(answer.to_string())
 }
 
 /// The places inside a venue ("At this place" on the place card, venues.rs): `lat`, `lon`,

@@ -43,7 +43,7 @@ import org.openwebmap.app.core.api.imageryNote
 import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FlowSegment
-import org.openwebmap.app.core.api.Found
+import org.openwebmap.app.core.api.nearbyPlaces
 import org.openwebmap.app.core.api.SuggestionKey
 import org.openwebmap.app.core.api.SuggestionSession
 import org.openwebmap.app.core.api.DepartureBoard
@@ -84,8 +84,6 @@ import org.openwebmap.app.core.model.Cuisine
 import org.openwebmap.app.core.model.Filter
 import org.openwebmap.app.core.model.Note
 import org.openwebmap.app.core.model.QueryIntent
-import org.openwebmap.app.core.model.extraParams
-import org.openwebmap.app.core.model.matchesIntent
 import org.openwebmap.app.core.model.parseQuery
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.MAX_RECENT
@@ -130,7 +128,6 @@ import org.openwebmap.app.core.live.fetchLive
 import org.openwebmap.app.core.model.matchesCharger
 import org.openwebmap.app.core.model.NearbyFilter
 import org.openwebmap.app.core.model.byRelevance
-import org.openwebmap.app.core.model.widenUntil
 import org.openwebmap.app.core.model.matchesFilters
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.placeNow
@@ -623,9 +620,6 @@ fun parkedPlace(parked: ParkedCar, name: String, since: String) =
     Place(id = PARKED_ID, name = name, lngLat = parked.lngLat, address = since, category = "amenity=parking")
 
 const val PARKED_ID = "parking"
-
-/** Places per nearby lookup (the geocoder's most, as the web app's `LIMIT`). */
-private const val NEARBY_LIMIT = 50
 
 /** Open now by its opening hours (only the simple ones: as the list's line, `openAt`). */
 fun openNow(place: Place, now: Calendar = placeNow()): Boolean =
@@ -2126,7 +2120,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val openOnly = state.openOnly
                 val now = placeNow()
                 val (answer, feedRadiusKm) = c.computeForServer(server) {
-                    nearbyPlaces(categories, center, radiusKm, state.nearbyAsk, openOnly, now)
+                    val ask = state.nearbyAsk
+                    c.geocoder.nearbyPlaces(
+                        categories, center, radiusKm, ask?.activeCuisine, ask?.activeFilters.orEmpty(),
+                        hasIndex = c.offlineSearch.available().isNotEmpty(),
+                        open = if (openOnly) { p -> openNow(p, now) } else null,
+                    )
                 }
                 val found = if (feedRadiusKm == null) answer.places else coroutineScope {
                     // Let people use the geocoder's results while the feeds look
@@ -2159,61 +2158,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(categoryLoad = Load.ERROR, searchNeedsRegion = searchNeedsRegion()) }
             }
         }
-    }
-
-    /** The geocoder's places and, when live feeds can add to them, the radius searched. */
-    private suspend fun nearbyPlaces(
-        categories: List<Category>, center: LngLat, radiusKm: Double, ask: NearbyAsk?, openOnly: Boolean, now: Calendar,
-    ): Pair<Found, Double?> {
-        // too few there (a village has no butcher of its own, the next is in the next
-        // town): wider, up to those 25 km, rather than "nothing found". With "open now"
-        // the open ones count: on a Sunday the nearest supermarkets can all be closed.
-        // A search's cuisine and filters: asked of the geocoder (osm_extra) and checked
-        // here too, for the phone's own index and servers without the parameter.
-        val tags = categories.flatMap { it.osmTags }.distinct()
-        val cuisine = ask?.activeCuisine
-        val filters = ask?.activeFilters.orEmpty()
-        val extra = extraParams(cuisine, filters)
-        val (widest, usedKm) = widenUntil(
-            listOf(radiusKm, radiusKm * 5, 25.0).map { it.coerceAtMost(25.0) }.distinct(),
-            { r ->
-                // as many as the web app asks for: the order (notable first) and the tag
-                // chips are made from them
-                val a = c.geocoder.findNearby(center, tags, r, limit = NEARBY_LIMIT, extra = extra)
-                if (extra.isEmpty()) a else Found(a.places.filter { matchesIntent(it.name, it.tags, cuisine, filters) }, a.fromPhone)
-            },
-            // (a full answer is the nearest: a wider one would be the same places)
-            { a -> if (openOnly && a.places.size < NEARBY_LIMIT) a.places.count { openNow(it, now) } else a.places.size },
-            3,
-        )
-        var answer = widest
-        // a cuisine's places named for it ("Pizzeria Roma") but tagged with no or another
-        // cuisine ("italian"), which the geocoder's tag filter leaves out (matchesCuisine);
-        // one lookup per name: "pizza" doesn't find "Pizzeria Roma"
-        val names = cuisine?.names.orEmpty()
-        if (names.isNotEmpty()) {
-            // The vocabulary has at most five names per cuisine. Keep two foreground
-            // slots free for another search and merge replies in vocabulary order.
-            val more = names.chunked(3).flatMap { batch ->
-                coroutineScope {
-                    batch.map { word ->
-                        async {
-                            runCatching { c.geocoder.namedNearby(center, word, tags).places }
-                                .getOrElse { if (it is CancellationException) throw it else emptyList() }
-                        }
-                    }.awaitAll().flatten()
-                }
-            }.distinctBy { it.id }
-            val ids = answer.places.map { it.id }.toSet()
-            val near = more.filter { it.id !in ids && matchesIntent(it.name, it.tags, cuisine, filters) && distanceM(center, it.lngLat) <= usedKm * 1000 }
-            answer = Found((answer.places + near).sortedBy { distanceM(center, it.lngLat) }, answer.fromPhone)
-        }
-        // stations and car parks of the live feeds the search index doesn't know (not
-        // from the phone's own index: offline there are no feeds)
-        // (the feeds' places have no OSM tags: they can't pass a filter)
-        val feeds = !answer.fromPhone && extra.isEmpty() &&
-            (Category.CHARGING in categories || Category.PARKING in categories || Category.FUEL in categories)
-        return answer to usedKm.takeIf { feeds }
     }
 
     /** The charging list's plug or power filter on or off. */

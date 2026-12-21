@@ -10,6 +10,19 @@ import {
   test,
 } from "./fixtures.ts";
 
+test.describe("homepage without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("explains the map in the initial HTML", async ({ page }) => {
+    await page.goto("/");
+    const overview = page.getByRole("main");
+    await expect(overview.getByRole("heading", { name: "OpenWebMap" })).toBeVisible();
+    await expect(overview).toContainText("OpenStreetMap", { useInnerText: true });
+    await expect(overview).toContainText("live traffic", { useInnerText: true });
+    await expect(overview.getByRole("link", { name: "Source code" })).toBeVisible();
+  });
+});
+
 test("map loads and shows the search box", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
@@ -559,15 +572,21 @@ test("the way driven is drawn in grey up to the car, and goes when navigation en
       .toBeGreaterThan(3);
     const { traveled, start } = await lines();
     expect(traveled?.[0]).toEqual(start);
-    // drawn above the route and its traffic colours
+    // Both grey fills cover both casings at the join, above the route and its traffic.
     const order = await page.evaluate(() => {
       const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
       const ids = map?.getStyle().layers.map((l) => l.id) ?? [];
-      return ["owm-route", "owm-route-traffic", "owm-route-traveled"].map((id) => ids.indexOf(id));
+      return [
+        "owm-route",
+        "owm-route-traffic",
+        "owm-route-traveled-prefix-casing",
+        "owm-route-traveled-casing",
+        "owm-route-traveled-prefix",
+        "owm-route-traveled",
+      ].map((id) => ids.indexOf(id));
     });
-    expect(order[0]).toBeGreaterThanOrEqual(0);
-    expect(order[0]).toBeLessThan(order[1] ?? -1);
-    expect(order[1]).toBeLessThan(order[2] ?? -1);
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   } else {
     // Production has no window.__owmMap. The distance to the next turn changes as the car moves.
     const distance = page.locator(".nav-distance");

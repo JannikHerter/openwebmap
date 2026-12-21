@@ -360,6 +360,11 @@ export interface PlaceMediaResponse {
 // --- Reviews (apps/places /v1/reviews) -----------------------------------------------------
 
 export interface PlaceReview {
+  license: string;
+  /** The review on Mangrove. */
+  url?: string;
+  /** The service shortened or reformatted the review. */
+  modified?: boolean;
   /** 0–100 */
   rating?: number;
   opinion?: string;
@@ -373,6 +378,7 @@ export interface ReviewsResponse {
   /** 0–100 */
   average?: number;
   source: "Mangrove Reviews";
+  /** Distinct licences of the returned reviews for clients with a single credit line. */
   license: string;
 }
 

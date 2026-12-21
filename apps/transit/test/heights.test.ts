@@ -37,7 +37,10 @@ describe("groundHeights", () => {
   it("asks Valhalla for the points outside the terrain only, in their places", async () => {
     const valhalla = new NullValhalla([]);
     valhalla.answer = (q) => q.lat * 100;
-    const heights = await groundHeights(terrain(), valhalla)([p(46), p(47), p(45)]);
+    const log: string[] = [];
+    const heights = await groundHeights(terrain(log), valhalla)([p(46), p(47), p(45)]);
+    // Decode down to the southernmost row first. The fallback and result keep trail order.
+    expect(log).toEqual(["at 45", "at 46", "at 47"]);
     expect(heights).toEqual([4600, 470, 4500]);
     expect(valhalla.asked).toEqual([[p(46), p(45)]]);
   });
