@@ -373,10 +373,8 @@ export class Valhalla {
     }
   }
 
-  async status(): Promise<{ tileset_last_modified?: number }> {
-    const res = await this.fetch(`${this.opts.baseUrl}/status`, {
-      signal: AbortSignal.timeout(5000),
-    });
+  async status(signal = AbortSignal.timeout(5000)): Promise<{ tileset_last_modified?: number }> {
+    const res = await this.fetch(`${this.opts.baseUrl}/status`, { signal });
     if (!res.ok) throw new ValhallaError(res.status, "status");
     return (await res.json()) as { tileset_last_modified?: number };
   }

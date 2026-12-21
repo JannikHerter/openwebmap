@@ -1,11 +1,12 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
 import { type CarPark, CarParks, PARK_S, parkRideSide } from "../src/parkride.ts";
 import { plan, withoutPointlessDrives } from "../src/plan.ts";
 import { createApp } from "../src/server.ts";
+import type { Valhalla } from "../src/valhalla.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
@@ -14,11 +15,11 @@ const O = { lat: 50.9, lon: 6.9 };
 
 /** MOTIS' answer: the first offset of `mode` at the start, a train, a walk at the end. */
 const answer =
-  (mode: PlanOffset["mode"]) =>
+  (mode: PlanOffset["mode"], minutes = 30) =>
   (from: PlanOffset[], to: PlanOffset[]): MotisPlan => {
     const a = from.find((o) => o.mode === mode) as PlanOffset;
     const b = to[0] as PlanOffset;
-    const dep = T0 + 30 * 60_000;
+    const dep = T0 + minutes * 60_000;
     const arr = dep + 20 * 60_000;
     const leg = (
       m: string,
@@ -88,6 +89,7 @@ function setup() {
   ]);
   const motis = new FakeMotis([station, hikers, end], answer("CAR"));
   const valhalla = new FakeValhalla([station, hikers, end]);
+  const status = vi.spyOn(valhalla, "status").mockResolvedValue({ tileset_last_modified: 1 });
   const deps = {
     motis: motis.asMotis(),
     valhalla,
@@ -104,7 +106,7 @@ function setup() {
       postTransitModes: "WALK",
       directModes: "WALK",
     });
-  return { P, motis, deps, query };
+  return { P, motis, deps, query, status };
 }
 
 describe("park and ride", () => {
@@ -151,6 +153,113 @@ describe("park and ride", () => {
     const next = await parkRideSide(deps, O, 1800);
     await next?.legsFor(earlier);
     expect(routes()).toHaveLength(5);
+  });
+
+  it("keeps the matrices when the preview is cancelled, but plans and routes each page anew", async () => {
+    const { P, deps, motis, query } = setup();
+    const valhalla: Valhalla = deps.valhalla;
+    const matrix = valhalla.matrix.bind(valhalla);
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const matrices = vi.spyOn(valhalla, "matrix").mockImplementationOnce(async (...args) => {
+      await hold;
+      args[3]?.throwIfAborted();
+      return matrix(...args);
+    });
+    const stops = vi.spyOn(motis, "stopsNear");
+    const routes = vi.spyOn(valhalla, "route");
+    const plans = vi.spyOn(motis, "plan");
+    const quick = new AbortController();
+    const q = query("WALK,CAR");
+    q.set("numItineraries", "1");
+    const preview = plan(deps, q, quick.signal);
+    // The drive starts alongside /status, without waiting for its answer.
+    expect(matrices).toHaveBeenCalledTimes(1);
+    quick.abort();
+    await expect(preview).rejects.toMatchObject({ name: "AbortError" });
+
+    const full = new AbortController();
+    const pending = plan(deps, query("WALK,CAR"), full.signal);
+    release();
+    const first = await pending;
+    full.abort();
+    const later = new AbortController();
+    const page = query("WALK,CAR");
+    page.set("pageCursor", "after");
+    page.set("transitModes", "REGIONAL_RAIL");
+    motis.answer = (a, b) => ({ ...answer("CAR", 60)(a, b), previousPageCursor: "before" });
+    const second = await plan(deps, page, later.signal);
+
+    expect(matrices.mock.calls.map((c) => c[2])).toEqual(["auto", "pedestrian"]);
+    expect(stops.mock.calls.filter(([p]) => p.lon === P.lon)).toHaveLength(1);
+    expect(plans).toHaveBeenCalledTimes(2);
+    expect(plans.mock.calls[0]?.[1]).toEqual(plans.mock.calls[1]?.[1]);
+    expect(motis.lastPlan?.query.get("pageCursor")).toBe("after");
+    expect(second.previousPageCursor).toBe("before");
+    expect(first.itineraries[0]?.legs[1]?.endTime).toBe(iso(T0 + 30 * 60_000));
+    expect(second.itineraries[0]?.legs[1]?.endTime).toBe(iso(T0 + 60 * 60_000));
+    expect(routes).toHaveBeenCalledTimes(4);
+    for (const call of routes.mock.calls.slice(0, 2)) expect(call[3]).toBe(full.signal);
+    for (const call of routes.mock.calls.slice(2)) expect(call[3]).toBe(later.signal);
+  });
+
+  it("requires the same graph, car parks, stops, exact origin, budget and walking speed", async () => {
+    const { deps, status } = setup();
+    const fresh = async (from = O, budget = 1800) => {
+      deps.valhalla.calls.length = 0;
+      const side = await parkRideSide(deps, from, budget);
+      expect(deps.valhalla.calls).toEqual(["matrix auto", "matrix pedestrian"]);
+      return side;
+    };
+    const first = await fresh();
+    deps.valhalla.calls.length = 0;
+    expect((await parkRideSide(deps, O, 1800))?.offsets).toEqual(first?.offsets);
+    expect(deps.valhalla.calls).toEqual([]);
+    await fresh({ ...O, lon: O.lon + 1e-7 });
+    await fresh(O, 1750);
+    status.mockResolvedValue({ tileset_last_modified: 2 });
+    await fresh();
+    status.mockRejectedValueOnce(new Error("no status"));
+    await fresh();
+    deps.carParks = setup().deps.carParks;
+    await fresh();
+    vi.spyOn(deps.valhalla, "walkSpeed", "get").mockReturnValue(1.3);
+    await fresh();
+    deps.motis = new FakeMotis([], answer("CAR")).asMotis();
+    expect(await parkRideSide(deps, O, 1800)).toBeUndefined();
+  });
+
+  it("retries after a failed lookup or incomplete walking matrix", async () => {
+    const { deps, motis, P } = setup();
+    const ask = () => parkRideSide(deps, O, 1800);
+    vi.spyOn(motis, "stopsNear").mockRejectedValueOnce(new Error("MOTIS unavailable"));
+    await expect(ask()).rejects.toThrow("MOTIS unavailable");
+    motis.stops.push({ stopId: "other", name: "Other", ...offset(P, 0, 100) });
+    const valhalla: Valhalla = deps.valhalla;
+    const matrix = valhalla.matrix.bind(valhalla);
+    vi.spyOn(valhalla, "matrix")
+      .mockImplementationOnce(matrix)
+      .mockResolvedValueOnce([[{ timeS: 250, distM: 300 }, null]]);
+    expect((await ask())?.offsets.map((o) => o.stopId)).toEqual(["st"]);
+    expect((await ask())?.offsets.map((o) => o.stopId)).toEqual(["st", "other"]);
+  });
+
+  it("expires access even when it is used again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { deps } = setup();
+      const ask = () => parkRideSide(deps, O, 1800);
+      await ask();
+      vi.setSystemTime(Date.now() + 40_000);
+      await ask();
+      vi.setSystemTime(Date.now() + 40_000);
+      await ask();
+      expect(deps.valhalla.calls.filter((c) => c === "matrix auto")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is asked only with CAR at the start", async () => {

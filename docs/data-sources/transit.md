@@ -741,6 +741,15 @@ in a straight line within reach, the drive to each (one Valhalla matrix), the st
 back as the drive and the walk (routed then). The whole way to the stop stays within
 `street_routing_max_prepost_transit_seconds` (30 min), so drives of up to ~25 min.
 
+The tab's time estimate, the full plan and later pages can share the best drive and walk
+to each stop for one minute (32 starts). The start, time budget, walking speed, car park
+index and Valhalla graph must match. These matrices have no `date_time`, so Valhalla
+uses static speeds and ignores live closures. The service checks
+`tileset_last_modified` on each request, alongside the first matrix on a miss. Timetable
+imports restart the service with MOTIS. Up to 16 calculations may outlive their requests
+so the full plan can use a cancelled preview's work. Each plan still asks MOTIS for its
+own departures and routes its own legs.
+
 - A drive must save time: MOTIS keeps one for its fewer changes even when a trip without it
   leaves no earlier and arrives no later (from Köln Neumarkt to Düsseldorf: 81 min by car and
   S-Bahn next to 43 min by tram and train); such a trip is dropped.
