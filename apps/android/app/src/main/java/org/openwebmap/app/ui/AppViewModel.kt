@@ -69,6 +69,7 @@ import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
 import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
+import org.openwebmap.app.core.api.namedStopsAhead
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
@@ -156,7 +157,10 @@ import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.model.withSaved
 import org.openwebmap.app.core.model.withoutSaved
 import org.openwebmap.app.core.nav.Simulation
+import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.StopPreview
 import org.openwebmap.app.core.nav.VoiceMode
+import org.openwebmap.app.data.RequestServer
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.regionsFor
@@ -4187,6 +4191,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setVoiceMode(mode: VoiceMode) = c.navigation.setVoiceMode(mode)
+
+    /** The dialog owns these requests. Closing it cancels them without touching the planner. */
+    suspend fun findStops(trip: NavState, query: String, server: String): List<AlongPlace> =
+        c.computeForServer(server) {
+            namedStopsAhead(c.geocoder, trip.route.shape, checkNotNull(trip.progress).snap.alongM, query, trip.waypoints)
+        }
+
+    suspend fun previewStop(found: AlongPlace, route: Route, server: String): StopPreview? =
+        withContext(RequestServer(server)) {
+            c.ensureServer(server)
+            c.navigation.previewStop(found, route)
+        }
+
+    fun acceptStop(plan: StopPreview, server: String) =
+        server == c.settings.serverUrl && c.navigation.acceptStop(plan)
 
     // ---- settings -----------------------------------------------------------------------------
 

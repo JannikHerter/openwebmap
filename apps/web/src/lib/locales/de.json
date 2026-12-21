@@ -640,6 +640,7 @@
   "elevationProfile": "Höhenprofil",
   "elevationSummary": "{up} m bergauf · {down} m bergab",
   "alongRoute": "Entlang der Route",
+  "searchAlongDrive": "Entlang der Route suchen",
   "searchingAlong": "Suche entlang der Route …",
   "nothingAlong": "Nichts in der Nähe dieser Route gefunden.",
   "alongAt": "nach {dist}",

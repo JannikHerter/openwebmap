@@ -1038,6 +1038,45 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("uses the recorded drive via Köln Hbf")
+    fun searchingDuringGuidanceKeepsTheDriveUntilAddStopAndClosesWhenMoving() {
+        launch()
+        val navigation = app.container.navigation
+        val phone = app.container.location as FakeLocation
+        val stops = listOf(Place("start", "Ehrenfeld", LngLat(6.9183, 50.9512)), Place("goal", "Koelnmesse", LngLat(6.9805, 50.9423)))
+        fakeHttp().routeFixture = "route/koeln-car.json"
+        val drive = runBlocking {
+            app.container.router.liveRoute(stops.map { it.lngLat }, TravelMode.CAR, RouteOptions(), id = "drive")
+        }
+        fakeHttp().routeFixture = "route/koeln-car-stop.json"
+        runBlocking { phone.moveTo(drive.shape.first()) }
+        scenario!!.onActivity { navigation.start(drive, stops, RouteOptions()) }
+        fun search() {
+            compose.waitUntil(10_000) { navigation.state.value?.canSearchStops == true }
+            tap("navSearch")
+            enterText("stopQuery", "Köln Hbf")
+            compose.onNodeWithTag("stopQuery").performImeAction()
+            waitForTag("addDriveStop-0")
+            compose.onNodeWithTag("stopDetour-0").assertTextContains("+10", substring = true)
+            assertTrue(navigation.state.value?.route === drive)
+        }
+        search()
+        saveScreen("drive-stop-search")
+        tap("cancelStopSearch")
+        assertEquals(stops, navigation.state.value?.waypoints)
+        tap("navSearch")
+        waitForTag("stopQuery")
+        runBlocking { phone.moveTo(drive.shape.first(), speedMps = 10.0) }
+        compose.waitUntil(10_000) { shown("stopQuery") == 0 }
+        compose.onNodeWithTag("navSearch").assertIsNotEnabled()
+        runBlocking { phone.moveTo(drive.shape.first()) }
+        search()
+        tap("addDriveStop-0")
+        compose.waitUntil(10_000) { shown("stopQuery") == 0 }
+        assertEquals(listOf("Köln Hbf", "Koelnmesse"), navigation.state.value!!.waypoints.drop(1).map { it.name })
+    }
+
+    @Test
     fun directionsThenASimulatedDriveToArrival() {
         app.container.settings.update { it.copy(simulate = true) }
         launch()
