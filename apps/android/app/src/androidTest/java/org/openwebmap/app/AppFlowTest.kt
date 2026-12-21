@@ -1445,6 +1445,31 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("the lunch restaurants and overnight takeaway")
+    fun nearbyAtThreeOnSundayFindsAnOvernightPlaceAndClearsBackToAll() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        tapShortcut(hasText(app.getString(R.string.restaurant)))
+        val model = vm()
+        compose.waitUntil(20_000) { model.ui.value.categoryShown.size == 49 }
+        tap("openAt")
+        tap("openDay")
+        tap("openDay_SUNDAY")
+        tap("openHour")
+        tap("openHour_3")
+        tap("applyHours")
+        waitForText("Night Kitchen")
+        assertEquals(listOf("Night Kitchen"), model.ui.value.categoryShown.map { it.name })
+        compose.onNodeWithTag("openAt").assertIsSelected()
+        compose.onNodeWithTag("openOnly").assertIsNotSelected()
+        tap("openAt")
+        tap("clearHours")
+        compose.waitUntil(20_000) { model.ui.value.categoryShown.size == 49 }
+        compose.onNodeWithTag("openAt").assertIsNotSelected()
+    }
+
+    @Test
     fun aWordForACategoryInTheSearchOffersThosePlacesNearby() {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }

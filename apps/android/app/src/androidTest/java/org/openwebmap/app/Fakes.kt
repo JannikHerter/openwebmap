@@ -97,6 +97,16 @@ class FakeHttp(private val context: Context) : Http {
             // car parks: the same places as car parks (a card opened from the list is one)
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:parking") } ->
                 fixture("nearby-fuel.json").replace(Regex("\"osm_value\": *\"fuel\""), "\"osm_value\":\"parking\"")
+            // A full restaurant answer hides a takeaway that opens late on Saturdays.
+            path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:food_court") } -> {
+                fun food(id: Int, kind: String, name: String, hours: String) =
+                    """{"type":"Feature","geometry":{"type":"Point","coordinates":[${6.959 + id / 10000.0},50.9413]},"properties":{"osm_type":"N","osm_id":$id,"osm_key":"amenity","osm_value":"$kind","name":"$name","extra":{"opening_hours":"$hours"}}}"""
+                val places = if (query.any { it == ("osm_tag" to "amenity:restaurant") }) {
+                    // The client drops the name starting with a number after the server's limit.
+                    (1..50).map { food(it, "restaurant", if (it == 1) "1 Lunch" else "Lunch $it", "11:00-14:00") }
+                } else listOf(food(51, "fast_food", "Night Kitchen", "Sa 18:00-04:00"))
+                """{"type":"FeatureCollection","features":[${places.joinToString(",")}]}"""
+            }
             // supermarkets: three without opening hours (never "open now") nearby, a 24/7 one
             // only in the widest answer (25 km)
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "shop:supermarket") } -> {

@@ -212,6 +212,11 @@
     <string name="routeAreaDelete">Gebiet um eine Route löschen</string>
     <string name="openingHours">Öffnungszeiten</string>
     <string name="openNow">Jetzt geöffnet</string>
+    <string name="openAt">Geöffnet um…</string>
+    <string name="openAtTime">Geöffnet %1$s %2$s</string>
+    <string name="openAtHint">Wähle Tag und Uhrzeit vor Ort. Nur Orte mit passenden Öffnungszeiten werden angezeigt.</string>
+    <string name="clearHours">Zeitfilter entfernen</string>
+    <string name="noKnownOpen">Für diese Zeit sind keine geöffneten Orte bekannt, die zur Suche passen.</string>
     <string name="opensAt">öffnet um %1$s</string>
     <string name="options">Optionen</string>
     <string name="optionsOn">%1$s aktiv</string>

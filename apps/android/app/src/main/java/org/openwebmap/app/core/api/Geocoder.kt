@@ -490,6 +490,8 @@ class Found(
     val fromPhone: Boolean = false,
     val brand: BrandMatch? = null,
     val complete: Boolean = true,
+    /** A nearby query filled its limit before deduplication and name filtering. */
+    val nearbyLimitReached: Boolean = false,
 )
 
 /** Most `osm_tag` values one nearby question takes (geocoder server.rs / OfflineGeocoder `MAX_LIST`). */
@@ -766,7 +768,11 @@ class Geocoder(
         }
         val unique = byId.values.toList()
         val places = if (answers.size == 1) unique else unique.sortedBy { distanceM(center, it.lngLat) }.take(limit)
-        val found = Found(places.filter { it.name.isNotEmpty() && !STARTS_WITH_NUMBER.containsMatchIn(it.name) }, answers.any { it.first.fromPhone })
+        val found = Found(
+            places.filter { it.name.isNotEmpty() && !STARTS_WITH_NUMBER.containsMatchIn(it.name) },
+            answers.any { it.first.fromPhone },
+            nearbyLimitReached = unique.size >= limit || answers.any { it.first.places.size >= limit },
+        )
         return found to answers.first().second
     }
 

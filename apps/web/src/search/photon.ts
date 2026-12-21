@@ -869,12 +869,13 @@ export async function nearbyPlaces(
 }
 
 /** The geocoder can skip radii with too few raw hits. Older servers just answer
- * `radius`, so the list can still try the next step itself. */
+ * `radius`, so the list can still try the next step itself. `full`: the answer reached its limit
+ * before name filtering and deduplication (Android: nearbyLimitReached). */
 export async function nearbyStep(
   center: LngLat,
   osmTags: string[],
   opts: NearbyOptions & { widen?: { steps: number[]; minimum: number } },
-): Promise<{ answer: Place[]; km?: number }> {
+): Promise<{ answer: Place[]; km?: number; full: boolean }> {
   const limit = opts.limit ?? 50;
   // more tags than one question takes (things to do, restaurants, cafés and hotels together):
   // several questions, nearest of all first
@@ -935,5 +936,6 @@ export async function nearbyStep(
   return {
     answer: places.filter((p) => p.name && !/^-?\d/.test(p.name)),
     km: km === radius || (km !== undefined && widen?.steps.includes(km)) ? km : undefined,
+    full: places.length >= limit || answers.some((a) => a.features.length >= limit),
   };
 }

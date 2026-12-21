@@ -2824,6 +2824,77 @@ test("open now: a list of closed shops looks further for an open one (Sunday)", 
   expect(radii).toEqual(["1", "1", "3", "8", "20"]);
 });
 
+test("nearby at Sunday 3 AM filters pins and rows, survives Back and clears", async ({
+  page,
+  devBuild,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-07-04T10:00:00Z"));
+  const food = (id: number, name: string, kind: string, hours?: string) => ({
+    geometry: { coordinates: [11.57549 + id / 10000, 48.13715] },
+    properties: {
+      osm_type: "N",
+      osm_id: id,
+      osm_key: "amenity",
+      osm_value: kind,
+      name,
+      extra: { opening_hours: hours },
+    },
+  });
+  const lunch = Array.from({ length: 50 }, (_, i) =>
+    food(
+      i + 1,
+      i === 0 ? "1 Lunch" : `Lunch ${i}`,
+      "restaurant",
+      i === 1 ? undefined : "11:00-14:00",
+    ),
+  );
+  await page.route("**/api/search/reverse?*", (route) => {
+    const tags = new URL(route.request().url()).searchParams.getAll("osm_tag");
+    if (!tags.includes("amenity:fast_food")) return route.fallback();
+    const features = tags.includes("amenity:restaurant")
+      ? lunch
+      : [
+          food(51, "Night Kitchen", "fast_food", "Sa 18:00-04:00"),
+          food(52, "Unknown", "fast_food"),
+        ];
+    return route.fulfill({ json: { features } });
+  });
+  await page.goto("/#map=16/48.13715/11.57549");
+  await page.getByRole("button", { name: "Restaurants" }).first().click();
+  const rows = page.locator(".category .result-name");
+  await expect(rows).toHaveCount(49);
+  await page.getByRole("button", { name: "Open at…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Opening hours" });
+  await dialog.getByLabel("Day").selectOption("1");
+  await dialog.getByLabel("Time").selectOption("3");
+  await dialog.getByRole("button", { name: "Done" }).click();
+  const active = page.getByRole("button", { name: /Open Sun.*3:00\s*AM/, pressed: true });
+  await expect(active).toBeVisible();
+  await expect(rows).toHaveText(["Night Kitchen"]);
+  await expect(page.locator(".category .result-open")).toHaveCount(0);
+  if (devBuild)
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+          const source = map?.getSource<import("maplibre-gl").GeoJSONSource>("owm-nearby");
+          const data = await source?.getData();
+          return data?.type === "FeatureCollection"
+            ? data.features.map((f) => f.properties?.name)
+            : [];
+        }),
+      )
+      .toEqual(["Night Kitchen"]);
+  await rows.click();
+  await expect(page.locator(".place-card h2")).toHaveText("Night Kitchen");
+  await page.locator(".search-bar").getByRole("button", { name: "Back" }).click();
+  await expect(rows).toHaveText(["Night Kitchen"]);
+  await active.click();
+  await dialog.getByRole("button", { name: "Clear hours filter" }).click();
+  await expect(rows).toHaveCount(49);
+  await expect(page.getByRole("button", { name: "Open at…", pressed: false })).toBeVisible();
+});
+
 test("nearby list: chips from the results' tags, notable sights first", async ({ page }) => {
   await page.goto("/#map=17/52.4934/13.3886");
   await page.getByRole("button", { name: "Restaurants" }).first().click();
