@@ -482,6 +482,56 @@ test("terrain hillshade and contour lines appear", async ({ page }) => {
   ).toBeGreaterThan(0);
 });
 
+test("contour workers draw the same tiles as the page fallback", async ({ page }) => {
+  // Only contours read terrain here. Catch a worker script that silently falls back
+  // to the page even in a browser with all the worker APIs.
+  await page.addInitScript(() => {
+    window.createImageBitmap = new Proxy(window.createImageBitmap, {
+      apply(decode, receiver, args) {
+        if (args[0] instanceof Blob && args[0].type === "image/webp") performance.mark("page-dem");
+        return Reflect.apply(decode, receiver, args);
+      },
+    });
+  });
+  async function tiles(fallback: boolean) {
+    if (fallback) await page.reload();
+    else await page.goto("/#map=13/47.425/11.03");
+    await mapReady(page);
+    if (fallback) {
+      // MapLibre has already started its own workers.
+      await page.evaluate(() => {
+        Object.defineProperty(window, "Worker", { value: undefined });
+      });
+    }
+    await openLayers(page);
+    const contours = page.getByRole("button", { name: "Contour lines", exact: true });
+    await contours.click();
+    await expect.poll(() => hasLayer(page, "owm-contour-labels"), { timeout: 15_000 }).toBe(true);
+    await mapIdle(page);
+    const result = await page.evaluate(async () => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const manager = map.style.tileManagers["owm-contours"];
+      if (!manager) throw new Error("Missing contour source");
+      const ids = manager.getRenderableIds().sort();
+      const hashes = await Promise.all(
+        ids.map(async (id) => {
+          const bytes = manager.getTileByID(id)?.latestRawTileData;
+          if (!bytes?.byteLength) throw new Error(`Missing contour data for ${id}`);
+          return [id, Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))];
+        }),
+      );
+      return { hashes, decodedOnPage: performance.getEntriesByName("page-dem").length > 0 };
+    });
+    expect(result.decodedOnPage).toBe(fallback);
+    expect(result.hashes.length).toBeGreaterThan(0);
+    await contours.click();
+    await expect.poll(() => hasLayer(page, "owm-contour-lines")).toBe(false);
+    return result.hashes;
+  }
+  const generated = await tiles(false);
+  expect(await tiles(true)).toEqual(generated);
+});
+
 test("layer choice is remembered after a reload", async ({ page }) => {
   await page.goto("/#map=14/52.373/4.893");
   await mapReady(page);
