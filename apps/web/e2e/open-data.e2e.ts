@@ -51,7 +51,9 @@ function routeBodies(page: Page): Array<Record<string, unknown>> {
   return bodies;
 }
 
-test("hiking and cycling routes come from our own tiles and are remembered", async ({ page }) => {
+test("hiking and cycling routes come from our own tiles and are remembered", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await page.goto("/#map=12/50.73/7.20"); // Siebengebirge: dense hiking network
   if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");
   await mapReady(page);
@@ -216,7 +218,7 @@ test("indoor maps show a floor picker where buildings have levels", async ({ pag
   }
 });
 
-test("globe view switches the projection", async ({ page }) => {
+test("globe view switches the projection", { tag: "@desktop" }, async ({ page }) => {
   await page.goto("/#map=4/51/8");
   if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");
   await mapReady(page);
@@ -231,7 +233,9 @@ test("globe view switches the projection", async ({ page }) => {
     .toBe("globe");
 });
 
-test("historic aerial photos (NL) load the chosen year through our proxy", async ({ page }) => {
+test("historic aerial photos (NL) load the chosen year through our proxy", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await page.goto("/#map=16/52.373/4.893");
   if (!(await devMap(page))) test.skip(true, "needs window.__owmMap of the dev build");
   await mapReady(page);
@@ -246,9 +250,9 @@ test("historic aerial photos (NL) load the chosen year through our proxy", async
   expect(tile.headers()["content-type"]).toMatch(/^image\//);
 });
 
-test("street photo coverage is drawn from Panoramax tiles through our service", async ({
-  page,
-}) => {
+test("street photo coverage is drawn from Panoramax tiles through our service", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // Panoramax is an outside service: the test checks our side, not whether it is up
   await page.route(/\/api\/places\/v1\/street\/tiles\/\d+\/\d+\/\d+$/, (route) =>
     route.fulfill({ status: 204 }),
@@ -265,7 +269,9 @@ test("street photo coverage is drawn from Panoramax tiles through our service", 
   await expect.poll(() => hasLayer(page, "owm-street-sequences")).toBe(true);
 });
 
-test("an electric car gets charging stops on a long drive, and can add them", async ({ page }) => {
+test("an electric car gets charging stops on a long drive, and can add them", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const probe = await page.request.get("/api/places/v1/charging?bbox=8.9,51.9,9.2,52.1");
   const { fetched } = (await probe.json()) as { fetched?: { bnetza?: string } };
   test.skip(!fetched?.bnetza, "places service has no BNetzA charger register yet");
@@ -304,7 +310,9 @@ test("an electric car gets charging stops on a long drive, and can add them", as
   await expect(total).toContainText(/driving .* charging\. Total with stops/);
 });
 
-test("an electric car's range can be typed in, and the route stays", async ({ page }) => {
+test("an electric car's range can be typed in, and the route stays", { tag: "@desktop" }, async ({
+  page,
+}) => {
   const bodies = routeBodies(page);
   const drives = () => bodies.filter((b) => b.costing === "auto" && b.alternates).length;
   await page.goto("/?dir=6.9603,50.9375;7.0982,50.7374&names=Cologne|Bonn&mode=auto");
@@ -328,7 +336,7 @@ test("an electric car's range can be typed in, and the route stays", async ({ pa
   expect(drives()).toBe(original);
 });
 
-test("fuel-saving routes cap the speed at 100 km/h", async ({ page }) => {
+test("fuel-saving routes cap the speed at 100 km/h", { tag: "@desktop" }, async ({ page }) => {
   const bodies = routeBodies(page);
   await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto&eco=1");
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 30_000 });
@@ -338,7 +346,7 @@ test("fuel-saving routes cap the speed at 100 km/h", async ({ page }) => {
   expect(auto?.top_speed).toBe(100);
 });
 
-test("a city route counts the traffic lights on the way", async ({ page }) => {
+test("a city route counts the traffic lights on the way", { tag: "@desktop" }, async ({ page }) => {
   // Köln Neumarkt → Ehrenfeld: through city streets with many signals
   await page.goto("/?dir=6.9475,50.9361;6.9150,50.9500&names=Neumarkt|Ehrenfeld&mode=auto");
   await expect(page.locator(".route-signals")).toContainText(/\d+ traffic lights on the way/, {
@@ -607,7 +615,9 @@ const fuelAnswer = {
   ],
 };
 
-test("gas stations show their prices and sort by the cheapest", async ({ page }) => {
+test("gas stations show their prices and sort by the cheapest", { tag: "@desktop" }, async ({
+  page,
+}) => {
   await page.route("**/api/places/v1/fuel?*", (route) => {
     const [w, s, e, n] = (new URL(route.request().url()).searchParams.get("bbox") ?? "")
       .split(",")
