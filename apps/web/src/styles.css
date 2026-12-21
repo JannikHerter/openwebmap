@@ -790,6 +790,13 @@ details[open] > summary:not(.plain)::after {
   align-items: center;
 }
 
+/* Dense charging lists can have 500 stations. Lay out offscreen rows as they approach
+   the viewport, keeping every result in the document for Find and keyboard navigation. */
+.category .place-list > li:nth-child(n + 51):not(:focus-within) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 74px;
+}
+
 .list-item {
   flex: 1;
   display: flex;

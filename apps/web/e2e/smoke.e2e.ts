@@ -387,7 +387,9 @@ test("search is biased to the visible map area", async ({ page }) => {
   await expect(first).toContainText(/Düsseldorf|Neuss|Ratingen|Meerbusch|Erkrath|Hilden/);
 });
 
-test("navigation does not poll traffic on every camera move", async ({ page }) => {
+test("navigation does not poll traffic on every camera move", { tag: "@desktop" }, async ({
+  page,
+}) => {
   // camera moves, in both builds: MapLibre writes each one to the URL (#map=…)
   await page.addInitScript(() => {
     const w = window as unknown as { __moves: number };
@@ -463,7 +465,10 @@ test("back/forward move between views inside the app", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Nearby", exact: true })).toBeVisible();
 });
 
-test("a #map= link opened right after a move goes there", async ({ page, devBuild }) => {
+test("a #map= link opened right after a move goes there", { tag: "@desktop" }, async ({
+  page,
+  devBuild,
+}) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   type DevMap = import("maplibre-gl").Map;
   await page.goto("/#map=12/53.5503/9.9937");
@@ -491,10 +496,9 @@ test("a #map= link opened right after a move goes there", async ({ page, devBuil
   expect(await page.evaluate(() => window.location.hash)).toContain("map=12/50.7753/6.0839");
 });
 
-test("the navigation marker shows the selected travel mode and turns with the map", async ({
-  page,
-  devBuild,
-}) => {
+test("the navigation marker shows the selected travel mode and turns with the map", {
+  tag: "@desktop",
+}, async ({ page, devBuild }) => {
   for (const [mode, label] of [
     ["auto", "Car"],
     ["bicycle", "Bike"],
@@ -601,7 +605,9 @@ test("the way driven is drawn in grey up to the car, and goes when navigation en
   if (devBuild) await expect.poll(async () => (await lines()).traveled).toBeUndefined();
 });
 
-test("navigation reroutes after leaving the route (?simulate=offroute)", async ({ page }) => {
+test("navigation reroutes after leaving the route (?simulate=offroute)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto(
     "/?simulate=offroute&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
@@ -1007,13 +1013,13 @@ test("a failing basemap says so instead of a blank map", async ({ page, devBuild
 });
 
 test("a basemap that never answers says so after a while", async ({ page }) => {
-  test.setTimeout(60_000);
+  await page.clock.install();
   // the tile server hangs: no error event ever comes
   await page.route(BASEMAP, () => new Promise(() => {}));
   await page.goto("/#map=12/50.94/6.96");
-  await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now", {
-    timeout: 30_000,
-  });
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  await page.clock.fastForward(20_000);
+  await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now");
 });
 
 /**

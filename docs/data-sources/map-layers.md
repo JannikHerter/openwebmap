@@ -51,7 +51,10 @@ candidate is in the file, even across a border. Only then can it choose a point 
 missing number. Otherwise, or if the file is unavailable, the app starts over with the full
 network file. A trip always uses one snapshot. Edits reuse the last index for that network.
 
-The next overlays build and `remote-build.sh` transfer include the cells automatically.
+The next overlays build and `remote-build.sh` transfer include the cells automatically. If
+writing them fails, the build goes on without any and says so (`WARNING: no junction cells`),
+and the transfer removes cells older than the full files. The gateway lets caches keep the 404 of a
+missing cell for 5 minutes only, so clients find new cells soon after a build.
 To add them sooner on a serving host with both full files already installed, run this from
 its main checkout. The container needs no project dependencies.
 
