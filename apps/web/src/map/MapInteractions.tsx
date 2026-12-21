@@ -388,7 +388,7 @@ export function MapInteractions() {
         dispatch({
           type: "showPlace",
           forLabel: tapped,
-          place: town ?? { id: tapped.id, name, lngLat: at },
+          place: town ?? tapped,
         });
         return;
       }
