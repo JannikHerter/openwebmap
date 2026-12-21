@@ -963,7 +963,7 @@ scripts/data/hcloud-build-server.sh delete
    renames is repaired on the next run.
 
 The build host needs Docker with compose, rsync (with `rrsync`, part of rsync ≥ 3.2.4),
-python3 and Node ≥ 24, ~32 GB RAM and ~150 GB disk for DE, NL, BE and LU (AT, CH and LI add about a fifth); it must be
+python3 and Node ≥ 24.2, ~32 GB RAM and ~150 GB disk for DE, NL, BE and LU (AT, CH and LI add about a fifth); it must be
 reachable from the serve host over ssh (except with `local`, below). With `TILES_ON=serve`
 the serve host also needs python3, curl and `data/bin/pmtiles` (downloaded from GitHub if
 missing). **Disk on the serve host:** live data ~35–50 GB
