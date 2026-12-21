@@ -249,6 +249,7 @@ export function StreetViewer({
       last?.id === next.id &&
       last.still === next.still &&
       last.sharp === next.sharp &&
+      last.refused === next.refused &&
       (!next.still || last.yaw === next.yaw)
         ? last
         : next,
@@ -357,6 +358,7 @@ export function StreetViewer({
             // not yet told that the view turned: it rested at another bearing
             still: rest.still && rest.yaw === view.yaw,
             sharp: rest.sharp,
+            refused: rest.refused,
           }
         : undefined,
     );
@@ -378,7 +380,7 @@ export function StreetViewer({
   };
 
   const onFlat = () =>
-    picture && onRest({ id: picture.id, still: true, yaw: view.yaw, sharp: true });
+    picture && onRest({ id: picture.id, still: true, yaw: view.yaw, sharp: true, refused: false });
 
   const alt = `${t("streetView")}: ${name}`;
   const credit = picture ? [picture.author, picture.license].filter(Boolean).join(" · ") : "";

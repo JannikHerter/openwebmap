@@ -10,9 +10,10 @@ import type { StreetPicture } from "@openwebmap/shared";
  * (170–400 kB) are started, whichever way one turns. A failure counts too: it is never
  * retried, the tap asks again. Flat pictures are only looked up: their files are 0.3–1.5 MB.
  *
- * After a file that didn't come, no more are fetched ahead: Panoramax refuses files when it gets
- * many requests, all visitors' come from our one address, and what it still gives belongs to the
- * pictures one looks at. The lookups go on, they are another server's.
+ * After a file or a sharp tile that was refused, no more files are fetched ahead until the viewer
+ * is opened again: Panoramax refuses them when it gets many requests, all visitors' come from our
+ * one address, and what it still gives belongs to the pictures one looks at. The lookups go on,
+ * they are another server's.
  */
 const MAX_AHEAD = 2;
 
@@ -28,6 +29,8 @@ export interface Standing {
   still: boolean;
   /** The sharp tiles in view are here: they go before the next picture's file. */
   sharp: boolean;
+  /** One of them was refused. */
+  refused: boolean;
 }
 
 interface Entry {
@@ -65,6 +68,7 @@ export class PictureAhead {
   /** Where one stands and looks now; undefined: nothing to fetch (a step, the page hidden). */
   update(standing: Standing | undefined): void {
     this.standing = standing;
+    if (standing?.refused) this.refused = true;
     // another way, or a step somewhere else: what is on its way isn't needed
     for (const e of this.entries) if (e.url !== standing?.url) this.stop(e);
     if (!standing) return;

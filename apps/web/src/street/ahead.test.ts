@@ -57,6 +57,7 @@ function setup() {
     url: "/a",
     still: true,
     sharp: true,
+    refused: false,
     ...more,
   });
   return { ahead, lookups, images, at };
@@ -181,6 +182,19 @@ describe("PictureAhead", () => {
     await lookups[1]?.answer(picture("b"));
     ahead.update(at({ from: "a", url: "/b" }));
     expect(images).toHaveLength(1);
+    expect(await ahead.take("/b", signal())).toMatchObject({ id: "b" });
+  });
+
+  it("fetches no more files ahead once a sharp tile was refused", async () => {
+    const { ahead, lookups, images, at } = setup();
+    ahead.update(at({ sharp: false, refused: true }));
+    await lookups[0]?.answer(picture("a"));
+    // the tile came after all, and the next picture's tiles too
+    ahead.update(at());
+    ahead.update(at({ from: "a", url: "/b" }));
+    await lookups[1]?.answer(picture("b"));
+    ahead.update(at({ from: "a", url: "/b" }));
+    expect(images).toHaveLength(0);
     expect(await ahead.take("/b", signal())).toMatchObject({ id: "b" });
   });
 

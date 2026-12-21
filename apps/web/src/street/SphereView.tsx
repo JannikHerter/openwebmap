@@ -28,8 +28,10 @@ export interface Rest {
   /** Drawn, and the view rests (at `yaw`). */
   still: boolean;
   yaw: number;
-  /** No sharp tile of the view is on its way. */
+  /** The sharp tiles of the view are here, as far as there are any. */
   sharp: boolean;
+  /** The server was too busy for one of the picture's tiles (which may come later). */
+  refused: boolean;
 }
 
 const VERT = `attribute vec2 p; varying vec2 v; void main() { v = p; gl_Position = vec4(p, 0.0, 1.0); }`;
@@ -323,13 +325,15 @@ export default function SphereView({
     /** Drawn, and its sharp tiles asked for (a moment later). */
     let settled = false;
     let turning = false;
+    let refused = false;
     const report = () => {
       if (!settled || abort.signal.aborted) return;
       onRestRef.current?.({
         id: picture.id,
         still: !turning,
         yaw: viewRef.current.yaw,
-        sharp: !active && !queue.length,
+        sharp: !active && !queue.length && !refused,
+        refused,
       });
     };
 
@@ -367,6 +371,7 @@ export default function SphereView({
         )
           .then((img) => {
             if (typeof img === "number") {
+              refused = true;
               // later it may be asked for again: once by itself, then when the view turns
               const key = `${col},${row}`;
               setTimeout(() => {
