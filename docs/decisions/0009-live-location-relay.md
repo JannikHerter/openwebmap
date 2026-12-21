@@ -14,6 +14,13 @@ the most sensitive data the app handles.
   and returns an id and a write token; `PUT` replaces the one stored blob; `GET` reads it;
   `DELETE` ends it. Everything is in memory: nothing is written to disk, a restart ends all
   shares, and a share is deleted when it expires.
+- A viewer reads immediately, then has one `GET /v1/live/<id>?after=<version>` open while
+  visible. The version is random, independent of the position, the key and earlier updates.
+  If it still matches, the relay waits up to 12 s. A change returns the latest snapshot,
+  a quiet timeout returns 204, and a stop or expiry returns 404. All three are `no-store`.
+  Disconnecting releases the wait. There is room for 16 waits per share and 128 in total.
+  At capacity the relay omits the version, so viewers poll every 10 s as with older relays.
+  A GET without `after` still answers at once.
 - The browser encrypts each position with AES-GCM (WebCrypto). The 256-bit key is generated
   on the device and only travels in the link's `#fragment`, which browsers don't send to
   servers. The relay stores ciphertext it can't read; the viewer removes the key from its

@@ -166,6 +166,12 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
 
+    // A held GET shouldn't take a slot from other calls. The relay can wait 12 s,
+    // longer than OkHttp's default 10 s read timeout. Keep the 15 s call deadline.
+    private val liveViewer by lazy {
+        client.newBuilder().dispatcher(okhttp3.Dispatcher()).readTimeout(15, TimeUnit.SECONDS).build()
+    }
+
     private suspend fun checkServer(base: String) {
         val context = currentCoroutineContext()
         val expected = context[RequestServer] ?: return
@@ -186,15 +192,17 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse =
         getFromServer(path, query, serverUrl)
 
-    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String): HttpResponse {
+    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean): HttpResponse {
         val via = when (path) {
             "/api/search/api", "/api/search/reverse", "/api/search/brand" -> foreground
             // Only the selected card. A list can request dozens of brief thumbnails.
             "/api/places/v1/media" -> if (query.any { it.first == "brief" }) client else foreground
             "/api/transit/v6/plan" -> planClient
-            else -> client
+            else -> if (path.startsWith("/api/places/v1/live/")) liveViewer else client
         }
-        return execute(Request.Builder().url(url(path, query, server)).header("Accept", "application/json").build(), via)
+        val request = Request.Builder().url(url(path, query, server)).header("Accept", "application/json")
+        if (preferAsync) request.header("Prefer", "respond-async")
+        return execute(request.build(), via)
     }
 
     override suspend fun postJson(path: String, body: String): HttpResponse =

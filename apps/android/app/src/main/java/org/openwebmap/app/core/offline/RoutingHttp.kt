@@ -124,8 +124,8 @@ class RoutingHttp(
     private fun top(body: String): JsonObject? = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
 
     /**
-     * Whether this is a router's word on what was asked: a route with its line, the time of
-     * one, the edges of one, or its "no" with a code. Not a gateway's error, a Wi-Fi's login
+     * Whether this is a router's word on what was asked: a route with its line, its time,
+     * lanes or edges, or the router's "no" with a code. Not a gateway's error, a Wi-Fi's login
      * page or some JSON a box in between made up (an answer the app could do nothing with
      * must not stand in the way of the phone's own).
      */
@@ -136,9 +136,17 @@ class RoutingHttp(
             // Only an explicit time estimate from Router can omit the turns. Decide from
             // our outgoing request, never from what happens to be missing in the reply.
             "route" -> return validatedRoute(answer, summaryOnly = SUMMARY_REQUEST.containsMatchIn(body))
-            // (read as the route reader reads them: the trip's summary time, the top-level edges)
-            "trace_route" -> top(answer.body)?.get("trip")?.let { it as? JsonObject }?.get("summary")?.let { it as? JsonObject }
-                ?.get("time")?.let { it as? JsonPrimitive }?.takeIf { !it.isString }?.content?.toDoubleOrNull() != null
+            "trace_route" -> {
+                // Only Router.lanes asks for OSRM. Live times and imported tracks need a trip.
+                val request = if ("\"format\"" in body) top(body) else null
+                if (request?.get("format") == JsonPrimitive("osrm") && request["shape_match"] == JsonPrimitive("walk_or_snap")) {
+                    return org.openwebmap.app.core.api.validatedLanes(answer)
+                }
+                val trip = top(answer.body)?.get("trip") as? JsonObject
+                val summary = trip?.get("summary") as? JsonObject
+                val time = summary?.get("time") as? JsonPrimitive
+                time != null && !time.isString && time.content.toDoubleOrNull() != null
+            }
             "trace_attributes" -> top(answer.body)?.get("edges") is JsonArray
             else -> true
         }

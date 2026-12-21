@@ -30,6 +30,7 @@ const meta = (r: ReviewsResponse["reviews"][number]) =>
   [
     r.nickname,
     r.date ? new Date(r.date).toLocaleDateString(locale, { month: "short", year: "numeric" }) : "",
+    r.modified ? t("reviewModified") : "",
   ]
     .filter(Boolean)
     .join(", ");
@@ -99,8 +100,7 @@ export function PlaceReviews({ place }: { place: Place }) {
       <p className="muted review-source">
         <button type="button" className="link-button" onClick={() => setWriting(true)}>
           {t("writeReview")}
-        </button>{" "}
-        · <LicensedText text={`${data.source} (${data.license})`} />
+        </button>
       </p>
     ) : (
       // nothing yet: a rating is one tap away (then the form, which says it's public)
@@ -148,6 +148,13 @@ export function PlaceReviews({ place }: { place: Place }) {
                   {meta(r)}
                 </span>
               ) : null}
+              <span className="muted">
+                {" · "}
+                <LicensedText
+                  text={`${data.source} · ${r.license ?? data.license}`}
+                  {...(r.url ? { href: r.url } : {})}
+                />
+              </span>
             </li>
           ))}
         </ul>

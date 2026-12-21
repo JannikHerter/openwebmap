@@ -11,10 +11,9 @@ import { activeTrack, isLoop, tripKey, useAppState, useDispatch } from "../state
 import { Icon } from "../ui/Icon.tsx";
 import {
   type JunctionNetwork,
-  loadJunctions,
   MAX_JUNCTIONS,
   parseJunctionNumbers,
-  resolveJunctions,
+  planJunctions,
 } from "./junctions.ts";
 import { findMeetingPlaces, type MeetingPlace } from "./meeting.ts";
 import { roundTripPoints } from "./roundTrip.ts";
@@ -296,8 +295,8 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
     const basedOn = tripKey(state);
     setBusy(true);
     try {
-      const found = resolveJunctions(await loadJunctions(network), numbers, near);
-      if (stale()) return;
+      const found = await planJunctions(network, numbers, near, stale);
+      if (!found || stale()) return;
       if (!found.ok)
         return setError(
           found.after

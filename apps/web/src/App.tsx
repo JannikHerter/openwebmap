@@ -23,6 +23,7 @@ import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineMaps.tsx";
+import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
 import { groupByList, useSaved } from "./place/saved.ts";
@@ -34,6 +35,7 @@ import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { CategoryPanel, nearbyTitle } from "./ui/CategoryPanel.tsx";
+import { categoryIcon } from "./ui/categories.ts";
 import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
@@ -96,6 +98,7 @@ function UrlSync() {
   const dispatch = useDispatch();
   const lastPage = useRef<string | undefined>(undefined);
   const lastPlace = useRef<LngLat | undefined>(undefined);
+  const pending = state.view === "place" && !!state.pendingLabel;
 
   // a title per page, so history entries and tabs say what they are
   const title =
@@ -115,6 +118,8 @@ function UrlSync() {
           : "";
   // The card's Back button needs its history entry as soon as the card is visible.
   useLayoutEffect(() => {
+    // Only the ranked result (or the final fallback) belongs in history.
+    if (pending) return;
     const url = urlFromState(state);
     const page = pageKey(state);
     const entry = { owm: snapshotOf(state) };
@@ -133,11 +138,11 @@ function UrlSync() {
     }
     lastPage.current = page;
     lastPlace.current = state.place?.lngLat;
-  }, [state]);
+  }, [state, pending]);
   // after the history entry is made, so the title goes to the new entry, not the old one
   useEffect(() => {
-    document.title = title ? `${title} – OpenWebMap` : "OpenWebMap";
-  }, [title]);
+    if (!pending) document.title = title ? `${title} – OpenWebMap` : "OpenWebMap";
+  }, [title, pending]);
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
@@ -158,7 +163,8 @@ function SearchBar() {
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useSaved();
-  const value = view === "place" && place && !place.isPin ? place : null;
+  const pending = view === "place" ? state.pendingLabel : undefined;
+  const value = view === "place" && place && !place.isPin ? place : (pending ?? null);
   // words shared from another app (or ?q=): searched for once, when the app opens
   const [initialQuery] = useState(() => {
     const incoming = incomingFromSearch(window.location.search);
@@ -243,6 +249,7 @@ function SearchBar() {
           <button
             type="button"
             className="icon-button accent"
+            disabled={!!pending}
             aria-label={t("directions")}
             title={t("directions")}
             onPointerEnter={DirectionsPanel.preload}
@@ -348,6 +355,30 @@ function SearchChips() {
   );
 }
 
+/** The label can be read and dismissed immediately. Actions need the resolved place. */
+function LabelCard({ label }: { label: Place }) {
+  useEffect(() => {
+    void PlaceCard.preload();
+  }, []);
+  const kind = kindLabel(label.category);
+  return (
+    <article className="place-card" aria-label={label.name} aria-busy="true">
+      <header className="place-header">
+        <div className="place-icon">
+          <Icon name={categoryIcon(label.category)} size={22} />
+        </div>
+        <div>
+          <h2 tabIndex={-1}>{label.name}</h2>
+          <p className="muted">
+            {kind ? `${kind} · ` : ""}
+            {t("loading")}
+          </p>
+        </div>
+      </header>
+    </article>
+  );
+}
+
 /** On a shared link or reload, look up the details while the card's code downloads. */
 function PlaceView({ place }: { place: Place }) {
   const dispatch = useDispatch();
@@ -388,7 +419,7 @@ function Panel({
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { view, place } = useAppState();
+  const { view, place, pendingLabel } = useAppState();
   const dispatch = useDispatch();
   /** The directions body is scrolled: a line under the header shows where its content goes. */
   const [scrolled, setScrolled] = useState(false);
@@ -399,7 +430,7 @@ function Panel({
     setExpanded(true);
     // a new panel body starts at the top
     setScrolled(false);
-  }, [view, place]);
+  }, [view, place, pendingLabel]);
 
   if (view === "navigating") return null;
 
@@ -434,7 +465,9 @@ function Panel({
   }
 
   const body =
-    view === "place" && place ? (
+    view === "place" && pendingLabel ? (
+      <LabelCard label={pendingLabel} />
+    ) : view === "place" && place ? (
       <PlaceView place={place} />
     ) : view === "reach" ? (
       <ReachPanel />

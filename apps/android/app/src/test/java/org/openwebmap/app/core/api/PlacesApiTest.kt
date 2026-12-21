@@ -1,5 +1,7 @@
 package org.openwebmap.app.core.api
 
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -231,9 +233,52 @@ class PlacesApiTest {
         http.serverUrl = "https://second.example"
         val path = "/api/places/v1/media"
         http.on(path) { ok("""{"summary":"Cathedral"}""") }
-        assertEquals("Cathedral", api.media(dom, source)?.summary)
+        assertEquals("Cathedral", api.media(dom, source) { error("200 is final") }?.summary)
         assertEquals("Cathedral", api.rowMedia(dom.tags, source)?.summary)
         assertEquals(listOf(source, source), http.to(path).map { it.server })
+        assertEquals(listOf(true, false), http.to(path).map { it.preferAsync })
+    }
+
+    @Test
+    fun `a 202 publishes checked media before one plain GET for the same gallery`() = runTest {
+        val path = "/api/places/v1/media"
+        val server = "https://maps.example/maps"
+        val photo = """{"url":"/api/places/v1/image/a","smallUrl":"/api/places/v1/image/b","sourceUrl":"https://commons.wikimedia.org/a",
+            "author":"A. Author","license":"CC BY-SA 4.0","source":"Wikimedia Commons","via":"wikidata"}"""
+        val bad = """{"url":"https://other.example/x","sourceUrl":"https://commons.wikimedia.org/x"}"""
+        val text = """{"text":"Cathedral","url":"https://de.wikipedia.org/wiki/Dom","source":"Wikipedia","license":"CC BY-SA 4.0"}"""
+        val extra = """{"url":"/api/places/v1/image/c","sourceUrl":"https://commons.wikimedia.org/c","via":"depicts"}"""
+        var partial: PlaceMedia? = null
+        http.on(path) {
+            if (it.preferAsync) HttpResponse(202, """{"pending":true,"photos":[$photo,$bad],"description":$text}""")
+            else {
+                assertEquals("A. Author", partial?.photos?.single()?.author)
+                assertEquals("Cathedral", partial?.description?.text)
+                ok("""{"photos":[$photo,$extra,$bad],"description":$text,"travel":{"text":"Visit","url":"https://en.wikivoyage.org/wiki/Cologne"}}""")
+            }
+        }
+        val full = api.media(dom, server) { partial = it }!!
+        assertEquals(listOf(true, false), http.to(path).map { it.preferAsync })
+        assertEquals(listOf(server, server), http.to(path).map { it.server })
+        assertEquals(http.to(path).first().query, http.to(path).last().query)
+        assertEquals(partial?.photos?.single(), full.photos.first())
+        assertEquals(listOf("wikidata", "depicts"), full.photos.map { it.via })
+        assertEquals(partial?.description, full.description)
+        assertEquals("Visit", full.travel?.text)
+    }
+
+    @Test
+    fun `a lost follow-up keeps confirmed text and a closed card never starts it`() = runTest {
+        val path = "/api/places/v1/media"
+        http.on(path) {
+            if (!it.preferAsync) throw ApiException("offline")
+            HttpResponse(202, """{"pending":true,"photos":[],"description":{"text":"Dom","url":"https://de.wikipedia.org/wiki/Dom"}}""")
+        }
+        assertEquals("Dom", api.media(dom) { }?.description?.text)
+        val closing = launch { api.media(dom) { cancel() } }
+        closing.join()
+        assertTrue(closing.isCancelled)
+        assertEquals(listOf(true, false, true), http.to(path).map { it.preferAsync })
     }
 
     @Test

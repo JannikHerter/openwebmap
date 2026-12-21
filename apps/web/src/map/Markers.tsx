@@ -17,7 +17,7 @@ function markerElement(className: string, label?: string): HTMLElement {
 /** Selected place and route waypoints. Waypoints can be dragged. */
 export function Markers() {
   const map = useMap();
-  const { view, place, waypoints, anchor, addPlace } = useAppState();
+  const { view, place, pendingLabel, waypoints, anchor, addPlace } = useAppState();
   const dispatch = useDispatch();
   const placeMarker = useRef<maplibregl.Marker | null>(null);
   const lastFlown = useRef<string | undefined>(undefined);
@@ -82,10 +82,13 @@ export function Markers() {
         .addTo(map);
       return;
     }
-    if (view !== "place" || !place) return;
+    if (view !== "place") return;
+    const selected = place ?? pendingLabel;
+    if (!selected) return;
     placeMarker.current = new gl.Marker({ element: markerElement("pin"), anchor: "bottom" })
-      .setLngLat(place.lngLat)
+      .setLngLat(selected.lngLat)
       .addTo(map);
+    if (!place) return;
     if (lastFlown.current !== place.id) {
       const duration = lastFlown.current === undefined && linked === place.id ? 0 : 800;
       lastFlown.current = place.id;
@@ -109,7 +112,7 @@ export function Markers() {
         });
       }
     }
-  }, [map, view, place, anchor, linked, addPlace, dispatch]);
+  }, [map, view, place, pendingLabel, anchor, linked, addPlace, dispatch]);
 
   // On phones the sheet grows to its height after the camera moved: if it now covers the
   // place's pin (or the pin of "Add a missing place"), bring the pin back into the part of

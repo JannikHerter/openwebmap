@@ -31,6 +31,31 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var searchHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** A card can show its first photo and description while the rest are held. */
+    @Volatile
+    var galleryHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean): HttpResponse {
+        val held = galleryHeld
+        if (held == null || path != "/api/places/v1/media" || query.any { it.first == "brief" }) return get(path, query)
+        val media = org.json.JSONObject(fixture("place-media.json"))
+        if (preferAsync) return HttpResponse(202, media.put("pending", true).toString())
+        held.await()
+        media.getJSONArray("photos").put(org.json.JSONObject(
+            """{"url":"/api/places/v1/image/more","sourceUrl":"https://commons.wikimedia.org/wiki/File:More.jpg",
+                "source":"Wikimedia Commons","author":"B. Author","license":"CC BY-SA 4.0"}""",
+        ))
+        return HttpResponse(200, media.toString())
+    }
+
+    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? {
+        if (galleryHeld == null || pathAndQuery != "/api/places/v1/image/def?src=y") return null
+        val image = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.RGB_565)
+        val bytes = java.io.ByteArrayOutputStream()
+        image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
+        return bytes.toByteArray()
+    }
+
     val weatherRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
@@ -107,6 +132,9 @@ class FakeHttp(private val context: Context) : Http {
                 """{"stages":[{"route":{"id":"r1","name":"Rheinsteig","network":"rwn"},"from":{"stopId":"a","name":"Köln West","lat":50.94,"lon":6.93,"travelS":1800},"to":{"stopId":"b","name":"Köln Süd","lat":50.92,"lon":6.94},"lengthM":3500,"ascentM":120,"descentM":80,"hikeS":11000,"shape":"_f|uHoohi@n}@g^n}@g^"},""" +
                     """{"route":{"id":"r2","name":"Eifelsteig","network":"rwn"},"from":{"stopId":"c","name":"Kall","lat":50.55,"lon":6.56,"travelS":3600},"to":{"stopId":"d","name":"Gemünd","lat":50.58,"lon":6.5},"lengthM":12000,"hikeS":10800,"shape":"_f|uHoohi@n}@g^n}@g^"}]}"""
             path == "/api/places/v1/media" -> fixture("place-media.json")
+            path == "/api/places/v1/reviews" && query.contains("osm" to "node/5245035979") ->
+                """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},
+                   {"rating":75,"license":"CC BY 4.0"}],"count":2,"average":75,"source":"Mangrove Reviews","license":"CC BY-SA 3.0, CC BY 4.0"}"""
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
@@ -163,7 +191,12 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var routesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile
+    var bikeEstimateHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    @Volatile
     var routeFixture = "route-car.json"
+
+    @Volatile
+    var limitsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     /** Optional road labels can be much slower than the actual directions. */
     @Volatile
@@ -185,6 +218,8 @@ class FakeHttp(private val context: Context) : Http {
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
         delay(30)
         return when {
+            path == "/tiles/junctions/cycling-13-101.json" ->
+                HttpResponse(200, """{"tile":"cycling-13-101","radiusM":65000,"junctions":[[6.9583,50.9413,"031"],[6.95,50.94,"28"],[6.940605,50.936596,"16"]]}""")
             method == "POST" && path == "/api/places/v1/live" -> {
                 if (liveCreateFails) return HttpResponse(503, "")
                 liveCreated += body.orEmpty()
@@ -213,7 +248,14 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/places/v1/notes") notes += body
         // long enough to see the screen while routes load
         delay(if (path == "/api/route/route") 300 else 30)
-        if (path == "/api/route/route") routesHeld?.await()
+        if (path == "/api/route/route") {
+            routesHeld?.await()
+            if ("\"costing\":\"bicycle\"" in body && "\"directions_type\":\"none\"" in body) bikeEstimateHeld?.await()
+        }
+        if (path == "/api/route/trace_attributes" && "\"edge.speed_limit\"" in body) limitsHeld?.let {
+            it.await()
+            return HttpResponse(200, fixture("trace/duesseldorf-speed-limits.json"))
+        }
         if (path == "/api/route/trace_attributes" && "\"edge.names\"" in body) labelsHeld?.let { gate ->
             labelsRequested.complete(Unit)
             try {
@@ -227,7 +269,8 @@ class FakeHttp(private val context: Context) : Http {
         return when (path) {
             "/api/route/route" -> HttpResponse(200, fixture(routeFixture))
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
-            "/api/route/trace_route" -> HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
+            "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
+                else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
             "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")
             "/api/places/v1/notes" -> HttpResponse(201, """{"id":7,"url":"https://www.openstreetmap.org/note/7"}""")

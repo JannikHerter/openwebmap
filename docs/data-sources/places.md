@@ -9,8 +9,8 @@ Everything here is fetched by `apps/places` and handed to the browser through ou
 | Description | Wikipedia summary, else Wikidata description | CC BY-SA 4.0 / CC0 | Two sentences at most. The article in the UI language, else English, else the OSM `wikipedia` tag's language (usually the local one), else de/nl/fr; the answer has the text's `lang` and the card names a language that isn't the UI's ("Wikipedia (in German)"). A Wikidata description only in the UI language or English: they are short ("museum in Germany") |
 | Address, phone | Wikidata P6375 (street address, in the UI language if there are several), P281 (postcode), P1329 (phone), from the item the photos already fetch, if it is the place's own (its coordinates within 5 km, as for the photos: a brand's item has none, or its head office's) | CC0 | Only for places (not towns: a municipality's item can carry its town hall's address and phone) where OSM has none: the card shows the geocoder's address when it has a house number, else Wikidata's, else "near ‹street›" (the geocoder's nearest named way, often wrong for areas and stations); OSM's `phone`/`contact:phone`/`contact:mobile`/`mobile` before Wikidata's, which only places without an OSM house number get (a wikidata tag that names the brand would give a shop the head office's number). Shown with a "Wikidata" link to the item. Measured on 98 well-known places: see "Addresses and phone numbers" below |
 | Travel guide | Wikivoyage summary, via the Wikidata sitelink (`<lang>wikivoyage`) | CC BY-SA 4.0 | Only towns and sights with an article. Languages in the same order as the description, also named |
-| Reviews | [Mangrove Reviews](https://mangrove.reviews) REST API | CC BY 4.0 | A copy of the region's reviews in memory; matched by name (also with the town: "Rijksmuseum Amsterdam") and a 150 m radius, or by `metadata.osm_id`. See [Reviews](#reviews) |
-| Street photos | Panoramax federated catalogue (`api.panoramax.xyz`), files from each picture's instance | mostly CC BY-SA 4.0, shown per picture; non-commercial (NC) and no-derivatives (ND) pictures are left out | Nearest picture in a box of 30 m, else 150 m (any direction, not `place_position`); its sequence neighbours and `related` pictures (side streets, other dates) with positions; 360° pictures' full-resolution tiles at `/v1/street/<collection>/<id>/tiles/<col>/<row>`. The image proxy allows the federation's instances (`/api/instances`, refreshed daily, NC instances excluded). [Research 2026-12](../research/2026-12-street-imagery.md) |
+| Reviews | [Mangrove Reviews](https://mangrove.reviews) REST API | CC BY 4.0 or CC BY-SA 4.0 / 3.0 per review | A copy of the region's reviews in memory; matched by name (also with the town: "Rijksmuseum Amsterdam") and a 150 m radius, or by `metadata.osm_id`. See [Reviews](#reviews) |
+| Street photos | Panoramax federated catalogue (`api.panoramax.xyz`), files from each picture's instance | mostly CC BY-SA 4.0, shown per picture; non-commercial (NC) and no-derivatives (ND) pictures are left out | Nearest picture in a box of 30 m, else 150 m (any direction, not `place_position`); its sequence neighbours and `related` pictures (side streets, other dates) with positions; 360° pictures' full-resolution tiles at `/v1/street/<collection>/<id>/tiles/<col>/<row>`. The image proxy allows the federation's instances (`/api/instances`, refreshed daily, NC instances excluded). An instance may refuse requests after many in a short time (OSM-FR: about 100 in a minute, 2026-12-20; no limit published), and all our visitors are one client to it. After a 429 or 503 the proxy leaves it alone for its `Retry-After` (else 2 s), asks once more, and for a minute fetches tiles one per second; nobody waits over 10 s, then it's a 503 with `Retry-After`. [Research 2026-12](../research/2026-12-street-imagery.md) |
 | Street photos (second source) | Wikimedia Commons files with `{{Pano360}}` (search `hastemplate:Pano360 nearcoord:`) | the file's licence (CC BY-SA, CC0…), shown per picture | Only when Panoramax has no 360° picture near the point: 2:1 files with a camera location within 30 m, else 150 m, compete with Panoramax's flat picture. Served as the 3840 px thumbnail through the image proxy; no heading, no neighbours, no tiles |
 | Street photo coverage | Panoramax vector tiles (`api.panoramax.xyz/api/map/{z}/{x}/{y}.mvt`, all instances; OSM-FR's `panoramax.openstreetmap.fr/api/map` when it fails) | as above | The "Street photos" map layer: sequences and pictures, z10–15, only tiles in our region; cached (LRU), 4 requests at a time |
 
@@ -27,6 +27,12 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
   is the default of `pnpm dev:places`, which restarts on every saved file and would download
   the region each time; `PLACES_REVIEWS_MIRROR=1 pnpm dev:places` to work on the copy.
 - `GET /v1/reviews?name=&lat=&lon=[&osm=][&alt=][&city=]`: a place card's reviews.
+- Under [Mangrove's terms, §8](https://mangrove.reviews/terms), each review links to its
+  Mangrove page and its own licence. The [standard](https://open-reviews.net/standard/)
+  allows CC BY 4.0 (also the default when `metadata.license` is absent) and CC BY-SA 4.0
+  or 3.0. We skip unknown licences. The card marks reviews edited for display, including
+  excerpts cut to 600 characters. Older clients get the distinct licences in the response's
+  shared `license` field.
 - `POST /v1/reviews/summary {places: [{name, lat, lon, osm?, alt?, city?}]}` (at most 50):
   count and average per place for result lists, from the copy only, so a list never makes us
   ask Mangrove; null for a place without reviews.
@@ -93,5 +99,19 @@ about again, and "Don't ask after trips" turns the question off; both are kept i
 preferences) and never sent. On a place card
 without reviews, five stars stand in for the "write a review" link; a tap opens the form with
 that rating chosen.
+
+**The next street photo ahead** (web, `apps/web/src/street/ahead.ts`): a step needs a lookup at
+Panoramax (0.6–1.3 s, also for a picture next door) before its file can be asked for. So while
+one looks at a picture, the one to walk to next is looked up: on along the way one took last, or
+the way one looks after a turn. Its file is loaded if it is a 360° picture (170–400 kB; a flat
+one's is 0.3–1.5 MB and waits for the step). The lookup starts once the picture is drawn and the
+view rests, the file once the sharp tiles in view are here. Turning another way, closing the
+viewer or hiding the page stops both. From each picture at most two lookups and two files are
+started, failures included (no retry: the step asks again). A file ahead is asked for with the
+header `x-ahead`: for a minute after an instance refused a request, the service answers those
+with a 503 without asking it. After such a 503, or one for a sharp tile, the viewer only looks
+pictures up until it is opened again. Nothing is fetched ahead with Save-Data, on a connection the browser calls slower than
+4g, or, where the browser doesn't say (Firefox, Safari), when the current file took over 3 s.
+The service asks Panoramax once for a picture wanted several times meanwhile.
 
 Caching: media 24 h, reviews 30 min, street pictures 6 h, coverage tiles in an LRU (in memory); images on disk.
