@@ -210,7 +210,7 @@ test("a station's place card shows the next departures", async ({ page }) => {
   await expect(rows.first().locator(".departure-headsign")).toHaveText(/\S/);
 });
 
-test("other place cards don't ask for departures", async ({ page }) => {
+test("other place cards don't ask for departures", { tag: "@desktop" }, async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (r) => {
     if (r.url().includes("/api/transit/")) requests.push(r.url());
@@ -221,9 +221,9 @@ test("other place cards don't ask for departures", async ({ page }) => {
   expect(requests).toEqual([]);
 });
 
-test("a bike along asks only for trips that carry bikes and says how that is known", async ({
-  page,
-}) => {
+test("a bike along asks only for trips that carry bikes and says how that is known", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const plans = planRequests(page);
   await page.goto(KOELN_DUESSELDORF);
   await expect(page.locator(".itinerary-option, .route-error, .status").first()).toBeVisible({
@@ -239,7 +239,9 @@ test("a bike along asks only for trips that carry bikes and says how that is kno
   expect(plans.slice(asked).filter((u) => !bike(u))).toEqual([]);
 });
 
-test("park and ride asks for a drive at the start only, not in a wheelchair", async ({ page }) => {
+test("park and ride asks for a drive at the start only, not in a wheelchair", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const plans = planRequests(page);
   await page.goto(KOELN_DUESSELDORF);
   await expect(page.locator(".itinerary-option, .route-error, .status").first()).toBeVisible({
@@ -263,7 +265,10 @@ test("park and ride asks for a drive at the start only, not in a wheelchair", as
   expect(plans.slice(wc).filter(drives)).toEqual([]);
 });
 
-test("local and regional transport only leaves out ICE, IC and Flix", async ({ page, browser }) => {
+test("local and regional transport only leaves out ICE, IC and Flix", { tag: "@desktop" }, async ({
+  page,
+  browser,
+}) => {
   const plans = planRequests(page);
   await page.goto(KOELN_DUESSELDORF);
   await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });

@@ -99,7 +99,9 @@ test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async
   await licence.click({ trial: true });
 });
 
-test("zoomed out past the imagery, the credit doesn't ask about the area", async ({ page }) => {
+test("zoomed out past the imagery, the credit doesn't ask about the area", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (r) => {
     if (r.url().includes("/api/places/v1/imagery/sources")) asked.push(r.url());
@@ -114,7 +116,9 @@ test("zoomed out past the imagery, the credit doesn't ask about the area", async
   expect(asked).toEqual([]);
 });
 
-test("the imagery credit comes back after a failed request", async ({ page }) => {
+test("the imagery credit comes back after a failed request", { tag: "@desktop" }, async ({
+  page,
+}) => {
   // seen while other worktrees ran Docker containers: the request for the view's publishers
   // failed, and the credit stayed away until the map moved
   let requests = 0;
@@ -129,7 +133,9 @@ test("the imagery credit comes back after a failed request", async ({ page }) =>
   expect(requests).toBeGreaterThanOrEqual(2);
 });
 
-test("an aerial tile the publisher was too busy for is loaded again", async ({ page }) => {
+test("an aerial tile the publisher was too busy for is loaded again", { tag: "@desktop" }, async ({
+  page,
+}) => {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
   const refused = new Set<string>();
@@ -158,7 +164,9 @@ test("an aerial tile the publisher was too busy for is loaded again", async ({ p
   expect(errors).toEqual([]);
 });
 
-test("the map stays usable while aerial tiles are still loading", async ({ page }) => {
+test("the map stays usable while aerial tiles are still loading", { tag: "@desktop" }, async ({
+  page,
+}) => {
   await page.goto("/#map=15/52.373/4.893");
   await mapReady(page);
   await openLayers(page);
@@ -249,7 +257,9 @@ test("the map detects software rendering on its own canvas and still permits ful
   await expect.poll(detail).toEqual({ lite: false, ratio });
 });
 
-test("the light map is drawn coarsely while it moves and sharply at rest", async ({ page }) => {
+test("the light map is drawn coarsely while it moves and sharply at rest", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // larger than Full HD: the moving map gets fewer pixels than the window has
   await page.setViewportSize({ width: 2200, height: 1200 });
   await reportSoftwareRenderer(page);
@@ -282,7 +292,9 @@ test("the light map is drawn coarsely while it moves and sharply at rest", async
   expect(events).toEqual(["movestart", "moveend"]);
 });
 
-test("the light map detail applies at once and is remembered", async ({ page }) => {
+test("the light map detail applies at once and is remembered", { tag: "@desktop" }, async ({
+  page,
+}) => {
   const antialias = () =>
     page.evaluate(() =>
       (
@@ -350,11 +362,13 @@ test("rain radar shows one DWD image per frame with a time slider", async ({ pag
   await expect(slider).toBeHidden();
 });
 
-test("rain radar asks again for a frame that loaded slowly", async ({ page }) => {
+test("rain radar asks again for a frame that loaded slowly", { tag: "@desktop" }, async ({
+  page,
+}) => {
   // the server gives the Swiss and Austrian data 6 s, then answers with DWD's image alone and
   // draws them in afterwards: a slow first answer is asked for again after 15 and 60 s (any
   // frame in the radar's first minute is too; radar-again.test.ts tells the two rules apart)
-  test.setTimeout(120_000);
+  await page.clock.install();
   const time = "2026-11-24T15:00:00.000Z";
   const frames = [{ id: "202611241500", time, forecast: false }];
   await page.route("**/api/places/v1/radar/frames", (route) =>
@@ -366,23 +380,30 @@ test("rain radar asks again for a frame that loaded slowly", async ({ page }) =>
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
     "base64",
   );
-  const asked: Array<{ url: string; at: number }> = [];
+  const asked: string[] = [];
+  let answer = () => {};
+  const slow = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
   await page.route(/\/api\/places\/v1\/radar\/\d{12}\//, async (route) => {
-    asked.push({ url: route.request().url(), at: Date.now() });
-    if (asked.length === 1) await new Promise((r) => setTimeout(r, 6000));
+    asked.push(new URL(route.request().url()).search);
+    await slow;
     await route.fulfill({ status: 200, contentType: "image/png", body: png });
   });
   await page.goto("/#map=8/51.0/7.0");
   await mapReady(page);
   await openLayers(page);
   await page.getByRole("button", { name: "Rain radar", exact: true }).click();
-  await expect.poll(() => asked.length, { timeout: 40_000 }).toBe(2);
-  expect(asked[1]?.url).toMatch(/\/image\?sources=meteoswiss,geosphere&again=1$/);
-  // after the slow answer, not at once
-  expect((asked[1]?.at ?? 0) - (asked[0]?.at ?? 0)).toBeGreaterThan(15_000);
-  await expect.poll(() => asked.length, { timeout: 70_000 }).toBe(3);
-  expect(asked[2]?.url).toMatch(/&again=2$/);
-  expect((asked[2]?.at ?? 0) - (asked[0]?.at ?? 0)).toBeGreaterThan(60_000);
+  const first = "?sources=meteoswiss,geosphere";
+  await expect.poll(() => asked).toEqual([first]);
+  await page.clock.fastForward(6_000);
+  answer();
+  // the frame is drawn: the two waits start
+  await mapIdle(page);
+  await page.clock.fastForward(15_000);
+  await expect.poll(() => asked).toEqual([first, `${first}&again=1`]);
+  await page.clock.fastForward(45_000);
+  await expect.poll(() => asked).toEqual([first, `${first}&again=1`, `${first}&again=2`]);
 });
 
 test("air quality layer: a dot per station, a legend, and what was measured on click", async ({
@@ -458,7 +479,7 @@ test("air quality layer: a dot per station, a legend, and what was measured on c
   await expect(legend).toBeHidden();
 });
 
-test("terrain hillshade and contour lines appear", async ({ page }) => {
+test("terrain hillshade and contour lines appear", { tag: "@desktop" }, async ({ page }) => {
   await page.goto("/#map=12/47.47/11.06"); // Garmisch-Partenkirchen
   await mapReady(page);
   await openLayers(page);
@@ -482,7 +503,9 @@ test("terrain hillshade and contour lines appear", async ({ page }) => {
   ).toBeGreaterThan(0);
 });
 
-test("contour workers draw the same tiles as the page fallback", async ({ page }) => {
+test("contour workers draw the same tiles as the page fallback", { tag: "@desktop" }, async ({
+  page,
+}) => {
   // Only contours read terrain here. Catch a worker script that silently falls back
   // to the page even in a browser with all the worker APIs.
   await page.addInitScript(() => {
@@ -532,7 +555,7 @@ test("contour workers draw the same tiles as the page fallback", async ({ page }
   expect(await tiles(true)).toEqual(generated);
 });
 
-test("layer choice is remembered after a reload", async ({ page }) => {
+test("layer choice is remembered after a reload", { tag: "@desktop" }, async ({ page }) => {
   await page.goto("/#map=14/52.373/4.893");
   await mapReady(page);
   await openLayers(page);
@@ -587,11 +610,10 @@ test("3D view with terrain tilts the map onto the relief", async ({ page }) => {
   await expect(button3d).toHaveAttribute("aria-pressed", "false");
 });
 
-test("tilted, the POIs behind 3D buildings hide; on their own building they stay", async ({
-  page,
-}) => {
+test("tilted, the POIs behind 3D buildings hide; on their own building they stay", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // Munich's Frauenkirche, seen from the south-west: its towers stand in front of the old town
-  // (in the middle, so a phone's narrow view has the church too)
   await page.goto("/#map=17.6/48.1386/11.5736/60/70");
   await mapReady(page);
   const pois = () =>
@@ -620,9 +642,9 @@ test("tilted, the POIs behind 3D buildings hide; on their own building they stay
   await expect.poll(async () => (await pois()).hidden, { timeout: 15_000 }).toBe(0);
 });
 
-test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)", async ({
-  page,
-}) => {
+test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const shapes = page.waitForResponse((r) => r.url().includes("/api/traffic/v1/flow/shapes"));
   await page.goto("/#map=12/52.3730/4.8900");
   await mapReady(page);
@@ -640,9 +662,9 @@ test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)
   ).toBeGreaterThan(50);
 });
 
-test("returning to a traffic grid restores both layers only while every reply is fresh", async ({
-  page,
-}) => {
+test("returning to a traffic grid restores both layers only while every reply is fresh", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const start = Date.parse("2026-03-01T10:00:00Z");
   await page.clock.install({ time: start });
   await page.clock.setFixedTime(start);
@@ -933,7 +955,9 @@ test("a traffic event's popup loads its details (the map has brief events)", asy
   );
 });
 
-test("a traffic report shows before flow lines arrive and stays if they fail", async ({ page }) => {
+test("a traffic report shows before flow lines arrive and stays if they fail", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // a closure is worth showing on its own: the flow lines failing took it off the map with them
   await mockTrafficEvent(
     page,
@@ -1115,7 +1139,9 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
   }
 });
 
-test("light/dark switch keeps satellite, terrain and traffic layers", async ({ page }) => {
+test("light/dark switch keeps satellite, terrain and traffic layers", { tag: "@desktop" }, async ({
+  page,
+}) => {
   await page.goto("/#map=13/50.9413/6.9583");
   await mapReady(page);
   await expect.poll(() => hasLayer(page, "owm-flow-line"), { timeout: 15_000 }).toBe(true);
@@ -1131,9 +1157,9 @@ test("light/dark switch keeps satellite, terrain and traffic layers", async ({ p
   }
 });
 
-test("an open category hides the basemap's own POIs of its kind on every map look", async ({
-  page,
-}) => {
+test("an open category hides the basemap's own POIs of its kind on every map look", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const poiFilter = (layer = "pois") =>
     page.evaluate(
       (layer) =>

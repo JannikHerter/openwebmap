@@ -732,6 +732,13 @@ build, not the worktree's.
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.
 
+The e2e tests run in both layouts, desktop and phone, except those tagged `@desktop`. Tag a
+test when all it checks is the same code in both: requests, the URL, saved data, map layers,
+texts (`test("…", { tag: "@desktop" }, async …)`). Leave it untagged when it is about where
+something is, a tap on the map or the phone's sheet, or when no other test opens that view on
+a phone. On 2026-12-21 the phone's copies were
+half of the suite's time.
+
 The e2e tests import `test` and `expect` from `apps/web/e2e/fixtures.ts`, not from
 `@playwright/test`. After each `page.goto()`/`reload()` it waits until the dev build has
 loaded all of its lazily loaded code, so an assertion's 5 s only wait for the app, however
