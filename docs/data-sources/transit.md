@@ -770,8 +770,10 @@ index and Valhalla graph must match. These matrices have no `date_time`, so Valh
 uses static speeds and ignores live closures. The service checks
 `tileset_last_modified` on each request, alongside the first matrix on a miss. Timetable
 imports restart the service with MOTIS. Up to 16 calculations may outlive their requests
-so the full plan can use a cancelled preview's work. Each plan still asks MOTIS for its
-own departures and routes its own legs.
+so the full plan can use a cancelled preview's work: one that no request has come back for
+within half a second is cancelled, so previews for a start that has moved on don't hold up
+other plans. A request whose shared calculation fails tries once itself. Each plan still asks
+MOTIS for its own departures and routes its own legs.
 
 - A drive must save time: MOTIS keeps one for its fewer changes even when a trip without it
   leaves no earlier and arrives no later (from Köln Neumarkt to Düsseldorf: 81 min by car and

@@ -21,6 +21,28 @@ class TransitTest {
     private fun ms(iso: String) = Instant.parse(iso).toEpochMilli()
 
     @Test
+    fun `fewer transfers puts both direct trains first but keeps the earlier arrival and restores planner order`() {
+        val plan = plan("plan-koeln-duesseldorf")
+        val (change, direct, later) = plan.itineraries
+        val search = TransitSearch(plan, change.start, arriveBy = false, fewerTransfers = true)
+        assertEquals(plan.copy(itineraries = listOf(direct, later, change)), search.results)
+        // Leaving partway through the first direct train's minute still puts it ahead of the next one.
+        assertEquals(direct, search.copy(time = direct.start + 45_000).results.itineraries.first())
+        assertEquals(plan, search.copy(fewerTransfers = false).results)
+        // A later page's direct trains would miss the deadline.
+        assertEquals(plan, search.copy(time = change.end, arriveBy = true).results)
+    }
+
+    @Test
+    fun `a cancelled train or a rental alone cannot beat a working connection on transfers`() {
+        val (change, direct, later) = plan("plan-koeln-duesseldorf").itineraries
+        val rental = later.copy(legs = listOf(later.legs.first().copy(kind = LegKind.RENTAL)))
+        val plan = TransitPlan(listOf(direct.copy(cancelled = true), rental, change))
+        val search = TransitSearch(plan, change.start, arriveBy = false, fewerTransfers = true)
+        assertEquals(change, search.results.itineraries.first())
+    }
+
+    @Test
     fun `Köln Hbf to Düsseldorf Hbf, lines, colours, platforms, walks`() {
         val plan = plan("plan-koeln-duesseldorf")
         assertEquals(3, plan.itineraries.size)

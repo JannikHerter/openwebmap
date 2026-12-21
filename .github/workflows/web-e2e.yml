@@ -5,7 +5,8 @@
 # would reach OSM or Mangrove (apps/web/vite.config.ts). Not required.
 #
 # A workflow of its own so it runs only when the app changes (the backend is production's
-# anyway), and a newer push to a PR cancels the older run, merge job included.
+# anyway), and a newer push to a PR cancels the older run, merge job included. On main one
+# run at a time, the next one for the newest merge.
 # To run it anyway: Actions → Web e2e tests → Run workflow.
 name: Web e2e tests
 
@@ -29,10 +30,12 @@ on:
 permissions:
   contents: read
 
-# a PR's newer push cancels its older run; every commit on main gets its own
+# A PR's newer push cancels its older run. On main a run that has started finishes, and of those
+# waiting for it GitHub keeps only the newest: it tests the merges in between too
+# (docs/development.md#ci-runners). A run by hand has a group of its own.
 concurrency:
-  group: web-e2e-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: true
+  group: web-e2e-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   web-e2e-shard:

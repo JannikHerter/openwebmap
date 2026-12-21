@@ -158,7 +158,6 @@
     <string name="moveDown">Move down</string>
     <string name="movePoint">Move %1$s</string>
     <string name="moveUp">Move up</string>
-    <string name="mute">Mute voice guidance</string>
     <string name="myLocation">Your location</string>
     <string name="plusCode">Plus code</string>
     <string name="copyPlusCode">Copy plus code</string>
@@ -292,6 +291,7 @@
     <string name="stayOn">Stay on board</string>
     <string name="stepFree">Step-free</string>
     <string name="regionalOnly">Regional only</string>
+    <string name="fewerTransfers">Fewer transfers</string>
     <string name="regionalOnlyNote">No ICE, IC/EC, night trains or long-distance buses, e.g. for the Deutschlandticket. Which trains count comes from the timetables: check your ticket\'s conditions.</string>
     <string name="steps">Steps</string>
     <string name="stopNavigation">End</string>
@@ -353,9 +353,11 @@
     <string name="openNextTrip">End this trip and open the new route?</string>
     <string name="endAndOpen">End and open</string>
     <string name="tryAgain">Try again</string>
-    <string name="unmute">Unmute voice guidance</string>
     <string name="viaRoads">via</string>
     <string name="voiceGuidance">Spoken directions</string>
+    <string name="voiceFull">Directions and alerts</string>
+    <string name="voiceAlertsOnly">Alerts only</string>
+    <string name="voiceMuted">Muted</string>
     <string name="walk">Walk</string>
     <string name="walkFor">Walk %1$s</string>
     <string name="driveTo">Drive %1$s to %2$s</string>

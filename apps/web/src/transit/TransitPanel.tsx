@@ -1,7 +1,14 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { formatDistance, formatDuration, formatPrice, formatTime } from "../lib/format.ts";
 import { t, tn } from "../lib/i18n.ts";
-import { routeRequestKey, type TransitTime, useAppState, useDispatch } from "../state.tsx";
+import { writeStored } from "../lib/storage.ts";
+import {
+  routeRequestKey,
+  type TransitTime,
+  transitOrder,
+  useAppState,
+  useDispatch,
+} from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal } from "../ui/layout.ts";
@@ -445,10 +452,21 @@ function RentalLegView({ leg }: { leg: TransitLeg }) {
  * transport only (tickets such as the Deutschlandticket).
  */
 export function TransitOptions() {
-  const { options } = useAppState();
+  const { options, fewerTransfers } = useAppState();
   const dispatch = useDispatch();
   return (
     <>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={fewerTransfers}
+          onChange={(e) => {
+            writeStored("fewer-transfers", e.target.checked);
+            dispatch({ type: "setFewerTransfers", on: e.target.checked });
+          }}
+        />
+        {t("fewerTransfers")}
+      </label>
       <label className="check-row">
         <input
           type="checkbox"
@@ -657,7 +675,8 @@ function usePaging() {
 
 /** `actions`: shown after the connections, before the timetable credits (the last line). */
 export function TransitResults({ actions }: { actions?: ReactNode }) {
-  const { itineraries, selectedRoute } = useAppState();
+  const state = useAppState();
+  const { itineraries, selectedRoute } = state;
   const dispatch = useDispatch();
   const { busy, load, cursors } = usePaging();
   const selected = itineraries[selectedRoute];
@@ -678,7 +697,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
             </button>
           ) : null}
           <ul className="route-list">
-            {itineraries.map((it, i) => (
+            {transitOrder(state).map(([i, it]) => (
               <li key={it.id}>
                 <ItineraryOption
                   itinerary={it}

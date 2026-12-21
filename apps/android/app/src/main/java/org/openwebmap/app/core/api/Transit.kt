@@ -580,6 +580,23 @@ internal val REGIONAL_MODES = listOf(
 /** The quickest of the plan's connections, in seconds (web: DirectionsPanel.tsx `shortest`). */
 fun quickestS(plan: TransitPlan): Double? = plan.itineraries.minOfOrNull { it.durationS }
 
+/** Keep the planner's order for paging and for switching the preference off again. */
+data class TransitSearch(val plan: TransitPlan, val time: Long, val arriveBy: Boolean, val fewerTransfers: Boolean) {
+    // MOTIS uses whole minutes. "Leave now" at 14:54:30 includes a trip starting at 14:54.
+    private fun minute(ms: Long) = ms / 60_000
+
+    // Earlier/later pages can include trips outside the requested time. A rental for the
+    // whole way also has zero transfers, but isn't a direct public transport connection.
+    val results = if (!fewerTransfers) plan else plan.copy(
+        itineraries = plan.itineraries.sortedWith(compareBy(
+            { it.cancelled },
+            { if (arriveBy) minute(it.end) > minute(time) else minute(it.start) < minute(time) },
+            { it.legs.none { leg -> leg.kind == LegKind.TRANSIT } },
+            { it.transfers },
+        )),
+    )
+}
+
 /** Marks our cursors of a plan with long walks: its pages need the same limits. */
 private const val LONG_WALK = "long:"
 

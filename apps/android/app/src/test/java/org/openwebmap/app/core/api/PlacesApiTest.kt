@@ -268,6 +268,23 @@ class PlacesApiTest {
     }
 
     @Test
+    fun `a failed follow-up is asked once more after a pause`() = runTest {
+        val path = "/api/places/v1/media"
+        var plain = 0
+        http.on(path) {
+            when {
+                it.preferAsync -> HttpResponse(202, """{"pending":true,"photos":[{"url":"/api/places/v1/image/a","sourceUrl":"https://commons.wikimedia.org/a"}]}""")
+                plain++ == 0 -> HttpResponse(503, "")
+                else -> ok("""{"photos":[{"url":"/api/places/v1/image/a","sourceUrl":"https://commons.wikimedia.org/a"}],
+                    "travel":{"text":"Visit","url":"https://en.wikivoyage.org/wiki/Cologne"}}""")
+            }
+        }
+        assertEquals("Visit", api.media(dom) { }?.travel?.text)
+        assertEquals(listOf(true, false, false), http.to(path).map { it.preferAsync })
+        assertEquals(2_000L, testScheduler.currentTime)
+    }
+
+    @Test
     fun `a lost follow-up keeps confirmed text and a closed card never starts it`() = runTest {
         val path = "/api/places/v1/media"
         http.on(path) {
@@ -278,7 +295,7 @@ class PlacesApiTest {
         val closing = launch { api.media(dom) { cancel() } }
         closing.join()
         assertTrue(closing.isCancelled)
-        assertEquals(listOf(true, false, true), http.to(path).map { it.preferAsync })
+        assertEquals(listOf(true, false, false, true), http.to(path).map { it.preferAsync })
     }
 
     @Test

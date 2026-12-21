@@ -124,6 +124,7 @@ export function RouteController() {
     ];
     if (m === "transit") {
       const { time, arriveBy } = when as TransitTime;
+      const requestedAt = Date.now();
       // MOTIS plans start → destination; intermediate stops are ignored for transit
       planTransit(
         {
@@ -138,6 +139,7 @@ export function RouteController() {
         .then((plan) =>
           commit({
             type: "itinerariesLoaded",
+            requestedAt,
             itineraries: plan.itineraries,
             cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
           }),
