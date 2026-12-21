@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { formatDistance } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
+import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
 import { reverseGeocode } from "../search/photon.ts";
@@ -15,6 +16,8 @@ import {
   type OfflineArea,
   planArea,
 } from "./offline.ts";
+
+const CoverageDialog = lazyNamed(() => import("./CoverageDialog.tsx"), "CoverageDialog");
 
 function formatBytes(bytes: number): string {
   const number = (n: number, digits: number) =>
@@ -32,6 +35,7 @@ function widthOf(bbox: Bbox): number {
 export function OfflineMaps() {
   const map = useMap();
   const [areas] = useStored<OfflineArea[]>(areasKey, []);
+  const [preview, setPreview] = useState<OfflineArea>();
   const [view, setView] = useState<{ bbox: Bbox; plan: AreaPlan }>();
   const download = useSyncExternalStore(subscribeDownload, currentDownload);
   const progress = download && !download.failed ? download : undefined;
@@ -93,12 +97,21 @@ export function OfflineMaps() {
         <ul className="offline-areas">
           {areas.map((area) => (
             <li key={area.id}>
-              <span>
-                <span className="result-name">{area.name}</span>
-                <span className="result-address">
-                  {formatDistance(widthOf(area.bbox))} · {formatBytes(area.bytes)}
+              <button
+                type="button"
+                className="offline-show"
+                aria-label={t("offlineShow", { name: area.name })}
+                aria-haspopup="dialog"
+                onClick={() => setPreview(area)}
+              >
+                <span>
+                  <span className="result-name">{area.name}</span>
+                  <span className="result-address">
+                    {formatDistance(widthOf(area.bbox))} · {formatBytes(area.bytes)}
+                  </span>
                 </span>
-              </span>
+                <Icon name="chevron-right" size={18} />
+              </button>
               <button
                 type="button"
                 className="icon-button small"
@@ -112,6 +125,7 @@ export function OfflineMaps() {
           ))}
         </ul>
       ) : null}
+      {preview ? <CoverageDialog area={preview} onClose={() => setPreview(undefined)} /> : null}
     </fieldset>
   );
 }

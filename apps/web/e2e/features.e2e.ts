@@ -536,6 +536,38 @@ test("the offline save button and its size estimate fit narrow settings panels",
   }
 });
 
+test("a saved area opens its outline and warns when the browser has evicted its tiles", async ({
+  page,
+}) => {
+  // The list can outlive the Cache Storage entry. An online basemap would hide the loss.
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "owm:offline-areas",
+      JSON.stringify([
+        {
+          id: "evicted",
+          name: "Old town",
+          bbox: [6.94, 50.93, 6.97, 50.95],
+          minZoom: 9,
+          maxZoom: 15,
+          bytes: 12345,
+          tiles: 10,
+          savedAt: "2026-01-01",
+        },
+      ]),
+    );
+  });
+  await page.goto("/#map=12/52.52/13.405");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const show = page.getByRole("button", { name: "Show coverage of Old town" });
+  await show.click();
+  const preview = page.getByRole("dialog", { name: "Old town" });
+  await expect(preview.locator(".offline-outline")).toBeVisible();
+  await expect(preview.getByRole("alert")).toContainText("can't be loaded");
+  await page.keyboard.press("Escape");
+  await expect(show).toBeFocused();
+});
+
 test("the settings show the Android app version and link to that exact APK", async ({ page }) => {
   const url = "https://github.com/example/maps/releases/download/android-v1.2.3/maps.apk";
   await page.route("**/api/places/v1/android/release", (route) =>

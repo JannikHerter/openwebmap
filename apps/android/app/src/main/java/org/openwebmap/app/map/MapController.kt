@@ -165,7 +165,6 @@ internal fun withArchiveTokens(json: String, token: (String) -> String): String 
         val url = m.groupValues[1]
         "pmtiles://$url?$ARCHIVE_TOKEN=${token(url)}\""
     }
-internal const val STYLE_LANG = "name:xx"
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
 private const val LABELS_START_LAYER = "water_waterway_label"

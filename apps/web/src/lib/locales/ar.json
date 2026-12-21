@@ -169,6 +169,8 @@
   "offlineSaving": "جارٍ حفظ منطقة الخريطة",
   "offlineFailed": "تعذّر حفظ المنطقة.",
   "offlineDelete": "حذف {name}",
+  "offlineShow": "عرض نطاق خريطة {name}",
+  "offlineOutline": "يُظهر الإطار المنطقة المحفوظة لمستويات التكبير من {min} إلى {max}.",
   "offlineNotice": "أنت غير متصل. الخرائط المحفوظة تعمل؛ البحث والمسارات وحركة المرور تحتاج إلى اتصال.",
   "layerRadar": "رادار الأمطار",
   "radarForecast": "توقعات",

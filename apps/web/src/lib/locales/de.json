@@ -161,6 +161,8 @@
   "offlineSaving": "Kartenbereich wird gespeichert",
   "offlineFailed": "Der Bereich konnte nicht gespeichert werden.",
   "offlineDelete": "{name} löschen",
+  "offlineShow": "Kartengebiet von {name} anzeigen",
+  "offlineOutline": "Die Umrandung zeigt das für die Zoomstufen {min}–{max} gespeicherte Gebiet.",
   "offlineNotice": "Sie sind offline. Gespeicherte Karten funktionieren; Suche, Routen und Verkehr brauchen eine Verbindung.",
   "layerRadar": "Regenradar",
   "radarForecast": "Vorhersage",

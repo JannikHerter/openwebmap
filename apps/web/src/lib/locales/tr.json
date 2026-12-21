@@ -161,6 +161,8 @@
   "offlineSaving": "Harita alanı kaydediliyor",
   "offlineFailed": "Alan kaydedilemedi.",
   "offlineDelete": "Sil: {name}",
+  "offlineShow": "{name} haritasının kapsadığı alanı göster",
+  "offlineOutline": "Çerçeve, {min}–{max} yakınlaştırma düzeylerinde kaydedilen alanı gösterir.",
   "offlineNotice": "Çevrim dışısınız. Kaydedilmiş haritalar çalışır; arama, güzergâhlar ve trafik bağlantı gerektirir.",
   "layerRadar": "Yağmur radarı",
   "radarForecast": "tahmin",

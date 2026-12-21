@@ -10,6 +10,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.openwebmap.app.core.model.MapLayers
 
+/** Language placeholder in the exported styles (apps/web/scripts/export-native-style.ts). */
+internal const val STYLE_LANG = "name:xx"
+
 /**
  * Sources only the optional layers use: left out with them (nothing is fetched for them). Not
  * `owm-overlays`: the extra POIs (`pois_extra`) are always drawn from it.

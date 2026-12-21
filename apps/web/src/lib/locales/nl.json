@@ -161,6 +161,8 @@
   "offlineSaving": "Kaartgebied wordt bewaard",
   "offlineFailed": "Het gebied kon niet worden bewaard.",
   "offlineDelete": "{name} verwijderen",
+  "offlineShow": "Kaartgebied van {name} tonen",
+  "offlineOutline": "De omlijning geeft het gebied aan dat is opgeslagen voor zoomniveaus {min}–{max}.",
   "offlineNotice": "Je bent offline. Bewaarde kaarten werken; zoeken, routes en verkeer hebben een verbinding nodig.",
   "layerRadar": "Buienradar",
   "radarForecast": "verwachting",
