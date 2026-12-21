@@ -1,12 +1,12 @@
 import type { PlaceMediaResponse, PlacePhoto } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
-import { withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { isMobile } from "../ui/layout.ts";
+import { loadMedia } from "./loadMedia.ts";
 import { mediaNames } from "./mediaNames.ts";
 import { panoramaxTag } from "./panoramax.ts";
 
@@ -70,19 +70,9 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     const load = () => {
       if (asked) return;
       asked = true;
-      const url = `/api/places/v1/media?${params}`;
-      const signal = withTimeout(controller.signal);
-      const receive = async (r: Response) => {
-        if (!r.ok) return;
-        const answer = (await r.json()) as PlaceMediaResponse;
-        if (!signal.aborted) setMedia({ key, value: answer });
-      };
-      fetch(url, { signal, headers: { Prefer: "respond-async" } })
-        .then(async (r) => {
-          await receive(r);
-          if (r.status === 202) await receive(await fetch(url, { signal }));
-        })
-        .catch(() => {});
+      loadMedia(`/api/places/v1/media?${params}`, controller.signal, (value) =>
+        setMedia({ key, value }),
+      ).catch(() => {});
     };
     // a tapped label (MapInteractions) or a place known by its OSM id (PlaceView's lookup):
     // its tags follow in a moment, and with them another request. A request with the name

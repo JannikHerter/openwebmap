@@ -306,6 +306,7 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
             </span>
             <PlaceInput
               value={wp}
+              initialQuery={isLast ? state.destinationQuery : undefined}
               choiceKey={rowVersions[i] ?? 0}
               placeholder={label}
               ariaLabel={label}
@@ -314,7 +315,7 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               floating
               suggestions={suggestions}
               // the first field still to fill in (keyboard users land there)
-              autoFocus={i === waypoints.findIndex((w) => !w)}
+              autoFocus={!state.destinationQuery && i === waypoints.findIndex((w) => !w)}
               onChange={(place) => {
                 advance.current = !!place;
                 dispatch({ type: "setWaypoint", index: i, place });

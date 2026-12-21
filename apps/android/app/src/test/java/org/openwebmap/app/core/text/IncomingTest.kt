@@ -32,8 +32,8 @@ class IncomingTest {
         // altitude after the coordinates
         assertEquals(spot(6.95, 50.94), parseGeoUri("geo:50.94,6.95,53"))
         // seeing a place is not asking for the way there
-        assertEquals(false, (parseGeoUri("geo:52.3731,4.8926") as Incoming.Spot).navigate)
-        assertEquals(false, (parseGeoUri("geo:0,0?q=Dom") as Incoming.Query).navigate)
+        assertNull((parseGeoUri("geo:52.3731,4.8926") as Incoming.Spot).navigation)
+        assertNull((parseGeoUri("geo:0,0?q=Dom") as Incoming.Query).navigation)
     }
 
     @Test
@@ -56,15 +56,15 @@ class IncomingTest {
     @Test
     fun `a navigation link with coordinates is a spot to navigate to`() {
         assertEquals(
-            Incoming.Spot(LngLat(4.89, 52.37), navigate = true),
+            Incoming.Spot(LngLat(4.89, 52.37), navigation = NavigationMode.DRIVE),
             parseNavigationUri("google.navigation:q=52.37,4.89"),
         )
         assertEquals(
-            Incoming.Spot(LngLat(4.89, 52.37), navigate = true),
+            Incoming.Spot(LngLat(4.89, 52.37), navigation = NavigationMode.DRIVE),
             parseNavigationUri("google.navigation:q=52.37%2C4.89&mode=d"),
         )
         assertEquals(
-            Incoming.Spot(LngLat(-0.1276, 51.5072), navigate = true),
+            Incoming.Spot(LngLat(-0.1276, 51.5072), navigation = NavigationMode.DRIVE),
             parseNavigationUri("GOOGLE.NAVIGATION:q=51.5072,+-0.1276"),
         )
     }
@@ -72,31 +72,33 @@ class IncomingTest {
     @Test
     fun `a navigation link with an address is a search to navigate to`() {
         assertEquals(
-            Incoming.Query("Damrak 1 Amsterdam", navigate = true),
+            Incoming.Query("Damrak 1 Amsterdam", NavigationMode.DRIVE),
             parseNavigationUri("google.navigation:q=Damrak+1+Amsterdam&mode=d"),
         )
         assertEquals(
-            Incoming.Query("Kölner Dom", navigate = true),
+            Incoming.Query("Kölner Dom", NavigationMode.WALK),
             parseNavigationUri("google.navigation:mode=w&q=K%C3%B6lner%20Dom"),
         )
         assertEquals(
-            Incoming.Query("Dom", navigate = true),
+            Incoming.Query("Dom", NavigationMode.DRIVE),
             parseNavigationUri("google.navigation://?q=Dom"),
         )
+        assertEquals(Incoming.Query("Dom", NavigationMode.DRIVE), parseNavigationUri("google.navigation:q=Dom&mode=unknown"))
+        assertEquals(Incoming.Query("Dom", NavigationMode.TWO_WHEELER), parseNavigationUri("google.navigation:q=Dom&mode=l"))
     }
 
     @Test
     fun `a navigation link with labelled coordinates keeps the label as the name`() {
         assertEquals(
-            Incoming.Spot(LngLat(4.89, 52.37), "Dam", navigate = true),
+            Incoming.Spot(LngLat(4.89, 52.37), "Dam", NavigationMode.DRIVE),
             parseNavigationUri("google.navigation:q=52.37,4.89(Dam)"),
         )
         assertEquals(
-            Incoming.Spot(LngLat(4.89, 52.37), "Dam Square", navigate = true),
-            parseNavigationUri("google.navigation:q=52.37%2C4.89%28Dam+Square%29"),
+            Incoming.Spot(LngLat(4.89, 52.37), "Dam Square", NavigationMode.BIKE),
+            parseNavigationUri("google.navigation:q=52.37%2C4.89%28Dam+Square%29&mode=b"),
         )
         assertEquals(
-            Incoming.Spot(LngLat(4.89, 52.37), navigate = true),
+            Incoming.Spot(LngLat(4.89, 52.37), navigation = NavigationMode.DRIVE),
             parseNavigationUri("google.navigation:q=52.37,4.89()"),
         )
     }
@@ -115,10 +117,10 @@ class IncomingTest {
     @Test
     fun `a malformed navigation link is searched for as it is, not a crash`() {
         // a broken escape: the words as they came
-        assertEquals(Incoming.Query("100%zz", navigate = true), parseNavigationUri("google.navigation:q=100%zz"))
+        assertEquals(Incoming.Query("100%zz", NavigationMode.DRIVE), parseNavigationUri("google.navigation:q=100%zz"))
         // coordinates that are none are words
-        assertEquals(Incoming.Query("95,200", navigate = true), parseNavigationUri("google.navigation:q=95,200"))
-        assertEquals(Incoming.Query("0,0", navigate = true), parseNavigationUri("google.navigation:q=0,0"))
+        assertEquals(Incoming.Query("95,200", NavigationMode.DRIVE), parseNavigationUri("google.navigation:q=95,200"))
+        assertEquals(Incoming.Query("0,0", NavigationMode.DRIVE), parseNavigationUri("google.navigation:q=0,0"))
         // no novel in the search box
         assertEquals(200, (parseNavigationUri("google.navigation:q=" + "a".repeat(500)) as Incoming.Query).query.length)
     }
