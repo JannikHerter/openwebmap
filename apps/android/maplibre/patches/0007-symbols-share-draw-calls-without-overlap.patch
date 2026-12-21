@@ -1,0 +1,310 @@
+Symbols: one draw call for all labels of a tile that can't overlap
+
+A layer with `symbol-sort-key` got a draw call per key, halo, letters and icon in every tile, so that
+symbols lying on top of each other are drawn in the order of their keys. Our place names have a key
+of their own almost each: at zoom 5 to 9 that was 400 to 900 draw calls a frame, mostly for hidden
+names. Symbols that never overlap don't need that order, so they now share one, as in MapLibre GL JS.
+Which symbol wins a place still follows the keys. Layers that may overlap (a constant or an expression
+in `text-allow-overlap`, `icon-allow-overlap`, `text-ignore-placement` or `icon-ignore-placement`) are
+drawn as before.
+
+A tile's symbols are also matched with those of other tiles once per frame instead of once per key.
+
+diff --git a/src/mln/layout/symbol_layout.cpp b/src/mln/layout/symbol_layout.cpp
+index e65269d..9935f1a 100644
+--- a/src/mln/layout/symbol_layout.cpp
++++ b/src/mln/layout/symbol_layout.cpp
+@@ -93,6 +93,16 @@ inline Immutable<style::SymbolLayoutProperties::PossiblyEvaluated> createLayout(
+     return layout;
+ }
+ 
++// Whether the layer may draw symbols on top of each other. An expression counts as true whatever its value is now:
++// tiles of different zoom levels are drawn together, and all of a layer's tiles have to agree on the order.
++bool mayOverlap(const SymbolLayoutProperties::Unevaluated& layout) {
++    const auto mayBeTrue = [](const PropertyValue<bool>& value) {
++        return value.isExpression() || (value.isConstant() && value.asConstant());
++    };
++    return mayBeTrue(layout.get<TextAllowOverlap>()) || mayBeTrue(layout.get<IconAllowOverlap>()) ||
++           mayBeTrue(layout.get<TextIgnorePlacement>()) || mayBeTrue(layout.get<IconIgnorePlacement>());
++}
++
+ GlyphIDType getCharGlyphIDType(char16_t ch,
+                                const FontStack& stack,
+                                std::shared_ptr<FontFaces> faces,
+@@ -166,6 +176,7 @@ SymbolLayout::SymbolLayout(const BucketParameters& parameters,
+     const bool hasSymbolSortKey = !leader.layout.get<SymbolSortKey>().isUndefined();
+     const auto symbolZOrder = layout->get<SymbolZOrder>();
+     sortFeaturesByKey = symbolZOrder != SymbolZOrderType::ViewportY && hasSymbolSortKey;
++    drawByKey = sortFeaturesByKey && mayOverlap(leader.layout);
+     const bool zOrderByViewportY = symbolZOrder == SymbolZOrderType::ViewportY ||
+                                    (symbolZOrder == SymbolZOrderType::Auto && !sortFeaturesByKey);
+     sortFeaturesByY = zOrderByViewportY && (layout->get<TextAllowOverlap>() || layout->get<IconAllowOverlap>() ||
+@@ -1095,7 +1106,7 @@ void SymbolLayout::createBucket(const ImagePositions&,
+                                        ? pi_v<float> / 2
+                                        : 0.0f;
+                 iconSymbol.startIndex = addSymbols(
+-                    iconBuffer, sizeData, iconQuads, symbolInstance.getAnchor(), iconSymbol, feature.sortKey);
++                    iconBuffer, sizeData, iconQuads, symbolInstance.getAnchor(), iconSymbol, getDrawKey(feature));
+             };
+ 
+             placeIcon(*symbolInstance.iconQuads(), symbolInstance.refPlacedIconIndex(), WritingModeType::None);
+@@ -1245,7 +1256,7 @@ std::size_t SymbolLayout::addSymbolGlyphQuads(SymbolBucket& bucket,
+             lastAddedSection = symbolQuad.sectionIndex;
+         }
+         const std::size_t index = addSymbol(
+-            bucket.text, sizeData, symbolQuad, symbolInstance.getAnchor(), placedSymbol, feature.sortKey);
++            bucket.text, sizeData, symbolQuad, symbolInstance.getAnchor(), placedSymbol, getDrawKey(feature));
+         if (firstSymbol) {
+             placedSymbol.startIndex = index;
+             firstSymbol = false;
+diff --git a/src/mln/layout/symbol_layout.hpp b/src/mln/layout/symbol_layout.hpp
+index d195d57..9ca4579 100644
+--- a/src/mln/layout/symbol_layout.hpp
++++ b/src/mln/layout/symbol_layout.hpp
+@@ -87,6 +87,10 @@ private:
+ 
+     void addToDebugBuffers(SymbolBucket&);
+ 
++    // The key of the segment the feature's symbols are drawn with. Each key is a draw call of its own, so symbols that
++    // are never placed on top of each other share one. Their placement still follows the sort key.
++    float getDrawKey(const SymbolFeature& feature) const { return drawByKey ? feature.sortKey : 0.0f; }
++
+     // Adds placed items to the buffer.
+     size_t addSymbol(SymbolBucket::Buffer&,
+                      Range<float> sizeData,
+@@ -136,6 +140,7 @@ private:
+     bool iconsNeedLinear = false;
+     bool sortFeaturesByY = false;
+     bool sortFeaturesByKey = false;
++    bool drawByKey = false;
+     bool allowVerticalPlacement = false;
+     bool iconsInText = false;
+     std::vector<style::TextWritingModeType> placementModes;
+diff --git a/src/mln/text/cross_tile_symbol_index.cpp b/src/mln/text/cross_tile_symbol_index.cpp
+index 5a3d0e2..9aaf97d 100644
+--- a/src/mln/text/cross_tile_symbol_index.cpp
++++ b/src/mln/text/cross_tile_symbol_index.cpp
+@@ -240,6 +240,10 @@ auto CrossTileSymbolIndex::addLayer(const RenderLayer& layer, float lng) -> AddL
+     layerIndex.handleWrapJump(lng);
+ 
+     for (const auto& item : layer.getPlacementData()) {
++        // A bucket is listed once per sort key, and registered with all its symbols at once.
++        if (item.sortKeyRange && !item.sortKeyRange->isFirstRange()) {
++            continue;
++        }
+         const RenderTile& renderTile = item.tile;
+         Bucket& bucket = item.bucket;
+         auto pair = bucket.registerAtCrossTileIndex(layerIndex, renderTile);
+diff --git a/test/map/map.test.cpp b/test/map/map.test.cpp
+index dc5f12d..0d6b67a 100644
+--- a/test/map/map.test.cpp
++++ b/test/map/map.test.cpp
+@@ -2377,6 +2377,208 @@ TEST(Map, RenderingStatisticsTrackDrawsAcrossFrames) {
+     EXPECT_EQ(second.totalDrawCalls, empty.totalDrawCalls);
+ }
+ 
++namespace {
++
++// A map with one tile of symbols, each with a sort key of its own (unless it is set to something else).
++class SymbolSortKeyTest : public MapTest<> {
++public:
++    enum Content {
++        Icon = 1,
++        SdfIcon = 2,
++        Text = 4
++    };
++
++    SymbolSortKeyTest(std::size_t count, double spacing, int content, const std::string& text = "Label")
++        : MapTest<>() {
++        fileSource->glyphsResponse = [](const Resource&) {
++            Response response;
++            response.data = std::make_shared<std::string>(util::read_file("test/fixtures/resources/glyphs.pbf"));
++            return response;
++        };
++        map.getStyle().loadJSON(
++            R"({"version": 8, "sources": {}, "glyphs": "glyphs/{fontstack}/{range}.pbf", "layers": []})");
++        PremultipliedImage image({16, 16});
++        image.fill(255);
++        map.getStyle().addImage(std::make_unique<style::Image>("icon", std::move(image), 1.0f, content & SdfIcon));
++
++        // A square of symbols whose keys neither follow the order of the features nor their position
++        FeatureCollection features;
++        const auto side = static_cast<std::size_t>(std::ceil(std::sqrt(count)));
++        for (std::size_t i = 0; i < count; ++i) {
++            features.emplace_back(mln::Point<double>{(static_cast<double>(i % side) - (side - 1) / 2.0) * spacing,
++                                                     (static_cast<double>(i / side) - (side - 1) / 2.0) * spacing});
++            features.back().properties["rank"] = static_cast<double>((i * 37) % count) - count / 2.0;
++        }
++        auto options = makeMutable<GeoJSONOptions>();
++        options->maxzoom = 0; // one tile
++        auto source = std::make_unique<GeoJSONSource>("source", std::move(options));
++        source->setGeoJSON(features);
++        map.getStyle().addSource(std::move(source));
++
++        using namespace style::expression::dsl;
++        auto newLayer = std::make_unique<SymbolLayer>("symbols", "source");
++        layer = newLayer.get();
++        layer->setSymbolSortKey(PropertyExpression<float>(number(get("rank"))));
++        if (content & (Icon | SdfIcon)) {
++            layer->setIconImage({"icon"});
++            layer->setIconColor(Color::red());
++            layer->setIconHaloColor(Color::green());
++            layer->setIconHaloWidth(1.0f);
++        }
++        if (content & Text) {
++            layer->setTextField({expression::Formatted(text.c_str())});
++            layer->setTextFont(std::vector<std::string>{"Open Sans Regular"});
++            layer->setTextSize(12.0f);
++            layer->setTextColor(Color::blue());
++            layer->setTextHaloColor(Color::white());
++            layer->setTextHaloWidth(1.0f);
++        }
++        map.getStyle().addLayer(std::move(newLayer));
++        map.jumpTo(CameraOptions().withCenter(LatLng{0, 0}).withZoom(4));
++    }
++
++    // Off at every zoom level the map is shown at, but not constantly
++    static PropertyExpression<bool> offUntilZoom20() {
++        using namespace style::expression::dsl;
++        return PropertyExpression<bool>(step(zoom(), literal(false), 20.0, literal(true)));
++    }
++
++    HeadlessFrontend::RenderResult render() { return frontend.render(map); }
++
++    SymbolLayer* layer;
++};
++
++constexpr std::array<void (SymbolLayer::*)(const PropertyValue<bool>&), 4> overlapProperties = {
++    &SymbolLayer::setTextAllowOverlap,
++    &SymbolLayer::setIconAllowOverlap,
++    &SymbolLayer::setTextIgnorePlacement,
++    &SymbolLayer::setIconIgnorePlacement};
++
++} // namespace
++
++TEST(Map, SymbolSortKeyDrawCalls) {
++    // Halo and letters, or halo and fill of a coloured icon, are drawn separately
++    const std::vector<std::pair<int, int>> contents = {{SymbolSortKeyTest::Icon, 1},
++                                                       {SymbolSortKeyTest::SdfIcon, 2},
++                                                       {SymbolSortKeyTest::Text, 2},
++                                                       {SymbolSortKeyTest::Icon | SymbolSortKeyTest::Text, 3},
++                                                       {SymbolSortKeyTest::SdfIcon | SymbolSortKeyTest::Text, 4}};
++    constexpr int count = 25;
++    for (const auto& [content, parts] : contents) {
++        SCOPED_TRACE(content);
++        SymbolSortKeyTest test(count, 4, content);
++        // Symbols that can't overlap are drawn together, whatever their sort keys
++        EXPECT_EQ(test.render().stats.numDrawCalls, parts);
++
++        for (const auto& setProperty : overlapProperties) {
++            // In the order of their keys if they may overlap, also at another zoom level only
++            (test.layer->*setProperty)(true);
++            EXPECT_EQ(test.render().stats.numDrawCalls, parts * count);
++            (test.layer->*setProperty)(SymbolSortKeyTest::offUntilZoom20());
++            EXPECT_EQ(test.render().stats.numDrawCalls, parts * count);
++            // Together again once the property is off, and also if it is off explicitly
++            (test.layer->*setProperty)(false);
++            EXPECT_EQ(test.render().stats.numDrawCalls, parts);
++        }
++
++        // Without sort keys, or if the position decides instead of them, nothing changes
++        test.layer->setTextAllowOverlap(true);
++        test.layer->setIconAllowOverlap(true);
++        test.layer->setSymbolZOrder(SymbolZOrderType::ViewportY);
++        EXPECT_EQ(test.render().stats.numDrawCalls, parts);
++        test.layer->setSymbolZOrder(SymbolZOrderType::Auto);
++        EXPECT_EQ(test.render().stats.numDrawCalls, parts * count);
++        test.layer->setSymbolSortKey({});
++        EXPECT_EQ(test.render().stats.numDrawCalls, parts);
++    }
++}
++
++TEST(Map, SymbolSortKeyPlacesTheSameSymbols) {
++    constexpr std::array<int, 4> contents = {SymbolSortKeyTest::Icon,
++                                             SymbolSortKeyTest::Text,
++                                             SymbolSortKeyTest::Icon | SymbolSortKeyTest::Text,
++                                             SymbolSortKeyTest::SdfIcon | SymbolSortKeyTest::Text};
++    for (const auto content : contents) {
++        SCOPED_TRACE(content);
++        // From far apart to so close that only few find a place
++        for (const double spacing : {4.0, 1.0, 0.25}) {
++            SCOPED_TRACE(spacing);
++            SymbolSortKeyTest test(100, spacing, content);
++            const auto together = test.render();
++            // The same placement, but each symbol drawn on its own
++            test.layer->setTextAllowOverlap(SymbolSortKeyTest::offUntilZoom20());
++            const auto alone = test.render();
++            EXPECT_LT(together.stats.numDrawCalls, alone.stats.numDrawCalls);
++            EXPECT_EQ(together.image, alone.image);
++        }
++    }
++}
++
++TEST(Map, SymbolSortKeyChangeOfOverlapAtRuntime) {
++    constexpr int content = SymbolSortKeyTest::SdfIcon | SymbolSortKeyTest::Text;
++    SymbolSortKeyTest overlapping(100, 0.5, content);
++    overlapping.layer->setTextAllowOverlap(true);
++    overlapping.layer->setIconAllowOverlap(true);
++    const auto expected = overlapping.render();
++
++    SymbolSortKeyTest test(100, 0.5, content);
++    const auto before = test.render();
++    EXPECT_NE(before.image, expected.image);
++    test.layer->setTextAllowOverlap(true);
++    test.layer->setIconAllowOverlap(true);
++    const auto after = test.render();
++    EXPECT_EQ(after.stats.numDrawCalls, expected.stats.numDrawCalls);
++    EXPECT_EQ(after.image, expected.image);
++    test.layer->setTextAllowOverlap(false);
++    test.layer->setIconAllowOverlap(false);
++    const auto back = test.render();
++    EXPECT_EQ(back.stats.numDrawCalls, before.stats.numDrawCalls);
++    EXPECT_EQ(back.image, before.image);
++}
++
++TEST(Map, SymbolSortKeyMoreSymbolsThanFitASegment) {
++    // 1,296 labels of 52 letters (spaces aren't drawn) are more than the 65,535 that fit one segment
++    const std::string text = "The quick brown fox jumps over the lazy dog and runs into woods.";
++    ASSERT_EQ(text.size() - std::count(text.begin(), text.end(), ' '), 52u);
++    SymbolSortKeyTest test(1296, 4, SymbolSortKeyTest::Text, text);
++    test.layer->setTextAnchor(SymbolAnchorType::Center);
++    test.layer->setTextMaxWidth(8.0f);
++    const auto all = test.render();
++    // Two segments, halo and letters (OpenGL, without instancing, needs more segments)
++    EXPECT_EQ(all.stats.numDrawCalls, 4);
++
++    // Those in view look the same if there are no others
++    using namespace style::expression::dsl;
++    for (const auto side : {-1, 0, 1}) {
++        SCOPED_TRACE(side);
++        const auto center = LatLng{side * 40.0, side * 60.0};
++        test.map.jumpTo(CameraOptions().withCenter(center));
++        const auto part = test.render();
++        SymbolSortKeyTest small(1296, 4, SymbolSortKeyTest::Text, text);
++        small.layer->setTextAnchor(SymbolAnchorType::Center);
++        small.layer->setTextMaxWidth(8.0f);
++        small.map.jumpTo(CameraOptions().withCenter(center));
++        small.layer->setFilter(style::Filter(lt(number(get("rank")), literal(0.5))));
++        const auto lower = small.render();
++        small.layer->setFilter(style::Filter(gt(number(get("rank")), literal(0.5))));
++        const auto upper = small.render();
++        EXPECT_EQ(lower.stats.numDrawCalls, 2);
++        EXPECT_EQ(upper.stats.numDrawCalls, 2);
++        ASSERT_EQ(part.image.size, lower.image.size);
++        std::size_t missing = 0;
++        std::size_t drawn = 0;
++        for (std::size_t i = 0; i < part.image.bytes(); i += 4) {
++            const auto alpha = [i](const PremultipliedImage& image) {
++                return image.data[i + 3];
++            };
++            missing += alpha(part.image) != std::max(alpha(lower.image), alpha(upper.image));
++            drawn += alpha(part.image) != 0;
++        }
++        EXPECT_EQ(missing, 0u);
++        EXPECT_GT(drawn, 0u);
++    }
++}
++
+ TEST(Map, LocationIndicatorWithoutImages) {
+     MapTest<> test;
+     test.map.getStyle().loadJSON(R"STYLE({
