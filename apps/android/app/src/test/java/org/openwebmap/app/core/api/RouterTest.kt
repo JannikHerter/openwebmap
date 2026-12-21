@@ -1018,6 +1018,31 @@ class RouterTest {
     }
 
     @Test
+    fun `place time asks only for the chosen mode and never retries through a closure`() = runTest {
+        http.on("/api/route/route") { ok(summary) }
+        assertEquals(450.0, router.placeDuration(dom, rheinpark, TravelMode.CAR, RouteOptions()))
+        val request = routeRequests().single().json
+        assertEquals("auto", request["costing"].text)
+        assertEquals("0", request.at("date_time", "type").text)
+        assertEquals("none", request["directions_type"].text)
+        assertNull(request["alternates"])
+
+        http.on("/api/route/route") { HttpResponse(400, fixture("route/error-442.json")) }
+        assertNull(router.placeDuration(dom, rheinpark, TravelMode.CAR, RouteOptions()))
+        assertNull(router.placeDuration(dom, LngLat(13.4, 52.52), TravelMode.WALK, RouteOptions()))
+        assertEquals(2, routeRequests().size)
+    }
+
+    @Test
+    fun `place time omits a walk that falls short or has steps for a wheelchair`() = runTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-walk-de.json")) }
+        assertNotNull(router.placeDuration(dom, rheinpark, TravelMode.WALK, RouteOptions()))
+        assertNull(router.placeDuration(dom, messe, TravelMode.WALK, RouteOptions()))
+        assertNull(router.placeDuration(dom, rheinpark, TravelMode.WALK, RouteOptions(wheelchair = true)))
+        assertNull(routeRequests().last().json["directions_type"])
+    }
+
+    @Test
     fun `the other modes' times for the tabs, none where a mode has no route`() = runTest {
         http.on("/api/route/route") { r ->
             if (r.body!!.contains("\"costing\":\"bicycle\"")) HttpResponse(400, fixture("route/error-442.json")) else ok(fixture("route/koeln-walk-de.json"))

@@ -79,6 +79,8 @@ open class HttpResponse(
     val body: String,
     /** Answered by this phone's own router (`RoutingHttp`), not by the server: no live traffic in it. */
     val local: Boolean = false,
+    /** The phone only found a way after dropping its known closure exclusions. */
+    val retriedWithoutClosures: Boolean = false,
 ) {
     val ok: Boolean get() = status in 200..299
 }
