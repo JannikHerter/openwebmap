@@ -144,6 +144,8 @@ function CarEngineField({ options }: { options: RouteOptions }) {
             min={50}
             max={1000}
             placeholder="50–1000"
+            // biome-ignore lint/a11y/noAutofocus: just chosen Electric, which needs a range; leaving the field empty goes back to the saved fuel
+            autoFocus={draft !== null}
             value={draft ?? options.evRangeKm}
             onChange={({ currentTarget: field }) => {
               setDraft(field.value);

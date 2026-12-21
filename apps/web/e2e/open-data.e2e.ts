@@ -323,6 +323,11 @@ test("changing the engine or typing an electric car's range keeps the route", as
   await expect(page).not.toHaveURL(/diesel|hybrid/);
   await engine.selectOption("electric");
   const range = page.getByLabel("Electric car: range (km)");
+  // leaving without a range goes back to the fuel in effect
+  await expect(range).toBeFocused();
+  await range.blur();
+  await expect(engine).toHaveValue("hybrid");
+  await engine.selectOption("electric");
   // "3" and "30" are no range yet: the field keeps them, and the route stays
   await range.pressSequentially("30");
   await expect(range).toHaveValue("30");
