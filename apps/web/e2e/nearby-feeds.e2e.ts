@@ -237,6 +237,7 @@ test("a full charging feed adds rows and addresses but the visible box decides l
 test("open now replaces a pending lookup and a late answer respects the user's zoom", async ({
   page,
   devBuild,
+  isMobile,
 }) => {
   test.skip(!devBuild, "needs window.__owmMap to check the camera");
   const { parking } = await nearby(page, [
@@ -258,10 +259,9 @@ test("open now replaces a pending lookup and a late answer respects the user's z
   await cancelled;
   await expect(names).toHaveText(["Market P2", "Far away"]);
   expect(await map.evaluate((m) => m.getZoom())).toBeCloseTo(16);
-  // Like the +/- buttons, a zoom without an originalEvent is still the user's choice.
-  await map.evaluate((m) => {
-    m.zoomIn();
-  });
+  // The phone layout has no zoom buttons beside the sheet.
+  if (isMobile) await page.locator(".maplibregl-canvas").press("=");
+  else await page.getByRole("button", { name: "Zoom in", exact: true }).click();
   await mapIdle(page);
   await current.fulfill({ json: { sites } });
   await expect(page.locator(".category .charging-badge")).toHaveText("5 spaces free");
@@ -269,6 +269,69 @@ test("open now replaces a pending lookup and a late answer respects the user's z
   await mapIdle(page);
   expect(await map.evaluate((m) => m.getZoom())).toBeCloseTo(17);
   expect(parking).toHaveLength(2);
+});
+
+test("the app's own camera moves during a lookup don't keep the results out of view", async ({
+  page,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "needs window.__owmMap to move the camera");
+  const { parking } = await nearby(page, [garage]);
+  await mapIdle(page);
+  await page.getByRole("button", { name: "Parking", exact: true }).click();
+  const area = await request(parking);
+  await expect(page.locator(".category .result-name")).toHaveText("Market P2");
+  // Like the locate button following a new position, or the map following a live share.
+  await page.evaluate(
+    ([x, y]: [number, number]) => {
+      const m = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      m.flyTo({ center: [x + 0.05, y], duration: 200 }, { geolocateSource: true });
+    },
+    [lon, lat] as [number, number],
+  );
+  await mapIdle(page);
+  const inView = () =>
+    page.evaluate(
+      ([x, y]: [number, number]) => {
+        const m = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+        return m.getBounds().contains([x, y]);
+      },
+      [lon, lat + 0.0015] as [number, number],
+    );
+  expect(await inView()).toBe(false);
+  await area.fulfill({ json: { sites } });
+  await expect(page.locator(".category .charging-badge")).toHaveCount(2);
+  await mapIdle(page);
+  expect(await inView()).toBe(true);
+});
+
+test("the same chargers keep their counts until a new search has newer ones", async ({ page }) => {
+  const open = { opening_hours: "24/7" };
+  const { charging } = await nearby(page, [
+    osm(1, "East", "charging_station", 0.0015, open),
+    osm(2, "West", "charging_station", 0.004, open),
+  ]);
+  await page.getByRole("button", { name: "Charging", exact: true }).click();
+  const cut = { json: { locations: capped(), fetched: {} } };
+  await (await request(charging)).fulfill(cut);
+  // Truncated as well, so the next lookup can't reuse it.
+  const counts = (east: number, west: number) => ({
+    json: {
+      locations: capped(station("East", 0.0015, east), station("West", 0.004, west)),
+      fetched: {},
+    },
+  });
+  await (await request(charging, 1)).fulfill(counts(1, 2));
+  const badges = page.locator(".category .charging-badge");
+  await expect(badges).toHaveText(["1 of 4 free", "2 of 4 free"]);
+  await page.getByRole("button", { name: "Open now", exact: true }).click();
+  await (await request(charging, 2)).fulfill(cut);
+  // The new list is there and asks for its counts, for the stations it had before.
+  const newer = await request(charging, 3);
+  await expect(page.locator(".category .place-list")).toHaveAttribute("aria-busy", "false");
+  await expect(badges).toHaveText(["1 of 4 free", "2 of 4 free"]);
+  await newer.fulfill(counts(3, 4));
+  await expect(badges).toHaveText(["3 of 4 free", "4 of 4 free"]);
 });
 
 test("a failed feed leaves the OSM places and the other feed's stations intact", async ({

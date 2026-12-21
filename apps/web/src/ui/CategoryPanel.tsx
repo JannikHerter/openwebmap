@@ -229,17 +229,21 @@ function removeLayers(map: MapLibreMap) {
   if (map.getSource(SOURCE)) map.removeSource(SOURCE);
 }
 
-/** Match again for a new search (new row objects, even for the same ids) or when a filter
- * changes the set of stations. Never show the previous matches on the new list. */
+/** Match again for a new search (new row objects) or when a filter changes the set of
+ * stations. The same stations keep their matches until the new ones are in; other stations
+ * never show the previous ones. */
 function useListAnswer<T>(stations: Nearby[], empty: T) {
   const first = stations[0];
   const ids = stations.map((p) => p.id).join("|");
-  const [answer, setAnswer] = useState<{ first?: Nearby; ids: string; value: T }>();
+  const [answer, setAnswer] = useState<{ ids: string; value: T }>();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `first` stands for the new search
   const publish = useCallback(
-    (value?: T) => setAnswer(value === undefined ? undefined : { first, ids, value }),
+    (value?: T) => setAnswer(value === undefined ? undefined : { ids, value }),
     [first, ids],
   );
-  return [answer?.ids === ids && answer.first === first ? answer.value : empty, publish] as const;
+  // not another list's matches when the stations before come back
+  useEffect(() => setAnswer((last) => (last?.ids === ids ? last : undefined)), [ids]);
+  return [answer?.ids === ids ? answer.value : empty, publish] as const;
 }
 
 /** Live free spaces for the car parks in the list (DE: MobiData BW, NL: RDW, BE: Ghent). */
@@ -248,7 +252,6 @@ function useParkingAvailability(places: Nearby[], tap: PendingTap) {
   const [byId, setById] = useListAnswer(parks, new Map<string, { free: number; total?: number }>());
   // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the car parks
   useEffect(() => {
-    setById();
     if (!parks.length) return;
     const xs = parks.map((p) => p.lngLat[0]);
     const ys = parks.map((p) => p.lngLat[1]);
@@ -292,13 +295,12 @@ function useChargingAvailability(places: Nearby[], tap: PendingTap) {
     chargers,
     new Map<string, { free: number; total: number; source: ChargeLocation["source"] }>(),
   );
+  const okAt = useRef(0); // when the counts shown came in
   // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the stations
   useEffect(() => {
-    setById();
     if (!chargers.length) return;
     const bounds = stationBounds(chargers);
     const controller = new AbortController();
-    let okAt = Date.now();
     let loadedAt = 0;
     const load = () => {
       loadedAt = Date.now();
@@ -306,7 +308,7 @@ function useChargingAvailability(places: Nearby[], tap: PendingTap) {
         .then(async (res) => {
           if (tap.current) await tap.current;
           if (controller.signal.aborted) return;
-          okAt = Date.now();
+          okAt.current = Date.now();
           const map = new Map<
             string,
             { free: number; total: number; source: ChargeLocation["source"] }
@@ -322,7 +324,8 @@ function useChargingAvailability(places: Nearby[], tap: PendingTap) {
         })
         .catch(() => {
           // offline: counts older than the service would keep go (it drops them after 15 min)
-          if (!controller.signal.aborted && Date.now() - okAt > CHARGING_LIST_MAX_AGE_MS) setById();
+          if (!controller.signal.aborted && Date.now() - okAt.current > CHARGING_LIST_MAX_AGE_MS)
+            setById();
         });
     };
     void load();
@@ -467,7 +470,6 @@ function useFuelPrices(places: Nearby[], tap: PendingTap) {
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: setState changes with the stations
   useEffect(() => {
-    setState();
     if (!stations.length) return;
     const controller = new AbortController();
     fetchFuel(stationBounds(stations), controller.signal)
@@ -777,9 +779,8 @@ export function CategoryPanel() {
   useEffect(() => {
     if (!map) return;
     const onStart = (e: { originalEvent?: unknown }) => {
-      // The +/- buttons animate without an originalEvent. A resize (e.g. closing the
-      // keyboard) also fires movestart, but the camera isn't moving in that case.
-      if (e.originalEvent || map.isMoving()) gestures.current += 1;
+      // Not the app's own moves (the blue dot or a live share being followed) or a resize.
+      if (e.originalEvent) gestures.current += 1;
     };
     const onMove = (e: { originalEvent?: unknown }) => {
       if (!e.originalEvent) return; // our own moves (fitting the results) don't count
