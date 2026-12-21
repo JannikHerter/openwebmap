@@ -1700,11 +1700,23 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         map.easeCamera(CameraUpdateFactory.zoomTo(target), 180, step)
     }
 
-    /** Moves the map by pixels, as a finger dragging it would (the car's screen sends no touches). */
-    fun scrollBy(dx: Float, dy: Float, durationMs: Long = 0) {
+    /**
+     * Moves the map by pixels, as a finger dragging it would (the car's screen sends no touches).
+     *
+     * Not with MapLibre's own `scrollBy`: it tells none of the camera's listeners, so nothing
+     * would load for the place the map was dragged to. This goes where that one goes.
+     */
+    fun scrollBy(dx: Float, dy: Float, durationMs: Int = 0) {
         intent = null
-        zoomStep = null
-        map.scrollBy(dx, dy, durationMs)
+        // a tilted map ends at the horizon, and beyond it the way leads back: MapLibre stops at
+        // three quarters of the way there (its `Transform::moveBy`, the camera 1.5 heights away)
+        val horizon = 1.5 * map.height / tan(Math.toRadians(map.cameraPosition.tilt))
+        val part = min(1.0, 0.75 * horizon / hypot(dx, dy)).toFloat()
+        // from the target's own pixel: the middle worked out from the view's size can be half a
+        // pixel beside it (MapLibre rounds), and a drag of many steps would add that up
+        val from = map.projection.toScreenLocation(map.cameraPosition.target ?: return)
+        val to = map.projection.fromScreenLocation(PointF(from.x - dx * part, from.y - dy * part))
+        move(CameraPosition.Builder().target(to), durationMs)
     }
 
     fun toLngLat(point: PointF): LngLat = map.projection.fromScreenLocation(point).let { LngLat(it.longitude, it.latitude) }
