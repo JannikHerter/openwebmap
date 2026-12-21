@@ -33,6 +33,7 @@ import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from ".
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
+import { PlaceTime } from "./PlaceTime.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
 import { useSaved, withSaved } from "./saved.ts";
@@ -284,6 +285,9 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
             </>
           ) : null}
           {lookupFailed ? <p className="muted">{t("detailsUnavailable")}</p> : null}
+          {!place.isMyLocation && (
+            <PlaceTime key={`${place.id}:${place.lngLat}`} to={place.lngLat} />
+          )}
         </div>
       </header>
 

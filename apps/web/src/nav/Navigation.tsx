@@ -30,6 +30,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { DriveSearch } from "./DriveSearch.tsx";
 import { gpsLost, usablePosition } from "./gps.ts";
 import { positionIcons } from "./positionIcons.ts";
 import {
@@ -1205,6 +1206,29 @@ export function Navigation() {
         ) : (
           <div className="nav-eta">{simulate ? t("simulation") : t("locate")}</div>
         )}
+        {motorised &&
+        route &&
+        !arrived &&
+        live &&
+        routeStatus === "ready" &&
+        progress &&
+        progress.snap.distanceM <= OFF_ROUTE_M &&
+        (fix?.accuracyM ?? 0) < OFF_ROUTE_M &&
+        fix?.speedMps !== undefined &&
+        fix.speedMps >= 0 &&
+        fix.speedMps <= 0.5 ? (
+          <DriveSearch
+            key={route.id}
+            shape={route.shape}
+            stops={stops}
+            progress={progress}
+            getReached={() => (reached.current.shape === route.shape ? reached.current.n : 0)}
+            onAdd={(via, candidate) => {
+              rerouted.current = true;
+              dispatch({ type: "takeRoute", waypoints: via, route: candidate });
+            }}
+          />
+        ) : null}
         {!following ? (
           <button type="button" className="action nav-recenter" onClick={() => setFollowing(true)}>
             <Icon name="locate" size={16} />

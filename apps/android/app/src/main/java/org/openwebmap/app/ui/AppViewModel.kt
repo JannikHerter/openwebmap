@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
+import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.imageryNote
@@ -68,6 +69,7 @@ import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
 import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
+import org.openwebmap.app.core.api.namedStopsAhead
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
@@ -155,7 +157,10 @@ import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.model.withSaved
 import org.openwebmap.app.core.model.withoutSaved
 import org.openwebmap.app.core.nav.Simulation
+import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.StopPreview
 import org.openwebmap.app.core.nav.VoiceMode
+import org.openwebmap.app.data.RequestServer
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.regionsFor
@@ -234,7 +239,10 @@ import org.openwebmap.app.core.text.plusCodeSpot
 import org.openwebmap.app.core.api.firstSettlement
 import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
+import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.location.ageMs
+import org.openwebmap.app.location.GUIDANCE_MAX_ACCURACY_M
+import org.openwebmap.app.location.ROUTE_START_MAX_AGE_MS
 import org.openwebmap.app.location.anyFix
 import org.openwebmap.app.location.awaitFreshFix
 import org.openwebmap.app.location.awaitRecentFix
@@ -979,6 +987,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val hasLocationPermission: Boolean get() = c.location.hasPermission
+
+    fun canTimeTrip(fix: Fix): Boolean =
+        fix.ageMs() < ROUTE_START_MAX_AGE_MS && (fix.accuracyM ?: Double.MAX_VALUE) <= GUIDANCE_MAX_ACCURACY_M &&
+            c.location.hasPrecisePermission && c.location.isEnabled
+
+    suspend fun placeDuration(from: Fix, to: LngLat, settings: Prefs): Double? =
+        withTimeoutOrNull(10_000) {
+            c.computeForServer(settings.serverUrl) {
+                if (canTimeTrip(from)) c.router.placeDuration(from.lngLat, to, settings.mode, settings.routing) else null
+            }
+        }
 
     /** The newest position, however old: to centre the map. Routes start from `recentFix()`. */
     fun currentFix(): Fix? = c.location.anyFix()
@@ -4036,8 +4055,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     showRoutes(listOf(route), bboxOf(route.shape))
                     return@launch
                 }
+                fun updateRoutes(routes: List<Route>) {
+                    if (generation != trafficServerGeneration) return
+                    _ui.update {
+                        if (it.routes === routes || it.routes.firstOrNull()?.shape !== routes.first().shape) return@update it
+                        // Auto can start a different trip over this preview. Finish the labels
+                        // of the choices already shown, without adding rows during guidance.
+                        val shown = if (nav.value != null) routes.take(it.routes.size) else routes
+                        // Keep the selection and work in progress for its exact geometry, even
+                        // when the user chose an alternative before the primary labels arrived.
+                        it.copy(routes = shown, ev = it.ev?.copy(route = shown[it.selectedRoute]))
+                    }
+                }
                 val routes = c.computeForServer(server) {
-                    c.router.routes(waypoints, mode, options, planned, onReady = { ready ->
+                    c.router.routes(waypoints, mode, options, planned, findMore = { primary ->
+                        c.ensureServer(server)
+                        nav.value == null && _ui.value.routes.firstOrNull()?.shape === primary.shape
+                    }, awaitShown = ::awaitDrawn, onProgress = { choices ->
+                        withContext(Dispatchers.Main.immediate) {
+                            c.ensureServer(server)
+                            updateRoutes(choices)
+                        }
+                    }, onReady = { ready ->
                         val bounds = bboxOf(ready.first().shape)
                         withContext(Dispatchers.Main.immediate) {
                             c.ensureServer(server)
@@ -4046,20 +4085,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         c.ensureServer(server)
                     })
                 }
-                // Only the road labels and comparison with usual traffic can have changed.
-                // Keep the user's choice and all work in progress for its exact geometry.
-                val shown = _ui.value
-                if (generation != trafficServerGeneration || shown.routes.firstOrNull()?.shape !== routes.first().shape) return@launch
-                if (shown.routes !== routes) _ui.update {
-                    it.copy(routes = routes, ev = it.ev?.copy(route = routes[it.selectedRoute]))
-                }
-                // Android Auto can start a different trip over this preview. Keep its completed
-                // details for when the driver returns, but skip new requests during guidance.
-                if (nav.value != null) return@launch
-                val more = c.computeForServer(server) { c.router.moreAlternatives(routes, waypoints, options, planned) }
-                if (more.isNotEmpty() && nav.value == null && generation == trafficServerGeneration) {
-                    _ui.update { if (it.routes === routes) it.copy(routes = routes + more) else it }
-                }
+                updateRoutes(routes)
             } catch (e: RoutingException) {
                 _ui.update {
                     it.copy(
@@ -4165,6 +4191,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setVoiceMode(mode: VoiceMode) = c.navigation.setVoiceMode(mode)
+
+    /** The dialog owns these requests. Closing it cancels them without touching the planner. */
+    suspend fun findStops(trip: NavState, query: String, server: String): List<AlongPlace> =
+        c.computeForServer(server) {
+            namedStopsAhead(c.geocoder, trip.route.shape, checkNotNull(trip.progress).snap.alongM, query, trip.waypoints)
+        }
+
+    suspend fun previewStop(found: AlongPlace, route: Route, server: String): StopPreview? =
+        withContext(RequestServer(server)) {
+            c.ensureServer(server)
+            c.navigation.previewStop(found, route)
+        }
+
+    fun acceptStop(plan: StopPreview, server: String) =
+        server == c.settings.serverUrl && c.navigation.acceptStop(plan)
 
     // ---- settings -----------------------------------------------------------------------------
 

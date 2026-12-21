@@ -90,6 +90,9 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
             // the tram stop of that name alone
             path == "/api/search/api" && q.startsWith("tram") -> fixture("search-tramstop.json")
+            // The stop in route/koeln-car-stop.json.
+            path == "/api/search/api" && q == "köln hauptbahnhof" ->
+                """{"features":[{"geometry":{"type":"Point","coordinates":[6.9573,50.9430]},"properties":{"name":"Köln Hbf","osm_type":"N","osm_id":1,"osm_key":"railway","osm_value":"station"}}]}"""
             path == "/api/search/api" -> """{"features":[]}"""
             // car parks: the same places as car parks (a card opened from the list is one)
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:parking") } ->
@@ -289,7 +292,7 @@ class FakeLocation(at: LngLat?) : LocationProvider {
     override fun onPermissionChanged() = Unit
     override fun lastKnown(): Fix? = flow.replayCache.lastOrNull()
 
-    suspend fun moveTo(at: LngLat, elapsedMs: Long? = null) {
-        flow.emit(Fix(at, speedMps = 0.0, accuracyM = 5.0, elapsedMs = elapsedMs))
+    suspend fun moveTo(at: LngLat, elapsedMs: Long? = null, speedMps: Double = 0.0) {
+        flow.emit(Fix(at, speedMps = speedMps, accuracyM = 5.0, elapsedMs = elapsedMs))
     }
 }
