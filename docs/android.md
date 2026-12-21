@@ -668,7 +668,7 @@ missing one from Maven Central, Google's mirror first, into the clone's
 
 It doesn't replace the full check: `./gradlew :app:lintDebug :app:testDebugUnitTest
 :app:assembleDebug` stays that (it also builds against Android's classes, runs lint, and the
-tests above). CI's `android` job runs it on every PR; on the shared machine don't queue it
+tests above). CI's `android` job runs it on every PR that changes the app; on the shared machine don't queue it
 yourself (docs/development.md#shared-machine).
 
 The device tests answer the server from recorded files, so they need no stack. Two tests,
