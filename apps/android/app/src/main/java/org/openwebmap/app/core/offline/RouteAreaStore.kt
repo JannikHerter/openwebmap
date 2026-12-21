@@ -24,6 +24,7 @@ import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.geo.LngLat
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.CoroutineContext
 
 /** The note of how far a packed download is, beside its part (`data/Unpack.kt` writes it). */
@@ -44,6 +45,9 @@ internal class AreaRequest(val area: OfflineRegion, val server: String, val tran
 
 internal class AreaTransfer(val layout: AreaLayout, val map: AreaFile, val routing: AreaFile) {
     val done: Long get() = map.done + routing.done
+
+    /** The farthest any try got: a try that ends no farther brought nothing. */
+    @Volatile var best = 0L
 
     // Check both files even when the first one has lost its source.
     fun dropMissingSources() = map.dropMissingSource() or routing.dropMissingSource()
@@ -102,6 +106,14 @@ class RouteAreaStore(
 
     /** Consent belongs to this download, including its build, server and local savings. */
     @Volatile private var accepted: AreaRequest? = null
+
+    /**
+     * How many tries in a row brought nothing of an area (by server and cells) by ranges. After
+     * `RANGE_TRIES` the phone downloads the whole files, as from a server without layouts: a proxy
+     * that drops a header, or a fault in the ranges, must not leave a trip without its area. Until
+     * the app restarts.
+     */
+    private val stuck = ConcurrentHashMap<String, Int>()
 
     init {
         dir.mkdirs()
@@ -189,8 +201,9 @@ class RouteAreaStore(
         // on its way already
         if (running != null && !running.failed) return downloadFailed(cells)
         val server = serverOf()
+        val ranged = files is AreaRanges && (stuck[stuckKey(server, cells)] ?: 0) < RANGE_TRIES
         val res = try {
-            val query = if (files is AreaRanges) listOf("layout" to "1") else emptyList()
+            val query = if (ranged) listOf("layout" to "1") else emptyList()
             http.getFromServer("/tiles/offline/corridor/${cellsName(cells)}.json", query, server)
         } catch (e: CancellationException) {
             throw e
@@ -203,7 +216,7 @@ class RouteAreaStore(
         if (!res.ok || server != serverOf() || res.body.length > 256 * 1024) return false
         val info = runCatching { json.decodeFromString(AreaInfo.serializer(), res.body) }.getOrNull() ?: return false
         val area = areaRegion(cells, info) ?: return false
-        val layout = info.layout?.takeIf { files is AreaRanges && it.valid(area) }
+        val layout = info.layout?.takeIf { ranged && it.valid(area) }
         // Even a stopped download can resume on a later trip. Wait for its writer to
         // finish recording the last good bytes before estimating what is left.
         val active = _download.value
@@ -211,6 +224,11 @@ class RouteAreaStore(
         val request = paused?.takeIf {
             it.area == area && it.server == server && it.transfer?.layout == layout
         } ?: AreaRequest(area, server, layout?.let { plan(area, server, it) })
+        // The dialog stays open while the connection flaps. If its answer came during the
+        // requests above, don't ask again or start over.
+        val answered = _download.value?.takeIf { it.area.cells == cells && !it.failed }
+        if (answered != null) return downloadFailed(cells)
+        if (cells == declined || _areas.value.any { it.region.cells == cells }) return false
         if (request.transfer?.dropMissingSources() == true && accepted === request) accepted = null
         // on mobile data only what the user said yes to in this trip (a download begun on Wi-Fi
         // asks for the rest once the phone has left the Wi-Fi)
@@ -334,6 +352,15 @@ class RouteAreaStore(
         next.start()
     }
 
+    private fun stuckKey(server: String, cells: List<Int>) = "$server/${cellsName(cells)}"
+
+    /** Only tries that get no farther count: in a dead zone each may bring a part of the area. */
+    private fun noteTry(key: String, transfer: AreaTransfer) {
+        val farther = transfer.done > transfer.best
+        stuck[key] = if (farther) 0 else (stuck[key] ?: 0) + 1
+        if (farther) transfer.best = transfer.done
+    }
+
     private suspend fun receive(request: AreaRequest, downloads: FileDownloads, me: Job?, consented: Boolean): Boolean {
         val area = request.area
         val server = request.server
@@ -360,8 +387,15 @@ class RouteAreaStore(
         val routingProgress: (Long) -> Unit = { progress(area.mapBytes + it) }
         if (transfer != null && downloads is AreaRanges) {
             if (transfer.dropMissingSources()) throw LocalBytesLost()
-            if (!transfer.map.download(downloads, "$base.pmtiles", server, map, ::allowed, ::progress)) return false
-            if (!transfer.routing.download(downloads, "$base.routing.tar.gz", server, routing, ::allowed, routingProgress)) return false
+            var ok = false
+            try {
+                ok = transfer.map.download(downloads, "$base.pmtiles", server, map, ::allowed, ::progress) &&
+                    transfer.routing.download(downloads, "$base.routing.tar.gz", server, routing, ::allowed, routingProgress)
+            } finally {
+                // (not when the user stopped it, or the Wi-Fi it was allowed on is gone)
+                if (!ok && allowed()) noteTry(stuckKey(server, area.cells), transfer)
+            }
+            if (!ok) return false
         } else {
             if (map.length() < area.mapBytes &&
                 (!allowed() || !downloads.download("$base.pmtiles", map, area.mapBytes, server, ::progress))
@@ -408,6 +442,9 @@ class RouteAreaStore(
     }
 
     private companion object {
+        /** Tries by ranges that get no farther before the whole files are downloaded instead. */
+        const val RANGE_TRIES = 3
+
         /** Room to leave on the storage beside an area (as beside a region). */
         const val SPARE_BYTES = 200L * 1024 * 1024
     }

@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -12,6 +13,8 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -31,6 +34,7 @@ import java.io.RandomAccessFile
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.zip.GZIPOutputStream
 import kotlin.random.Random
 
@@ -53,6 +57,9 @@ class CorridorDownloadTest {
     private val requests = CopyOnWriteArrayList<String>()
     private val stalled = CompletableDeferred<Unit>()
     private val release = CountDownLatch(1)
+    private val infoStalled = CompletableDeferred<Unit>()
+    private val infoRelease = CountDownLatch(1)
+    private val threads = Executors.newCachedThreadPool()
     @Volatile private var base = "http://127.0.0.1:${server.address.port}"
     @Volatile private var built = "0123456789abcdef"
     @Volatile private var fault = ""
@@ -68,6 +75,7 @@ class CorridorDownloadTest {
         server.createContext("/") { exchange ->
             exchange.use {
                 val file = it.requestURI.path.substringAfterLast('/')
+                val ranged = it.requestURI.query == "layout=1"
                 val range = it.requestHeaders.getFirst("Range")
                 requests += "$file ${range ?: "all"}"
                 val cells = file.substringBefore('.')
@@ -83,8 +91,12 @@ class CorridorDownloadTest {
                         listOf(-1L, tail.size.toLong(), 1024L),
                 )
                 if (file.endsWith(".json")) {
+                    if (fault == "stall info") {
+                        infoStalled.complete(Unit)
+                        infoRelease.await()
+                    }
                     val info = AreaInfo(built, listOf(9.5, 48.0, 10.5, 48.5), map.size.toLong(),
-                        shared.size + 1024L + (if (more) 2L * extra.size else 0), graph.size.toLong(), layout.takeUnless { fault == "legacy" })
+                        shared.size + 1024L + (if (more) 2L * extra.size else 0), graph.size.toLong(), layout.takeUnless { fault == "legacy" || !ranged })
                     val body = Json.encodeToString(AreaInfo.serializer(), info).toByteArray()
                     it.sendResponseHeaders(200, body.size.toLong())
                     it.responseBody.write(body)
@@ -94,7 +106,7 @@ class CorridorDownloadTest {
                 val data = if (isMap) map else graph
                 val parts = if (isMap) layout.map else layout.routing
                 val tag = sha256("$cells.$built.${file.substringAfter('.')}:${parts.joinToString(",")}")
-                it.responseHeaders.add("X-Corridor-Layout", if (fault == "tag") "different" else tag)
+                if (ranged && fault != "no tag") it.responseHeaders.add("X-Corridor-Layout", if (fault == "tag") "different" else tag)
                 val partial = range != null && fault != "whole"
                 val start = if (partial) range.substringAfter('=').substringBefore('-').toInt() else 0
                 val end = if (partial) range.substringAfter('-').toInt() else data.lastIndex
@@ -106,7 +118,7 @@ class CorridorDownloadTest {
                     stalled.complete(Unit)
                     release.await()
                 }
-                if (!isMap && fault == "crc") data[end - 5] = (data[end - 5].toInt() xor 1).toByte()
+                if (ranged && !isMap && fault == "crc") data[end - 5] = (data[end - 5].toInt() xor 1).toByte()
                 // A download can stop in the middle of a tile made of several members.
                 val n = when {
                     fault == "cut" && !isMap -> member.size + 127
@@ -120,13 +132,16 @@ class CorridorDownloadTest {
                 }
             }
         }
+        server.executor = threads
         server.start()
     }
 
     @After
     fun close() {
         release.countDown()
+        infoRelease.countDown()
         server.stop(0)
+        threads.shutdownNow()
     }
 
     private fun CoroutineScope.store(): RouteAreaStore {
@@ -274,8 +289,10 @@ class CorridorDownloadTest {
 
     @Test
     fun `a truncated or changed partial map is never published even after a retry`() = runBlocking {
-        val store = installed()
+        installed()
+        lateinit var store: RouteAreaStore
         for (truncate in listOf(true, false)) {
+            store = store() // (or the ranges would be given up)
             fault = "map cut"
             assertTrue(store.prepare(next, emptyList()))
             val part = folder.root.listFiles()!!.single { it.name.endsWith(".pmtiles.part") }
@@ -290,14 +307,89 @@ class CorridorDownloadTest {
 
     @Test
     fun `a whole response, unknown total or another layout is refused for a gap`() = runBlocking {
-        val store = installed()
+        installed()
+        lateinit var store: RouteAreaStore
         for (error in listOf("whole", "total", "tag")) {
+            store = store() // (or the ranges would be given up)
             fault = error
             assertTrue(store.prepare(next, emptyList()))
             assertEquals(1, store.areas.value.size)
         }
         fault = ""
         assertFalse(store.prepare(next, emptyList()))
+        checkFiles(store)
+    }
+
+    @Test
+    fun `an area whose ranges never work is downloaded whole after three tries`() = runBlocking {
+        for (error in listOf("no tag", "crc")) {
+            val store = installed()
+            fault = error
+            // (the graph's broken end: the first try still brings the map and the tiles before it)
+            repeat(if (error == "crc") 4 else 3) { assertTrue(store.prepare(next, emptyList())) }
+            assertEquals(1, store.areas.value.size)
+            requests.clear()
+            assertFalse(store.prepare(next, emptyList()))
+            // from the start: nothing of the tries by ranges goes into the new files
+            assertEquals(listOf("$name.json all", "$name.pmtiles all", "$name.routing.tar.gz all"), requests.toList())
+            checkFiles(store)
+            store.areas.value.forEach { store.delete(it.region).join() }
+            fault = ""
+        }
+    }
+
+    @Test
+    fun `the whole files instead of the ranges need another yes on mobile data`() = runBlocking {
+        val store = installed()
+        wifi = false
+        fault = "no tag"
+        val asked = async { store.prepare(next, emptyList()) }
+        assertEquals(missing, store.offer.filterNotNull().first().bytes)
+        store.accept()
+        assertTrue(asked.await())
+        // the ranges are tried again without asking
+        repeat(2) { assertTrue(store.prepare(next, emptyList())) }
+        requests.clear()
+        val whole = async { store.prepare(next, emptyList()) }
+        assertEquals(full, store.offer.filterNotNull().first().bytes)
+        assertEquals(listOf("$name.json all"), requests.toList())
+        store.accept()
+        assertFalse(whole.await())
+        checkFiles(store)
+    }
+
+    @Test
+    fun `tries that get farther never give up the ranges`() = runBlocking {
+        val store = installed()
+        fault = "map cut"
+        repeat(6) { assertTrue(store.prepare(next, emptyList())) }
+        fault = ""
+        requests.clear()
+        assertFalse(store.prepare(next, emptyList()))
+        assertTrue(requests.none { it.endsWith(".pmtiles all") || it.endsWith(".gz all") })
+        checkFiles(store)
+    }
+
+    @Test
+    fun `a yes given while the connection flaps is not asked for again`() = runBlocking {
+        val store = installed()
+        wifi = false
+        val before = async { store.prepare(next, emptyList()) }
+        store.offer.filterNotNull().first()
+        before.cancelAndJoin() // offline for a moment, the dialog stays
+        assertNotNull(store.offer.value)
+        fault = "stall info"
+        val after = async { store.prepare(next, emptyList()) }
+        infoStalled.await()
+        fault = "stall"
+        store.accept()
+        stalled.await()
+        infoRelease.countDown()
+        release.countDown()
+        assertFalse(after.await())
+        assertNull(store.offer.value)
+        // two requests for the area, but each range of its files once
+        assertEquals(listOf("$name.json all") + requests.distinct(), requests.toList())
         checkFiles(store)
     }
 

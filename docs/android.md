@@ -1300,6 +1300,12 @@ goes. Each gap takes one sequential request, at most eleven per file. A retry ch
 the partial file against the checksums kept in memory and resumes the map at the last
 write and the routing tar at the last verified gzip member or copied tile.
 
+The ranges have a way back. When three tries in a row bring nothing new of an area (a proxy
+that drops the header, a fault in a layout), the app stops asking for its layout and
+downloads both whole files from the start, as from a server without layouts. On mobile data
+it asks again first, with the full size. It keeps to that for the area until it restarts.
+Tries that get farther before the connection breaks don't count, nor does a lost Wi-Fi.
+
 ## Not in the app yet
 
 Nothing the web app has, apart from what is left out on purpose.
