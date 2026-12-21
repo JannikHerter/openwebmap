@@ -2,6 +2,28 @@
 import { expect, test } from "vitest";
 import { act, box, button, click, fill, later, openApp, screen, waitFor } from "../test/app.tsx";
 import { bodyOf } from "../test/drive.ts";
+import { straightRoutes } from "../test/router.ts";
+
+test("each stop and arrival shows the time from the previous place", async () => {
+  const { $$ } = await openApp(
+    "/?dir=13.4136358,52.5219814;13.3777034,52.5162699;13.3392306,52.5084494&names=Alexanderplatz|Brandenburg+Gate|Berlin+Zoo&mode=pedestrian",
+    { routes: straightRoutes({ speed: 5 }) },
+  );
+  const texts = (selector: string) => $$(selector).map((el) => el.textContent);
+  const times = ["30 min from Alexanderplatz", "33 min from Brandenburg Gate"] as const;
+  await waitFor(() => expect(texts(".waypoint .leg-duration")).toEqual(times));
+  expect(texts(".maneuvers .arrival")).toEqual([
+    `Brandenburg Gate${times[0]}`,
+    `Berlin Zoo${times[1]}`,
+  ]);
+  // a screen reader hears each time with its own field
+  screen.getByRole("combobox", { name: "Start", description: "" });
+  screen.getByRole("combobox", { name: "Stop", description: times[0] });
+  screen.getByRole("combobox", { name: "Destination", description: times[1] });
+  // typing another place doesn't keep the old one's time
+  await fill(box("Stop"), "Reichstag");
+  expect(texts(".waypoint .leg-duration")).toEqual([times[1]]);
+});
 
 test("a town start stays in town when the last walking stop is removed", async () => {
   // The geocoder puts the municipal boundary first and calls the town a district.

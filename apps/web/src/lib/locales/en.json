@@ -339,6 +339,7 @@
   "destinationRight": "on the right",
   "destinationLeft": "on the left",
   "arriveAtStop": "Arrive at stop {n}",
+  "legDurationFrom": "{duration} from {from}",
   "wheelchairSteps": "No step-free way found: this route has steps or an escalator.",
   "recenter": "Re-centre",
   "routeOverview": "Show remaining route",

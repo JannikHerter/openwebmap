@@ -339,6 +339,7 @@
   "destinationRight": "sur la droite",
   "destinationLeft": "sur la gauche",
   "arriveAtStop": "Arrivée à l'étape {n}",
+  "legDurationFrom": "{duration} depuis {from}",
   "wheelchairSteps": "Aucun chemin sans marches trouvé : cet itinéraire comporte des marches ou un escalator.",
   "recenter": "Recentrer",
   "routeOverview": "Afficher le reste de l’itinéraire",

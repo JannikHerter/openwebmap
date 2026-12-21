@@ -339,6 +339,7 @@
   "destinationRight": "sağda",
   "destinationLeft": "solda",
   "arriveAtStop": "{n}. durağa varış",
+  "legDurationFrom": "{duration} · {from} konumundan",
   "wheelchairSteps": "Basamaksız yol bulunamadı: bu güzergâhta basamak veya yürüyen merdiven var.",
   "recenter": "Yeniden ortala",
   "routeOverview": "Kalan rotayı göster",

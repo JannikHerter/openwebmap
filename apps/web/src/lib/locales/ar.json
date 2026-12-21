@@ -375,6 +375,7 @@
   "destinationRight": "على اليمين",
   "destinationLeft": "على اليسار",
   "arriveAtStop": "الوصول إلى محطة التوقف {n}",
+  "legDurationFrom": "{duration} من {from}",
   "wheelchairSteps": "لم يُعثر على طريق خالٍ من الدرج: يحتوي هذا المسار على درج أو سلم متحرك.",
   "recenter": "إعادة التوسيط",
   "routeOverview": "عرض المسار المتبقي",
