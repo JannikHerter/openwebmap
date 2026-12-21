@@ -950,22 +950,32 @@ export async function fetchLiveRoute(
   return route;
 }
 
+/** A quick return to a bike or walking route while comparing modes. Never extended on use. */
+export function recentRoute(requested: number, now: number): boolean {
+  return now >= requested && now - requested < 60_000;
+}
+
+/** Even a successful trace can end partway along the line. Allow for rounding as in motorway.ts. */
+export function coversRoute(lengthM: number, tracedM: number): boolean {
+  return tracedM > 0 && Math.abs(tracedM - lengthM) <= Math.max(10, lengthM * 0.01);
+}
+
+interface RouteUpdates {
+  /** Show the router's answer immediately, then add labels and alternatives as they arrive. */
+  onEnriched?: (routes: Route[]) => void;
+  /** With no stops and only one answer, look for more ourselves (alternatives.ts). */
+  findMore?: boolean;
+  /** Only a finished walk or ride with all its details can answer another tab switch. */
+  onReusable?: (routes: Route[]) => void;
+}
+
 export async function fetchRoutes(
   waypoints: LngLat[],
   mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
   when?: TransitTime,
-  /**
-   * Given: the routes come back as soon as the router has them, and again with the time
-   * without traffic and road labels once those are there. Otherwise all at once.
-   */
-  onEnriched?: (routes: Route[]) => void,
-  /**
-   * Routes without stops: when the router gives only one route, look for more ourselves
-   * (directions/alternatives.ts). They come with the extras, after the routes.
-   */
-  findMore = false,
+  { onEnriched, findMore, onReusable }: RouteUpdates = {},
 ): Promise<Route[]> {
   // today's jams and closures say nothing about a later trip
   const plannedTime = mode === "auto" ? when?.time : undefined;
@@ -1017,12 +1027,19 @@ export async function fetchRoutes(
   };
   routes.forEach(marked);
 
+  // A missing label or failed probe doesn't stop us showing the other results now.
+  // Give it another chance the next time this tab opens.
+  let complete = trips.length === 1 + (live.alternates?.length ?? 0);
+  const incomplete = () => {
+    complete = false;
+  };
   /** Better "via" labels from the actual roads (best effort). */
   const withVia = async (route: Route, trip: ValhallaTrip | undefined): Promise<Route> => {
     const leg = trip?.legs.length === 1 ? trip.legs[0] : undefined;
     // trace_attributes is limited to 200 km (service_limits.trace): maneuver labels
     if (!leg || route.lengthM > 195_000) return route;
     const along = await roadsAlong(leg.shape, costing, signal).catch(() => undefined);
+    if (!along || !coversRoute(route.lengthM, along.lengthM)) incomplete();
     return along?.via.length ? { ...route, via: along.via, roads: along.roads } : route;
   };
   /** The time without traffic and the labels. */
@@ -1060,7 +1077,17 @@ export async function fetchRoutes(
     !live.ignoredTime &&
     !live.passesClosure &&
     routes.length === 1
-      ? moreAlternatives(routes, waypoints, mode, options, !planned, when, signal, live.nearby)
+      ? moreAlternatives(
+          routes,
+          waypoints,
+          mode,
+          options,
+          !planned,
+          when,
+          signal,
+          live.nearby,
+          incomplete,
+        )
           .then((found) =>
             Promise.all(
               found.map(({ trip, ...route }, i) =>
@@ -1068,31 +1095,59 @@ export async function fetchRoutes(
               ),
             ),
           )
-          .catch(() => [])
+          .catch(() => {
+            incomplete();
+            return [];
+          })
       : Promise.resolve([]);
-  const enriched = enrich().catch(() => routes);
+  const enriched = enrich().catch(() => {
+    incomplete();
+    return routes;
+  });
+  const finished = (shown: Route[]) => {
+    if (!onReusable || !complete || signal?.aborted || mode === "auto") return;
+    // A failed search for a step-free way can still return a route with a warning.
+    if (mode === "pedestrian" && options.wheelchair && shown.some(hasSteps)) return;
+    if (shown.length && shown.every(completeDirections)) onReusable(shown);
+  };
   if (!onEnriched) {
     const [labelled, extra] = await Promise.all([enriched, more]);
-    return distinctVia([...labelled, ...extra]);
+    const shown = distinctVia([...labelled, ...extra]);
+    finished(shown);
+    return shown;
   }
   // An accepted alternative is usable even if the primary route's labels or its
   // comparison without traffic are still pending. Keep the same ids and order whichever
   // finishes first so selecting an alternative while waiting keeps that choice.
-  let current = routes;
-  let additional: Route[] = [];
-  const publish = () => {
-    if (!signal?.aborted) onEnriched(distinctVia([...current, ...additional]));
+  let current: Route[] | undefined;
+  let additional: Route[] | undefined;
+  let shown = distinctVia(routes);
+  const publish = (changed: boolean) => {
+    if (signal?.aborted) return;
+    if (changed) {
+      shown = distinctVia([...(current ?? routes), ...(additional ?? [])]);
+      onEnriched(shown);
+    }
+    if (current && additional) finished(shown);
   };
   void enriched.then((ready) => {
     current = ready;
-    publish();
+    publish(true);
   });
   void more.then((found) => {
-    if (!found.length) return;
     additional = found;
-    publish();
+    publish(found.length > 0);
   });
-  return distinctVia(routes);
+  return shown;
+}
+
+function completeDirections(route: Route): boolean {
+  return (
+    readable(route) &&
+    !!route.elevation &&
+    isArrival(route.maneuvers.at(-1)?.type ?? 0) &&
+    route.maneuvers.every((m) => m.instruction)
+  );
 }
 
 /** A route with a line, a length and a time to compare (a summary without them is none). */
@@ -1119,9 +1174,10 @@ async function moreAlternatives(
   options: RouteOptions,
   live: boolean,
   when: TransitTime | undefined,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
   /** The best route's stops on a road nearby: the alternatives' too. */
-  nearby?: number[],
+  nearby: number[] | undefined,
+  incomplete: () => void,
 ): Promise<Array<Route & { trip: ValhallaTrip }>> {
   const best = listed[0];
   if (!best) return [];
@@ -1135,7 +1191,11 @@ async function moreAlternatives(
       elevation: true,
       nearby,
       ...(weights ? { weights } : {}),
-    }).catch(() => undefined);
+    }).catch((error) => {
+      // Excluding the only way across a river can legitimately leave no other path.
+      if (!(error instanceof RoutingError && error.noRoute)) incomplete();
+      return undefined;
+    });
   const answers = await Promise.all([
     ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
     ...reweighed(mode).map((weights) => ask([], weights)),
@@ -1152,8 +1212,11 @@ async function moreAlternatives(
       // wheelchair: an alternative over steps or an escalator is no alternative
       if (wheelchair && tripHasSteps(data.trip)) return [];
       const route = toRoute(data.trip, "candidate", costing);
-      return readable(route) ? [{ ...route, trip: data.trip }] : [];
+      if (readable(route)) return [{ ...route, trip: data.trip }];
+      incomplete();
+      return [];
     } catch {
+      incomplete();
       return [];
     }
   });
@@ -1244,7 +1307,7 @@ async function roadsAlong(encodedShape: string, costing: string, signal?: AbortS
   const roads: Record<string, number> = {};
   for (const [name, km] of byName)
     roads[labelName(name)] = (roads[labelName(name)] ?? 0) + km * 1000;
-  return { via: pickVia(byName, total), roads };
+  return { via: pickVia(byName, total), roads, lengthM: total * 1000 };
 }
 
 /**
