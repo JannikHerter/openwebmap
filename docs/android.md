@@ -219,7 +219,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Trip tools** (a card opened by the "Trip tools" chip beside "Options"; the web app's `trip/`, ported to
   `core/trip/`): a round trip of a chosen length from the start (three stops on a circle, a
   new direction each time), a bike or walking trip by junction numbers (fietsknooppunten,
-  Knotenpunkte: the server's `/tiles/junctions-<network>.json`, routed junction to junction and
+  Knotenpunkte, using the same [local or full file](data-sources/map-layers.md) as the web app, routed junction to junction and
   then followed like a track), a fair place to meet for the trip's places (cafés and
   restaurants around the middle, ranked by the longest trip of anyone: the router's
   `sources_to_targets`; numbered on the map as in the list; kept with the places and the mode they
@@ -1018,6 +1018,13 @@ region built with `REGION=…` (the test region below) stays in the list on late
 its two files are deleted. Each build writes what it was cut with beside its files
 (`<id>.<build>.json`: name and box); the list takes the box from there, and a build without
 that record (of a run cut short) is not published.
+
+After the next geocoder import, small regions use the server's zoom-12 grid to find
+candidate places. Each street is also indexed in the other cells containing its house
+numbers. The cutter still checks the exact coordinates and writes the same format-2
+database. Older indexes and very large areas use the full scan. Map cuts select ranges
+of tile IDs, and the Wikipedia step looks up only the region's keys in the shared cache.
+An area without extra POIs has no POI download.
 
 **A build's files never change.** `<build>` is the time of the build and a random part
 (`20261128T130623Z3f9a1c0b`: no two servers' builds share a name), in the names on the server

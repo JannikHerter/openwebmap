@@ -1779,7 +1779,7 @@ test("street photos: a 360° picture on a sphere, walking, dates and the heading
     sourceUrl: "https://example.org/pic",
     ...extra,
   });
-  await page.route("**/test-pano.png", (route) =>
+  await page.route("**/test-pano*.png", (route) =>
     route.fulfill({ contentType: "image/png", body: PANO_PNG }),
   );
   const first = { picture: pano(here, { next: north, related: [older] }) };
@@ -1787,11 +1787,17 @@ test("street photos: a 360° picture on a sphere, walking, dates and the heading
   await page.route(`**/api/places/v1/street/${C}/${here.id}`, (route) =>
     route.fulfill({ json: first }),
   );
-  let walked = false;
+  let lookups = 0;
   await page.route(`**/api/places/v1/street/${C}/${north.id}`, (route) => {
-    walked = true;
-    return route.fulfill({ json: { picture: pano(north, { prev: here }) } });
+    lookups += 1;
+    return route.fulfill({
+      json: {
+        picture: pano(north, { prev: here, url: "/test-pano-north.png", author: "North" }),
+      },
+    });
   });
+  // the picture ahead: looked up and loaded while one still looks at the first
+  const ahead = page.waitForRequest("**/test-pano-north.png");
   await page.route(`**/api/places/v1/street/${C}/${older.id}`, (route) =>
     route.fulfill({ json: { picture: pano(older, { takenAt: older.takenAt }) } }),
   );
@@ -1811,15 +1817,54 @@ test("street photos: a 360° picture on a sphere, walking, dates and the heading
   // one arrow per way: north along the sequence (the older picture is the same spot)
   const arrow = dialog.getByRole("button", { name: "Walk north, 6 m" });
   await expect(dialog.locator(".street-arrow")).toHaveCount(1);
+  await ahead;
+  await expect(dialog).not.toContainText("© North");
   await arrow.click();
-  await expect.poll(() => walked).toBe(true);
   await expect(dialog.getByRole("button", { name: "Walk south, 6 m" })).toBeVisible();
+  await expect(dialog).toContainText("© North · CC BY-SA 4.0");
+  expect(lookups).toBe(1);
   // ↓ walks back, the way one came
   await sphere.focus();
   await page.keyboard.press("ArrowDown");
   await expect(dialog.getByRole("button", { name: "Walk north, 6 m" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+});
+
+test("street photos: looking across the street, the next picture along it is fetched ahead", async ({
+  page,
+}) => {
+  const C = "c0000000-0000-4000-8000-000000000000";
+  // a street eastwards, 10 m south of the place: one looks north, the arrows are at the side
+  const ref = (n: number) => ({
+    collection: C,
+    id: `a0000000-0000-4000-8000-00000000000${n}`,
+    lngLat: [6.9583 + (n * 6) / 70_150, 50.9413 - 10 / 111_320],
+  });
+  const answer = (n: number) => ({
+    picture: {
+      ...ref(n),
+      url: `/test-pano-${n}.png`,
+      panorama: true,
+      azimuth: 0,
+      license: "CC BY-SA 4.0",
+      source: "Panoramax",
+      sourceUrl: "https://example.org/pic",
+      next: ref(n + 1),
+    },
+  });
+  await page.route("**/test-pano-*.png", (route) =>
+    route.fulfill({ contentType: "image/png", body: PANO_PNG }),
+  );
+  await page.route("**/api/places/v1/street?*", (route) => route.fulfill({ json: answer(0) }));
+  await page.route(`**/api/places/v1/street/${C}/*`, (route) =>
+    route.fulfill({ json: answer(Number(route.request().url().at(-1))) }),
+  );
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Street photos" }).click();
+  const ahead = page.waitForRequest("**/test-pano-2.png");
+  await page.getByRole("button", { name: "Walk east, 6 m" }).click();
+  await ahead;
 });
 
 test("street photos: a Commons 360° picture, credited, without a heading", async ({ page }) => {
@@ -1862,15 +1907,29 @@ test("street photos: says so when there are none", async ({ page }) => {
   );
 });
 
-test("street photos: a sharp tile the server is too busy for is asked for again", async ({
+test("street photos: a sharp tile the server is too busy for is asked for again, the next picture isn't fetched ahead", async ({
   page,
 }) => {
   const asked = new Map<string, number>();
+  const collection = "c0000000-0000-4000-8000-000000000000";
+  const next = {
+    collection,
+    id: "a0000000-0000-4000-8000-000000000002",
+    lngLat: [6.9583, 50.94135],
+  };
+  const lookedUp = page.waitForResponse(`**/api/places/v1/street/${collection}/${next.id}`);
+  let ahead = 0;
+  await page.route("**/test-pano-next.png", (route) => {
+    ahead += 1;
+    return route.fulfill({ contentType: "image/png", body: PANO_PNG });
+  });
   await page.route("**/test-pano.png", (route) =>
     route.fulfill({ contentType: "image/png", body: PANO_PNG }),
   );
   // the first tile asked for is refused once, the second one doesn't exist
-  await page.route("**/api/places/v1/street/*/*/tiles/**", (route) => {
+  await page.route("**/api/places/v1/street/*/*/tiles/**", async (route) => {
+    // by then the next picture's file could be asked for
+    await lookedUp;
     const url = route.request().url();
     const times = (asked.get(url) ?? 0) + 1;
     asked.set(url, times);
@@ -1881,7 +1940,7 @@ test("street photos: a sharp tile the server is too busy for is asked for again"
     return route.fulfill({ contentType: "image/png", body: PANO_PNG });
   });
   const picture = {
-    collection: "c0000000-0000-4000-8000-000000000000",
+    collection,
     id: "a0000000-0000-4000-8000-000000000001",
     lngLat: [6.9583, 50.9413],
     url: "/test-pano.png",
@@ -1890,13 +1949,20 @@ test("street photos: a sharp tile the server is too busy for is asked for again"
     tiles: { cols: 8, rows: 4 },
     source: "Panoramax",
     sourceUrl: "https://example.org/pic",
+    next,
   };
   await page.route("**/api/places/v1/street?*", (route) => route.fulfill({ json: { picture } }));
+  await page.route(`**/api/places/v1/street/${collection}/${next.id}`, (route) =>
+    route.fulfill({
+      json: { picture: { ...picture, ...next, url: "/test-pano-next.png", next: undefined } },
+    }),
+  );
   await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
   await page.getByRole("button", { name: "Street photos" }).click();
   await expect.poll(() => [...asked.values()][0]).toBe(2);
   // only that one, not the missing one
   expect([...asked.values()].slice(1).every((times) => times === 1)).toBe(true);
+  expect(ahead).toBe(0);
 });
 
 test("trip tools: a round trip from the start", async ({ page }) => {

@@ -968,8 +968,12 @@ export function coversRoute(lengthM: number, tracedM: number): boolean {
   return tracedM > 0 && Math.abs(tracedM - lengthM) <= Math.max(10, lengthM * 0.01);
 }
 
-/** The ride behind the Bike tab's time, while its route can still be opened from it. */
-const tabRide = new SharedSearch<ValhallaResponse>(recentRoute);
+/**
+ * The ride behind the Bike tab's time, as long as the tab shows it. It doesn't get old: the
+ * request carries no time, and live traffic and closures don't change a ride (of 306 live
+ * closures 200 changed the way by car, none the way by bike).
+ */
+const tabRide = new SharedSearch<ValhallaResponse>();
 
 /** Everything that can differ between two requests for a ride. */
 function rideKey(waypoints: LngLat[], options: RouteOptions): string {
@@ -986,12 +990,9 @@ interface RouteUpdates {
   onEnriched?: (routes: Route[]) => void;
   /** With no stops and only one answer, look for more ourselves (alternatives.ts). */
   findMore?: boolean;
-  /**
-   * Only a finished walk or ride with all its details can answer another tab switch.
-   * `requested`: when the router was asked, which can be before the tab was opened.
-   */
-  onReusable?: (routes: Route[], requested: number) => void;
-  /** Opening the Bike tab shows the route its time came from, if that is still recent. */
+  /** Only a finished walk or ride with all its details can answer another tab switch. */
+  onReusable?: (routes: Route[]) => void;
+  /** Opening the Bike tab shows the route its time came from. */
   openTab?: boolean;
 }
 
@@ -1016,7 +1017,6 @@ export async function fetchRoutes(
   const ask = () => request(waypoints, mode, options, !planned, "alternates", signal, when);
   const ready =
     openTab && mode === "bicycle" ? tabRide.take(rideKey(waypoints, options), signal) : undefined;
-  const requested = ready?.requested ?? Date.now();
   const main = exclude.length
     ? request(waypoints, mode, options, !planned, "single", signal, when, exclude, true, true, {
         nearby: avoid.nearby,
@@ -1026,7 +1026,7 @@ export async function fetchRoutes(
         return ask();
       })
     : ready
-      ? ready.answer.catch((err) => {
+      ? ready.catch((err) => {
           signal?.throwIfAborted();
           // "no route" is an answer. Anything else gets the try a new request would have had.
           if (err instanceof RoutingError && err.noRoute) throw err;
@@ -1145,7 +1145,7 @@ export async function fetchRoutes(
     if (!onReusable || !complete || signal?.aborted || mode === "auto") return;
     // A failed search for a step-free way can still return a route with a warning.
     if (mode === "pedestrian" && options.wheelchair && shown.some(hasSteps)) return;
-    if (shown.length && shown.every(completeDirections)) onReusable(shown, requested);
+    if (shown.length && shown.every(completeDirections)) onReusable(shown);
   };
   if (!onEnriched) {
     const [labelled, extra] = await Promise.all([enriched, more]);

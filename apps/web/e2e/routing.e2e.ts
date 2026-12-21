@@ -15,6 +15,7 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
       });
       const requests: string[] = [];
       const starts: number[] = [];
+      let finishReroute!: () => void;
       let bikeOffline = false;
       const send = window.fetch;
       window.fetch = async (input, init) => {
@@ -34,6 +35,11 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
           const main = body.alternates && body.costing === "auto";
           if (main) starts.push(body.locations[0].lon);
           requests.push(main ? "main" : body.costing);
+          if (main && requests.includes("limits")) {
+            await new Promise<void>((resolve) => {
+              finishReroute = resolve;
+            });
+          }
           if (body.costing === "bicycle" && bikeOffline) throw new TypeError("offline");
           if (body.costing === "pedestrian") await wait;
           if (body.costing !== "auto") return Response.json({ trip: { summary: { time: 600 } } });
@@ -46,13 +52,25 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
         }
         if (input === "/api/route/trace_route") {
           requests.push("lanes");
-          return Response.json({ matchings: [] });
+          if (starts.length > 1) return Response.json({ matchings: [] });
+          await wait;
+          const intersection = {
+            location: [9.40294, 48.234266], // the first turn, onto Im Brünnle
+            lanes: [
+              { indications: ["left"], valid: false },
+              { indications: ["right"], valid: true },
+            ],
+          };
+          const steps = [{ intersections: [intersection] }];
+          return Response.json({ matchings: [{ legs: [{ steps }] }] });
         }
         if (input === "/api/route/trace_attributes") {
           const attrs: string[] = JSON.parse(String(init?.body)).filters.attributes;
           if (attrs.includes("edge.speed_limit")) {
             requests.push("limits");
-            return Response.json({ edges: [{ speed_limit: 75, length: 38 }] });
+            return Response.json({
+              edges: [{ speed_limit: starts.length > 1 ? 30 : 75, length: 38 }],
+            });
           }
           if (attrs.includes("edge.names")) {
             await wait;
@@ -67,6 +85,7 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
         requests,
         starts,
         release,
+        finishReroute: () => finishReroute(),
         setOffline: (offline: boolean) => {
           bikeOffline = offline;
         },
@@ -203,24 +222,29 @@ test("a dropped pin routes before its address arrives and keeps a new edit", asy
 
 test("a late pin name does not count as another GPS fix toward a reroute", async ({ page }) => {
   const { pending, release } = await routeToPin(page);
-  await pending.evaluate(({ release }) => release());
   // Start off the planned route. A different speed lets us see each position arrive.
   const gps = await page.evaluateHandle(() => {
-    let send: (speed: number) => void;
+    let send: (speed: number, onRoute?: boolean) => void;
     navigator.geolocation.watchPosition = (fix) => {
-      send = (speed) =>
+      send = (speed, onRoute) =>
         fix({
           timestamp: Date.now(),
-          coords: { latitude: 48.2, longitude: 9.33 + speed / 100000, speed, accuracy: 2 },
+          coords: {
+            latitude: onRoute ? 48.23447 : 48.2,
+            longitude: onRoute ? 9.402801 : 9.33 + speed / 100000,
+            speed,
+            accuracy: 2,
+          },
         } as GeolocationPosition);
       send(10);
       return 1;
     };
-    return (speed: number) => send(speed);
+    return (speed: number, onRoute?: boolean) => send(speed, onRoute);
   });
   await page.getByRole("button", { name: "Start", exact: true }).click();
   const speed = page.locator(".speedometer");
   await expect(speed).toContainText("36");
+  await expect(page.locator(".speed-sign")).toHaveCount(0);
   release();
   await expect(page).toHaveURL(/Named(?:\+|%20)stop/);
   await gps.evaluate((send) => send(20));
@@ -228,6 +252,18 @@ test("a late pin name does not count as another GPS fix toward a reroute", async
   await gps.evaluate((send) => send(30));
   // The new route starts from the third fix, never the second one.
   await expect.poll(() => pending.evaluate(({ starts }) => starts[1])).toBeCloseTo(9.3303, 5);
+  // Back on the original road while the reroute is pending, its limit applies again.
+  await gps.evaluate((send) => send(5, true));
+  await expect(page.locator(".nav-status")).toBeVisible();
+  await expect(page.locator(".speed-sign")).toHaveText("75");
+  await pending.evaluate(({ finishReroute }) => finishReroute());
+  await expect(page.locator(".speed-sign")).toHaveText("30");
+  // The old route's lanes finally arrive, completing its details (75 km/h).
+  await pending.evaluate(({ release }) => release());
+  await gps.evaluate((send) => send(10, true));
+  await expect(speed).toContainText("36");
+  await expect(page.locator(".speed-sign")).toHaveText("30");
+  await expect(page.locator(".nav-lanes")).toHaveCount(0);
 });
 
 test("the selected route starts first and late labels don't repeat its map matching", async ({
@@ -371,9 +407,8 @@ test("returning to Bike or Walk keeps complete directions but checks live report
   expect(full.slice(before.full)).toEqual(["bicycle", "bicycle", "bicycle"]);
 });
 
-test("opening Bike shows the ride its time came from, until the trip is refreshed or changed", async ({
-  page,
-}) => {
+/** A trip with the car route open. Counts what the Bike tab asks the router. */
+async function openBikeTrip(page: Page, held = false) {
   await page.route("**/api/transit/**", (route) =>
     route.fulfill({ json: { itineraries: [], direct: [] } }),
   );
@@ -381,26 +416,23 @@ test("opening Bike shows the ride its time came from, until the trip is refreshe
     ...recorded.trip,
     legs: recorded.trip.legs.map((leg) => ({ ...leg, elevation: [42, 48, 45] })),
   };
-  const rides: unknown[] = [];
-  let drives = 0;
   let release = () => {};
-  let wait: Promise<void> | undefined;
-  const hold = () => {
-    wait = new Promise((done) => {
-      release = done;
-    });
-  };
-  let reports = 0;
+  const wait = held
+    ? new Promise<void>((done) => {
+        release = done;
+      })
+    : undefined;
+  const asked = { rides: [] as unknown[], drives: 0, reports: 0 };
   await page.route("**/api/traffic/v1/events/along?*", (route) => {
-    reports++;
+    asked.reports++;
     return route.fulfill({ json: { type: "FeatureCollection", features: [] } });
   });
   await page.route("**/api/route/route", async (route) => {
     const body = route.request().postDataJSON();
     if (body.costing === "bicycle") {
-      rides.push(body);
+      asked.rides.push(body);
       await wait;
-    } else if (body.costing === "auto" && body.alternates) drives++;
+    } else if (body.costing === "auto" && body.alternates) asked.drives++;
     // a request cancelled while it was held back can't be answered any more
     await route.fulfill({ json: { trip, alternates: [{ trip }] } }).catch(() => {});
   });
@@ -410,56 +442,76 @@ test("opening Bike shows the ride its time came from, until the trip is refreshe
     await expect(page.locator(".maneuvers")).toBeVisible();
     await expect(page.locator(".start-button")).toBeEnabled();
   };
-
-  // Tapped while the search for its time still runs: the route joins that search.
-  hold();
+  /** The car route is open, and the Bike tab has asked for its ride (the nth). */
+  const compared = async (nth: number) => {
+    await opened("auto");
+    await expect.poll(() => asked.rides.length).toBe(nth);
+    if (!held) await expect(tab("bicycle").locator(".mode-time")).toHaveText(/\d/);
+  };
   await page.goto("/?dir=9.402225,48.234986;9.211414,48.491951&names=Geisingen|Reutlingen");
-  await opened("auto");
-  await expect.poll(() => rides.length).toBe(1);
+  await compared(1);
+  return { asked, tab, opened, compared, release };
+}
+
+test("opening Bike joins the search for its time, also after a look at Walk", async ({ page }) => {
+  const { asked, tab, opened, release } = await openBikeTrip(page, true);
+  await tab("pedestrian").click();
+  await opened("pedestrian");
   await tab("bicycle").click();
   await expect(page.locator(".maneuvers")).toHaveCount(0);
   release();
   await opened("bicycle");
-  expect(rides).toHaveLength(1);
+  expect(asked.rides).toHaveLength(1);
+});
 
-  // A changed trip asks for its own ride, and opening the tab shows that one.
-  const swap = async (asked: number) => {
-    await tab("auto").click();
-    await page.getByRole("button", { name: "Swap start and destination" }).click();
-    await opened("auto");
-    await expect.poll(() => rides.length).toBe(asked);
-    await expect(tab("bicycle").locator(".mode-time")).toHaveText(/\d/);
-  };
-  await swap(2);
-  const before = reports;
-  await tab("bicycle").click();
-  await opened("bicycle");
-  expect(rides).toHaveLength(2);
-  expect(rides[1]).not.toEqual(rides[0]);
-  // what is live is looked up as for any route that opens
-  await expect.poll(() => reports).toBeGreaterThan(before);
-
-  // After a refresh the tab still has its time, but its ride is asked for again.
-  await swap(3);
-  const driven = drives;
-  await page.locator(".refresh-route").click();
-  await expect.poll(() => drives).toBe(driven + 1);
+test("opening Bike shows the ride its time came from, also after a change for the car", async ({
+  page,
+}) => {
+  const { asked, tab, opened, compared } = await openBikeTrip(page);
+  // a changed trip asks for its own ride
+  await page.getByRole("button", { name: "Swap start and destination" }).click();
+  await compared(2);
+  const { drives, reports } = asked;
+  await page.locator(".options-toggle").click();
+  await page.getByLabel("Avoid tolls").check();
+  await page.locator(".options-toggle").click();
+  await expect.poll(() => asked.drives).toBe(drives + 1);
   await opened("auto");
-  expect(rides).toHaveLength(3);
+  // the new drive's own look-up first, so the one below is the ride's
+  await expect.poll(() => asked.reports).toBeGreaterThan(reports);
+  const before = asked.reports;
   await tab("bicycle").click();
   await opened("bicycle");
-  expect(rides).toHaveLength(4);
+  expect(asked.rides).toHaveLength(2);
+  expect(asked.rides[1]).not.toEqual(asked.rides[0]);
+  // what is live is looked up as for any route that opens
+  await expect.poll(() => asked.reports).toBeGreaterThan(before);
+});
+
+test("opening Bike asks for a new ride after a refresh and for an Outing", async ({ page }) => {
+  const { asked, tab, opened, compared } = await openBikeTrip(page);
+  // the tab still has its time, but its ride is asked for again
+  const { drives } = asked;
+  await page.locator(".refresh-route").click();
+  await expect.poll(() => asked.drives).toBe(drives + 1);
+  await opened("auto");
+  expect(asked.rides).toHaveLength(1);
+  await tab("bicycle").click();
+  await opened("bicycle");
+  expect(asked.rides).toHaveLength(2);
   // the tab's question was the same as the opened route's
-  expect(rides[3]).toEqual(rides[2]);
+  expect(asked.rides[1]).toEqual(asked.rides[0]);
 
   // An Outing started on foot stays when its Tour becomes a ride, and gets one of its own.
-  await swap(5);
+  await tab("auto").click();
+  await page.getByRole("button", { name: "Swap start and destination" }).click();
+  await compared(3);
   await tab("pedestrian").click();
   await opened("pedestrian");
   await page.locator(".tools-toggle").click();
   await page.getByRole("button", { name: "By public transport" }).click();
   await tab("bicycle").click();
-  await expect.poll(() => rides.length).toBe(6);
+  await expect.poll(() => asked.rides.length).toBe(4);
 });
 
 // A different comparison route should trigger a check for avoided closures.
@@ -538,6 +590,8 @@ test("the selected route starts navigation without repeating lookups or a spoken
   });
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.locator(".speed-sign")).toHaveText("75");
+  // The sign is already there with one fix, even while the lane lookup is pending.
+  await expect(page.locator(".nav-lanes")).toHaveCount(0);
   await expect.poll(() => spoken.jsonValue()).toEqual([expect.stringContaining("Im Brünnle")]);
   const calls = () =>
     pending.evaluate(({ requests }) => ({
@@ -553,5 +607,11 @@ test("the selected route starts navigation without repeating lookups or a spoken
   await expect.poll(async () => (await calls()).reports).toBe(before.reports + 1);
   expect(await calls()).toMatchObject({ limits: before.limits, lanes: before.lanes });
   await expect(page.locator(".speed-sign")).toHaveText("75");
+  await expect(page.locator(".nav-lanes .lane")).toHaveCount(2);
+  await expect(page.locator(".nav-lanes .lane").last()).toHaveClass(/valid/);
   expect(await spoken.jsonValue()).toHaveLength(1);
+
+  await context.setGeolocation({ longitude: 9.402801, latitude: 48.23447, accuracy: 3_000 });
+  await expect(page.locator(".nav-gps")).toBeVisible();
+  await expect(page.locator(".speed-sign")).toHaveCount(0);
 });
