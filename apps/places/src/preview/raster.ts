@@ -24,6 +24,8 @@ export class Canvas {
   readonly data: Uint8Array;
   /** Area per pixel for the paint being drawn; one spare column on the right. */
   private readonly acc: Float32Array;
+  /** First edge in each row. Everything before it still has zero coverage. */
+  private readonly first: Uint32Array;
   private readonly stride: number;
 
   constructor(width: number, height: number, background: Color) {
@@ -36,8 +38,9 @@ export class Canvas {
       this.data[i + 2] = background[2];
       this.data[i + 3] = 255;
     }
-    this.stride = width + 2;
+    this.stride = width + 1;
     this.acc = new Float32Array(this.stride * height);
+    this.first = new Uint32Array(height).fill(width);
   }
 
   image(): Rgba {
@@ -70,6 +73,7 @@ export class Canvas {
 
   /** Adds a filled circle to the paint being drawn (drawn with the next `fill` or `stroke`). */
   circle(cx: number, cy: number, r: number): void {
+    if (cy + r <= 0 || cy - r >= this.height || cx - r >= this.width) return;
     const n = Math.max(8, Math.min(48, Math.ceil(r * 2)));
     const ring: Point[] = [];
     for (let i = 0; i <= n; i++) {
@@ -103,11 +107,14 @@ export class Canvas {
 
   /** Lays what was added since the last paint in `color`, and clears it. */
   paint(color: Color, opacity = 1): void {
-    const { width, height, stride, acc, data } = this;
+    const { width, height, stride, acc, data, first } = this;
     for (let y = 0; y < height; y++) {
+      const start = first[y] as number;
+      if (start === width) continue;
+      first[y] = width;
       let sum = 0;
       const row = y * stride;
-      for (let x = 0; x < width; x++) {
+      for (let x = start; x < width; x++) {
         sum += acc[row + x] as number;
         acc[row + x] = 0;
         const cover = Math.min(1, Math.abs(sum)) * opacity;
@@ -122,7 +129,6 @@ export class Canvas {
         );
       }
       acc[row + width] = 0;
-      acc[row + width + 1] = 0;
     }
   }
 
@@ -132,6 +138,12 @@ export class Canvas {
     for (let i = 1; i < line.length; i++) {
       const [x0, y0] = line[i - 1] as Point;
       const [x1, y1] = line[i] as Point;
+      if (
+        Math.max(y0, y1) + r <= 0 ||
+        Math.min(y0, y1) - r >= this.height ||
+        Math.min(x0, x1) - r >= this.width
+      )
+        continue;
       const len = Math.hypot(x1 - x0, y1 - y0);
       if (len === 0) continue;
       const nx = (-(y1 - y0) / len) * r;
@@ -152,7 +164,8 @@ export class Canvas {
     const dir = ay < by ? 1 : -1;
     const [x0, y0, x1, y1] = ay < by ? [ax, ay, bx, by] : [bx, by, ax, ay];
     const { width, height, stride, acc } = this;
-    if (y1 <= 0 || y0 >= height) return;
+    // Keep edges off the left side. They contribute to every pixel in the row.
+    if (y1 <= 0 || y0 >= height || (x0 >= width && x1 >= width)) return;
     const dxdy = (x1 - x0) / (y1 - y0);
     const top = Math.max(0, y0);
     let x = x0 + (top - y0) * dxdy;
@@ -163,9 +176,12 @@ export class Canvas {
       const d = dy * dir;
       const a = clamp(Math.min(x, xnext));
       const b = clamp(Math.max(x, xnext));
+      x = xnext;
+      if (a === width) continue;
       const row = y * stride;
       const ai = Math.floor(a);
       const bi = Math.ceil(b);
+      if (ai < (this.first[y] as number)) this.first[y] = ai;
       if (bi <= ai + 1) {
         // within one pixel: its share is the part of it right of the edge's middle
         const mid = (a + b) / 2 - ai;
@@ -191,7 +207,6 @@ export class Canvas {
         }
         acc[row + bi] = (acc[row + bi] as number) + d * am;
       }
-      x = xnext;
     }
   }
 }

@@ -10,16 +10,21 @@ import type { Valhalla } from "./valhalla.ts";
  * for Valhalla (ADR 0017): there `/height` answers null everywhere, and the terrain is the
  * only source.
  *
- * One line at a time: the Stages of an answer are timed together, and their lookups
- * interleaved would need all their tiles decoded at once (more than the reader keeps: each
- * would be decoded again and again).
+ * Keep one line at a time even for concurrent callers. Interleaving the lookups could
+ * evict tiles still needed by another line and force the reader to decode them again.
  */
 export function groundHeights(terrain: TerrainHeight, valhalla: Valhalla): Heights {
   let queue: Promise<unknown> = Promise.resolve();
   const one = async (points: LatLon[], signal?: AbortSignal) => {
     signal?.throwIfAborted();
+    // A tile decodes from its north edge down to the requested row. Ask for the
+    // southernmost point first so each tile needs only one pass. Keep the line's order
+    // for the fallback and for measuring ascent and descent.
     const out: Array<number | undefined> = [];
-    for (const p of points) out.push(await terrain.at(p.lon, p.lat));
+    for (const [i, p] of [...points.entries()].sort(([, a], [, b]) => a.lat - b.lat)) {
+      signal?.throwIfAborted();
+      out[i] = await terrain.at(p.lon, p.lat);
+    }
     const missing = points.filter((_, i) => out[i] === undefined);
     if (missing.length) {
       const more = await valhalla.heights(missing, signal);

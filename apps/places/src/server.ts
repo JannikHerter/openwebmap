@@ -9,7 +9,7 @@ import type {
 import { distanceM } from "@openwebmap/shared/geo";
 import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { Hono, type MiddlewareHandler } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
@@ -41,7 +41,7 @@ import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./note
 import type { ParkingStore } from "./parking.ts";
 import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
-import { allowedSource, type ImageCache, verify } from "./proxy.ts";
+import { allowedSource, type ImageCache, UpstreamBusy, verify } from "./proxy.ts";
 import { RADAR_FOREIGN_SOURCES, type RadarService } from "./radar.ts";
 import {
   type ReviewMirror,
@@ -273,12 +273,13 @@ export function createApp(
     if (lon === undefined || lat === undefined || Math.abs(lon) > 180 || Math.abs(lat) > 85)
       return c.json({ error: "lon and lat required" }, 400);
     try {
-      const png = await deps.previews.image(lon, lat, z, name);
+      const png = await deps.previews.image(lon, lat, z, name, c.req.raw.signal);
       return c.body(new Uint8Array(png), 200, {
         "content-type": "image/png",
         "cache-control": "public, max-age=86400",
       });
     } catch (err) {
+      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
       if (err instanceof PreviewBusy)
         return c.json({ error: "busy, try later" }, 503, { "retry-after": "5" });
       logUpstream("preview image", err);
@@ -376,6 +377,9 @@ export function createApp(
     const q = c.req.query();
     const lat = num(q.lat);
     const lon = num(q.lon);
+    // A card can ask for confirmed content while a Commons search is still running.
+    // Its ordinary GET then joins that same lookup or reads the completed cache entry.
+    const progressive = c.req.header("Prefer") === "respond-async" && q.brief !== "1";
     let media: Awaited<ReturnType<typeof getMedia>>;
     try {
       media = await getMedia(
@@ -392,6 +396,7 @@ export function createApp(
           ...(q.brief === "1" ? { brief: true } : {}),
         },
         deps,
+        progressive,
       );
     } catch (err) {
       logUpstream("media", err);
@@ -408,6 +413,7 @@ export function createApp(
           : undefined;
     const heroSrc = hero && new URL(hero, "http://x").searchParams.get("src");
     if (heroSrc && allowedSource(heroSrc)) deps.images.warm(heroSrc);
+    if (media.pending) return c.json(media, 202, { "cache-control": "no-store" });
     // (one that lacks a source that didn't answer: not kept anywhere, asked again)
     // (one whose search was skipped: the browser keeps it a few minutes, not the hour the
     // service keeps it on top)
@@ -811,6 +817,25 @@ export function createApp(
     }
   });
 
+  /** An image through the cache: 404 if there is none, 503 if its server is too busy for us. */
+  const sendImage = async (c: Context, src: string, tile = false) => {
+    const { signal } = c.req.raw;
+    const image = await deps.images.get(src, signal, tile).catch((err: unknown) => {
+      if (err instanceof UpstreamBusy) return err;
+      return signal.aborted ? undefined : logUpstream("image", err);
+    });
+    if (image instanceof UpstreamBusy)
+      return c.text("busy", 503, {
+        "retry-after": String(image.retryAfterS),
+        "cache-control": "no-store",
+      });
+    if (!image) return c.text("not found", 404);
+    return c.body(new Uint8Array(image.body), 200, {
+      "content-type": image.contentType,
+      "cache-control": "public, max-age=604800, immutable",
+    });
+  };
+
   /** One full-resolution tile of a 360° picture (the viewer loads the ones in view). */
   app.get("/v1/street/:collection/:id/tiles/:col{[0-9]{1,2}}/:row{[0-9]{1,2}}", async (c) => {
     const { collection, id } = c.req.param();
@@ -819,12 +844,7 @@ export function createApp(
       .tile({ collection, id }, Number(c.req.param("col")), Number(c.req.param("row")))
       .catch((err: unknown) => logUpstream("street", err));
     if (!src) return c.text("not found", 404);
-    const image = await deps.images.get(src).catch((err: unknown) => logUpstream("image", err));
-    if (!image) return c.text("not found", 404);
-    return c.body(new Uint8Array(image.body), 200, {
-      "content-type": image.contentType,
-      "cache-control": "public, max-age=604800, immutable",
-    });
+    return sendImage(c, src, true);
   });
 
   app.get("/v1/image/:sig", async (c) => {
@@ -832,12 +852,7 @@ export function createApp(
     if (!verify(deps.secret, src, c.req.param("sig")) || !allowedSource(src)) {
       return c.text("forbidden", 403);
     }
-    const image = await deps.images.get(src).catch((err: unknown) => logUpstream("image", err));
-    if (!image) return c.text("not found", 404);
-    return c.body(new Uint8Array(image.body), 200, {
-      "content-type": image.contentType,
-      "cache-control": "public, max-age=604800, immutable",
-    });
+    return sendImage(c, src);
   });
 
   const imagery = deps.imagery;
@@ -893,7 +908,7 @@ export function createApp(
           "cache-control": "public, max-age=86400",
           "x-imagery-source": "none",
         });
-      const result = await imagery.tiles.get(source, z, x, y);
+      const result = await imagery.tiles.get(source, z, x, y, false, c.req.raw.signal);
       if (result.status !== "ok") {
         c.header("retry-after", "5");
         return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
@@ -926,7 +941,14 @@ export function createApp(
         });
       }
       if (layers.length === 1) {
-        const result = await imagery.tiles.get(first.source, z, x, y, first.transparent);
+        const result = await imagery.tiles.get(
+          first.source,
+          z,
+          x,
+          y,
+          first.transparent,
+          c.req.raw.signal,
+        );
         if (result.status !== "ok") {
           c.header("retry-after", "5");
           return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
@@ -937,7 +959,7 @@ export function createApp(
           "x-imagery-source": first.source.id,
         });
       }
-      const stacked = await imagery.tiles.getStacked(layers, z, x, y);
+      const stacked = await imagery.tiles.getStacked(layers, z, x, y, c.req.raw.signal);
       if (stacked.status !== "ok") {
         c.header("retry-after", "5");
         return c.text(stacked.status === "busy" ? "busy" : "upstream error", 503);
