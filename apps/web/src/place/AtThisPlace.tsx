@@ -1,15 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import type { HistorySnapshot } from "../lib/url.ts";
 import { requestIndoorLevel } from "../map/indoor.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
-import { useDispatch } from "../state.tsx";
+import { useAppState, useDispatch } from "../state.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { mapPadding } from "../ui/layout.ts";
-import { groupByFloor, type Inside, isVenue, levelsOfPlace, placesInside } from "./inside.ts";
+import {
+  filteredFloors,
+  INSIDE_KINDS,
+  type Inside,
+  insideKind,
+  isVenue,
+  levelsOfPlace,
+  MAX_INSIDE,
+  placesInside,
+} from "./inside.ts";
 import { OpenLine } from "./OpenLine.tsx";
 import { evaluateOpenStates, type OpenState } from "./openingHours.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
@@ -60,9 +70,10 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
   const dispatch = useDispatch();
   const map = useMap();
   const [, setLayers] = useMapLayers();
-  const [all, setAll] = useState(false);
+  const { directory } = useAppState();
+  const [filters, setFilters] = useState(directory);
+  const section = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<Map<string, OpenState>>(new Map());
-  const floors = useMemo(() => groupByFloor(inside.places), [inside]);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,6 +98,29 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
       cancelled = true;
     };
   }, [inside]);
+
+  const expanded = !!filters;
+  useEffect(() => {
+    if (expanded) section.current?.scrollIntoView({ block: "start" });
+  }, [expanded]);
+  const kinds = useMemo(() => {
+    const present = new Set(inside.places.map(insideKind));
+    return INSIDE_KINDS.filter((k) => present.has(k));
+  }, [inside]);
+  const floors = useMemo(
+    () => (filters ? filteredFloors(inside.places, filters) : []),
+    [inside, filters],
+  );
+
+  function openResult(p: Place) {
+    // Like Nearby, remember the controls only when leaving the list. Never put the query in a URL.
+    const previous = (window.history.state as { owm?: HistorySnapshot } | null)?.owm;
+    if (previous?.view === "place") {
+      window.history.replaceState({ owm: { ...previous, directory: filters } }, "");
+    }
+    section.current?.closest(".panel-body")?.scrollTo(0, 0);
+    dispatch({ type: "showPlace", place: p, fromDirectory: true });
+  }
 
   /** The indoor map at this floor: around the venue, close enough for the floor picker. */
   /**
@@ -121,11 +155,7 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
       .join(" · ");
     return (
       <li key={p.id}>
-        <button
-          type="button"
-          className="list-item"
-          onClick={() => dispatch({ type: "showPlace", place: p })}
-        >
+        <button type="button" className="list-item" onClick={() => openResult(p)}>
           <Icon name={categoryIcon(p.category)} />
           <span>
             <span className="result-name">{p.name}</span>
@@ -139,9 +169,51 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
 
   const total = inside.places.length;
   return (
-    <section className="at-this-place" aria-labelledby="at-this-place-heading">
-      <h3 id="at-this-place-heading">{t("atThisPlace")}</h3>
-      {all ? (
+    <section ref={section} className="at-this-place" aria-labelledby="at-this-place-heading">
+      <div className="directory-heading">
+        <h3 id="at-this-place-heading">{t("atThisPlace")}</h3>
+        {filters && (
+          <button type="button" className="link-button" onClick={() => setFilters(undefined)}>
+            {t("showFewer")}
+          </button>
+        )}
+      </div>
+      {filters && (
+        <div className="directory-controls">
+          <input
+            type="search"
+            aria-label={t("searchInside")}
+            placeholder={t("searchInside")}
+            autoComplete="off"
+            value={filters.query}
+            onChange={(e) => setFilters({ ...filters, query: e.target.value })}
+          />
+          {kinds.length > 1 && (
+            <div className="directory-kinds">
+              {[null, ...kinds].map((kind) => {
+                const active = filters.kind === kind;
+                return (
+                  <button
+                    type="button"
+                    key={kind ?? "all"}
+                    className={`chip-button${active ? " active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => setFilters({ ...filters, kind: active ? null : kind })}
+                  >
+                    {active && <span aria-hidden="true">✓</span>}
+                    {t(kind ?? "insideAll")}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {total >= MAX_INSIDE && (
+            <span className="muted small">{t("insideLimit", { n: MAX_INSIDE })}</span>
+          )}
+          {!floors.length && <span role="status">{t("noResults")}</span>}
+        </div>
+      )}
+      {filters ? (
         floors.map((f) => (
           <div key={f.level ?? "none"} className="floor-group">
             <div className="floor-heading">
@@ -164,9 +236,13 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
       ) : (
         <ul className="place-list">{inside.places.slice(0, FIRST).map(item)}</ul>
       )}
-      {total > FIRST ? (
-        <button type="button" className="link-button view-all" onClick={() => setAll(!all)}>
-          {all ? t("showFewer") : t("viewAllN", { n: total >= 200 ? "200+" : total })}
+      {!filters && total > FIRST ? (
+        <button
+          type="button"
+          className="link-button view-all"
+          onClick={() => setFilters({ query: "", kind: null })}
+        >
+          {t("viewAllN", { n: total >= MAX_INSIDE ? `${MAX_INSIDE}+` : total })}
         </button>
       ) : null}
     </section>

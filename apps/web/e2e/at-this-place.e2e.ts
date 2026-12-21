@@ -139,6 +139,41 @@ test("the zoo's limited access stays separate from accessible toilets inside", a
   await expect(section).not.toContainText("Use the side gate");
 });
 
+test("a venue search combines name and category and survives Back from a result", async ({
+  page,
+}) => {
+  let requests = 0;
+  await page.route("**/api/search/inside?*", (route) => {
+    requests++;
+    return route.fulfill({ json: INSIDE });
+  });
+  await page.goto("/?place=4.885040,52.359843&name=Rijksmuseum&osm=w29989787&cat=tourism%3Dmuseum");
+  const section = page.locator(".at-this-place");
+  await section.getByRole("button", { name: "View all (6)" }).click();
+  const before = requests;
+  const search = section.getByRole("searchbox", { name: "Search by name here" });
+  const food = section.getByRole("button", { name: "Food and drink" });
+  const names = section.locator(".result-name");
+  await search.fill("school");
+  await expect(names).toHaveText(["Teekenschool"]);
+  await food.click();
+  await expect(section.getByRole("status")).toHaveText("No results");
+  await search.clear();
+  await expect(names).toHaveText(["Rijks", "Het Café", "Coffee Corner"]);
+  await search.fill("cafe");
+  await expect(names).toHaveText(["Het Café"]);
+  await expect(section.locator("h4")).toHaveText(["Floor 1"]);
+  expect(requests).toBe(before);
+  await names.click();
+  await expect(page.locator(".place-card h2")).toHaveText("Het Café");
+  await page.locator(".search-bar").getByRole("button", { name: "Back" }).click();
+  await expect(page.locator(".place-card h2")).toHaveText("Rijksmuseum");
+  await expect(search).toHaveValue("cafe");
+  await expect(food).toHaveAttribute("aria-pressed", "true");
+  await expect(names).toHaveText(["Het Café"]);
+  await expect(search).toBeInViewport();
+});
+
 test("no section for a place that isn't a venue, or when the geocoder can't answer", async ({
   page,
 }) => {

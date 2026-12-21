@@ -11,6 +11,7 @@ import type { LngLat } from "./lib/geo.ts";
 import type { NavigationLink } from "./lib/incoming.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
 import type { OutingSettings } from "./outing/outing.ts";
+import type { DirectoryFilters } from "./place/inside.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
 import type { TransitItinerary } from "./transit/motis.ts";
@@ -104,6 +105,9 @@ export interface AppState {
   fromAlongRoute?: boolean;
   /** The list being resumed, or the one immediately behind a result's card in history. */
   nearbyList?: NearbyList;
+  /** The venue directory to restore, or a result with its venue immediately behind it. */
+  directory?: DirectoryFilters;
+  fromDirectory?: boolean;
   /** The place card whose tags MapInteractions is looking up (a tapped map label). */
   lookingUp?: string;
   /**
@@ -212,6 +216,7 @@ export type Action =
       lookingUp?: true;
       fromAlongRoute?: true;
       fromNearby?: NearbyList;
+      fromDirectory?: true;
     }
   /** Close the card. A pending label only uncovers what was there before the tap. */
   | { type: "closePlace" }
@@ -482,6 +487,8 @@ function home(state: AppState): AppState {
     underLabel: _under,
     fromAlongRoute: _along,
     nearbyList: _nearby,
+    directory: _directory,
+    fromDirectory: _fromDirectory,
     anchor: _anchor,
     areaCenter: _area,
     areaFrom: _from,
@@ -586,6 +593,8 @@ export function reducer(state: AppState, action: Action): AppState {
         underLabel: { view, place, fromAlongRoute, nearbyList },
         fromAlongRoute: false,
         nearbyList: undefined,
+        directory: undefined,
+        fromDirectory: false,
       };
     }
     case "showPlace": {
@@ -604,6 +613,8 @@ export function reducer(state: AppState, action: Action): AppState {
         view: "place",
         place: action.place,
         fromAlongRoute: action.fromAlongRoute ?? false,
+        directory: undefined,
+        fromDirectory: action.fromDirectory ?? false,
         nearbyList: state.view === "category" ? action.fromNearby : undefined,
         ...(action.lookingUp ? { lookingUp: action.place.id } : {}),
       };
@@ -831,7 +842,8 @@ export function reducer(state: AppState, action: Action): AppState {
       if (from === "home" || ((from === "place" || from === "reach") && !rest.place))
         return home(rest);
       // A new card entry now follows the cancelled form, not the nearby list.
-      if (from === "place") return { ...rest, view: from, nearbyList: undefined };
+      if (from === "place")
+        return { ...rest, view: from, nearbyList: undefined, fromDirectory: false };
       return { ...rest, view: from };
     }
     case "stopMeasure": {
@@ -1030,6 +1042,8 @@ export function reducer(state: AppState, action: Action): AppState {
         view: action.snapshot.view,
         fromAlongRoute: action.snapshot.fromAlongRoute ?? false,
         nearbyList: action.snapshot.nearbyList,
+        directory: action.snapshot.directory,
+        fromDirectory: action.snapshot.fromDirectory ?? false,
         waypoints: action.snapshot.waypoints,
         mode: action.snapshot.mode,
         options,

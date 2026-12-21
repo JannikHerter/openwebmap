@@ -198,9 +198,9 @@ function SearchBar() {
 
   // Use the list's existing entry so browser Back doesn't reopen the card we just left.
   const closePlace = useCallback(() => {
-    if (state.nearbyList) window.history.back();
+    if (state.nearbyList || state.fromDirectory) window.history.back();
     else dispatch({ type: "closePlace" });
-  }, [state.nearbyList, dispatch]);
+  }, [state.nearbyList, state.fromDirectory, dispatch]);
 
   function goBack() {
     if (view === "place") return closePlace();
