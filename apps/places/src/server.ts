@@ -231,7 +231,7 @@ export function createApp(
   app.use("/v1/forecast", compress());
   app.use("/v1/imagery/sources", compress());
   app.use("/v1/street/*", compress());
-  const street = new StreetPictures(deps);
+  const street = new StreetPictures({ ...deps, warm: (src) => deps.images.warm(src) });
   const streetTiles = new StreetTiles(deps.userAgent);
   const reviews = new Reviews(deps.userAgent, deps.fetchJson, deps.reviewMirror);
   app.use("/v1/reviews", compress());
@@ -700,10 +700,16 @@ export function createApp(
       );
       return result.ok ? c.body(null, 204) : c.json({ error: "rejected" }, result.status);
     });
-    app.get("/v1/live/:id{[A-Za-z0-9_-]{16}}", (c) => {
+    app.get("/v1/live/:id{[A-Za-z0-9_-]{16}}", async (c) => {
       c.header("cache-control", "no-store");
-      const snapshot = live.shares.get(c.req.param("id"));
-      return snapshot ? c.json(snapshot) : c.json({ error: "ended" }, 404);
+      const id = c.req.param("id");
+      const after = c.req.method === "GET" ? c.req.query("after") : undefined;
+      if (after) await live.shares.waitForChange(id, after, c.req.raw.signal);
+      // Re-read after waking: a newer position or a stop may have won the race.
+      const snapshot = live.shares.get(id);
+      if (!snapshot) return c.json({ error: "ended" }, 404);
+      if (after && after === snapshot.version) return c.body(null, 204);
+      return c.json(snapshot);
     });
     app.delete("/v1/live/:id{[A-Za-z0-9_-]{16}}", (c) => {
       const result = live.shares.stop(c.req.param("id"), bearer(c.req.header("authorization")));
@@ -818,9 +824,9 @@ export function createApp(
   });
 
   /** An image through the cache: 404 if there is none, 503 if its server is too busy for us. */
-  const sendImage = async (c: Context, src: string, tile = false) => {
+  const sendImage = async (c: Context, src: string, kind?: "tile" | "ahead") => {
     const { signal } = c.req.raw;
-    const image = await deps.images.get(src, signal, tile).catch((err: unknown) => {
+    const image = await deps.images.get(src, signal, kind).catch((err: unknown) => {
       if (err instanceof UpstreamBusy) return err;
       return signal.aborted ? undefined : logUpstream("image", err);
     });
@@ -844,7 +850,7 @@ export function createApp(
       .tile({ collection, id }, Number(c.req.param("col")), Number(c.req.param("row")))
       .catch((err: unknown) => logUpstream("street", err));
     if (!src) return c.text("not found", 404);
-    return sendImage(c, src, true);
+    return sendImage(c, src, "tile");
   });
 
   app.get("/v1/image/:sig", async (c) => {
@@ -852,7 +858,8 @@ export function createApp(
     if (!verify(deps.secret, src, c.req.param("sig")) || !allowedSource(src)) {
       return c.text("forbidden", 403);
     }
-    return sendImage(c, src);
+    // the web app's next street photo, before anyone steps there (apps/web/src/street/ahead.ts)
+    return sendImage(c, src, c.req.header("x-ahead") ? "ahead" : undefined);
   });
 
   const imagery = deps.imagery;

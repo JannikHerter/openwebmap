@@ -667,9 +667,7 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
         buf.clear();
         rec.write(&mut buf);
         docs_out.write_all(&buf)?;
-        writer
-            .add_document(index_doc(&fields, p, d.f, id, &countries, &brand_classes))
-            .map_err(io::Error::other)?;
+        let mut doc = index_doc(&fields, p, d.f, id, &countries, &brand_classes);
         // reverse points: the document itself (not hidden streets) and its house numbers
         if d.f & store::F_HIDDEN == 0 {
             for (lon, lat) in std::iter::once((p.lon, p.lat)).chain(d.pts.iter().copied()) {
@@ -681,16 +679,31 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
         if let Some((first, count)) = d.h {
             hn_buf.resize(count as usize * store::HN_SIZE, 0);
             hn_file.read_exact_at(&mut hn_buf, first * store::HN_SIZE as u64)?;
+            let centre = store::tile(p.lon, p.lat, store::OFFLINE_ZOOM);
+            let mut other_cells = Vec::new();
             for i in 0..count as usize {
                 let h = HnRec::read(&hn_buf[i * store::HN_SIZE..(i + 1) * store::HN_SIZE]);
+                let (x, y) = store::tile(store::dec_coord(h.lon), store::dec_coord(h.lat), store::REV_ZOOM);
+                // Include named places too: their house belongs to this street even though
+                // they have no separate house-number entry in the reverse grid.
+                let shift = store::REV_ZOOM - store::OFFLINE_ZOOM;
+                let cell = (x >> shift, y >> shift);
+                if cell != centre {
+                    other_cells.push(cell);
+                }
                 if h.osm == store::HN_DOC_UNLINKED {
                     continue; // a named place's: the place has its own point
                 }
-                let (x, y) = store::tile(store::dec_coord(h.lon), store::dec_coord(h.lat), store::REV_ZOOM);
                 let r = store::REV_HN | (first as u32 + i as u32);
                 sc.push(format!("{:08x}", store::rev_cell(x, y)), format!("{},{},{r}", h.lon, h.lat))?;
             }
+            other_cells.sort_unstable();
+            other_cells.dedup();
+            for (x, y) in other_cells {
+                doc.add_text(fields.g, store::house_cell_term(x, y));
+            }
         }
+        writer.add_document(doc).map_err(io::Error::other)?;
         if let Some(k) = d.hs {
             hs_file.write_all_at(&id.to_le_bytes(), k * store::HN_STREET_SIZE as u64 + 4)?;
         }
@@ -811,6 +824,7 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     meta.rev_points = n_rev;
     meta.rev_cells = n_cells;
     meta.hn_streets = n_hn_streets;
+    meta.offline_zoom = store::OFFLINE_ZOOM;
     meta.parts = parts.count;
     meta.strings = strings.count;
     meta.countries = countries;

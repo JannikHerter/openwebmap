@@ -170,6 +170,12 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
         client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
 
+    // A held GET shouldn't take a slot from other calls. The relay can wait 12 s,
+    // longer than OkHttp's default 10 s read timeout. Keep the 15 s call deadline.
+    private val liveViewer by lazy {
+        client.newBuilder().dispatcher(okhttp3.Dispatcher()).readTimeout(15, TimeUnit.SECONDS).build()
+    }
+
     private suspend fun checkServer(base: String) {
         val context = currentCoroutineContext()
         val expected = context[RequestServer] ?: return
@@ -196,7 +202,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
             // Only the selected card. A list can request dozens of brief thumbnails.
             "/api/places/v1/media" -> if (query.any { it.first == "brief" }) client else foreground
             "/api/transit/v6/plan" -> planClient
-            else -> client
+            else -> if (path.startsWith("/api/places/v1/live/")) liveViewer else client
         }
         val request = Request.Builder().url(url(path, query, server)).header("Accept", "application/json")
         if (preferAsync) request.header("Prefer", "respond-async")

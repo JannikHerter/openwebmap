@@ -701,6 +701,7 @@ describe("opening the Bike tab after its time", () => {
     expect(await time()).toBe(trip.summary.time);
     const opened = await open(fromKey as RouteOptions);
     expect(sent).toHaveLength(1);
+    forgetTabRide();
     const asked = await open();
     expect(sent).toHaveLength(2);
     // the very same question, so the same answer
@@ -777,15 +778,13 @@ describe("opening the Bike tab after its time", () => {
     },
   );
 
-  it.each(["refreshed or changed trip", "other bike", "over a minute old", "rerouting"])(
+  it.each(["refreshed or changed trip", "other bike", "rerouting"])(
     "asks again: %s",
     async (why) => {
-      vi.useFakeTimers({ toFake: ["Date"] });
       const { sent, release } = router();
       release();
       await time();
       if (why === "refreshed or changed trip") forgetTabRide();
-      if (why === "over a minute old") vi.setSystemTime(Date.now() + 60_000);
       await open(
         { ...DEFAULT_ROUTE_OPTIONS, ...(why === "other bike" && { bikeType: "road" }) },
         why !== "rerouting",
@@ -794,28 +793,26 @@ describe("opening the Bike tab after its time", () => {
     },
   );
 
-  it("counts the minute from the search, not from opening the tab", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
-    const complete = structuredClone(trip) as typeof trip;
-    for (const leg of complete.legs) {
-      Object.assign(leg, { elevation: [42, 48, 45] });
-      for (const m of leg.maneuvers) Object.assign(m, { instruction: "Turn" });
-    }
-    vi.stubGlobal("fetch", async (input: string) =>
-      Response.json(
-        input.endsWith("/route")
-          ? { trip: complete, alternates: [{ trip: complete }] }
-          : { edges: [{ names: ["Canal"], length: complete.summary.length }] },
-      ),
-    );
+  it("keeps the ride as long as its time: later, after a change for the car, opened again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { sent, release } = router();
+    release();
     await time();
-    vi.setSystemTime(1_040_000);
-    const onReusable = vi.fn();
-    await fetchRoutes([cologne, bonn], "bicycle", DEFAULT_ROUTE_OPTIONS, undefined, undefined, {
-      openTab: true,
-      onReusable,
-    });
-    expect(onReusable).toHaveBeenCalledWith(expect.any(Array), 1_000_000);
+    vi.setSystemTime(Date.now() + 3_600_000);
+    const first = await open();
+    const forCar = { avoidTolls: true, avoidHighways: true, eco: true, vehicle: "truck" } as const;
+    expect(await open({ ...DEFAULT_ROUTE_OPTIONS, ...forCar })).toEqual(first);
+    expect(sent).toHaveLength(1);
+  });
+
+  // A ride that depends on the time or on live traffic could get old while its tab shows it.
+  it("asks for a ride without anything live", async () => {
+    const { sent, release } = router();
+    release();
+    await time();
+    const body = JSON.parse(sent[0] as string);
+    expect(body).not.toHaveProperty("date_time");
+    expect(body.costing_options.bicycle).not.toHaveProperty("speed_types");
   });
 
   it.each([

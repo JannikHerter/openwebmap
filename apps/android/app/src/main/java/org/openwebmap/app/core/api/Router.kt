@@ -1581,11 +1581,15 @@ class Router(
         roadBreakdownOf(pieces.mapIndexed { i, edges -> offsets[i] to edges!! }, route.costing)
     }
 
-    /** Speed limits along a route (motorised modes), in metres along it. */
-    suspend fun speedLimits(route: Route): List<SpeedLimitSpan> {
+    /**
+     * Speed limits in metres along the route. Navigation can use each prefix right away:
+     * even if matched pieces overlap, speedLimitAt always takes the first matching span.
+     */
+    suspend fun speedLimits(route: Route, onLimits: ((List<SpeedLimitSpan>) -> Unit)? = null): List<SpeedLimitSpan> {
         val out = ArrayList<SpeedLimitSpan>()
         var offset = 0.0
-        for (points in chunkShape(route.shape)) {
+        val chunks = chunkShape(route.shape)
+        for ((i, points) in chunks.withIndex()) {
             val data = try {
                 trace(
                     "trace_attributes",
@@ -1599,7 +1603,12 @@ class Router(
             } catch (_: ApiException) {
                 null
             }
-            out += speedLimitSpans(data?.edges.orEmpty(), offset)
+            currentCoroutineContext().ensureActive()
+            val spans = speedLimitSpans(data?.edges.orEmpty(), offset)
+            out += spans
+            // A snapshot: later answers mustn't change a list already in use.
+            if (i == chunks.lastIndex) onLimits?.invoke(out)
+            else if (spans.isNotEmpty()) onLimits?.invoke(out.toList())
             // the next piece starts where it starts on the route, not where the matched edges
             // of this one add up to
             offset += lineLength(points)
