@@ -287,6 +287,7 @@
   "hotelStarsSuperior_few": "{n} نجوم سوبيريور",
   "hotelStarsSuperior_many": "{n} نجمة سوبيريور",
   "hotelStarsSuperior_other": "{n} نجمة سوبيريور",
+  "mealForOne": "وجبة لشخص واحد ≈ ⁦{range} €⁩",
   "avoidPlannedImpossible": "لا يمكن تجنّب الإغلاقات المخطط لها في هذه الرحلة: هذا هو المسار العادي.",
   "avoidedPlanned_zero": "لا يتجنّب أي إغلاق مخطط له",
   "avoidedPlanned_one": "يتجنّب إغلاقًا واحدًا مخططًا له",

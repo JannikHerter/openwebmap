@@ -255,6 +255,7 @@
   "hotelStars_other": "{n} Sterne",
   "hotelStarsSuperior_one": "{n} Stern Superior",
   "hotelStarsSuperior_other": "{n} Sterne Superior",
+  "mealForOne": "Essen pro Person ≈ {range} €",
   "avoidPlannedImpossible": "Die geplanten Sperrungen lassen sich auf dieser Fahrt nicht umfahren: Das ist die normale Route.",
   "avoidedPlanned_one": "Umfährt {n} geplante Sperrung",
   "avoidedPlanned_other": "Umfährt {n} geplante Sperrungen",

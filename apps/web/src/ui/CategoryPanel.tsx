@@ -45,6 +45,7 @@ import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { withPart } from "../map/poiFilter.ts";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
+import { MealPriceLabel } from "../place/MealPriceLabel.tsx";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
 import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
@@ -1424,6 +1425,7 @@ export function CategoryPanel() {
                     {detail ? `${detail} · ` : ""}
                     {formatDistance(p.distance)}
                   </span>
+                  <MealPriceLabel place={p} />
                   <OpenLine state={openStates.get(p.id)} />
                   {parking.get(p.id) ? (
                     <span

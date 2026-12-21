@@ -12,6 +12,7 @@ import { t } from "../lib/i18n.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { routePosition } from "../nav/gps.ts";
+import { MealPriceLabel } from "../place/MealPriceLabel.tsx";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { AddressText } from "../ui/AddressText.tsx";
@@ -675,6 +676,7 @@ export function PlaceInput({
                       .flatMap((part, i) => (i ? [" · ", part] : [part]))}
                   </div>
                 ) : null}
+                <MealPriceLabel place={place} />
               </div>
             </div>
           ))}

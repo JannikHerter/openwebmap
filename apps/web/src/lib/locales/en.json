@@ -255,6 +255,7 @@
   "hotelStars_other": "{n} stars",
   "hotelStarsSuperior_one": "{n} star superior",
   "hotelStarsSuperior_other": "{n} stars superior",
+  "mealForOne": "Meal for one ≈ €{range}",
   "avoidPlannedImpossible": "The planned closures can't be avoided on this trip: this is the normal route.",
   "avoidedPlanned_one": "Avoids {n} planned closure",
   "avoidedPlanned_other": "Avoids {n} planned closures",

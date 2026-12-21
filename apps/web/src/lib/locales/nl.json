@@ -255,6 +255,7 @@
   "hotelStars_other": "{n} sterren",
   "hotelStarsSuperior_one": "{n} ster superior",
   "hotelStarsSuperior_other": "{n} sterren superior",
+  "mealForOne": "Maaltijd per persoon ≈ € {range}",
   "avoidPlannedImpossible": "De geplande afsluitingen zijn op deze rit niet te vermijden: dit is de normale route.",
   "avoidedPlanned_one": "Vermijdt {n} geplande afsluiting",
   "avoidedPlanned_other": "Vermijdt {n} geplande afsluitingen",

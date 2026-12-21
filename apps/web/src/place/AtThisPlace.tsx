@@ -10,6 +10,7 @@ import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { mapPadding } from "../ui/layout.ts";
 import { groupByFloor, type Inside, isVenue, levelsOfPlace, placesInside } from "./inside.ts";
+import { MealPriceLabel } from "./MealPriceLabel.tsx";
 import { OpenLine } from "./OpenLine.tsx";
 import { evaluateOpenStates, type OpenState } from "./openingHours.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
@@ -119,6 +120,7 @@ export function AtThisPlace({ place }: { place: Place }) {
           <span>
             <span className="result-name">{p.name}</span>
             {detail ? <span className="result-address">{detail}</span> : null}
+            <MealPriceLabel place={p} />
             <OpenLine state={open.get(p.id)} />
           </span>
         </button>

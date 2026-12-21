@@ -28,6 +28,7 @@ import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx
 import { AtThisPlace } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, telUrl } from "./address.ts";
+import { MealPriceLabel } from "./MealPriceLabel.tsx";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
@@ -250,6 +251,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
             {place.isPin ? t("droppedPin") : place.name}
           </h2>
           {subtitle ? <p className="muted">{subtitle}</p> : null}
+          <MealPriceLabel place={place} card />
           {place.isPin ? (
             <>
               {/* where it is, not only coordinates */}

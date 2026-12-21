@@ -594,6 +594,21 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.meal-price {
+  display: block;
+  font-size: 0.9em;
+}
+
+.meal-price small {
+  color: var(--fg-muted);
+  white-space: nowrap;
+}
+
+.place-header .meal-price small {
+  display: block;
+  white-space: normal;
+}
+
 /* --- home -------------------------------------------------------------------- */
 
 /* category chips beside the search bar: to its right on desktop (over the map, outside the

@@ -255,6 +255,7 @@
   "hotelStars_other": "{n} yıldızlı",
   "hotelStarsSuperior_one": "{n} yıldızlı superior",
   "hotelStarsSuperior_other": "{n} yıldızlı superior",
+  "mealForOne": "Kişi başı yemek ≈ {range} €",
   "avoidPlannedImpossible": "Bu yolculukta planlı kapanmalardan kaçınılamıyor: gösterilen normal güzergâhtır.",
   "avoidedPlanned_one": "{n} planlı kapanmadan kaçınır",
   "avoidedPlanned_other": "{n} planlı kapanmadan kaçınır",

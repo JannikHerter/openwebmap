@@ -14,16 +14,17 @@ The sources in this table are fetched by `apps/places` and handed to the browser
 | Street photos (second source) | Wikimedia Commons files with `{{Pano360}}` (search `hastemplate:Pano360 nearcoord:`) | the file's licence (CC BY-SA, CC0…), shown per picture | Only when Panoramax has no 360° picture near the point: 2:1 files with a camera location within 30 m, else 150 m, compete with Panoramax's flat picture. Served as the 3840 px thumbnail through the image proxy; no heading, no neighbours, no tiles |
 | Street photo coverage | Panoramax vector tiles (`api.panoramax.xyz/api/map/{z}/{x}/{y}.mvt`, all instances; OSM-FR's `panoramax.openstreetmap.fr/api/map` when it fails) | as above | The "Street photos" map layer: sequences and pictures, z10–15, only tiles in our region; cached (LRU), 4 requests at a time |
 
-## Restaurant prices on Android
+## Restaurant prices on web and Android
 
-The Android app bundles a small selection of English Wikivoyage estimates. Its
+The web and Android apps bundle a small selection of English Wikivoyage estimates. The
 [listing guide](https://en.wikivoyage.org/wiki/Wikivoyage:Listings#Template_parameters)
 defines the `eat` price as a complete meal for one. The year shown is the listing's
 `lastedit` (when a contributor checked it). These are estimates, and the app hides them
 after two years. No search or location goes to Wikivoyage. The result row names the
 guide and the card links to the revision and licence.
 
-To refresh [MealPrice.kt](../../apps/android/app/src/main/java/org/openwebmap/app/core/place/MealPrice.kt),
+To refresh [mealPrice.ts](../../apps/web/src/place/mealPrice.ts) and
+[MealPrice.kt](../../apps/android/app/src/main/java/org/openwebmap/app/core/place/MealPrice.kt) together,
 use the [English Wikivoyage dump](https://dumps.wikimedia.org/enwikivoyage/latest/)
 (`pages-articles.xml.bz2`) or the [MediaWiki revisions API](https://en.wikivoyage.org/w/api.php?action=help&modules=query%2Brevisions).
 Check the latest revision's Eat section for a dated `{{eat}}` listing with a whole-euro
@@ -32,6 +33,7 @@ price bands. Match the restaurant by name and address, website or coordinates in
 geocoder, then record its OSM type, ID and current name along with the range, check date
 and revision ID. Check both the node and the outline when both represent the same
 restaurant (Brauhaus Lasser). A name change suppresses the estimate until rechecked.
+The web unit tests check that both apps ship the same listings.
 
 The ranges and dates are adapted from English Wikivoyage contributors under
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Each revision ID gives

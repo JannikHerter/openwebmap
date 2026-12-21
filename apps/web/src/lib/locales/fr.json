@@ -255,6 +255,7 @@
   "hotelStars_other": "{n} étoiles",
   "hotelStarsSuperior_one": "{n} étoile supérieur",
   "hotelStarsSuperior_other": "{n} étoiles supérieur",
+  "mealForOne": "Repas par personne ≈ {range} €",
   "avoidPlannedImpossible": "Les fermetures prévues ne peuvent pas être évitées sur ce trajet : voici l'itinéraire normal.",
   "avoidedPlanned_one": "Évite {n} fermeture prévue",
   "avoidedPlanned_other": "Évite {n} fermetures prévues",
