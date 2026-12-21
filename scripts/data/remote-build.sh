@@ -80,7 +80,8 @@
 #                search routing overlays transit); only their results are fetched and swapped.
 #                overture: the Overture places for search are fetched too, for the serve
 #                host's next search import (this run's started before the build: it takes
-#                the previous run's; SEARCH_ON=build takes this run's)
+#                the previous run's; SEARCH_ON=build takes this run's); the church names of
+#                worship likewise
 #   TILES_ON     where the tiles and terrain steps run: serve (default: the tiles phase on
 #                the serve host) or build (built with the rest and fetched, as before)
 #   SEARCH_ON    where the search step runs: serve (default: the search phase on the serve
@@ -714,6 +715,8 @@ transfers() {
   # the Overture places for the search import (build-overture.sh; the map's are in
   # overlays.pmtiles)
   if built overture; then echo "files overture/search overture/search"; fi
+  # the church names, for the same import (build-worship-names.sh)
+  if built worship; then echo "files worship/names worship/names"; fi
   if has transit; then
     echo "files transit/feeds transit/feeds"
     echo "dir $TRANSIT_BUILD_DATA $TRANSIT_DATA.next"

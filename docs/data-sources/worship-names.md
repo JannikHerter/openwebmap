@@ -3,8 +3,8 @@
 In 2026-12 our region had 111,000 places of worship in OSM, 20,592 of them without a name, half
 of those in Austria, Bavaria and Baden-Württemberg. The map draws a church only with its
 name, so those were missing. `scripts/data/build-worship-names.sh` looks the names up in other
-sources; the 5,035 it finds a name for are on the map like any other church. The rest stay
-hidden.
+sources; the 5,035 it finds a name for are on the map and in the search like any other church.
+The rest stay hidden.
 
 A name in OSM always wins. The best fix for a missing one is still to add it to OSM: the next
 data update takes it from there.
@@ -78,8 +78,19 @@ Raphael", "Pauluskirche" and "St. Paul").
 
 ## Where it goes
 
-- `data/worship/names/names.jsonl`: `{"osm":"W636356712","name":"Kapelle St. Erhard","source":"de-bw"}`.
+- `data/worship/names/names.jsonl`:
+  `{"osm":"W636356712","name":"Kapelle St. Erhard","source":"de-bw","lon":9.4022408,"lat":48.2333197}`,
+  with `wikidata` when OSM has one.
 - `build-overlays.sh` gives it to `extra-pois.ts`, which adds those churches to our POI layer
   (`pois_extra` on the map, from zoom 16; the Android app's offline regions too).
+- `import-geocoder.sh` gives it to `geocoder build --names` (`apps/geocoder/src/names.rs`). A
+  church the Photon dumps have without a name gets it. Most aren't in the dumps at all (1,834 of
+  5,035 are), because Nominatim leaves out what has neither a name nor an address: those are
+  added, with the town, district and postcode of the nearest place in the dump, at most about
+  5 km away. In a test build of Austria the search found all 611 churches named by OSM's
+  `wikidata=*`, 610 of them as the first result.
+- The search index is built on the serving box, from the names of the last run
+  (`remote-build.sh` copies them there): a new name is on the map a month before it is found,
+  as with the Overture places.
 - `update-region.sh` runs it as the step `worship`, after the OSM download and before the
-  overlays. If it fails, the last names stay in use and the summary says STALE.
+  overlays and the search import. If it fails, the last names stay in use and the summary says STALE.

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Names for the places of worship OSM has without one, from Wikidata and the official monument
 # lists (docs/data-sources/worship-names.md). Writes
-#   data/worship/names/names.jsonl   {osm, name, source}, one a line: read by build-overlays.sh
-#                                    (the map)
+#   data/worship/names/names.jsonl   {osm, name, source, lon, lat, wikidata?}, one a line: read
+#                                    by build-overlays.sh (the map) and import-geocoder.sh
+#                                    (the search)
 #   data/worship/sources/            the sources as downloaded, kept for a month; one that can't
 #                                    be reached keeps its previous download
 # Licence: a derivative database of OSM, ODbL, with the sources' credits.

@@ -7,8 +7,8 @@
 #        - basemap tiles extract        (network, starts right away — needs no OSM)
 #        - the Overture places OSM lacks (~5 min, ≤ 4 GB, build-overture.sh): the search
 #          import and our own tiles wait for it (it runs while routing builds)
-#        - names for the churches OSM has none for (~2 min, build-worship-names.sh): our own
-#          tiles wait for it
+#        - names for the churches OSM has none for (~2 min, build-worship-names.sh): the search
+#          import and our own tiles wait for it
 #        - terrain extract (Mapterhorn)  (network, ~1.5 GB, kept for 90 days)
 #        - search index import          (download-addresses.sh, then import-geocoder.sh:
 #                                        ~25 min, ≤ 6 GB; or Photon's
@@ -120,6 +120,7 @@ search_step() {
     }
   fi
   waits_for overture
+  waits_for worship
   "$SEARCH_IMPORT"
 }
 has search && run_bg search search_step

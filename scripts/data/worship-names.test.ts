@@ -136,8 +136,8 @@ describe("matchNames", () => {
   it("names a shrine only by its own entry, and never what has a name", () => {
     const entries = [entry("Kapelle St. Anna", north(1), { qid: "Q1" })];
     expect(matchNames([place("N1", north(0), { shrine: true })], entries)).toEqual([]);
-    expect(matchNames([place("N1", north(0), { shrine: true, qid: "Q1" })], entries)).toEqual([
-      { osm: "N1", name: "Kapelle St. Anna", source: "wikidata" },
+    expect(matchNames([place("N1", [9, 48], { shrine: true, qid: "Q1" })], entries)).toEqual([
+      { osm: "N1", name: "Kapelle St. Anna", source: "wikidata", lon: 9, lat: 48, wikidata: "Q1" },
     ]);
     expect(matchNames([place("N1", north(0), { named: true, qid: "Q1" })], entries)).toEqual([]);
   });
