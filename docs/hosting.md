@@ -437,7 +437,7 @@ after 2 min; no manual step (Docker and the containers start by themselves:
 Our own services and the web app reach the box as **images that CI built**, not as builds
 on the box (which would compile Rust and bundle the app next to the running services).
 
-- **What CI does** (`.github/workflows/ci.yml`, job `images`): for every commit on main that
+- **What CI does** (`.github/workflows/ci.yml`, job `publish-images`): for every commit on main that
   passed the checks, `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
   `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla
   memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app

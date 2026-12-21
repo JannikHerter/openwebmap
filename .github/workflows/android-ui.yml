@@ -3,10 +3,13 @@
 # target Android. They answer the server from recorded files, so no stack is needed
 # (docs/android.md#tests).
 #
-# A workflow of its own so it runs only when the app changes: the jobs take 8 and 11 minutes,
+# A workflow of its own so it runs only when the app changes: the jobs take 16 and 21 minutes,
 # and nothing outside apps/android goes into the UI tests (the map styles are copied in with
 # `export-native-style`). The app's lint, JVM tests and build run in ci.yml on every change.
-# To run it anyway: Actions → Android UI tests → Run workflow.
+#
+# A pull request runs the phone only, main both: the account runs 20 jobs at once, and the
+# required checks wait in the same queue (docs/development.md#ci-runners). For both on a
+# branch: Actions → Android UI tests → Run workflow.
 name: Android UI tests
 
 on:
@@ -35,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: [phone, tablet]
+        device: ${{ fromJSON(github.event_name == 'pull_request' && '["phone"]' || '["phone","tablet"]') }}
     steps:
       - uses: actions/checkout@v7
       # the emulator needs hardware virtualisation, which the runner has but doesn't hand out
