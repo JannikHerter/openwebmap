@@ -30,7 +30,7 @@ import {
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
 import { defaultLimits, type RateLimiter } from "./limits.ts";
-import type { CorridorKind, OfflineCorridors } from "./offline-corridor.ts";
+import { type CorridorKind, layoutTag, type OfflineCorridors } from "./offline-corridor.ts";
 import type { OfflineFiles } from "./offline-files.ts";
 
 export { clientKey, isPrivateAddress };
@@ -345,7 +345,7 @@ export function createApp(
     if (corridors) {
       app.get("/v1/offline/corridor/:file", limited(limits.lookups), async (c) => {
         const m = /^([0-9a-z-]+)\.json$/.exec(c.req.param("file"));
-        const info = m ? await corridors.info(m[1] as string) : null;
+        const info = m ? await corridors.info(m[1] as string, c.req.query("layout") === "1") : null;
         // (another build tomorrow: never from a cache)
         if (!info) return c.json({ error: "no such area" }, 404, { "cache-control": "no-cache" });
         return c.json(info, 200, { "cache-control": "no-cache" });
@@ -363,10 +363,13 @@ export function createApp(
         });
         if (!recipe) return c.text("Not found", 404);
         const name = `${cells}.${built}.${kind}`;
+        const tag = c.req.query("layout") === "1" && layoutTag(name, recipe);
         if (env.incoming.method === "HEAD") {
           const { status, headers } = await offline.head(name, env.incoming, recipe);
+          if (tag) headers["X-Corridor-Layout"] = tag;
           return new Response(null, { status, headers });
         }
+        if (tag) env.outgoing.setHeader("X-Corridor-Layout", tag);
         await offline.serveRecipe(name, recipe, env.incoming, env.outgoing);
         return RESPONSE_ALREADY_SENT;
       });
