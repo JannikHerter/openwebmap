@@ -5,7 +5,7 @@
 #
 # A workflow of its own so it runs only when the app changes: the jobs take 16 and 21 minutes,
 # and nothing outside apps/android goes into the UI tests (the map styles are copied in with
-# `export-native-style`). The app's lint, JVM tests and build run in ci.yml on every change.
+# `export-native-style`). The app's lint, JVM tests and build run in ci.yml.
 #
 # A pull request runs the phone only, main both: the account runs 20 jobs at once, and the
 # required checks wait in the same queue (docs/development.md#ci-runners). For both on a
@@ -31,6 +31,14 @@ on:
 
 permissions:
   contents: read
+
+# A PR's newer push cancels its older run. On main a run that has started finishes, and of those
+# waiting for it GitHub keeps only the newest: it tests the merges in between too
+# (docs/development.md#ci-runners). Runs by hand have groups of their own: two on one commit can
+# ask for different tests.
+concurrency:
+  group: android-ui-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   android-ui:

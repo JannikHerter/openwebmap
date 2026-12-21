@@ -8,6 +8,8 @@ on:
 permissions:
   contents: read
 
+# On a pull request into main, `geocoder`, `android` and `images` end early when it changes
+# nothing they check (scripts/ci/skip-unchanged.sh). On main every job does its work.
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -50,29 +52,17 @@ jobs:
       # built app served through the real gateway config (Docker is available on ubuntu runners)
       - run: scripts/ci/smoke-gateway.sh
 
-  # These flows supply their own search answers or recent places. Exercise
-  # both layouts without downloading the regional data or starting the stack.
-  web-smoke:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @openwebmap/web exec playwright install --with-deps chromium
-      - run: |
-          pnpm --filter @openwebmap/web test:e2e e2e/keyboard.e2e.ts \
-            -g 'typing straight after choosing a start|pasting, returning to cached suggestions' --workers=1
-
   # The geocoder's Rust unit tests (locally: pnpm --filter @openwebmap/geocoder test:rust).
   geocoder:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - id: changed
+        run: scripts/ci/skip-unchanged.sh apps/geocoder
       - uses: actions/cache@v6
+        if: steps.changed.outputs.skip != 'true'
         with:
           path: |
             ~/.cargo/registry
@@ -85,6 +75,7 @@ jobs:
           key: geocoder-${{ runner.os }}-${{ hashFiles('apps/geocoder/Cargo.lock') }}
           restore-keys: geocoder-${{ runner.os }}-
       - run: cargo test --release --locked
+        if: steps.changed.outputs.skip != 'true'
         working-directory: apps/geocoder
 
   # The Android app: lint (warnings are errors), JVM tests (core logic, Android Auto screens),
@@ -93,9 +84,19 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       apk-bytes: ${{ steps.apk.outputs.bytes }}
+      skipped: ${{ steps.changed.outputs.skip }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # the files outside apps/android are what its JVM tests read
+      - id: changed
+        run: |
+          scripts/ci/skip-unchanged.sh apps/android apps/web/src/search/intent-cases.json \
+            apps/web/src/search/fixtures/plus-codes apps/geocoder/testdata/text-vectors.json \
+            scripts/data/pack-routing.py
       - uses: actions/setup-java@v6
+        if: steps.changed.outputs.skip != 'true'
         with:
           distribution: temurin
           java-version: 21
@@ -112,6 +113,7 @@ jobs:
       # without a change of those files (a new task below), raise the number in front (ui1:
       # the UI tests' downloads).
       - uses: gradle/actions/setup-gradle@v5
+        if: steps.changed.outputs.skip != 'true'
         env:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
@@ -121,9 +123,11 @@ jobs:
       # Many Requests) is tried 6 times over ~2.5 min instead of 3 times over 3 s, as in
       # android-ui.yml (Gradle's ErrorHandlingModuleComponentRepository reads them).
       - run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
+        if: steps.changed.outputs.skip != 'true'
         working-directory: apps/android
       # the APK's size, for the budgets job
       - id: apk
+        if: steps.changed.outputs.skip != 'true'
         run: echo "bytes=$(stat -c %s apps/android/app/build/outputs/apk/debug/app-debug.apk)" >> "$GITHUB_OUTPUT"
 
   # Performance budgets: sizes and counts that don't depend on time, so a commit gives the same
@@ -152,8 +156,11 @@ jobs:
           key: perf-budgets-${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
       - run: |
           mkdir -p .perf
-          node scripts/ci/perf-budgets.ts --all --apk-bytes "$APK_BYTES" --baseline .perf/main.json --out .perf/metrics.json
+          node scripts/ci/perf-budgets.ts --all --apk-bytes "$APK_BYTES" --baseline .perf/main.json --out .perf/metrics.json \
+            ${ANDROID_SKIPPED:+--without android.apk.debug}
         env:
+          # the pull request doesn't touch the app: there is no APK to measure
+          ANDROID_SKIPPED: ${{ needs.android.outputs.skipped }}
           APK_BYTES: ${{ needs.android.outputs.apk-bytes }}
       # main's numbers, also when over a budget: the PR that fixes it compares with them
       - if: ${{ !cancelled() && github.event_name == 'push' }}
@@ -164,11 +171,12 @@ jobs:
           path: .perf/main.json
           key: perf-budgets-${{ github.sha }}
 
-  # The images of our services and of the gateway with the web app in it. Every run builds
-  # them (a workspace package missing from a Dockerfile shows up here, not on the serve host)
-  # and checks the gateway image: a pull request in this job, main in publish-images. This one
-  # waits for no other job: with every runner busy a job that `needs` another queues a second
-  # time, behind everything that came in meanwhile (2.5 h more on 2026-12-20).
+  # The images of our services and of the gateway with the web app in it. A pull request that
+  # changes what goes into them builds them in this job, main always in publish-images (a
+  # workspace package missing from a Dockerfile shows up here, not on the serve host), and both
+  # check the gateway image. This one waits for no other job: with every runner busy a job that
+  # `needs` another queues a second time, behind everything that came in meanwhile (2.5 h more
+  # on 2026-12-20).
   images:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -177,13 +185,23 @@ jobs:
     steps:
       - &images-checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # what the Dockerfiles copy, and the scripts below (never skips in publish-images)
+      - &images-changed
+        id: changed
+        run: |
+          scripts/ci/skip-unchanged.sh apps ':!apps/android' packages infra scripts/ci .dockerignore \
+            package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json
       # ghcr.io wants lower case, and the owner's name may not be
       - &images-name
         run: echo "IMAGES=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
       - &images-build
         run: scripts/ci/build-images.sh "$IMAGES" "$GITHUB_SHA"
+        if: steps.changed.outputs.skip != 'true'
       - &images-smoke
         run: GATEWAY_IMAGE="$IMAGES/gateway:$GITHUB_SHA" scripts/ci/smoke-gateway.sh
+        if: steps.changed.outputs.skip != 'true'
 
   # A commit on main that passed the jobs above is pushed as
   # ghcr.io/<owner>/<repo>/<service>:<commit>, for hosts that pull instead of building
@@ -198,6 +216,7 @@ jobs:
     env: *images-env
     steps:
       - *images-checkout
+      - *images-changed
       - *images-name
       - *images-build
       - *images-smoke

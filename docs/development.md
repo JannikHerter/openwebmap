@@ -294,7 +294,7 @@ memory after a job releases its slot.
   script takes an Android slot automatically. Different worktrees can each need a Kotlin
   compiler with over 1 GiB of resident memory, even for a single test.
 - **Leave to CI what CI runs.** `./gradlew :app:lintDebug :app:testDebugUnitTest
-  :app:assembleDebug` is CI's `android` job, on every PR: push (a draft PR when the change
+  :app:assembleDebug` is CI's `android` job, on every PR that changes the app: push (a draft PR when the change
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
@@ -393,6 +393,13 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   merge, the fix is yours.
 - **`images`** waits for no other job on a pull request. On main `publish-images` builds,
   checks and pushes them after `check` and `geocoder` passed.
+- **`geocoder`, `android` and `images`** end within seconds on a pull request into main that
+  changes nothing they check: they are required, so they always start. Each lists its paths in
+  `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a file outside them, add
+  it there. On main all of them do their work, so a path missing from a list shows up there.
+- **The web e2e suite and the Android UI tests on main** run one at a time, and the next run
+  is for the newest merge. The ones in between show as cancelled, which is no failure. If a run
+  fails and the last green one is several merges back, look at all of them.
 
 Before adding a job, look at what it takes per push and how often it finds something the
 others don't.
@@ -703,7 +710,7 @@ budget and the change against main's commit the PR builds on.
 | `web.embed.initial` | the embedded map's page (`embed.html`), which should load none of the app's UI |
 | `map.style.bytes`, `map.style.android.bytes` | the style MapLibre parses and compiles in every worker, the web map's and the Android app's (docs/map-style.md) |
 | `map.style.layers`, `map.style.layers.all` | the style's layers, by default and with every map layer switched on |
-| `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't) |
+| `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't). Left out on a pull request that doesn't change the app |
 
 The first load is an English visitor's: in another language the app also waits for that
 language's dictionary (about 15 kB more), which grows in step with the English texts.

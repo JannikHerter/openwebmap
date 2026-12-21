@@ -84,7 +84,7 @@ pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests 
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
 pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
-(cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR)
+(cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR that changes it)
 apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ tests without Gradle, queues automatically on a cache miss
 apps/android/scripts/light-avd.sh                  # prepare the small OWM_Light_API_30 phone for the Device panel
 apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
@@ -198,7 +198,7 @@ then every thread pays for reruns and a fix of its own.
   traffic write stats).
 - Live traffic in routing: compare `/route` with and without `speed_types: [... "current"]`
   on a road with an active closure (see `docs/data-sources/traffic.md#verifying`).
-- Android app: the three Gradle tasks above are CI's `android` job, which runs on every PR.
+- Android app: the three Gradle tasks above are CI's `android` job, on every PR that changes the app.
   Don't queue them on this machine: push to your PR (a draft PR if it isn't ready) and read
   CI's result; use `core-test.sh` for `core/` while you work. Run Gradle here only to debug
   a failure CI reported, and then only that task or test class. Then the UI tests on a
