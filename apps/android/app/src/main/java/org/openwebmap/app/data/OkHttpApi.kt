@@ -22,6 +22,7 @@ import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.SlowSearch
 import org.openwebmap.app.core.offline.AreaRange
 import org.openwebmap.app.core.offline.AreaRanges
 import org.openwebmap.app.map.ArchiveVersions
@@ -46,6 +47,12 @@ internal fun contentRange(header: String?): ContentRange? {
     if (end < start) return null
     return ContentRange(start, end, m.groupValues[3].toLongOrNull())
 }
+
+/**
+ * How long the search for a far ride or walk may take: the router needs up to 16 s for one
+ * alone, and longer while others search (web: valhalla.ts `SLOW_SEARCH_TIMEOUT_MS`).
+ */
+private const val SLOW_SEARCH_TIMEOUT_S = 45L
 
 /** How long a public transport plan may take (the server's own budget, and some). */
 private const val TRANSIT_PLAN_TIMEOUT_S = 45L
@@ -216,8 +223,15 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
             Request.Builder().url(url(path, emptyList()))
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build(),
-            if (path == "/api/route/route" || path == "/api/route/optimized_route") foreground else client,
+            clientFor(path),
         )
+
+    /** The client a POST to `path` goes through: its slots and its deadlines. */
+    internal suspend fun clientFor(path: String): OkHttpClient = when {
+        path == "/api/route/route" && currentCoroutineContext()[SlowSearch] != null -> slowSearches
+        path == "/api/route/route" || path == "/api/route/optimized_route" -> foreground
+        else -> client
+    }
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
         val builder = Request.Builder().url(url(path, emptyList(), server ?: baseUrl())).header("Accept", "application/json")
@@ -507,6 +521,15 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         refusePacked(to, note)
     } catch (_: IOException) {
         false
+    }
+
+    /**
+     * For a far ride or walk ([SlowSearch]): the router sends nothing until it has the whole
+     * answer. The others' 15 s for the call, and OkHttp's 10 s for a read (the wait for the
+     * answer's first byte), would give up on routes the server finds.
+     */
+    private val slowSearches by lazy {
+        foreground.newBuilder().callTimeout(SLOW_SEARCH_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(SLOW_SEARCH_TIMEOUT_S, TimeUnit.SECONDS).build()
     }
 
     /**

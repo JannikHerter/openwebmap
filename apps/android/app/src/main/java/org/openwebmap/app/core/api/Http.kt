@@ -1,5 +1,7 @@
 package org.openwebmap.app.core.api
 
+import kotlin.coroutines.CoroutineContext
+
 /**
  * The few HTTP calls the app makes, all to the OpenWebMap gateway (one origin, like the web
  * app). Paths start with "/api/…". Implementations give every request a deadline and cancel
@@ -87,3 +89,11 @@ open class HttpResponse(
 
 /** A request that got no usable answer (no connection, timeout, an error status). */
 class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/**
+ * In the context of a route request for a far ride or walk (Router.kt `isSlowSearch`): the
+ * router may need longer for it than the usual deadline, so the request gets a longer one.
+ */
+object SlowSearch : CoroutineContext.Element, CoroutineContext.Key<SlowSearch> {
+    override val key get() = this
+}

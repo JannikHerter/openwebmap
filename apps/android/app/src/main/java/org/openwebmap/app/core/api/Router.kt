@@ -8,6 +8,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -699,6 +700,17 @@ fun hasSteps(route: Route): Boolean = route.maneuvers.any { it.type in STEPS }
 
 private fun tripHasSteps(trip: VTrip) = trip.legs.any { leg -> leg.maneuvers.any { it.type in STEPS } }
 
+/**
+ * From this far on (straight line) a bike or walking search can need longer than the usual
+ * deadline: up to 16 s alone on openwebmap.org (web: valhalla.ts `SLOW_SEARCH_M`, with the
+ * measurements).
+ */
+private const val SLOW_SEARCH_M = 100_000.0
+
+/** Whether the router may need longer than the usual deadline for this trip (never by car). */
+internal fun isSlowSearch(mode: TravelMode, waypoints: List<LngLat>): Boolean =
+    mode != TravelMode.CAR && lineLength(waypoints) > SLOW_SEARCH_M
+
 // Auto waits for these details before enabling Start. Include any retries in one budget.
 private const val ROUTE_DETAIL_WAIT_MS = 5_000L
 
@@ -834,8 +846,11 @@ class Router(
                 }
             }
         }
-        val res = try {
+        suspend fun post() =
             if (purpose.serverOnly) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
+        val res = try {
+            // a far ride or walk: with the time the router needs for it (OkHttpApi `slowSearches`)
+            if (isSlowSearch(mode, waypoints)) withContext(SlowSearch) { post() } else post()
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }

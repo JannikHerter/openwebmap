@@ -14,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.openwebmap.app.core.api.SlowSearch
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -59,6 +60,25 @@ class ForegroundRequestsTest {
             }
         } finally {
             server.stop(0)
+        }
+    }
+
+    @Test
+    fun `a far ride or walk may take the router 45 seconds, every other route 15 with 10 for the first byte`() {
+        val api = OkHttpApi { "http://127.0.0.1:1" }
+        runBlocking {
+            val route = api.clientFor("/api/route/route")
+            val slow = withContext(SlowSearch) { api.clientFor("/api/route/route") }
+            // both: the router sends nothing until it has the answer, so the read waits as long as the call
+            assertEquals(45_000, slow.callTimeoutMillis)
+            assertEquals(45_000, slow.readTimeoutMillis)
+            // with the interactive requests' slots, not those of photos and place cards
+            assertTrue(slow.dispatcher === route.dispatcher)
+            val others = withContext(SlowSearch) { listOf("/api/route/optimized_route", "/api/route/trace_attributes").map { api.clientFor(it) } }
+            for (usual in others + route) {
+                assertEquals(15_000, usual.callTimeoutMillis)
+                assertEquals(10_000, usual.readTimeoutMillis)
+            }
         }
     }
 

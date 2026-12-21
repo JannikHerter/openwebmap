@@ -1,7 +1,7 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { bearingDeg, distanceM, type LngLat, lineLength } from "../lib/geo.ts";
-import { savesData, slowConnection, withTimeout } from "../lib/http.ts";
+import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
@@ -563,6 +563,24 @@ function dateTime(when: TransitTime | undefined) {
   return { type: when.arriveBy ? 2 : 1, value: valhallaDateTime(when.time) };
 }
 
+/**
+ * From this far on (straight line) a bike or walking search can need longer than the usual
+ * deadline: Valhalla has no road hierarchy for either, so the work grows with the area. One
+ * ride at a time on openwebmap.org (2026-12-21): 3 s for 130 km, 7 to 13 s for 150 to 255 km,
+ * 13 to 16 s for 294 km (the router's limit is 300 km), and longer while others search. The
+ * usual deadline ended those rides with "Try again", or left the Bike tab without its time.
+ */
+const SLOW_SEARCH_M = 100_000;
+/** The longest ride took 16 s alone: nearly three times that. */
+const SLOW_SEARCH_TIMEOUT_MS = 45_000;
+
+/** How long the router may take for a route: longer for a far ride or walk, never by car. */
+export function routeTimeoutMs(mode: StreetMode, waypoints: LngLat[]): number {
+  return mode !== "auto" && lineLength(waypoints) > SLOW_SEARCH_M
+    ? SLOW_SEARCH_TIMEOUT_MS
+    : REQUEST_TIMEOUT_MS;
+}
+
 async function request(
   waypoints: LngLat[],
   mode: StreetMode,
@@ -627,7 +645,7 @@ async function request(
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-    signal: withTimeout(signal),
+    signal: withTimeout(signal, routeTimeoutMs(mode, waypoints)),
   });
   let data: ValhallaResponse;
   try {
@@ -1402,10 +1420,10 @@ export async function fetchPlaceDuration(
 
 /**
  * From this far on (straight line) the router needs a third of a second and more for a ride,
- * up to 12 s. Then the Bike tab's time comes with its whole route, so opening the tab doesn't
- * search again. Nearer, the search takes about 0.1 s and the 3 to 15 kB more would be spent on
- * every trip across town. Not for walks: with alternatives their search takes up to four times
- * as long, and the tab's time would wait for it.
+ * up to 16 s on openwebmap.org (`SLOW_SEARCH_M`). Then the Bike tab's time comes with its whole
+ * route, so opening the tab doesn't search again. Nearer, the search takes about 0.1 s and the
+ * 3 to 15 kB more would be spent on every trip across town. Not for walks: with alternatives
+ * their search takes up to four times as long, and the tab's time would wait for it.
  */
 const WHOLE_RIDE_M = 20_000;
 
