@@ -456,15 +456,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 
 ### Car energy estimates
 
-Under **Car → Options → Engine**, petrol is the default. The phone remembers the fuel
+Under **Car → Options → Engine**, petrol is the default. Each device remembers the fuel
 locally. Changing between fuels updates the selected route without requesting a new route,
 changing its speed cap or reordering alternatives. Shared links still carry an electric
 range when set. Electric takes precedence over the stored fuel and uses the existing kWh
 estimate and charging planner.
 
-`core/model/Fuel.kt` uses each manoeuvre's distance and time to look up consumption at
-its average speed, then sums the amounts. Petrol and electricity use the web app's
-`directions/fuel.ts` curves for a typical mid-size car. For the other engines we estimate
+Android's `core/model/Fuel.kt` and the web app's `directions/fuel.ts` use each manoeuvre's
+distance and time to look up consumption at its average speed, then sum the amounts.
+They model a typical mid-size car. For diesel and hybrid engines we estimate
 litres relative to that petrol curve.
 
 - **Diesel** uses 20% fewer litres, within the 15–30% reduction described by

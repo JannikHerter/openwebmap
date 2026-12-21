@@ -277,6 +277,9 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
 - "Add them to the route" inserts the stops as via points in order, so Valhalla routes
   through them and the times include the detour (charging time itself isn't modelled).
 
-The same panel shows an energy estimate for the route (petrol litres and CO2, or kWh for
-an electric car; `fuel.ts`), and "Eco" routing caps the speed at 100 km/h (Valhalla
-`top_speed`), which usually costs a few minutes and saves fuel.
+Under **Car → Options → Engine**, web and Android show litres and tailpipe CO₂ for
+petrol, diesel or a non-plug-in petrol hybrid. Electric uses the range in kilometres
+for charging stops and shows kWh. The fuel selection stays on the device. Both clients
+apply the [same assumptions](../android.md#car-energy-estimates) to the distance and
+duration of each manoeuvre. The separate fuel-saving option caps speed at 100 km/h
+(Valhalla `top_speed`).

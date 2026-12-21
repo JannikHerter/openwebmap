@@ -304,7 +304,7 @@ test("an electric car gets charging stops on a long drive, and can add them", as
   await expect(total).toContainText(/driving .* charging\. Total with stops/);
 });
 
-test("an electric car's range can be typed in, and the route stays", async ({ page }) => {
+test("changing the engine or typing an electric car's range keeps the route", async ({ page }) => {
   const bodies = routeBodies(page);
   const drives = () => bodies.filter((b) => b.costing === "auto" && b.alternates).length;
   await page.goto("/?dir=6.9603,50.9375;7.0982,50.7374&names=Cologne|Bonn&mode=auto");
@@ -313,6 +313,15 @@ test("an electric car's range can be typed in, and the route stays", async ({ pa
   const original = drives();
   expect(original).toBeGreaterThan(0);
   await page.locator(".options-toggle").click();
+  const engine = page.getByLabel("Engine");
+  const energy = page.locator(".route-facts .fact").filter({ hasText: "≈" });
+  await expect(energy).toContainText("l petrol ·");
+  await engine.selectOption("diesel");
+  await expect(energy).toContainText(/l diesel · \d+ kg CO₂/);
+  await engine.selectOption("hybrid");
+  await expect(energy).toContainText(/l petrol \(hybrid\) · \d+ kg CO₂/);
+  await expect(page).not.toHaveURL(/diesel|hybrid/);
+  await engine.selectOption("electric");
   const range = page.getByLabel("Electric car: range (km)");
   // "3" and "30" are no range yet: the field keeps them, and the route stays
   await range.pressSequentially("30");
@@ -321,11 +330,15 @@ test("an electric car's range can be typed in, and the route stays", async ({ pa
   await range.pressSequentially("0");
   await expect(range).toHaveValue("300");
   await expect(page).toHaveURL(/[?&]ev=300\b/);
+  await expect(energy).toContainText("kWh");
   await expect(summary).toBeVisible({ timeout: 30_000 });
   await range.fill("");
   await expect(page).not.toHaveURL(/[?&]ev=/);
+  await expect(energy).toContainText("petrol (hybrid)");
   await expect(summary).toBeVisible({ timeout: 30_000 });
   expect(drives()).toBe(original);
+  await page.reload();
+  await expect(energy).toContainText("petrol (hybrid)", { timeout: 30_000 });
 });
 
 test("fuel-saving routes cap the speed at 100 km/h", async ({ page }) => {

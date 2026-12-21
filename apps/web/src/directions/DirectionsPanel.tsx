@@ -104,34 +104,60 @@ function avoidKeys(
 }
 
 /**
- * An electric car's range. The text is the user's while they type: "3" and "30" on the way to
- * "300" are no range yet, so they leave the one in effect alone instead of emptying the field.
+ * Electric takes effect once the driver enters a range. Keep "3" and "30" on the way
+ * to "300" in the field without changing the saved range or planning charging stops.
  */
-function EvRangeField({ rangeKm, set }: { rangeKm: number; set: (km: number) => void }) {
+function CarEngineField({ options }: { options: RouteOptions }) {
+  const dispatch = useDispatch();
   const [draft, setDraft] = useState<string | null>(null);
+  const electric = options.evRangeKm > 0 || draft !== null;
   return (
-    <label className="select-row">
-      {t("evRange")}
-      <input
-        type="number"
-        inputMode="numeric"
-        min={0}
-        max={1000}
-        step={10}
-        placeholder={t("evRangeNone")}
-        value={draft ?? (rangeKm || "")}
-        onChange={(e) => {
-          const text = e.target.value;
-          setDraft(text);
-          // Firefox lets letters in: the value is "" then, which isn't "no range"
-          if (e.target.validity.badInput) return;
-          const v = Number(text);
-          if (text === "") set(0);
-          else if (Number.isFinite(v) && v >= 50) set(Math.min(1000, v));
-        }}
-        onBlur={() => setDraft(null)}
-      />
-    </label>
+    <>
+      <label className="select-row">
+        {t("carEngine")}
+        <select
+          value={electric ? "electric" : options.carFuel}
+          onChange={({ currentTarget: { value } }) => {
+            if (value === "electric") {
+              setDraft("");
+              return;
+            }
+            setDraft(null);
+            dispatch({
+              type: "setOptions",
+              options: { carFuel: value as RouteOptions["carFuel"], evRangeKm: 0 },
+            });
+          }}
+        >
+          <option value="petrol">{t("enginePetrol")}</option>
+          <option value="diesel">{t("engineDiesel")}</option>
+          <option value="hybrid">{t("engineHybrid")}</option>
+          <option value="electric">{t("engineElectric")}</option>
+        </select>
+      </label>
+      {electric ? (
+        <label className="select-row">
+          {t("evRange")}
+          <input
+            type="number"
+            inputMode="numeric"
+            min={50}
+            max={1000}
+            placeholder="50–1000"
+            value={draft ?? options.evRangeKm}
+            onChange={({ currentTarget: field }) => {
+              setDraft(field.value);
+              if (!field.validity.valid) return;
+              dispatch({
+                type: "setOptions",
+                options: { evRangeKm: field.value === "" ? 0 : field.valueAsNumber },
+              });
+            }}
+            onBlur={() => setDraft(null)}
+          />
+        </label>
+      ) : null}
+    </>
   );
 }
 
@@ -244,9 +270,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
           </select>
         </label>
       ) : null}
-      {mode === "auto" && options.vehicle === "car" ? (
-        <EvRangeField rangeKm={options.evRangeKm} set={(evRangeKm) => set({ evRangeKm })} />
-      ) : null}
+      {mode === "auto" && options.vehicle === "car" ? <CarEngineField options={options} /> : null}
       {mode === "auto" && supportsEco(options.vehicle) ? (
         <label className="check-row">
           <input
@@ -341,7 +365,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
   );
 }
 
-/** How many of the options that change the route are on (for the Options button). */
+/** How many non-default options are on (for the Options button). */
 function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: boolean): number {
   if (mode === "transit")
     return [
@@ -356,7 +380,9 @@ function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: 
     routeSpeed(mode, options) !== undefined,
     ...avoidKeys(mode, options).map((key) => options[key]),
     mode === "auto" && supportsEco(options.vehicle) && options.eco,
-    mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0,
+    mode === "auto" &&
+      options.vehicle === "car" &&
+      (options.evRangeKm > 0 || options.carFuel !== "petrol"),
     mode === "pedestrian" && options.wheelchair,
     mode === "pedestrian" && !options.wheelchair && options.walkType === "hike",
     // another vehicle or bike than the default counts as one setting
@@ -1160,7 +1186,11 @@ export function DirectionsPanel() {
             <div className="route-facts">
               {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
               {mode === "auto" && options.vehicle !== "truck" ? (
-                <EnergyLine route={route} electric={electric} />
+                <EnergyLine
+                  route={route}
+                  electric={electric}
+                  fuel={options.vehicle === "car" ? options.carFuel : "petrol"}
+                />
               ) : null}
               {electric ? <EvStops route={route} rangeKm={options.evRangeKm} /> : null}
               {mode === "pedestrian" || mode === "bicycle" ? (
