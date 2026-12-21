@@ -125,13 +125,13 @@ function MapStyle({ map }: { map: MapLibreMap }) {
   useEffect(() => {
     if (!layers.contours || contoursUrl) return;
     let cancelled = false;
-    loadContours()
+    loadContours(map)
       .then((url) => !cancelled && setContoursUrl(url))
       .catch((err: unknown) => console.warn("contour lines unavailable", err));
     return () => {
       cancelled = true;
     };
-  }, [layers.contours, contoursUrl]);
+  }, [map, layers.contours, contoursUrl]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -243,17 +243,30 @@ export function currentView(): {
   return { center: INITIAL_VIEW.center, zoom: INITIAL_VIEW.zoom, bounds: null };
 }
 
+/** Icons the basemap style asks for that its sprite lacks → a sprite icon that fits. */
+const SIMILAR_ICONS: Record<string, string> = { townhall: "building" };
+
 /**
  * Browsers open only six HTTP/1.1 connections per host. Slow aerial tiles would take all of
  * them, and search, routing and traffic requests would wait behind the whole tile queue.
  * HTTP/2 multiplexes, so the limit only applies without it.
  */
-/** Icons the basemap style asks for that its sprite lacks → a sprite icon that fits. */
-const SIMILAR_ICONS: Record<string, string> = { townhall: "building" };
-
 function reserveConnections() {
+  const limit = () => gl.setMaxParallelImageRequests(4);
   const [nav] = performance.getEntriesByType("navigation") as PerformanceNavigationTiming[];
-  if (nav?.nextHopProtocol === "http/1.1") gl.setMaxParallelImageRequests(4);
+  // browsers speak HTTP/2 over HTTPS only
+  if (location.protocol === "http:" || nav?.nextHopProtocol === "http/1.1") return limit();
+  if (nav?.nextHopProtocol) return;
+  // A page from the service worker doesn't name its protocol. The first answer that came
+  // past the worker does (the tiles themselves, at the latest).
+  const observer = new PerformanceObserver((list) => {
+    const entries = list.getEntries() as PerformanceResourceTiming[];
+    const protocol = entries.find((e) => e.nextHopProtocol)?.nextHopProtocol;
+    if (!protocol) return;
+    observer.disconnect();
+    if (protocol === "http/1.1") limit();
+  });
+  observer.observe({ type: "resource", buffered: true });
 }
 
 /**

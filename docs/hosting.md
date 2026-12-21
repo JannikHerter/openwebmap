@@ -362,6 +362,8 @@ The process has three parts, and together they didn't fit:
 
 - **JS heap.** Garbage fills it up to the cap before V8 collects it all. At the old cap of
   512 MB the heap alone could take two thirds of the container. `PLACES_HEAP_MB` is now 432.
+  The worker that draws shared maps has its own V8 heap. The cap applies to each heap
+  separately, and the container limit covers both. The worker exits after a minute idle.
 - **Buffers outside the heap** (downloads, radar images): up to ~180 MB for moments.
 - **malloc.** When a big buffer is freed, glibc raises the size from which it gives memory
   back to the system (128 kB at first, up to 32 MB). Later buffers come from the malloc heap,
@@ -1048,8 +1050,9 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   numbers only.
 - **No Node on the box:** `download-addresses.sh` runs in a `node:24-bookworm` container
   (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
-  (Node's heap 2.5 GB: the converter keeps a set of the addresses it has seen). A register
-  that fails keeps its previous conversion on the box; when it has none, the job fails
+  with a 2.5 GB Node heap. The converter keeps duplicate keys in a temporary SQLite
+  database under `data/addresses`. A register that fails keeps its previous conversion
+  on the box. When it has none, the job fails
   before the import and the live index stays, for the same reason as above: the index would
   be staged without that register's house numbers and pass the swap's check (2026-12-11:
   Berlin's, [addresses.md](data-sources/addresses.md#production)).

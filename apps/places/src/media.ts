@@ -272,7 +272,13 @@ export function withoutTagged(json: unknown, ids: string[]): PanoramaxSearch {
   return { ...search, features: search.features.filter((f) => !ids.includes(f.id ?? "")) };
 }
 
-export function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResponse> {
+type Primary = (media: PlaceMediaResponse) => void;
+
+export function getMedia(
+  q: MediaQuery,
+  deps: MediaDeps,
+  progressive = false,
+): Promise<PlaceMediaResponse & { pending?: boolean }> {
   // ~10 m: slightly different coordinates of the same place share one cache entry
   const rounded = {
     ...q,
@@ -284,15 +290,28 @@ export function getMedia(q: MediaQuery, deps: MediaDeps): Promise<PlaceMediaResp
   if (fresh(hit) && hit) return Promise.resolve(hit.value);
   const running = inFlight.get(key);
   if (running) return running;
+  // Only the initiating card can get a partial answer. Everyone else (including
+  // that card's follow-up) shares the complete lookup, under one limiter slot.
+  let primary: Primary | undefined;
+  const pending = progressive
+    ? new Promise<PlaceMediaResponse & { pending: true }>((resolve) => {
+        primary = (media) => resolve({ ...media, pending: true });
+      })
+    : undefined;
   // (the exact position for the lookups: ±25° from 10 m away is no angle to round)
-  const loading = limited(() => loadMedia(q, deps, key), !!q.brief).finally(() =>
+  const loading = limited(() => loadMedia(q, deps, key, primary), !!q.brief).finally(() =>
     inFlight.delete(key),
   );
   inFlight.set(key, loading);
-  return loading;
+  return pending ? Promise.race([loading, pending]) : loading;
 }
 
-async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<PlaceMediaResponse> {
+async function loadMedia(
+  q: MediaQuery,
+  deps: MediaDeps,
+  key: string,
+  primary?: Primary,
+): Promise<PlaceMediaResponse> {
   const hit = cache.get(key);
   if (fresh(hit) && hit) return hit.value;
 
@@ -431,7 +450,12 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
         fetchJson(`https://www.wikidata.org/wiki/Special:EntityData/${wikidataId}.json`),
       )
     : undefined;
-  const extraPhotos = wikidataId ? depictsOf(wikidataId) : undefined;
+  let searching = !!wikidataId && searches;
+  const extraPhotos = wikidataId
+    ? depictsOf(wikidataId).finally(() => {
+        searching = false;
+      })
+    : undefined;
   const item = await entity;
   let located = false;
   if (item) {
@@ -510,6 +534,46 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
       if (image) addFiles([image], "article");
     }
 
+  const unique = () => [...new Map(files.map((f) => [fileKey(f), f])).values()].slice(0, MAX_FILES);
+  type ImageInfo = Parameters<typeof parseCommonsImageInfo>[0];
+  const imageInfo = (titles: string[]) =>
+    titles.length
+      ? attempt(
+          () =>
+            fetchJson(
+              commonsApi({
+                action: "query",
+                prop: "imageinfo",
+                iiprop: "url|extmetadata|size",
+                iiurlwidth: "960",
+                iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl|Credit",
+                titles: titles.join("|"),
+              }),
+            ) as Promise<ImageInfo>,
+        )
+      : undefined;
+
+  // Only split a batch when the search is still running. Its results can extend the
+  // list, never displace a ranked OSM, Wikidata or article photo. Tagged Panoramax can.
+  const earlyFiles = primary && searching && !panoramaxIds.length ? unique() : [];
+  const earlyInfo = imageInfo(earlyFiles);
+  const text = primary && searching ? description() : undefined;
+  if (primary && text && extraPhotos) {
+    const ready = await Promise.race([
+      Promise.all([earlyInfo, text]),
+      extraPhotos.then(() => undefined),
+    ]);
+    if (ready && searching) {
+      const [info, details] = ready;
+      const first = info && parseCommonsImageInfo(info, earlyFiles, viaOf)[0];
+      // An unranked title (Commons normalized it) could still fall behind a search hit.
+      const photos =
+        first?.via && first.author && first.license && allowedSource(first.src)
+          ? [signedPhoto(first)]
+          : [];
+      if (photos.length || details.description) primary({ ...details, photos });
+    }
+  }
   const depicts = await extraPhotos;
   // A Commons category (e.g. "Category:Früh (brewery)") only without any picture of its own:
   // a category's first files are arbitrary (the Rijksmuseum's: its logo, collection prints).
@@ -559,34 +623,21 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
       );
   }
 
-  const uniqueFiles = [...new Map(files.map((f) => [fileKey(f), f])).values()].slice(0, MAX_FILES);
-  const [imageinfo, summary, guide, panoramax] = await Promise.all([
-    uniqueFiles.length
-      ? attempt(() =>
-          fetchJson(
-            commonsApi({
-              action: "query",
-              prop: "imageinfo",
-              iiprop: "url|extmetadata|size",
-              iiurlwidth: "960",
-              iiextmetadatafilter: "Artist|LicenseShortName|LicenseUrl|Credit",
-              titles: uniqueFiles.join("|"),
-            }),
-          ),
-        )
-      : undefined,
-    summaryPromise,
+  const uniqueFiles = unique();
+  const [info, extraInfo, details, guide, panoramax] = await Promise.all([
+    earlyInfo,
+    imageInfo(uniqueFiles.slice(earlyFiles.length)),
+    text ?? description(),
     guidePromise,
     streetPhotos,
   ]);
 
-  const commons = imageinfo
-    ? parseCommonsImageInfo(
-        imageinfo as Parameters<typeof parseCommonsImageInfo>[0],
-        uniqueFiles,
-        viaOf,
-      )
-    : [];
+  // Commons can normalize two different titles to one page, even across batches.
+  const pages = [...(info?.query?.pages ?? [])];
+  for (const page of extraInfo?.query?.pages ?? []) {
+    if (!pages.some((p) => p.title === page.title)) pages.push(page);
+  }
+  const commons = parseCommonsImageInfo({ query: { pages } }, uniqueFiles, viaOf);
   // the object's own tagged files first, then its tagged Panoramax pictures, then the rest
   const ownTagged = commons.filter((p) => p.via === "osm");
   const raw: RawPhoto[] = [
@@ -599,61 +650,67 @@ async function loadMedia(q: MediaQuery, deps: MediaDeps, key: string): Promise<P
   ];
 
   // only pictures our image proxy will fetch (a Panoramax instance we haven't checked is left out)
-  const photos: PlacePhoto[] = raw
-    .filter((p) => allowedSource(p.src))
-    .map((p) => {
-      const { src, smallSrc, authorFromCredit, ...rest } = p;
-      const photo: PlacePhoto = { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
-      // a list row shows a photo only with its author's name ("© Own work" names nobody); the
-      // card's credit links to the file page and keeps it
-      if (q.brief && authorFromCredit) delete photo.author;
-      // Commons thumbnails name their width: a phone-sized one for the card (about a third of
-      // the bytes). Only Wikimedia's standard widths exist (480 px answers 400; 500 px is one).
-      // Panoramax has a thumbnail of its own (the full picture is 2048 px, ~0.5 MB).
-      const small =
-        smallSrc ?? (src.includes("/960px-") ? src.replace("/960px-", "/500px-") : undefined);
-      if (small && allowedSource(small))
-        photo.smallUrl = proxyUrl(deps.publicPrefix, deps.secret, small);
-      // and a list row's (120 px is a standard width too; a 48 px square at twice the pixels)
-      const thumb = src.includes("/960px-") ? src.replace("/960px-", "/120px-") : undefined;
-      if (thumb && allowedSource(thumb))
-        photo.thumbUrl = proxyUrl(deps.publicPrefix, deps.secret, thumb);
-      return photo;
-    });
+  const photos: PlacePhoto[] = raw.filter((p) => allowedSource(p.src)).map(signedPhoto);
 
-  const result: PlaceMediaResponse = { photos };
-  // a row's line in the user's language only (an English line under a French list looks broken)
-  if (wikidataDescription?.lang === q.lang)
-    result.summary =
-      wikidataDescription.text.charAt(0).toUpperCase() + wikidataDescription.text.slice(1);
-  if (contact) result.contact = contact;
-  let parsed = summary ? parseWikipediaSummary(summary) : undefined;
-  if (!parsed && tagFallback && tagArticle) {
-    parsed = parseWikipediaSummary((await tagFallback) ?? {});
-    if (parsed) wikipedia = tagArticle;
-  }
-  if (parsed && wikipedia) {
-    const description: PlaceDescription = {
-      text: parsed.text,
-      source: "Wikipedia",
-      url:
-        parsed.url ??
-        `https://${wikipedia.lang}.wikipedia.org/wiki/${encodeURIComponent(wikipedia.title)}`,
-      license: "CC BY-SA 4.0",
-      lang: wikiLanguageTag(wikipedia.lang),
-    };
-    result.description = description;
-  } else if (wikidataDescription && wikidataId) {
-    const { text, lang } = wikidataDescription;
-    result.description = {
-      text: text.charAt(0).toUpperCase() + text.slice(1),
-      source: "Wikidata",
-      url: `https://www.wikidata.org/wiki/${wikidataId}`,
-      license: "CC0",
-      lang,
-    };
+  function signedPhoto(p: RawPhoto): PlacePhoto {
+    const { src, smallSrc, authorFromCredit, ...rest } = p;
+    const photo: PlacePhoto = { ...rest, url: proxyUrl(deps.publicPrefix, deps.secret, src) };
+    // a list row shows a photo only with its author's name ("© Own work" names nobody); the
+    // card's credit links to the file page and keeps it
+    if (q.brief && authorFromCredit) delete photo.author;
+    // Commons thumbnails name their width: a phone-sized one for the card (about a third of
+    // the bytes). Only Wikimedia's standard widths exist (480 px answers 400; 500 px is one).
+    // Panoramax has a thumbnail of its own (the full picture is 2048 px, ~0.5 MB).
+    const small =
+      smallSrc ?? (src.includes("/960px-") ? src.replace("/960px-", "/500px-") : undefined);
+    if (small && allowedSource(small))
+      photo.smallUrl = proxyUrl(deps.publicPrefix, deps.secret, small);
+    // and a list row's (120 px is a standard width too; a 48 px square at twice the pixels)
+    const thumb = src.includes("/960px-") ? src.replace("/960px-", "/120px-") : undefined;
+    if (thumb && allowedSource(thumb))
+      photo.thumbUrl = proxyUrl(deps.publicPrefix, deps.secret, thumb);
+    return photo;
   }
 
+  async function description(): Promise<Omit<PlaceMediaResponse, "photos">> {
+    const summary = await summaryPromise;
+    const result: Omit<PlaceMediaResponse, "photos"> = {};
+    // a row's line in the user's language only (an English line under a French list looks broken)
+    if (wikidataDescription?.lang === q.lang)
+      result.summary =
+        wikidataDescription.text.charAt(0).toUpperCase() + wikidataDescription.text.slice(1);
+    if (contact) result.contact = contact;
+    let parsed = summary ? parseWikipediaSummary(summary) : undefined;
+    if (!parsed && tagFallback && tagArticle) {
+      parsed = parseWikipediaSummary((await tagFallback) ?? {});
+      if (parsed) wikipedia = tagArticle;
+    }
+    if (parsed && wikipedia) {
+      const description: PlaceDescription = {
+        text: parsed.text,
+        source: "Wikipedia",
+        url:
+          parsed.url ??
+          `https://${wikipedia.lang}.wikipedia.org/wiki/${encodeURIComponent(wikipedia.title)}`,
+        license: "CC BY-SA 4.0",
+        lang: wikiLanguageTag(wikipedia.lang),
+      };
+      result.description = description;
+    } else if (wikidataDescription && wikidataId) {
+      const { text, lang } = wikidataDescription;
+      result.description = {
+        text: text.charAt(0).toUpperCase() + text.slice(1),
+        source: "Wikidata",
+        url: `https://www.wikidata.org/wiki/${wikidataId}`,
+        license: "CC0",
+        lang,
+      };
+    }
+
+    return result;
+  }
+
+  const result: PlaceMediaResponse = { photos, ...details };
   const travel = guide
     ? parseWikipediaSummary(guide as Parameters<typeof parseWikipediaSummary>[0])
     : undefined;

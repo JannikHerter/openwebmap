@@ -1,5 +1,7 @@
 import type * as MapLibre from "maplibre-gl";
-import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+// Vite bundles MapLibre's worker and the traffic decoder into one file. MapLibre's own URL
+// detection breaks with bundling.
+import workerUrl from "./maplibre-gl-worker.ts?worker&url";
 
 /**
  * MapLibre (about 300 kB gzipped), loaded next to the app instead of before it: search,
