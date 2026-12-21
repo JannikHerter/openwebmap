@@ -454,19 +454,20 @@ export function MapInteractions() {
       }
     };
 
+    // MapLibre fires contextmenu for a long press as well as a right click. Lifting the
+    // finger mustn't also click the POI under it and close the menu.
+    let openedDuringPress = false;
+    const onTouchStart = () => {
+      openedDuringPress = false;
+    };
     const onContext = (e: MapMouseEvent) => {
       e.preventDefault();
+      openedDuringPress = true;
       openMenu([e.lngLat.lng, e.lngLat.lat]);
     };
-
-    // long press on touch devices
-    let pressTimer: ReturnType<typeof setTimeout> | undefined;
-    const onTouchStart = (e: MapTouchEvent) => {
-      if (e.points.length !== 1) return;
-      const lngLat: LngLat = [e.lngLat.lng, e.lngLat.lat];
-      pressTimer = setTimeout(() => openMenu(lngLat), 550);
+    const onTouchEnd = (e: MapTouchEvent) => {
+      if (openedDuringPress) e.originalEvent.preventDefault();
     };
-    const cancelPress = () => clearTimeout(pressTimer);
 
     // MapLibre runs a hit test for every layer's enter and leave listener on every
     // mouse move. One query covers all the clickable layers, including overlaps.
@@ -486,18 +487,14 @@ export function MapInteractions() {
     map.on("click", onClick);
     map.on("contextmenu", onContext);
     map.on("touchstart", onTouchStart);
-    map.on("touchend", cancelPress);
-    map.on("touchmove", cancelPress);
-    map.on("movestart", cancelPress);
+    map.on("touchend", onTouchEnd);
     map.on("mousemove", onMove);
     map.on("mouseout", onLeave);
     return () => {
       map.off("click", onClick);
       map.off("contextmenu", onContext);
       map.off("touchstart", onTouchStart);
-      map.off("touchend", cancelPress);
-      map.off("touchmove", cancelPress);
-      map.off("movestart", cancelPress);
+      map.off("touchend", onTouchEnd);
       map.off("mousemove", onMove);
       map.off("mouseout", onLeave);
       onLeave();

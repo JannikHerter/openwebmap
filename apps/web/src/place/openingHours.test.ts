@@ -32,6 +32,26 @@ describe("opening hours on public holidays", () => {
 });
 
 describe("opening hours on the place's clock", () => {
+  it("uses Berlin Zoo's winter hours across New Year and skips the missing March 25", async () => {
+    // OSM way 9393789, also checked on Android in SimpleHoursTest.
+    const value =
+      "Oct 28-Feb 25 Mo-Su,PH 09:00-16:30; Feb 26-Mar 24 Mo-Su,PH 09:00-18:00; " +
+      "Mar 26-Sep 22 Mo-Su,PH 09:00-18:30; Sep 23-Oct 27 Mo-Su,PH 09:00-18:00";
+    for (const [at, state, next] of [
+      ["2026-12-20T10:35", "open", "2026-12-20T16:30"],
+      ["2026-12-20T16:30", "closed", "2026-12-21T09:00"],
+      ["2027-01-01T10:00", "open", "2027-01-01T16:30"],
+      ["2027-02-26T10:00", "open", "2027-02-26T18:00"],
+      ["2027-03-24T18:00", "closed", "2027-03-26T09:00"],
+    ] as const) {
+      const states = await evaluateOpenStates(
+        [{ id: "zoo", value, lngLat: berlin }],
+        new Date(`${at}+01:00`),
+      );
+      expect(states.get("zoo")).toEqual({ state, nextChange: new Date(next) });
+    }
+  });
+
   it("is open at 13:00 in Cologne also for someone in Los Angeles", async () => {
     const tz = process.env.TZ;
     process.env.TZ = "America/Los_Angeles";

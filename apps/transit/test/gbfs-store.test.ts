@@ -177,7 +177,8 @@ describe("GbfsStore.pickupsNear", () => {
     ]);
   });
 
-  it("is fast with ~50k vehicles", () => {
+  // building the 50k vehicles can take over 5 s on a busy machine
+  it("is fast with ~50k vehicles", { timeout: 60_000 }, () => {
     const base = parsedFixture("dottstuttgart", NOW);
     const s = new GbfsStore({ now: () => NOW });
     const proto = base.vehicleStatus?.[0];

@@ -359,6 +359,12 @@ of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs
 branch merged with main as it was at the push: a push while main is red goes red too, but a
 pull request that passed earlier stays mergeable.
 
+A newer push to a pull request cancels the older push's runs, waiting or running. That doesn't
+block the merge: the required jobs count on the newest commit, which gets runs of its own. Don't
+re-run an older commit's run: it cancels the newest one's if that is still going. If that
+happened, `gh run rerun <id>` the newest commit's run. On main every push gets a CI run that
+finishes.
+
 The branch doesn't have to be up to date with main. With ~40 merges a day that would mean an
 update and another CI run for most pull requests, often several. So two pull requests that
 each pass against an older main can still break it together (#40 and #55 broke `pnpm check`,

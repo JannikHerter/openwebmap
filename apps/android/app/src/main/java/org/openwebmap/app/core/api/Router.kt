@@ -711,6 +711,7 @@ class Router(
     private enum class Purpose(val serverOnly: Boolean = false, val estimate: Boolean = false) {
         DIRECTIONS,
         MODE_TIME(estimate = true),
+        PLACE_TIME(estimate = true),
         COMPARISON(serverOnly = true, estimate = true),
         ALTERNATIVE(serverOnly = true),
     }
@@ -750,7 +751,8 @@ class Router(
         val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
         // As on the web, keep the line and travel time but don't generate spoken directions
         // for estimates. The motorway speed adjustment still uses individual maneuver times.
-        val summaryOnly = purpose.estimate && speed == null
+        val checkSteps = purpose == Purpose.PLACE_TIME && mode == TravelMode.WALK && options.wheelchair
+        val summaryOnly = purpose.estimate && speed == null && !checkSteps
         val body = buildJsonObject {
             putJsonArray("locations") {
                 waypoints.forEachIndexed { i, p ->
@@ -836,6 +838,9 @@ class Router(
         // A cancelled gateway call can still deliver a response. Avoid decoding
         // it, especially before a no-path retry or a motorway speed lookup.
         currentCoroutineContext().ensureActive()
+        // The small place summary has no room for Directions' warnings. Never retry a
+        // failed trip through closures, outside opening hours or to a road nearby.
+        if (purpose == Purpose.PLACE_TIME && (!res.ok || res.retriedWithoutClosures)) throw RoutingException("No place estimate")
         val data = when {
             res is ValidatedRouteResponse -> res.decoded
             // Outside downloaded regions the HTTP layer passes the answer through. A missing
@@ -1102,6 +1107,25 @@ class Router(
             if (added == 0) break
         }
         return Avoid(spots.values.take(MAX_EXCLUDED), closures.size, incomplete, nearby)
+    }
+
+    /** One mode, leaving now, without alternatives or a traffic comparison. */
+    suspend fun placeDuration(from: LngLat, to: LngLat, mode: TravelMode, options: RouteOptions): Double? {
+        if (distanceM(from, to) > routeLimitM(mode, options)) return null
+        return try {
+            val trip = request(listOf(from, to), mode, options, live = true, alternates = 0, purpose = Purpose.PLACE_TIME).trip ?: return null
+            // Directions warns when a walk or ride falls short, or a wheelchair route has steps.
+            if (mode != TravelMode.CAR) {
+                val points = trip.legs.single().points
+                if (distanceM(from, points.first()) >= MISSED_STOP_M || distanceM(to, points.last()) >= MISSED_STOP_M) return null
+                if (mode == TravelMode.WALK && options.wheelchair && tripHasSteps(trip)) return null
+            }
+            trip.summary.time.takeIf { it.isFinite() && it > 0 }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /**

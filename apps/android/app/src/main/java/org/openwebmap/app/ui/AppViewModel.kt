@@ -233,7 +233,10 @@ import org.openwebmap.app.core.text.plusCodeSpot
 import org.openwebmap.app.core.api.firstSettlement
 import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
+import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.location.ageMs
+import org.openwebmap.app.location.GUIDANCE_MAX_ACCURACY_M
+import org.openwebmap.app.location.ROUTE_START_MAX_AGE_MS
 import org.openwebmap.app.location.anyFix
 import org.openwebmap.app.location.awaitFreshFix
 import org.openwebmap.app.location.awaitRecentFix
@@ -977,6 +980,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val hasLocationPermission: Boolean get() = c.location.hasPermission
+
+    fun canTimeTrip(fix: Fix): Boolean =
+        fix.ageMs() < ROUTE_START_MAX_AGE_MS && (fix.accuracyM ?: Double.MAX_VALUE) <= GUIDANCE_MAX_ACCURACY_M &&
+            c.location.hasPrecisePermission && c.location.isEnabled
+
+    suspend fun placeDuration(from: Fix, to: LngLat, settings: Prefs): Double? =
+        withTimeoutOrNull(10_000) {
+            c.computeForServer(settings.serverUrl) {
+                if (canTimeTrip(from)) c.router.placeDuration(from.lngLat, to, settings.mode, settings.routing) else null
+            }
+        }
 
     /** The newest position, however old: to centre the map. Routes start from `recentFix()`. */
     fun currentFix(): Fix? = c.location.anyFix()
