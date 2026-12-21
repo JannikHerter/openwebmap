@@ -11,6 +11,7 @@ import {
   fetchModeDuration,
   fetchRoutes,
   pickVia,
+  type Route,
   routeLimitM,
   smoothHeights,
   valhallaDateTime,
@@ -340,15 +341,9 @@ describe("fetchRoutes: our own alternatives", () => {
     });
   }
   const routes = () =>
-    fetchRoutes(
-      [geisingen, reutlingen],
-      "auto",
-      DEFAULT_ROUTE_OPTIONS,
-      undefined,
-      undefined,
-      undefined,
-      true,
-    );
+    fetchRoutes([geisingen, reutlingen], "auto", DEFAULT_ROUTE_OPTIONS, undefined, undefined, {
+      findMore: true,
+    });
 
   it("adds the Holzelfinger Steige and the way over Trochtelfingen", async () => {
     answer();
@@ -369,8 +364,7 @@ describe("fetchRoutes: our own alternatives", () => {
       DEFAULT_ROUTE_OPTIONS,
       undefined,
       undefined,
-      (next) => updates.push(next),
-      true,
+      { onEnriched: (next) => updates.push(next), findMore: true },
     );
     expect(first).toHaveLength(1);
     try {
@@ -409,11 +403,13 @@ describe("fetchRoutes: our own alternatives", () => {
         DEFAULT_ROUTE_OPTIONS,
         undefined,
         undefined,
-        (enriched) => {
-          calls.push(enriched.length);
-          if (enriched.length === 3) done();
+        {
+          onEnriched: (enriched) => {
+            calls.push(enriched.length);
+            if (enriched.length === 3) done();
+          },
+          findMore: true,
         },
-        true,
       );
     });
     expect(calls.at(-1)).toBe(3);
@@ -452,15 +448,9 @@ describe("fetchRoutes: bike alternatives", () => {
     return bodies;
   }
   const routes = () =>
-    fetchRoutes(
-      [from, to],
-      "bicycle",
-      DEFAULT_ROUTE_OPTIONS,
-      undefined,
-      undefined,
-      undefined,
-      true,
-    );
+    fetchRoutes([from, to], "bicycle", DEFAULT_ROUTE_OPTIONS, undefined, undefined, {
+      findMore: true,
+    });
 
   it("adds the way along main roads and the quiet one", async () => {
     const bodies = answer();
@@ -492,6 +482,105 @@ describe("fetchRoutes: bike alternatives", () => {
     expect(found).toHaveLength(1);
     expect(bodies).toHaveLength(1);
   });
+});
+
+describe("fetchRoutes: returning to a mode", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const points = muenster.locations as [[number, number], [number, number]];
+  // The recorded fixture leaves out the heights and instruction text.
+  function directions(trip: typeof muenster.trip) {
+    return {
+      ...trip,
+      legs: trip.legs.map((leg) => ({
+        ...leg,
+        elevation: [42, 48, 45],
+        maneuvers: leg.maneuvers.map((m) => ({ ...m, instruction: `Turn ${m.type}` })),
+      })),
+    };
+  }
+  const main = directions(muenster.trip);
+  const other = directions(muenster.weighed[0]?.trip as typeof muenster.trip);
+
+  it("only keeps the final labelled list, even when the extra route arrives first", async () => {
+    let release!: () => void;
+    const wait = new Promise<void>((done) => {
+      release = done;
+    });
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      if (input.endsWith("/route")) return Response.json({ trip: body.alternates ? main : other });
+      const first = body.encoded_polyline === main.legs[0]?.shape;
+      if (first) await wait;
+      const { length } = (first ? main : other).summary;
+      return Response.json({ edges: [{ names: [first ? "Canal" : "Park"], length }] });
+    });
+    const updates: Route[][] = [];
+    const saved: Route[][] = [];
+    const initial = await fetchRoutes(
+      points,
+      "bicycle",
+      DEFAULT_ROUTE_OPTIONS,
+      undefined,
+      undefined,
+      {
+        findMore: true,
+        onEnriched: (routes) => updates.push(routes),
+        onReusable: (routes) => saved.push(routes),
+      },
+    );
+    try {
+      expect(initial).toHaveLength(1);
+      await vi.waitFor(() => expect(updates.at(-1)).toHaveLength(2));
+      expect(saved).toHaveLength(0);
+    } finally {
+      release();
+    }
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toBe(updates.at(-1));
+    expect(saved[0]?.map((r) => r.via)).toEqual([["Canal"], ["Park"]]);
+    expect(saved[0]?.[0]?.shape).toBe(initial[0]?.shape);
+  });
+
+  const valid = ["complete", "unnamed", "no other path"];
+  const missing = ["labels", "partial", "probe", "elevation", "instruction"];
+  it.each([...valid, ...missing, "aborted", "driving"])(
+    "only keeps a complete result after probing for other ways (%s)",
+    async (problem) => {
+      const controller = new AbortController();
+      const trip = structuredClone(main);
+      if (problem === "elevation") trip.legs[0]?.elevation.splice(0);
+      if (problem === "instruction") {
+        const turn = trip.legs[0]?.maneuvers[0];
+        if (turn) turn.instruction = "";
+      }
+      vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+        if (input.endsWith("/route")) {
+          if (!JSON.parse(String(init.body)).alternates) {
+            if (problem === "probe") throw new TypeError("offline");
+            if (problem === "no other path")
+              return Response.json({ error_code: 442 }, { status: 400 });
+          }
+          return Response.json({ trip });
+        }
+        if (problem === "aborted") controller.abort();
+        if (problem === "labels") return new Response(null, { status: 503 });
+        const length = problem === "partial" ? 0.1 : main.summary.length;
+        const names = problem === "unnamed" ? undefined : ["Canal"];
+        return Response.json({ edges: [{ names, length }] });
+      });
+      const onReusable = vi.fn();
+      const shown = await fetchRoutes(
+        points,
+        problem === "driving" ? "auto" : "pedestrian",
+        DEFAULT_ROUTE_OPTIONS,
+        controller.signal,
+        undefined,
+        { findMore: true, onReusable },
+      );
+      expect(shown).toHaveLength(1);
+      expect(onReusable).toHaveBeenCalledTimes(valid.includes(problem) ? 1 : 0);
+    },
+  );
 });
 
 describe("fetchRoutes: wheelchair alternatives", () => {
@@ -536,8 +625,7 @@ describe("fetchRoutes: wheelchair alternatives", () => {
       { ...DEFAULT_ROUTE_OPTIONS, wheelchair: true },
       undefined,
       undefined,
-      undefined,
-      true,
+      { findMore: true },
     );
 
   it("drops alternatives over steps, and answers that can't be read leave the others", async () => {
@@ -779,8 +867,7 @@ describe("fetchRoutes: no path to a stop", () => {
       DEFAULT_ROUTE_OPTIONS,
       undefined,
       undefined,
-      undefined,
-      true,
+      { findMore: true },
     );
     const alternatives = asked.filter((r) => r.excluded);
     expect(alternatives.length).toBeGreaterThan(0);
