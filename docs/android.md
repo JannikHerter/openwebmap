@@ -616,6 +616,43 @@ The release build is minified (R8). To try one without a release key, sign it wi
 key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 ~/.android/debug.keystore --ks-pass pass:android owm.apk`.
 
+### Our MapLibre
+
+The app's MapLibre is MapLibre Native's release 13.8.0 with a few patches (ADR 0021). They are in
+`maplibre/patches`, applied in the order of their names:
+
+| Patch | What it does |
+| --- | --- |
+| `0001-vulkan-share-offscreen-render-pass` | the terrain layer doesn't compile its shaders again for each new tile (maplibre/maplibre-native#5191) |
+| `0002-vulkan-no-shader-debug-info-in-release` | release builds leave debug info out of the shaders |
+| `0003-vulkan-keep-compiled-shaders-on-disk` | the map appears sooner from the second start on: compiled shaders stay in the app's code cache directory (`code_cache/maplibre-shaders`) |
+
+Building the app needs none of this: Gradle downloads the finished library from the release
+`maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
+`~/.gradle/owm-maplibre`.
+
+**Changing or adding a patch**
+
+1. `maplibre/build.sh source` fetches MapLibre with the patches applied and prints where. Change the
+   source there (the patches are staged, so `git diff` shows only your change) and save the result as
+   a patch file: a few lines on what and why, then the diff.
+2. Try it on a phone: `OWM_MAPLIBRE_ABIS=arm64-v8a maplibre/build.sh` builds only for its processor
+   (through `heavy-lock.sh`, `JAVA_HOME` a JDK 17 or 21). Put the output of `maplibre/build.sh version`
+   into `gradle/libs.versions.toml`. The app's Gradle build then takes the local library from
+   `maplibre/build/repository`. Delete that folder afterwards: it wins over the published one.
+   To compare without one of the patches, copy the others into a folder and set
+   `OWM_MAPLIBRE_PATCHES` to it.
+3. Push. The job "MapLibre for Android" builds all processors (about half an hour), publishes the release and
+   shows the checksum in its summary: that line goes into `maplibre/archive.sha256`. Until then the
+   other Android jobs fail, because the library they need isn't there yet.
+
+**A new MapLibre release:** set `upstream` and `commit` in `build.sh`, and drop the patches the release
+has. If one no longer applies, `build.sh source` stops at it. Then measure again what the patches are
+for: the start, new terrain, zooming (ADR 0021 has the numbers of 13.8.0).
+
+**Crashes in native code:** the release also has `symbols-<version>.tar.gz`, the same libraries with
+their symbols, for `ndk-stack` and simpleperf.
+
 ## Tests
 
 | What | Where | Needs |

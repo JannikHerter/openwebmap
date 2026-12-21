@@ -116,6 +116,12 @@ jobs:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ui1-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
+      # our MapLibre's version is a hash of its patches (docs/android.md#our-maplibre)
+      - run: |
+          version=$(maplibre/build.sh version)
+          grep -qx "maplibre = \"$version\"" gradle/libs.versions.toml ||
+            { echo "::error file=apps/android/gradle/libs.versions.toml::maplibre/patches make version $version"; exit 1; }
+        working-directory: apps/android
       # resolveUiTestDependencies: what android-ui.yml would otherwise fetch from Maven Central
       # on every run (app/build.gradle.kts). The -D: a download Central refuses with 429 (Too
       # Many Requests) is tried 6 times over ~2.5 min instead of 3 times over 3 s, as in
