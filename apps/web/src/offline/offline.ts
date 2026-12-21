@@ -30,7 +30,7 @@ export interface AreaPlan {
 }
 
 const AREAS_KEY = "offline-areas";
-const BASEMAP_URL = "/tiles/basemap.pmtiles";
+export const BASEMAP_URL = "/tiles/basemap.pmtiles";
 /** The road number shields' own tiles (style.ts `SHIELD_TILES_SOURCE`). */
 const SHIELDS_URL = "/tiles/shields.pmtiles";
 const BASEMAP_MAX_ZOOM = 15;
@@ -44,7 +44,7 @@ const AVERAGE_TILE_BYTES = 45_000;
 const FONTS = ["Noto Sans Regular", "Noto Sans Medium", "Noto Sans Italic"];
 const GLYPH_RANGES = ["0-255", "256-511", "8192-8447"];
 
-const cacheName = (id: string) => `owm-area-${id}`;
+export const cacheName = (id: string) => `owm-area-${id}`;
 
 export function tileRange(bbox: Bbox, z: number) {
   const n = 2 ** z;

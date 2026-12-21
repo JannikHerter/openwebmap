@@ -2621,7 +2621,7 @@ class AppFlowTest {
         waitForTag("begun-koeln")
         waitForTag("continue-koeln")
         assertEquals(0, shown("available-koeln"))
-        compose.onNodeWithTag("discard-koeln", useUnmergedTree = true).performClick()
+        tap("discard-koeln")
         compose.waitUntil(10_000) { shown("begun-koeln") == 0 && !part.exists() }
         // back among the regions to download
         waitForTag("available-koeln")

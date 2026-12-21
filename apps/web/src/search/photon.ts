@@ -732,6 +732,29 @@ export async function search(
   query: string,
   opts: SearchOptions = {},
 ): Promise<{ places: Place[]; brand?: BrandMatch; stores?: Place[] }> {
+  const offline = async () => {
+    const { searchSavedMaps } = await import("../offline/search.ts");
+    const places = await searchSavedMaps(
+      expandAbbreviations(query),
+      opts.near,
+      opts.limit ?? 8,
+      opts.signal,
+    );
+    return { places };
+  };
+  if (navigator.onLine === false && !hasCachedSearch(query, opts)) return offline();
+  try {
+    return await onlineSearch(query, opts);
+  } catch (error) {
+    opts.signal?.throwIfAborted();
+    const found = await offline().catch(() => undefined);
+    opts.signal?.throwIfAborted();
+    if (found?.places.length) return found;
+    throw error;
+  }
+}
+
+async function onlineSearch(query: string, opts: SearchOptions) {
   const { q, urls } = searchRequests(query, opts);
   const nearby = recentPlaces(urls.local, opts.signal);
   if (!opts.near) return { places: await nearby };
