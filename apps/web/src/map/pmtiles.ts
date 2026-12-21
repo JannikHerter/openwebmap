@@ -11,6 +11,7 @@ import {
   type Source,
   zxyToTileId,
 } from "pmtiles";
+import { savesData } from "../lib/http.ts";
 
 /**
  * How the map reads its PMTiles archives (basemap, terrain, overlays …): one protocol for
@@ -200,7 +201,7 @@ export function pmtilesArchive(url: string): PMTiles {
 export async function prepareDirectory(url: string, [lon, lat]: [number, number], zoom: number) {
   if (
     navigator.onLine === false ||
-    (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData ||
+    savesData() ||
     ![lon, lat, zoom].every(Number.isFinite) ||
     Math.abs(lon) >= 180 ||
     Math.abs(lat) > 85.05112878 ||
