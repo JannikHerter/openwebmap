@@ -120,6 +120,8 @@ class SurfaceMapRenderer(
                     }
                 }
                 view.addOnDidBecomeIdleListener { if (controller === created) created.onMapIdle() }
+                view.addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameListener { fully, _, _ -> if (controller === created) created.onMapFrame(fully) })
+                view.addOnWillStartRenderingMapListener { if (controller === created) created.onNewRenderer() }
                 listener?.onMapReady()
                 reportArea()
             }
