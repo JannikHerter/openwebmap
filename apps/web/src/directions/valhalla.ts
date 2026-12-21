@@ -1,7 +1,7 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { bearingDeg, type LngLat, lineLength } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
+import { savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
@@ -10,6 +10,7 @@ import { type ExcludedSpot, exclusionSpots, pickAlternatives, reweighed } from "
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
+import { SharedSearch } from "./sharedSearch.ts";
 
 /** Modes Valhalla routes (street network). */
 export type StreetMode = "auto" | "bicycle" | "pedestrian";
@@ -983,13 +984,31 @@ export function coversRoute(lengthM: number, tracedM: number): boolean {
   return tracedM > 0 && Math.abs(tracedM - lengthM) <= Math.max(10, lengthM * 0.01);
 }
 
+/** The ride behind the Bike tab's time, while its route can still be opened from it. */
+const tabRide = new SharedSearch<ValhallaResponse>(recentRoute);
+
+/** Everything that can differ between two requests for a ride. */
+function rideKey(waypoints: LngLat[], options: RouteOptions): string {
+  return JSON.stringify([waypoints, costingOptions("bicycle", options, true)]);
+}
+
+/** The trip changed, was refreshed or closed: its Bike tab needs a new answer. */
+export function forgetTabRide() {
+  tabRide.forget();
+}
+
 interface RouteUpdates {
   /** Show the router's answer immediately, then add labels and alternatives as they arrive. */
   onEnriched?: (routes: Route[]) => void;
   /** With no stops and only one answer, look for more ourselves (alternatives.ts). */
   findMore?: boolean;
-  /** Only a finished walk or ride with all its details can answer another tab switch. */
-  onReusable?: (routes: Route[]) => void;
+  /**
+   * Only a finished walk or ride with all its details can answer another tab switch.
+   * `requested`: when the router was asked, which can be before the tab was opened.
+   */
+  onReusable?: (routes: Route[], requested: number) => void;
+  /** Opening the Bike tab shows the route its time came from, if that is still recent. */
+  openTab?: boolean;
 }
 
 export async function fetchRoutes(
@@ -998,7 +1017,7 @@ export async function fetchRoutes(
   options: RouteOptions,
   signal?: AbortSignal,
   when?: TransitTime,
-  { onEnriched, findMore, onReusable }: RouteUpdates = {},
+  { onEnriched, findMore, onReusable, openTab }: RouteUpdates = {},
 ): Promise<Route[]> {
   // today's jams and closures say nothing about a later trip
   const plannedTime = mode === "auto" ? when?.time : undefined;
@@ -1010,15 +1029,26 @@ export async function fetchRoutes(
   const exclude = avoid.spots;
   // closures that can't be avoided (the only way in): the normal route, and say so
   let avoidFailed = false;
+  const ask = () => request(waypoints, mode, options, !planned, "alternates", signal, when);
+  const ready =
+    openTab && mode === "bicycle" ? tabRide.take(rideKey(waypoints, options), signal) : undefined;
+  const requested = ready?.requested ?? Date.now();
   const main = exclude.length
     ? request(waypoints, mode, options, !planned, "single", signal, when, exclude, true, true, {
         nearby: avoid.nearby,
       }).catch((err) => {
         if (!(err instanceof RoutingError) || !err.noRoute) throw err;
         avoidFailed = true;
-        return request(waypoints, mode, options, !planned, "alternates", signal, when);
+        return ask();
       })
-    : request(waypoints, mode, options, !planned, "alternates", signal, when);
+    : ready
+      ? ready.answer.catch((err) => {
+          signal?.throwIfAborted();
+          // "no route" is an answer. Anything else gets the try a new request would have had.
+          if (err instanceof RoutingError && err.noRoute) throw err;
+          return ask();
+        })
+      : ask();
   // the comparison without live traffic is extra: it must not hold up the route itself
   const baselineRequest =
     mode === "auto" && !planned
@@ -1131,7 +1161,7 @@ export async function fetchRoutes(
     if (!onReusable || !complete || signal?.aborted || mode === "auto") return;
     // A failed search for a step-free way can still return a route with a warning.
     if (mode === "pedestrian" && options.wheelchair && shown.some(hasSteps)) return;
-    if (shown.length && shown.every(completeDirections)) onReusable(shown);
+    if (shown.length && shown.every(completeDirections)) onReusable(shown, requested);
   };
   if (!onEnriched) {
     const [labelled, extra] = await Promise.all([enriched, more]);
@@ -1353,6 +1383,15 @@ export function routeLimitM(mode: StreetMode, options: RouteOptions): number {
   return COSTING_LIMIT_M[costingFor(mode, options)] ?? 1_500_000;
 }
 
+/**
+ * From this far on (straight line) the router needs a third of a second and more for a ride,
+ * up to 12 s. Then the Bike tab's time comes with its whole route, so opening the tab doesn't
+ * search again. Nearer, the search takes about 0.1 s and the 3 to 15 kB more would be spent on
+ * every trip across town. Not for walks: with alternatives their search takes up to four times
+ * as long, and the tab's time would wait for it.
+ */
+const WHOLE_RIDE_M = 20_000;
+
 /** Travel time for one of the other mode tabs. The selected tab uses its full route. */
 export async function fetchModeDuration(
   waypoints: LngLat[],
@@ -1360,22 +1399,40 @@ export async function fetchModeDuration(
   options: RouteOptions,
   signal?: AbortSignal,
   when?: TransitTime,
+  /** The tab that is open. */
+  selected?: TravelMode,
 ): Promise<number | null> {
   // Beyond the router's limit for this mode it answers 400 anyway.
-  if (lineLength(waypoints) > routeLimitM(mode, options)) return null;
-  const result = await request(
-    waypoints,
-    mode,
-    options,
-    when?.time === undefined,
-    "summary",
-    signal,
-    when,
-    [],
-    true,
-    true,
-    { speculative: true },
-  );
+  const distanceM = lineLength(waypoints);
+  if (distanceM > routeLimitM(mode, options)) return null;
+  const ask = (detail: "summary" | "alternates", signal?: AbortSignal) =>
+    request(
+      waypoints,
+      mode,
+      options,
+      when?.time === undefined,
+      detail,
+      signal,
+      when,
+      [],
+      true,
+      true,
+      {
+        speculative: true,
+      },
+    );
+  // A drive is found well before such a ride, so the larger answer doesn't compete with it.
+  // A walk or train connection may still be on its way. On a slow connection the tab's time
+  // would come a second later.
+  const whole =
+    mode === "bicycle" &&
+    selected === "auto" &&
+    distanceM >= WHOLE_RIDE_M &&
+    !savesData() &&
+    !slowConnection();
+  const result = whole
+    ? await tabRide.ask(rideKey(waypoints, options), (signal) => ask("alternates", signal), signal)
+    : await ask("summary", signal);
   return result.trip?.summary.time ?? null;
 }
 
