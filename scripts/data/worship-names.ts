@@ -15,6 +15,7 @@ import { type Input, pointOf } from "./extra-pois.ts";
 import { geoJsonSeq } from "./lines.ts";
 
 type Position = number[];
+type Mapped = { at: Position; rings?: Position[][] };
 
 export interface WorshipName {
   /** "N123", "W123", "R123" */
@@ -48,15 +49,16 @@ export interface OsmWorship {
 
 // ---- names ----
 
-/** Says that the name is a place of worship's, in the region's languages. */
+/** Says that the name is a place of worship's, in the region's languages. At the end of a word:
+ *  a "Kapellenweg" or a "Kirchengemeinde" is no church. */
 const WORSHIP =
-  /kirche|kapelle|münster|(?<!\p{L})dom(?!\p{L})|basilika|kathedrale|synagoge|moschee|kerk|kapel|basiliek|kathedraal|moskee|église|chapelle|basilique|cathédrale|collégiale|\btemple\b|mosquée|chiesa|cappella|oratorio|basilica|baselgia/iu;
+  /(?:kirche|kirchlein|kirchle|kapelle|kapellchen|kapellele|käppele|münster|(?<!\p{L})dom|basilika|kathedrale|synagoge|moschee|kerk|kerkje|kapel|kapelletje|kapelleke|basiliek|kathedraal|moskee|église|chapelle|basilique|cathédrale|collégiale|\btemple|mosquée|chiesa|cappella|oratorio|basilica|baselgia)(?!\p{L})/iu;
 /** "St. Martin", "Heilig Geist", "Sankt Anna": the usual title of a church's Wikidata entry. */
 const DEDICATION =
   /^(st\.|ste\.|sankt|sint|saint|sainte|san|santa|santo|hl\.|heilig|mariä|maria|unsere liebe|onze|notre)[\s-]/i;
 /** Something at or about a church, or no longer one. */
 const NOT_WORSHIP =
-  /pfarrh|pfarrsch|pfarrg|pastorat|pastorie|presbyt|cure\b|gemeindeh|kirchhof|kerkhof|kirchenmauer|kirchturm|kirchenruine|ruine|gasthaus|wohnhaus|schule|mesner|küster|kaplanei|friedhof(?!s?kapelle|s?kirche)|begraafplaats|cimetière|bodendenkmal|kloster(?!kirche|kapelle)|abtei(?!kirche)|abdij(?!kerk)|abbaye|couvent|monast|stift\b|ehem\b|ehemal|former|ancien|voormalig|profaniert|früher|\bturm\b|bildstock|schuur|hoeve en|woning|\bhuis\b|huizen|klooster|^bei der|bzw|ausstattung|abgegangen|orgel|glocke|ensemble|siedlung|straße|kreuzweg|#/i;
+  /pfarrh|pfarrsch|pfarrg|pastorat|pastorie|presbyt|cure\b|gemeindeh|kirchhof|kerkhof|kirchenmauer|kirchturm|kirchenruine|ruine|gasthaus|wohnhaus|schule|mesner|küster|kaplanei|friedhof(?!s?kapelle|s?kirche)|begraafplaats|cimetière|bodendenkmal|kloster(?!kirche|kapelle)|abtei(?!kirche)|abdij(?!kerk)|abbaye|couvent|monast|stift\b|ehem\b|ehemal|former|ancien|voormalig|profaniert|früher|\bturm\b|bildstock|schuur| en \p{L}*kapel|woning|\bhuis\b|huizen|klooster|^bei der|bzw|ausstattung|abgegangen|inschrift|gemeentehuis|orgel|glocke|ensemble|siedlung|straße|kreuzweg|#/iu;
 /** A name of these words only says what the icon says. */
 const BARE = new Set(
   (
@@ -74,7 +76,7 @@ export function worshipName(title: string, dedication = false): string | undefin
   // what else belongs to the monument: "Kirche St. Nicolai mit Ausstattung"
   // (and "Wegkapelle. Kleiner Massivbau", but not "Evang. Kirche")
   const [building = ""] = title.split(
-    /[\r\n,;:]| mit | met | avec | bestehend | und ehem|(?<=\p{Ll}{7})\. /u,
+    /[\r\n,;:]| mit | met | avec | bestehend | und ehem| und (?=\p{L}*(?:mühle|kreuz|haus|denkmal)(?!\p{L}))|(?<=\p{Ll}{7})\. /iu,
   );
   if (NOT_WORSHIP.test(building)) return undefined;
   const name = building
@@ -83,7 +85,9 @@ export function worshipName(title: string, dedication = false): string | undefin
     .replace(/\s+/g, " ")
     .replace(/^[\s.–-]+|[\s.–-]+$|^(sog\.|so genannte[rs]?|sogenannte[rs]?)\s*/gi, "");
   if (name.length < 4 || name.length > 60) return undefined;
-  if (!WORSHIP.test(name) && !(dedication && DEDICATION.test(name))) return undefined;
+  // the thing itself, not what it is at: "Inschrifttafel in der Kapelle"
+  const [thing = ""] = name.split(/ (?:bei|vor|neben|an|am|in|im|bij|aan) /);
+  if (!WORSHIP.test(thing) && !(dedication && DEDICATION.test(name))) return undefined;
   const words = name.toLowerCase().match(/[\p{L}\d]+/gu) ?? [];
   if (words.every((w) => BARE.has(w) || /^\d+$/.test(w))) return undefined;
   return name.charAt(0).toUpperCase() + name.slice(1);
@@ -218,9 +222,10 @@ function distance(p: Position, rings: Position[][] | undefined, at: Position): n
   return best;
 }
 
-/** How far an entry is from a place: from the one's middle to the other, either way round. */
-const gap = (c: Candidate, o: OsmWorship): number =>
-  Math.min(distance(c.at, o.rings, o.at), distance(o.at, c.rings, c.at));
+/** How far two things are apart: from the one's middle to the other, either way round (0: one
+ *  is in the other). */
+const gap = (a: Mapped, b: Mapped): number =>
+  Math.min(distance(a.at, b.rings, b.at), distance(b.at, a.rings, a.at));
 
 /** Things by place, to look up those around a point (cells of about 400 m). */
 class Grid<T extends { at: Position }> {
@@ -269,7 +274,8 @@ export function matchNames(places: OsmWorship[], candidates: Candidate[]): Worsh
   };
 
   return places.flatMap((o) => {
-    if (o.named) return [];
+    // (nor a church OSM has twice, once with its name: the building and a point in it)
+    if (o.named || osm.near(o.at).some((other) => other.named && gap(o, other) === 0)) return [];
     const c = (o.qid && byQid.get(o.qid)) || (o.shrine ? undefined : nearest(o));
     return c ? [{ osm: o.osm, name: c.name, source: c.source }] : [];
   });

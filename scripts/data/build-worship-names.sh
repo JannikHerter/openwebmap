@@ -32,7 +32,8 @@ run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" -w /data/worship/build "$IMAGE" "$@"
 }
 
-# ---- the sources: each writes its file to stdout or to $1 ----
+# ---- the sources: each writes its file to $1 ----
+# (commands chained with &&: `set -e` is off in a function whose status is tested)
 
 # Wikidata's religious buildings (Q24398318) of a country (CC0), with the names in our
 # languages and the language of their municipality. Asked of QLever (University of Freiburg),
@@ -71,8 +72,8 @@ de-bw() {
     -d service=WFS -d version=2.0.0 -d request=GetFeature -d count=100000 \
     -d typeNames=v_bau_kunstdenkmalpflege_kulturdenkmale -d srsName=EPSG:25832 \
     -d outputFormat=application/json --data-urlencode \
-    "filter=<fes:Filter xmlns:fes=\"http://www.opengis.net/fes/2.0\"><fes:Or>$filter</fes:Or></fes:Filter>"
-  to_degrees de-bw.raw.json "$(basename "$1")"
+    "filter=<fes:Filter xmlns:fes=\"http://www.opengis.net/fes/2.0\"><fes:Or>$filter</fes:Or></fes:Filter>" &&
+    to_degrees de-bw.raw.json "$(basename "$1")"
 }
 
 # Schleswig-Holstein's whole list, a new dataset every week (52 MB)
@@ -81,9 +82,9 @@ de-sh() {
   url="$("${CURL[@]}" -G https://opendata.schleswig-holstein.de/api/3/action/package_search \
     --data-urlencode "q=name:geodaten-denkmalliste-sh-*" -d rows=1 \
     --data-urlencode "sort=metadata_created desc" |
-    grep -o 'https://[^"]*/geodaten-denkmalliste-sh.geojson' | head -n 1)"
-  "${CURL[@]}" -o "$WORK/de-sh.raw.json" "$url"
-  to_degrees de-sh.raw.json "$(basename "$1")"
+    grep -o 'https://[^"]*/geodaten-denkmalliste-sh.geojson' | head -n 1)" &&
+    "${CURL[@]}" -o "$WORK/de-sh.raw.json" "$url" &&
+    to_degrees de-sh.raw.json "$(basename "$1")"
 }
 
 # Flanders' inventory of architectural heritage, the churches by their names (6 MB)
@@ -99,16 +100,14 @@ be-vlg() {
 }
 
 fresh() { [[ ${FORCE:-0} != 1 && -s $1 && -n "$(find "$1" -mtime -"$MAX_AGE_DAYS")" ]]; }
-# fetch <file> <least size in bytes> <command …>: a file that is far too small is an error
-# page or an empty answer
+# fetch <file> <least size in bytes> <command …>: a failed or cut short download keeps the
+# previous one, and so does a file that is far too small (an error page, an empty answer)
 fetch() {
   local file=$1 least=$2
   shift 2
   if fresh "$SOURCES/$file"; then return; fi
   log "$file"
-  # (not in an `if`: errexit would be off inside the function)
-  (set -e; "$1" "$WORK/$file" "${@:2}") || true
-  if [[ -s $WORK/$file ]] && (($(stat -c %s "$WORK/$file") >= least)); then
+  if "$1" "$WORK/$file" "${@:2}" && (($(stat -c %s "$WORK/$file") >= least)); then
     mv "$WORK/$file" "$SOURCES/$file"
   elif [[ -s $SOURCES/$file ]]; then
     echo "WARNING: $file failed, the previous download stays in use" >&2

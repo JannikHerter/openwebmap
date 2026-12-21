@@ -3,7 +3,8 @@
 In 2026-12 our region had 111,000 places of worship in OSM, 20,592 of them without a name, half
 of those in Austria, Bavaria and Baden-Württemberg. The map draws a church only with its
 name, so those were missing. `scripts/data/build-worship-names.sh` looks the names up in other
-sources; the ones it finds are on the map like any other church. The rest stay hidden.
+sources; the 5,035 it finds a name for are on the map like any other church. The rest stay
+hidden.
 
 A name in OSM always wins. The best fix for a missing one is still to add it to OSM: the next
 data update takes it from there.
@@ -12,10 +13,10 @@ data update takes it from there.
 
 | Source | Licence | Read from | Names added |
 |---|---|---|---|
-| Wikidata: religious buildings (Q24398318 and its subclasses) of our seven countries | CC0 1.0 | [QLever](https://qlever.dev/wikidata) (University of Freiburg), one query a country, 1–3 s each. Wikidata's own query service times out on them | 3,184 by OSM's `wikidata=*`, 1,374 by position |
-| Baden-Württemberg: Kulturdenkmale der Bau- und Kunstdenkmalpflege (Landesamt für Denkmalpflege) | dl-de/by-2-0 | [WFS](https://metadaten.geoportal-bw.de/geonetwork/srv/ger/catalog.search#/metadata/62325ffd-9b5a-43ff-9525-590a36f2e0fa), the 23,600 entries with a church in their text, 68 MB | 487 |
+| Wikidata: religious buildings (Q24398318 and its subclasses) of our seven countries | CC0 1.0 | [QLever](https://qlever.dev/wikidata) (University of Freiburg), one query a country, 1–3 s each. Wikidata's own query service times out on them | 3,096 by OSM's `wikidata=*`, 1,353 by position |
+| Baden-Württemberg: Kulturdenkmale der Bau- und Kunstdenkmalpflege (Landesamt für Denkmalpflege) | dl-de/by-2-0 | [WFS](https://metadaten.geoportal-bw.de/geonetwork/srv/ger/catalog.search#/metadata/62325ffd-9b5a-43ff-9525-590a36f2e0fa), the 23,600 entries with a church in their text, 68 MB | 476 |
 | Schleswig-Holstein: Denkmalliste (Landesamt für Denkmalpflege) | CC BY 4.0 | [opendata.schleswig-holstein.de](https://opendata.schleswig-holstein.de), a new dataset every week, 52 MB | 7 |
-| Flanders: Inventaris bouwkundig erfgoed (Onroerend Erfgoed) | Modellicentie Gratis Hergebruik v1.0 | WFS of mercator.vlaanderen.be, 6 MB | 104 |
+| Flanders: Inventaris bouwkundig erfgoed (Onroerend Erfgoed) | Modellicentie Gratis Hergebruik v1.0 | WFS of mercator.vlaanderen.be, 6 MB | 103 |
 
 Credits: the legal notice (all six languages) and Android's "About". Matching the names to OSM
 objects makes `names.jsonl` a derivative database of OSM, so it is under the ODbL.
@@ -52,12 +53,14 @@ Looked at in 2026-12:
 
 By position (2 and 3) an entry only names the place of worship *nearest* to it, whether that
 one has a name in OSM or not. Otherwise the chapel next to a church got the church's name.
-Shrines, crosses and grottos (`place_of_worship=wayside_shrine` …) are named only by 1.
+Shrines, crosses and grottos (`place_of_worship=wayside_shrine` …) are named only by 1. A church
+OSM has twice, as a building without a name and a point in it with one, stays as it is.
 
 A source's title becomes a name (`worshipName`) when it is a church's and says more than the
 icon: "Kapelle St. Erhard" from "Kapelle St. Erhard [§ 28 DSchG]", but not "Kapelle",
-"Wegkapelle" or "Pfarrhaus bei der Kirche". Wikidata's label is taken in the municipality's
-official language, so that a Walloon village doesn't get a Dutch name.
+"Wegkapelle", "Kapellenweg 9" or "Inschrifttafel in der Kapelle". "Evangelische Kirche" counts
+as a name: 817 churches in OSM are called just that. Wikidata's label is taken in the
+municipality's official language, so that a Walloon village doesn't get a Dutch name.
 
 ## How good the names are
 

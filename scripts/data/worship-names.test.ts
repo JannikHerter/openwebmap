@@ -18,6 +18,7 @@ describe("worshipName", () => {
       "Evang. Kirche Pflummern": "Evang. Kirche Pflummern",
       "So genannte Riedkapelle": "Riedkapelle",
       "Dom St. Blasien": "Dom St. Blasien",
+      "Kapelle bei der Ziegelhütte": "Kapelle bei der Ziegelhütte",
     };
     for (const [title, name] of Object.entries(names)) expect(worshipName(title)).toBe(name);
   });
@@ -28,7 +29,10 @@ describe("worshipName", () => {
       "Pfarrhaus der Kirche St. Martin",
       "Ehemalige Kapelle St. Anna",
       "Klosterruine",
-      "Hoeve en wegkapel",
+      "Dorpsschool en kapel",
+      "Kapellenweg 9",
+      "Inschrifttafel in der Kapelle",
+      "Hofkapelle und Mühle des Großjockenhofs",
       "Kapelle",
       "Kleine Wegkapelle",
       "Veldkapel uit 1850",
@@ -119,6 +123,14 @@ describe("matchNames", () => {
     // nor one that OSM links from the church, however near
     const linked = entry("Church", north(29), { qid: "Q1" });
     expect(matchNames([{ ...church, qid: "Q1" }, chapel], [linked])).toEqual([]);
+  });
+
+  it("leaves out a building whose church OSM has as a point in it, with its name", () => {
+    const building = place("W1", north(0), { rings: [square(8.9999, 47.9999, 0.0002)] });
+    const point = place("N1", north(3), { named: true });
+    const entries = [entry("Church", north(0), { qid: "Q1" })];
+    expect(matchNames([building, point], entries)).toEqual([]);
+    expect(matchNames([{ ...building, qid: "Q1" }, point], entries)).toEqual([]);
   });
 
   it("names a shrine only by its own entry, and never what has a name", () => {
