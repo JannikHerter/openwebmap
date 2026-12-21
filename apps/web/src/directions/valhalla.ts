@@ -169,7 +169,11 @@ export interface Route {
   /** Shape of the best route *without* live traffic (to tell which closures we avoid). */
   baselineShape?: LngLat[];
   /** Repeat this drive with live speeds and only the closure constraint lifted. */
-  closureComparison?: { waypoints: LngLat[]; options: RouteOptions };
+  closureComparison?: {
+    waypoints: LngLat[];
+    options: RouteOptions;
+    nearby?: number[] | undefined;
+  };
   hasToll: boolean;
   /**
    * Part of the route is closed to cars at the chosen time (a pedestrian zone with delivery
@@ -1020,7 +1024,7 @@ interface RouteUpdates {
 }
 
 export async function fetchThroughClosures(
-  { waypoints, options }: NonNullable<Route["closureComparison"]>,
+  { waypoints, options, nearby }: NonNullable<Route["closureComparison"]>,
   signal: AbortSignal,
 ) {
   const data = await request(
@@ -1035,7 +1039,8 @@ export async function fetchThroughClosures(
     [],
     true,
     false,
-    { throughClosures: true },
+    // the same trip: from and to the same roads nearby
+    { nearby, throughClosures: true },
   );
   const probe = data.trip && routeSummary(data.trip);
   return probe && readable(probe) ? probe.shape : undefined;
@@ -1149,7 +1154,9 @@ export async function fetchRoutes(
           !route.passesClosure &&
           !baseline?.ignoredTime &&
           !route.speedIncomplete &&
-          !base.speedIncomplete && { closureComparison: { waypoints, options } }),
+          !base.speedIncomplete && {
+            closureComparison: { waypoints, options, nearby: live.nearby },
+          }),
         ...(!route.speedIncomplete && !base.speedIncomplete && { baselineTimeS: base.timeS }),
       };
     });
