@@ -5,7 +5,6 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -14,6 +13,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.channels.consumeEach
+import kotlinx.coroutines.channels.produce
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.delay
@@ -1569,18 +1571,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         placePoint = null
     }
 
-    // When search was answered on the phone, use Wikipedia from the region's
-    // index without waiting for an unavailable places service.
-    private suspend fun placeMedia(place: Place, server: String): PlaceMedia? =
-        if (c.offlineActive || c.searchHttp.answersOnPhone()) offlineMedia(place)
-        else c.placeInfo.media(place, server) ?: offlineMedia(place)
+    // A resolved label can start this on the index worker before Main has opened
+    // its card. If both answers arrive in the meantime, only show the full one.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun CoroutineScope.placeMedia(place: Place, server: String): ReceiveChannel<PlaceMedia> =
+        produce(capacity = Channel.CONFLATED) {
+            val media = c.computeForServer(server) {
+                // A search answered on the phone uses the region's Wikipedia text directly.
+                if (c.offlineActive || c.searchHttp.answersOnPhone()) offlineMedia(place)
+                else c.placeInfo.media(place, server) { trySend(it) } ?: offlineMedia(place)
+            }
+            if (media != null) send(media)
+        }
 
     /**
      * Photos, a description and the weather of a place card, each when it arrives. When a
      * label resolves, keep answers and in-flight requests whose coordinates still match.
      * Forecasts and warnings share a precision, air quality uses a finer one.
      */
-    private fun loadPlaceExtras(place: Place, resolvedFrom: Place? = null, pendingMedia: Deferred<PlaceMedia?>? = null) {
+    private fun loadPlaceExtras(place: Place, resolvedFrom: Place? = null, pendingMedia: ReceiveChannel<PlaceMedia>? = null) {
         val previous = _ui.value.placeExtras
         val server = c.settings.serverUrl
         // Label ids round to five decimals. Two taps with the same id can
@@ -1632,8 +1641,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // The first one would cost the service a search that is thrown away (web:
                     // PlaceMedia.tsx); this job is cancelled when they come
                     if (place.tags.isEmpty() && (place.id.startsWith("poi:") || place.id.startsWith("label:"))) delay(PROVISIONAL_WAIT_MS)
-                    val media = if (pendingMedia != null) pendingMedia.await() else c.computeForServer(server) { placeMedia(place, server) }
-                    if (isActive && server == c.settings.serverUrl && media != null) put { it.copy(media = media) }
+                    (pendingMedia ?: placeMedia(place, server)).consumeEach { media ->
+                        if (isActive && server == c.settings.serverUrl) put { it.copy(media = media) }
+                    }
                 }
             }
             if (reviewable(place) && !c.offlineActive) launch {
@@ -1645,7 +1655,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         // Also cancel a request started on the index worker if this card closes
-        // before the UI coroutine has had a chance to start awaiting it.
+        // before the UI coroutine has had a chance to start consuming it.
         if (pendingMedia != null) extrasJob?.invokeOnCompletion { pendingMedia.cancel() }
     }
 
@@ -1942,10 +1952,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 } ?: return@computeForServer
                 c.ensureServer(server)
                 if (_ui.value.place?.id != card.id) return@computeForServer
-                val media = if (match.isPin || match.isMyLocation) null else async {
-                    c.ensureServer(server)
-                    placeMedia(match, server)
-                }
+                val media = if (match.isPin || match.isMyLocation) null else placeMedia(match, server)
                 withContext(Dispatchers.Main.immediate) {
                     if (server != c.settings.serverUrl || _ui.value.place?.id != card.id) {
                         media?.cancel()
