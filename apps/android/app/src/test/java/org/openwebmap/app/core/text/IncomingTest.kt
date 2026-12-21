@@ -236,7 +236,7 @@ class IncomingTest {
             assertEquals(fields, Incoming.UnsupportedLink, parseShared("", "$directions&$fields"))
         }
         // the browser's address of a trip: not a pin at the centre of its map
-        val path = "https://www.google.com/maps/dir/Bonn/Berlin+Zoo/@52.51,13.37,14z/data=!3e2"
+        val path = "https://www.google.de/maps/dir/Bonn/Berlin+Zoo/@52.51,13.37,14z/data=!3e2"
         assertEquals(Incoming.UnsupportedLink, parseShared("", path))
     }
 

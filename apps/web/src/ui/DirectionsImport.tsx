@@ -14,7 +14,7 @@ export function DirectionsImport({ trip }: { trip: TripImport }) {
   const stops = trip === "unsupported" ? [] : trip.stops;
   const index = stops.findIndex((s) => !s || typeof s === "string");
   const stop = stops[index];
-  const title = t("chooseSharedStop", { n: index + 1, total: stops.length });
+  const role = index === 0 ? t("from") : index === stops.length - 1 ? t("to") : t("via");
   return (
     <dialog
       ref={ref}
@@ -23,14 +23,18 @@ export function DirectionsImport({ trip }: { trip: TripImport }) {
       onClose={() => dispatch({ type: "importDirections" })}
     >
       <h2 id="import-title" aria-live="polite">
-        {trip === "unsupported" ? t("unsupportedLink") : title}
+        {trip === "unsupported"
+          ? t("unsupportedLink")
+          : t("chooseSharedStop", { n: index + 1, total: stops.length })}
       </h2>
       {trip !== "unsupported" ? (
         <PlaceInput
           key={`${index}:${stop}`}
           value={null}
           choiceKey={index}
-          placeholder={index === 0 ? t("from") : index === stops.length - 1 ? t("to") : t("via")}
+          ariaLabel={role}
+          // The field empties when it loses focus: the shared name still says which stop this is.
+          placeholder={typeof stop === "string" ? stop : role}
           initialQuery={typeof stop === "string" ? stop : undefined}
           allowMyLocation={index === 0}
           onChange={(place) => {
