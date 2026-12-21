@@ -41,6 +41,8 @@
     <string name="aboutOvertureTitle">Lieux pas encore dans OpenStreetMap</string>
     <string name="aboutOvertureIntro">Là où OpenStreetMap n\'a pas encore un commerce, un cabinet ou un bureau, OpenWebMap montre le lieu d\'après Overture Maps. Cette sélection, sans les lieux qu\'OpenStreetMap a déjà, est sous ODbL.</string>
     <string name="aboutOvertureNotice">Avis de Foursquare</string>
+    <string name="aboutChurchesTitle">Noms des églises</string>
+    <string name="aboutChurchesIntro">Lorsqu\'une église ou une chapelle n\'a pas de nom dans OpenStreetMap, OpenWebMap montre celui de Wikidata ou d\'une liste officielle de monuments, réduit au nom du bâtiment. Les noms associés sont sous ODbL.</string>
     <string name="addStop">Ajouter une étape</string>
     <string name="arriveAtStop">Arrivée à l\'étape %1$s</string>
     <string name="arriveBy">Arrivée avant %1$s</string>

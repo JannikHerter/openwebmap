@@ -84,6 +84,19 @@ describe("extraPoi", () => {
     expect(extraPoi(area({ amenity: "place_of_worship" }))).toBeUndefined();
   });
 
+  it("adds a place of worship without a name when another source has it", () => {
+    const names = new Map([["N307181210", "Kapelle St. Erhard"]]);
+    const chapel = { amenity: "place_of_worship", religion: "christian" };
+    expect(extraPoi(node(chapel), names)?.properties).toEqual({
+      kind: "place_of_worship",
+      kind_detail: "christian",
+      name: "Kapelle St. Erhard",
+    });
+    // the basemap draws it once OSM has a name, and one no source knows stays out
+    expect(extraPoi(node({ ...chapel, name: "Erhardskapelle" }), names)).toBeUndefined();
+    expect(extraPoi(node({ ...chapel, "@id": 1 }), names)).toBeUndefined();
+  });
+
   it("puts an area's point at the centre of its largest polygon, with a way's id", () => {
     const square = (x: number, y: number, d: number) => [
       [x, y],

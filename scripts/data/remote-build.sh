@@ -76,8 +76,8 @@
 # from its own checkout (SERVE_DIR), needs rsync, and must reach the build host over ssh.
 #
 # Environment:
-#   STEPS        update-region.sh steps (default: download tiles terrain overture search
-#                routing overlays transit); only their results are fetched and swapped.
+#   STEPS        update-region.sh steps (default: download tiles terrain overture worship
+#                search routing overlays transit); only their results are fetched and swapped.
 #                overture: the Overture places for search are fetched too, for the serve
 #                host's next search import (this run's started before the build: it takes
 #                the previous run's; SEARCH_ON=build takes this run's)
@@ -149,7 +149,7 @@ for p in "${PHASES[@]}"; do
   [[ $p =~ ^(push|seed|tiles|search|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
 done
 
-STEPS=" ${STEPS:-download tiles terrain overture search routing overlays transit} "
+STEPS=" ${STEPS:-download tiles terrain overture worship search routing overlays transit} "
 STEPS="${STEPS// photon / search }"
 TILES_ON="${TILES_ON:-serve}"
 [[ $TILES_ON =~ ^(serve|build)$ ]] || { echo "TILES_ON must be serve or build, not $TILES_ON" >&2; exit 1; }

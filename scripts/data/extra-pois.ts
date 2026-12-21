@@ -5,12 +5,17 @@
  * insurance agents and the Jobcenter are tagged that way; in central Köln they were 30 % of
  * the health places and nearly all offices (docs/map-style.md#pois). And toilets and
  * playgrounds mapped as an area without a name: the basemap makes a POI of an area only when it
- * has one, and these two are worth finding without.
+ * has one, and these two are worth finding without. And places of worship OSM has no name for
+ * and another source does (worship-names.ts); those no source knows stay off the map.
+ *
+ *   node extra-pois.ts [names.jsonl of build-worship-names.sh]
  *
  * Input: osmium export (GeoJSONSeq with `@type`/`@id`) on stdin; output: GeoJSONSeq for
  * tippecanoe on stdout. Used by build-overlays.sh.
  */
+import { readFileSync } from "node:fs";
 import { geoJsonSeq } from "./lines.ts";
+import type { WorshipName } from "./worship-names.ts";
 
 type Position = number[];
 export interface Input {
@@ -109,18 +114,37 @@ const inBasemap = (tags: Record<string, unknown>): boolean =>
   BASEMAP_KEYS.some((k) => tags[k] !== undefined) ||
   Object.entries(BASEMAP_TAGS).some(([k, values]) => values.includes(String(tags[k])));
 
-/** The object as a point of the extra POI layer, or undefined if it isn't one. */
-export function extraPoi(f: Input): ExtraPoi | undefined {
+/** An unnamed place of worship with the name another source has for it, else undefined. */
+function namedWorship(
+  tags: Record<string, unknown>,
+  names: ReadonlyMap<string, string>,
+): Record<string, string> | undefined {
+  if (tags.amenity !== "place_of_worship" || text(tags.name)) return undefined;
+  const name = names.get(`${String(tags["@type"]).charAt(0).toUpperCase()}${tags["@id"]}`);
+  if (!name) return undefined;
+  const religion = text(tags.religion);
+  return { kind: "place_of_worship", ...(religion ? { kind_detail: religion } : {}), name };
+}
+
+/**
+ * The object as a point of the extra POI layer, or undefined if it isn't one. `worshipNames`:
+ * the names for places of worship without one, by OSM id ("W123").
+ */
+export function extraPoi(
+  f: Input,
+  worshipNames: ReadonlyMap<string, string> = new Map(),
+): ExtraPoi | undefined {
   const tags = f.properties ?? {};
   const name = text(tags.name);
-  const kind = name ? kindOf(tags) : unnamedAreaKind(tags);
+  const worship = namedWorship(tags, worshipNames);
+  const kind = worship?.kind ?? (name ? kindOf(tags) : unnamedAreaKind(tags));
   if (!kind) return undefined;
   if (name && inBasemap(tags)) return undefined;
   const type = TYPES[String(tags["@type"])];
   const osm = tags["@id"];
   const at = pointOf(f.geometry);
   if (!type || typeof osm !== "number" || !at) return undefined;
-  const properties: Record<string, string> = { kind };
+  const properties: Record<string, string> = worship ?? { kind };
   for (const key of NAME_KEYS) {
     const v = text(tags[key]);
     if (v) properties[key] = v;
@@ -134,9 +158,16 @@ export function extraPoi(f: Input): ExtraPoi | undefined {
 }
 
 if (import.meta.main) {
+  const lines = process.argv[2] ? readFileSync(process.argv[2], "utf8").split("\n") : [];
+  const names = new Map(
+    lines.filter(Boolean).map((line) => {
+      const { osm, name } = JSON.parse(line) as WorshipName;
+      return [osm, name] as const;
+    }),
+  );
   let count = 0;
   for await (const f of geoJsonSeq<Input>(process.stdin)) {
-    const poi = extraPoi(f);
+    const poi = extraPoi(f, names);
     if (!poi) continue;
     count++;
     process.stdout.write(`${JSON.stringify(poi)}\n`);
