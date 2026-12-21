@@ -18,9 +18,7 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date("2026-12-20T12:00:00Z"));
 });
 
-test("compare meal estimates in Nearby and follow the source on the card", async ({
-  page,
-}, testInfo) => {
+test("compare meal estimates in Nearby and follow the source on the card", async ({ page }) => {
   await page.route("**/api/search/reverse?*", (route) =>
     route.fulfill({ json: { features: [torre, bona] } }),
   );
@@ -30,8 +28,6 @@ test("compare meal estimates in Nearby and follow the source on the card", async
   const first = rows.filter({ hasText: "La Torre" });
   await expect(first).toContainText("Meal for one ≈ €20–30 · Wikivoyage 2026");
   await expect(rows.filter({ hasText: "della Bona" })).toContainText("Meal for one ≈ €20–50");
-  const rowsPath = `../../data/meal-${testInfo.project.name}-rows.png`;
-  await page.locator(".category .place-list").screenshot({ path: rowsPath });
   await first.locator(".meal-price").click();
   const card = page.locator(".place-header");
   await expect(card).toContainText("Meal for one ≈ €20–30");
@@ -43,7 +39,6 @@ test("compare meal estimates in Nearby and follow the source on the card", async
     "href",
     "https://creativecommons.org/licenses/by-sa/4.0/",
   );
-  await card.screenshot({ path: `../../data/meal-${testInfo.project.name}-card.png` });
 });
 
 test("a name search and a venue directory show the estimate only for the listed restaurant", async ({
