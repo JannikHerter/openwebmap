@@ -3448,6 +3448,7 @@ details[open] > summary:not(.plain)::after {
   margin-top: 12px;
 }
 
+.pronunciation-dialog,
 .qr-dialog {
   border: none;
   border-radius: var(--radius);
@@ -3459,13 +3460,34 @@ details[open] > summary:not(.plain)::after {
   text-align: center;
 }
 
+.pronunciation-dialog::backdrop,
 .qr-dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
 
+.pronunciation-dialog h2,
 .qr-dialog h2 {
   margin: 0 0 12px;
   font-size: 1.1em;
+}
+
+.pronunciation-dialog .list-item {
+  inline-size: 100%;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.pronunciation-dialog .list-item:enabled :is(strong, .icon) {
+  color: var(--accent);
+}
+
+.pronunciation-dialog bdi {
+  display: block;
+  font-size: 1.2em;
+}
+
+.pronunciation-dialog .action {
+  margin-block-start: 12px;
 }
 
 .qr-code {
