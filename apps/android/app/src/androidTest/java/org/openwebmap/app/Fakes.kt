@@ -107,6 +107,9 @@ class FakeHttp(private val context: Context) : Http {
                 """{"stages":[{"route":{"id":"r1","name":"Rheinsteig","network":"rwn"},"from":{"stopId":"a","name":"Köln West","lat":50.94,"lon":6.93,"travelS":1800},"to":{"stopId":"b","name":"Köln Süd","lat":50.92,"lon":6.94},"lengthM":3500,"ascentM":120,"descentM":80,"hikeS":11000,"shape":"_f|uHoohi@n}@g^n}@g^"},""" +
                     """{"route":{"id":"r2","name":"Eifelsteig","network":"rwn"},"from":{"stopId":"c","name":"Kall","lat":50.55,"lon":6.56,"travelS":3600},"to":{"stopId":"d","name":"Gemünd","lat":50.58,"lon":6.5},"lengthM":12000,"hikeS":10800,"shape":"_f|uHoohi@n}@g^n}@g^"}]}"""
             path == "/api/places/v1/media" -> fixture("place-media.json")
+            path == "/api/places/v1/reviews" && query.contains("osm" to "node/5245035979") ->
+                """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},
+                   {"rating":75,"license":"CC BY 4.0"}],"count":2,"average":75,"source":"Mangrove Reviews","license":"CC BY-SA 3.0, CC BY 4.0"}"""
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
@@ -123,7 +126,10 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/fuel" ->
                 """{"stations":[{"id":"mtsk:0e2a1c3b-0000-4000-8000-000000000009","name":"TotalEnergies Köln","brand":"TotalEnergies","address":"Luxemburger Str. 1, 50674 Köln","lngLat":[6.96215,50.93139],"prices":{"e5":1.789,"e10":1.729,"diesel":1.659},"source":"example"}],"max":[]}"""
             path == "/tiles/offline/regions.json" ->
-                """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"}]}"""
+                """{"regions":[
+                    {"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"},
+                    {"id":"belgie","name":"België / Belgique","bbox":[2.5,49.4,6.5,51.6],"mapBytes":12000000,"routingBytes":250000000,"built":"20261128T130623Z"}
+                ]}"""
             else -> return HttpResponse(404, "Not found")
         }
         return HttpResponse(200, body)

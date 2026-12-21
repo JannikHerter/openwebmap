@@ -24,6 +24,19 @@ const ANSWER = JSON.stringify({
 });
 
 describe("one-to-all", () => {
+  it("only identifies a shared timetable for the known schedule-only server", async () => {
+    const version = (motisVersion: string, hasStreetRouting: boolean) =>
+      new Motis("http://motis", async () =>
+        Response.json({ serverConfig: { motisVersion, hasStreetRouting } }),
+      );
+    const file = import.meta.filename;
+    const motis = version("v2.11.4", false);
+    expect(await motis.oneToAllTimetable(file)).toBeTruthy();
+    expect(await motis.oneToAllTimetable(`${file}.missing`)).toBeUndefined();
+    expect(await version("v2.11.5", false).oneToAllTimetable(file)).toBeUndefined();
+    expect(await version("v2.11.4", true).oneToAllTimetable(file)).toBeUndefined();
+  });
+
   it("reads the array's elements whatever the pieces the answer arrives in", () => {
     const whole: unknown[] = [];
     new JsonArrayItems((v) => whole.push(v)).push(ANSWER);
@@ -46,6 +59,7 @@ describe("one-to-all", () => {
       }
       // no Content-Length, in small pieces, ended by closing (as MOTIS)
       res.writeHead(200, { "content-type": "application/json", connection: "close" });
+      if (req.url.includes("one=truncated")) return res.end(ANSWER.slice(0, -2));
       let i = 0;
       const next = () => {
         if (i >= ANSWER.length) return res.end();
@@ -68,6 +82,12 @@ describe("one-to-all", () => {
         { stop: { stopId: "a", name: 'Burgstraße "{[x]}"', lat: 50.12, lon: 8.7 }, minutes: 23 },
         { stop: { stopId: "b", name: "Back\\slash é", lat: 50.2, lon: 8.8 }, minutes: 41 },
       ]);
+    });
+
+    it("rejects a partial list even if it already contains whole stops", async () => {
+      await expect(new Motis(base).oneToAll("truncated", new Date(0), 120)).rejects.toThrow(
+        "incomplete one-to-all",
+      );
     });
   });
 });

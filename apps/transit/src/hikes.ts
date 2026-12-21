@@ -1,5 +1,7 @@
+import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import { TtlCache } from "./cache.ts";
 import { distanceM, type LatLon, METRES_PER_DEG_LAT, metresPerDegLon } from "./geo.ts";
 import type { Motis } from "./motis.ts";
 import type { Valhalla } from "./valhalla.ts";
@@ -184,6 +186,8 @@ export function climb(heights: number[]): { ascentM: number; descentM: number } 
 export class HikingRoutes {
   readonly routes: Route[];
   private readonly byId = new Map<string, number>();
+  /** Up to 8 searches × 3 lengths × 24 pairs. A route reload replaces this cache too. */
+  readonly shortlists = new TtlCache<Candidate[][]>(8, 30_000);
   /**
    * The grid over the routes' box, a cell (x, y) at `(x - x0) * rows + (y - y0)`: each segment
    * (route << SEGMENT_BITS | index) listed under every cell its box touches, the cells' runs
@@ -275,14 +279,6 @@ export class HikingRoutes {
     this.segments = segments;
   }
 
-  /** The segments listed under a cell. */
-  private cell(x: number, y: number): Int32Array {
-    if (x < this.x0 || y < this.y0 || x >= this.x0 + this.columns || y >= this.y0 + this.rows)
-      return this.segments.subarray(0, 0);
-    const c = (x - this.x0) * this.rows + (y - this.y0);
-    return this.segments.subarray(this.starts[c], this.starts[c + 1]);
-  }
-
   get size(): number {
     return this.routes.length;
   }
@@ -295,23 +291,34 @@ export class HikingRoutes {
   /** The routes passing within `radiusM` of `p`: for each its index and the nearest point on it. */
   near(p: LatLon, radiusM: number): Map<number, { alongM: number; offM: number }> {
     const out = new Map<number, { alongM: number; offM: number }>();
-    const dx = radiusM / metresPerDegLon(p.lat);
+    const kx = metresPerDegLon(p.lat);
+    const dx = radiusM / kx;
     const dy = radiusM / METRES_PER_DEG_LAT;
-    const seen = new Set<number>();
-    for (let x = Math.floor((p.lon - dx) / CELL); x <= Math.floor((p.lon + dx) / CELL); x++)
-      for (let y = Math.floor((p.lat - dy) / CELL); y <= Math.floor((p.lat + dy) / CELL); y++)
-        for (const segment of this.cell(x, y)) {
-          if (seen.has(segment)) continue;
-          seen.add(segment);
+    const x0 = Math.max(this.x0, Math.floor((p.lon - dx) / CELL));
+    const x1 = Math.min(this.x0 + this.columns - 1, Math.floor((p.lon + dx) / CELL));
+    const y0 = Math.max(this.y0, Math.floor((p.lat - dy) / CELL));
+    const y1 = Math.min(this.y0 + this.rows - 1, Math.floor((p.lat + dy) / CELL));
+    // Visiting a segment in two cells gives the same distance. Cheaper than building a
+    // set of every segment visited for each of tens of thousands of stops.
+    for (let x = x0; x <= x1; x++)
+      for (let y = y0; y <= y1; y++) {
+        const cell = (x - this.x0) * this.rows + (y - this.y0);
+        const end = this.starts[cell + 1] as number;
+        for (let i = this.starts[cell] as number; i < end; i++) {
+          const segment = this.segments[i] as number;
           const r = segment >> SEGMENT_BITS;
           const hit = nearestOnSegment(
             p,
             this.routes[r] as Route,
             segment & ((1 << SEGMENT_BITS) - 1),
+            kx,
+            radiusM,
           );
+          if (!hit) continue;
           const best = out.get(r);
-          if (hit.offM <= radiusM && (!best || hit.offM < best.offM)) out.set(r, hit);
+          if (!best || hit.offM < best.offM) out.set(r, hit);
         }
+      }
     return out;
   }
 
@@ -358,10 +365,9 @@ export class HikingRoutes {
   }
 }
 
-function nearestOnSegment(p: LatLon, route: Route, i: number): { alongM: number; offM: number } {
+function nearestOnSegment(p: LatLon, route: Route, i: number, kx: number, radiusM: number) {
   const a = pointOf(route, i - 1);
   const b = pointOf(route, i);
-  const kx = metresPerDegLon(p.lat);
   const ax = (a.lon - p.lon) * kx;
   const ay = (a.lat - p.lat) * METRES_PER_DEG_LAT;
   const bx = (b.lon - p.lon) * kx;
@@ -370,7 +376,11 @@ function nearestOnSegment(p: LatLon, route: Route, i: number): { alongM: number;
   const dy = by - ay;
   const len2 = dx * dx + dy * dy;
   const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
-  const offM = Math.hypot(ax + t * dx, ay + t * dy);
+  const x = ax + t * dx;
+  const y = ay + t * dy;
+  if (Math.abs(x) > radiusM || Math.abs(y) > radiusM) return;
+  const offM = Math.hypot(x, y);
+  if (!(offM <= radiusM)) return;
   const start = route.along[i - 1] as number;
   return { alongM: start + t * ((route.along[i] as number) - start), offM };
 }
@@ -408,15 +418,16 @@ const CLIMB_FACTOR = 3;
 /**
  * The pairs of stops on one route whose stretch on the flat is no longer than `maxS` and not
  * much shorter than `minS` (heights only make a hike longer: DIN decides after). `score`:
- * the smaller, the better.
+ * the smaller, the better. With a limit keep just the best few, in score order. Inserting
+ * after equal scores preserves the order of the pairs just like a stable sort.
  */
-
 export function candidates(
   r: number,
   accesses: Access[],
   minS: number,
   maxS: number,
   score: (from: Access, to: Access, lengthM: number) => number,
+  limit?: number,
 ): Candidate[] {
   const out: Candidate[] = [];
   for (const from of accesses)
@@ -425,43 +436,63 @@ export function candidates(
       const lengthM = Math.abs(to.alongM - from.alongM);
       const flatS = lengthM / DIN_FLAT;
       if (flatS > maxS || flatS < minS / CLIMB_FACTOR) continue;
-      out.push({ r, from, to, lengthM, score: score(from, to, lengthM) });
+      const value = score(from, to, lengthM);
+      if (!Number.isFinite(value)) continue;
+      if (limit === undefined) {
+        out.push({ r, from, to, lengthM, score: value });
+        continue;
+      }
+      if (out.length === limit && value >= (out[limit - 1] as Candidate).score) continue;
+      let i = out.length;
+      while (i > 0 && value < (out[i - 1] as Candidate).score) i--;
+      out.splice(i, 0, { r, from, to, lengthM, score: value });
+      if (out.length > limit) out.pop();
     }
   return out;
 }
 
-/** The candidates timed with heights (DIN 33466); those within [minS, maxS], best first. */
+/**
+ * Time the same first TIMED candidates in rank order. Terrain lookups already run one
+ * line at a time (heights.ts): skip a duplicate of an accepted Stage and stop once full.
+ * A failed lookup or an out-of-band DIN time still uses up its place in the first TIMED.
+ */
 async function timed(
-  routes: HikingRoutes,
-  heightsOf: Heights,
+  deps: HikesDeps,
   list: Candidate[],
   minS: number,
   maxS: number,
+  limit: number,
+  duplicate: (stage: Stage, c: Candidate, route: Route) => boolean,
   signal?: AbortSignal,
 ): Promise<Stage[]> {
-  const stages = await Promise.all(
-    list.slice(0, TIMED).map(async (c) => {
-      const route = routes.routes[c.r] as Route;
-      const line = routes.slice(route, c.from.alongM, c.to.alongM);
-      // a failed request: left out, its time would be the flat one
-      const heights = await heightsOf(resample(line, HEIGHT_STEP_M), signal).catch(() => undefined);
-      if (!heights) return undefined;
-      // a point without a height (no elevation data there): the climb is unknown, not 0. The
-      // flat time is all there is then (docs/hosting.md), and the clients show no climb
-      const known = heights.every((h) => h !== undefined) ? climb(heights as number[]) : undefined;
-      const stage: Stage = {
-        route: { id: route.id, name: route.name, ref: route.ref, network: route.network },
-        from: c.from,
-        to: c.to,
-        lengthM: Math.round(c.lengthM),
-        ...known,
-        hikeS: din33466S(c.lengthM, known?.ascentM ?? 0, known?.descentM ?? 0),
-        shape: encodeLine(line),
-      };
-      return stage;
-    }),
-  );
-  return stages.filter((s): s is Stage => !!s && s.hikeS >= minS && s.hikeS <= maxS);
+  const stages: Stage[] = [];
+  const getHeights = heightsOf(deps);
+  for (const c of list.slice(0, TIMED)) {
+    signal?.throwIfAborted();
+    const route = deps.hikingRoutes.routes[c.r] as Route;
+    if (stages.some((stage) => duplicate(stage, c, route))) continue;
+    const line = deps.hikingRoutes.slice(route, c.from.alongM, c.to.alongM);
+    // a failed request: left out, its time would be the flat one
+    const heights = await getHeights(resample(line, HEIGHT_STEP_M), signal).catch(() => undefined);
+    signal?.throwIfAborted();
+    if (!heights) continue;
+    // a point without a height (no elevation data there): the climb is unknown, not 0. The
+    // flat time is all there is then (docs/hosting.md), and the clients show no climb
+    const known = heights.every((h) => h !== undefined) ? climb(heights as number[]) : undefined;
+    const hikeS = din33466S(c.lengthM, known?.ascentM ?? 0, known?.descentM ?? 0);
+    if (!(hikeS >= minS && hikeS <= maxS)) continue;
+    stages.push({
+      route: { id: route.id, name: route.name, ref: route.ref, network: route.network },
+      from: c.from,
+      to: c.to,
+      lengthM: Math.round(c.lengthM),
+      ...known,
+      hikeS,
+      shape: encodeLine(line),
+    });
+    if (stages.length === limit) break;
+  }
+  return stages;
 }
 
 const encodeLine = (line: LatLon[]) =>
@@ -480,6 +511,8 @@ export interface HikesDeps {
   /** Valhalla's `/height` without one. */
   heights?: Heights;
   hikingRoutes: HikingRoutes;
+  /** MOTIS' timetable file when the two services share it. */
+  hikeTimetable?: string;
 }
 
 const heightsOf = (deps: HikesDeps): Heights =>
@@ -494,6 +527,14 @@ const SAMPLE_M = 2500;
 /** Stops a trip starts from: the nearest ones (one per name) within this walk. */
 const START_WALK_S = 20 * 60;
 const START_STOPS = 2;
+
+/** The length buttons on web and Android. Other ranges work the same without reuse. */
+const LENGTHS = [
+  [7200, 14400],
+  [10800, 21600],
+  [18000, 28800],
+] as const;
+const salt = randomBytes(16);
 
 /**
  * Stages of waymarked routes reachable from `from` by public transport within `maxTravelS`
@@ -527,6 +568,57 @@ export async function discoverHikes(
     )
     .sort((a, b) => a.walkS - b.walkS)
     .slice(0, START_STOPS);
+  if (!first.length) return [];
+
+  // Always refresh the starts and their walks. Only share the work *after* them for the
+  // exact same scheduled trips. No home coordinates, client identifier or raw query kept.
+  const band = LENGTHS.findIndex(([min, max]) => min === minS && max === maxS);
+  const timetable =
+    band >= 0 && deps.hikeTimetable
+      ? await deps.motis.oneToAllTimetable(deps.hikeTimetable, signal)
+      : undefined;
+  const trip = first.map(({ s, walkS }) => [s.stopId, walkS]);
+  const key = timetable
+    ? createHash("sha256")
+        .update(salt)
+        .update(JSON.stringify([timetable, trip, time.getTime(), minTravelS, maxTravelS]))
+        .digest("hex")
+    : undefined;
+  const { hikingRoutes } = deps;
+  let best = key ? hikingRoutes.shortlists.get(key)?.[band] : undefined;
+  if (!best) {
+    const perRoute = await reachableRoutes(deps, first, time, maxTravelS, signal);
+    const rank = (min: number, max: number) =>
+      rankedPairs(hikingRoutes, perRoute, min, max, minTravelS);
+    if (key) {
+      // Only rank the other lengths. No speculative terrain requests, and no big stop
+      // lists kept live between searches.
+      const lists = LENGTHS.map(([min, max]) => rank(min, max));
+      hikingRoutes.shortlists.set(key, lists);
+      best = lists[band] as Candidate[];
+    } else best = rank(minS, maxS);
+  }
+  // one per route, and one per pair of places: routes that share a trail (an E path and a
+  // national one) give the same Stage
+  const same = (a: Access, b: Access) => distanceM(a, b) < SAME_PLACE_M;
+  return timed(
+    deps,
+    best,
+    minS,
+    maxS,
+    HIKES,
+    (o, c, route) => o.route.id === route.id || (same(o.from, c.from) && same(o.to, c.to)),
+    signal,
+  );
+}
+
+async function reachableRoutes(
+  deps: HikesDeps,
+  first: Array<{ s: { stopId: string }; walkS: number }>,
+  time: Date,
+  maxTravelS: number,
+  signal?: AbortSignal,
+) {
   // every stop reachable from them: the quickest way to each
   const reach = new Map<
     string,
@@ -544,11 +636,7 @@ export async function discoverHikes(
     for (const r of list) {
       const travelS = walkS + r.minutes * 60;
       const known = reach.get(r.stop.stopId);
-      if (!known || travelS < known.travelS)
-        reach.set(r.stop.stopId, {
-          stop: { stopId: r.stop.stopId, name: r.stop.name, lat: r.stop.lat, lon: r.stop.lon },
-          travelS,
-        });
+      if (!known || travelS < known.travelS) reach.set(r.stop.stopId, { stop: r.stop, travelS });
     }
   }
   // the routes those stops are on; one stop of a name per route (a station's platforms)
@@ -560,48 +648,43 @@ export async function discoverHikes(
       if (!known || (access.travelS ?? 0) < (known.travelS ?? 0)) stops.set(stop.name, access);
       perRoute.set(r, stops);
     }
+  return perRoute;
+}
+
+function rankedPairs(
+  routes: HikingRoutes,
+  perRoute: Map<number, Map<string, Access>>,
+  minS: number,
+  maxS: number,
+  minTravelS: number,
+): Candidate[] {
   // each route's best candidate, then its second, then its third: as many routes as can be
   // in the ones timed
   const ranks: Candidate[][] = Array.from({ length: PER_ROUTE }, () => []);
   for (const [r, stops] of perRoute) {
-    const network = deps.hikingRoutes.routes[r]?.network;
+    const penalty = networkPenalty(routes.routes[r]?.network);
+    // Both ends must be at least minTravelS away. Only filter after the fastest platform
+    // has won each name: a later arrival at the same station mustn't put it back in.
     const list = candidates(
       r,
-      [...stops.values()],
+      [...stops.values()].filter((a) => (a.travelS ?? 0) >= minTravelS),
       minS,
       maxS,
-      (a, b, lengthM) =>
+      (a, b, lengthM) => {
+        const there = a.travelS ?? 0;
+        const back = b.travelS ?? 0;
+        // from the stop reached first: the Return from the other end is the longer trip
+        if (there > back) return Number.POSITIVE_INFINITY;
         // there + back, the bigger networks a little ahead; a stretch shorter than asked on
         // the flat only counts with heights: behind those that are long enough already
-        (a.travelS ?? 0) +
-        (b.travelS ?? 0) +
-        networkPenalty(network) +
-        2 * Math.max(0, minS - lengthM / DIN_FLAT),
-    )
-      // from the stop reached first: the Return from the other end is the longer trip
-      .filter((c) => (c.from.travelS ?? 0) <= (c.to.travelS ?? 0))
-      .filter((c) => (c.from.travelS ?? 0) >= minTravelS)
-      .sort((a, b) => a.score - b.score);
+        return there + back + penalty + 2 * Math.max(0, minS - lengthM / DIN_FLAT);
+      },
+      PER_ROUTE,
+    );
     // a few per route: heights can make the best on the flat too long or too short
-    for (const [i, c] of list.slice(0, PER_ROUTE).entries()) ranks[i]?.push(c);
+    for (const [i, c] of list.entries()) ranks[i]?.push(c);
   }
-  const best = ranks.flatMap((rank) => rank.sort((a, b) => a.score - b.score));
-  const stages = await timed(deps.hikingRoutes, heightsOf(deps), best, minS, maxS, signal);
-  // one per route, and one per pair of places: routes that share a trail (an E path and a
-  // national one) give the same Stage
-  const out: Stage[] = [];
-  for (const stage of stages) {
-    const same = (a: Access, b: Access) => distanceM(a, b) < SAME_PLACE_M;
-    if (
-      out.some(
-        (o) => o.route.id === stage.route.id || (same(o.from, stage.from) && same(o.to, stage.to)),
-      )
-    )
-      continue;
-    out.push(stage);
-    if (out.length >= HIKES) break;
-  }
-  return out;
+  return ranks.flatMap((rank) => rank.sort((a, b) => a.score - b.score)).slice(0, TIMED);
 }
 
 /**
@@ -666,16 +749,18 @@ export async function stagesOfRoute(
     if (hit.alongM < x || hit.alongM > y) return Number.POSITIVE_INFINITY;
     return Math.abs((x + y) / 2 - hit.alongM) + a.offM + b.offM;
   })
-    .filter((c) => Number.isFinite(c.score) && c.from.alongM < c.to.alongM)
+    .filter((c) => c.from.alongM < c.to.alongM)
     .sort((a, b) => a.score - b.score);
   const list = routeCandidates(ranked);
   // a village's stops are one place: Stages from and to the same places once
-  const out: Stage[] = [];
-  for (const stage of await timed(deps.hikingRoutes, heightsOf(deps), list, minS, maxS, signal)) {
-    const same = (a: Access, b: Access) => Math.abs(a.alongM - b.alongM) < SAME_PLACE_M;
-    if (out.some((o) => same(o.from, stage.from) && same(o.to, stage.to))) continue;
-    out.push(stage);
-    if (out.length >= 3) break;
-  }
-  return out;
+  const same = (a: Access, b: Access) => Math.abs(a.alongM - b.alongM) < SAME_PLACE_M;
+  return timed(
+    deps,
+    list,
+    minS,
+    maxS,
+    3,
+    (o, c) => same(o.from, c.from) && same(o.to, c.to),
+    signal,
+  );
 }

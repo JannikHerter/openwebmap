@@ -1,6 +1,8 @@
-import { PMTiles, type RangeResponse, type Source } from "pmtiles";
 import { readStored, writeStored } from "../lib/storage.ts";
 import { SPRITE_VERSION } from "../map/basemap/sprite-version.ts";
+import { SavingSource } from "./ranges.ts";
+
+export { rangeKey } from "./ranges.ts";
 
 /**
  * Saving a map area for offline use. Every tile range of the basemap archive and of the road
@@ -43,8 +45,6 @@ const FONTS = ["Noto Sans Regular", "Noto Sans Medium", "Noto Sans Italic"];
 const GLYPH_RANGES = ["0-255", "256-511", "8192-8447"];
 
 const cacheName = (id: string) => `owm-area-${id}`;
-export const rangeKey = (url: string, range: string) =>
-  `${url}?owm-range=${encodeURIComponent(range)}`;
 
 export function tileRange(bbox: Bbox, z: number) {
   const n = 2 ** z;
@@ -96,47 +96,22 @@ export function readAreas(): OfflineArea[] {
 
 export const areasKey = AREAS_KEY;
 
-/** Stores every byte range PMTiles reads while it fetches the area's tiles. */
-class SavingSource implements Source {
-  bytes = 0;
-  private readonly url: string;
-  private readonly cache: Cache;
-  private readonly seen = new Set<string>();
-
-  constructor(url: string, cache: Cache) {
-    this.url = url;
-    this.cache = cache;
-  }
-
-  getKey() {
-    return this.url;
-  }
-
-  async getBytes(offset: number, length: number, signal?: AbortSignal): Promise<RangeResponse> {
-    const range = `bytes=${offset}-${offset + length - 1}`;
-    const res = await fetch(this.url, {
-      headers: { range },
-      cache: "no-store",
-      ...(signal ? { signal } : {}),
-    });
-    if (res.status !== 206) throw new Error(`tile download: HTTP ${res.status}`);
-    const data = await res.arrayBuffer();
-    if (!this.seen.has(range)) {
-      this.seen.add(range);
-      this.bytes += data.byteLength;
-      const headers = new Headers();
-      for (const name of ["content-range", "content-type", "etag"]) {
-        const value = res.headers.get(name);
-        if (value) headers.set(name, value);
-      }
-      headers.set("content-length", String(data.byteLength));
-      await this.cache.put(
-        new URL(rangeKey(this.url, range), window.location.origin).href,
-        new Response(data, { status: 200, headers }),
-      );
+/** Stop the other workers on failure and drain any cache writes before deleting the area. */
+async function run(jobs: (() => Promise<void>)[], controller: AbortController) {
+  const pending = jobs.values();
+  const worker = async () => {
+    for (const job of pending) {
+      controller.signal.throwIfAborted();
+      await job();
     }
-    const etag = res.headers.get("etag") ?? undefined;
-    return { data, ...(etag ? { etag } : {}) };
+  };
+  const workers = Array.from({ length: PARALLEL }, worker);
+  try {
+    await Promise.all(workers);
+  } catch (error) {
+    controller.abort();
+    await Promise.allSettled(workers);
+    throw error;
   }
 }
 
@@ -153,7 +128,7 @@ function appFiles(): string[] {
 }
 
 /** Labels and icons, so the saved map isn't drawn without text; and the app itself. */
-async function saveStyleAssets(cache: Cache): Promise<void> {
+async function saveStyleAssets(cache: Cache, signal: AbortSignal): Promise<void> {
   // the app's own files: all of them as the build lists them (views that load on first use
   // too), and whatever is loaded now (the dev server has no list)
   const app = [
@@ -176,7 +151,12 @@ async function saveStyleAssets(cache: Cache): Promise<void> {
       ),
     ),
   ];
-  await Promise.all(urls.map((url) => cache.add(url).catch(() => {})));
+  await Promise.all(
+    urls.map((url) =>
+      cache.add(new Request(new URL(url, window.location.origin), { signal })).catch(() => {}),
+    ),
+  );
+  signal.throwIfAborted();
 }
 
 export async function saveArea(
@@ -186,38 +166,41 @@ export async function saveArea(
   onProgress: (done: number, total: number) => void,
   signal: AbortSignal,
 ): Promise<OfflineArea> {
+  signal.throwIfAborted();
   const id = crypto.randomUUID();
   const cache = await caches.open(cacheName(id));
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal.addEventListener("abort", abort);
   try {
-    const source = new SavingSource(BASEMAP_URL, cache);
-    const archive = new PMTiles(source);
-    await archive.getHeader();
-    // the road shields' tiles of the same area (the map draws its shields from them)
-    const shieldSource = new SavingSource(SHIELDS_URL, cache);
-    const shields = new PMTiles(shieldSource);
-    const shieldZooms = await shields.getHeader();
-    await saveStyleAssets(cache);
-
-    const queue: Array<[number, number, number]> = [];
+    signal.throwIfAborted();
+    const basemap = new SavingSource(BASEMAP_URL, cache, controller.signal);
+    const shields = new SavingSource(SHIELDS_URL, cache, controller.signal);
+    const tiles: Array<[number, number, number]> = [];
     for (let z = plan.minZoom; z <= plan.maxZoom; z++) {
       const r = tileRange(bbox, z);
       for (let x = r.minX; x <= r.maxX; x++)
-        for (let y = r.minY; y <= r.maxY; y++) queue.push([z, x, y]);
+        for (let y = r.minY; y <= r.maxY; y++) tiles.push([z, x, y]);
     }
-    const total = queue.length;
+    const total = tiles.length;
     let done = 0;
-    const worker = async () => {
-      for (let next = queue.pop(); next; next = queue.pop()) {
-        signal.throwIfAborted();
-        const [z, x, y] = next;
-        await archive.getZxy(z, x, y, signal);
-        if (z >= shieldZooms.minZoom && z <= shieldZooms.maxZoom)
-          await shields.getZxy(z, x, y, signal);
-        done += 1;
-        onProgress(done, total);
-      }
-    };
-    await Promise.all(Array.from({ length: PARALLEL }, worker));
+
+    await saveStyleAssets(cache, controller.signal);
+    await run(
+      tiles.map((tile) => async () => {
+        // A coordinate is done once both archives are saved or known to have no tile.
+        let remaining = 2;
+        const complete = () => {
+          controller.signal.throwIfAborted();
+          if (--remaining === 0) onProgress(++done, total);
+        };
+        await basemap.locate(tile, complete);
+        await shields.locate(tile, complete);
+      }),
+      controller,
+    );
+    await run([...shields.downloads(), ...basemap.downloads()], controller);
+    signal.throwIfAborted();
 
     const area: OfflineArea = {
       id,
@@ -226,7 +209,7 @@ export async function saveArea(
       minZoom: plan.minZoom,
       maxZoom: plan.maxZoom,
       tiles: total,
-      bytes: source.bytes + shieldSource.bytes,
+      bytes: basemap.bytes + shields.bytes,
       savedAt: new Date().toISOString(),
     };
     writeStored(AREAS_KEY, [area, ...readAreas()]);
@@ -234,6 +217,8 @@ export async function saveArea(
   } catch (error) {
     await caches.delete(cacheName(id)); // no half-saved areas
     throw error;
+  } finally {
+    signal.removeEventListener("abort", abort);
   }
 }
 

@@ -31,10 +31,13 @@ The download took ~19 min (Mapterhorn's server gave ~1.5 MB/s).
   own raster-dem source, as MapLibre recommends). Switched after the camera settles
   (`pitchend`), so it doesn't interrupt the tilt animation. With Terrain on, the 3D button
   doesn't zoom to street level (that's for the buildings).
-- **Contour lines**: [maplibre-contour](https://github.com/onthegomap/maplibre-contour)
-  (BSD-3, ~10 kB gzip) computes isolines in the browser from the same PMTiles archive; the
-  module is only loaded when the layer is first switched on. Intervals: z11 50/250 m,
-  z12 20/100 m, z13 10/50 m, z14+ 5/25 m (minor/index line); labels on index lines from z13.
+- **Contour lines** use [maplibre-contour](https://github.com/onthegomap/maplibre-contour)
+  (BSD-3, ~11 kB gzip), loaded when the layer is first switched on. Up to two workers
+  decode the terrain, trace the lines and encode the vector tiles. They ask the page for the
+  compressed terrain tiles so they share the hillshade's PMTiles cache and archive version.
+  Browsers without worker image decoding run the same generator on the page. Minor and index
+  lines are spaced 50/250 m at z11, 20/100 m at z12, 10/50 m at z13 and 5/25 m at z14 and up.
+  Index lines have labels from z13.
 
 ## Sources and licences
 

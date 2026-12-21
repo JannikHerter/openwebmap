@@ -181,7 +181,7 @@ private fun OfflineOffer(offer: OfflineRegion?, onShown: (OfflineRegion) -> Unit
                 FlowRow(Modifier.weight(1f), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
                         Text(
-                            region.name,
+                            region.displayName(stringResource(R.string.languageCode)),
                             // breaks "Mecklenburg-Vorpommern" at its hyphen, which Android doesn't do by itself
                             style = MaterialTheme.typography.titleSmall.copy(hyphens = Hyphens.Auto),
                             maxLines = 2,

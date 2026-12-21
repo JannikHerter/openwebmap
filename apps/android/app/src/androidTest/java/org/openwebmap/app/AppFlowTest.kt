@@ -2094,6 +2094,12 @@ class AppFlowTest {
         assertTrue(licenceLinks("DELFI e.V. (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
         assertTrue(licenceLinks("Deutscher Wetterdienst (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
         assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
+        // The imported review links to this review and its licence, even in a mixed list.
+        waitForText(app.getString(R.string.reviewModified))
+        assertEquals(
+            listOf("https://mangrove.reviews/list?signature=import-1", "https://creativecommons.org/licenses/by-sa/3.0/"),
+            licenceLinks(app.getString(R.string.reviewModified)),
+        )
     }
 
     /** The URLs the texts containing `text` link to. */
@@ -2705,6 +2711,9 @@ class AppFlowTest {
         // what the server offers, with its size
         waitForTag("available-koeln")
         waitForText("Köln")
+        val language = java.util.Locale.forLanguageTag(app.container.strings.language)
+        val belgium = java.util.Locale.Builder().setRegion("BE").build().getDisplayCountry(language)
+        compose.onNode(hasText(belgium) and hasAnyAncestor(hasTestTag("available-belgie"))).assertExists()
         waitForText(app.getString(R.string.offlineNoneInstalled))
         // offline mode: kept, and said on the map (here: no region is on the phone)
         assertEquals(0, shown("offlineBadge"))

@@ -18,16 +18,19 @@ private val LINK = TextLinkStyles(SpanStyle(textDecoration = TextDecoration.Unde
 /**
  * An attribution line with each licence name in it linked to the licence's text, as CC BY and
  * Datenlizenz Deutschland ask (core/text/Licenses.kt; web: ui/LicensedText.tsx). Opened in the
- * browser on a tap; nothing is loaded from the licence's site before.
+ * browser on a tap. When supplied, href links the rest of the line to the source.
  */
 @Composable
-internal fun licensed(text: String): AnnotatedString {
+internal fun licensed(text: String, href: String? = null): AnnotatedString {
     val context = LocalContext.current
-    return remember(text, context) {
+    return remember(text, href, context) {
         buildAnnotatedString {
+            fun link(label: String, url: String) {
+                withLink(LinkAnnotation.Url(url, LINK) { openPage(context, url) }) { append(label) }
+            }
             for (part in licenseParts(text)) when (part) {
-                is LicensePart.Plain -> append(part.text)
-                is LicensePart.Licence -> withLink(LinkAnnotation.Url(part.url, LINK) { openPage(context, part.url) }) { append(part.text) }
+                is LicensePart.Plain -> if (href == null) append(part.text) else link(part.text, href)
+                is LicensePart.Licence -> link(part.text, part.url)
             }
         }
     }
