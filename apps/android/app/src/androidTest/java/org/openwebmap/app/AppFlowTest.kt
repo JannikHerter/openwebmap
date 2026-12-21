@@ -119,6 +119,7 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.encodeRegions
+import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
@@ -1958,6 +1959,42 @@ class AppFlowTest {
             assertSame(planned, vm.ui.value)
         }
         assertEquals(asked, tripsAsked())
+    }
+
+    @Test
+    @RecordedOnly("holds the bike estimate while comparing the other modes")
+    fun drivingTimeAppearsWhileTheBikeIsPendingWithoutMovingTheTabs() {
+        val routes = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val bike = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val http = fakeHttp()
+        http.routesHeld = routes
+        http.bikeEstimateHeld = bike
+        app.container.settings.update { it.copy(transit = true) }
+        try {
+            launch()
+            val vm = vm()
+            scenario!!.onActivity { vm.directionsTo(Place("test", "Rudolfplatz", TRAM_STOP)) }
+            waitForTag("itinerary-0")
+            val carTab = scrollToInSheet("mode-CAR")
+            val bikeTab = compose.onNodeWithTag("mode-BIKE")
+            fun bounds() = listOf(carTab, bikeTab).map { it.assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+            val before = bounds()
+            carTab.assert(hasContentDescription(app.getString(R.string.car)))
+            routes.complete(Unit)
+            compose.waitUntil(10_000) { "CAR" in vm.ui.value.modeTimes && "WALK" in vm.ui.value.modeTimes }
+            val time = formatDuration(checkNotNull(vm.ui.value.modeTimes["CAR"]), vm.strings)
+            carTab.assert(hasContentDescription("${app.getString(R.string.car)}, $time"))
+            bikeTab.assert(hasContentDescription(app.getString(R.string.bike)))
+            assertEquals(before, bounds())
+            bike.complete(Unit)
+            compose.waitUntil(10_000) { "BIKE" in vm.ui.value.modeTimes }
+            // The fake serves the same recording for all three estimates.
+            bikeTab.assert(hasContentDescription("${app.getString(R.string.bike)}, $time"))
+            assertEquals(before, bounds())
+        } finally {
+            routes.complete(Unit)
+            bike.complete(Unit)
+        }
     }
 
     @Test

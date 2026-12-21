@@ -875,6 +875,35 @@ class RouterTest {
     }
 
     @Test
+    fun `a failed walk and a drive are reported while the bike is still routing`() = runTest {
+        val bike = CompletableDeferred<Unit>()
+        http.on("/api/route/route") { request ->
+            when (request.json["costing"].text) {
+                "bicycle" -> {
+                    bike.await()
+                    ok(withTripTime(summary, 914.5))
+                }
+                "pedestrian" -> error(154)
+                else -> ok(summary)
+            }
+        }
+        val seen = mutableListOf<Pair<TravelMode, Double?>>()
+        val trip = launch {
+            val times = router.modeDurations(listOf(dom, rheinpark), RouteOptions(), skip = null) { mode, time ->
+                seen += mode to time
+            }
+            assertEquals(times, seen.toMap())
+        }
+        runCurrent()
+        assertEquals(mapOf(TravelMode.CAR to 450.0, TravelMode.WALK to null), seen.toMap())
+        assertEquals(3, routeRequests().size)
+        bike.complete(Unit)
+        trip.join()
+        assertEquals(TravelMode.BIKE to 914.5, seen.last())
+        assertEquals(3, seen.size)
+    }
+
+    @Test
     fun `the mode tabs get summaries except for a car with its own motorway speed`() = runTest {
         val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0, TravelMode.BIKE to 21.0))
         http.on("/api/route/route") { request ->
