@@ -628,7 +628,7 @@ export function App() {
           <RadarLayer />
           <AirQualityLayer />
           <ErrorBoundary>
-            <StreetPhotosLayer />
+            <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>
           <IndoorLevels />
           <RoutePopups />

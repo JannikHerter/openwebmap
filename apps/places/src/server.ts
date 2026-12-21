@@ -5,6 +5,7 @@ import type {
   AirStationsResponse,
   ImagerySourcesResponse,
   StreetPictureResponse,
+  StreetViewpointsResponse,
 } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
@@ -853,7 +854,7 @@ export function createApp(
     try {
       const pictures = await street.viewpoints(lon, lat, c.req.query("close") === "1");
       c.header("cache-control", "public, max-age=60");
-      return c.json({ pictures });
+      return c.json({ pictures } satisfies StreetViewpointsResponse);
     } catch (err) {
       logUpstream("street viewpoints", err);
       return c.json({ error: "street pictures unavailable" }, 502);

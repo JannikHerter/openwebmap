@@ -416,7 +416,7 @@
   "shortcutClose": "Close a card, popup or dialog",
   "shortcutHelp": "Show this list",
   "streetPhotos": "Street photos",
-  "streetPhotosHint": "Blue lines show where there are street photos: click one to look around.",
+  "streetPhotosHint": "Blue lines show street photos. Zoom in and select a dot for a photo or a ring for a panorama.",
   "streetPhotosZoomIn": "Zoom in to see where there are street photos.",
   "streetPhotosHere": "Street photos here",
   "streetLoading": "Looking for photos…",

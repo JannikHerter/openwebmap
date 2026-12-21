@@ -41,6 +41,25 @@ async function loadPicture(url: string, signal: AbortSignal): Promise<StreetPict
   return ((await res.json()) as StreetPictureResponse).picture;
 }
 
+/**
+ * The photo of the dot one clicked. The search near the map's centre already has all of a flat
+ * or Commons photo. A Panoramax panorama is looked up for its sharp tiles, side streets and
+ * other dates, but its preview works without them. Of a coverage tile's dot only the id is
+ * known: a photo we may not show leaves the ones near it.
+ */
+async function loadSelected(
+  selected: StreetPicture | StreetPictureRef,
+  nearby: string,
+  signal: AbortSignal,
+): Promise<StreetPicture | null> {
+  const url = pictureUrl(selected);
+  if (!("url" in selected))
+    return (await loadPicture(url, signal)) ?? (await loadPicture(nearby, signal));
+  if (!selected.panorama || selected.source !== "Panoramax") return selected;
+  const details = await loadPicture(url, withTimeout(signal, 3000)).catch(() => null);
+  return details ?? selected;
+}
+
 /** A 360° picture without WebGL: shown flat, drag sideways to look around. */
 function FlatPanorama({
   picture,
@@ -220,10 +239,13 @@ function WalkRing({
  */
 export function StreetViewer({
   lngLat,
+  selected,
   name,
   onClose,
 }: {
   lngLat: LngLat;
+  /** The photo of the dot one clicked, else the best one near `lngLat` is shown. */
+  selected?: StreetPicture | StreetPictureRef;
   name: string;
   onClose: () => void;
 }) {
@@ -261,14 +283,14 @@ export function StreetViewer({
 
   /** `aim`: where to look in the new picture (a new place), else keep looking the same way. */
   const load = useCallback(
-    (url: string, aim?: LngLat) => {
+    (url: string, aim?: LngLat, selected?: StreetPicture | StreetPictureRef) => {
       request.current?.abort();
       const controller = new AbortController();
       request.current = controller;
       setStatus("loading");
       const { signal } = controller;
       const early = ahead.take(url, signal)?.catch(() => loadPicture(url, signal));
-      (early ?? loadPicture(url, signal))
+      (selected ? loadSelected(selected, url, signal) : (early ?? loadPicture(url, signal)))
         .then(async (found) => {
           // Keep the loading note until the viewer can request the photo on its first render
           if (found?.panorama && !controller.signal.aborted) await SphereView.preload();
@@ -297,9 +319,13 @@ export function StreetViewer({
     setPanel(el);
     // most pictures are 360°: their viewer's code (2 kB) comes while the first is looked up
     void SphereView.preload();
-    load(`/api/places/v1/street?lat=${lngLat[1].toFixed(6)}&lon=${lngLat[0].toFixed(6)}`, lngLat);
+    load(
+      `/api/places/v1/street?lat=${lngLat[1].toFixed(6)}&lon=${lngLat[0].toFixed(6)}`,
+      lngLat,
+      selected,
+    );
     return () => request.current?.abort();
-  }, [lngLat, load]);
+  }, [lngLat, selected, load]);
 
   // a phone's bottom sheet goes down while the viewer is open: the map shows where one is
   const setSheet = useContext(SheetExpanded);
