@@ -101,7 +101,11 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
 
   const expanded = !!filters;
   useEffect(() => {
-    if (expanded) section.current?.scrollIntoView({ block: "start" });
+    const body = section.current?.closest(".panel-body");
+    if (!expanded || !section.current || !body) return;
+    // Only the card: scrollIntoView would also push the whole app up, under the search bar.
+    const offset = section.current.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    body.scrollTo(0, body.scrollTop + offset);
   }, [expanded]);
   const kinds = useMemo(() => {
     const present = new Set(inside.places.map(insideKind));
@@ -154,7 +158,8 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
       .filter(Boolean)
       .join(" · ");
     return (
-      <li key={p.id}>
+      // One OSM object can be listed once per tag: an artwork that is also a fountain.
+      <li key={`${p.id}|${p.category}`}>
         <button type="button" className="list-item" onClick={() => openResult(p)}>
           <Icon name={categoryIcon(p.category)} />
           <span>

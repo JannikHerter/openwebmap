@@ -142,14 +142,20 @@ test("the zoo's limited access stays separate from accessible toilets inside", a
 test("a venue search combines name and category and survives Back from a result", async ({
   page,
 }) => {
+  // One OSM object with two tags comes back twice: neither row may outlive a filter.
+  const fountain = ["tourism=artwork", "amenity=fountain"].map((tag) => {
+    const [key = "", value = ""] = tag.split("=");
+    return feature(7, "Triton", key, value, { level: "0" });
+  });
+  const inside = { ...INSIDE, features: [...fountain, ...INSIDE.features] };
   let requests = 0;
   await page.route("**/api/search/inside?*", (route) => {
     requests++;
-    return route.fulfill({ json: INSIDE });
+    return route.fulfill({ json: inside });
   });
   await page.goto("/?place=4.885040,52.359843&name=Rijksmuseum&osm=w29989787&cat=tourism%3Dmuseum");
   const section = page.locator(".at-this-place");
-  await section.getByRole("button", { name: "View all (6)" }).click();
+  await section.getByRole("button", { name: "View all (8)" }).click();
   const before = requests;
   const search = section.getByRole("searchbox", { name: "Search by name here" });
   const food = section.getByRole("button", { name: "Food and drink" });
@@ -172,6 +178,14 @@ test("a venue search combines name and category and survives Back from a result"
   await expect(food).toHaveAttribute("aria-pressed", "true");
   await expect(names).toHaveText(["Het Café"]);
   await expect(search).toBeInViewport();
+  // opening the list scrolls the card, not the app around it
+  const appScroll = await section.evaluate((el) => {
+    let moved = 0;
+    for (let n = el.closest(".panel-body")?.parentElement; n; n = n.parentElement)
+      moved += n.scrollTop;
+    return moved;
+  });
+  expect(appScroll).toBe(0);
 });
 
 test("no section for a place that isn't a venue, or when the geocoder can't answer", async ({
