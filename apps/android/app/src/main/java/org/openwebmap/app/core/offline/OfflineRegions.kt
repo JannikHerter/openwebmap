@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import org.openwebmap.app.core.api.countryName
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.decodePolyline
@@ -19,6 +20,16 @@ import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMATS
  * per region, built on the server (scripts/data/build-offline.sh) and listed in
  * /tiles/offline/regions.json.
  */
+
+/** Country downloads in scripts/data/offline-regions.tsv. A partial download may have only its id. */
+fun offlineRegionName(id: String, language: String, fallback: String = id): String = when (id) {
+    "nederland" -> countryName("NL", language)
+    "belgie" -> countryName("BE", language)
+    "luxembourg" -> countryName("LU", language)
+    "oesterreich" -> countryName("AT", language)
+    "schweiz-liechtenstein" -> "${countryName("CH", language)} & ${countryName("LI", language)}"
+    else -> fallback
+}
 
 @Serializable
 data class OfflineRegion(
@@ -57,6 +68,8 @@ data class OfflineRegion(
 ) {
     /** The area around a route, not a region of the server's list. */
     val isArea: Boolean get() = cells.isNotEmpty()
+
+    fun displayName(language: String): String = offlineRegionName(id, language, name)
 
     /**
      * What its files are called, on the server and on the phone: `<files>.pmtiles`,

@@ -140,6 +140,20 @@ fn builds_and_answers_queries() {
     assert_eq!(p["name"], "Hauptstraße");
     assert!(server::handle_reverse(&e, "lat=50.9401&lon=6.951&layer=nonsense").is_err());
     assert!(server::handle_reverse(&e, "lat=91&lon=6.951").is_err());
+    // Café Krone is just over 2 km away. Stop at the first sufficient radius,
+    // or return the widest one even when it still has only one café.
+    let cafes = "lat=50.96&lon=6.951&osm_tag=amenity:cafe&limit=50";
+    for (start, minimum, expected) in [(1, 1, 3), (3, 1, 3), (1, 2, 20)] {
+        let steps = if start == 1 { "3,8,20" } else { "8,20" };
+        let query = format!("{cafes}&radius={start}&radius_steps={steps}&min_results={minimum}");
+        let answer: Value = serde_json::from_str(&server::handle_reverse(&e, &query).unwrap()).unwrap();
+        assert_eq!(answer["radius_km"].as_f64(), Some(expected as f64));
+        let single = features(&e, &format!("{cafes}&radius={expected}"), true);
+        assert_eq!(answer["features"], Value::Array(single));
+    }
+    for steps in ["3,8,20,40", "3,2", "NaN", "51"] {
+        assert!(server::handle_reverse(&e, &format!("{cafes}&radius_steps={steps}")).is_err());
+    }
     assert!(server::handle_search(&e, "q=").is_err());
 }
 
@@ -182,6 +196,40 @@ fn refuses_bad_input_and_existing_index() {
     );
     build::build(&bytes[..], &build::Options { max_bad_ratio: 0.1, ..options(&dir) }).unwrap();
     assert!(build::build(FIXTURE.as_bytes(), &opts).is_err(), "existing index");
+}
+
+#[test]
+fn offline_grid_matches_a_full_scan() {
+    use crate::offline::{Options, write};
+    let dir = TempDir::new("offline-grid");
+    let opts = options(&dir);
+    // At z12 the meridian at 6.943359375 separates the café from its street centre.
+    // The café's number is deliberately absent from the reverse grid. The other point
+    // rounds onto the prime meridian in docs.bin from the cell just west of it.
+    let dump = FIXTURE
+        .replace("[6.951,50.9401]", "[6.94,50.9401]")
+        .replace("[13.3889,52.517]", "[-0.00000004,52.517]");
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let mut e = Engine::open(&opts.out).unwrap();
+    assert_eq!(e.meta.offline_zoom, crate::store::OFFLINE_ZOOM);
+    let indexed = dir.0.join("indexed.sqlite");
+    let scan = dir.0.join("scan.sqlite");
+    for (bbox, houses) in [
+        ([6.939, 50.94, 6.941, 50.941], 1), // café and street across the cell boundary
+        ([6.93, 50.93, 6.96, 50.95], 4),  // same street via both cells, only once
+        ([0.0, 52.51, 0.01, 52.52], 0),   // rounded point on the edge
+    ] {
+        let region = Options { bbox, region: "test".into() };
+        let stats = write(&e, &indexed, &region).unwrap();
+        assert_eq!(stats.housenumbers, houses);
+        e.meta.offline_zoom = 0; // the path for indexes built before the extra terms existed
+        write(&e, &scan, &region).unwrap();
+        assert!(
+            std::fs::read(&indexed).unwrap() == std::fs::read(&scan).unwrap(),
+            "different SQLite files for {bbox:?}"
+        );
+        e.meta.offline_zoom = crate::store::OFFLINE_ZOOM;
+    }
 }
 
 /// An offline region cut from the fixture's index (offline.rs): only the places in its box, and

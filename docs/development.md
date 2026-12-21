@@ -287,10 +287,12 @@ memory after a job releases its slot.
   Light checks need no slot, run them while you work (measured
   2026-12-09, CPU time): `pnpm lint` 2 s, Biome on a few files, one Vitest file
   (`pnpm exec vitest run <file>`) 1 s, `pnpm typecheck` 7 s, even the whole `pnpm check`
-  (~45 s, about one core: most of `pnpm test` is tests that wait), and the Android app's
-  `core/` unit tests through `apps/android/scripts/core-test.sh` (~30 s, 1–2 cores; Gradle
-  stays a heavy job, docs/android.md#core-tests-without-gradle). Compare an e2e run: 7–9.5
+  (~45 s, about one core: most of `pnpm test` is tests that wait). Compare an e2e run: 7–9.5
   cores for 4–5 min.
+- Run [Android core tests](android.md#core-tests-without-gradle) directly with
+  `apps/android/scripts/core-test.sh`. A cached jar skips the queue. On a cache miss the
+  script takes an Android slot automatically. Different worktrees can each need a Kotlin
+  compiler with over 1 GiB of resident memory, even for a single test.
 - **Leave to CI what CI runs.** `./gradlew :app:lintDebug :app:testDebugUnitTest
   :app:assembleDebug` is CI's `android` job, on every PR: push (a draft PR when the change
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
@@ -387,7 +389,7 @@ all steps in parallel (2026-11-20):
 | --- | --- | --- |
 | downloads | 0 min | skipped, younger than 7 days (fresh: ~10 min, ~4 GB) |
 | basemap tiles | 20 min | 9.4 GB PMTiles extract, network-bound |
-| road shields | 13 min | ~190 MB from the basemap (`build-shields.sh`, 8 threads, ~14 CPU minutes, ~2.4 GB RAM); measured 2026-12-10 on a busy machine (load ~55), not with the other steps |
+| road shields | 13 min | Original builder, 2026-12-10, 8 threads, ~190 MB output and ~2.4 GB RAM. The [streaming builder](map-style.md#road-shields) later used 532 MiB peak process memory on a 28.32 GB test map with 3 workers. |
 | terrain | 19 min | 1.5 GB Mapterhorn extract z0–12, network-bound; kept for 90 days |
 | routing graph | 21 min | 8 threads, incl. rebuilding `admins.sqlite` for the new countries |
 | routing graph + elevation | 24 min | 6 threads, alone; first elevation download (94 tiles, 2.3 GB) took 9 of them |

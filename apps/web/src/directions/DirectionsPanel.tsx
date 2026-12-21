@@ -761,7 +761,9 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
       if (!transit) return;
       time = planTransit(transit, signal).then((plan) => shortest(plan.itineraries) ?? null);
     } else {
-      time = fetchModeDuration(points, tab, options, signal, when);
+      // The tab open now decides how much to ask for. Opening another one doesn't start over:
+      // that would throw away seconds of searching.
+      time = fetchModeDuration(points, tab, options, signal, when, mode);
     }
     time
       .catch(() => null)

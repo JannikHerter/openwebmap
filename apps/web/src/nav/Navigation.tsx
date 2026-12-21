@@ -37,7 +37,8 @@ import {
   snapAhead,
   stopPositions,
   stopsReached,
-  traveledPart,
+  type TraveledLine,
+  traveledLine,
   tripFrom,
 } from "./progress.ts";
 import {
@@ -315,21 +316,31 @@ function useWakeLock() {
 
 /** Speed limits + lanes for the route being navigated (motorised modes only). */
 function useRouteDetails(route: Guidance | undefined): RouteDetails | undefined {
-  const [details, setDetails] = useState<RouteDetails | undefined>();
   // A late route label or comparison time doesn't change the roads the router must match.
   const { shape, costing, maneuvers } = route ?? {};
+  const trace = useMemo(
+    () =>
+      shape && maneuvers && costing && isMotorised(costing)
+        ? { shape, costing, maneuvers }
+        : undefined,
+    [shape, costing, maneuvers],
+  );
+  const [result, setResult] = useState<{ trace: typeof trace; details: RouteDetails }>();
   useEffect(() => {
-    setDetails(undefined);
-    if (!shape || !maneuvers || !costing || !isMotorised(costing)) return;
+    if (!trace) return;
     const controller = new AbortController();
-    fetchRouteDetails({ shape, costing, maneuvers }, controller.signal)
-      .then((result) => {
-        if (!controller.signal.aborted) setDetails(result);
-      })
+    const publish = (details: RouteDetails) => {
+      if (!controller.signal.aborted) setResult({ trace, details });
+    };
+    fetchRouteDetails(trace, controller.signal, (speedLimits) =>
+      publish({ speedLimits, lanes: new Map() }),
+    )
+      .then(publish)
       .catch(() => {});
     return () => controller.abort();
-  }, [shape, costing, maneuvers]);
-  return details;
+  }, [trace]);
+  // Even the first render after a reroute (before effect cleanup) needs the new road's signs.
+  return result?.trace === trace ? result?.details : undefined;
 }
 
 /** "Exit 16 · A 3 A 4 · Oberhausen / Frankfurt" under the instruction. */
@@ -607,18 +618,24 @@ export function Navigation() {
     };
   }, [map, fix, progress, following, markerElement]);
 
-  // the way driven in another colour than the way ahead; up to where the marker is (off the
-  // route: the last spot on it)
+  // Off the route keep the last spot on it, even when route metadata changes.
+  const traveled = useRef<TraveledLine | undefined>(undefined);
   useEffect(() => {
-    if (!map || !route || !progress || progress.snap.distanceM >= OFF_ROUTE_M) return;
-    showTraveled(map, traveledPart(route.shape, progress.snap));
-  }, [map, route, progress]);
-  // (a new route: nothing of the old one's; and none after the trip)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: clears when the route changes
+    if (!map || !shape) return;
+    const redraw = () => showTraveled(map, traveled.current);
+    map.on("style.load", redraw);
+    return () => {
+      map.off("style.load", redraw);
+      showTraveled(map, undefined, traveled.current);
+      traveled.current = undefined;
+    };
+  }, [map, shape]);
   useEffect(() => {
-    if (!map) return;
-    return () => showTraveled(map, undefined);
-  }, [map, route]);
+    if (!map || !shape || !progress || progress.snap.distanceM >= OFF_ROUTE_M) return;
+    const line = traveledLine(shape, progress.snap, traveled.current);
+    showTraveled(map, line, traveled.current);
+    traveled.current = line;
+  }, [map, shape, progress]);
 
   useEffect(
     () => () => {
@@ -1000,7 +1017,9 @@ export function Navigation() {
   const next = progress?.next;
   const destination = waypoints[waypoints.length - 1];
   const limit =
-    details && progress ? speedLimitAt(details.speedLimits, progress.snap.alongM) : undefined;
+    details && progress && !gps.problem && progress.snap.distanceM <= OFF_ROUTE_M
+      ? speedLimitAt(details.speedLimits, progress.snap.alongM)
+      : undefined;
   const lanes =
     details && progress && progress.distanceToNext < 2000
       ? details.lanes.get(progress.nextIndex)

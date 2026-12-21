@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
 import org.openwebmap.app.core.offline.AREA_KEEP_MS
-import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.offlineRegionName
 import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.Prefs
 
@@ -33,6 +33,7 @@ import org.openwebmap.app.data.Prefs
 @Composable
 internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val context = LocalContext.current
+    val language = stringResource(R.string.languageCode)
     val installed by vm.offlineRegions.collectAsStateWithLifecycle()
     val download by vm.offlineDownload.collectAsStateWithLifecycle()
     val begun by vm.offlineBegun.collectAsStateWithLifecycle()
@@ -62,13 +63,14 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             val stored = if (region.searchNeedsApp(ui.offlineAvailable)) stringResource(R.string.offlineSearchNeedsApp, size(region.bytes)) else size(region.bytes)
             // what "Update" downloads (of the same build only the search index and extra POIs it lacks: not the whole region again)
             val detail = if (newer != null) stringResource(R.string.offlineUpdateSize, stored, size(region.updateBytes(newer))) else stored
-            RegionRow(region.name, detail, "installed-${region.id}") {
+            val name = region.displayName(language)
+            RegionRow(name, detail, "installed-${region.id}") {
                 // one download at a time (a failed one that still shows is none)
                 if (newer != null && (download == null || download?.problem != null)) {
                     TextButton(onClick = { vm.downloadRegion(newer) }) { Text(stringResource(R.string.offlineUpdate)) }
                 }
                 IconButton(onClick = { vm.deleteRegion(region.id) }, Modifier.testTag("delete-${region.id}")) {
-                    OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDelete, region.name))
+                    OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDelete, name))
                 }
             }
         }
@@ -84,7 +86,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             Title(stringResource(R.string.offlineBegunTitle))
             // begun from another server: taking room, not to be continued from this one
             for ((id, bytes) in begunElsewhere) {
-                val name = installed.firstOrNull { it.id == id }?.name ?: id
+                val name = offlineRegionName(id, language, installed.firstOrNull { it.id == id }?.name ?: id)
                 RegionRow(name, stringResource(R.string.offlineBegunElsewhere, size(bytes)), "begunElsewhere-$id") {
                     IconButton(onClick = { vm.discardDownload(id, elsewhere = true) }, Modifier.testTag("discardElsewhere-$id")) {
                         OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDiscard, name))
@@ -93,7 +95,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             }
             for ((id, bytes) in stopped) {
                 val offered = available?.firstOrNull { it.id == id }
-                val name = offered?.name ?: installed.firstOrNull { it.id == id }?.name ?: id
+                val name = offlineRegionName(id, language, offered?.name ?: installed.firstOrNull { it.id == id }?.name ?: id)
                 val detail = if (offered != null) stringResource(R.string.offlineBegun, size(bytes), size(offered.bytes)) else stringResource(R.string.offlineBegunOnly, size(bytes))
                 RegionRow(name, detail, "begun-$id") {
                     IconButton(onClick = { vm.discardDownload(id) }, Modifier.testTag("discard-$id")) {
@@ -122,7 +124,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             else -> {
                 // (what was begun of one has its row above)
                 for (region in available.filter { r -> installed.none { it.id == r.id } && r.id !in stopped }) {
-                    RegionRow(region.name, size(region.bytes), "available-${region.id}") {
+                    RegionRow(region.displayName(language), size(region.bytes), "available-${region.id}") {
                         TextButton(
                             onClick = { vm.downloadRegion(region) },
                             Modifier.testTag("download-${region.id}"),
@@ -203,7 +205,7 @@ private fun DownloadRow(download: OfflineDownload, size: (Long) -> String, onCan
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("offlineDownload")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(download.region.name)
+                Text(download.region.displayName(stringResource(R.string.languageCode)))
                 Text(
                     when (download.problem) {
                         OfflineDownload.Problem.FAILED -> stringResource(R.string.offlineFailed)

@@ -22,6 +22,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { writeJunctionTiles } from "../junction-tiles.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
 /** The region's box, as regions.sh has it. */
@@ -76,6 +77,9 @@ esac
   );
   stub(join(bin, "curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
   stub(join(bin, "docker"), `echo "docker $*" >>"${join(root, "docker.log")}"`);
+  // The serve host gives live services priority. At nice 19 even the stub downloads can
+  // starve on a busy test machine. Keep the command and its exit status at normal priority.
+  stub(join(bin, "nice"), '[[ $1 == -n && $2 == 19 ]] || exit 1; shift 2; exec "$@"');
   for (const f of ["basemap", "shields", "world-low", "terrain", "overlays"]) {
     writeFileSync(join(serveData(), `tiles/${f}.pmtiles`), `old ${f}\n`);
   }
@@ -112,6 +116,32 @@ const remoteBuild = (env: Record<string, string> = {}, phases: string[] = []) =>
   run("remote-build.sh", ["local", "serve-box", ...phases], { STEPS: "tiles terrain", ...env });
 
 describe("remote-build.sh, TILES_ON=serve", () => {
+  it("publishes the full junction files and complete, ordered cells, including empty ones", async () => {
+    const dir = join(root, "build/data/tiles");
+    // Just inside and outside 65 km north of the cell centre, then two equally near 7s.
+    const rows = [
+      [5.25, 52.83455, "12"],
+      [5.25, 52.83457, "23"],
+      [5.375, 52.25, "007"],
+      [5.125, 52.25, "7"],
+    ];
+    writeFileSync(join(dir, "junctions-cycling.json"), JSON.stringify(rows));
+    writeFileSync(join(dir, "junctions-hiking.json"), "[]");
+    writeJunctionTiles(dir, "5.25,52.25,5.5,52.25");
+    writeFileSync(join(dir, "junctions/unfinished.json.tmp"), "partial");
+    const r = await remoteBuild({ STEPS: "overlays" }, ["fetch"]);
+    expect(r.code, r.out).toBe(0);
+    expect(tile("junctions-cycling.json")).toBe(JSON.stringify(rows));
+    expect(tile("junctions-hiking.json")).toBe("[]");
+    expect(JSON.parse(tile("junctions/cycling-10-104.json") ?? "null")).toEqual({
+      tile: "cycling-10-104",
+      radiusM: 65_000,
+      junctions: [rows[0], rows[2], rows[3]],
+    });
+    expect(JSON.parse(tile("junctions/hiking-11-104.json") ?? "null")?.junctions).toEqual([]);
+    expect(tile("junctions/unfinished.json.tmp")).toBeUndefined();
+  });
+
   it("downloads the basemap, world overview and terrain on the serve host and renames them in", async () => {
     daysAgo(join(serveData(), "tiles/terrain.pmtiles"), 100);
     // a request that is being served keeps its file: a rename, not an overwrite

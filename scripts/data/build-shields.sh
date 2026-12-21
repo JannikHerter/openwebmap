@@ -4,8 +4,8 @@
 # worked out once here instead of by every MapLibre worker in the browser
 # (apps/web/scripts/build-shield-tiles.ts, docs/map-style.md#road-shields). download.sh tiles
 # runs it on every new basemap, before swapping it in: the shields sit on the basemap's road
-# pieces and must come from the same extract. ~190 MB; ~14 CPU minutes, ~2.4 GB RAM with 8
-# threads (2026-12-10: 13 min with 8 threads on a busy 12-core machine).
+# pieces and must come from the same extract. Directory entries and output tiles now stream
+# in bounded batches. Each worker keeps only a bounded cache of shield values.
 #
 #   scripts/data/build-shields.sh [basemap.pmtiles] [shields.pmtiles]
 #     default: data/tiles/basemap.pmtiles → shields.pmtiles next to it
@@ -70,8 +70,7 @@ if [[ $runner == native ]]; then
   node "$script" "$in" "$work/shields.mbtiles" --threads="$threads"
 else
   # named, so that a killed build stops it too; a low CPU weight and a memory cap: on the
-  # serve host the live services come first. It needs ~0.5 GB + ~0.25 GB per thread (2.4 GB
-  # with 8, measured 2026-12-10); over the cap the build stops, not a service.
+  # serve host the live services come first. The cap also covers the filesystem cache.
   container="owm-shields-$$"
   trap 'docker rm -f "$container" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
   docker run --rm --name "$container" --cpu-shares 128 \
@@ -80,5 +79,6 @@ else
     "$image" node /owm/build-shield-tiles.mjs /in/basemap.pmtiles /out/shields.mbtiles --threads="$threads"
 fi
 "$DATA/bin/pmtiles" convert "$work/shields.mbtiles" "$work/shields.pmtiles"
+"$DATA/bin/pmtiles" verify "$work/shields.pmtiles"
 mv "$work/shields.pmtiles" "$out"
 ls -la "$out"

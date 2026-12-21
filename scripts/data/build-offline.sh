@@ -73,7 +73,10 @@
 #      that pack the routing tiles; default half the processors), OFFLINE_FILES=1 (files, not
 #      recipes), VALHALLA_TILES_TAR, BASEMAP and POIS (other archives), MAP_MAXZOOM.
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+# OFFLINE_ROOT selects the checkout holding the data and the geocoder image
+# settings. Always read the region list and helper scripts beside this script.
+scripts="$(cd "$(dirname "$0")" && pwd)"
+cd "${OFFLINE_ROOT:-$scripts/../..}"
 
 OUT="${OFFLINE_OUT:-data/tiles/offline}"
 BASEMAP="${BASEMAP:-data/tiles/basemap.pmtiles}"
@@ -91,17 +94,20 @@ POIS_MAXZOOM=15
 
 SEARCH_ONLY="${SEARCH_ONLY:-0}"
 PACK_ONLY="${PACK_ONLY:-0}"
+# Serialize builds before checking the source files. A data swap can use
+# the same lock to keep the inputs stable through publication.
+mkdir -p "$OUT"
+exec 9>"$OUT/.build.lock"
+flock -n 9 || { echo "waiting for a running offline build or data swap in $OUT" >&2; flock 9; }
 # packs a build's routing tiles beside them, at a low priority (on a serving box the live
 # services come first)
 pack_routing() { # id build
-  nice -n 10 python3 scripts/data/pack-routing.py "$OUT/$1.$2.routing.tar" "$OUT/$1.$2.routing.tar.gz.part"
+  nice -n 10 python3 "$scripts/pack-routing.py" "$OUT/$1.$2.routing.tar" "$OUT/$1.$2.routing.tar.gz.part"
   mv "$OUT/$1.$2.routing.tar.gz.part" "$OUT/$1.$2.routing.tar.gz"
 }
 if [[ $PACK_ONLY != 0 ]]; then
   [[ $SEARCH_ONLY == 0 ]] || { echo "PACK_ONLY and SEARCH_ONLY: one at a time" >&2; exit 1; }
   [[ -s $OUT/regions.json ]] || { echo "no $OUT/regions.json: build the regions first" >&2; exit 1; }
-  exec 9>"$OUT/.build.lock"
-  flock -n 9 || { echo "another build-offline.sh is running into $OUT: waiting for it" >&2; flock 9; }
   rm -f "$OUT"/*.routing.tar.gz.part
   # each listed build (of the regions asked for) with its tar and without a packed one, that
   # never had one listed (a listed one's bytes are on phones and in their notes under its name)
@@ -163,10 +169,16 @@ if [[ -z ${GEOCODER_IMAGE:-} ]]; then
   GEOCODER_IMAGE=openwebmap/geocoder:local
   docker build -q -t "$GEOCODER_IMAGE" -f infra/geocoder/Dockerfile apps/geocoder >/dev/null
 fi
-mkdir -p "$OUT"
-# one build at a time into this folder: another's cleanup must not take this one's new files
-exec 9>"$OUT/.build.lock"
-flock -n 9 || { echo "another build-offline.sh is running into $OUT: waiting for it" >&2; flock 9; }
+# The map and graph get hard links below. The geocoder image opens the
+# directory afresh for each region. Detect a swap even on an older host.
+search_source() { stat -Lc '%d:%i:%s:%y' data/geocoder/index/meta.json; }
+search_start=$(search_source)
+check_search_source() {
+  if [[ $(search_source) != "$search_start" ]]; then
+    echo "the serving search index changed during the offline build — run it again" >&2
+    exit 1
+  fi
+}
 # what a run cut short left half written (no other run is writing now; a search-only run
 # writes only search indexes)
 if [[ $SEARCH_ONLY == 0 ]]; then
@@ -177,16 +189,21 @@ fi
 
 # the search index of a region's build: cut from the geocoder's, then the texts of its places added
 cut_search() { # id build bbox
+  check_search_source
   # a low CPU weight: on a serving box the live services come first (only when CPU is short)
   docker run --rm --cpu-shares 256 --user "$(id -u):$(id -g)" -v "$PWD/data/geocoder/index:/index:ro" -v "$(realpath "$OUT"):/out" \
     "$GEOCODER_IMAGE" offline --index /index --bbox "$3" --region "$1" --out "/out/$1.$2.search.sqlite.part"
+  check_search_source
+  # A newer region list can reach an older geocoder on the serve host. Fail
+  # before fetching texts or publishing a build without all its search data.
+  python3 -I "$scripts/offline-virtual.py" check-search "$OUT/$1.$2.search.sqlite.part" "$1" "$3"
   if [[ ${OFFLINE_WIKI:-1} != 0 ]]; then
-    python3 scripts/data/offline-wiki-texts.py "$OUT/$1.$2.search.sqlite.part"
+    python3 "$scripts/offline-wiki-texts.py" "$OUT/$1.$2.search.sqlite.part"
   fi
   mv "$OUT/$1.$2.search.sqlite.part" "$OUT/$1.$2.search.sqlite"
 }
 
-regions=$(grep -v '^#' scripts/data/offline-regions.tsv | grep -v '^$')
+regions=$(grep -v '^#' "$scripts/offline-regions.tsv" | grep -v '^$')
 if [[ -n ${REGION:-} ]]; then
   # one entry per region: a second one of an id would be built and listed twice
   if awk -F'\t' -v id="${REGION%%$'\t'*}" '$1 == id { found = 1 } END { exit !found }' <<<"$regions"; then
@@ -198,9 +215,10 @@ fi
 
 if [[ $SEARCH_ONLY != 0 ]]; then
   # each listed build (of the regions asked for) without its index, with the box it was cut with
-  python3 - "$OUT" "$@" <<'PY' >"$OUT/.search-only.part"
-import json, os, sys
-out, wanted = sys.argv[1], set(sys.argv[2:])
+  python3 -I - "$scripts/offline-virtual.py" "$OUT" "$@" <<'PY' >"$OUT/.search-only.part"
+import json, os, runpy, sys
+fmt = runpy.run_path(sys.argv[1])["search_format"]
+out, wanted = sys.argv[2], set(sys.argv[3:])
 try:
     listed = json.load(open(f"{out}/regions.json", encoding="utf-8"))["regions"]
 except (OSError, ValueError, KeyError):
@@ -208,7 +226,10 @@ except (OSError, ValueError, KeyError):
 for r in listed:
     if wanted and r["id"] not in wanted:
         continue
-    if os.path.isfile(f"{out}/{r['id']}.{r['built']}.search.sqlite"):
+    se = f"{out}/{r['id']}.{r['built']}.search.sqlite"
+    # An interrupted build can leave an index the catalogue never offered.
+    # Reuse a complete one and recut a damaged one under this unpublished name.
+    if os.path.isfile(se) and ("searchBytes" in r or fmt(se, r["id"], r["bbox"]) == 2):
         continue
     # one the list advertised once is never cut again under its name: a phone resumes a cut-off
     # download with the rest of the same file, and one that has it would never get the new one
@@ -230,27 +251,12 @@ PY
   rm -f "$OUT/.search-only.part"
   # the list as it was, its builds' indexes added: no other build is published and nothing is
   # removed (a newer build on disk that a run cut short never listed stays unlisted)
-  python3 - "$OUT" <<'PY'
-import json, os, sqlite3, sys
-out = sys.argv[1]
+  python3 -I - "$scripts/offline-virtual.py" "$OUT" <<'PY'
+import json, os, runpy, sys
+fmt = runpy.run_path(sys.argv[1])["search_format"]
+out = sys.argv[2]
 listed = json.load(open(f"{out}/regions.json", encoding="utf-8"))
 added, gone, changed = 0, [], []
-def fmt(se):
-    # (a file that is no index: of no format, so changed; an index has the tables the app reads,
-    # as RegionIndex.kt TABLES checks: one that lacks one would be downloaded and refused)
-    try:
-        db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
-        try:
-            f = int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
-            for table, columns in [("rec", "i, z"), ("doc", "b, z"), ("hn", "b, z"), ("part", "id, j"), ("pc", "id, s"),
-                                   ("nw", "w, k, n, p"), ("npx", "w, k, p"), ("cw", "w, k, n, p"), ("cpx", "w, k, n, p"),
-                                   ("wl", "b, z"), ("rev", "c, d, s"), ("tri", "t, p")]:
-                db.execute(f"SELECT {columns} FROM {table} LIMIT 0")
-            return f
-        finally:
-            db.close()
-    except (sqlite3.Error, TypeError, ValueError):
-        return None
 for r in listed["regions"]:
     se = f"{out}/{r['id']}.{r['built']}.search.sqlite"
     if "searchBytes" in r and not os.path.isfile(se):
@@ -259,8 +265,8 @@ for r in listed["regions"]:
         # another file under a listed name: a phone resuming its download would join the two
         changed.append(r["id"])
     if os.path.isfile(se) and "searchBytes" not in r:
-        f = fmt(se)
-        if f is None:
+        f = fmt(se, r["id"], r["bbox"])
+        if f != 2:
             # no index: not listed
             changed.append(r["id"])
             continue
@@ -279,18 +285,19 @@ fi
 
 # the main archives the builds are cut from, linked (named after their size and time: the
 # same link for the same archive), and the routing tiles packed once beside theirs
-ROUTING_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 scripts/data/offline-virtual.py source "$TILES_TAR" "$OUT/.sources" routing)
-MAP_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 scripts/data/offline-virtual.py source "$BASEMAP" "$OUT/.sources" map)
+ROUTING_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 "$scripts/offline-virtual.py" source "$TILES_TAR" "$OUT/.sources" routing)
+MAP_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 "$scripts/offline-virtual.py" source "$BASEMAP" "$OUT/.sources" map)
 POIS_SRC=""
-[[ -s $POIS ]] && POIS_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 scripts/data/offline-virtual.py source "$POIS" "$OUT/.sources" pois)
+[[ -s $POIS ]] && POIS_SRC=$(OFFLINE_FILES=$OFFLINE_FILES python3 "$scripts/offline-virtual.py" source "$POIS" "$OUT/.sources" pois)
 # (files, not recipes: each region's tar is packed by itself below, as before the recipes;
 # packing the whole graph first would cost one region's build its 2.9 GB and 15 minutes)
 if [[ $OFFLINE_FILES == 0 ]] && [[ ! -s $ROUTING_SRC.packed || ! -s $ROUTING_SRC.packed.idx ]]; then
   echo "==> packing the routing tiles of $(basename "$ROUTING_SRC") once for all regions"
-  nice -n 10 python3 scripts/data/offline-virtual.py store "$ROUTING_SRC"
+  nice -n 10 python3 "$scripts/offline-virtual.py" store "$ROUTING_SRC"
 fi
 export ROUTING_SRC MAP_SRC POIS_SRC
 
+completed=()
 while IFS=$'\t' read -r id name bbox; do
   [[ -z $id ]] && continue
   if (($# > 0)) && [[ ! " $* " == *" $id "* ]]; then continue; fi
@@ -301,33 +308,43 @@ while IFS=$'\t' read -r id name bbox; do
   echo "==> $id ($name, $bbox), build $build"
   # the routing tiles first (as recipes, see above): the build counts once its map is there
   files="$OUT/$id.$build"
-  python3 scripts/data/offline-virtual.py routing "$ROUTING_SRC" "$bbox" "$files.routing.tar.virtual"
-  [[ $OFFLINE_FILES != 0 ]] || python3 scripts/data/offline-virtual.py packed "$ROUTING_SRC" "$files.routing.tar.virtual" "$files.routing.tar.gz.virtual"
+  python3 "$scripts/offline-virtual.py" routing "$ROUTING_SRC" "$bbox" "$files.routing.tar.virtual"
+  [[ $OFFLINE_FILES != 0 ]] || python3 "$scripts/offline-virtual.py" packed "$ROUTING_SRC" "$files.routing.tar.virtual" "$files.routing.tar.gz.virtual"
   cut_search "$id" "$build" "$bbox"
-  [[ -z $POIS_SRC ]] || python3 scripts/data/offline-virtual.py map "$POIS_SRC" "$bbox" "$POIS_MAXZOOM" "$files.pois.pmtiles.virtual"
-  python3 scripts/data/offline-virtual.py map "$MAP_SRC" "$bbox" "$MAP_MAXZOOM" "$files.pmtiles.virtual.part"
+  with_pois=0
+  if [[ -n $POIS_SRC ]]; then
+    python3 "$scripts/offline-virtual.py" pois "$POIS_SRC" "$bbox" "$POIS_MAXZOOM" "$files.pois.pmtiles.virtual"
+    if [[ -s $files.pois.pmtiles.virtual ]]; then with_pois=1; fi
+  fi
+  python3 "$scripts/offline-virtual.py" map "$MAP_SRC" "$bbox" "$MAP_MAXZOOM" "$files.pmtiles.virtual.part"
   if [[ $OFFLINE_FILES != 0 ]]; then
-    if [[ -n $POIS_SRC ]]; then
-      nice -n 10 python3 scripts/data/offline-virtual.py write "$files.pois.pmtiles.virtual" "$files.pois.pmtiles"
+    if [[ $with_pois == 1 ]]; then
+      nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.pois.pmtiles.virtual" "$files.pois.pmtiles"
       rm "$files.pois.pmtiles.virtual"
     fi
     # the files themselves, out of the recipes (the map still as .part: see below)
-    nice -n 10 python3 scripts/data/offline-virtual.py write "$files.routing.tar.virtual" "$files.routing.tar"
+    nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.routing.tar.virtual" "$files.routing.tar"
     rm "$files.routing.tar.virtual"
     pack_routing "$id" "$build"
-    nice -n 10 python3 scripts/data/offline-virtual.py write "$files.pmtiles.virtual.part" "$files.pmtiles.part"
+    nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.pmtiles.virtual.part" "$files.pmtiles.part"
     rm "$files.pmtiles.virtual.part"
   fi
   # what this build was cut with, beside it: the list takes the box from here, never from a
   # line of offline-regions.tsv edited since
-  python3 -c 'import json,sys; json.dump({"name": sys.argv[1], "bbox": [float(v) for v in sys.argv[2].split(",")]}, open(sys.argv[3], "w", encoding="utf-8"), ensure_ascii=False)' \
-    "$name" "$bbox" "$OUT/$id.$build.json"
+  python3 - "$name" "$bbox" "$with_pois" "$OUT/$id.$build.json" <<'PY'
+import json, sys
+_, name, box, pois, path = sys.argv
+with open(path, "w", encoding="utf-8") as f:
+    json.dump({"name": name, "bbox": list(map(float, box.split(","))), "pois": pois == "1"}, f, ensure_ascii=False)
+PY
   if [[ $OFFLINE_FILES != 0 ]]; then
     mv "$files.pmtiles.part" "$files.pmtiles"
   else
     mv "$files.pmtiles.virtual.part" "$files.pmtiles.virtual"
   fi
+  completed+=("$id.$build")
 done <<<"$regions"
+check_search_source
 
 # the list for the app: the newest complete build of each region, how large, and from when;
 # then away with the builds it no longer names
@@ -335,9 +352,11 @@ done <<<"$regions"
 # OFFLINE_FILES=1 nothing needs them)
 keep_sources=("$ROUTING_SRC" "$MAP_SRC" ${POIS_SRC:+"$POIS_SRC"})
 [[ $OFFLINE_FILES == 0 ]] || keep_sources=()
-python3 - "$OUT" "${REGION:-}" "${keep_sources[@]}" <<'PY'
-import glob, json, os, re, sqlite3, sys
-out, extra, sources_now = sys.argv[1], sys.argv[2], sys.argv[3:]
+python3 -I - "$scripts/offline-virtual.py" "$OUT" "$scripts/offline-regions.tsv" "${REGION:-}" "${completed[*]}" "${keep_sources[@]}" <<'PY'
+import glob, json, os, re, runpy, sys
+fmt = runpy.run_path(sys.argv[1])["search_format"]
+out, definitions, extra, completed, *sources_now = sys.argv[2:]
+current = dict(pair.split(".", 1) for pair in completed.split())
 def fsize(path):
     # a file, or its recipe (offline-virtual.py: the size is in its first line)
     if os.path.isfile(path):
@@ -346,7 +365,7 @@ def fsize(path):
         with open(path + ".virtual", "rb") as f:
             return json.loads(f.readline())["size"]
     return None
-lines = [l for l in open("scripts/data/offline-regions.tsv", encoding="utf-8").read().splitlines() if l and not l.startswith("#")]
+lines = [l for l in open(definitions, encoding="utf-8").read().splitlines() if l and not l.startswith("#")]
 if extra:
     lines.append(extra)
 # a region built with REGION=… on an earlier run stays in the list as long as its files do
@@ -360,25 +379,11 @@ named = {line.split("\t")[0] for line in lines}
 said = {(r["id"], r["built"]): r for r in before}
 lines += ["\t".join([r["id"], r["name"], ",".join(str(v) for v in r["bbox"])]) for r in before if r["id"] not in named]
 regions, keep, gone = [], {"regions.json"}, []
-def fmt(se):
-    # (a file that is no index: of no format, so changed; an index has the tables the app reads,
-    # as RegionIndex.kt TABLES checks: one that lacks one would be downloaded and refused)
-    try:
-        db = sqlite3.connect(f"file:{se}?mode=ro", uri=True)
-        try:
-            f = int(db.execute("SELECT v FROM meta WHERE k = 'format'").fetchone()[0])
-            for table, columns in [("rec", "i, z"), ("doc", "b, z"), ("hn", "b, z"), ("part", "id, j"), ("pc", "id, s"),
-                                   ("nw", "w, k, n, p"), ("npx", "w, k, p"), ("cw", "w, k, n, p"), ("cpx", "w, k, n, p"),
-                                   ("wl", "b, z"), ("rev", "c, d, s"), ("tri", "t, p")]:
-                db.execute(f"SELECT {columns} FROM {table} LIMIT 0")
-            return f
-        finally:
-            db.close()
-    except (sqlite3.Error, TypeError, ValueError):
-        return None
 for line in lines:
     rid, name, bbox = line.split("\t")
-    builds = sorted(
+    # Check the exact output from this run. A clock adjustment or a second
+    # build in the same second can put a stale build last in filename order.
+    builds = [current[rid]] if rid in current else sorted(
         {
             m.group(1)
             for m in (re.fullmatch(re.escape(rid) + r"\.([0-9A-Za-z]+)\.pmtiles(\.virtual)?", os.path.basename(p)) for p in glob.glob(f"{out}/{rid}.*.pmtiles*"))
@@ -390,12 +395,14 @@ for line in lines:
     def cut_with(build):
         try:
             meta = json.load(open(f"{out}/{rid}.{build}.json", encoding="utf-8"))
-            return {"name": meta["name"], "bbox": meta["bbox"]}
+            return {"name": meta["name"], "bbox": meta["bbox"], "pois": meta.get("pois")}
         except (OSError, ValueError, KeyError):
             return said.get((rid, build))
     known = [(b, cut_with(b)) for b in builds]
     known = [(b, m) for b, m in known if m]
     if not known:
+        if rid in current:
+            sys.exit(f"{rid}: missing metadata for {current[rid]} — keeping the previous catalogue")
         continue
     build, meta = known[-1]
     pm, rt, se = f"{out}/{rid}.{build}.pmtiles", f"{out}/{rid}.{build}.routing.tar", f"{out}/{rid}.{build}.search.sqlite"
@@ -412,21 +419,28 @@ for line in lines:
         "built": build,
     }
     # its extra POIs (a build from before them, or of a server without them, has none)
-    if fsize(po) is not None:
-        entry["poisBytes"] = fsize(po)
+    poi_bytes = fsize(po)
+    if poi_bytes is not None:
+        entry["poisBytes"] = poi_bytes
     # its routing tiles packed (a build from before them has none: the app downloads the tar)
     if fsize(rt + ".gz") is not None:
         entry["routingGzBytes"] = fsize(rt + ".gz")
     # its search index (a build from before them has none): the app downloads it when it reads its format
     earlier = said.get((rid, build), {})
-    if "searchBytes" in earlier and (not os.path.isfile(se) or os.path.getsize(se) != earlier["searchBytes"] or fmt(se) != earlier.get("searchFormat")):
+    if (meta.get("pois") and not poi_bytes) or ("poisBytes" in earlier and earlier["poisBytes"] != poi_bytes):
+        sys.exit(f"{rid}: missing or changed POI tiles in {build} — keeping the previous catalogue")
+    f = None
+    if os.path.isfile(se):
+        f = fmt(se) if "searchBytes" in earlier else fmt(se, rid, meta["bbox"])
+    if not earlier and (f != 2 or not all(entry.get(k) for k in ("mapBytes", "routingBytes", "routingGzBytes"))):
+        sys.exit(f"{rid}: incomplete offline build {build} — keeping the previous catalogue")
+    if "searchBytes" in earlier and (f is None or os.path.getsize(se) != earlier["searchBytes"] or f != earlier.get("searchFormat")):
         # listed once, gone or another file now: still listed as it was (a listed file never
         # changes under its name, see SEARCH_ONLY), and this run fails until the region is
         # built anew
         entry["searchBytes"], entry["searchFormat"] = earlier["searchBytes"], earlier["searchFormat"]
         gone.append(rid)
     elif os.path.isfile(se):
-        f = fmt(se)
         if f is None:
             # no index: the build without one, and this run fails
             gone.append(rid)
