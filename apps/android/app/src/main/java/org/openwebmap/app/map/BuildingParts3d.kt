@@ -31,6 +31,9 @@ import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.tan
 
+/** The basemap's tiles end here: closer up the same ones are drawn larger. */
+private const val TILES_MAX_ZOOM = 15
+
 /** Extruded only from here on (the layer's own minzoom in the exported styles). */
 private const val BUILDINGS_MIN_ZOOM = 14.0
 
@@ -67,6 +70,9 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
     private var resend = false
     /** The view's tiles whose parts are known: the same tiles hold the same buildings. */
     private var tiles: String? = null
+    private var tilesZoom = 0
+    /** The tiles of another zoom may have been among them, still fading out: scan again after that. */
+    private var mixed = false
     /** Where the camera is, and since when. */
     private var place: CameraPosition? = null
     private var movedAt = 0L
@@ -83,7 +89,7 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
     /** The map has drawn a frame, `fully` with all tiles there: labels may still fade in. */
     fun onFrame(style: Style, fully: Boolean) {
         full = fully
-        if (atRest() && fully) look(style)
+        if (atRest() && fully) look(style, faded = false)
     }
 
     /** (The map's own move listener doesn't tell of `scrollBy`, which pans the car's map.) */
@@ -99,21 +105,25 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
 
     /** The map has drawn everything it has asked for (during navigation it moves on right away). */
     fun onIdle(style: Style) {
-        look(style)
-        if (!atRest()) handler.postDelayed({ if (atRest() && full) look(style) }, REST_MS)
+        look(style, faded = true)
+        if (!atRest()) handler.postDelayed({ if (atRest() && full) look(style, faded = true) }, REST_MS)
     }
 
-    private fun look(style: Style) {
+    private fun look(style: Style, faded: Boolean) {
         val rest = atRest()
         if (!style.isFullyLoaded || map.cameraPosition.zoom < BUILDINGS_MIN_ZOOM) return
         val source = style.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return
         val inView = tilesInView()
+        val new = inView != tiles || mixed && faded
         // (the view can grow without a move: a phone turned round)
-        if (seen && inView == tiles) return
-        if (inView != tiles) {
+        if (seen && !new) return
+        if (new) {
             val found = source.querySourceFeatures(arrayOf(BUILDINGS), eq(get("kind"), "building_part"))
             parts.load(found.mapNotNull { tilePart(polygonsOf(it.geometry()), Point::longitude, Point::latitude) })
             tiles = inView
+            val zoom = tilesZoom()
+            mixed = !faded && (mixed || zoom != tilesZoom)
+            tilesZoom = zoom
         }
         parts.retry()
         seen = rest
@@ -234,6 +244,8 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
             Reachable(g, box, box.intersects(0f, 0f, map.width, map.height))
         }.sortedWith(compareBy({ !it.onScreen }, { hypot(it.box.centerX() - middleX, it.box.centerY() - middleY) }))
     }
+
+    private fun tilesZoom() = floor(map.cameraPosition.zoom).toInt().coerceAtMost(TILES_MAX_ZOOM)
 
     /** The tiles in view at the map's zoom, as "z/x0-x1/y0-y1" (scanned again only when they change). */
     private fun tilesInView(): String {

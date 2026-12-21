@@ -486,6 +486,9 @@ What to know before changing it:
 - MapLibre looks in the tiles of its last frame, which can be a little behind a moving camera. So
   that a part has no outline is only believed when the camera has stood still for 500 ms with
   all tiles drawn. Until then it is asked about again.
+- The first frame with all tiles comes about 300 ms before "did become idle". The old zoom's tiles
+  still fade out then, and MapLibre answers from them too. Their outlines' ids can be other
+  buildings' in the new tiles (see below), so after zooming past 15 the app scans again when idle.
 - Larger groups are slower, not faster: each outline MapLibre returns costs more than a question.
 - MapLibre can't find what lies behind the camera (parts of a tile near the bottom edge, close
   up and strongly tilted). Those groups wait until the map has turned or moved.
