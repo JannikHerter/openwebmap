@@ -475,14 +475,23 @@ class AppFlowTest {
         return previous!!
     }
 
-    /** A finger's tap at a point of the screen, through the system's input (as MapLibre gets it). */
+    /**
+     * A finger's tap at a point of the screen, handed to the activity's window (MapLibre doesn't
+     * get Compose's injected touches). The finger goes down and up in one go on the main thread.
+     * `sendPointerSync` first waits until no window is animating, another app's included, and the
+     * touch keeps the time from before that wait: once it is older than the long-press timeout,
+     * Android takes the tap for a long press.
+     */
     private fun tapScreen(p: android.graphics.PointF) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val t = android.os.SystemClock.uptimeMillis()
-        for ((action, time) in listOf(android.view.MotionEvent.ACTION_DOWN to t, android.view.MotionEvent.ACTION_UP to t + 50)) {
-            val e = android.view.MotionEvent.obtain(t, time, action, p.x, p.y, 0)
-            instrumentation.sendPointerSync(e)
-            e.recycle()
+        scenario!!.onActivity { activity ->
+            val window = IntArray(2).also(activity.window.decorView::getLocationOnScreen)
+            val t = android.os.SystemClock.uptimeMillis()
+            for ((action, time) in listOf(android.view.MotionEvent.ACTION_DOWN to t, android.view.MotionEvent.ACTION_UP to t + 50)) {
+                val e = android.view.MotionEvent.obtain(t, time, action, p.x - window[0], p.y - window[1], 0)
+                e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                activity.dispatchTouchEvent(e)
+                e.recycle()
+            }
         }
     }
 
