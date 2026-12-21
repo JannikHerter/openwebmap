@@ -31,9 +31,11 @@ function recordRoutes(page: Page, baseline?: string, passReports = false) {
         if (input === "/api/route/route") {
           const body = JSON.parse(String(init?.body));
           if (body.exclude_locations) return Response.json({ error_code: 442 }, { status: 400 });
-          if (body.alternates) starts.push(body.locations[0].lon);
-          requests.push(body.alternates ? "main" : body.costing);
-          if (body.alternates && requests.includes("limits")) {
+          // The bike tab's time can come with its alternatives too.
+          const main = body.alternates && body.costing === "auto";
+          if (main) starts.push(body.locations[0].lon);
+          requests.push(main ? "main" : body.costing);
+          if (main && requests.includes("limits")) {
             await new Promise<void>((resolve) => {
               finishReroute = resolve;
             });
@@ -403,6 +405,97 @@ test("returning to Bike or Walk keeps complete directions but checks live report
   await page.getByRole("button", { name: "Try again" }).click();
   await ready("bicycle");
   expect(full.slice(before.full)).toEqual(["bicycle", "bicycle", "bicycle"]);
+});
+
+test("opening Bike shows the ride its time came from, until the trip is refreshed or changed", async ({
+  page,
+}) => {
+  await page.route("**/api/transit/**", (route) =>
+    route.fulfill({ json: { itineraries: [], direct: [] } }),
+  );
+  const trip = {
+    ...recorded.trip,
+    legs: recorded.trip.legs.map((leg) => ({ ...leg, elevation: [42, 48, 45] })),
+  };
+  const rides: unknown[] = [];
+  let drives = 0;
+  let release = () => {};
+  let wait: Promise<void> | undefined;
+  const hold = () => {
+    wait = new Promise((done) => {
+      release = done;
+    });
+  };
+  let reports = 0;
+  await page.route("**/api/traffic/v1/events/along?*", (route) => {
+    reports++;
+    return route.fulfill({ json: { type: "FeatureCollection", features: [] } });
+  });
+  await page.route("**/api/route/route", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.costing === "bicycle") {
+      rides.push(body);
+      await wait;
+    } else if (body.costing === "auto" && body.alternates) drives++;
+    // a request cancelled while it was held back can't be answered any more
+    await route.fulfill({ json: { trip, alternates: [{ trip }] } }).catch(() => {});
+  });
+  const tab = (mode: string) => page.locator(`[data-mode=${mode}]`);
+  const opened = async (mode: string) => {
+    await expect(tab(mode)).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".maneuvers")).toBeVisible();
+    await expect(page.locator(".start-button")).toBeEnabled();
+  };
+
+  // Tapped while the search for its time still runs: the route joins that search.
+  hold();
+  await page.goto("/?dir=9.402225,48.234986;9.211414,48.491951&names=Geisingen|Reutlingen");
+  await opened("auto");
+  await expect.poll(() => rides.length).toBe(1);
+  await tab("bicycle").click();
+  await expect(page.locator(".maneuvers")).toHaveCount(0);
+  release();
+  await opened("bicycle");
+  expect(rides).toHaveLength(1);
+
+  // A changed trip asks for its own ride, and opening the tab shows that one.
+  const swap = async (asked: number) => {
+    await tab("auto").click();
+    await page.getByRole("button", { name: "Swap start and destination" }).click();
+    await opened("auto");
+    await expect.poll(() => rides.length).toBe(asked);
+    await expect(tab("bicycle").locator(".mode-time")).toHaveText(/\d/);
+  };
+  await swap(2);
+  const before = reports;
+  await tab("bicycle").click();
+  await opened("bicycle");
+  expect(rides).toHaveLength(2);
+  expect(rides[1]).not.toEqual(rides[0]);
+  // what is live is looked up as for any route that opens
+  await expect.poll(() => reports).toBeGreaterThan(before);
+
+  // After a refresh the tab still has its time, but its ride is asked for again.
+  await swap(3);
+  const driven = drives;
+  await page.locator(".refresh-route").click();
+  await expect.poll(() => drives).toBe(driven + 1);
+  await opened("auto");
+  expect(rides).toHaveLength(3);
+  await tab("bicycle").click();
+  await opened("bicycle");
+  expect(rides).toHaveLength(4);
+  // the tab's question was the same as the opened route's
+  expect(rides[3]).toEqual(rides[2]);
+
+  // An Outing started on foot stays when its Tour becomes a ride, and gets one of its own.
+  await swap(5);
+  await tab("pedestrian").click();
+  await opened("pedestrian");
+  await page.locator(".tools-toggle").click();
+  await page.getByRole("button", { name: "By public transport" }).click();
+  await tab("bicycle").click();
+  await expect.poll(() => rides.length).toBe(6);
 });
 
 // A different comparison route should trigger a check for avoided closures.
