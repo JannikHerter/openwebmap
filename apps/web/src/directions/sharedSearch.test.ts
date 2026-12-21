@@ -3,13 +3,12 @@ import { SharedSearch } from "./sharedSearch.ts";
 
 describe("SharedSearch", () => {
   function setup() {
-    let now = true;
     const searches: Array<{
       signal: AbortSignal;
       resolve: (answer: string) => void;
       reject: (error: Error) => void;
     }> = [];
-    const shared = new SharedSearch<string>(() => now);
+    const shared = new SharedSearch<string>();
     const start = (signal: AbortSignal) =>
       new Promise<string>((resolve, reject) => {
         signal.addEventListener("abort", () => reject(signal.reason));
@@ -19,9 +18,6 @@ describe("SharedSearch", () => {
       shared,
       searches,
       ask: (key: string, signal?: AbortSignal) => shared.ask(key, start, signal),
-      expire: () => {
-        now = false;
-      },
     };
   }
   const settled = () => new Promise((done) => setTimeout(done));
@@ -35,9 +31,9 @@ describe("SharedSearch", () => {
     expect(await time).toBe("AbortError");
     expect(searches[0]?.signal.aborted).toBe(false);
     searches[0]?.resolve("answer");
-    expect(await route?.answer).toBe("answer");
-    // the route has it now: the next one asks again
-    expect(shared.take("a")).toBeUndefined();
+    expect(await route).toBe("answer");
+    // the tab still shows it: opened again, it's the same one
+    expect(await shared.take("a")).toBe("answer");
   });
 
   it("is cancelled once nobody waits for it, and then can't be joined", async () => {
@@ -60,7 +56,7 @@ describe("SharedSearch", () => {
     const [tab, route] = [new AbortController(), new AbortController()];
     ask("a", tab.signal).catch(() => {});
     tab.abort();
-    shared.take("a", route.signal)?.answer.catch(() => {});
+    shared.take("a", route.signal)?.catch(() => {});
     await settled();
     route.abort();
     const again = ask("a");
@@ -68,7 +64,7 @@ describe("SharedSearch", () => {
     expect(searches).toHaveLength(1);
     searches[0]?.resolve("answer");
     expect(await again).toBe("answer");
-    expect(await shared.take("a")?.answer).toBe("answer");
+    expect(await shared.take("a")).toBe("answer");
   });
 
   it("keeps an answer when the one who asked for it leaves", async () => {
@@ -79,16 +75,15 @@ describe("SharedSearch", () => {
     await time;
     tab.abort();
     await settled();
-    expect(await shared.take("a")?.answer).toBe("answer");
+    expect(await shared.take("a")).toBe("answer");
   });
 
-  it.each(["another key", "too old", "forgotten", "failed"])("is not taken: %s", async (why) => {
-    const { shared, searches, ask, expire } = setup();
+  it.each(["another key", "forgotten", "failed"])("is not taken: %s", async (why) => {
+    const { shared, searches, ask } = setup();
     const time = ask("a");
     if (why === "failed") searches[0]?.reject(new Error("offline"));
     else searches[0]?.resolve("answer");
     expect(await time.catch((e: Error) => e.message)).toBe(why === "failed" ? "offline" : "answer");
-    if (why === "too old") expire();
     if (why === "forgotten") shared.forget();
     expect(shared.take(why === "another key" ? "b" : "a")).toBeUndefined();
   });
