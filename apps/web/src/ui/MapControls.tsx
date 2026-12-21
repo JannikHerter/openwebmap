@@ -1,5 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { formatDistance } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
@@ -30,11 +30,13 @@ export function MapControls() {
   const [layers] = useMapLayers();
   const closeLayers = useCallback(() => setLayersOpen(false), []);
 
-  const zoomBy = (step: 1 | -1) => {
+  const zoomBy = (step: 1 | -1, { nativeEvent }: MouseEvent) => {
     if (!map) return;
     prepareView(map.getCenter().toArray(), map.getZoom() + step);
-    if (step === 1) map.zoomIn();
-    else map.zoomOut();
+    // like MapLibre's own buttons: tells the user's zoom from the app's camera moves
+    const by = { originalEvent: nativeEvent };
+    if (step === 1) map.zoomIn({}, by);
+    else map.zoomOut({}, by);
   };
 
   const toggle3d = () =>
@@ -114,7 +116,7 @@ export function MapControls() {
         className="map-button zoom"
         title={t("zoomIn")}
         aria-label={t("zoomIn")}
-        onClick={() => zoomBy(1)}
+        onClick={(e) => zoomBy(1, e)}
       >
         <Icon name="plus" />
       </button>
@@ -123,7 +125,7 @@ export function MapControls() {
         className="map-button zoom"
         title={t("zoomOut")}
         aria-label={t("zoomOut")}
-        onClick={() => zoomBy(-1)}
+        onClick={(e) => zoomBy(-1, e)}
       >
         <Icon name="minus" />
       </button>

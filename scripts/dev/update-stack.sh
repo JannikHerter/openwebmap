@@ -341,7 +341,7 @@ if ((${#missing[@]} == 0 && ${#pull[@]})); then
   say "pulled ${#pull[@]} images in $((SECONDS - started)) s"
 fi
 if ((${#missing[@]})); then
-  say "CI hasn't pushed images for $short yet (${missing[*]}; its images job runs ~10 min after a merge, or ghcr.io denied access: docker login?): building them here"
+  say "CI hasn't pushed images for $short yet (${missing[*]}; its publish-images job runs ~10 min after a merge, or ghcr.io denied access: docker login?): building them here"
   started=$SECONDS
   (cd "$main" && "$here/heavy-lock.sh" -- scripts/ci/build-images.sh "$OWM_IMAGES" "$target") >"$DATA/logs/update-stack-build.log" 2>&1 ||
     fail "building the images failed ($DATA/logs/update-stack-build.log); the old version runs"

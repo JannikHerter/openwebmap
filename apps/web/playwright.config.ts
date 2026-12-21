@@ -50,7 +50,9 @@ export default defineConfig({
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
-    { name: "mobile", use: { ...devices["Pixel 7"] } },
+    // Without the tests tagged `@desktop`: what they check (requests, the URL, saved data, map
+    // layers, texts) is the same code in both layouts (docs/development.md#tests).
+    { name: "mobile", grepInvert: /@desktop/, use: { ...devices["Pixel 7"] } },
   ],
   // after webServer has started (or found) the server: is it this checkout's? And does the
   // Docker stack run old code (a notice)?
