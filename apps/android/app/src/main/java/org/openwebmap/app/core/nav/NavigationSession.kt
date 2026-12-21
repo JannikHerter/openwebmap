@@ -138,6 +138,8 @@ private const val LANES_SHOWN_M = 2_000.0
 /** No fix for this long (tunnel, indoors, no satellites yet) is told to the driver. */
 private const val GPS_WAITING_MS = 15_000L
 
+enum class VoiceMode { FULL, ALERTS_ONLY, MUTED }
+
 /** What speaks the instructions (Android: TextToSpeech with audio focus). */
 interface Voice {
     /** `interrupt` false: after what is being said (a notice must not cut a turn short). */
@@ -213,7 +215,7 @@ data class NavState(
     val arrived: Boolean = false,
     val status: RouteStatus = RouteStatus.READY,
     val gps: GpsProblem? = null,
-    val muted: Boolean = false,
+    val voiceMode: VoiceMode = VoiceMode.FULL,
     /** The limit at the current position, as soon as its part of the route is known. */
     val speedLimit: SpeedLimit? = null,
     /**
@@ -240,6 +242,8 @@ data class NavState(
         (1 until waypoints.lastIndex).sumOf { waypoints[it].plannedChargingMinutes }
     } else 0,
 ) {
+    val muted: Boolean get() = voiceMode == VoiceMode.MUTED
+
     val remainingS: Double
         get() = if (arrived) 0.0 else (progress?.remainingS ?: route.timeS) + chargingMinutesLeft * 60
 
@@ -413,7 +417,7 @@ class NavigationSession(
         options: RouteOptions,
         fastestTimeS: Double? = null,
         simulation: Simulation? = null,
-        muted: Boolean = false,
+        voiceMode: VoiceMode = VoiceMode.FULL,
     ) {
         // a trip replacing a trip: straight from one to the other, without a moment of "no
         // trip" in between (listeners would report an end and a start, screens would close)
@@ -428,7 +432,7 @@ class NavigationSession(
         chosenGapS = fastestTimeS?.let { max(0.0, route.timeS - it) } ?: 0.0
         choseAlternative = fastestTimeS != null
         retries = 0
-        _state.value = NavState(route, waypoints, options, muted = muted, simulated = simulation != null)
+        _state.value = NavState(route, waypoints, options, voiceMode = voiceMode, simulated = simulation != null)
         sessionJob = scope.launch {
             launch { watchGps() }
             if (simulation != null) launch { simulate(simulation) }
@@ -453,9 +457,12 @@ class NavigationSession(
         sessionJob = null
     }
 
-    fun setMuted(muted: Boolean) {
-        if (muted) voice.stop()
-        _state.update { it?.copy(muted = muted) }
+    fun setVoiceMode(mode: VoiceMode) {
+        val current = _state.value ?: return
+        if (mode == current.voiceMode) return
+        // Clear queued directions too, including while the speech engine is starting.
+        if (mode == VoiceMode.MUTED || current.voiceMode == VoiceMode.FULL) voice.stop()
+        _state.value = current.copy(voiceMode = mode)
     }
 
     /** From the device: location access refused or switched off (null: fine again). */
@@ -463,8 +470,11 @@ class NavigationSession(
         _state.update { it?.copy(gps = problem, speedLimit = it.speedLimit.takeIf { problem == null }) }
     }
 
-    private fun say(text: String?, interrupt: Boolean = true) {
-        if (text.isNullOrBlank() || _state.value?.muted != false) return
+    /** Alerts are traffic reports, restrictions and traffic-driven route changes. Valhalla's
+     * verbalAlert is an early turn instruction, so it follows ordinary guidance. */
+    private fun say(text: String?, interrupt: Boolean = true, alert: Boolean = false) {
+        val mode = _state.value?.voiceMode ?: return
+        if (mode == VoiceMode.MUTED || (mode == VoiceMode.ALERTS_ONLY && !alert) || text.isNullOrBlank()) return
         voice.speak(text, interrupt)
     }
 
@@ -891,18 +901,21 @@ class NavigationSession(
 
     /** Each report ahead is announced once when it comes close. */
     private fun announceTraffic(shown: List<EventAhead>, progress: Progress) {
+        val mode = _state.value?.voiceMode ?: return
+        // A report still ahead when sound comes back hasn't been announced yet.
+        if (mode == VoiceMode.MUTED) return
         val next = shown.firstOrNull { it.event.id !in announced && it.aheadM >= 100 && it.aheadM <= ANNOUNCE_M }
             ?: return
-        // not over a turn instruction: wait until the next turn is not about to be announced,
-        // and until nothing else is being said (a later fix tries again)
-        val muted = _state.value?.muted ?: true
-        if (progress.distanceToNextM < 400 || (voice.isSpeaking && !muted)) return
+        // Leave room for a spoken turn. In alerts only, waiting for the turn could mean
+        // passing the hazard without hearing about it.
+        if ((mode == VoiceMode.FULL && progress.distanceToNextM < 400) || voice.isSpeaking) return
         announced += next.event.id
         say(
             strings.trafficAhead(
                 eventTitle(next.event, strings),
                 formatDistance(next.aheadM, Locale.forLanguageTag(strings.locale)),
             ),
+            alert = true,
         )
     }
 
@@ -935,9 +948,9 @@ class NavigationSession(
                 // The only way from here is over a road closed to cars at this hour (the
                 // destination lies in such a zone): better than no route, but said out loud.
                 // The screens show it for as long as the route is the trip's.
-                if (route.timeRestricted) say(strings.routeTimeRestricted, interrupt = false)
+                if (route.timeRestricted) say(strings.routeTimeRestricted, interrupt = false, alert = true)
                 // likewise the only way over a closed road (roadworks on the one road there)
-                else if (route.passesClosure) say(strings.routePassesClosure, interrupt = false)
+                else if (route.passesClosure) say(strings.routePassesClosure, interrupt = false, alert = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1130,6 +1143,7 @@ class NavigationSession(
                 if (notice is NavNotice.Faster) strings.fasterRouteSpoken(Math.round(notice.savingS / 60).toInt())
                 else strings.closedAheadSpoken,
                 interrupt = false,
+                alert = true,
             )
             return
         }

@@ -124,7 +124,7 @@ test("short landscape screens keep both turns, speed and position in view", asyn
     expect(marker.y >= banner.y + banner.height || marker.x >= banner.x + banner.width).toBe(true);
     expect(marker.x).toBeGreaterThanOrEqual(speed.x + speed.width);
     expect(marker.x + marker.width).toBeLessThanOrEqual(footer.x);
-    for (const button of await page.locator(".nav-footer button").all()) {
+    for (const button of await page.locator(".nav-footer :is(button, select)").all()) {
       await button.click({ trial: true });
     }
     if (isMobile) {
@@ -175,7 +175,9 @@ test("starting navigation cancels the map pick and its lookup", async ({ page, i
     expect((locations as unknown[]).at(-1)).toMatchObject({ lon: 13.41, lat: 52.54 });
 });
 
-test("navigation keeps the speed limit when the exact route match fails", async ({ page }) => {
+test("navigation keeps the speed limit when the exact route match fails", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const matches: string[] = [];
   await page.route("**/api/route/trace_attributes", async (route) => {
     const body = JSON.parse(route.request().postData() ?? "{}") as { shape_match?: string };
@@ -202,7 +204,10 @@ test("route details show exit numbers and toll/ferry badges come from the route"
   await expect(page.locator(".maneuvers .exit-number").first()).toContainText("Exit");
 });
 
-test("refresh asks for the route again from where the user is now", async ({ page, context }) => {
+test("refresh asks for the route again from where the user is now", { tag: "@desktop" }, async ({
+  page,
+  context,
+}) => {
   await context.grantPermissions(["geolocation"]);
   const bodies = routeBodies(page);
   const starts = () =>
@@ -254,7 +259,9 @@ test("bike type is sent to the router and remembered on this device", async ({ p
   await expect(page.getByLabel(/^Bike/)).toHaveValue("road");
 });
 
-test("switching from a fuel-saving car to a moped keeps the moped speed", async ({ page }) => {
+test("switching from a fuel-saving car to a moped keeps the moped speed", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const bodies = routeBodies(page);
   await page.goto(`${COLOGNE_DUESSELDORF}&eco=1`);
   await page.locator(".options-toggle").click();
@@ -271,7 +278,9 @@ test("switching from a fuel-saving car to a moped keeps the moped speed", async 
   await expect(eco).toBeChecked();
 });
 
-test("truck routing sends the truck costing with its dimensions", async ({ page }) => {
+test("truck routing sends the truck costing with its dimensions", { tag: "@desktop" }, async ({
+  page,
+}) => {
   const bodies = routeBodies(page);
   await page.goto(COLOGNE_DUESSELDORF);
   await page.locator(".options-toggle").click();
@@ -289,7 +298,9 @@ test("truck routing sends the truck costing with its dimensions", async ({ page 
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
-test("truck routing waits for valid dimensions and shares the exact decimals", async ({ page }) => {
+test("truck routing waits for valid dimensions and shares the exact decimals", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const bodies = routeBodies(page);
   const trip = "/?dir=13.413636,52.521981;13.369661,52.524945&mode=auto&veh=truck";
   await page.goto(`${trip}&th=4&tw=18`);
@@ -381,7 +392,7 @@ test("choosing the same stop again ignores the cancelled map click", async ({ pa
   await expect(pin).toHaveAttribute("aria-pressed", "false");
 });
 
-test("optimise stop order puts the nearer stop first", async ({ page }) => {
+test("optimise stop order puts the nearer stop first", { tag: "@desktop" }, async ({ page }) => {
   // Köln → Amsterdam → Düsseldorf → Utrecht: visiting Düsseldorf first is much shorter
   await page.goto(
     "/?dir=6.9603,50.9375;4.9003,52.3791;6.7735,51.2277;5.1101,52.0894&names=Köln|Amsterdam|Düsseldorf|Utrecht&mode=auto",
@@ -394,9 +405,9 @@ test("optimise stop order puts the nearer stop first", async ({ page }) => {
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
-test("reachable within: switches minutes and plans from the place in the shown mode", async ({
-  page,
-}) => {
+test("reachable within: switches minutes and plans from the place in the shown mode", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const isochrones: number[] = [];
   page.on("response", (r) => {
     if (r.url().endsWith("/api/route/isochrone")) isochrones.push(r.status());
@@ -634,7 +645,7 @@ test("Back from a place along the route returns to the chosen walk", async ({ pa
   await expect(page.locator(".marker.end")).toBeInViewport({ ratio: 1 });
 });
 
-test("fuel along the route can be added as a stop", async ({ page }) => {
+test("fuel along the route can be added as a stop", { tag: "@desktop" }, async ({ page }) => {
   await page.goto(COLOGNE_DUESSELDORF);
   const along = page.getByRole("region", { name: "Along the route" });
   await along.getByRole("button", { name: "Gas stations" }).click({ timeout: 20_000 });
@@ -706,7 +717,9 @@ test("Back from a nearby pharmacy returns to the filtered list at its original c
   await expect(page.getByRole("button", { name: "Settings" })).toBeVisible();
 });
 
-test("typing a chain's name offers all its stores, nearest first (IKEA)", async ({ page }) => {
+test("typing a chain's name offers all its stores, nearest first (IKEA)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // the geocoder's /brand (stubbed: the dev gateway may not pass it on yet)
   const store = (id: number, city: string, lon: number, lat: number) => ({
     type: "Feature",
@@ -877,9 +890,9 @@ test("nearby cuisine searches by name while the radius is still being decided", 
   }
 });
 
-test("natural-language search: modifiers become filters, words OSM can't answer a note", async ({
-  page,
-}) => {
+test("natural-language search: modifiers become filters, words OSM can't answer a note", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await page.goto("/#map=15/50.9413/6.9583");
   const search = page.getByRole("combobox", { name: "Search places and addresses" });
   await search.fill("günstiges Café mit Terrasse jetzt geöffnet");
@@ -901,16 +914,19 @@ test("natural-language search: modifiers become filters, words OSM can't answer 
   await expect(page.getByRole("button", { name: "Outdoor seating", pressed: false })).toBeVisible();
 });
 
-test("natural-language search: a name with a category word stays a name search", async ({
-  page,
-}) => {
+test("natural-language search: a name with a category word stays a name search", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await page.goto("/#map=15/50.9413/6.9583");
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Pizza Hut");
   await expect(page.getByRole("option").first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("option", { name: /Nearby/ })).toHaveCount(0);
 });
 
-test("route: send to phone (QR), GPX export and print", async ({ page, devBuild }) => {
+test("route: send to phone (QR), GPX export and print", { tag: "@desktop" }, async ({
+  page,
+  devBuild,
+}) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.addInitScript(() => {
     (window as unknown as { printed: number }).printed = 0;
@@ -1020,7 +1036,9 @@ test("a hike takes mountain paths up to its SAC limit and shows its hardest path
   await expect(page.getByLabel("Hardest paths")).toHaveValue("4");
 });
 
-test("a hike whose limit stops it short of the destination says so", async ({ page }) => {
+test("a hike whose limit stops it short of the destination says so", { tag: "@desktop" }, async ({
+  page,
+}) => {
   // at T1 the paths end ~2 km below the Zugspitzplatt: Valhalla "arrives" there
   await page.goto("/?dir=11.0447,47.4577;10.9853,47.4211&mode=pedestrian&walk=hike&sac=1");
   await expect(page.locator(".route-ends-short")).toContainText(
@@ -1029,7 +1047,9 @@ test("a hike whose limit stops it short of the destination says so", async ({ pa
   );
 });
 
-test("a hike that turns round below its summit stop says so", async ({ page }) => {
+test("a hike that turns round below its summit stop says so", { tag: "@desktop" }, async ({
+  page,
+}) => {
   // there and back: the destination is reached, but the summit (stop 1) is 2 km away
   await page.goto(
     "/?dir=11.0447,47.4577;10.9853,47.4211;11.0447,47.4577&mode=pedestrian&walk=hike&sac=1",
@@ -1052,7 +1072,9 @@ const OUTING =
   "/?dir=10.6630,51.7656;10.6157,51.7991&names=Schierke|Brocken&mode=pedestrian" +
   `&ofrom=9.7409,52.3766&oname=Hannover&at=${nextSaturdayMorning()}`;
 
-test("an outing by public transport plans the way there and back", async ({ page }) => {
+test("an outing by public transport plans the way there and back", { tag: "@desktop" }, async ({
+  page,
+}) => {
   await page.goto(`${OUTING}&outing=transit`);
   const card = page.locator(".outing-card");
   await expect(card.locator(".outing-total")).toContainText("door to door", { timeout: 45_000 });
@@ -1083,7 +1105,9 @@ test("an outing starts from the trip tools and goes by car", async ({ page }) =>
   await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBeNull();
 });
 
-test("an outing by park and ride asks for a drive on the way there only", async ({ page }) => {
+test("an outing by park and ride asks for a drive on the way there only", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const plans: URL[] = [];
   page.on("request", (r) => {
     if (r.url().includes("/api/transit/v6/plan")) plans.push(new URL(r.url()));
@@ -1101,9 +1125,9 @@ test("an outing by park and ride asks for a drive on the way there only", async 
   await expect.poll(() => plans.slice(before).filter((u) => !drives(u)).length).toBe(2);
 });
 
-test("a summit's card designs a Tour to it and makes it a hike with an Outing", async ({
-  page,
-}) => {
+test("a summit's card designs a Tour to it and makes it a hike with an Outing", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // where Tours to the Brocken start (the transit service's answer, fixed); plans are real
   await page.route("**/api/transit/v1/tour-starts?*", (route) =>
     route.fulfill({
@@ -1134,9 +1158,9 @@ test("a summit's card designs a Tour to it and makes it a hike with an Outing", 
   expect(name).toMatch(/Schierke|Torfhaus/);
 });
 
-test("hikes by train and bus: a Stage of a waymarked route becomes a hike with an Outing", async ({
-  page,
-}) => {
+test("hikes by train and bus: a Stage of a waymarked route becomes a hike with an Outing", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // the Stages the transit service found (fixed: a real answer for Bonn); plans are real
   const stage = {
     route: {
@@ -1245,9 +1269,9 @@ test("a wheelchair walk from a hike's link can still be switched off", async ({ 
   await expect(page.getByLabel("Hardest paths")).toHaveValue("3");
 });
 
-test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)", async ({
-  page,
-}) => {
+test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await page.goto(COLOGNE_DUESSELDORF);
   const zones = page.getByRole("list", { name: "Low-emission zones" });
   await expect(zones).toContainText("Umweltzone Köln", { timeout: 20_000 });
@@ -1293,9 +1317,9 @@ test("charging stations show live availability (NL feed) in the list and on the 
   await expect(card).toContainText("NDW (DOT-NL)");
 });
 
-test("charging stations in Germany show live availability and prices (MobiData BW)", async ({
-  page,
-}) => {
+test("charging stations in Germany show live availability and prices (MobiData BW)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // depends on the places service having an OCPDB snapshot (charging.md#germany-live)
   const probe = await page.request.get("/api/places/v1/charging?bbox=13.36,52.50,13.39,52.52");
   const { fetched } = (await probe.json()) as { fetched?: { ocpdb?: string } };
@@ -1317,7 +1341,9 @@ test("charging stations in Germany show live availability and prices (MobiData B
   if (await price.count()) await expect(price).toContainText(/Without a contract/);
 });
 
-test("charging stations in Belgium show plugs and prices (Eco-Movement)", async ({ page }) => {
+test("charging stations in Belgium show plugs and prices (Eco-Movement)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // depends on the places service having Eco-Movement's token and one walk of its API
   // (charging.md#belgium)
   const probe = await page.request.get(
@@ -2437,7 +2463,7 @@ test("live location: the link shows the sharer's position, then the end", async 
   }
 });
 
-test("live location: the nearby list doesn't look around the sharer", async ({
+test("live location: the nearby list doesn't look around the sharer", { tag: "@desktop" }, async ({
   page,
   browser,
   devBuild,
@@ -2712,7 +2738,9 @@ test("navigation from a trip planned elsewhere says it starts from the user's lo
   expect(start?.lon).toBeCloseTo(7.098, 2);
 });
 
-test("navigation keeps its route when a reroute fails, and retries", async ({ page }) => {
+test("navigation keeps its route when a reroute fails, and retries", { tag: "@desktop" }, async ({
+  page,
+}) => {
   test.setTimeout(90_000);
   await page.goto(`${COLOGNE_DUESSELDORF.replace("?", "?simulate=offroute&")}`);
   await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
@@ -2781,7 +2809,9 @@ const devMapLoaded = (page: Page) =>
     .then(() => true)
     .catch(() => false);
 
-test("a category in a small town looks further than 1 km (Riedlingen)", async ({ page }) => {
+test("a category in a small town looks further than 1 km (Riedlingen)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await page.goto("/#map=14/48.1554/9.4746");
   await page.getByRole("button", { name: "Supermarkets" }).first().click();
   await expect(page.locator(".result-name").first()).toBeVisible({ timeout: 20_000 });
@@ -3170,9 +3200,9 @@ test("Arabic: Latin names, numbers and coordinates keep their own direction", as
   expect(box.x + box.width).toBeLessThanOrEqual(panel.x);
 });
 
-test("personal speeds are saved separately for later trips and can be cleared", async ({
-  page,
-}) => {
+test("personal speeds are saved separately for later trips and can be cleared", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const bodies = routeBodies(page);
   const open = async (mode: string) => {
     await page.goto(`/?dir=9.74,52.37;9.74,52.395&mode=${mode}`);
