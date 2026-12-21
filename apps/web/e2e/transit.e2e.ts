@@ -44,13 +44,22 @@ test("Amsterdam Centraal → Utrecht Centraal: an estimated fare", { tag: "@desk
   await expect(page.locator(".fare-note")).toContainText("Estimated full fare");
 });
 
-test("a station's place card shows the next departures", { tag: "@desktop" }, async ({ page }) => {
+test("a station's place card shows the next departures and a service's stops", {
+  tag: "@desktop",
+}, async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/?place=6.958300,50.943000&name=Köln Hbf&cat=railway=station");
   const rows = page.locator(".departures .departure-list li");
   await expect(rows.first()).toBeVisible(LIVE);
   expect(await rows.count()).toBeGreaterThan(3);
   await expect(rows.first().locator(".line-chip")).toHaveText(/\S/);
   await expect(rows.first().locator(".departure-headsign")).toHaveText(/\S/);
+
+  await rows.first().getByRole("button").click();
+  const stops = page.locator(".trip-stops");
+  await expect(stops.locator(".boarding")).toContainText(/Scheduled · .*\d:\d\d/, LIVE);
+  expect(await stops.locator("li").count()).toBeGreaterThan(1);
+  expect(await stops.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 test("long notes on a connection and its departures fit a narrow phone", {
