@@ -2,6 +2,19 @@ import { useEffect, useState } from "react";
 import { speechLanguage, speechLocale } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 
+export const voiceModes = [
+  { id: "full", label: "voiceFull", icon: "volume" },
+  { id: "alerts", label: "voiceAlertsOnly", icon: "alert" },
+  { id: "muted", label: "voiceMuted", icon: "volume-off" },
+] as const;
+
+type VoiceMode = (typeof voiceModes)[number];
+
+export function useVoiceMode(): [VoiceMode, (id: string) => void] {
+  const [id, setId] = useStored("voiceMode", "full");
+  return [voiceModes.find((mode) => mode.id === id) ?? voiceModes[0], setId];
+}
+
 /**
  * The first voice is the automatic choice. Never leave speech to an unknown browser
  * default, even while the list loads: an online voice could send street names away.
@@ -47,13 +60,16 @@ export function useVoice() {
 
 export function speak(
   text: string | undefined,
-  muted: boolean,
-  voice: SpeechSynthesisVoice | undefined,
-  /** Queue notices behind the current turn instead of cutting it short. */
-  interrupt = true,
-  onError?: () => void,
+  { mode, voice }: { mode: VoiceMode["id"]; voice: SpeechSynthesisVoice | undefined },
+  /** `interrupt` false: after what is being said (a notice must not cut a turn short). */
+  {
+    alert = false,
+    interrupt = true,
+    onError,
+  }: { alert?: boolean; interrupt?: boolean; onError?: () => void } = {},
 ) {
-  if (!text || muted || !voice) return;
+  if (mode === "muted" || (mode === "alerts" && !alert)) return;
+  if (!text || !voice) return;
   // A voice can disappear before the browser delivers voiceschanged.
   const current = availableVoices().find((v) => voiceId(v) === voiceId(voice));
   if (!current) return onError?.();

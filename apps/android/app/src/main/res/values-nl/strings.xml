@@ -152,7 +152,6 @@
     <string name="moveDown">Omlaag</string>
     <string name="movePoint">%1$s verplaatsen</string>
     <string name="moveUp">Omhoog</string>
-    <string name="mute">Gesproken aanwijzingen dempen</string>
     <string name="myLocation">Mijn locatie</string>
     <string name="plusCode">Pluscode</string>
     <string name="copyPlusCode">Pluscode kopiëren</string>
@@ -286,6 +285,7 @@
     <string name="stayOn">Blijf zitten</string>
     <string name="stepFree">Traploos</string>
     <string name="regionalOnly">Alleen streekvervoer</string>
+    <string name="fewerTransfers">Minder overstappen</string>
     <string name="regionalOnlyNote">Geen ICE, IC/EC, nachttreinen of langeafstandsbussen, bijv. voor het Deutschlandticket. Welke treinen daaronder vallen, staat in de dienstregelingen: controleer de voorwaarden van je kaartje.</string>
     <string name="steps">Stappen</string>
     <string name="stopNavigation">Stoppen</string>
@@ -347,7 +347,6 @@
     <string name="openNextTrip">Navigatie stoppen en de nieuwe route openen?</string>
     <string name="endAndOpen">Stoppen en openen</string>
     <string name="tryAgain">Opnieuw proberen</string>
-    <string name="unmute">Gesproken aanwijzingen aanzetten</string>
     <string name="viaRoads">via</string>
     <string name="voiceGuidance">Gesproken aanwijzingen</string>
     <string name="guidanceVoice">Navigatiestem</string>
@@ -358,6 +357,9 @@
     <string name="voiceSettings">Systeeminstellingen openen</string>
     <string name="voiceTest">Stem testen</string>
     <string name="voiceSample">Sla over 200 meter rechtsaf.</string>
+    <string name="voiceFull">Aanwijzingen en meldingen</string>
+    <string name="voiceAlertsOnly">Alleen meldingen</string>
+    <string name="voiceMuted">Gedempt</string>
     <string name="walk">Lopen</string>
     <string name="walkFor">%1$s lopen</string>
     <string name="driveTo">%1$s rijden naar %2$s</string>

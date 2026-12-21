@@ -8,7 +8,7 @@ import { isDark } from "./lib/theme.ts";
 import { stateFromUrl } from "./lib/url.ts";
 import { loadGl } from "./map/gl.ts";
 import { prepareInitialView } from "./map/MapView.tsx";
-import { type AppState, AppStateProvider, restoredTrack } from "./state.tsx";
+import { type AppState, AppStateProvider, reducer, restoredTrack } from "./state.tsx";
 
 /** A GPX track this tab followed before a reload (used only if the trip still matches it). */
 function withTrack(state: AppState): AppState {
@@ -39,20 +39,24 @@ if (import.meta.env.DEV) {
 }
 
 // a share from another app becomes the address read below (or the page reloads with it)
-const reloading = takeShare();
+const share = takeShare();
 
-if (!reloading) {
+if (!share?.own) {
   // Start the map index alongside the dictionary. Fetching it during evaluation of the
   // large app module makes Chromium parse that module again before showing search.
   prepareInitialView();
   // Wait for the dictionary before the first render. Until then `t` answers in English.
-  void languageReady.then(() =>
+  void languageReady.then(() => {
+    const state = withTrack(stateFromUrl(window.location.search));
+    const initial = share?.navigation
+      ? reducer(state, { type: "openNavigation", link: share.navigation })
+      : state;
     createRoot(root).render(
       <StrictMode>
-        <AppStateProvider initial={withTrack(stateFromUrl(window.location.search))}>
+        <AppStateProvider initial={initial}>
           <App />
         </AppStateProvider>
       </StrictMode>,
-    ),
-  );
+    );
+  });
 }

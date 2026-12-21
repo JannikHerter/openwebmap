@@ -72,9 +72,12 @@ class TtsVoice(
 
     override val isSpeaking: Boolean get() = speaking.get() > 0
 
-    /** The settings dialog loads the list without speaking or taking audio focus. */
-    fun loadVoices() {
-        engine()
+    /** Finds the offline voices without speaking or requesting audio focus: for the settings
+     * dialog, and in alerts only, where the first report may be miles away, so the driver sees
+     * any warning in time. */
+    fun prepare() {
+        val engine = engine()
+        if (ready) checkVoice(engine)
     }
 
     private fun engine(): TextToSpeech {
@@ -88,7 +91,7 @@ class TtsVoice(
                 if (ready) {
                     created.setAudioAttributes(attributes)
                     created.setOnUtteranceProgressListener(listener)
-                    refreshChoices(created)
+                    checkVoice(created)
                     val queued = ArrayList(pending)
                     pending.clear()
                     for ((text, interrupt) in queued) speak(text, interrupt)
@@ -150,6 +153,9 @@ class TtsVoice(
         return active.name == choice.name && active.installedFor(choice.locale)
     }
 
+    private fun checkVoice(engine: TextToSpeech): Boolean =
+        chooseVoice(engine).also { _unavailable.value = !it }
+
     override fun speak(text: String, interrupt: Boolean) {
         val engine = engine()
         if (!ready) {
@@ -159,9 +165,7 @@ class TtsVoice(
             pending += text to interrupt
             return
         }
-        val usable = chooseVoice(engine)
-        _unavailable.value = !usable
-        if (!usable) return
+        if (!checkVoice(engine)) return
         audio.requestAudioFocus(focus)
         speaking.incrementAndGet()
         val id = "owm-${utterance++}"

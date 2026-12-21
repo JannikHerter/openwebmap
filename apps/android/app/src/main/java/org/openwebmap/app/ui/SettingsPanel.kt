@@ -79,7 +79,19 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         }
 
         Title(stringResource(R.string.navigation))
-        SwitchRow(stringResource(R.string.voiceGuidance), !prefs.voiceMuted) { vm.setMuted(!it) }
+        VoiceMenu(prefs.voiceMode, vm::setVoiceMode) { label, open ->
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 52.dp)
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.voiceGuidance))
+                    Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OwmIcon(R.drawable.ic_chevron_down, null, size = 20.dp)
+            }
+        }
         GuidanceVoiceSetting(prefs.guidanceVoice, vm::setGuidanceVoice)
         SwitchRow(stringResource(R.string.simulation), prefs.simulate, hint = stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
 

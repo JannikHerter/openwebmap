@@ -54,6 +54,32 @@ test("Köln Hbf → Düsseldorf Hbf by public transport lists itineraries with l
   await expect.poll(drawn).toEqual([false, false]);
 });
 
+test("fewer transfers puts direct trains first without losing the earlier arrival", async ({
+  page,
+}) => {
+  const plans = planRequests(page);
+  await page.route("**/api/transit/v6/plan?*", (route) => route.fulfill({ json: connections }));
+  await page.goto(`${KOELN_DUESSELDORF}&at=2026-11-20T17:45:00Z`);
+  const rows = page.locator(".itinerary-option");
+  await expect(rows.first()).toContainText("RB 48");
+  const asked = plans.length;
+  await page.locator(".options-toggle").click();
+  const preference = page.getByLabel("Fewer transfers");
+  await preference.check();
+  await expect(page.locator(".options-toggle .chip-value")).toHaveText("1");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText("direct");
+  await expect(rows.first()).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".legs .transit-leg")).toHaveCount(1);
+  await expect(rows.last()).toContainText("RB 48");
+  await rows.last().click();
+  await expect(page.locator(".legs .transit-leg")).toHaveCount(2);
+  await preference.uncheck();
+  await expect(rows.first()).toContainText("RB 48");
+  await expect(rows.first()).toHaveAttribute("aria-pressed", "true");
+  expect(plans).toHaveLength(asked);
+});
+
 test("only the regional connection shows the Deutschlandticket", async ({ page }) => {
   // Live results can all include an ICE. Keep the RB + ICE and direct ICE, and make
   // the fixture's third connection a regional train.

@@ -574,13 +574,14 @@ test("active reports arrive independently of a slow or failed comparison", async
 // Chromium on CI has no installed speech data. Record calls without playing any audio.
 function mockSpeech(page: Page) {
   return page.evaluateHandle(() => {
-    const said: { voice?: string; text: string }[] = [];
+    const calls = { said: [] as { voice?: string; text: string }[], cancelled: 0 };
     // Let the native utterance accept the simulated voices below.
     Object.defineProperty(SpeechSynthesisUtterance.prototype, "voice", { writable: true });
     speechSynthesis.getVoices = () => [];
     speechSynthesis.speak = (utterance) => {
-      said.push({ voice: utterance.voice?.name, text: utterance.text });
+      calls.said.push({ voice: utterance.voice?.name, text: utterance.text });
     };
+    speechSynthesis.cancel = () => calls.cancelled++;
     const load = (uk: boolean) => {
       const voice = (name: string, lang: string, localService = true) => ({
         name,
@@ -597,7 +598,7 @@ function mockSpeech(page: Page) {
       ];
       speechSynthesis.dispatchEvent(new Event("voiceschanged"));
     };
-    return { said, load };
+    return Object.assign(calls, { load });
   });
 }
 
@@ -633,6 +634,64 @@ test("settings offer only local guidance voices and preview the saved choice", a
   await expect(group).toContainText("Using Automatic");
   await group.getByRole("button", { name: "Test voice" }).click();
   expect(await reloaded.evaluate(({ said }) => said[0]?.voice)).toBe("Chris");
+});
+
+test("alerts only speaks traffic near a turn and keeps directions on screen", async ({
+  page,
+  context,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("radio", { name: "Muted", exact: true }).check();
+  await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
+  await page.goto("/?dir=;9.211414,48.491951&names=|Reutlingen&mode=auto");
+  await page.route("**/api/traffic/v1/events/along?*", (route) =>
+    route.fulfill({
+      json: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [9.404526, 48.23364] },
+            properties: {
+              id: "jam",
+              active: true,
+              kind: "jam",
+              title: "Slow traffic",
+              description: [],
+            },
+          },
+        ],
+      },
+    }),
+  );
+  const pending = await chooseStart(page, undefined, true);
+  await pending.evaluate(({ release }) => release());
+  const speech = await mockSpeech(page);
+  await speech.evaluate(({ load }) => load(true));
+  const said = () => speech.evaluate((calls) => calls.said.map(({ text }) => text));
+  const cancelled = () => speech.evaluate((calls) => calls.cancelled);
+  await context.setGeolocation({ longitude: 9.402801, latitude: 48.23447, accuracy: 3 });
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  const picker = page.getByRole("combobox", { name: "Voice guidance" });
+  await expect(picker).toHaveValue("muted");
+  await expect(page.locator(".nav-traffic-title")).toHaveText("Slow traffic");
+  await expect(page.locator(".nav-main")).toContainText("Im Brünnle");
+  expect(await said()).toEqual([]);
+
+  await picker.click({ trial: true });
+  await picker.selectOption({ label: "Alerts only" });
+  const report = expect.stringMatching(/^Traffic report ahead .*Slow traffic\.$/);
+  await expect.poll(said).toEqual([report]);
+  // Pass the first turn and approach the next. The report isn't repeated.
+  await context.setGeolocation({ longitude: 9.40328, latitude: 48.234245, accuracy: 3 });
+  await expect(page.locator(".nav-main")).toContainText("Maueräcker");
+  await picker.selectOption({ label: "Directions and alerts" });
+  await context.setGeolocation({ longitude: 9.404047, latitude: 48.234181, accuracy: 3 });
+  await expect.poll(said).toEqual([report, expect.stringContaining("Kettenacker")]);
+  const before = await cancelled();
+  await picker.selectOption({ label: "Muted" });
+  await expect.poll(cancelled).toBeGreaterThan(before);
 });
 
 test("the selected route starts navigation without repeating lookups or a spoken turn when the comparison arrives", async ({

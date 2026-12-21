@@ -65,7 +65,7 @@ internal fun GuidanceVoiceSetting(preferred: String?, onChoose: (String?) -> Uni
     val current by rememberUpdatedState(preferred)
     val preview = remember(context, tag) { TtsVoice(context, { tag }) { current } }
     LifecycleResumeEffect(preview) {
-        preview.loadVoices()
+        preview.prepare()
         onPauseOrDispose { preview.release() }
     }
     val voices by preview.choices.collectAsStateWithLifecycle()

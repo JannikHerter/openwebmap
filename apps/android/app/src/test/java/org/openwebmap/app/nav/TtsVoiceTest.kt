@@ -56,7 +56,7 @@ class TtsVoiceTest {
         val settings = Settings(context)
         var tag = "en-US"
         val speech = TtsVoice(context, { tag }) { settings.prefs.value.guidanceVoice }
-        speech.loadVoices()
+        speech.prepare()
         val engine = start()
         assertEquals(listOf(us, uk), speech.choices.value)
         assertNull(engine.lastSpokenText)

@@ -124,7 +124,7 @@ test("short landscape screens keep both turns, speed and position in view", asyn
     expect(marker.y >= banner.y + banner.height || marker.x >= banner.x + banner.width).toBe(true);
     expect(marker.x).toBeGreaterThanOrEqual(speed.x + speed.width);
     expect(marker.x + marker.width).toBeLessThanOrEqual(footer.x);
-    for (const button of await page.locator(".nav-footer button").all()) {
+    for (const button of await page.locator(".nav-footer :is(button, select)").all()) {
       await button.click({ trial: true });
     }
     if (isMobile) {

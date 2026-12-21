@@ -335,7 +335,10 @@ private fun activeOptions(prefs: Prefs): Int {
     val o = prefs.routeOptions
     if (prefs.transit) {
         // sharing only counts while its chip shows (not with a wheelchair or a bike along)
-        return listOf(prefs.wheelchair, prefs.regionalOnly, o.bikeOnBoard, o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair).count { it }
+        return listOf(
+            prefs.wheelchair, prefs.regionalOnly, prefs.fewerTransfers, o.bikeOnBoard,
+            o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair,
+        ).count { it }
     }
     return when (prefs.mode) {
         TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle.supportsEco && o.eco)
@@ -441,6 +444,13 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
                 modifier = Modifier.testTag("regionalOnly"),
             )
         }
+        FilterChip(
+            selected = prefs.fewerTransfers,
+            onClick = { vm.setFewerTransfers(!prefs.fewerTransfers) },
+            label = { Text(stringResource(R.string.fewerTransfers)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_swap, null, size = 18.dp) },
+            modifier = Modifier.testTag("fewerTransfers"),
+        )
         // one's own bike along (web: TransitOptions)
         FilterChip(
             selected = prefs.routeOptions.bikeOnBoard,

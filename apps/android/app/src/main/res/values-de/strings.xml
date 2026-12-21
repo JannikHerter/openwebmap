@@ -152,7 +152,6 @@
     <string name="moveDown">Nach unten</string>
     <string name="movePoint">%1$s verschieben</string>
     <string name="moveUp">Nach oben</string>
-    <string name="mute">Sprachansagen stummschalten</string>
     <string name="myLocation">Mein Standort</string>
     <string name="plusCode">Plus Code</string>
     <string name="copyPlusCode">Plus Code kopieren</string>
@@ -286,6 +285,7 @@
     <string name="stayOn">Sitzen bleiben</string>
     <string name="stepFree">Stufenlos</string>
     <string name="regionalOnly">Nur Nahverkehr</string>
+    <string name="fewerTransfers">Weniger Umstiege</string>
     <string name="regionalOnlyNote">Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.</string>
     <string name="steps">Schritte</string>
     <string name="stopNavigation">Beenden</string>
@@ -347,7 +347,6 @@
     <string name="openNextTrip">Navigation beenden und neue Route öffnen?</string>
     <string name="endAndOpen">Beenden und öffnen</string>
     <string name="tryAgain">Erneut versuchen</string>
-    <string name="unmute">Sprachansagen einschalten</string>
     <string name="viaRoads">über</string>
     <string name="voiceGuidance">Sprachansagen</string>
     <string name="guidanceVoice">Navigationsstimme</string>
@@ -358,6 +357,9 @@
     <string name="voiceSettings">Systemeinstellungen öffnen</string>
     <string name="voiceTest">Stimme testen</string>
     <string name="voiceSample">In 200 Metern rechts abbiegen.</string>
+    <string name="voiceFull">Wegbeschreibung und Warnungen</string>
+    <string name="voiceAlertsOnly">Nur Warnungen</string>
+    <string name="voiceMuted">Stumm</string>
     <string name="walk">Zu Fuß</string>
     <string name="walkFor">%1$s zu Fuß</string>
     <string name="driveTo">%1$s mit dem Auto zu %2$s</string>

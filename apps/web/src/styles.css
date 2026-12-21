@@ -2547,7 +2547,7 @@ details[open] > summary:not(.plain)::after {
   justify-content: space-between;
 }
 
-.nav-voice {
+.nav-no-voice {
   margin-block-start: 4px;
   font-size: 0.85em;
   color: #fde68a;
@@ -2791,6 +2791,25 @@ details[open] > summary:not(.plain)::after {
 .nav-eta strong {
   font-size: 1.3em;
   color: var(--ok);
+}
+
+/* Keep the trip bar compact. The native picker supplies the labels and keyboard controls. */
+.nav-voice {
+  position: relative;
+}
+
+.nav-voice select {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  opacity: 0;
+}
+
+.nav-voice:has(:focus-visible) {
+  outline: 2px solid var(--accent);
 }
 
 /* narrow phones (and the narrow footer of a landscape phone): "Re-centre" as an icon only, so
