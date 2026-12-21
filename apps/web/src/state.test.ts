@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { parseNavigationUri } from "./lib/incoming.ts";
 import { pageKey, snapshotOf } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
 import {
@@ -32,6 +33,29 @@ describe("reducer", () => {
     ]) {
       expect(reducer(next, answer)).toBe(next);
     }
+  });
+
+  it("directions to a pin discard an unfinished navigation link search", () => {
+    const pending = reducer(initialState, {
+      type: "openNavigation",
+      link: { mode: "auto", destination: "Nuremberg" },
+    });
+    const pin = place(7);
+    const card = reducer(pending, { type: "showPlace", place: pin });
+    expect(reducer(card, { type: "openDirections", to: pin }).destinationQuery).toBeUndefined();
+  });
+
+  it("a motorized two-wheeler request after cycling changes the vehicle for one trip", () => {
+    const link = parseNavigationUri("google.navigation:q=52.5163,13.3777&mode=l");
+    if (!link) throw new Error("Missing navigation link");
+    const trip = reducer({ ...initialState, mode: "bicycle" }, { type: "openNavigation", link });
+    expect(trip).toMatchObject({
+      view: "directions",
+      mode: "auto",
+      options: { vehicle: "motorcycle" },
+      waypoints: [null, { lngLat: [13.3777, 52.5163] }],
+    });
+    expect(reducer(trip, { type: "home" }).options.vehicle).toBe("car");
   });
 
   it("an answer to an earlier form's note isn't a later form's, and isn't kept in history", () => {

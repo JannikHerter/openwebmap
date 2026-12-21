@@ -7,6 +7,7 @@ import {
   type TravelMode,
 } from "./directions/valhalla.ts";
 import type { LngLat } from "./lib/geo.ts";
+import type { NavigationLink } from "./lib/incoming.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
 import type { OutingSettings } from "./outing/outing.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
@@ -122,6 +123,8 @@ export interface AppState {
   /** Cuisine and filters of the nearby list, when a search asked for them. */
   nearbyIntent?: NearbyIntent;
   waypoints: Array<Place | null>;
+  /** Initial search in the destination field of a navigation link. */
+  destinationQuery?: string;
   mode: TravelMode;
   options: RouteOptions;
   routes: Route[];
@@ -172,7 +175,7 @@ export interface AppState {
    */
   outing?: OutingSettings;
   /**
-   * What a designed Tour changed for its trip only (a hike, no wheelchair, its departure):
+   * What a designed Tour or a two-wheeler link changed for its trip only:
    * the options and time from before, back on the next trip and kept on this device
    * (Android: `linkOptions`).
    */
@@ -225,6 +228,7 @@ export type Action =
   | { type: "showTraffic" }
   | { type: "showSettings" }
   | { type: "openDirections"; to?: Place; from?: Place }
+  | { type: "openNavigation"; link: NavigationLink }
   /** A designed Tour (outing/design.ts): start → goal → end as a hike, with an Outing. */
   /** A designed Tour or a Stage (`track`: the waymarked route it follows) as the trip. */
   | {
@@ -398,12 +402,13 @@ function withWaypoints(
   waypoints: Array<Place | null>,
   picking?: number,
 ): AppState {
-  const next = { ...state, waypoints, picking };
+  const { destinationQuery: _query, ...rest } = state;
+  const next = { ...rest, waypoints, picking };
   return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
 }
 
 function clearRoutes(state: AppState): AppState {
-  const { transitCursors: _cursors, ...rest } = state;
+  const { transitCursors: _cursors, destinationQuery: _query, ...rest } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
 }
 
@@ -497,6 +502,25 @@ export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case "home":
       return home(afterTour(state));
+    case "openNavigation": {
+      const { destination, mode } = action.link;
+      const { outing: _outing, ...base } = home(afterTour(state));
+      const { options, transitTime } = base;
+      const motorcycle =
+        mode === "two-wheeler" && options.vehicle !== "scooter" && options.vehicle !== "motorcycle";
+      return {
+        ...base,
+        view: "directions",
+        mode: mode === "two-wheeler" ? "auto" : mode,
+        transitTime: initialState.transitTime,
+        ...(typeof destination === "string"
+          ? { destinationQuery: destination }
+          : { waypoints: [null, destination] }),
+        ...(motorcycle
+          ? { options: { ...options, vehicle: "motorcycle" }, beforeTour: { options, transitTime } }
+          : {}),
+      };
+    }
     case "openDirections": {
       const waypoints: Array<Place | null> = [action.from ?? null, action.to ?? null];
       const { outing: _outing, picking: _picking, ...rest } = clearRoutes(afterTour(state));
@@ -929,6 +953,7 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, trafficVisible: action.visible };
     case "restore": {
       const {
+        destinationQuery: _query,
         place: _place,
         pendingLabel: _label,
         anchor: _anchor,
