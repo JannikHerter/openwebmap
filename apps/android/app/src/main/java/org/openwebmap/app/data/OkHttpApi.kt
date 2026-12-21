@@ -22,8 +22,11 @@ import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.offline.AreaRange
+import org.openwebmap.app.core.offline.AreaRanges
 import org.openwebmap.app.map.ArchiveVersions
 import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -149,7 +152,7 @@ internal class RequestServer(val url: String) : AbstractCoroutineContextElement(
  * Requests to the configured server. Every request has a deadline, so a hanging backend shows
  * an error with "Try again" instead of a spinner forever (the web app's 15 s).
  */
-class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
+class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRanges {
     private val client = OkHttpClient.Builder()
         .callTimeout(15, TimeUnit.SECONDS)
         // the gateway is one origin: a redirect elsewhere is not ours to follow
@@ -358,6 +361,47 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
             .apply { if (at.packed > 0) header("Range", "bytes=${at.packed}-") }
             .build()
         return transferring(request) { unpack(it, to, note, at, whole, onProgress) }
+    }
+
+    /** A gap in a corridor. Never accept a whole-file fallback for a partial range:
+     * those bytes may be well beyond what was offered on mobile data. */
+    override suspend fun downloadRange(
+        path: String,
+        server: String,
+        range: AreaRange,
+        out: OutputStream,
+        onMember: (Long, Long) -> Unit,
+    ): Boolean {
+        val url = offlineUrl(path, server) ?: return false
+        val partial = range.start > 0 || range.end != range.total
+        val request = Request.Builder().url(url.newBuilder().addQueryParameter("layout", "1").build())
+            .header("Accept-Encoding", "identity")
+            .apply { if (partial) header("Range", "bytes=${range.start}-${range.end - 1}") }
+            .build()
+        return transferring(request) { call ->
+            try {
+                call.execute().use { response ->
+                    if (response.header("X-Corridor-Layout") != range.tag || server != baseUrl()) return@use false
+                    if (partial) {
+                        val expected = ContentRange(range.start, range.end - 1, range.total)
+                        if (response.code != 206 || contentRange(response.header("Content-Range")) != expected) return@use false
+                    } else if (response.code != 200) return@use false
+                    val body = response.body ?: return@use false
+                    if (body.contentLength() != range.end - range.start ||
+                        !response.header("Content-Encoding", "identity").equals("identity", true)
+                    ) return@use false
+                    val input = body.byteStream()
+                    if (!range.packed) return@use input.copyTo(out, 256 * 1024) == range.end - range.start
+                    val from = Unpacked(range.startBytes, range.start)
+                    val end = Unpacked(range.endBytes, range.end)
+                    unpackMembers(input, out, from, end, onMember = { onMember(it.bytes, it.packed) }) == end
+                }
+            } catch (_: BadPack) {
+                false
+            } catch (_: IOException) {
+                false
+            }
+        }
     }
 
     /** Not the file the list named (another size): nothing of it is kept, the next try starts anew. */

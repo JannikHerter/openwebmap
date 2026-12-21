@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { parseNavigationUri } from "./lib/incoming.ts";
 import { pageKey, snapshotOf } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
 import {
@@ -9,8 +10,11 @@ import {
   rememberTrack,
   restoredTrack,
   routeRequestKey,
+  transitOrder,
   tripKey,
 } from "./state.tsx";
+import connections from "./transit/fixtures/plan-koeln-duesseldorf.json";
+import { type MotisPlanResponse, parsePlan } from "./transit/motis.ts";
 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
@@ -29,6 +33,29 @@ describe("reducer", () => {
     ]) {
       expect(reducer(next, answer)).toBe(next);
     }
+  });
+
+  it("directions to a pin discard an unfinished navigation link search", () => {
+    const pending = reducer(initialState, {
+      type: "openNavigation",
+      link: { mode: "auto", destination: "Nuremberg" },
+    });
+    const pin = place(7);
+    const card = reducer(pending, { type: "showPlace", place: pin });
+    expect(reducer(card, { type: "openDirections", to: pin }).destinationQuery).toBeUndefined();
+  });
+
+  it("a motorized two-wheeler request after cycling changes the vehicle for one trip", () => {
+    const link = parseNavigationUri("google.navigation:q=52.5163,13.3777&mode=l");
+    if (!link) throw new Error("Missing navigation link");
+    const trip = reducer({ ...initialState, mode: "bicycle" }, { type: "openNavigation", link });
+    expect(trip).toMatchObject({
+      view: "directions",
+      mode: "auto",
+      options: { vehicle: "motorcycle" },
+      waypoints: [null, { lngLat: [13.3777, 52.5163] }],
+    });
+    expect(reducer(trip, { type: "home" }).options.vehicle).toBe("car");
   });
 
   it("an answer to an earlier form's note isn't a later form's, and isn't kept in history", () => {
@@ -636,6 +663,41 @@ describe("driving a trip planned for later", () => {
     const driving = reducer(planned, { type: "startNavigation" });
     expect(driving.transitTime.time).toBeUndefined();
     expect(reducer(driving, { type: "stopNavigation" }).transitTime).toEqual(later);
+  });
+});
+
+describe("fewer transfers", () => {
+  const { itineraries } = parsePlan(connections as MotisPlanResponse);
+  const trip = { ...initialState, mode: "transit" as const, fewerTransfers: true };
+
+  it("keeps the current minute and the selection when earlier trips are added", () => {
+    const loaded = reducer(trip, {
+      type: "itinerariesLoaded",
+      requestedAt: Date.parse("2026-11-20T18:09:45Z"),
+      itineraries: itineraries.slice(1),
+    });
+    expect(loaded.selectedRoute).toBe(0);
+    const paged = reducer(loaded, {
+      type: "itinerariesLoaded",
+      page: "earlier",
+      itineraries,
+    });
+    expect(paged.itineraries[paged.selectedRoute]).toBe(itineraries[1]);
+    expect(transitOrder(paged).map(([index]) => index)).toEqual([1, 2, 0]);
+    const restored = reducer(paged, { type: "setFewerTransfers", on: false });
+    expect(restored.itineraries[restored.selectedRoute]).toBe(itineraries[1]);
+    expect(routeRequestKey(restored)).toBe(routeRequestKey(paged));
+  });
+
+  it("selects the latest direct train that meets the deadline, or a change if neither does", () => {
+    const arrive = (time: string) =>
+      reducer(
+        { ...trip, transitTime: { arriveBy: true, time: Date.parse(time) } },
+        { type: "itinerariesLoaded", itineraries },
+      ).selectedRoute;
+    expect(arrive("2026-11-20T18:45Z")).toBe(2);
+    expect(arrive("2026-11-20T18:34Z")).toBe(1);
+    expect(arrive("2026-11-20T18:26Z")).toBe(0);
   });
 });
 
