@@ -1,7 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { formatDistance } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
@@ -28,6 +28,7 @@ export function MapControls({
 }: {
   navigation?: { following: boolean; follow3d: boolean; setFollow3d: (on: boolean) => void };
 }) {
+  const { formatDistance } = useDistances();
   const map = useMap();
   const { trafficVisible, view, measure, picking } = useAppState();
   const navigating = !!navigation;
