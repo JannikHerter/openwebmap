@@ -342,12 +342,13 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
 }
 
 /** How many of the options that change the route are on (for the Options button). */
-function activeOptions(mode: TravelMode, options: RouteOptions): number {
+function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: boolean): number {
   if (mode === "transit")
     return [
       options.wheelchair,
       options.sharing && !options.wheelchair && !options.bikeOnBoard,
       options.regionalOnly,
+      fewerTransfers,
       options.bikeOnBoard,
       options.parkRide && !options.wheelchair,
     ].filter(Boolean).length;
@@ -413,7 +414,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   const [open, setOpen] = useState<Extra>();
   const panelId = useId();
   const tools = mode !== "transit";
-  const { outing } = useAppState();
+  const { outing, fewerTransfers } = useAppState();
   // the clock matters for public transport, for traffic on the road and for an Outing
   const timed = mode === "transit" || mode === "auto" || outing !== undefined;
   const shown = open === "tools" && !tools ? undefined : open;
@@ -421,7 +422,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   // a look at the options
   const [toolsMounted, setToolsMounted] = useState(false);
   if (shown === "tools" && !toolsMounted) setToolsMounted(true);
-  const count = activeOptions(mode, options);
+  const count = activeOptions(mode, options, fewerTransfers);
   // an opened card comes into view with its buttons (on a phone it can open below the
   // visible part); taller than the panel, the buttons stay at the top
   useEffect(() => {
