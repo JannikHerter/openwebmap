@@ -1433,7 +1433,8 @@ details[open] > summary:not(.plain)::after {
   margin-top: 10px;
 }
 
-.route-toolbar {
+.route-toolbar,
+.transit-modes {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

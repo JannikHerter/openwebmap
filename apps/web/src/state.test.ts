@@ -3,6 +3,7 @@ import { parseNavigationUri } from "./lib/incoming.ts";
 import { pageKey, snapshotOf } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
 import {
+  type AppState,
   activeTrack,
   initialState,
   isLoop,
@@ -758,6 +759,41 @@ describe("fewer transfers", () => {
     expect(arrive("2026-11-20T18:45Z")).toBe(2);
     expect(arrive("2026-11-20T18:34Z")).toBe(1);
     expect(arrive("2026-11-20T18:26Z")).toBe(0);
+  });
+});
+
+describe("preferred transit modes", () => {
+  const [change, direct, later] = parsePlan(connections as MotisPlanResponse).itineraries;
+  const ride = change?.legs.find((leg) => leg.kind === "transit");
+  if (!change || !direct || !later || !ride) throw new Error("Missing Köln trips");
+  const metro = { ...change, legs: [ride, { ...ride, vehicle: "subway" as const }] };
+  const bus = { ...later, legs: [{ ...ride, vehicle: "bus" as const }] };
+  const itineraries = [direct, { ...metro, cancelled: true }, metro, bus];
+  const prefer = (over: Partial<AppState>) =>
+    reducer(
+      { ...initialState, mode: "transit", itineraries, ...over },
+      { type: "setPreferredModes", modes: ["subway", "bus"] },
+    );
+  const order = (state: AppState) => transitOrder(state).map(([index]) => index);
+
+  it("puts mixed trips with any selected mode first, not cancelled or late ones", () => {
+    const depart = prefer({});
+    expect(order(depart)).toEqual([2, 3, 0, 1]);
+    expect(depart.selectedRoute).toBe(2);
+    expect(prefer({ transitTime: { arriveBy: true, time: bus.end } }).selectedRoute).toBe(3);
+    const arrive = prefer({ transitTime: { arriveBy: true, time: metro.end } });
+    expect(order(arrive)).toEqual([2, 0, 1, 3]);
+    expect(arrive.selectedRoute).toBe(2);
+    const cleared = reducer(depart, { type: "setPreferredModes", modes: [] });
+    expect(order(cleared)).toEqual([0, 1, 2, 3]);
+    expect(cleared.selectedRoute).toBe(2);
+  });
+
+  it("orders the preferred trips by transfers when both preferences are on", () => {
+    expect([metro.transfers, bus.transfers]).toEqual([1, 0]);
+    const both = prefer({ fewerTransfers: true });
+    expect(order(both)).toEqual([3, 2, 0, 1]);
+    expect(both.selectedRoute).toBe(3);
   });
 });
 
