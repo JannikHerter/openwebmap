@@ -19,6 +19,8 @@ import org.openwebmap.app.core.nav.EventAhead
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.VoiceMode
+import org.openwebmap.app.data.Settings
 import androidx.car.app.navigation.model.Maneuver as CarManeuver
 
 class NavigationScreenTest : CarTest() {
@@ -249,6 +251,19 @@ class NavigationScreenTest : CarTest() {
     fun `notices of the trip make valid alerts`() {
         assertEquals("Faster route found: 6 min quicker", noticeAlert(carContext, NavNotice.Faster(350.0)).title.toString())
         assertEquals("Road closed ahead: new route", noticeAlert(carContext, NavNotice.ClosedAhead).title.toString())
+    }
+
+    @Test
+    fun `the car unmutes back to alerts only and remembers the choice`() {
+        val screen = navigating()
+        container.navigation.setVoiceMode(VoiceMode.ALERTS_ONLY)
+        screen.template().actionStrip!!.actions[1].click()
+        idle()
+        assertTrue(state.muted)
+        screen.template().actionStrip!!.actions[1].click()
+        idle()
+        assertEquals(VoiceMode.ALERTS_ONLY, state.voiceMode)
+        assertEquals(VoiceMode.ALERTS_ONLY, Settings(app).prefs.value.voiceMode)
     }
 
     @Test
