@@ -1,37 +1,69 @@
 import { useEffect, useState } from "react";
-
-type Voice = Pick<SpeechSynthesisVoice, "lang" | "localService" | "default" | "name">;
+import { speechLanguage, speechLocale } from "../lib/i18n.ts";
+import { useStored } from "../lib/storage.ts";
 
 /**
- * A voice that runs on the device for this language. Online voices (Chrome's "Google …",
- * Edge's "… Online") send every instruction, street names included, to their maker, so they
- * are never used. `null`: the browser has voices, but none on the device for this language.
- * `undefined`: the browser doesn't list its voices; its default is used.
+ * The first voice is the automatic choice. Never leave speech to an unknown browser
+ * default, even while the list loads: an online voice could send street names away.
  */
-export function pickVoice<V extends Voice>(voices: V[], locale: string): V | null | undefined {
-  if (!voices.length) return undefined;
+export function localVoices(voices: SpeechSynthesisVoice[], locale: string) {
   const lang = locale.toLowerCase();
   const base = lang.split("-")[0] ?? lang;
-  const local = voices.filter((v) => v.localService);
-  const score = (v: V) => {
+  const score = (v: SpeechSynthesisVoice) => {
     const l = v.lang.toLowerCase().replace("_", "-");
     return (l === lang ? 4 : l.split("-")[0] === base ? 2 : 0) + (v.default ? 1 : 0);
   };
-  const best = local
-    .filter((v) => score(v) >= 2)
-    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name))[0];
-  return best ?? null;
+  return voices
+    .filter((v) => v.localService && score(v) >= 2)
+    .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
 }
 
-/** The voice for spoken directions (see `pickVoice`); voices load late in some browsers. */
-export function useVoice(locale: string): SpeechSynthesisVoice | null | undefined {
-  const [voice, setVoice] = useState<SpeechSynthesisVoice | null | undefined>();
+export function voiceId(voice: SpeechSynthesisVoice) {
+  return JSON.stringify([voice.voiceURI, voice.lang, voice.name]);
+}
+
+function availableVoices() {
+  if (typeof speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined")
+    return [];
+  return localVoices(speechSynthesis.getVoices(), speechLocale);
+}
+
+export function useVoice() {
+  const [preferred, setPreferred] = useStored(`guidanceVoice:${speechLanguage}`, "");
+  const [voices, setVoices] = useState(availableVoices);
   useEffect(() => {
     if (typeof speechSynthesis === "undefined") return;
-    const update = () => setVoice(pickVoice(speechSynthesis.getVoices(), locale));
-    update();
+    const update = () => setVoices(availableVoices());
     speechSynthesis.addEventListener("voiceschanged", update);
-    return () => speechSynthesis.removeEventListener("voiceschanged", update);
-  }, [locale]);
-  return voice;
+    window.addEventListener("focus", update);
+    update();
+    return () => {
+      speechSynthesis.removeEventListener("voiceschanged", update);
+      window.removeEventListener("focus", update);
+    };
+  }, []);
+  const selected = voices.find((v) => voiceId(v) === preferred);
+  return { voices, voice: selected ?? voices[0], selected, preferred, setPreferred };
+}
+
+export function speak(
+  text: string | undefined,
+  muted: boolean,
+  voice: SpeechSynthesisVoice | undefined,
+  /** Queue notices behind the current turn instead of cutting it short. */
+  interrupt = true,
+  onError?: () => void,
+) {
+  if (!text || muted || !voice) return;
+  // A voice can disappear before the browser delivers voiceschanged.
+  const current = availableVoices().find((v) => voiceId(v) === voiceId(voice));
+  if (!current) return onError?.();
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = current.lang;
+  utterance.voice = current;
+  utterance.onerror = (event) => {
+    if (event.error !== "interrupted" && event.error !== "canceled") onError?.();
+  };
+  if (interrupt) speechSynthesis.cancel();
+  speechSynthesis.speak(utterance);
 }

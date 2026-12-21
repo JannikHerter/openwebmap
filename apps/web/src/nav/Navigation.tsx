@@ -19,7 +19,7 @@ import {
 } from "../directions/valhalla.ts";
 import { formatDistance, formatDuration, formatSpokenDistance, formatTime } from "../lib/format.ts";
 import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
-import { speechLanguage, speechLocale, t, tSpeech } from "../lib/i18n.ts";
+import { speechLanguage, t, tSpeech } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -51,7 +51,7 @@ import {
   shownAhead,
   worthSwitching,
 } from "./traffic.ts";
-import { useVoice } from "./voice.ts";
+import { speak, useVoice } from "./voice.ts";
 import { LANDMARK_FILTER, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
 
 const OFF_ROUTE_M = 50;
@@ -109,22 +109,6 @@ function useGuidance(selected: Route | undefined): Guidance | undefined {
       selected?.departAt,
     ],
   );
-}
-
-/** `voice`: see `useVoice`; `null` (only online voices) means silence. */
-function speak(
-  text: string | undefined,
-  muted: boolean,
-  voice?: SpeechSynthesisVoice | null,
-  /** false: after what is being said (a notice must not cut a turn instruction short) */
-  interrupt = true,
-) {
-  if (!text || muted || voice === null || typeof speechSynthesis === "undefined") return;
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = speechLocale;
-  if (voice) utterance.voice = voice;
-  if (interrupt) speechSynthesis.cancel();
-  speechSynthesis.speak(utterance);
 }
 
 /** Something is being said right now (or the browser can't tell). */
@@ -442,7 +426,7 @@ export function Navigation() {
   const [muted, setMuted] = useState(false);
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
-  const voice = useVoice(speechLocale);
+  const { voice } = useVoice();
   // read when speaking: voices arriving late must not repeat the last announcement
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
@@ -662,7 +646,8 @@ export function Navigation() {
 
   // voice prompts
   useEffect(() => {
-    if (!progress?.next || !route) return;
+    // Keep the first prompt available while the browser is still loading voices.
+    if (!progress?.next || !route || !voice) return;
     // Only on the route, and not while a new one is asked for (a detour may cross the old
     // route): there the progress is the nearest spot on a road the car is not on, and its
     // next turn is not one to say on this one (the same for stops and traffic).
@@ -683,7 +668,7 @@ export function Navigation() {
         next.streetNames,
         speechLanguage,
       );
-      speak(withLandmark(text, landmarkRef.current), muted, voiceRef.current, interrupt);
+      speak(withLandmark(text, landmarkRef.current), muted, voice, interrupt);
     } else if (
       distanceToNext < Math.max(400, speed * 25) &&
       distanceToNext > 150 &&
@@ -694,9 +679,9 @@ export function Navigation() {
         next.verbalAlert && withOneLanguage(next.verbalAlert, next.streetNames, speechLanguage);
       // the early prompt says how far: the same words as at the turn could make drivers turn
       // into an earlier street
-      speak(alert && withDistance(alert, distanceToNext), muted, voiceRef.current, interrupt);
+      speak(alert && withDistance(alert, distanceToNext), muted, voice, interrupt);
     }
-  }, [progress, route, fix, muted, routeStatus]);
+  }, [progress, route, fix, muted, routeStatus, voice]);
 
   // off-route detection → reroute from the current position
   useEffect(() => {
@@ -1050,7 +1035,6 @@ export function Navigation() {
             ) : null}
           </div>
         ) : null}
-        {voice === null && !muted ? <div className="nav-status">{t("noLocalVoice")}</div> : null}
         {routeStatus !== "ready" ? (
           <div className="nav-status" role="status">
             {routeStatus !== "loading"
@@ -1166,6 +1150,7 @@ export function Navigation() {
             {t("thenLabel")} <Icon name={maneuverIcon(progress.after.type)} size={18} />
           </div>
         ) : null}
+        {!voice && !muted ? <div className="nav-voice">{t("noLocalVoice")}</div> : null}
       </div>
 
       {!arrived ? <SpeedDisplay limit={limit} speedMps={fix?.speedMps} /> : null}

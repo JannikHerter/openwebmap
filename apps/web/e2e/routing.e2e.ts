@@ -571,28 +571,98 @@ test("active reports arrive independently of a slow or failed comparison", async
   ).toHaveLength(2);
 });
 
+// Chromium on CI has no installed speech data. Record calls without playing any audio.
+function mockSpeech(page: Page) {
+  return page.evaluateHandle(() => {
+    const said: { voice?: string; text: string }[] = [];
+    // Let the native utterance accept the simulated voices below.
+    Object.defineProperty(SpeechSynthesisUtterance.prototype, "voice", { writable: true });
+    speechSynthesis.getVoices = () => [];
+    speechSynthesis.speak = (utterance) => {
+      said.push({ voice: utterance.voice?.name, text: utterance.text });
+    };
+    const load = (uk: boolean) => {
+      const voice = (name: string, lang: string, localService = true) => ({
+        name,
+        lang,
+        voiceURI: name,
+        localService,
+        default: false,
+      });
+      speechSynthesis.getVoices = () => [
+        voice("Online", "en-US", false),
+        voice("Anna", "de-DE"),
+        voice("Chris", "en-US"),
+        ...(uk ? [voice("Lou", "en-GB")] : []),
+      ];
+      speechSynthesis.dispatchEvent(new Event("voiceschanged"));
+    };
+    return { said, load };
+  });
+}
+
+test("settings offer only local guidance voices and preview the saved choice", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const speech = await mockSpeech(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  const group = page.getByRole("group", { name: "Guidance voice" });
+  await expect(group).toContainText("Install one");
+  const shots = process.env.OWM_SHOTS;
+  if (shots) await group.screenshot({ path: `${shots}/${testInfo.project.name}-empty.png` });
+  await speech.evaluate(({ load }) => load(true));
+  const picker = group.getByRole("combobox");
+  await expect(picker.locator("option")).toHaveText([
+    "Automatic · Chris",
+    "Chris (en-US)",
+    "Lou (en-GB)",
+  ]);
+  await picker.selectOption({ label: "Lou (en-GB)" });
+  await group.getByRole("button", { name: "Test voice" }).click();
+  expect(await speech.evaluate(({ said }) => said)).toEqual([
+    { voice: "Lou", text: "In 200 metres, turn right." },
+  ]);
+  if (shots) await group.screenshot({ path: `${shots}/${testInfo.project.name}-selected.png` });
+  await page.reload();
+  const reloaded = await mockSpeech(page);
+  await reloaded.evaluate(({ load }) => load(true));
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(picker.locator("option:checked")).toHaveText("Lou (en-GB)");
+  await reloaded.evaluate(({ load }) => load(false));
+  await expect(group).toContainText("Using Automatic");
+  await group.getByRole("button", { name: "Test voice" }).click();
+  expect(await reloaded.evaluate(({ said }) => said[0]?.voice)).toBe("Chris");
+});
+
 test("the selected route starts navigation without repeating lookups or a spoken turn when the comparison arrives", async ({
   page,
   context,
 }) => {
+  await page.goto("/");
+  const settings = await mockSpeech(page);
+  await settings.evaluate(({ load }) => load(true));
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page
+    .getByRole("combobox", { name: "Guidance voice" })
+    .selectOption({ label: "Lou (en-GB)" });
   await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
   await page.goto("/?dir=;9.211414,48.491951&names=|Reutlingen&mode=auto");
   const pending = await chooseStart(page, baseline);
   // One GPS fix, 25 m before the first turn in the recorded trip.
   await context.setGeolocation({ longitude: 9.402801, latitude: 48.23447, accuracy: 3 });
-  const spoken = await page.evaluateHandle(() => {
-    const said: string[] = [];
-    speechSynthesis.getVoices = () => [];
-    speechSynthesis.speak = (utterance) => {
-      said.push(utterance.text);
-    };
-    return said;
-  });
+  const speech = await mockSpeech(page);
   await page.getByRole("button", { name: "Start", exact: true }).click();
   await expect(page.locator(".speed-sign")).toHaveText("75");
   // The sign is already there with one fix, even while the lane lookup is pending.
   await expect(page.locator(".nav-lanes")).toHaveCount(0);
-  await expect.poll(() => spoken.jsonValue()).toEqual([expect.stringContaining("Im Brünnle")]);
+  const spoken = () => speech.evaluate(({ said }) => said);
+  await expect(page.getByText("No offline voice for spoken directions.")).toBeVisible();
+  expect(await spoken()).toEqual([]);
+  await speech.evaluate(({ load }) => load(true));
+  await expect
+    .poll(spoken)
+    .toEqual([{ voice: "Lou", text: expect.stringContaining("Im Brünnle") }]);
   const calls = () =>
     pending.evaluate(({ requests }) => ({
       limits: requests.filter((r) => r === "limits").length,
@@ -609,7 +679,7 @@ test("the selected route starts navigation without repeating lookups or a spoken
   await expect(page.locator(".speed-sign")).toHaveText("75");
   await expect(page.locator(".nav-lanes .lane")).toHaveCount(2);
   await expect(page.locator(".nav-lanes .lane").last()).toHaveClass(/valid/);
-  expect(await spoken.jsonValue()).toHaveLength(1);
+  expect(await spoken()).toHaveLength(1);
 
   await context.setGeolocation({ longitude: 9.402801, latitude: 48.23447, accuracy: 3_000 });
   await expect(page.locator(".nav-gps")).toBeVisible();

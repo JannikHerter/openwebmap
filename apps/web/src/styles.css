@@ -1937,6 +1937,19 @@ details[open] > summary:not(.plain)::after {
   padding: 0;
 }
 
+.settings-voice {
+  min-inline-size: 0;
+}
+
+.settings-voice select {
+  inline-size: 100%;
+  text-overflow: ellipsis;
+}
+
+.settings-voice .link-button {
+  min-block-size: 44px;
+}
+
 .settings-android .action {
   margin-top: 10px;
   text-decoration: none;
@@ -2532,6 +2545,12 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+}
+
+.nav-voice {
+  margin-block-start: 4px;
+  font-size: 0.85em;
+  color: #fde68a;
 }
 
 .nav-status {
