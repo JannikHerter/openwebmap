@@ -9,6 +9,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -16,12 +17,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
-import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.double
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -489,36 +488,45 @@ private const val MAX_TRACK_POINTS = 1500
 internal data class VTrace(val shape: String? = null, val edges: List<VEdge>? = null)
 
 // The decoder accepts quoted numbers and booleans. Check the JSON types before
-// trusting a turn's position or telling the driver which lanes lead on.
+// trusting a turn's position or telling the driver which lanes lead on. One step that
+// fails the check loses its own lanes, not those of the up to 150 km around it.
 @Serializable
-internal data class OsrmLane(val indications: List<String>, val valid: JsonPrimitive, val valid_indication: String? = null) {
-    init { require(!valid.isString && valid.booleanOrNull != null) }
+internal data class OsrmLane(val indications: List<String>? = null, val valid: JsonPrimitive? = null, val valid_indication: String? = null) {
+    /** Null if the answer doesn't say where the lane goes or whether it leads on. */
+    fun lane(): Lane? {
+        val leadsOn = valid?.takeUnless { it.isString }?.booleanOrNull ?: return null
+        return Lane(indications ?: return null, leadsOn, valid_indication?.takeIf { it.isNotEmpty() })
+    }
 }
 
 @Serializable
-internal data class OsrmIntersection(val location: List<JsonPrimitive>, val lanes: List<OsrmLane>? = null) {
-    val point: LngLat get() = LngLat(location[0].double, location[1].double)
-    init { require(location.size == 2 && location.none { it.isString } && point.isValid) }
+internal data class OsrmIntersection(val location: List<JsonPrimitive> = emptyList(), val lanes: List<OsrmLane>? = null) {
+    /** Where it is and its lanes. Null if either is malformed: with a lane left out, the others would show in the wrong place. */
+    fun turn(): Pair<LngLat, List<Lane>>? {
+        val (lon, lat) = location.takeIf { it.size == 2 }?.map { it.takeUnless(JsonPrimitive::isString)?.doubleOrNull ?: return null } ?: return null
+        val point = LngLat(lon, lat).takeIf { it.isValid } ?: return null
+        return point to lanes.orEmpty().map { it.lane() ?: return null }
+    }
 }
 
 @Serializable
-internal data class OsrmStep(val intersections: List<OsrmIntersection>) {
-    init { require(intersections.isNotEmpty()) }
+internal data class OsrmStep(val intersections: List<OsrmIntersection> = emptyList()) {
+    /** The turn the step begins with; null for a step that can't be used. */
+    fun turn(): Pair<LngLat, List<Lane>>? = intersections.firstOrNull()?.turn()
 }
 
 @Serializable
-internal data class OsrmLeg(val steps: List<OsrmStep>) {
-    init { require(steps.isNotEmpty()) }
-}
+internal data class OsrmLeg(val steps: List<OsrmStep> = emptyList())
 
 @Serializable
-internal data class OsrmMatching(val legs: List<OsrmLeg>) {
-    init { require(legs.isNotEmpty()) }
-}
+internal data class OsrmMatching(val legs: List<OsrmLeg> = emptyList())
 
 @Serializable
 internal data class OsrmTrace(val code: String, val matchings: List<OsrmMatching>) {
-    init { require(code == "Ok" && matchings.isNotEmpty()) }
+    /** The turns of the steps that can be used, in order. */
+    @Transient
+    val turns: List<Pair<LngLat, List<Lane>>> = matchings.flatMap { it.legs }.flatMap { it.steps }.mapNotNull { it.turn() }
+    init { require(code == "Ok" && turns.isNotEmpty()) }
 }
 
 private val osrmJson = Json { ignoreUnknownKeys = true }
@@ -527,7 +535,7 @@ private val osrmJson = Json { ignoreUnknownKeys = true }
 internal class ValidatedLaneResponse(response: HttpResponse, val trace: OsrmTrace) :
     HttpResponse(response.status, response.body, response.local)
 
-/** A match needs steps we can locate. A road with no lane guidance is still a match. */
+/** A match needs a step we can locate. A road with no lane guidance is still a match. */
 internal fun validatedLanes(response: HttpResponse): ValidatedLaneResponse? = runCatching {
     ValidatedLaneResponse(response, osrmJson.decodeFromString<OsrmTrace>(response.body))
 }.getOrNull()
@@ -542,20 +550,7 @@ private const val LANE_MATCH_M = 15.0
  * and multi-leg traces don't line up one to one with the maneuvers.
  */
 internal fun lanesAtManeuvers(traces: List<OsrmTrace?>, route: Route): Map<Int, List<Lane>> {
-    val atManeuvers = ArrayList<Pair<LngLat, List<Lane>>>()
-    for (trace in traces) {
-        for (matching in trace?.matchings.orEmpty()) {
-            for (leg in matching.legs) {
-                for (step in leg.steps) {
-                    val first = step.intersections.first()
-                    val lanes = first.lanes
-                    if (lanes.isNullOrEmpty() || lanes.all { it.valid.boolean }) continue
-                    atManeuvers += first.point to
-                        lanes.map { Lane(it.indications, it.valid.boolean, it.valid_indication?.takeIf { v -> v.isNotEmpty() }) }
-                }
-            }
-        }
-    }
+    val atManeuvers = traces.flatMap { it?.turns.orEmpty() }.filter { (_, lanes) -> lanes.any { !it.valid } }
     val out = LinkedHashMap<Int, List<Lane>>()
     route.maneuvers.forEachIndexed { i, m ->
         val point = route.shape.getOrNull(m.beginShapeIndex) ?: return@forEachIndexed
