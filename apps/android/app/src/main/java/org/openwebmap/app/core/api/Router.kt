@@ -50,7 +50,6 @@ import org.openwebmap.app.core.model.WalkType
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -810,10 +809,10 @@ class Router(
                 }
             }
         }
+        suspend fun post() =
+            if (purpose.serverOnly) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
         val res = try {
-            withContext(if (purpose.speculative && isLongSearch(mode, waypoints)) BackgroundSearch else EmptyCoroutineContext) {
-                if (purpose.serverOnly) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
-            }
+            if (purpose.speculative && isLongSearch(mode, waypoints)) withContext(BackgroundSearch) { post() } else post()
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }

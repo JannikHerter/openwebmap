@@ -587,14 +587,14 @@ async function request(
    * `weights`: costing options over the chosen ones (`reweighed`). `elevation`: the heights
    * along a bike or walking route (always with alternates: those are routes to show).
    * `nearby`: a truck's stops on a road nearby (`TRUCK_NEARBY`). `throughClosures`: live
-   * closures don't stop the route (it still keeps the jams). `speculative`: nobody is waiting
-   * for this answer, so a long search (`isLongSearch`) leaves the router to those who are.
+   * closures don't stop the route (it still keeps the jams).
    */
   extra: {
     weights?: Record<string, unknown>;
     elevation?: boolean;
     nearby?: boolean;
     throughClosures?: boolean;
+    /** Nobody is waiting for it: a long search (`isLongSearch`) leaves the router to others. */
     speculative?: boolean;
   } = {},
 ): Promise<ValhallaResponse> {
@@ -1112,8 +1112,8 @@ async function moreAlternatives(
   const ask = (exclude: ExcludedSpot[], weights?: Record<string, unknown>) =>
     request(waypoints, mode, options, live, "single", signal, when, exclude, true, false, {
       elevation: true,
-      speculative: true,
       ...(weights ? { weights } : {}),
+      speculative: true,
     }).catch(() => undefined);
   const answers = await Promise.all([
     ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
