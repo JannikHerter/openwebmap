@@ -117,7 +117,10 @@ describe("matching 3D buildings at rest", () => {
       { source: "protomaps", sourceLayer: "buildings", id: 3 },
       { hasParts: true },
     );
-    expect(labels).toHaveBeenCalledExactlyOnceWith(true);
+    expect(labels).toHaveBeenCalledExactlyOnceWith(
+      true,
+      querySourceFeatures.mock.results.at(-1)?.value,
+    );
     fire("sourcedata", { sourceId: "owm-flow", tile: {} });
     fire("idle");
     vi.runAllTimers();

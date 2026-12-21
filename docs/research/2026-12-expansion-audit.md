@@ -435,8 +435,8 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 12. `apps/places/src/reviews.ts` `REVIEW_BOUNDS`; `apps/places/src/radar.ts`
     `RADAR_BOUNDS` if the radar source changes.
 13. Texts: `outsideRegion` (web `lib/locales/*.json`, 6 languages; Android
-    `res/values*/strings.xml`, 4), transit coverage strings, README.md, AGENTS.md "Current
-    region", docs/architecture.md, docs/development.md.
+    `res/values*/strings.xml`, 4), transit coverage strings, `apps/web/index.html`, README.md,
+    AGENTS.md "Current region", docs/architecture.md, docs/development.md.
 
 **3. Search**
 

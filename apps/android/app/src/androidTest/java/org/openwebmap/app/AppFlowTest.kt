@@ -119,6 +119,7 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.encodeRegions
+import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
@@ -956,6 +957,28 @@ class AppFlowTest {
             labels.complete(Unit)
             http.labelsHeld = null
         }
+    }
+
+    @Test
+    @RecordedOnly("holds the speed limits of the recorded drive to Düsseldorf")
+    fun theSignAppearsAfterStartWithoutWaitingForAnotherPosition() {
+        val limits = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        fakeHttp().limitsHeld = limits
+        launch()
+        val vm = vm()
+        scenario!!.onActivity { vm.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        waitForTag("route-0")
+        // 396 m along the recorded route, past the car park with no limit in the map.
+        val at = checkNotNull(vm.ui.value.route).shape[30]
+        runBlocking { (app.container.location as FakeLocation).moveTo(at) }
+        tap("startButton")
+        waitForTag("navSpeed")
+        val sign = compose.onNodeWithContentDescription(app.getString(R.string.speedLimit, 50))
+        sign.assertDoesNotExist()
+        limits.complete(Unit)
+        compose.waitUntil(10_000) { sign.isDisplayed() }
+        assertEquals(at, app.container.navigation.state.value?.fix?.lngLat)
     }
 
     private fun startGuidanceFromSearch() {
@@ -1841,6 +1864,25 @@ class AppFlowTest {
     }
 
     @Test
+    fun aBikeTripByJunctionNumbers() {
+        org.junit.Assume.assumeFalse("uses the fake junction network", live)
+        val trip = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&names=Dom%7CRudolfplatz&mode=bicycle"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        tap("tripToolsToggle")
+        enterText("junctionNumbers", "31 99")
+        tap("junctionsPlan")
+        waitForText(app.getString(R.string.junctionNotNear, "99", "31"))
+        enterText("junctionNumbers", "31 28 16", replace = true)
+        tap("junctionsPlan")
+        waitForTag("trackActive")
+        val vm = vm()
+        compose.waitUntil(20_000) { vm.ui.value.route?.id == "track" }
+        assertEquals(app.getString(R.string.junctionN, "31"), vm.ui.value.from?.name)
+        assertEquals(app.getString(R.string.junctionN, "16"), vm.ui.value.to?.name)
+    }
+
+    @Test
     fun anOutingPlansTheWayThereAndBackByPublicTransportOrByCar() {
         org.junit.Assume.assumeFalse("reads the fake server's requests", live)
         launch()
@@ -1958,6 +2000,42 @@ class AppFlowTest {
             assertSame(planned, vm.ui.value)
         }
         assertEquals(asked, tripsAsked())
+    }
+
+    @Test
+    @RecordedOnly("holds the bike estimate while comparing the other modes")
+    fun drivingTimeAppearsWhileTheBikeIsPendingWithoutMovingTheTabs() {
+        val routes = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val bike = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val http = fakeHttp()
+        http.routesHeld = routes
+        http.bikeEstimateHeld = bike
+        app.container.settings.update { it.copy(transit = true) }
+        try {
+            launch()
+            val vm = vm()
+            scenario!!.onActivity { vm.directionsTo(Place("test", "Rudolfplatz", TRAM_STOP)) }
+            waitForTag("itinerary-0")
+            val carTab = scrollToInSheet("mode-CAR")
+            val bikeTab = compose.onNodeWithTag("mode-BIKE")
+            fun bounds() = listOf(carTab, bikeTab).map { it.assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+            val before = bounds()
+            carTab.assert(hasContentDescription(app.getString(R.string.car)))
+            routes.complete(Unit)
+            compose.waitUntil(10_000) { "CAR" in vm.ui.value.modeTimes && "WALK" in vm.ui.value.modeTimes }
+            val time = formatDuration(checkNotNull(vm.ui.value.modeTimes["CAR"]), vm.strings)
+            carTab.assert(hasContentDescription("${app.getString(R.string.car)}, $time"))
+            bikeTab.assert(hasContentDescription(app.getString(R.string.bike)))
+            assertEquals(before, bounds())
+            bike.complete(Unit)
+            compose.waitUntil(10_000) { "BIKE" in vm.ui.value.modeTimes }
+            // The fake serves the same recording for all three estimates.
+            bikeTab.assert(hasContentDescription("${app.getString(R.string.bike)}, $time"))
+            assertEquals(before, bounds())
+        } finally {
+            routes.complete(Unit)
+            bike.complete(Unit)
+        }
     }
 
     @Test
@@ -2094,6 +2172,12 @@ class AppFlowTest {
         assertTrue(licenceLinks("DELFI e.V. (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
         assertTrue(licenceLinks("Deutscher Wetterdienst (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
         assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
+        // The imported review links to this review and its licence, even in a mixed list.
+        waitForText(app.getString(R.string.reviewModified))
+        assertEquals(
+            listOf("https://mangrove.reviews/list?signature=import-1", "https://creativecommons.org/licenses/by-sa/3.0/"),
+            licenceLinks(app.getString(R.string.reviewModified)),
+        )
     }
 
     /** The URLs the texts containing `text` link to. */
@@ -2107,6 +2191,8 @@ class AppFlowTest {
     @Test
     fun aStopTappedOnTheMapGetsItsDeparturesOnceItIsKnownToBeOne() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
+        val gallery = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().galleryHeld = gallery
         launch()
         // the map only knows a name and a spot; the search index (asked for "Tram …") says it is
         // the tram stop, whose card then has what a stop's card has
@@ -2117,6 +2203,16 @@ class AppFlowTest {
         waitForTag("placeDepartures")
         waitForText("S 12")
         waitForTag("placePhotos")
+        waitForTag("placeDescription")
+        waitForText("A. Author")
+        val photo = app.getString(R.string.photoOf, checkNotNull(vm.ui.value.place).name)
+        scrollToInSheet("placePhotos")
+        // The placeholder has no image description. Wait for the decoded photo.
+        compose.waitUntil(20_000) { compose.onNodeWithContentDescription(photo, useUnmergedTree = true).isDisplayed() }
+        assertEquals(1, vm.ui.value.placeExtras.media?.photos?.size)
+        gallery.complete(Unit)
+        waitForText("B. Author")
+        assertEquals(2, vm.ui.value.placeExtras.media?.photos?.size)
         waitForTag("placeForecast")
         // The label resolved to exactly the same coordinates. Keep the first requests.
         assertEquals(listOf("air", "forecast", "warnings"), fakeHttp().weatherRequests.sorted())

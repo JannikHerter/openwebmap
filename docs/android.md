@@ -112,12 +112,20 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   only finds such a route when it ignores the time. The previews warn; navigation never
   switches to one as a "faster way"; if a reroute has no other way, it takes it, says so and
   keeps the warning on the screen. The web app has the same rule for faster ways.
-- **Closures with no way round** (roadworks on the only road into a village): before
-  ignoring the time, the router is asked again with `ignore_closures` (still timed, so the
-  jams count) and the route is marked `passesClosure`. It is handled like the above, with its
+- **Closures with no way round** (roadworks on the only road into a village): when the router
+  finds a way without the time (it ignores live closures then, too), it is asked again with
+  `ignore_closures` (timed, so the jams count). A route it gives is taken before the one
+  without the time, and marked `passesClosure`. It is handled like the above, with its
   own warning ("There is no way round a road closure"). The first answer had no path, so
   the route passes at least one closure. With closures ignored it may also cross one that a
   detour would have avoided (as the try without the time always could).
+- **Places no car gets to** (the Stephansdom in Vienna: the nearest road is a driveway 1.5 m
+  high): without a way even without the time, the router may put the stop on another road
+  within 150 m, not in a tunnel or on a motorway. Only the stops that need it: the others, and
+  one that is just closed now, stay where they are (`Router.unreachableStops`). The route has
+  no note, like any other that ends on the road nearest to a place. A truck's stops are tried
+  on a road nearby first, before the two cases above. The same in the web app, and offline
+  (the phone's router gets the same requests).
 - **Where the web app differs for now:** it does not call a reroute off when the driver is
   back on the route (its routes are loaded by the directions state, not by navigation), so
   its banner keeps the old route's next turn while a new route is on its way; it asks for a
@@ -211,7 +219,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Trip tools** (a card opened by the "Trip tools" chip beside "Options"; the web app's `trip/`, ported to
   `core/trip/`): a round trip of a chosen length from the start (three stops on a circle, a
   new direction each time), a bike or walking trip by junction numbers (fietsknooppunten,
-  Knotenpunkte: the server's `/tiles/junctions-<network>.json`, routed junction to junction and
+  Knotenpunkte, using the same [local or full file](data-sources/map-layers.md) as the web app, routed junction to junction and
   then followed like a track), a fair place to meet for the trip's places (cafés and
   restaurants around the middle, ranked by the longest trip of anyone: the router's
   `sources_to_targets`; numbered on the map as in the list; kept with the places and the mode they
@@ -506,12 +514,15 @@ which then needs a second entry (the gateway serves one fingerprint today).
 ### Publishing a release
 
 Releases are GitHub releases tagged `android-v<version>` with the signed APK attached
-(`OpenWebMap-<version>.apk`). The web app's Settings → "Android app" button links to
-`/api/places/v1/android/latest`: the places service asks GitHub's API at most once an hour
-for the newest published `android-v*` release (pre-releases count, drafts don't) and redirects
-to its first `.apk` (it looks at the newest 30 releases). While GitHub can't be reached it
-keeps the last APK it knew; with none known yet it sends the browser to the releases page.
-A new release is offered within about an hour (plus the redirect's 5-minute browser cache),
+(`OpenWebMap-<version>.apk`). The web app's Settings → "Android app" shows the version and
+links to the matching APK from `/api/places/v1/android/release`. If that lookup fails, the
+button falls back to the redirect at `/api/places/v1/android/latest`.
+
+Both use the same release. The places service asks GitHub's API at most once an hour
+for the newest published `android-v*` release (pre-releases count, drafts don't) and takes
+its first `.apk` (it looks at the newest 30 releases). While GitHub can't be reached it
+keeps the last APK it knew. With none known yet the redirect sends the browser to the releases page.
+A new release is offered within about an hour (plus the 5-minute browser cache),
 with no change to the website. Another repository's releases:
 `PLACES_ANDROID_REPO=owner/name`.
 
@@ -593,7 +604,7 @@ that file is missing (a fresh worktree), through `ANDROID_HOME`.
 cd apps/android
 ./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:testDebugUnitTest      # JVM tests: core, layout, Android Auto screens
-scripts/core-test.sh NavigationSessionTest   # one core test in ~30 s, no Gradle (#core-tests-without-gradle)
+scripts/core-test.sh NavigationSessionTest   # one core test without Gradle (#core-tests-without-gradle)
 ./gradlew :app:lintDebug              # warnings are errors
 adb -s <serial> install -r app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -628,11 +639,9 @@ For repeatable map frame timings, search, routing, loading and navigation replay
 
 ### Core tests without Gradle
 
-A Gradle run is a heavy job: on the shared machine it waits for a slot
-(docs/development.md#shared-machine), which can take longer than the change. For the inner
-loop on `core/` (change a line, run its test) `scripts/core-test.sh` compiles core/ and the
-chosen tests with the Kotlin compiler from Gradle's cache and runs them with JUnit, without
-Gradle and without a slot:
+For the inner loop on `core/` (change a line, run its test), `scripts/core-test.sh` compiles
+core/ and the chosen tests with the Kotlin compiler from Gradle's cache and runs them with
+JUnit, without starting Gradle.
 
 ```bash
 apps/android/scripts/core-test.sh NavigationSessionTest          # a class (or org.openwebmap.app.core.nav.NavigationSessionTest)
@@ -640,7 +649,9 @@ apps/android/scripts/core-test.sh app/src/test/java/org/openwebmap/app/core/nav 
 apps/android/scripts/core-test.sh                                # every core test that runs here
 ```
 
-A cold compile takes about 20–30 s on an idle machine. Worktrees of one clone share compiled
+Run the script directly. On a cache miss it queues for an [Android slot](development.md#shared-machine)
+and checks the cache again when the slot opens. A cold compile takes about 20–30 s on an
+idle machine. Cache hits skip the queue. Worktrees of one clone share compiled
 jars in the common Git directory under `owm-cache/core-test`. The key includes the source
 files, compiler and libraries, options, script and Java version. JUnit always runs against
 the current checkout's resources. The script

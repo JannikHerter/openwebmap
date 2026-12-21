@@ -271,6 +271,9 @@ services:
       # from the region build with the overlays (build-overlays.sh), reloaded when it changes
       TRANSIT_CARPARKS_FILE: "/tiles/carparks.json"
       TRANSIT_HIKING_ROUTES_FILE: "/tiles/hiking-routes.json"
+      # The timetable of the MOTIS above, for reusing a hike search across length edits
+      # on versions whose one-to-all uses only that timetable (motis.ts).
+      TRANSIT_HIKE_TIMETABLE: "/transit/live/tt.bin"
       # the hiking Stages' climb (apps/transit/src/heights.ts): the terrain archive the map's
       # hillshade uses; Valhalla's /height only where it has no height
       TRANSIT_TERRAIN_FILE: "/tiles/terrain.pmtiles"

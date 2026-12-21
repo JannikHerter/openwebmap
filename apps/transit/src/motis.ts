@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { get as httpGet } from "node:http";
 import { get as httpsGet } from "node:https";
 import type { StopTime } from "./departures.ts";
@@ -78,6 +79,8 @@ export class JsonArrayItems {
   private readonly open: string[] = [];
   private inString = false;
   private escaped = false;
+  /** A closed connection alone is no guarantee we got all the stops. */
+  complete = false;
   /** The current element's text so far, while one is being read. */
   private item: string | undefined;
   private readonly onItem: (value: unknown) => void;
@@ -107,6 +110,7 @@ export class JsonArrayItems {
         this.open.push(c === 0x7b ? "{" : "[");
       } else if (c === 0x7d || c === 0x5d) {
         this.open.pop();
+        if (this.open.length === 0 && c === 0x7d) this.complete = true;
         if (this.open.length === 2 && this.item !== undefined) {
           const text = this.item + chunk.slice(from, i + 1);
           this.item = undefined;
@@ -150,8 +154,8 @@ export class Motis {
     this.maxStops = maxStops;
   }
 
-  private async get(path: string, signal?: AbortSignal): Promise<unknown> {
-    const res = await this.fetch(`${this.base}${path}`, { signal: withTimeout(signal, 10_000) });
+  private async get(path: string, signal?: AbortSignal, timeoutMs = 10_000): Promise<unknown> {
+    const res = await this.fetch(`${this.base}${path}`, { signal: withTimeout(signal, timeoutMs) });
     const text = await res.text();
     if (!res.ok) throw new MotisError(res.status, text);
     return JSON.parse(text);
@@ -192,7 +196,11 @@ export class Motis {
             reject(e);
           }
         });
-        res.on("end", () => resolve());
+        res.on("end", () => {
+          // Don't rank or reuse a partial list if MOTIS closed mid-answer.
+          if (items.complete) resolve();
+          else reject(new Error("motis: incomplete one-to-all answer"));
+        });
       });
       req.on("error", reject);
     });
@@ -200,6 +208,28 @@ export class Motis {
 
   async stopTimes(query: string, signal?: AbortSignal): Promise<{ stopTimes: StopTime[] }> {
     return (await this.get(`/api/v6/stoptimes${query}`, signal)) as { stopTimes: StopTime[] };
+  }
+
+  /**
+   * MOTIS v2.11.4 src/endpoints/one_to_all.cc passes nullptr as the realtime timetable.
+   * Without a street graph, from a stop, the result depends only on the imported timetable.
+   * Never assume this for another version. A timetable swap replaces the file and restarts
+   * both services (swap-staged.sh). A missing file or unknown server disables reuse.
+   */
+  async oneToAllTimetable(file: string, signal?: AbortSignal): Promise<string | undefined> {
+    try {
+      // This small, optional check mustn't hold up a search for the full routing timeout.
+      const { serverConfig } = (await this.get("/api/v1/map/initial", signal, 500)) as {
+        serverConfig?: { motisVersion?: string; hasStreetRouting?: boolean };
+      };
+      if (serverConfig?.motisVersion !== "v2.11.4" || serverConfig.hasStreetRouting !== false)
+        return;
+      const s = await stat(file, { bigint: true });
+      if (s.isFile()) return `${s.dev}:${s.ino}:${s.mtimeNs}`;
+    } catch {
+      signal?.throwIfAborted();
+      return;
+    }
   }
 
   /**
