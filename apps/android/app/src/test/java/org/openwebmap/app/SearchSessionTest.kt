@@ -9,6 +9,7 @@ import org.openwebmap.app.car.FakeLocation
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.parseQuery
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
