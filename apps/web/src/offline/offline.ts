@@ -235,11 +235,8 @@ export async function saveArea(
       bytes: basemap.bytes + shields.bytes,
       savedAt: new Date().toISOString(),
     };
-    // Updates commit the set together. The service worker ignores incomplete caches.
-    if (update) {
-      await cache.put("/__owm/complete", new Response("1"));
-      return area;
-    }
+    // Updates publish the whole set together (updates.ts).
+    if (update) return area;
     writeStored(AREAS_KEY, [area, ...readAreas()]);
     // writeStored tolerates full or disabled storage. An unlisted area would leak its cache.
     if (!readAreas().some((saved) => saved.id === id)) throw new Error("area not stored");

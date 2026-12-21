@@ -122,6 +122,13 @@ async function refreshAreas(areas: OfflineArea[], signal: AbortSignal) {
         replacements.set(area.id, saved);
       }
       if (!allowed() || running.aborted) return;
+      // The service worker ignores a replacement without this mark. Marked one by one, it could
+      // settle on the new version while offline and lose it when a later area fails.
+      await Promise.all(
+        updates.map(async ({ id }) =>
+          (await caches.open(cacheName(id))).put("/__owm/complete", new Response("1")),
+        ),
+      );
       // Re-read after the last await: preserve renames, additions and deletions.
       writeStored(
         areasKey,

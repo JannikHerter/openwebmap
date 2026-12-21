@@ -21,6 +21,7 @@ function setup() {
   const connection = { type: "wifi", metered: false, saveData: false };
   const space = { quota: 1e9, usage: 0 };
   const remove = vi.fn();
+  const mark = vi.fn();
   const head = vi.fn(async () => new Response(null, { headers: { etag: '"new"' } }));
   vi.stubGlobal("document", { visibilityState: "visible" });
   vi.stubGlobal("window", new EventTarget());
@@ -33,7 +34,11 @@ function setup() {
     connection,
     storage: { estimate: async () => space },
   });
-  vi.stubGlobal("caches", { match: vi.fn(), delete: remove });
+  vi.stubGlobal("caches", {
+    match: vi.fn(),
+    delete: remove,
+    open: async () => ({ put: mark }),
+  });
   vi.stubGlobal("fetch", head);
   const save = vi
     .spyOn(offline, "saveArea")
@@ -44,7 +49,7 @@ function setup() {
     }));
   writeStored(offline.areasKey, [first, second]);
   writeStored(updatesKey, "fixed");
-  return { connection, space, remove, head, save };
+  return { connection, space, remove, mark, head, save };
 }
 
 afterEach(() => {
@@ -99,16 +104,17 @@ it("doesn't stage replacements without space for both generations", async () => 
 });
 
 it("keeps the previous set usable when a later download fails", async () => {
-  const { save, remove } = setup();
+  const { save, remove, mark } = setup();
   save.mockResolvedValueOnce(first).mockRejectedValueOnce(new Error("offline"));
   await expect(run()).rejects.toThrow("offline");
+  expect(mark).not.toHaveBeenCalled();
   expect(offline.readAreas()).toEqual([first, second]);
   expect(remove).toHaveBeenCalledTimes(2);
   for (const [name] of remove.mock.calls) expect(name).toMatch(/^owm-area-update-/);
 });
 
 it("respects a deletion and a rename during a transfer", async () => {
-  const { save } = setup();
+  const { save, mark } = setup();
   save.mockImplementationOnce(async () => {
     writeStored(offline.areasKey, [{ ...second, name: "Home" }]);
     return first;
@@ -117,4 +123,5 @@ it("respects a deletion and a rename during a transfer", async () => {
   expect(offline.readAreas()).toEqual([
     { ...second, name: "Home", bytes: 100, cacheId: expect.stringMatching(/^update-/) },
   ]);
+  expect(mark).toHaveBeenCalledTimes(2);
 });
