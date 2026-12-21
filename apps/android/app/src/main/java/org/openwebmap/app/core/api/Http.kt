@@ -9,6 +9,9 @@ interface Http {
     /** Full gateway URL, including any path prefix. A fixed client needs no cache key. */
     val serverUrl: String get() = ""
 
+    /** Is there room for alternative route requests alongside the primary route's details? */
+    fun canOverlapAlternatives(probes: Int): Boolean = true
+
     suspend fun get(path: String, query: List<Pair<String, String>> = emptyList()): HttpResponse
     suspend fun postJson(path: String, body: String): HttpResponse
 

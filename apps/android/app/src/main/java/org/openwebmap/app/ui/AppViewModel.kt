@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
+import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.imageryNote
@@ -4050,8 +4051,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     showRoutes(listOf(route), bboxOf(route.shape))
                     return@launch
                 }
+                fun updateRoutes(routes: List<Route>) {
+                    if (generation != trafficServerGeneration) return
+                    _ui.update {
+                        if (it.routes === routes || it.routes.firstOrNull()?.shape !== routes.first().shape) return@update it
+                        // Auto can start a different trip over this preview. Finish the labels
+                        // of the choices already shown, without adding rows during guidance.
+                        val shown = if (nav.value != null) routes.take(it.routes.size) else routes
+                        // Keep the selection and work in progress for its exact geometry, even
+                        // when the user chose an alternative before the primary labels arrived.
+                        it.copy(routes = shown, ev = it.ev?.copy(route = shown[it.selectedRoute]))
+                    }
+                }
                 val routes = c.computeForServer(server) {
-                    c.router.routes(waypoints, mode, options, planned, onReady = { ready ->
+                    c.router.routes(waypoints, mode, options, planned, findMore = { primary ->
+                        c.ensureServer(server)
+                        nav.value == null && _ui.value.routes.firstOrNull()?.shape === primary.shape
+                    }, awaitShown = ::awaitDrawn, onProgress = { choices ->
+                        withContext(Dispatchers.Main.immediate) {
+                            c.ensureServer(server)
+                            updateRoutes(choices)
+                        }
+                    }, onReady = { ready ->
                         val bounds = bboxOf(ready.first().shape)
                         withContext(Dispatchers.Main.immediate) {
                             c.ensureServer(server)
@@ -4060,20 +4081,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         c.ensureServer(server)
                     })
                 }
-                // Only the road labels and comparison with usual traffic can have changed.
-                // Keep the user's choice and all work in progress for its exact geometry.
-                val shown = _ui.value
-                if (generation != trafficServerGeneration || shown.routes.firstOrNull()?.shape !== routes.first().shape) return@launch
-                if (shown.routes !== routes) _ui.update {
-                    it.copy(routes = routes, ev = it.ev?.copy(route = routes[it.selectedRoute]))
-                }
-                // Android Auto can start a different trip over this preview. Keep its completed
-                // details for when the driver returns, but skip new requests during guidance.
-                if (nav.value != null) return@launch
-                val more = c.computeForServer(server) { c.router.moreAlternatives(routes, waypoints, options, planned) }
-                if (more.isNotEmpty() && nav.value == null && generation == trafficServerGeneration) {
-                    _ui.update { if (it.routes === routes) it.copy(routes = routes + more) else it }
-                }
+                updateRoutes(routes)
             } catch (e: RoutingException) {
                 _ui.update {
                     it.copy(
