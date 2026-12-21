@@ -489,7 +489,7 @@ class AppFlowTest {
         fakeHttp().reviews = """
             {"count":4,"average":75,"source":"Mangrove Reviews","license":"CC BY 4.0","reviews":[
                 {"rating":75,"opinion":"Quiet courtyard."},
-                {"rating":50,"nickname":"Café"},
+                {"rating":50,"nickname":"Café Kim"},
                 {"opinion":"Short queue."},
                 {"rating":100,"opinion":"The café has a terrace.","license":"CC BY-SA 3.0","url":"https://mangrove.reviews/list?signature=terrace"}
             ]}
@@ -501,11 +501,13 @@ class AppFlowTest {
         waitForTag("reviewSearch")
         val first = compose.onNodeWithText("Quiet courtyard.")
         val last = compose.onNodeWithText("The café has a terrace.")
+        val nickname = compose.onNodeWithText("Café Kim", substring = true)
         first.assertExists()
+        nickname.assertExists()
         last.assertDoesNotExist()
         enterText("reviewSearch", "cafe")
         first.assertDoesNotExist()
-        compose.onNodeWithText("Café", substring = true).assertDoesNotExist()
+        nickname.assertDoesNotExist()
         last.assertExists()
         assertTrue("https://mangrove.reviews/list?signature=terrace" in licenceLinks("CC BY-SA 3.0"))
         scrollToInSheet("placeReviews")
