@@ -2194,6 +2194,41 @@ test("place card asks for photos by the place's name and shows where they come f
     .toMatch(new RegExp(`/test-photo/${hero}\\.png$`));
 });
 
+test("the gallery grows without replacing a first photo that fell back to full size", async ({
+  page,
+}) => {
+  const first = {
+    kind: "photo",
+    source: "Wikimedia Commons",
+    sourceUrl: "https://commons.wikimedia.org/wiki/File:Dom.jpg",
+    author: "A. Author",
+    license: "CC BY-SA 4.0",
+    url: "/icon-512.png",
+    smallUrl: "/missing-photo.png",
+  };
+  await page.route("**/missing-photo.png", (route) => route.fulfill({ status: 404 }));
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await page.route("**/api/places/v1/media?*", async (route) => {
+    if (route.request().headers().prefer === "respond-async")
+      return route.fulfill({ status: 202, json: { photos: [first] } });
+    await gate;
+    return route.fulfill({ json: { photos: [first, { ...first, url: "/icon-192.png" }] } });
+  });
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  const photo = page.locator(".photo-hero img");
+  await expect(page.locator(".photo-attribution")).toContainText("A. Author · CC BY-SA 4.0");
+  await expect
+    .poll(() => photo.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  const original = await photo.elementHandle();
+  finish();
+  await expect(page.locator(".photo-count")).toHaveText("1 / 2");
+  expect(await original?.evaluate((img) => img.isConnected)).toBe(true);
+});
+
 test("place card asks for the pictures of all of an object's panoramax keys", async ({ page }) => {
   // Lintbos (Belgium): MapComplete put its pictures under panoramax:0 … only
   await page.route("**/api/search/api?*", (route) =>

@@ -124,13 +124,13 @@ function MapStyle({ map }: { map: MapLibreMap }) {
   useEffect(() => {
     if (!layers.contours || contoursUrl) return;
     let cancelled = false;
-    loadContours()
+    loadContours(map)
       .then((url) => !cancelled && setContoursUrl(url))
       .catch((err: unknown) => console.warn("contour lines unavailable", err));
     return () => {
       cancelled = true;
     };
-  }, [layers.contours, contoursUrl]);
+  }, [map, layers.contours, contoursUrl]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";

@@ -1,13 +1,13 @@
 import { stat } from "node:fs/promises";
-import { PmTiles } from "@openwebmap/shared/terrain/pmtiles";
-import { Font } from "./glyphs.ts";
-import { MAX_ZOOM, MIN_ZOOM, mapPng, type TileSource } from "./map-image.ts";
+import { Worker } from "node:worker_threads";
+import { MAX_ZOOM, MIN_ZOOM } from "./map-image.ts";
 import type { Address, PlaceLink } from "./page.ts";
+import type { Draw, Result } from "./worker.ts";
 
 /**
  * Link previews of shared places (page.ts): the address from our geocoder and the map image
- * from the basemap, drawn here (map-image.ts). Images are kept for a while (a link in a group
- * chat is fetched by every member's app) and drawn a few at a time.
+ * from the basemap, drawn in a worker (map-image.ts). A link in a group chat can be fetched
+ * by every member's app, so share both work in progress and finished images.
  */
 
 export interface PreviewOptions {
@@ -22,27 +22,30 @@ export interface PreviewOptions {
 
 /** Images kept (about 100–200 kB each). */
 const CACHE = 64;
-/** Images drawn at once (~250 ms of CPU each); more wait, and past QUEUE they're refused. */
+/** Two drawings can overlap their file reads on one CPU thread. */
 const PARALLEL = 2;
 const QUEUE = 16;
+const IDLE_MS = 60_000;
+
+interface Job {
+  draw: Draw;
+  clients: Set<(result: Buffer | Error) => void>;
+}
 
 export class PreviewBusy extends Error {}
 
 export class LinkPreviews {
   private readonly opts: PreviewOptions;
   private readonly fetch: typeof fetch;
-  private readonly font: Font;
-  private archive: Promise<PmTiles | undefined> | undefined;
-  private identity = "";
-  private checked = 0;
-  private readonly images = new Map<string, Promise<Buffer>>();
-  private running = 0;
-  private readonly waiting: Array<() => void> = [];
+  private readonly images = new Map<string, Buffer>();
+  private readonly running = new Map<string, Job>();
+  private readonly waiting = new Map<string, Job>();
+  private worker?: Worker;
+  private idle?: NodeJS.Timeout;
 
   constructor(opts: PreviewOptions) {
     this.opts = opts;
     this.fetch = opts.fetch ?? fetch;
-    this.font = new Font(opts.fontDir);
   }
 
   /**
@@ -70,11 +73,19 @@ export class LinkPreviews {
   }
 
   /** The map image as a PNG; throws PreviewBusy when too many are being drawn. */
-  async image(lon: number, lat: number, zoom: number, name: string | undefined): Promise<Buffer> {
-    // a replaced basemap drops the images drawn from the old one (checked once a minute)
-    await this.source();
+  async image(
+    lon: number,
+    lat: number,
+    zoom: number,
+    name: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<Buffer> {
+    // Include the archive in both cache and job keys. Even a late answer from
+    // a drawing started before a replacement belongs only to the old map.
+    const s = await stat(this.opts.basemap);
+    signal?.throwIfAborted();
     const z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.round(zoom * 2) / 2));
-    const key = `${lon.toFixed(6)},${lat.toFixed(6)},${z},${name ?? ""}`;
+    const key = `${s.ino}:${s.size}:${s.mtimeMs}:${lon.toFixed(6)},${lat.toFixed(6)},${z},${name ?? ""}`;
     const hit = this.images.get(key);
     if (hit) {
       // most recently used last
@@ -82,53 +93,98 @@ export class LinkPreviews {
       this.images.set(key, hit);
       return hit;
     }
-    if (this.running + this.waiting.length >= PARALLEL + QUEUE)
-      return Promise.reject(new PreviewBusy("busy"));
-    const job = this.slot(async () => {
-      const source = await this.source();
-      if (!source) throw new Error("no basemap");
-      return mapPng(source, { lon, lat, zoom: z, ...(name ? { name } : {}), font: this.font });
-    });
-    this.images.set(key, job);
-    job.catch(() => this.images.delete(key));
-    while (this.images.size > CACHE) this.images.delete(this.images.keys().next().value as string);
-    return job;
+    const job = this.running.get(key) ?? this.waiting.get(key);
+    if (job) return this.join(job, signal);
+    if (this.waiting.size >= QUEUE) throw new PreviewBusy("busy");
+    const next: Job = { draw: { key, view: { lon, lat, zoom: z, name } }, clients: new Set() };
+    this.waiting.set(key, next);
+    const result = this.join(next, signal);
+    this.dispatch();
+    return result;
   }
 
-  private async slot<T>(work: () => Promise<T>): Promise<T> {
-    if (this.running >= PARALLEL) await new Promise<void>((go) => this.waiting.push(go));
-    this.running++;
+  private join(job: Job, signal?: AbortSignal): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+      const finish = (result: Buffer | Error) => {
+        signal?.removeEventListener("abort", abort);
+        if (result instanceof Error) reject(result);
+        else resolve(result);
+      };
+      const abort = () => {
+        job.clients.delete(finish);
+        // Drop abandoned queued work. A drawing already under way can still
+        // answer another messenger and warm the cache.
+        if (!job.clients.size) this.waiting.delete(job.draw.key);
+        reject(signal?.reason);
+      };
+      job.clients.add(finish);
+      signal?.addEventListener("abort", abort, { once: true });
+    });
+  }
+
+  private dispatch(): void {
     try {
-      return await work();
-    } finally {
-      this.running--;
-      this.waiting.shift()?.();
+      for (const [key, job] of this.waiting) {
+        if (this.running.size >= PARALLEL) break;
+        clearTimeout(this.idle);
+        this.worker ??= this.start();
+        this.worker.ref();
+        this.waiting.delete(key);
+        this.running.set(key, job);
+        this.worker.postMessage(job.draw);
+      }
+    } catch (err) {
+      this.close(err);
     }
   }
 
-  /** The open basemap; reopened (and the images dropped) when the file was replaced. */
-  private async source(): Promise<TileSource | undefined> {
-    const now = Date.now();
-    if (this.archive && now - this.checked < 60_000) return this.archive;
-    this.checked = now;
-    const s = await stat(this.opts.basemap).catch(() => undefined);
-    const id = s ? `${s.ino}:${s.size}:${s.mtimeMs}` : "";
-    if (id !== this.identity) {
-      const old = this.archive;
-      this.archive = undefined;
-      // images of the old map go (not at the first open: the first image is being drawn)
-      if (this.identity) this.images.clear();
-      this.identity = id;
-      // drawings that still read the old file finish first
-      if (old)
-        setTimeout(() => void old.then((a) => a?.close()).catch(() => undefined), 30_000).unref();
-    }
-    if (!s) return undefined;
-    this.archive ??= PmTiles.open(this.opts.basemap).catch((err: Error) => {
-      console.warn(`${new Date().toISOString()} basemap ${this.opts.basemap}: ${err.message}`);
-      this.identity = "";
-      return undefined;
+  /** Drawing and compressing even one map can block all the Places APIs for hundreds of ms. */
+  private start(): Worker {
+    const { basemap, fontDir } = this.opts;
+    const worker = new Worker(new URL("./worker.ts", import.meta.url), {
+      workerData: { basemap, fontDir },
+      // Collect short-lived tile geometry early on small hosts.
+      resourceLimits: { maxYoungGenerationSizeMb: 8 },
     });
-    return this.archive;
+    const failed = (err: Error) => {
+      if (this.worker === worker) this.close(err);
+    };
+    worker.on("error", failed);
+    worker.on("messageerror", failed);
+    worker.on("exit", (code) => failed(new Error(`preview worker exited (${code})`)));
+    worker.on("message", (result: Result) => {
+      if (this.worker !== worker) return;
+      const job = this.running.get(result.key);
+      if (!job) return;
+      this.running.delete(result.key);
+      if ("png" in result) {
+        const { buffer, byteOffset, byteLength } = result.png;
+        const png = Buffer.from(buffer, byteOffset, byteLength);
+        this.images.set(result.key, png);
+        if (this.images.size > CACHE) this.images.delete(this.images.keys().next().value as string);
+        for (const finish of job.clients) finish(png);
+      } else {
+        for (const finish of job.clients) finish(new Error(result.error));
+      }
+      this.dispatch();
+      if (this.worker === worker && !this.running.size) {
+        worker.unref();
+        this.idle = setTimeout(() => this.close(), IDLE_MS).unref();
+      }
+    });
+    return worker;
+  }
+
+  /** Release the worker. After a failure a new request can retry, never a restart loop. */
+  close(cause?: unknown): void {
+    if (cause) console.warn(`${new Date().toISOString()} preview worker stopped`, cause);
+    clearTimeout(this.idle);
+    void this.worker?.terminate();
+    this.worker = undefined;
+    const err = new PreviewBusy("preview worker stopped");
+    for (const job of [...this.running.values(), ...this.waiting.values()])
+      for (const finish of job.clients) finish(err);
+    this.running.clear();
+    this.waiting.clear();
   }
 }

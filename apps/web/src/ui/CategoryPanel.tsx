@@ -54,7 +54,7 @@ import {
   matchesIntent,
 } from "../search/intent.ts";
 import { FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
-import { brandStores, namedNearby, nearbyPlaces, type Place, tidyName } from "../search/photon.ts";
+import { brandStores, namedNearby, nearbyStep, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
 import { type NearbyList, useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips } from "./CategoryChips.tsx";
@@ -755,15 +755,16 @@ export function CategoryPanel() {
     const tags = [...tagToDef.keys()];
     const byTag = widenUntil(
       RADIUS_STEPS_KM,
-      async (km) =>
-        (
-          await nearbyPlaces(center, tags, {
-            radiusKm: km,
-            limit: LIMIT,
-            signal: controller.signal,
-            extra,
-          })
-        ).filter(passes),
+      async (radiusKm, steps) => {
+        const { answer, km } = await nearbyStep(center, tags, {
+          radiusKm,
+          limit: LIMIT,
+          signal: controller.signal,
+          extra,
+          widen: { steps, minimum: ENOUGH },
+        });
+        return { answer: answer.filter(passes), km };
+      },
       openOnly
         ? async (found) => {
             // (so in a city "open now" looks among the 50 nearest, not further)
