@@ -1,5 +1,7 @@
 package org.openwebmap.app.core.api
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.openwebmap.app.core.geo.cumulative
@@ -343,15 +345,20 @@ private const val WEATHER_DIGITS = 4
 private const val AIR_DIGITS = 5
 
 class PlacesApi(private val http: Http, private val language: () -> String) {
-    private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>, server: String? = null): T? {
-        val res = try {
-            if (server == null) http.get(path, query) else http.getFromServer(path, query, server)
+    private suspend fun request(path: String, query: List<Pair<String, String>>, server: String?, preferAsync: Boolean = false): HttpResponse? =
+        try {
+            if (server == null) http.get(path, query) else http.getFromServer(path, query, server, preferAsync)
         } catch (_: ApiException) {
-            return null
+            null
         }
-        if (!res.ok) return null
-        return runCatching { lenientJson.decodeFromString<T>(res.body) }.getOrNull()
+
+    private inline fun <reified T> HttpResponse.decode(): T? {
+        if (!ok) return null
+        return runCatching { lenientJson.decodeFromString<T>(body) }.getOrNull()
     }
+
+    private suspend inline fun <reified T> get(path: String, query: List<Pair<String, String>>, server: String? = null): T? =
+        request(path, query, server)?.decode<T>()
 
     private fun coord(v: Double, digits: Int) = String.format(Locale.ROOT, "%.${digits}f", v)
 
@@ -363,8 +370,11 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     internal fun sameWeatherPoint(a: LngLat, b: LngLat) = samePoint(a, b, WEATHER_DIGITS)
     internal fun sameAirPoint(a: LngLat, b: LngLat) = samePoint(a, b, AIR_DIGITS)
 
-    /** Photos and a short description; null when the service has no answer. */
-    suspend fun media(place: Place, server: String = http.serverUrl): PlaceMedia? {
+    /**
+     * Only a server that supports progressive cards can send [onPartial] a confirmed
+     * photo or description early. Older servers return the full answer in one GET.
+     */
+    suspend fun media(place: Place, server: String = http.serverUrl, onPartial: ((PlaceMedia) -> Unit)? = null): PlaceMedia? {
         val query = buildList {
             add("lat" to coord(place.lngLat.lat, 6))
             add("lon" to coord(place.lngLat.lon, 6))
@@ -379,15 +389,24 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             listOfNotNull(place.name, place.tags["name"]).filter { it.isNotBlank() }.distinct()
                 .joinToString(" / ").takeIf { it.isNotEmpty() }?.let { add("name" to it) }
         }
-        val media = get<PlaceMedia>("/api/places/v1/media", query, server) ?: return null
-        // only images of our own proxy, and pages to open only over https
-        return media.copy(
-            photos = media.photos.filter { isProxiedImage(it.url) && (it.smallUrl == null || isProxiedImage(it.smallUrl)) && it.sourceUrl.startsWith("https://") },
-            description = media.description?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
-            travel = media.travel?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
-            contact = media.contact?.takeIf { it.url.startsWith("https://www.wikidata.org/") },
-        )
+        val path = "/api/places/v1/media"
+        val response = request(path, query, server, preferAsync = onPartial != null) ?: return null
+        val first = response.decode<PlaceMedia>()?.checked()
+        if (response.status != 202 || onPartial == null) return first
+        if (first != null) onPartial(first)
+        // The ordinary GET joins the same lookup. Keep what was already confirmed
+        // if the connection drops before the rest of the gallery arrives.
+        currentCoroutineContext().ensureActive()
+        return get<PlaceMedia>(path, query, server)?.checked() ?: first
     }
+
+    // Both answers: only images of our own proxy, and pages to open only over https.
+    private fun PlaceMedia.checked() = copy(
+        photos = photos.filter { isProxiedImage(it.url) && (it.smallUrl == null || isProxiedImage(it.smallUrl)) && it.sourceUrl.startsWith("https://") },
+        description = description?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
+        travel = travel?.takeIf { it.text.isNotBlank() && it.url.startsWith("https://") },
+        contact = contact?.takeIf { it.url.startsWith("https://www.wikidata.org/") },
+    )
 
     /**
      * A nearby list row's thumbnail and one line (`brief=1`: no street photos, no travel guide;
