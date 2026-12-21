@@ -549,7 +549,7 @@ function matchKind<T extends string | number>(
     fallback = common[0];
     groups.delete(fallback);
   }
-  // none (no unnamed kind in the extra layer's): a `match` needs a branch
+  // none (every kind of the extra layer has an icon): a `match` needs a branch
   if (!groups.size) return ["literal", fallback] as ExpressionSpecification;
   const branches = [...groups].flatMap(([v, names]) => [names.length === 1 ? names[0] : names, v]);
   return ["match", KIND, ...branches, fallback] as unknown as ExpressionSpecification;
