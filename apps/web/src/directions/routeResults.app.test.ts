@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
 import { type App, box, button, click, openApp, option, screen, waitFor } from "../test/app.tsx";
 import { bodyOf, DRIVE, DRIVE_FROM_HERE, driveRoutes, recorded, START } from "../test/drive.ts";
@@ -41,6 +42,42 @@ test("sharing an alternative from Your location explains what GPX discloses", as
   expect(described("Share")).toMatch(
     /leave your location blank.*GPX file includes this path and your precise location/,
   );
+});
+
+test("the border notice beside Start follows the selected route", async () => {
+  // Two Austrian endpoints. Only one alternative goes through Germany.
+  const trip = (via: [number, number], countries: string[]) => ({
+    legs: [
+      {
+        shape: encodePolyline([[13.044, 47.813], via, [11.401, 47.265]], 6),
+        maneuvers: [],
+        summary: { admins: countries.map((country_code) => ({ country_code })) },
+      },
+    ],
+    summary: { length: 185, time: 8100 },
+  });
+  const app = await openApp(
+    "/?dir=13.044,47.813;11.401,47.265&names=Salzburg|Innsbruck&mode=auto",
+    {
+      routes: {
+        ...driveRoutes,
+        "/api/route/route": {
+          trip: trip([12.7, 47.42], ["AT", "AT"]),
+          alternates: [{ trip: trip([12.12, 47.8], ["AT", "DE", "AT"]) }],
+        },
+      },
+    },
+  );
+  const [inland, abroad] = await alternatives(app);
+  const notice = "Crosses a national border";
+  const summary = () => app.$(".route-summary")?.textContent;
+  expect(inland?.textContent).not.toContain(notice);
+  expect(abroad?.textContent).toContain(notice);
+  expect(summary()).not.toContain(notice);
+  await click(abroad);
+  expect(summary()).toContain(notice);
+  await click(inland);
+  expect(summary()).not.toContain(notice);
 });
 
 test("the route line is coloured by live traffic", async () => {

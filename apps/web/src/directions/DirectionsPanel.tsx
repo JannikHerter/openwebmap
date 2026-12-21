@@ -971,6 +971,15 @@ function fastestIndex(routes: Array<{ timeS: number }>): number {
   return next - bestS >= 60 ? best : -1;
 }
 
+function BorderNotice() {
+  return (
+    <span className="leg-alert">
+      <Icon name="warning" size={16} />
+      {t("routeCrossesBorder")}
+    </span>
+  );
+}
+
 export function DirectionsPanel() {
   const { formatDistance } = useDistances();
   // from the start: a control focused before the first route arrives counts too
@@ -1190,6 +1199,7 @@ export function DirectionsPanel() {
                     </span>
                   </span>
                 ) : null}
+                {r.crossesBorder ? <BorderNotice /> : null}
                 {i === fastest || i === choices?.shortest || r.hasToll || r.hasFerry ? (
                   <span className="route-badges">
                     {i === fastest ? <span className="badge">{t("fastest")}</span> : null}
@@ -1254,6 +1264,7 @@ export function DirectionsPanel() {
                   {t("startsFromHere", { from: waypoints[0].name })}
                 </span>
               ) : null}
+              {route.crossesBorder ? <BorderNotice /> : null}
               {routes.length === 1 && (route.hasToll || route.hasFerry) ? (
                 <span className="route-badges">
                   {route.hasToll ? (

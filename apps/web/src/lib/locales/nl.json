@@ -689,6 +689,7 @@
   "optimizing": "Bezig met optimaliseren…",
   "optimizeFailed": "De stops konden niet worden geoptimaliseerd.",
   "routeHasToll": "Tol",
+  "routeCrossesBorder": "Gaat over een landsgrens",
   "routeHasFerry": "Veerboot",
   "reachable": "Bereikbaar binnen",
   "reachTitle": "Binnen {min} min bereikbaar",

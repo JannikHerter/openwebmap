@@ -689,6 +689,7 @@
   "optimizing": "Optimisation…",
   "optimizeFailed": "Les étapes n'ont pas pu être optimisées.",
   "routeHasToll": "Péage",
+  "routeCrossesBorder": "Passage d’une frontière nationale",
   "routeHasFerry": "Ferry",
   "reachable": "Accessible en",
   "reachTitle": "Accessible en {min} min",

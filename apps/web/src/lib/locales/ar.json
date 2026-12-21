@@ -757,6 +757,7 @@
   "optimizing": "جارٍ التحسين…",
   "optimizeFailed": "تعذّر تحسين محطات التوقف.",
   "routeHasToll": "رسوم",
+  "routeCrossesBorder": "يعبر المسار حدودًا دولية",
   "routeHasFerry": "عبّارة",
   "reachable": "يمكن الوصول خلال",
   "reachTitle": "يمكن الوصول خلال {min} د",

@@ -689,6 +689,7 @@
   "optimizing": "Wird optimiert …",
   "optimizeFailed": "Die Stopps konnten nicht optimiert werden.",
   "routeHasToll": "Maut",
+  "routeCrossesBorder": "Überquert eine Landesgrenze",
   "routeHasFerry": "Fähre",
   "reachable": "Erreichbar in",
   "reachTitle": "In {min} Min. erreichbar",

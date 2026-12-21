@@ -689,6 +689,7 @@
   "optimizing": "Optimize ediliyor…",
   "optimizeFailed": "Duraklar optimize edilemedi.",
   "routeHasToll": "Ücretli",
+  "routeCrossesBorder": "Ülke sınırını geçer",
   "routeHasFerry": "Feribot",
   "reachable": "Şu süre içinde ulaşılabilir",
   "reachTitle": "{min} dk içinde ulaşılabilir",
