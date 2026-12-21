@@ -443,8 +443,8 @@ if [ \$terrain = 1 ]; then
 fi
 # the live services first (ionice only works with the bfq/cfq I/O schedulers)
 low=(nice -n 19 ionice -c 2 -n 7)
-# the road shields' build (~2.5 GB) not next to the memory-heavy imports (search phase, the
-# daily timetable refresh): their lock
+# Share the import lock so the shield build, search and daily timetable
+# refresh take turns using memory and disk bandwidth.
 mkdir -p "\$D/transit"
 [ \$basemap = 0 ] || SHIELDS_LOCK="\$D/transit/.lock" "\${low[@]}" bash "\$X/download.sh" tiles
 [ \$terrain = 0 ] || FORCE=1 "\${low[@]}" bash "\$X/download-terrain.sh"

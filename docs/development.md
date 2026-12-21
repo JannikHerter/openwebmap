@@ -389,7 +389,7 @@ all steps in parallel (2026-11-20):
 | --- | --- | --- |
 | downloads | 0 min | skipped, younger than 7 days (fresh: ~10 min, ~4 GB) |
 | basemap tiles | 20 min | 9.4 GB PMTiles extract, network-bound |
-| road shields | 13 min | ~190 MB from the basemap (`build-shields.sh`, 8 threads, ~14 CPU minutes, ~2.4 GB RAM); measured 2026-12-10 on a busy machine (load ~55), not with the other steps |
+| road shields | 13 min | Original builder, 2026-12-10, 8 threads, ~190 MB output and ~2.4 GB RAM. The [streaming builder](map-style.md#road-shields) later used 532 MiB peak process memory on a 28.32 GB test map with 3 workers. |
 | terrain | 19 min | 1.5 GB Mapterhorn extract z0–12, network-bound; kept for 90 days |
 | routing graph | 21 min | 8 threads, incl. rebuilding `admins.sqlite` for the new countries |
 | routing graph + elevation | 24 min | 6 threads, alone; first elevation download (94 tiles, 2.3 GB) took 9 of them |
