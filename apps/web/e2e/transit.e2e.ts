@@ -138,6 +138,35 @@ test("Berlin Hbf → Potsdam Hbf: the Berlin ABC single ticket", async ({ page }
   await expect(page.locator(".fare-note")).toContainText("Single ticket Berlin ABC");
 });
 
+test("transit coverage follows the refreshed start and ignores skipped stops", async ({
+  page,
+  context,
+}) => {
+  const plans = planRequests(page);
+  await page.route("**/api/transit/v6/plan?**", (route) => route.fulfill({ json: connections }));
+  await page.goto("/?dir=;4.3415,50.895;9.524,47.1395&names=|Atomium|Vaduz&mode=transit");
+  await page.getByRole("combobox", { name: "Start", exact: true }).click();
+  await context.setGeolocation({ longitude: 4.3517, latitude: 50.8503 });
+  await page.getByRole("option", { name: "Your location" }).click();
+  const warning = page.getByText("Belgian buses, trams and trains aren't included yet");
+  await expect(page.locator(".itinerary-option").first()).toBeVisible();
+  await expect(warning).toBeVisible();
+
+  // From Schaan to Vaduz, the skipped Atomium stop is the only Belgian point left.
+  const refresh = page.getByRole("button", { name: "Refresh route" });
+  await context.setGeolocation({ longitude: 9.5091, latitude: 47.1666 });
+  await refresh.click();
+  await expect.poll(() => plans.at(-1)?.searchParams.get("fromPlace")).toBe("47.166600,9.509100");
+  await expect(refresh).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator(".itinerary-option").first()).toBeVisible();
+  await expect(warning).toHaveCount(0);
+
+  await page.route("**/api/transit/v6/plan?**", (route) => route.fulfill({ status: 404 }));
+  await context.setGeolocation({ longitude: 9.5091, latitude: 47.1666 });
+  await refresh.click();
+  await expect(page.getByText("No route found.")).toBeVisible();
+});
+
 test("removing a skipped stop keeps the chosen transit connection", async ({ page }) => {
   const plans = planRequests(page);
   await page.route("**/api/transit/v6/plan?**", (route) => route.fulfill({ json: connections }));

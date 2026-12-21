@@ -920,10 +920,11 @@ export function DirectionsPanel() {
         : routes[0]?.timeS,
     state.routeAttempt,
   );
-  // a transit trip from or to a country without timetables of its own
+  // Transit skips intermediate stops. Only the places sent to the router count for coverage.
+  const routeStops = mode === "transit" ? [waypoints[0], waypoints.at(-1)] : waypoints;
   const uncovered =
     mode === "transit"
-      ? outsideTransitCoverage(waypoints.flatMap((w) => (w ? [w.lngLat] : [])))
+      ? outsideTransitCoverage(routeStops.flatMap((w) => (w ? [w.lngLat] : [])))
       : undefined;
   // along a GPX track the other modes' times would be for the direct route
   const failed = routeStatus === "error" || routeStatus === "no-route" || routeStatus === "too-far";
@@ -1012,7 +1013,7 @@ export function DirectionsPanel() {
       ) : null}
       {routeStatus === "no-route" ? (
         <p className="status error" role="alert">
-          {waypoints.some((w) => w && !inCountries(w.lngLat))
+          {routeStops.some((w) => w && !inCountries(w.lngLat))
             ? t("outsideRegion")
             : mode === "transit" && uncovered
               ? t(uncovered === "be" ? "transitNotInBelgium" : "transitNotInAustria")
