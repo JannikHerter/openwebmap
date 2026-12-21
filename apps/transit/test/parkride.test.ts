@@ -204,6 +204,38 @@ describe("CarParks", () => {
     expect(c.near({ lat: 50.999, lon: 6.9 }, 12_000).map((p) => p.id)).toEqual(["n2", "n1"]);
   });
 
+  // A test timeout can't interrupt a synchronous loop whose column index stops advancing.
+  function withReadLimit(parks: CarPark[], limit: number) {
+    const index = new CarParks(parks);
+    // biome-ignore lint/complexity/useLiteralKeys: the grid is private to CarParks
+    const cells = index["cells"];
+    const get = cells.get.bind(cells);
+    let reads = 0;
+    cells.get = (key) => {
+      if (++reads > limit) throw new Error("too many car park grid reads");
+      return get(key);
+    };
+    return index;
+  }
+
+  it("skips the grid outside its latitude range, even at the poles", () => {
+    for (const c of [withReadLimit(rows, 0), withReadLimit([], 0)])
+      for (const lat of [90, -90, 89.999999, -89.999999])
+        expect(c.near({ lat, lon: 0 }, 37_500)).toEqual([]);
+  });
+
+  it("bounds the longitude scan even when there are car parks near the pole", () => {
+    // One row, three columns, with the farther car park visited first.
+    const c = withReadLimit(
+      [
+        { id: "far", name: "a", lat: 89.98, lon: -0.1, parkRide: true, hiking: false },
+        { id: "near", name: "b", lat: 89.99, lon: 0.1, parkRide: true, hiking: false },
+      ],
+      3,
+    );
+    expect(c.near({ lat: 90, lon: 180 }, 5000).map((p) => p.id)).toEqual(["near", "far"]);
+  });
+
   it("loads the import's file, and nothing from a missing or broken one", async () => {
     const dir = mkdtempSync(join(tmpdir(), "carparks-"));
     writeFileSync(join(dir, "ok.json"), JSON.stringify([...rows, { id: 1 }]));

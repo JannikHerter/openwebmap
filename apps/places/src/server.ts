@@ -9,7 +9,7 @@ import type {
 import { distanceM } from "@openwebmap/shared/geo";
 import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { Hono, type MiddlewareHandler } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
 import type { AirQualityStore } from "./air/uba.ts";
@@ -41,7 +41,7 @@ import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./note
 import type { ParkingStore } from "./parking.ts";
 import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
-import { allowedSource, type ImageCache, verify } from "./proxy.ts";
+import { allowedSource, type ImageCache, UpstreamBusy, verify } from "./proxy.ts";
 import { RADAR_FOREIGN_SOURCES, type RadarService } from "./radar.ts";
 import {
   type ReviewMirror,
@@ -811,6 +811,25 @@ export function createApp(
     }
   });
 
+  /** An image through the cache: 404 if there is none, 503 if its server is too busy for us. */
+  const sendImage = async (c: Context, src: string, tile = false) => {
+    const { signal } = c.req.raw;
+    const image = await deps.images.get(src, signal, tile).catch((err: unknown) => {
+      if (err instanceof UpstreamBusy) return err;
+      return signal.aborted ? undefined : logUpstream("image", err);
+    });
+    if (image instanceof UpstreamBusy)
+      return c.text("busy", 503, {
+        "retry-after": String(image.retryAfterS),
+        "cache-control": "no-store",
+      });
+    if (!image) return c.text("not found", 404);
+    return c.body(new Uint8Array(image.body), 200, {
+      "content-type": image.contentType,
+      "cache-control": "public, max-age=604800, immutable",
+    });
+  };
+
   /** One full-resolution tile of a 360° picture (the viewer loads the ones in view). */
   app.get("/v1/street/:collection/:id/tiles/:col{[0-9]{1,2}}/:row{[0-9]{1,2}}", async (c) => {
     const { collection, id } = c.req.param();
@@ -819,12 +838,7 @@ export function createApp(
       .tile({ collection, id }, Number(c.req.param("col")), Number(c.req.param("row")))
       .catch((err: unknown) => logUpstream("street", err));
     if (!src) return c.text("not found", 404);
-    const image = await deps.images.get(src).catch((err: unknown) => logUpstream("image", err));
-    if (!image) return c.text("not found", 404);
-    return c.body(new Uint8Array(image.body), 200, {
-      "content-type": image.contentType,
-      "cache-control": "public, max-age=604800, immutable",
-    });
+    return sendImage(c, src, true);
   });
 
   app.get("/v1/image/:sig", async (c) => {
@@ -832,12 +846,7 @@ export function createApp(
     if (!verify(deps.secret, src, c.req.param("sig")) || !allowedSource(src)) {
       return c.text("forbidden", 403);
     }
-    const image = await deps.images.get(src).catch((err: unknown) => logUpstream("image", err));
-    if (!image) return c.text("not found", 404);
-    return c.body(new Uint8Array(image.body), 200, {
-      "content-type": image.contentType,
-      "cache-control": "public, max-age=604800, immutable",
-    });
+    return sendImage(c, src);
   });
 
   const imagery = deps.imagery;

@@ -273,24 +273,25 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
                         Stars(filledStars(rating.toDouble()), label)
                     }
                     r.opinion?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                    reviewMeta(r, locale).takeIf { it.isNotEmpty() }?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val credit = licensed("${data.source} · ${r.license ?: data.license}", r.url)
+                    val modified = if (r.modified) stringResource(R.string.reviewModified) else null
+                    val line = buildAnnotatedString {
+                        reviewMeta(r, locale).takeIf { it.isNotEmpty() }?.let { append("$it · ") }
+                        if (modified != null) append("$modified · ")
+                        append(credit)
                     }
+                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        val source = licensed("${data.source} (${data.license})")
         when {
             writing != null -> ReviewForm(vm, place, initialStars = writing?.takeIf { it > 0 }, onCancel = { writing = null }, onPublished = {
                 writing = null
                 published = true
             })
             published -> Text(stringResource(R.string.reviewThanks), Modifier.padding(top = 8.dp).testTag("reviewThanks"))
-            data.count > 0 -> Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { writing = 0 }, Modifier.testTag("writeReview")) {
-                    Text(stringResource(R.string.writeReview))
-                }
-                Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            data.count > 0 -> TextButton(onClick = { writing = 0 }, Modifier.testTag("writeReview")) {
+                Text(stringResource(R.string.writeReview))
             }
             // nothing yet: a rating is one tap away (then the form, which says it's public)
             else -> Column(Modifier.padding(top = 8.dp).testTag("reviewEmpty")) {
@@ -299,7 +300,7 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse) {
                     Text(stringResource(R.string.rateIt), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     StarButtons(onPick = { writing = it }, tag = "quickStar")
                 }
-                Text(source, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(licensed("${data.source} (${data.license})"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

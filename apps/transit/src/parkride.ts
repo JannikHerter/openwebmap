@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes } from "./access.ts";
-import { distanceM, type LatLon, METRES_PER_DEG_LAT, metresPerDegLon, swapLatLon } from "./geo.ts";
+import { boxAround, distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import type { Motis, MotisLeg, MotisPlace, PlanOffset } from "./motis.ts";
 import { type AccessSide, streetLeg } from "./plan.ts";
 import type { Valhalla } from "./valhalla.ts";
@@ -40,11 +40,21 @@ const CELL = 0.1;
 export class CarParks {
   readonly size: number;
   private readonly cells = new Map<string, CarPark[]>();
+  private readonly minRow = Number.POSITIVE_INFINITY;
+  private readonly maxRow = Number.NEGATIVE_INFINITY;
+  private readonly minCol = Number.POSITIVE_INFINITY;
+  private readonly maxCol = Number.NEGATIVE_INFINITY;
 
   constructor(rows: CarPark[]) {
     this.size = rows.length;
     for (const r of rows) {
-      const k = cellKey(Math.floor(r.lat / CELL), Math.floor(r.lon / CELL));
+      const i = Math.floor(r.lat / CELL);
+      const j = Math.floor(r.lon / CELL);
+      this.minRow = Math.min(this.minRow, i);
+      this.maxRow = Math.max(this.maxRow, i);
+      this.minCol = Math.min(this.minCol, j);
+      this.maxCol = Math.max(this.maxCol, j);
+      const k = cellKey(i, j);
       const cell = this.cells.get(k);
       if (cell) cell.push(r);
       else this.cells.set(k, [r]);
@@ -64,11 +74,15 @@ export class CarParks {
 
   /** Car parks within `radiusM` of `p`, nearest first. */
   near(p: LatLon, radiusM: number): Array<CarPark & { distanceM: number }> {
-    const dLat = radiusM / METRES_PER_DEG_LAT;
-    const dLon = radiusM / metresPerDegLon(p.lat);
+    // Clip to the indexed grid. Near a pole the longitude range can be so wide that j++ stalls.
+    const [south, west, north, east] = boxAround(p, radiusM);
+    const i0 = Math.max(this.minRow, Math.floor(south / CELL));
+    const i1 = Math.min(this.maxRow, Math.floor(north / CELL));
+    const j0 = Math.max(this.minCol, Math.floor(west / CELL));
+    const j1 = Math.min(this.maxCol, Math.floor(east / CELL));
     const out: Array<CarPark & { distanceM: number }> = [];
-    for (let i = Math.floor((p.lat - dLat) / CELL); i <= Math.floor((p.lat + dLat) / CELL); i++)
-      for (let j = Math.floor((p.lon - dLon) / CELL); j <= Math.floor((p.lon + dLon) / CELL); j++)
+    for (let i = i0; i <= i1; i++)
+      for (let j = j0; j <= j1; j++)
         for (const c of this.cells.get(cellKey(i, j)) ?? []) {
           const d = distanceM(p, c);
           if (d <= radiusM) out.push({ ...c, distanceM: d });

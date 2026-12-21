@@ -1862,6 +1862,43 @@ test("street photos: says so when there are none", async ({ page }) => {
   );
 });
 
+test("street photos: a sharp tile the server is too busy for is asked for again", async ({
+  page,
+}) => {
+  const asked = new Map<string, number>();
+  await page.route("**/test-pano.png", (route) =>
+    route.fulfill({ contentType: "image/png", body: PANO_PNG }),
+  );
+  // the first tile asked for is refused once, the second one doesn't exist
+  await page.route("**/api/places/v1/street/*/*/tiles/**", (route) => {
+    const url = route.request().url();
+    const times = (asked.get(url) ?? 0) + 1;
+    asked.set(url, times);
+    const [busy, missing] = [...asked.keys()];
+    if (url === busy && times === 1)
+      return route.fulfill({ status: 503, headers: { "retry-after": "1" } });
+    if (url === missing) return route.fulfill({ status: 404 });
+    return route.fulfill({ contentType: "image/png", body: PANO_PNG });
+  });
+  const picture = {
+    collection: "c0000000-0000-4000-8000-000000000000",
+    id: "a0000000-0000-4000-8000-000000000001",
+    lngLat: [6.9583, 50.9413],
+    url: "/test-pano.png",
+    panorama: true,
+    azimuth: 0,
+    tiles: { cols: 8, rows: 4 },
+    source: "Panoramax",
+    sourceUrl: "https://example.org/pic",
+  };
+  await page.route("**/api/places/v1/street?*", (route) => route.fulfill({ json: { picture } }));
+  await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
+  await page.getByRole("button", { name: "Street photos" }).click();
+  await expect.poll(() => [...asked.values()][0]).toBe(2);
+  // only that one, not the missing one
+  expect([...asked.values()].slice(1).every((times) => times === 1)).toBe(true);
+});
+
 test("trip tools: a round trip from the start", async ({ page }) => {
   await page.goto(`/?dir=6.9603,50.9375;&names=K%C3%B6ln|&mode=bicycle`);
   // the empty destination gets focus and shows its suggestions over the tools
@@ -1959,14 +1996,18 @@ test("place card shows open reviews, the description and travel guide as plain t
             // Mangrove: 0 is one star, 100 five
             rating: 75,
             opinion: "<b>Lovely</b> beer",
+            license: "CC BY-SA 4.0",
+            url: "https://mangrove.reviews/list?signature=import-1",
+            modified: true,
             nickname: "Ann",
             date: "2026-05-01T00:00:00Z",
           },
+          { rating: 75, license: "CC BY 4.0" },
         ],
-        count: 1,
+        count: 2,
         average: 75,
         source: "Mangrove Reviews",
-        license: "CC BY 4.0",
+        license: "CC BY-SA 4.0, CC BY 4.0",
       },
     }),
   );
@@ -1996,6 +2037,16 @@ test("place card shows open reviews, the description and travel guide as plain t
   const reviews = page.getByRole("region", { name: "Reviews" });
   await expect(reviews).toContainText("<b>Lovely</b> beer");
   await expect(reviews.getByRole("img", { name: "4 of 5 stars" })).toBeVisible();
+  const first = reviews.getByRole("listitem").first();
+  await expect(first).toContainText("Edited for display");
+  await expect(first.getByRole("link", { name: /Mangrove Reviews/ })).toHaveAttribute(
+    "href",
+    "https://mangrove.reviews/list?signature=import-1",
+  );
+  await expect(first.getByRole("link", { name: "CC BY-SA 4.0" })).toHaveAttribute(
+    "href",
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
   // written in the app (signed on the device), not on Mangrove's site
   await expect(reviews.getByRole("button", { name: "Write a review" })).toBeVisible();
   await expect(page.locator(".place-travel")).toContainText("Cologne is a city on the Rhine.");
