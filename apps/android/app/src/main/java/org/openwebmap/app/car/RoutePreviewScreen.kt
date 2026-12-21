@@ -29,6 +29,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
+import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.api.RoutingException
@@ -159,7 +160,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 val routes = container.router.routes(waypoints, TravelMode.CAR, options, findMore = {
                     container.ensureServer(server)
                     limit > 1
-                }, withinMs = MORE_ALTERNATIVES_WAIT_MS, onReady = { ready ->
+                }, awaitShown = ::awaitDrawn, withinMs = MORE_ALTERNATIVES_WAIT_MS, onReady = { ready ->
                     withContext(Dispatchers.Main.immediate) {
                         container.ensureServer(server)
                         env.map.showPreview(ready.take(limit), 0, to, stops)

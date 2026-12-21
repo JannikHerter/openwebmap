@@ -1,5 +1,7 @@
 package org.openwebmap.app
 
+import android.os.Looper
+import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -19,6 +21,8 @@ import org.openwebmap.app.testing.fixtureJson
 import org.openwebmap.app.testing.ok
 import org.openwebmap.app.ui.Load
 import org.openwebmap.app.ui.RouteLoad
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowChoreographer
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class QueuedRouteServerTest : ViewModelTestBase() {
@@ -132,6 +136,23 @@ class RouteServerTest : ViewModelTestBase() {
     private val route = "/api/route/route"
     private val labels = "/api/route/trace_attributes"
     private val stations = "/api/places/v1/charging/along"
+
+    @Test
+    fun `the first route is drawn before the app looks for others`() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        http.on(route) { ok((if ("exclude_locations" in it.json) recorded.getValue("holzelfingen") else recorded).toString()) }
+        fun probes() = http.to(route).count { "exclude_locations" in it.json }
+        vm.directionsTo(to)
+        idle()
+        assertEquals(1, vm.ui.value.routes.size)
+        assertEquals(1, http.to(labels).size)
+        assertEquals(0, probes())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
+        assertEquals(3, probes())
+        assertEquals(2, vm.ui.value.routes.size)
+    }
 
     @Test
     fun `choosing an alternative while the primary roads load keeps that trip and its charging plan`() {

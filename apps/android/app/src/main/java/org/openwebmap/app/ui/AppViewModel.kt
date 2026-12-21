@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
+import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.imageryNote
@@ -4037,7 +4038,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     c.router.routes(waypoints, mode, options, planned, findMore = { primary ->
                         c.ensureServer(server)
                         nav.value == null && _ui.value.routes.firstOrNull()?.shape === primary.shape
-                    }, onProgress = { choices ->
+                    }, awaitShown = ::awaitDrawn, onProgress = { choices ->
                         withContext(Dispatchers.Main.immediate) {
                             c.ensureServer(server)
                             updateRoutes(choices)

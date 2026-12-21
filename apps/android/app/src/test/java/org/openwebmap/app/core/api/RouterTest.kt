@@ -412,6 +412,51 @@ class RouterTest {
     }
 
     @Test
+    fun `alternatives wait until the first route is on the screen, its road names do not`() = runTest {
+        answerGeisingen()
+        val drawn = CompletableDeferred<Unit>()
+        lateinit var found: List<Route>
+        val job = launch {
+            found = router.routes(listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions(),
+                findMore = { true }, awaitShown = { drawn.await() }, onReady = { assertEquals(1, it.size) })
+        }
+        runCurrent()
+        assertEquals(1, traceRequests().size)
+        assertEquals(0, routeRequests().count { "exclude_locations" in it.json })
+        drawn.complete(Unit)
+        job.join()
+        assertEquals(3, routeRequests().count { "exclude_locations" in it.json })
+        assertEquals(listOf("r0", "r1", "r2"), found.map { it.id })
+    }
+
+    @Test
+    fun `the screen's own requests for the first route don't put alternatives behind slow road names`() = runTest {
+        answerGeisingen()
+        // Traffic, warnings and roads along the route are asked for as it is shown.
+        var shown = false
+        val panel = object : Http by http {
+            override fun canOverlapAlternatives(probes: Int) = !shown
+        }
+        http.on("/api/route/trace_attributes") {
+            if (traceRequests().size == 1) delay(1_700)
+            null
+        }
+        var choicesAt = -1L
+        val routes = Router(panel, { locale }) { "" }.routes(
+            listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions(), findMore = { true },
+            awaitShown = {
+                delay(50)
+                shown = true
+            },
+            onReady = {},
+            onProgress = { if (it.size == 3) choicesAt = testScheduler.currentTime },
+        )
+        assertEquals(50L, choicesAt)
+        assertEquals(1_700L, testScheduler.currentTime)
+        assertEquals(listOf("r0", "r1", "r2"), routes.map { it.id })
+    }
+
+    @Test
     fun `stalled probes cannot hold up the primary details or extend the preview budget`() = runTest {
         answerGeisingen()
         val shown = mutableListOf<Route>()

@@ -982,6 +982,12 @@ class Router(
         planned: PlannedTime? = null,
         /** Ask for alternatives to a lone route only if the caller still wants them. */
         findMore: (suspend (Route) -> Boolean)? = null,
+        /**
+         * Returns once the routes of [onReady] are on the screen. Asking for alternatives and
+         * comparing them waits for it, the road names don't: on a slow phone that work would
+         * delay the first route.
+         */
+        awaitShown: (suspend () -> Unit)? = null,
         /** Android Auto's budget for [moreAlternatives], independent of the primary labels. */
         withinMs: Long? = null,
         /** The phone can show either the labels or the alternatives while waiting for the other. */
@@ -1079,7 +1085,11 @@ class Router(
             // need several more traces for a personal motorway speed.
             val probes = if (mode == TravelMode.CAR) 3 else 5
             val motorwaySpeed = mode == TravelMode.CAR && options.routeSpeed(mode) != null
-            if (motorwaySpeed || !http.canOverlapAlternatives(probes)) details.await()
+            // Look before the wait: the screen asks for the traffic and warnings along the
+            // route as it shows it. Those short requests are no reason to wait for slow names.
+            val overlap = !motorwaySpeed && http.canOverlapAlternatives(probes)
+            awaitShown?.invoke()
+            if (!overlap) details.await()
             if (probe(routes.single())) moreAlternatives(routes, waypoints, options, planned, withinMs) else emptyList()
         }
         if (onProgress != null) select<Unit> {
