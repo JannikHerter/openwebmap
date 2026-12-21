@@ -431,6 +431,13 @@ test("opening Bike shows the ride its time came from, until the trip is refreshe
     await expect(tab("bicycle").locator(".mode-time")).toHaveText(/\d/);
   };
   await swap(2);
+  // A change for the car leaves the Bike tab its time, and the ride behind it.
+  const toll = drives;
+  await page.locator(".options-toggle").click();
+  await page.getByLabel("Avoid tolls").check();
+  await page.locator(".options-toggle").click();
+  await expect.poll(() => drives).toBe(toll + 1);
+  await opened("auto");
   const before = reports;
   await tab("bicycle").click();
   await opened("bicycle");
@@ -452,14 +459,27 @@ test("opening Bike shows the ride its time came from, until the trip is refreshe
   // the tab's question was the same as the opened route's
   expect(rides[3]).toEqual(rides[2]);
 
+  // Looking at another tab first leaves the search running, and Bike still opens its ride.
+  await tab("auto").click();
+  hold();
+  await page.getByRole("button", { name: "Swap start and destination" }).click();
+  await opened("auto");
+  await expect.poll(() => rides.length).toBe(5);
+  await tab("pedestrian").click();
+  await opened("pedestrian");
+  await tab("bicycle").click();
+  release();
+  await opened("bicycle");
+  expect(rides).toHaveLength(5);
+
   // An Outing started on foot stays when its Tour becomes a ride, and gets one of its own.
-  await swap(5);
+  await swap(6);
   await tab("pedestrian").click();
   await opened("pedestrian");
   await page.locator(".tools-toggle").click();
   await page.getByRole("button", { name: "By public transport" }).click();
   await tab("bicycle").click();
-  await expect.poll(() => rides.length).toBe(6);
+  await expect.poll(() => rides.length).toBe(7);
 });
 
 // A different comparison route should trigger a check for avoided closures.
