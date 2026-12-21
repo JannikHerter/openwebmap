@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { nearbyStep } from "../search/photon.ts";
 import {
   byRelevance,
   creditable,
@@ -207,6 +208,8 @@ it("asks for a branch's media without its brand's item, and shows only creditabl
 });
 
 describe("widenUntil", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   // what the lookup finds within each radius (nearest first), and whether each is open
   const within: Record<number, Array<{ id: string; open: boolean }>> = {
     1: Array.from({ length: 20 }, (_, i) => ({ id: `closed${i}`, open: false })),
@@ -220,12 +223,55 @@ describe("widenUntil", () => {
       { id: "late", open: true },
     ],
   };
-  const lookup = async (km: number) => within[km] ?? [];
+  const lookup = async (km: number) => ({ answer: within[km] ?? [], km });
 
   it("stops at the first radius with enough places", async () => {
     const { answer, km } = await widenUntil([1, 3, 8], lookup, (a) => a.length, 20);
     expect(km).toBe(1);
     expect(answer).toHaveLength(20);
+  });
+
+  const cafes = () =>
+    widenUntil(
+      [1, 3, 8, 20],
+      (radiusKm, steps) =>
+        nearbyStep([6.951, 50.94], ["amenity:cafe"], { radiusKm, widen: { steps, minimum: 2 } }),
+      (places) => places.length,
+      2,
+    );
+
+  it("retries the same radius on Photon and stays on its API for the rest of the list", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const params = new URL(url, "http://x").searchParams;
+      const extended = params.has("radius_steps") || params.has("min_results");
+      asked.push(`${params.get("radius")}${extended ? "+" : ""}`);
+      return extended ? new Response(null, { status: 400 }) : Response.json({ features: [] });
+    });
+    expect((await cafes()).km).toBe(20);
+    expect(asked).toEqual(["1+", "1", "3", "8", "20"]);
+  });
+
+  it("resumes after the server's radius when two hits are the same place", async () => {
+    const asked: string[] = [];
+    const cafe = (id: number) => ({
+      geometry: { coordinates: [6.951, 50.94] },
+      properties: { osm_type: "N", osm_id: id, name: `Café ${id}` },
+    });
+    vi.stubGlobal("fetch", async (url: string) => {
+      const params = new URL(url, "http://x").searchParams;
+      asked.push(`${params.get("radius")} → ${params.get("radius_steps")}`);
+      expect(params.get("min_results")).toBe("2");
+      return Response.json(
+        asked.length === 1
+          ? { radius_km: 3, features: [cafe(1), cafe(1)] }
+          : { radius_km: 8, features: [cafe(1), cafe(2)] },
+      );
+    });
+    const { answer, km } = await cafes();
+    expect(asked).toEqual(["1 → 3,8,20", "8 → 20"]);
+    expect(km).toBe(8);
+    expect(answer).toHaveLength(2);
   });
 
   it("with open now, counts only the open ones (Sunday: all 20 nearest closed)", async () => {

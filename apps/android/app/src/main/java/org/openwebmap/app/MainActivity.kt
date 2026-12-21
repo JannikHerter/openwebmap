@@ -334,6 +334,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        vm.onStopped()
         (application as OwmApp).container.updates.visible = false
         super.onStop()
     }

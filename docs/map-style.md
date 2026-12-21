@@ -163,8 +163,11 @@ and gets no shield.
   shield tests, and that the build takes each road's country as `within` does. Outside the
   region the neutral shields still come from the world overview by expressions
   (`backdrop-roads_shields`), without the outlines: every road there is outside our countries.
-  For DE + NL + BE + LU the tiles are ~190 MB (z7–15, 777k tiles), about 14 CPU minutes and
-  ~2.4 GB RAM with 8 threads (2026-12-10); the style is 131 kB instead of 671 kB.
+  The builder reads the archive one directory at a time and sends each worker at most
+  128 tile addresses per batch. A worker gets its next batch after SQLite has accepted
+  its results. Long runs of identical tiles still get evaluated at every coordinate.
+  The archive records the zooms that actually contain shields. The build script runs
+  `pmtiles verify` before replacing the previous archive.
 - **Android uses the same shield tiles online**. The four styles from
   `export-native-style.ts` share a separate `local-shields.json` with the original
   expressions. Downloaded regions only contain basemap extracts, so Android uses these

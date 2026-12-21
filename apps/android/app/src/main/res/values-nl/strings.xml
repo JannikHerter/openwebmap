@@ -654,6 +654,7 @@
     <string name="reviews">Beoordelingen</string>
     <string name="writeReview">Beoordeling schrijven</string>
     <string name="reviewThanks">Bedankt – je beoordeling is gepubliceerd.</string>
+    <string name="reviewModified">Aangepast voor weergave</string>
     <string name="reviewAverage">%1$s van 5 sterren</string>
     <string name="reviewStar1">1 ster</string>
     <string name="reviewStarsN">%1$s sterren</string>

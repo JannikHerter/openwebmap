@@ -5,7 +5,8 @@ import type { Pickup, ReturnStation } from "./gbfs/types.ts";
 import { distanceM, type LatLon, nearDistanceM, swapLatLon } from "./geo.ts";
 import type { Motis, MotisItinerary, MotisLeg, MotisPlace, MotisStop } from "./motis.ts";
 import { type AccessSide, streetLeg } from "./plan.ts";
-import type { ExpansionTree, Reach } from "./tree.ts";
+import { RentalPathCache, type RentalPaths } from "./rental-paths.ts";
+import type { Reach, TreePaths } from "./tree.ts";
 import { type Costing, Limiter, type Valhalla, ValhallaError } from "./valhalla.ts";
 
 /**
@@ -174,7 +175,7 @@ const straight = (a: LatLon, b: LatLon): Pts => [
   [b.lat, b.lon],
 ];
 
-function treePath(tree: ExpansionTree, reach: Reach, point: LatLon): Path {
+function treePath(tree: TreePaths, reach: Reach, point: LatLon): Path {
   return {
     timeS: reach.timeS,
     distM: reach.distM,
@@ -186,29 +187,20 @@ function treePath(tree: ExpansionTree, reach: Reach, point: LatLon): Path {
  * Bike trees for one trip side, shared between points within SHARE_TREE_M of each other.
  * `get` returns the tree and how much to add to its times for the actual point.
  */
-class TreeShare {
-  private readonly reps: Array<{ at: LatLon; tree: Promise<ExpansionTree | undefined> }> = [];
-  private readonly make: (at: LatLon, budgetS: number) => Promise<ExpansionTree | undefined>;
+class TreeShare<P extends LatLon, T> {
+  private readonly reps: Array<{ at: P; tree: T }> = [];
+  private readonly make: (at: P, budgetS: number) => T;
   private readonly speed: number;
   private readonly max: number;
 
-  constructor(
-    make: (at: LatLon, budgetS: number) => Promise<ExpansionTree | undefined>,
-    speed: number,
-    max: number,
-  ) {
+  constructor(make: (at: P, budgetS: number) => T, speed: number, max: number) {
     this.make = make;
     this.speed = speed;
     this.max = max;
   }
 
   /** Call in order of decreasing budget: a shared tree has the first caller's budget. */
-  get(
-    at: LatLon,
-    budgetS: number,
-  ):
-    | { tree: Promise<ExpansionTree | undefined>; rep: LatLon; extraS: number; extraM: number }
-    | undefined {
+  get(at: P, budgetS: number): { tree: T; rep: P; extraS: number; extraM: number } | undefined {
     for (const r of this.reps) {
       const d = distanceM(r.at, at);
       if (d <= SHARE_TREE_M)
@@ -280,11 +272,13 @@ export class RentalPlanner {
   private readonly motis: Motis;
   private readonly valhalla: Valhalla;
   private readonly gate: Limiter;
+  private readonly paths: RentalPathCache;
 
   constructor(store: GbfsStore, motis: Motis, valhalla: Valhalla, concurrency = 3) {
     this.store = store;
     this.motis = motis;
     this.valhalla = valhalla;
+    this.paths = new RentalPathCache(valhalla);
     this.gate = new Limiter(concurrency);
   }
 
@@ -297,9 +291,11 @@ export class RentalPlanner {
   }
 
   private async planNow(q: RentalTripInput): Promise<RentalTrip> {
+    const load = this.paths.forPlan(q.signal);
+    const paths: RentalPaths = (...args) => this.tryTree(() => load(...args), q.signal);
     const directNear = q.direct && q.walkFrom ? this.pickupsByWalk(q.walkFrom, q.directMaxS) : [];
     const [start, targets] = await Promise.all([
-      q.pre && q.walkFrom ? this.startSide(q.walkFrom, q.preMaxS, q.signal) : undefined,
+      q.pre && q.walkFrom ? this.startSide(q.walkFrom, q.preMaxS, paths, q.signal) : undefined,
       (q.post || q.direct) && q.walkTo
         ? this.destTargets(
             q.walkTo,
@@ -312,7 +308,7 @@ export class RentalPlanner {
     ]);
     const [dest, direct] = await Promise.all([
       q.post && targets && q.walkTo
-        ? this.destSide(q.walkTo, targets, q.postMaxS, q.signal)
+        ? this.destSide(q.walkTo, targets, q.postMaxS, paths, q.signal)
         : undefined,
       q.direct && targets && q.walkFrom ? this.directTrips(q, directNear, targets) : [],
     ]);
@@ -367,15 +363,9 @@ export class RentalPlanner {
   }
 
   /** A Valhalla tree, or undefined when there is none or it would be too big to use. */
-  private async tree(
-    p: LatLon,
-    costing: Costing,
-    maxS: number,
-    reverse: boolean,
-    signal?: AbortSignal,
-  ): Promise<ExpansionTree | undefined> {
+  private async tryTree<T>(load: () => Promise<T>, signal?: AbortSignal): Promise<T | undefined> {
     try {
-      return await this.valhalla.expansion(p, costing, maxS, reverse, signal);
+      return await load();
     } catch (e) {
       // one tree less, not a failed plan (too big, a Valhalla error or timeout)
       if (signal?.aborted) throw e;
@@ -442,6 +432,7 @@ export class RentalPlanner {
   private async startSide(
     walk: WalkAccess,
     maxS: number,
+    paths: RentalPaths,
     signal?: AbortSignal,
   ): Promise<AccessSide | undefined> {
     const minRide = 60;
@@ -470,19 +461,20 @@ export class RentalPlanner {
       }
       return v;
     };
-    // vehicles near each other share a tree: place each stop on it once
-    const snaps = new Map<ExpansionTree, Map<string, Reach | undefined>>();
-    const snapOn = (tree: ExpansionTree, key: string, p: LatLon) => {
-      let m = snaps.get(tree);
-      if (!m) {
-        m = new Map();
-        snaps.set(tree, m);
-      }
-      if (!m.has(key)) m.set(key, tree.snap(p.lat, p.lon));
-      return m.get(key);
-    };
+    // Collect all the stops and stations needed on each shared tree before loading it.
     const bikeTrees = new TreeShare(
-      (at, budget) => this.tree(at, "bicycle", budget, false, signal),
+      (at: Pickup, budget) => {
+        const index = new Map<string, number>();
+        const targets: (MotisStop | ReturnStation)[] = [];
+        let result: ReturnType<RentalPaths> | undefined;
+        return {
+          add(key: string, p: MotisStop | ReturnStation) {
+            if (!index.has(key)) index.set(key, targets.push(p) - 1);
+            return index.get(key) as number;
+          },
+          load: () => (result ??= paths(at, "bicycle", budget, false, targets)),
+        };
+      },
       this.valhalla.bikeSpeed,
       MAX_TREES,
     );
@@ -495,23 +487,23 @@ export class RentalPlanner {
       if (!prev || arriveS < prev.arriveS)
         viaStation.set(id, { arriveS, chain: { ...c, totalS: arriveS } });
     };
-    await Promise.all(
-      chosen.map(async ({ pickup, walkS, walk: walk1 }) => {
-        const budget = maxS - walkS - 2 * SWITCH_S;
-        if (budget < minRide) return;
-        const range = rangeOf(pickup);
-        const radius = pickup.formFactor === "CAR" ? budget * CAR_SPEED : bikeRadius;
-        const stations = this.store.returnStationsNear(
-          pickup.feedId,
-          pickup.vehicleTypeId,
-          walk.point.lat,
-          walk.point.lon,
-          radius,
-        );
-        if (pickup.formFactor === "CAR") {
-          // cars: a few point-to-point times to the return stations (no free-floating end at
-          // stops: shared cars end in parking areas, which we don't know)
-          const st = stations.slice(0, 50);
+    const jobs = chosen.map(({ pickup, walkS, walk: walk1 }) => {
+      const budget = maxS - walkS - 2 * SWITCH_S;
+      if (budget < minRide) return undefined;
+      const range = rangeOf(pickup);
+      const radius = pickup.formFactor === "CAR" ? budget * CAR_SPEED : bikeRadius;
+      const stations = this.store.returnStationsNear(
+        pickup.feedId,
+        pickup.vehicleTypeId,
+        walk.point.lat,
+        walk.point.lon,
+        radius,
+      );
+      if (pickup.formFactor === "CAR") {
+        // cars: a few point-to-point times to the return stations (no free-floating end at
+        // stops: shared cars end in parking areas, which we don't know)
+        const st = stations.slice(0, 50);
+        return async () => {
           const m = await this.matrix([pickup], st, "auto", signal);
           st.forEach((s, i) => {
             const r = m[0]?.[i];
@@ -526,40 +518,48 @@ export class RentalPlanner {
               walkS + SWITCH_S + r.timeS + SWITCH_S,
             );
           });
-          return;
-        }
-        const share = bikeTrees.get(pickup, budget);
-        const tree = await share?.tree;
-        if (!share || !tree) return;
+        };
+      }
+      const share = bikeTrees.get(pickup, budget);
+      if (!share) return undefined;
+      const reachM = budget * this.valhalla.bikeSpeed * 1.2 + SHARE_TREE_M;
+      const nearbyStops =
+        pickup.returnConstraint === "NONE"
+          ? stops
+              .filter((s) => nearDistanceM(share.rep, s) <= reachM)
+              .map((stop) => ({ stop, i: share.tree.add(stop.stopId, stop) }))
+          : [];
+      const nearbyStations = stations
+        .filter((s) => nearDistanceM(share.rep, s) <= reachM)
+        .map((s) => ({ s, i: share.tree.add(`station:${s.feedId}:${s.stationId}`, s) }));
+      return async () => {
+        const batch = await share.tree.load();
+        if (!batch) return;
+        const { tree, reaches } = batch;
         const ridePath = (r: Reach, to: LatLon) =>
           sharedPath(treePath(tree, r, to), pickup, share.extraS, share.extraM, true);
-        // nothing farther than the tree can reach (crow-fly) needs a look
-        const reachM = budget * this.valhalla.bikeSpeed * 1.2 + SHARE_TREE_M;
-        if (pickup.returnConstraint === "NONE") {
-          for (const stop of stops) {
-            if (nearDistanceM(share.rep, stop) > reachM) continue;
-            const r = snapOn(tree, stop.stopId, stop);
-            if (!r || r.distM + share.extraM > range) continue;
-            if (!endsAt(pickup, stop)) continue;
-            consider(stop, {
-              pickup,
-              walk1,
-              ride: ridePath(r, stop),
-              totalS: walkS + SWITCH_S + r.timeS + share.extraS + SWITCH_S,
-            });
-          }
+        for (const { stop, i } of nearbyStops) {
+          const r = reaches[i];
+          if (!r || r.distM + share.extraM > range) continue;
+          if (!endsAt(pickup, stop)) continue;
+          consider(stop, {
+            pickup,
+            walk1,
+            ride: ridePath(r, stop),
+            totalS: walkS + SWITCH_S + r.timeS + share.extraS + SWITCH_S,
+          });
         }
-        for (const s of stations) {
-          if (nearDistanceM(share.rep, s) > reachM) continue;
-          const r = snapOn(tree, `station:${s.feedId}:${s.stationId}`, s);
+        for (const { s, i } of nearbyStations) {
+          const r = reaches[i];
           if (!r || r.distM + share.extraM > range) continue;
           reachStation(
             { pickup, walk1, ride: ridePath(r, s), station: s },
             walkS + SWITCH_S + r.timeS + share.extraS + SWITCH_S,
           );
         }
-      }),
-    );
+      };
+    });
+    await Promise.all(jobs.map((job) => job?.()));
     // from the stations on foot: estimate, then walk exactly from the useful ones
     if (viaStation.size) {
       const useful = new Map<string, { chain: Chain; arriveS: number }>();
@@ -580,13 +580,17 @@ export class RentalPlanner {
       await Promise.all(
         stations.map(async ({ chain, arriveS }) => {
           const st = chain.station as ReturnStation;
-          const t = await this.tree(st, "pedestrian", maxS - arriveS, false, signal);
+          const near = stops.filter((stop) => distanceM(st, stop) <= NEAR_STOP_M * 1.5);
+          const t = await paths(st, "pedestrian", maxS - arriveS, false, near);
           if (!t) return;
-          for (const stop of stops) {
-            if (distanceM(st, stop) > NEAR_STOP_M * 1.5) continue;
-            const r = t.snap(stop.lat, stop.lon);
+          for (const [i, stop] of near.entries()) {
+            const r = t.reaches[i];
             if (!r) continue;
-            consider(stop, { ...chain, walk2: treePath(t, r, stop), totalS: arriveS + r.timeS });
+            consider(stop, {
+              ...chain,
+              walk2: treePath(t.tree, r, stop),
+              totalS: arriveS + r.timeS,
+            });
           }
         }),
       );
@@ -691,7 +695,8 @@ export class RentalPlanner {
     pending.sort((a, b) => a.walkS - b.walkS);
     // bikes: one reverse tree per distinct point; cars: times from the group's cars
     const trees = new TreeShare(
-      (at, budget) => this.tree(at, "bicycle", budget, true, signal),
+      (at: LatLon, budget) =>
+        this.tryTree(() => this.valhalla.expansion(at, "bicycle", budget, true, signal), signal),
       this.valhalla.bikeSpeed,
       MAX_TREES,
     );
@@ -795,6 +800,7 @@ export class RentalPlanner {
     walk: WalkAccess,
     d: { targets: Map<string, DestTarget[]>; pickups: Pickup[] },
     maxS: number,
+    paths: RentalPaths,
     signal?: AbortSignal,
   ): Promise<AccessSide | undefined> {
     if (!d.targets.size) return undefined;
@@ -857,37 +863,43 @@ export class RentalPlanner {
     // The walks from the stops to the vehicles were estimates: walk them exactly before MOTIS
     // ranks anything (one small tree towards each vehicle used, the most used first). A
     // stop that is then too far, or no faster than walking, is left out.
-    const uses = new Map<Pickup, number>();
-    for (const c of best.values()) uses.set(c.pickup, (uses.get(c.pickup) ?? 0) + 1);
-    const exactTrees = new Map<Pickup, ExpansionTree>();
+    const uses = new Map<Pickup, MotisStop[]>();
+    for (const [id, c] of best) {
+      const list = uses.get(c.pickup) ?? [];
+      list.push(stopById.get(id) as MotisStop);
+      uses.set(c.pickup, list);
+    }
+    const walks = new Map<string, Path | undefined>();
     await Promise.all(
       [...uses]
-        .sort((a, b) => b[1] - a[1])
+        .sort((a, b) => b[1].length - a[1].length)
         .slice(0, 2 * MAX_TREES)
-        .map(async ([p]) => {
-          const t = await this.tree(
+        .map(async ([p, targets]) => {
+          const t = await paths(
             p,
             "pedestrian",
             (NEAR_STOP_M * 2) / this.valhalla.walkSpeed,
             true,
-            signal,
+            targets,
           );
-          if (t) exactTrees.set(p, t);
+          if (!t) return;
+          targets.forEach((stop, i) => {
+            const r = t.reaches[i];
+            walks.set(stop.stopId, r && treePath(t.tree, r, stop));
+          });
         }),
     );
     const exact = new Set<string>();
     for (const [stopId, c] of best) {
-      const t = exactTrees.get(c.pickup);
-      const stop = stopById.get(stopId);
-      if (!t || !stop) continue;
-      const r = t.snap(stop.lat, stop.lon);
+      if (!walks.has(stopId)) continue;
+      const r = walks.get(stopId);
       const totalS = r ? c.totalS - c.walk1.timeS + r.timeS : Number.POSITIVE_INFINITY;
       const w = walk.stops.get(stopId);
       if (!r || totalS > maxS || (w && ceilMinutes(w.timeS) <= ceilMinutes(totalS))) {
         best.delete(stopId);
         continue;
       }
-      best.set(stopId, { ...c, walk1: treePath(t, r, stop), totalS });
+      best.set(stopId, { ...c, walk1: r, totalS });
       exact.add(stopId);
     }
     await this.ridesAllowed(best, signal);

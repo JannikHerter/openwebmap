@@ -3,7 +3,15 @@
 // script makes for the box inside them: the packed routing tiles unpack into its tar, the map
 // has its entries and tiles' bytes (with the cells' box as its bounds).
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -112,11 +120,27 @@ open(sys.argv[1], "wb").write(ov.write_header(h) + root + meta + leaves + data)
 `,
     join(dir, "basemap.pmtiles"),
   );
-  const routing = tool("source", join(dir, "valhalla_tiles.tar"), join(dir, ".sources"), "routing");
+  // A retried transfer can replace the archive but keep its size and timestamp.
+  // Once cleanup removes the first link, corridors must find the replacement.
+  function replaceArchive(file: string, kind: string) {
+    const path = join(dir, file);
+    const pin = () => tool("source", path, join(dir, ".sources"), kind);
+    utimesSync(path, 100, 100);
+    const old = pin();
+    rmSync(path);
+    copyFileSync(old, path);
+    utimesSync(path, 100, 100);
+    const fresh = pin();
+    expect(fresh).not.toBe(old);
+    rmSync(old);
+    expect(pin()).toBe(fresh);
+    return fresh;
+  }
+  const routing = replaceArchive("valhalla_tiles.tar", "routing");
   tool("store", routing);
   tool("routing", routing, BBOX, join(dir, "lu.routing.tar.virtual"));
   tool("write", join(dir, "lu.routing.tar.virtual"), join(dir, "lu.routing.tar"));
-  const map = tool("source", join(dir, "basemap.pmtiles"), join(dir, ".sources"), "map");
+  const map = replaceArchive("basemap.pmtiles", "map");
   tool("map", map, BBOX, "7", join(dir, "lu.pmtiles.virtual"));
   tool("write", join(dir, "lu.pmtiles.virtual"), join(dir, "lu.pmtiles"));
 }, 60_000);

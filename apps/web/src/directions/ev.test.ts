@@ -1,4 +1,5 @@
 import type { ChargeLocation } from "@openwebmap/shared";
+import { EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 import { describe, expect, it } from "vitest";
 import { cumulative, type LngLat } from "../lib/geo.ts";
 import { chargingMinutes, pickCharger } from "./ev.ts";
@@ -14,6 +15,46 @@ const charger = (id: string, lon: number, kw: number, dc = true): ChargeLocation
 });
 
 describe("pickCharger", () => {
+  it("includes both ends of the window and keeps the first visit on a tie", () => {
+    const route = [...shape, ...shape.toReversed()];
+    const distances = cumulative(route);
+    const station = charger("twice", 6.96 + 20 * 0.0142, 150);
+    const first = distances[20] as number;
+    const last = distances[181] as number;
+    expect(pickCharger([station], route, distances, first, last)?.alongM).toBe(first);
+    expect(pickCharger([station], route, distances, first + 1, last)?.alongM).toBe(last);
+    expect(pickCharger([station], route, distances, first, first)?.alongM).toBe(first);
+    expect(pickCharger([station], route, distances, first + 1, first + 2)).toBeUndefined();
+  });
+
+  it("accepts exactly 1500 m of detour after a skip, but no more", () => {
+    const route: LngLat[] = [
+      [0, -1],
+      [0, 0],
+    ];
+    const distances = cumulative(route);
+    const pick = (lat: number) =>
+      pickCharger([{ ...charger("edge", 0, 150), lngLat: [0, lat] }], route, distances, 0, 120_000);
+    const limit = 1500 / EARTH_RADIUS_M / (Math.PI / 180);
+    expect(pick(limit)?.alongM).toBe(distances[1]);
+    expect(pick(limit + 1e-12)).toBeUndefined();
+  });
+
+  it("skips distant stretches even inside the search window", () => {
+    const route: LngLat[] = Array.from({ length: 5000 }, (_, i) => [6 + i * 0.001, 50.94]);
+    const distances = cumulative(route);
+    let reads = 0;
+    const counted = new Proxy(route, {
+      get(target, key) {
+        if (key !== "length") reads++;
+        return Reflect.get(target, key);
+      },
+    });
+    const stop = pickCharger([charger("near", 9, 150)], counted, distances, 100_000, 300_000);
+    expect(stop?.alongM).toBe(distances[3000]);
+    expect(reads).toBeLessThan(200);
+  });
+
   it("takes a high-power charger over a slower one further along, near the route", () => {
     const stop = pickCharger(
       [

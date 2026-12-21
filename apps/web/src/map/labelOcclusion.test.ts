@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import type { GeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type CameraView,
   cameraFrame,
@@ -7,6 +8,7 @@ import {
   type Local,
   lineHitsBlock,
   screenPointAt,
+  trackLabelOcclusion,
 } from "./labelOcclusion.ts";
 
 type Point = [number, number];
@@ -150,5 +152,163 @@ describe("screenPointAt", () => {
 
   it("has no screen point at or above the camera", () => {
     expect(at(view(80), [0, 0], 10_000)).toBeUndefined();
+  });
+});
+
+describe("label passes", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  // Looking north. At this zoom the camera is about 670 m south, 390 m up.
+  function scene(count = 40) {
+    const listeners = new Map<string, (event?: unknown) => void>();
+    const fire = (type: string, event?: unknown) => listeners.get(type)?.(event);
+    const pois = Array.from({ length: count }, (_, id) => ({
+      id,
+      source: "protomaps",
+      sourceLayer: "pois",
+      state: {},
+      geometry: { type: "Point", coordinates: [1 + id * 0.00001, 1] },
+    }));
+    const tower = {
+      id: 100,
+      properties: { kind: "building", height: 100 },
+      geometry: { type: "Polygon", coordinates: square(0.999, 0.999, 1.001, 0.9992)[0] },
+      _x: 8237,
+      _y: 8146,
+      _z: 14,
+    };
+    const features = [tower];
+    const querySourceFeatures = vi.fn(() => features);
+    const queryRenderedFeatures = vi.fn((point: unknown) =>
+      Array.isArray(point) ? [tower] : pois,
+    );
+    const setFeatureState = vi.fn();
+    const removeFeatureState = vi.fn();
+    const map = {
+      on: (type: string, fn: () => void) => listeners.set(type, fn),
+      getLayer: () => ({ minzoom: 14 }),
+      getLayoutProperty: () => "visible",
+      getTerrain: () => false,
+      getSource: () => true,
+      isMoving: () => false,
+      getCenter: () => ({ lng: 1, lat: 1 }),
+      getCanvas: () => ({ clientHeight: 800 }),
+      getZoom: () => 17,
+      getPitch: () => 60,
+      getBearing: () => 0,
+      getVerticalFieldOfView: () => 36.87,
+      project: () => ({ x: 0, y: 0 }),
+      getFeatureState: () => ({}),
+      setFeatureState,
+      removeFeatureState,
+      querySourceFeatures,
+      queryRenderedFeatures,
+    };
+    const idle = trackLabelOcclusion(map as unknown as MapLibreMap);
+    return { map, idle, fire, features, tower, pois };
+  }
+
+  it("keeps point queries for sparse views", () => {
+    vi.useFakeTimers();
+    const { map, idle } = scene(2);
+    idle(false);
+    vi.runAllTimers();
+    expect(map.querySourceFeatures).not.toHaveBeenCalled();
+    expect(map.queryRenderedFeatures).toHaveBeenCalledTimes(3);
+    expect(map.setFeatureState).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares candidates but preserves roofs, tile fragments and source-local POI IDs", () => {
+    vi.useFakeTimers();
+    const { map, idle, features, tower, pois } = scene();
+    const roof = {
+      ...tower,
+      id: 101,
+      geometry: { type: "Polygon", coordinates: square(0.99999, 0.99999, 1.000005, 1.00001)[0] },
+    };
+    features.unshift({ ...tower, _x: 8236 }, roof);
+    pois.push({
+      id: 0,
+      state: {},
+      sourceLayer: "pois",
+      source: "extra",
+      geometry: { type: "Point", coordinates: [1.0002, 1] },
+    });
+    idle(false);
+    vi.runAllTimers();
+    expect(map.querySourceFeatures).toHaveBeenCalledTimes(1);
+    expect(map.queryRenderedFeatures).toHaveBeenCalledTimes(1);
+    expect(map.setFeatureState).toHaveBeenCalledTimes(40);
+    expect(map.setFeatureState).toHaveBeenCalledWith(
+      { id: 0, source: "extra", sourceLayer: "pois" },
+      { occluded: true },
+    );
+    expect(map.setFeatureState).not.toHaveBeenCalledWith(
+      { id: 0, source: "protomaps", sourceLayer: "pois" },
+      { occluded: true },
+    );
+  });
+
+  it("keeps labels when a tower above the camera misses them on screen", () => {
+    vi.useFakeTimers();
+    const { map, idle, tower, pois } = scene();
+    tower.properties.height = 500;
+    map.queryRenderedFeatures.mockImplementation((point) => (Array.isArray(point) ? [] : pois));
+    idle(false);
+    vi.runAllTimers();
+    expect(map.setFeatureState).not.toHaveBeenCalled();
+  });
+
+  it("uses the last building scan once, checking raised parts and wall anchors against the renderer", () => {
+    vi.useFakeTimers();
+    const { map, idle, fire, tower } = scene();
+    const raised = {
+      ...tower,
+      id: 101,
+      properties: { kind: "building_part", height: 90, min_height: 80 },
+      geometry: { type: "Polygon", coordinates: square(0.99999, 0.99999, 1.000005, 1.00001)[0] },
+    };
+    const wall = {
+      ...tower,
+      id: 102,
+      geometry: { type: "Polygon", coordinates: square(1.00001, 1, 1.000015, 1.00001)[0] },
+    };
+    idle(true, [tower, raised, wall] as unknown as GeoJSONFeature[]);
+    idle(false);
+    vi.runAllTimers();
+    expect(map.querySourceFeatures).not.toHaveBeenCalled();
+    expect(map.queryRenderedFeatures).toHaveBeenCalledTimes(3);
+    expect(map.setFeatureState).toHaveBeenCalledTimes(40);
+    fire("movestart");
+    map.getFeatureState = () => ({ hasParts: true });
+    idle(false);
+    vi.runAllTimers();
+    expect(map.querySourceFeatures).toHaveBeenCalledTimes(1);
+    expect(map.setFeatureState).toHaveBeenCalledTimes(40);
+  });
+
+  it("drops interrupted setup, rechecks new tiles and clears hidden state on terrain", () => {
+    vi.useFakeTimers();
+    let time = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => (time += 8));
+    const { map, idle, fire, features, tower } = scene();
+    features.push(...Array(64).fill(tower));
+    for (const event of ["movestart", "sourcedata", "resize", "styledata", "remove"]) {
+      idle(false);
+      vi.advanceTimersToNextTimer(); // after the source query and the first batch of buildings
+      fire(event, { sourceId: "protomaps", tile: {} });
+      vi.runAllTimers();
+      expect(map.setFeatureState).not.toHaveBeenCalled();
+    }
+    idle(false);
+    vi.runAllTimers();
+    expect(map.setFeatureState).toHaveBeenCalledTimes(40);
+    map.getTerrain = () => true;
+    fire("styledata");
+    idle(false);
+    expect(map.removeFeatureState).toHaveBeenCalledTimes(2);
   });
 });

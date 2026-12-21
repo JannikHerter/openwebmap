@@ -12,7 +12,7 @@ type Ring = Point[];
  * them geometrically in the loaded tiles and mark them with feature-state `hasParts`, which
  * the extrusion layer draws flat. Yield periodically to share the work across frames.
  */
-function* matchOutlines(map: MapLibreMap): Generator<void, Set<string | number>> {
+function* matchOutlines(map: MapLibreMap) {
   const matches = new Set<string | number>();
   const features = map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "buildings" });
   yield;
@@ -28,7 +28,7 @@ function* matchOutlines(map: MapLibreMap): Generator<void, Set<string | number>>
       outlines.push(f);
     }
   }
-  if (!parts.length) return matches;
+  if (!parts.length) return { matches, features };
   const grid = indexPoints(parts);
   for (const outline of outlines) {
     if (++checked % 32 === 0) yield;
@@ -37,7 +37,7 @@ function* matchOutlines(map: MapLibreMap): Generator<void, Set<string | number>>
       matches.add(id);
     }
   }
-  return matches;
+  return { matches, features };
 }
 
 /**
@@ -45,7 +45,10 @@ function* matchOutlines(map: MapLibreMap): Generator<void, Set<string | number>>
  * and discard a partial scan on movement or a tile change. Only publish the finished set:
  * each change affects the visibility of the labels behind these buildings.
  */
-export function trackBuildingParts(map: MapLibreMap, onIdle: (changed: boolean) => void): void {
+export function trackBuildingParts(
+  map: MapLibreMap,
+  onIdle: (changed: boolean, features?: GeoJSONFeature[]) => void,
+): void {
   let stale = true;
   let cancelPending: (() => void) | undefined;
   const visible = () =>
@@ -83,13 +86,14 @@ export function trackBuildingParts(map: MapLibreMap, onIdle: (changed: boolean) 
       }
       stale = false;
       let changed = false;
-      for (const id of result.value) {
+      for (const id of result.value.matches) {
         const target = { source: BASEMAP_SOURCE, sourceLayer: "buildings", id };
         if (map.getFeatureState(target).hasParts) continue;
         map.setFeatureState(target, { hasParts: true });
         changed = true;
       }
-      onIdle(changed);
+      // The label pass needs the same footprints. MapLibre has already decoded them here.
+      onIdle(changed, result.value.features);
     }
     if (window.requestIdleCallback) {
       const idle = window.requestIdleCallback(slice, { timeout: 100 });
@@ -161,7 +165,7 @@ export function representativePoint(f: Pick<GeoJSONFeature, "geometry">): Point 
   return [x / ring.length, y / ring.length];
 }
 
-function bboxOf(polygons: Ring[][]): [number, number, number, number] {
+export function bboxOf(polygons: Ring[][]): [number, number, number, number] {
   const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const rings of polygons)
     for (const [x, y] of rings[0] ?? []) {

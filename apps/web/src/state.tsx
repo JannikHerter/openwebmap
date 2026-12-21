@@ -93,6 +93,8 @@ export interface FollowedTrack {
 export interface AppState {
   view: View;
   place?: Place;
+  /** A town label has a name and a spot, but no destination or bounds yet. */
+  pendingLabel?: Place;
   /** This card was opened from an along-route result. Back resumes the trip. */
   fromAlongRoute?: boolean;
   /** The list being resumed, or the one immediately behind a result's card in history. */
@@ -190,10 +192,12 @@ export const REACH_MINUTES = [10, 15, 30, 60] as const;
 
 export type Action =
   | { type: "home" }
+  | { type: "showLabel"; label: Place }
   /** `lookingUp`: its tags are being looked up (a tapped map label: its photos wait for them). */
   | {
       type: "showPlace";
       place: Place;
+      forLabel?: Place;
       lookingUp?: true;
       fromAlongRoute?: true;
       fromNearby?: NearbyList;
@@ -438,6 +442,7 @@ export function routeRequestKey(state: AppState): string {
 function home(state: AppState): AppState {
   const {
     place: _place,
+    pendingLabel: _label,
     fromAlongRoute: _along,
     nearbyList: _nearby,
     anchor: _anchor,
@@ -515,8 +520,21 @@ export function reducer(state: AppState, action: Action): AppState {
           ...(action.at ? { at: action.at } : {}),
         },
       };
+    case "showLabel": {
+      const { place: _place, ...rest } = state;
+      return {
+        ...rest,
+        view: "place",
+        pendingLabel: action.label,
+        fromAlongRoute: false,
+        nearbyList: undefined,
+      };
+    }
     case "showPlace": {
-      const { lookedUp: _lookedUp, lookingUp: _lookingUp, ...rest } = state;
+      // Check the tap itself, even if a later tap has the exact same name and coordinates.
+      if (action.forLabel && (state.view !== "place" || state.pendingLabel !== action.forLabel))
+        return state;
+      const { pendingLabel: _label, lookedUp: _lookedUp, lookingUp: _lookingUp, ...rest } = state;
       return {
         ...rest,
         view: "place",
@@ -901,6 +919,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case "restore": {
       const {
         place: _place,
+        pendingLabel: _label,
         anchor: _anchor,
         areaCenter: _area,
         areaFrom: _from,

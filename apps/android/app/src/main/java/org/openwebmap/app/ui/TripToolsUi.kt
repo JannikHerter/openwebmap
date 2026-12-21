@@ -20,7 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -127,9 +129,11 @@ private fun RoundTrip(vm: AppViewModel, ui: UiState, mode: TravelMode) {
 @Composable
 private fun JunctionRoute(vm: AppViewModel, mode: TravelMode) {
     val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
+    // Keep the text, but cancel any plan for the previous network.
+    val scope = key(mode) { rememberCoroutineScope() }
     var text by rememberSaveable { mutableStateOf("") }
-    var busy by rememberSaveable(mode) { mutableStateOf(false) }
+    // The job is cancelled when this screen is recreated, so don't restore its spinner.
+    var busy by remember(mode) { mutableStateOf(false) }
     var error by rememberSaveable(mode) { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
     fun plan() {
