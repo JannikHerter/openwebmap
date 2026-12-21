@@ -736,7 +736,7 @@ private fun BoxScope.TripOverlay(
         layout = layout,
         strings = vm.strings,
         onRecenter = vm::recenter,
-        onMute = vm::setMuted,
+        onVoiceMode = vm::setVoiceMode,
         onStop = vm::stopNavigation,
         onTopHeight = onTopHeight,
         onBottomHeight = onBottomHeight,
