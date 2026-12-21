@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# a PR's newer push cancels its older run. Every push to main keeps its own group and always
+# finishes: its images job publishes what update-stack.sh deploys, and budgets saves its numbers
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest

@@ -29,6 +29,12 @@ on:
 permissions:
   contents: read
 
+# a PR's newer push cancels its older run. Everything else gets a group of its own: by run, not
+# by commit, because two runs by hand on one commit can ask for different tests
+concurrency:
+  group: android-ui-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   android-ui:
     runs-on: ubuntu-latest
