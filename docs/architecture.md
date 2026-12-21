@@ -100,6 +100,22 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   Android app does the same (`core/api/Alternatives.kt`).
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
+- **The other tabs' times** come from a search of their own per tab, normally without the turns
+  (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
+  line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
+  takes 0.3 to 12 s for it, and opening the tab then uses that answer, or joins the search while
+  it runs (`sharedSearch.ts`, `fetchModeDuration`). The answer stays as long as the tab shows
+  its time, also when the car's options or the departure change: neither the time nor live
+  traffic and closures change a ride. It is gone after a refresh or a change to the stops, and a
+  change to the bike's options asks for time and route anew. Not for nearer trips (the search
+  takes about 0.1 s, and the larger answer would cost every trip across town data), not on foot
+  (with alternatives the search takes up to four times as long, and the tab's time with it),
+  not when it would start while a walk or a train connection is shown (the larger answer could
+  arrive before theirs on a slow connection), and not when the browser saves data or says the
+  connection is slow (the tab's time would come a second later). A search that is already
+  running goes on when another tab opens: starting over would delay the time by what it has
+  done so far. A time found while a walk or train was shown isn't asked for again in full
+  under the car tab: that would be a second search on every such trip.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
   the responses into the app's own model; `TransitPanel` shows itineraries (lines in their

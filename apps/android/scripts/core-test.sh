@@ -296,4 +296,6 @@ fi
 if ((${#bench[@]})); then
   exec java "${bench_jvm[@]}" -cp "$jar:src/test/resources:src/main/assets:$libs_cp" "${bench[@]}"
 fi
-exec java -cp "$jar:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"
+# assertions on, as in Gradle's test task: they also turn on kotlinx.coroutines' debug mode,
+# which rethrows a copy of an exception that crosses withContext
+exec java -ea -cp "$jar:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"

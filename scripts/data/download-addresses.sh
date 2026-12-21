@@ -22,6 +22,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DIR="${ADDRESSES_DIR:-$ROOT/data/addresses}"
+# The converter's temporary duplicate index can outgrow a RAM-backed /tmp.
+# It is unlinked as soon as SQLite opens it and freed when that process ends.
+export SQLITE_TMPDIR="$DIR"
 MAX_AGE_DAYS="${ADDRESSES_MAX_AGE_DAYS:-30}"
 CONVERT="$ROOT/apps/geocoder/addresses/convert.ts"
 PARSERS="$ROOT/apps/geocoder/addresses/registers.ts"

@@ -541,11 +541,20 @@ pub fn rev_cell(x: u32, y: u32) -> u32 {
     (x << REV_ZOOM) | y
 }
 
+/// Offline regions reuse this level of the text index's location grid.
+pub const OFFLINE_ZOOM: u32 = 12;
+
 /// Cell levels with an index term (`g` field) for location-biased candidate retrieval.
-pub const CELL_LEVELS: [u32; 5] = [4, 7, 10, 12, 14];
+pub const CELL_LEVELS: [u32; 5] = [4, 7, 10, OFFLINE_ZOOM, 14];
 
 pub fn cell_term(z: u32, x: u32, y: u32) -> String {
     format!("{z}/{x}/{y}")
+}
+
+/// A street has house numbers in this cell, but its own point lies elsewhere.
+/// A different prefix keeps them out of online search's location bias.
+pub fn house_cell_term(x: u32, y: u32) -> String {
+    format!("h{OFFLINE_ZOOM}/{x}/{y}")
 }
 
 #[derive(Serialize, Deserialize, Default, Debug)]
@@ -567,6 +576,9 @@ pub struct Meta {
     /// streets in hnstreets.bin
     #[serde(default)]
     pub hn_streets: u64,
+    /// Zoom of the extra `g` terms for offline cuts. Older indexes have only street points.
+    #[serde(default)]
+    pub offline_zoom: u32,
     pub parts: u64,
     pub strings: u64,
     #[serde(default)]
