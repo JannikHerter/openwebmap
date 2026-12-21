@@ -6,7 +6,7 @@ import { distanceM, type LngLat } from "./lib/geo.ts";
 import { t } from "./lib/i18n.ts";
 import { incomingFromSearch, parseNavigationUri } from "./lib/incoming.ts";
 import { lazyNamed } from "./lib/lazy.ts";
-import { useStored } from "./lib/storage.ts";
+import { readStored, useStored } from "./lib/storage.ts";
 import {
   type HistorySnapshot,
   pageKey,
@@ -306,7 +306,9 @@ function SearchBar() {
         }
         onChange={(p) => {
           if (!p) return;
-          setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
+          if (readStored("remember-recent", true)) {
+            setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
+          }
           dispatch({ type: "showPlace", place: p });
         }}
         // around the place the query named ("in Köln") or the user ("near me"), else the

@@ -678,6 +678,8 @@
   "androidAppHint": "Kaarten, routes en navigatie, ook offline en met Android Auto. Voor Android 8.0 of nieuwer; de download komt van GitHub.",
   "androidDownload": "App downloaden (APK)",
   "yourData": "Je gegevens",
+  "rememberRecent": "Recente plaatsen onthouden",
+  "rememberRecentHint": "Bewaar de plaatsen die je kiest in de zoekresultaten in deze browser. Als je dit uitzet, blijven eerdere plaatsen staan.",
   "dataHint": "Bewaarde plaatsen staan alleen in deze browser. Exporteer ze als back-up of om ze naar een ander apparaat of andere app over te zetten.",
   "exportGeoJSON": "Bewaarde plaatsen exporteren (GeoJSON)",
   "exportGPX": "Bewaarde plaatsen exporteren (GPX)",

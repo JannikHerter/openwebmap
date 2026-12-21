@@ -23,8 +23,9 @@ import { MAX_SAVED } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 import { QrDialog } from "./QrDialog.tsx";
 
-/** Backup/transfer of saved places as files (there is no account to sync them). */
+/** Recent searches and backup/transfer of saved places in this browser. */
 function DataSettings() {
+  const [rememberRecent, setRememberRecent] = useStored("remember-recent", true);
   const [saved, setSaved] = useStored<Place[]>("saved", []);
   const [message, setMessage] = useState<string | undefined>();
   const [transfer, setTransfer] = useState<string>();
@@ -108,6 +109,18 @@ function DataSettings() {
           {message}
         </p>
       ) : null}
+      <label className="settings-option">
+        <input
+          type="checkbox"
+          checked={rememberRecent}
+          aria-describedby="remember-recent-hint"
+          onChange={(e) => setRememberRecent(e.target.checked)}
+        />
+        <span>{t("rememberRecent")}</span>
+      </label>
+      <p className="hint" id="remember-recent-hint">
+        {t("rememberRecentHint")}
+      </p>
     </fieldset>
   );
 }

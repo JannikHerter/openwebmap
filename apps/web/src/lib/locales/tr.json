@@ -678,6 +678,8 @@
   "androidAppHint": "Harita, yol tarifi ve navigasyon, çevrim dışı ve Android Auto ile de. Android 8.0 veya daha yeni sürümler için; indirme GitHub'dan yapılır.",
   "androidDownload": "Uygulamayı indir (APK)",
   "yourData": "Verileriniz",
+  "rememberRecent": "Son yerleri hatırla",
+  "rememberRecentHint": "Arama sonuçlarından seçtiğiniz yerleri bu tarayıcıda saklayın. Bu seçeneği kapattığınızda önceki kayıtlar silinmez.",
   "dataHint": "Kayıtlı yerler yalnızca bu tarayıcıda saklanır. Yedek almak veya başka bir cihaza ya da uygulamaya taşımak için dışa aktarın.",
   "exportGeoJSON": "Kayıtlı yerleri dışa aktar (GeoJSON)",
   "exportGPX": "Kayıtlı yerleri dışa aktar (GPX)",

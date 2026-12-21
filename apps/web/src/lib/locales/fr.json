@@ -678,6 +678,8 @@
   "androidAppHint": "Cartes, itinéraires et navigation, aussi hors ligne et avec Android Auto. Pour Android 8.0 ou plus récent ; le téléchargement vient de GitHub.",
   "androidDownload": "Télécharger l'application (APK)",
   "yourData": "Vos données",
+  "rememberRecent": "Mémoriser les lieux récents",
+  "rememberRecentHint": "Conserver dans ce navigateur les lieux choisis dans les résultats de recherche. Les lieux précédents restent dans la liste si vous désactivez cette option.",
   "dataHint": "Les lieux enregistrés ne sont stockés que dans ce navigateur. Exportez-les comme sauvegarde ou pour les déplacer vers un autre appareil ou une autre application.",
   "exportGeoJSON": "Exporter les lieux enregistrés (GeoJSON)",
   "exportGPX": "Exporter les lieux enregistrés (GPX)",
