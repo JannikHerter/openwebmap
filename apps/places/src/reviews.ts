@@ -4,7 +4,7 @@ import { distanceM } from "@openwebmap/shared/geo";
 import { regionWithMargin } from "./region.ts";
 
 /**
- * Open reviews from Mangrove (mangrove.reviews, CC BY 4.0). Reviews of places use `geo:`
+ * Open reviews from Mangrove (mangrove.reviews). Reviews of places use `geo:`
  * subjects (coordinates, name and uncertainty), so we keep those at the place and named
  * alike, or those that name its OSM object. They come from a copy of the region's reviews
  * (ReviewMirror) or, while it isn't loaded, from a search by name. Fetched here, so browsers
@@ -38,6 +38,7 @@ export interface MangroveReview {
     iat?: number;
     action?: string;
     metadata?: {
+      license?: unknown;
       nickname?: string;
       osm_id?: string;
       /** Written by a program (e.g. the "Review Summarizer" bot), not by a visitor. */
@@ -75,6 +76,14 @@ export function geoSubject(sub: string): { lat: number; lon: number } | undefine
 
 const clean = (text: unknown, max: number) =>
   typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, max) : undefined;
+
+/** https://open-reviews.net/standard/ allows these three. Only an absent licence defaults. */
+function reviewLicense(id: unknown): string | undefined {
+  if (id === undefined || id === "CC-BY-4.0") return "CC BY 4.0";
+  if (id === "CC-BY-SA-4.0") return "CC BY-SA 4.0";
+  if (id === "CC-BY-SA-3.0") return "CC BY-SA 3.0";
+  return undefined;
+}
 
 const fold = (s: string) =>
   s
@@ -141,25 +150,33 @@ export function selectReviews(
     const near = at !== undefined && distanceM([at.lon, at.lat], [q.lon, q.lat]) <= MAX_DISTANCE_M;
     // near and named alike: the café next door with a similar name isn't this place
     if (!byOsm && !(near && sameName(subjectName(sub), [q.name, q.altName], q.city))) continue;
+    const license = reviewLicense(p.metadata?.license);
+    if (!license) continue;
     const rating = typeof p.rating === "number" ? Math.max(0, Math.min(100, p.rating)) : undefined;
     const review: PlaceReview & { affiliated: boolean } = {
+      license,
       affiliated: flag(p.metadata?.is_affiliated),
     };
+    if (r.signature)
+      review.url = `https://mangrove.reviews/list?signature=${encodeURIComponent(r.signature)}`;
     if (rating !== undefined) review.rating = rating;
     const opinion = clean(p.opinion, 600);
     if (opinion) review.opinion = opinion;
     const nickname = clean(p.metadata?.nickname, 40);
     if (nickname) review.nickname = nickname;
+    if (opinion !== p.opinion || nickname !== p.metadata?.nickname || rating !== p.rating)
+      review.modified = true;
     if (typeof p.iat === "number") review.date = new Date(p.iat * 1000).toISOString();
     if (review.rating !== undefined || review.opinion) found.push(review);
   }
   found.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
   const rated = found.filter((r) => r.rating !== undefined && !r.affiliated);
+  const reviews = found.slice(0, 10).map(({ affiliated: _a, ...r }) => r);
   const result: ReviewsResponse = {
-    reviews: found.slice(0, 10).map(({ affiliated: _a, ...r }) => r),
+    reviews,
     count: found.length,
     source: "Mangrove Reviews",
-    license: "CC BY 4.0",
+    license: [...new Set(reviews.map((r) => r.license))].join(", ") || "CC BY 4.0",
   };
   if (rated.length)
     result.average = rated.reduce((sum, r) => sum + (r.rating ?? 0), 0) / rated.length;

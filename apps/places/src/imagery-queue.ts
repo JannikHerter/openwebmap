@@ -1,0 +1,149 @@
+/** Waiting for an imagery publisher: whose turn it is, and who shares a request. */
+
+export interface PublisherQueueOptions {
+  concurrency: number;
+  ratePerSecond: number;
+  burst: number;
+  /** With this many waiting the next one is refused. */
+  maxQueue: number;
+  /** How long one may wait before it is refused. */
+  maxWaitMs: number;
+  now: () => number;
+}
+
+export interface Turn {
+  /** True: ask the publisher now, then call `done`. False: refused, or left. */
+  granted: Promise<boolean>;
+  /** Gives up the place in the queue; false when it is over already (granted or refused). */
+  leave: () => boolean;
+}
+
+/**
+ * Turns to ask one publisher, first come, first served: at most `concurrency` at a time and
+ * `ratePerSecond` on average (token bucket, bursts up to `burst`). Only a granted turn uses a
+ * slot and a token: one that leaves before costs the others nothing.
+ */
+export class PublisherQueue {
+  private readonly opts: PublisherQueueOptions;
+  /** In the order they came, so the first deadline is first too. */
+  private readonly waiting: Array<{ deadline: number; answer: (granted: boolean) => void }> = [];
+  private tokens: number;
+  private updatedAt: number;
+  private active = 0;
+  private failures = 0;
+  private pausedUntil = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(options: PublisherQueueOptions) {
+    this.opts = options;
+    this.tokens = options.burst;
+    this.updatedAt = options.now();
+  }
+
+  /** After 5 failures in a row nobody gets a turn for a minute. */
+  get paused(): boolean {
+    return this.opts.now() < this.pausedUntil;
+  }
+
+  wait(): Turn {
+    let leave = () => false;
+    const granted = new Promise<boolean>((answer) => {
+      if (this.waiting.length >= this.opts.maxQueue) {
+        answer(false);
+        return;
+      }
+      const place = { deadline: this.opts.now() + this.opts.maxWaitMs, answer };
+      this.waiting.push(place);
+      leave = () => {
+        const at = this.waiting.indexOf(place);
+        if (at < 0) return false;
+        this.waiting.splice(at, 1);
+        answer(false);
+        return true;
+      };
+      this.advance();
+    });
+    return { granted, leave };
+  }
+
+  /** Ends a granted turn; `ok` is false when the publisher failed. */
+  done(ok: boolean): void {
+    this.active -= 1;
+    this.failures = ok ? 0 : this.failures + 1;
+    if (this.failures >= 5) {
+      this.pausedUntil = this.opts.now() + 60_000;
+      this.failures = 0;
+    }
+    this.advance();
+  }
+
+  /** Answers everyone whose turn (or deadline) has come and sets a timer for the next one. */
+  private advance(): void {
+    clearTimeout(this.timer);
+    const { concurrency, ratePerSecond, burst } = this.opts;
+    const now = this.opts.now();
+    const paused = now < this.pausedUntil;
+    this.tokens = Math.min(burst, this.tokens + ((now - this.updatedAt) / 1000) * ratePerSecond);
+    this.updatedAt = now;
+    for (let first = this.waiting[0]; first; first = this.waiting[0]) {
+      const slot = !paused && this.active < concurrency;
+      const granted = slot && this.tokens >= 1;
+      if (granted) {
+        this.tokens -= 1;
+        this.active += 1;
+      } else if (!paused && now < first.deadline) {
+        // without a slot the next `done` looks again
+        const tokenMs = slot ? ((1 - this.tokens) / ratePerSecond) * 1000 : Infinity;
+        const waitMs = Math.ceil(Math.min(tokenMs, first.deadline - now));
+        this.timer = setTimeout(() => this.advance(), waitMs);
+        return;
+      }
+      this.waiting.shift();
+      first.answer(granted);
+    }
+  }
+}
+
+export interface Work<T> {
+  result: Promise<T>;
+  /** Called when nobody waits for the result any more: true when the work ends with that. */
+  leave: () => boolean;
+}
+
+/** Work that everyone who asks for the same key shares, until the last of them has left. */
+export class SharedWork<T> {
+  private readonly running = new Map<string, Work<T> & { callers: number }>();
+
+  /** The result for `key`, from `start` unless it is on its way; undefined once `signal` aborts. */
+  async join(
+    key: string,
+    signal: AbortSignal | undefined,
+    start: () => Work<T>,
+  ): Promise<T | undefined> {
+    if (signal?.aborted) return undefined;
+    const work = this.running.get(key) ?? this.begin(key, start());
+    work.callers += 1;
+    return new Promise((resolve, reject) => {
+      const left = () => {
+        resolve(undefined);
+        work.callers -= 1;
+        // at once: whoever asks next starts anew instead of sharing what ended
+        if (work.callers === 0 && work.leave()) this.end(key, work);
+      };
+      signal?.addEventListener("abort", left, { once: true });
+      work.result.then(resolve, reject).finally(() => signal?.removeEventListener("abort", left));
+    });
+  }
+
+  private begin(key: string, started: Work<T>) {
+    const work = { ...started, callers: 0 };
+    this.running.set(key, work);
+    const over = () => this.end(key, work);
+    work.result.then(over, over);
+    return work;
+  }
+
+  private end(key: string, work: Work<T>): void {
+    if (this.running.get(key) === work) this.running.delete(key);
+  }
+}

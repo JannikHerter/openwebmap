@@ -28,6 +28,9 @@ data class PlaceReview(
     val opinion: String? = null,
     val nickname: String? = null,
     val date: String? = null,
+    val license: String? = null,
+    val url: String? = null,
+    val modified: Boolean = false,
 )
 
 @Serializable
