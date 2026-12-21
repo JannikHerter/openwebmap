@@ -9,7 +9,9 @@ export interface SharedDirections {
 
 export type TripImport = SharedDirections | "unsupported";
 
-const DIRECTIONS = /^https?:\/\/(?:(?:www|maps)\.)?google\.com\/maps\/dir\/?(?:[?#].*)?$/i;
+// Includes /maps/dir/A/B/@lat,lon,14z, which has no documented fields: "unsupported", where the
+// map centre it ends with would otherwise pass for the shared spot.
+const DIRECTIONS = /^https?:\/\/(?:(?:www|maps)\.)?google\.com\/maps\/dir(?:[/?#]|$)/i;
 
 /** Only explicit directions fields. Never follow a link or silently drop a stop. */
 export function sharedDirections(link: string): TripImport | undefined {

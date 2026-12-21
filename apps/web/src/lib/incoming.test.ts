@@ -150,6 +150,9 @@ describe("parseShared", () => {
       const link = `https://www.google.com/maps/dir/?api=1&${fields}`;
       expect(parseShared(link, link, "")).toEqual({ trip: "unsupported" });
     }
+    // the browser's address of a trip: not a pin at the centre of its map
+    const path = "https://www.google.com/maps/dir/Bonn/Berlin+Zoo/@52.51,13.37,14z/data=!3e2";
+    expect(parseShared("", path, "")).toEqual({ trip: "unsupported" });
   });
 });
 

@@ -165,7 +165,7 @@ export function parseShared(
 const SHARE_KEYS = ["share_title", "share_text", "share_url"];
 
 /** A link to this app's page (`origin`) among what was shared: opened as it is. */
-function ownLink(text: string, link: string, origin: string): URL | undefined {
+export function ownLink(text: string, link: string, origin: string): URL | undefined {
   // a link in a sentence ("… (https://…#k=…).") ends before the punctuation: the app's links
   // (ids, keys, packed places) don't end in any
   const inText = (text.match(URL_IN_TEXT) ?? []).map((l) => l.replace(/[)\].,;:!?'"»]+$/, ""));

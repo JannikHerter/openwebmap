@@ -247,7 +247,9 @@ fun coordinatesInLink(link: String): LngLat? {
 }
 
 private val URL_IN_TEXT = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
-private val MAPS_DIRECTIONS = Regex("""https?://(?:(?:www|maps)\.)?google\.com/maps/dir/?(?:[?#].*)?""", RegexOption.IGNORE_CASE)
+// Includes /maps/dir/A/B/@lat,lon,14z, which has no documented fields: unsupported, where the
+// map centre it ends with would otherwise pass for the shared spot.
+private val MAPS_DIRECTIONS = Regex("""https?://(?:(?:www|maps)\.)?google\.com/maps/dir(?:[/?#].*)?""", RegexOption.IGNORE_CASE)
 
 /** The phone's directions editor allows this many intermediate stops. */
 const val MAX_VIA_STOPS = 8

@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
-import { parseShared } from "../lib/incoming.ts";
+import { ownLink, parseShared } from "../lib/incoming.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { routePosition } from "../nav/gps.ts";
@@ -572,6 +572,13 @@ export function PlaceInput({
             choice.current++;
             // Handle a pasted link before the typeahead can send it to the geocoder.
             if (/https?:\/\//i.test(e.target.value)) {
+              const own = ownLink(e.target.value, "", window.location.origin);
+              if (own) {
+                // a full load, like opening it (shareTarget.ts)
+                window.history.pushState(null, "", own);
+                window.location.reload();
+                return;
+              }
               const shared = parseShared("", e.target.value, "");
               if (shared && "trip" in shared) {
                 dispatch({ type: "importDirections", trip: shared.trip });
