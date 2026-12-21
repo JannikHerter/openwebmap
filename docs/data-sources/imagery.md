@@ -6,7 +6,8 @@ agencies — open data, no Esri/Google/Bing. The browser never contacts them: it
 publisher whose area contains the tile, fetches it from their WMTS/WMS and caches it.
 
 Code: `apps/places/src/imagery.ts` (source list, tile → source, URL building),
-`apps/places/src/imagery-cache.ts` (disk cache + rate limits),
+`apps/places/src/imagery-cache.ts` (disk cache), `apps/places/src/imagery-queue.ts` (the queue
+and rate limits per publisher),
 `apps/web/src/map/style.ts` (hybrid style), `apps/web/src/ui/LayersPanel.tsx` (picker, credit line).
 Zoom 11–19 shows the orthophotos (see Sources), zoom 5–10 a Sentinel-2 mosaic of Europe
 (next section).
@@ -156,7 +157,12 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   and 10 requests/s on average with bursts of 40 (`IMAGERY_UPSTREAM_RPS`, token bucket).
   Requests wait up to 10 s for a slot, then get 503 (also when 200 are waiting) — so a client
   scraping through us can't flood a state WMS. After 5 failures in a row a publisher is paused
-  for a minute. Concurrent requests for the same tile share one upstream fetch.
+  for a minute. Concurrent requests for the same tile share one upstream fetch. Turns go in
+  the order the tiles were asked for.
+- **Dropped tiles**: zooming or panning on, the map aborts the tiles it no longer needs, and
+  Caddy passes that on by closing its connection to the service. A tile whose last client has
+  gone leaves the queue without using a request of the publisher's budget, so the tiles on the
+  screen are next. Once the publisher was asked, the tile is fetched and cached anyway.
 - **Privacy**: only our User-Agent (`PLACES_USER_AGENT`) is sent upstream — no client IP,
   cookies, referrer or other headers.
 - **Attribution**: `GET /v1/imagery/sources?bbox=w,s,e,n&zoom=z[&tilted=1]` lists the publishers in a

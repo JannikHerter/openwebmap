@@ -654,6 +654,7 @@
     <string name="reviews">Avis</string>
     <string name="writeReview">Écrire un avis</string>
     <string name="reviewThanks">Merci – votre avis est publié.</string>
+    <string name="reviewModified">Modifié pour l’affichage</string>
     <string name="reviewAverage">%1$s sur 5 étoiles</string>
     <string name="reviewStar1">1 étoile</string>
     <string name="reviewStarsN">%1$s étoiles</string>

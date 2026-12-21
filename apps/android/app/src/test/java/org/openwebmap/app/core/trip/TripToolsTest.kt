@@ -46,13 +46,13 @@ class TripToolsTest {
     }
 
     // two "12"s in different towns; the trip near Utrecht uses the near one
-    private val junctions = listOf(
+    private val junctions = indexJunctions(listOf(
         Junction(LngLat(5.1, 52.09), "12"),
         Junction(LngLat(6.5, 52.5), "12"),
         Junction(LngLat(5.12, 52.1), "45"),
         Junction(LngLat(5.15, 52.11), "07"),
         Junction(LngLat(4.0, 51.0), "07"),
-    )
+    ))
 
     @Test
     fun `reads junction numbers as people write them`() {

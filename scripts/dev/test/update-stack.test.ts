@@ -2,7 +2,8 @@
 // origin, OWM_STACK_MAIN), a stub `docker` (first on PATH) that keeps the stack's state in
 // files, and a local HTTP server as the gateway that wait-stack.sh asks. The stack runs two of
 // our services, places and the gateway, at commit A; origin/main is at B.
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   existsSync,
@@ -235,6 +236,24 @@ describe("update-stack.sh", () => {
     expect(r.out).toContain("has uncommitted changes");
     expect(git(main, "rev-parse", "HEAD")).toBe(commitA);
     expect(existsSync(join(tmp, "stub/calls"))).toBe(false);
+  });
+
+  it.each(["relative", "absolute"])("refuses a running data script (%s path)", async (path) => {
+    const script = "scripts/data/download.sh";
+    write(join(main, script), "read -r line\n");
+    const child =
+      path === "relative"
+        ? spawn("bash", [script], { cwd: main })
+        : spawn("bash", [join(main, script)], { cwd: tmp });
+    await once(child, "spawn");
+    try {
+      const r = await run();
+      expect(r.code, r.out).toBe(2);
+      expect(r.out).toContain(`a data script of the main checkout runs (pid ${child.pid}:`);
+      expect(git(main, "rev-parse", "HEAD")).toBe(commitA);
+    } finally {
+      child.stdin.end("\n");
+    }
   });
 
   it("keeps the old version when the new one can't read the data, and says what to run", async () => {

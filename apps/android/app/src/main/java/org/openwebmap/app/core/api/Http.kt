@@ -17,9 +17,10 @@ interface Http {
 
     /**
      * Pin a cached request to the gateway used for the lookup. A client with a fixed
-     * gateway can use its ordinary requests.
+     * gateway can use its ordinary requests. With [preferAsync], a place card can
+     * accept a 202 while the server is still looking for more photos.
      */
-    suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String): HttpResponse = get(path, query)
+    suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean = false): HttpResponse = get(path, query)
     suspend fun postJsonToServer(path: String, body: String, server: String): HttpResponse = postJsonToServer(path, body)
 
     /**

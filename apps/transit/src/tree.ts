@@ -221,9 +221,147 @@ function segmentM(la0: number, lo0: number, la1: number, lo1: number): number {
   return Math.sqrt(dx * dx + dy * dy);
 }
 
-export class ExpansionTree {
+/** Just the predecessor chains and geometry needed to draw paths after snapping. */
+export class TreePaths {
   readonly origin: LatLon;
   readonly reverse: boolean;
+  readonly pred: Int32Array;
+  /** Edge i's coordinates are coords[2*off[i] .. 2*off[i+1]) as lat, lon. */
+  readonly off: Int32Array;
+  readonly coords: Float64Array;
+  /** Per coordinate: metres from the start of its edge. Per edge: its length. */
+  protected readonly cum: Float32Array;
+  protected readonly len: Float32Array;
+  /** Edges that start at the origin: the origin's fraction along them. */
+  readonly originFrac: Float32Array;
+
+  protected constructor(origin: LatLon, reverse: boolean, off: Int32Array, coords: Float64Array) {
+    this.origin = origin;
+    this.reverse = reverse;
+    this.off = off;
+    this.coords = coords;
+    this.pred = new Int32Array(off.length - 1);
+    this.originFrac = new Float32Array(off.length - 1).fill(-1);
+    this.cum = new Float32Array(coords.length / 2);
+    this.len = new Float32Array(off.length - 1);
+  }
+
+  protected edgeLength(i: number): number {
+    return this.len[i] as number;
+  }
+
+  /**
+   * Copy just the predecessor chains to the given points. Shared edges count once.
+   * The returned index maps a reach's edge to its new number. Never keep a view into
+   * the full tree or any extra properties of origin (e.g. a vehicle's rental details).
+   */
+  subset(reaches: (Reach | undefined)[], maxBytes: number) {
+    let bytes = 4; // off's final sentinel
+    if (bytes > maxBytes) return;
+    const index = new Map<number, number>();
+    let points = 0;
+    for (const r of reaches) {
+      if (!r) continue;
+      for (let e = r.edge; e >= 0 && !index.has(e); e = this.pred[e] as number) {
+        const n = (this.off[e + 1] as number) - (this.off[e] as number);
+        bytes += 16 + n * 20; // pred, off, len, originFrac and (lat, lon, cum)
+        if (bytes > maxBytes) return;
+        points += n;
+        index.set(e, index.size);
+      }
+    }
+    const { lat, lon } = this.origin;
+    const tree = new TreePaths(
+      { lat, lon },
+      this.reverse,
+      new Int32Array(index.size + 1),
+      new Float64Array(points * 2),
+    );
+    let at = 0;
+    for (const [e, i] of index) {
+      tree.pred[i] = index.get(this.pred[e] as number) ?? -1;
+      tree.originFrac[i] = this.originFrac[e] as number;
+      tree.len[i] = this.len[e] as number;
+      const a = this.off[e] as number;
+      const b = this.off[e + 1] as number;
+      tree.coords.set(this.coords.subarray(2 * a, 2 * b), 2 * at);
+      tree.cum.set(this.cum.subarray(a, b), at);
+      at += b - a;
+      tree.off[i + 1] = at;
+    }
+    return { tree, index, bytes };
+  }
+
+  /** Coordinates of the part of edge i between fractions f0 and f1 (f0 <= f1), in edge order. */
+  private slice(i: number, f0: number, f1: number): Array<[number, number]> {
+    const c = this.coords;
+    const pts: Array<[number, number]> = [];
+    const total = this.edgeLength(i);
+    const a0 = f0 * total;
+    const a1 = f1 * total;
+    let along = 0;
+    const s0 = this.off[i] as number;
+    const s1 = (this.off[i + 1] as number) - 1;
+    for (let s = s0; s < s1; s++) {
+      const la0 = c[2 * s] as number;
+      const lo0 = c[2 * s + 1] as number;
+      const la1 = c[2 * s + 2] as number;
+      const lo1 = c[2 * s + 3] as number;
+      const len = (this.cum[s + 1] as number) - (this.cum[s] as number);
+      const segEnd = along + len;
+      const lerp = (a: number): [number, number] => {
+        const t = len > 0 ? (a - along) / len : 0;
+        return [la0 + t * (la1 - la0), lo0 + t * (lo1 - lo0)];
+      };
+      if (segEnd >= a0 && along <= a1) {
+        if (pts.length === 0) pts.push(lerp(Math.max(a0, along)));
+        pts.push(lerp(Math.min(a1, segEnd)));
+      }
+      along = segEnd;
+    }
+    if (pts.length === 0) {
+      pts.push([c[2 * s0] as number, c[2 * s0 + 1] as number]);
+    }
+    return pts;
+  }
+
+  /**
+   * The path between the origin and a reached point, always in travel direction: forward
+   * trees from the origin to the point, reverse trees from the point to the origin. Starts
+   * and ends with the exact points (origin, point).
+   */
+  path(reach: Reach, point: LatLon): Array<[number, number]> {
+    const chain: number[] = [];
+    for (let e = reach.edge; e >= 0; e = this.pred[e] as number) {
+      chain.push(e);
+      if (chain.length > 100_000) break; // never loops in a valid tree; just in case
+    }
+    const pieces: Array<Array<[number, number]>> = [];
+    // chain[0] = the edge with the point, chain[last] = the edge at the origin. Built from the
+    // origin to the point (the geometry's direction), reversed for reverse trees at the end.
+    for (let k = 0; k < chain.length; k++) {
+      const e = chain[k] as number;
+      const isPoint = k === 0;
+      const isOrigin = k === chain.length - 1;
+      const of = this.originFrac[e] as number;
+      const f0 = isOrigin ? Math.max(of, 0) : 0;
+      const f1 = isPoint ? reach.frac : 1;
+      if (isPoint && isOrigin && f0 > f1) {
+        // origin and point on the same edge, the point behind the origin
+        pieces.push(this.slice(e, f1, f0).reverse());
+      } else pieces.push(this.slice(e, Math.min(f0, f1), Math.max(f0, f1)));
+    }
+    pieces.reverse();
+    const out: Array<[number, number]> = [[this.origin.lat, this.origin.lon]];
+    for (const piece of pieces) for (const q of piece) out.push(q);
+    out.push([point.lat, point.lon]);
+    if (this.reverse) out.reverse();
+    // drop repeated points
+    return out.filter((q, i) => i === 0 || q[0] !== out[i - 1]?.[0] || q[1] !== out[i - 1]?.[1]);
+  }
+}
+
+export class ExpansionTree extends TreePaths {
   readonly n: number;
   /** Seconds at the start / end of each edge's geometry (see class comment). */
   readonly tA: Float32Array;
@@ -231,15 +369,6 @@ export class ExpansionTree {
   /** Metres from the origin at the start / end of the edge. */
   readonly dA: Float32Array;
   readonly dB: Float32Array;
-  readonly pred: Int32Array;
-  /** Edge i's coordinates are coords[2*off[i] .. 2*off[i+1]) as lat, lon. */
-  readonly off: Int32Array;
-  readonly coords: Float64Array;
-  /** Per coordinate: metres from the start of its edge. Per edge: its length. */
-  private readonly cum: Float32Array;
-  private readonly len: Float32Array;
-  /** Edges that start at the origin: the origin's fraction along them. */
-  readonly originFrac: Float32Array;
   /** Walking speed for the snap distance (m/s). */
   private readonly snapSpeed: number;
 
@@ -250,8 +379,7 @@ export class ExpansionTree {
     snapSpeed: number,
   ) {
     const x = "features" in input ? compactFromGeoJson(input) : input;
-    this.origin = origin;
-    this.reverse = reverse;
+    super(origin, reverse, x.off, x.coords);
     this.snapSpeed = snapSpeed;
     const n = x.n;
     this.n = n;
@@ -259,13 +387,6 @@ export class ExpansionTree {
     this.tB = new Float32Array(n);
     this.dA = new Float32Array(n);
     this.dB = new Float32Array(n);
-    this.pred = new Int32Array(n);
-    this.off = x.off;
-    this.coords = x.coords;
-    this.originFrac = new Float32Array(n).fill(-1);
-    const total = this.coords.length / 2;
-    this.cum = new Float32Array(total);
-    this.len = new Float32Array(n);
     const c = this.coords;
     for (let i = 0; i < n; i++) {
       let along = 0;
@@ -391,10 +512,6 @@ export class ExpansionTree {
     return best.frac;
   }
 
-  private edgeLength(i: number): number {
-    return this.len[i] as number;
-  }
-
   private closestOnEdge(i: number, lat: number, lon: number): { frac: number; distM: number } {
     const c = this.coords;
     const kx = metresPerDegLon(lat);
@@ -516,73 +633,5 @@ export class ExpansionTree {
     const a = this.cum[seg] as number;
     const b = this.cum[seg + 1] as number;
     return (a + t * (b - a)) / total;
-  }
-
-  /** Coordinates of the part of edge i between fractions f0 and f1 (f0 <= f1), in edge order. */
-  private slice(i: number, f0: number, f1: number): Array<[number, number]> {
-    const c = this.coords;
-    const pts: Array<[number, number]> = [];
-    const total = this.edgeLength(i);
-    const a0 = f0 * total;
-    const a1 = f1 * total;
-    let along = 0;
-    const s0 = this.off[i] as number;
-    const s1 = (this.off[i + 1] as number) - 1;
-    for (let s = s0; s < s1; s++) {
-      const la0 = c[2 * s] as number;
-      const lo0 = c[2 * s + 1] as number;
-      const la1 = c[2 * s + 2] as number;
-      const lo1 = c[2 * s + 3] as number;
-      const len = (this.cum[s + 1] as number) - (this.cum[s] as number);
-      const segEnd = along + len;
-      const lerp = (a: number): [number, number] => {
-        const t = len > 0 ? (a - along) / len : 0;
-        return [la0 + t * (la1 - la0), lo0 + t * (lo1 - lo0)];
-      };
-      if (segEnd >= a0 && along <= a1) {
-        if (pts.length === 0) pts.push(lerp(Math.max(a0, along)));
-        pts.push(lerp(Math.min(a1, segEnd)));
-      }
-      along = segEnd;
-    }
-    if (pts.length === 0) {
-      pts.push([c[2 * s0] as number, c[2 * s0 + 1] as number]);
-    }
-    return pts;
-  }
-
-  /**
-   * The path between the origin and a reached point, always in travel direction: forward
-   * trees from the origin to the point, reverse trees from the point to the origin. Starts
-   * and ends with the exact points (origin, point).
-   */
-  path(reach: Reach, point: LatLon): Array<[number, number]> {
-    const chain: number[] = [];
-    for (let e = reach.edge; e >= 0; e = this.pred[e] as number) {
-      chain.push(e);
-      if (chain.length > 100_000) break; // never loops in a valid tree; just in case
-    }
-    const pieces: Array<Array<[number, number]>> = [];
-    // chain[0] = the edge with the point, chain[last] = the edge at the origin. Built from the
-    // origin to the point (the geometry's direction), reversed for reverse trees at the end.
-    for (let k = 0; k < chain.length; k++) {
-      const e = chain[k] as number;
-      const isPoint = k === 0;
-      const isOrigin = k === chain.length - 1;
-      const of = this.originFrac[e] as number;
-      const f0 = isOrigin ? Math.max(of, 0) : 0;
-      const f1 = isPoint ? reach.frac : 1;
-      if (isPoint && isOrigin && f0 > f1) {
-        // origin and point on the same edge, the point behind the origin
-        pieces.push(this.slice(e, f1, f0).reverse());
-      } else pieces.push(this.slice(e, Math.min(f0, f1), Math.max(f0, f1)));
-    }
-    pieces.reverse();
-    const out: Array<[number, number]> = [[this.origin.lat, this.origin.lon]];
-    for (const piece of pieces) for (const q of piece) out.push(q);
-    out.push([point.lat, point.lon]);
-    if (this.reverse) out.reverse();
-    // drop repeated points
-    return out.filter((q, i) => i === 0 || q[0] !== out[i - 1]?.[0] || q[1] !== out[i - 1]?.[1]);
   }
 }

@@ -214,7 +214,7 @@ data class NavState(
     val status: RouteStatus = RouteStatus.READY,
     val gps: GpsProblem? = null,
     val muted: Boolean = false,
-    /** Null until the limits of this route are known (motorised modes only). */
+    /** The limit at the current position, as soon as its part of the route is known. */
     val speedLimit: SpeedLimit? = null,
     /**
      * The lanes before the next maneuver, where some are wrong for it (motorised modes, within
@@ -460,12 +460,17 @@ class NavigationSession(
 
     /** From the device: location access refused or switched off (null: fine again). */
     fun setGpsProblem(problem: GpsProblem?) {
-        _state.update { it?.copy(gps = problem) }
+        _state.update { it?.copy(gps = problem, speedLimit = it.speedLimit.takeIf { problem == null }) }
     }
 
     private fun say(text: String?, interrupt: Boolean = true) {
         if (text.isNullOrBlank() || _state.value?.muted != false) return
         voice.speak(text, interrupt)
+    }
+
+    private fun NavState.limitAt(position: Progress?): SpeedLimit? {
+        if (position?.onRoute != true || status != RouteStatus.READY || gps != null || arrived) return null
+        return speedLimits?.let { speedLimitAt(it, position.snap.alongM) }
     }
 
     private fun beginRoute() {
@@ -494,12 +499,20 @@ class NavigationSession(
         routeJob?.cancel()
         routeJob = if (!route.mode.motorised) null else scope.launch {
             launch {
-                speedLimits = try {
-                    router.speedLimits(route)
+                try {
+                    router.speedLimits(route) { limits ->
+                        val s = _state.value ?: return@speedLimits
+                        if (s.route !== route) return@speedLimits
+                        speedLimits = limits
+                        // The fix may have come first. Use its snap without counting it again
+                        // towards a reroute or repeating a spoken instruction.
+                        val limit = s.limitAt(s.progress)
+                        if (limit?.known == true && limit != s.speedLimit) _state.value = s.copy(speedLimit = limit)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    null
+                    // Keep the pieces already matched.
                 }
             }
             launch {
@@ -615,7 +628,7 @@ class NavigationSession(
         s = s.copy(
             progress = progress,
             ahead = shown.firstOrNull().takeIf { guided },
-            speedLimit = progress?.takeIf { guided }?.let { p -> speedLimits?.let { speedLimitAt(it, p.snap.alongM) } },
+            speedLimit = s.limitAt(progress),
             lanes = progress?.takeIf { guided && it.distanceToNextM < LANES_SHOWN_M }?.let { p -> laneMap?.get(p.nextIndex) },
             landmark = progress?.takeIf { guided }?.let { landmarkAt(route, it) },
         )
@@ -797,7 +810,8 @@ class NavigationSession(
         retries = 0
         rejoinCount = 0
         offRouteCount = 0
-        _state.value = s.copy(status = RouteStatus.READY, waypoints = plannedWaypoints ?: s.waypoints)
+        val back = s.copy(status = RouteStatus.READY, waypoints = plannedWaypoints ?: s.waypoints)
+        _state.value = back.copy(speedLimit = back.limitAt(back.progress))
     }
 
     private fun here(at: LngLat) = Place(id = "my-location", name = strings.myLocation, lngLat = at, isMyLocation = true)
@@ -894,7 +908,7 @@ class NavigationSession(
 
     private fun reroute(waypoints: List<Place>, headingDeg: Double?) {
         val s = _state.value ?: return
-        _state.value = s.copy(status = RouteStatus.REROUTING, waypoints = waypoints)
+        _state.value = s.copy(status = RouteStatus.REROUTING, waypoints = waypoints, speedLimit = null)
         val reachedAsked = reachedStops
         rerouteJob?.cancel()
         rerouteJob = scope.launch {
@@ -1003,13 +1017,14 @@ class NavigationSession(
             progress = null,
             ahead = null,
             speedLimit = null,
+            lanes = null,
             congestion = emptyList(),
         )
         beginRoute()
         // where we are on the new route, without waiting for the next fix
         s.fix?.let { fix ->
             val progress = progressAt(route, fix)
-            _state.update { it?.copy(progress = progress) }
+            _state.update { it?.copy(progress = progress, speedLimit = it.limitAt(progress)) }
         }
     }
 
@@ -1143,7 +1158,9 @@ class NavigationSession(
                 continue
             }
             quietMs += 5_000
-            if (quietMs >= GPS_WAITING_MS) _state.update { if (it?.gps == null && it?.arrived == false) it.copy(gps = GpsProblem.WAITING) else it }
+            if (quietMs >= GPS_WAITING_MS) _state.update {
+                if (it?.gps == null && it?.arrived == false) it.copy(gps = GpsProblem.WAITING, speedLimit = null) else it
+            }
         }
     }
 

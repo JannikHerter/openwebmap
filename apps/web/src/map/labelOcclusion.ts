@@ -1,7 +1,7 @@
 import type { GeoJSONFeature, MapGeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
 import { inPolygon } from "../lib/geo.ts";
 import { OCCLUDED_STATE, POI_LAYERS } from "./basemap/pois.ts";
-import { polygonsOf, representativePoint } from "./buildings3d.ts";
+import { bboxOf, polygonsOf, representativePoint } from "./buildings3d.ts";
 import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER, OVERLAY_SOURCE } from "./style.ts";
 
 /**
@@ -15,15 +15,14 @@ import { BASEMAP_SOURCE, BUILDINGS_3D_LAYER, OVERLAY_SOURCE } from "./style.ts";
  * map. So a label goes only when something else stands between the camera and its own
  * building's roof. Parts of the same building (the towers of a church) don't hide its labels.
  *
- * MapLibre's `queryRenderedFeatures` finds the buildings drawn at a screen point, but only as
- * candidates: it also reports buildings close to the camera that the line of sight passes far
- * above (seen on a phone's tall view, where it reported an 8 m house under the camera for every
- * POI). Whether one really stands in the way is measured here, on the line from the camera.
+ * The shadows of loaded buildings and MapLibre's point queries give us candidates. A query
+ * can report buildings that the line of sight passes far above (on a tall phone it reported
+ * an 8 m house under the camera for every POI). We test the line from the camera ourselves.
  */
 
 type Point = [number, number];
 
-/** A building drawn at a screen point. */
+/** A building that might cover a label. */
 export interface Hit {
   id: string | number | undefined;
   polygons: Point[][][];
@@ -31,6 +30,8 @@ export interface Hit {
   height: number;
   /** Where its block starts, in metres above the ground (`min_height`, a part on a roof). */
   base: number;
+  /** Confirm with a rendered query if this is the only evidence of a blocker. */
+  verify?: boolean;
 }
 
 function contains(building: Hit, p: Point): boolean {
@@ -38,8 +39,8 @@ function contains(building: Hit, p: Point): boolean {
 }
 
 /** The buildings a POI belongs to: the ones it stands in and the parts inside those. */
-function sameBuilding(anchor: Point, ground: Hit[]): (hit: Hit) => boolean {
-  const own = ground.filter((b) => contains(b, anchor));
+function sameBuilding(own: Hit[]): (hit: Hit) => boolean {
+  if (!own.length) return () => false;
   const ownIds = new Set(own.map((b) => b.id));
   return (hit) => {
     if (ownIds.has(hit.id)) return true;
@@ -71,7 +72,7 @@ export function isOccluded(
   // just under the roof, so the line ends in this building and doesn't graze past its edge
   const height = Math.min(ceiling, Math.max(0, ...own.map((b) => b.height - 0.5)));
   const candidates = height > 0 ? (candidatesAt(height) ?? ground) : ground;
-  const same = sameBuilding(anchor, ground);
+  const same = sameBuilding(own);
   return candidates.some((b) => !same(b) && blocks(b, height));
 }
 
@@ -196,15 +197,130 @@ export function screenPointAt(
   );
 }
 
+function building(f: GeoJSONFeature, hasParts: boolean): Hit {
+  return {
+    id: f.id,
+    polygons: polygonsOf(f),
+    height: hasParts ? 0 : Number(f.properties.height ?? 8),
+    base: Number(f.properties.min_height ?? 0),
+  };
+}
+
 function hitsAt(map: MapLibreMap, point: { x: number; y: number }): Hit[] {
   return map
     .queryRenderedFeatures([point.x, point.y], { layers: [BUILDINGS_3D_LAYER] })
-    .map((f) => ({
-      id: f.id,
-      polygons: polygonsOf(f),
-      height: f.state?.hasParts ? 0 : Number(f.properties.height ?? 8),
-      base: Number(f.properties.min_height ?? 0),
-    }));
+    .map((f) => building(f, f.state?.hasParts));
+}
+
+interface Poi {
+  f: MapGeoJSONFeature;
+  anchor: Point;
+  candidates: Hit[];
+  queryGround: boolean;
+}
+
+function tileBounds(f: GeoJSONFeature) {
+  const size = 2 ** f._z;
+  const lat = (row: number) =>
+    (Math.atan(Math.sinh(Math.PI * (1 - (2 * row) / size))) * 180) / Math.PI;
+  return {
+    x: f._x,
+    y: f._y,
+    z: f._z,
+    west: (360 * f._x) / size - 180,
+    east: (360 * (f._x + 1)) / size - 180,
+    north: lat(f._y),
+    south: lat(f._y + 1),
+  };
+}
+
+/**
+ * Sort the few hundred anchors by longitude. A ray can only hit a block
+ * if the anchor lies between its footprint and its roof projected onto the ground. In the
+ * local frame longitude and latitude are linear, so we can bound that whole shadow before
+ * converting any vertices to metres. For a roof above the camera the shadow is unbounded.
+ */
+function* collectCandidates(
+  map: MapLibreMap,
+  frame: CameraFrame,
+  pois: Poi[],
+  decoded?: GeoJSONFeature[],
+) {
+  const sorted = [...pois].sort((a, b) => a.anchor[0] - b.anchor[0]);
+  const { camera } = frame;
+  const [x, y] = frame.toLngLat(camera.e, camera.n);
+  const minZoom = map.getLayer(BUILDINGS_3D_LAYER)?.minzoom ?? 0;
+  const features = decoded ?? map.querySourceFeatures(BASEMAP_SOURCE, { sourceLayer: "buildings" });
+  yield;
+  let count = 0;
+  let tile: ReturnType<typeof tileBounds> | undefined;
+  for (const f of features) {
+    if (++count % 32 === 0) yield;
+    if (f.properties.kind !== "building" && f.properties.kind !== "building_part") continue;
+    // At high pitch distant tiles can be below the extrusion layer's minimum zoom.
+    if (f._z < minZoom) continue;
+    const hit = building(f, false);
+    const [w, s, e, n] = bboxOf(hit.polygons);
+    if (!tile || tile.x !== f._x || tile.y !== f._y || tile.z !== f._z) tile = tileBounds(f);
+    // MapLibre indexes only rings overlapping the tile, not the copies in its buffer.
+    if (w >= tile.east || e < tile.west || s > tile.north || n <= tile.south) continue;
+    const scale =
+      hit.height >= camera.u ? Infinity : camera.u / (camera.u - Math.max(0, hit.height));
+    const west = w < x ? x + (w - x) * scale : w;
+    const east = e > x ? x + (e - x) * scale : e;
+    const south = s < y ? y + (s - y) * scale : s;
+    const north = n > y ? y + (n - y) * scale : n;
+    let start = 0;
+    let end = sorted.length;
+    while (start < end) {
+      const mid = (start + end) >>> 1;
+      if ((sorted[mid]?.anchor[0] ?? Infinity) < west) start = mid + 1;
+      else end = mid;
+    }
+    let checked = false;
+    for (let i = start; i < sorted.length; i++) {
+      const poi = sorted[i];
+      if (!poi || poi.anchor[0] > east) break;
+      if (poi.anchor[1] < south || poi.anchor[1] > north) continue;
+      if (!checked) {
+        checked = true;
+        if (
+          f.id !== undefined &&
+          map.getFeatureState({ source: BASEMAP_SOURCE, sourceLayer: "buildings", id: f.id })
+            .hasParts
+        ) {
+          hit.height = 0;
+        }
+      }
+      // MapLibre selects tiles by the bounds from camera to query point, with padding.
+      // A buffered copy may be outside that selection, even when it contains the anchor.
+      const [lng, lat] = poi.anchor;
+      const buffered =
+        Math.max(x, lng) < tile.west ||
+        Math.min(x, lng) > tile.east ||
+        Math.max(y, lat) < tile.south ||
+        Math.min(y, lat) > tile.north;
+      // A raised part needn't cover the ground point. And on a wall, projection rounding
+      // can put the point on either side. Let MapLibre decide ownership in these cases.
+      if (lng >= w && lng <= e && lat >= s && lat <= n && contains(hit, poi.anchor)) {
+        const margin = 1e-8; // about a millimetre
+        if (
+          hit.base > 0 ||
+          buffered ||
+          !contains(hit, [lng - margin, lat]) ||
+          !contains(hit, [lng + margin, lat]) ||
+          !contains(hit, [lng, lat - margin]) ||
+          !contains(hit, [lng, lat + margin])
+        ) {
+          poi.queryGround = true;
+        }
+      }
+      // When a tower reaches above the camera, its projected faces can miss a point
+      // even though the sight line crosses its footprint.
+      if (hit.height >= camera.u) hit.verify = true;
+      poi.candidates.push(buffered ? { ...hit, verify: true } : hit);
+    }
+  }
 }
 
 /** Whether the map hides this feature behind a building (for clicks and the keyboard). */
@@ -216,15 +332,19 @@ const SLICE_MS = 8;
 
 /**
  * Checks the POIs in view whenever the tilted map comes to rest (or new tiles arrive) and
- * hides the ones behind buildings. A query per POI takes about a millisecond, so it runs in
- * slices between frames and starts over when the map moves again; while it moves, the labels
+ * hides the ones behind buildings. Both the building scan and the visibility checks run in
+ * slices between frames and start over when the map moves again; while it moves, the labels
  * keep what the last check found.
  */
-export function trackLabelOcclusion(map: MapLibreMap): (changed: boolean) => void {
+export function trackLabelOcclusion(
+  map: MapLibreMap,
+): (changed: boolean, features?: GeoJSONFeature[]) => void {
   let stale = true;
+  let pending: GeoJSONFeature[] | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let anyHidden = false;
   const invalidate = () => {
+    pending = undefined;
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
     stale = true;
@@ -239,7 +359,7 @@ export function trackLabelOcclusion(map: MapLibreMap): (changed: boolean) => voi
     if (hidden) anyHidden = true;
   };
 
-  const run = () => {
+  const run = (features?: GeoJSONFeature[]) => {
     stale = false;
     const flat =
       !map.getLayer(BUILDINGS_3D_LAYER) ||
@@ -257,48 +377,73 @@ export function trackLabelOcclusion(map: MapLibreMap): (changed: boolean) => voi
     const frame = cameraFrame(map);
     // ids are unique per source: the basemap's and our extra POIs' can be the same number
     const seen = new Set<string>();
-    const pois: { f: MapGeoJSONFeature; anchor: Point }[] = [];
+    const pois: Poi[] = [];
     for (const f of map.queryRenderedFeatures({ layers })) {
       const key = `${f.source}:${f.id}`;
       if (f.id === undefined || f.geometry.type !== "Point" || seen.has(key)) continue;
       seen.add(key);
-      pois.push({ f, anchor: f.geometry.coordinates as Point });
+      pois.push({ f, anchor: f.geometry.coordinates as Point, candidates: [], queryGround: false });
     }
+    // For a handful of labels, point queries cost less than scanning all loaded tiles.
+    const scan = pois.length >= 16 ? collectCandidates(map, frame, pois, features) : undefined;
+    const local = new Map<Hit, Point[][][]>();
     const blocks = (anchor: Point) => (building: Hit, height: number) => {
-      const footprints = building.polygons.map((rings) =>
-        rings.map((ring) =>
-          ring.map((p): Point => {
-            const l = frame.toLocal(p);
-            return [l.e, l.n];
-          }),
-        ),
-      );
+      if (building.height <= height) return false;
+      const footprints =
+        local.get(building) ??
+        building.polygons.map((rings) =>
+          rings.map((ring) =>
+            ring.map((p): Point => {
+              const l = frame.toLocal(p);
+              return [l.e, l.n];
+            }),
+          ),
+        );
+      local.set(building, footprints);
       const spot = frame.toLocal(anchor, height);
       return lineHitsBlock(frame.camera, spot, footprints, building.base, building.height);
     };
-    let next = 0;
+    function* checkLabels() {
+      if (scan) yield* scan;
+      for (const { f, anchor, candidates, queryGround } of pois) {
+        const ground = scan && !queryGround ? candidates : hitsAt(map, map.project(anchor));
+        const check = blocks(anchor);
+        const ceiling = frame.camera.u - 1;
+        const rendered = (height: number) => {
+          const at = screenPointAt(map, frame, anchor, height);
+          return at && hitsAt(map, at);
+        };
+        // A roof clamped just below the camera projects far beyond the buildings in view.
+        let verifyAt: number | undefined;
+        const hidden = isOccluded(
+          anchor,
+          ground,
+          (height) => (scan && height < ceiling ? candidates : rendered(height)),
+          (b, h) => {
+            if (!check(b, h)) return false;
+            if (!b.verify) return true;
+            verifyAt = h;
+            return false;
+          },
+          ceiling,
+        );
+        if (!hidden && verifyAt !== undefined) {
+          // Only repeat the query at the disputed height. Ownership is already known.
+          const hits = verifyAt === 0 ? hitsAt(map, map.project(anchor)) : ground;
+          set(f, isOccluded(anchor, hits, rendered, check, ceiling));
+        } else set(f, hidden);
+        yield;
+      }
+    }
+    const job = checkLabels();
     const slice = () => {
       timer = undefined;
       if (map.isMoving()) return invalidate();
       const until = performance.now() + SLICE_MS;
-      while (next < pois.length && performance.now() < until) {
-        const poi = pois[next++];
-        if (!poi) break;
-        const { f, anchor } = poi;
-        const ground = hitsAt(map, map.project(anchor));
-        const hidden = isOccluded(
-          anchor,
-          ground,
-          (height) => {
-            const at = screenPointAt(map, frame, anchor, height);
-            return at && hitsAt(map, at);
-          },
-          blocks(anchor),
-          frame.camera.u - 1,
-        );
-        set(f, hidden);
-      }
-      if (next < pois.length) timer = setTimeout(slice, 0);
+      do {
+        if (job.next().done) return;
+      } while (performance.now() < until);
+      timer = setTimeout(slice, 0);
     };
     slice();
   };
@@ -313,8 +458,13 @@ export function trackLabelOcclusion(map: MapLibreMap): (changed: boolean) => voi
   });
   // Check only after the outlines are known. If they changed, first let MapLibre
   // repaint the flattened buildings so a point query sees the new heights.
-  return (changed) => {
-    if (changed) invalidate();
-    else if (stale) run();
+  return (changed, features) => {
+    if (changed) {
+      invalidate();
+      pending = features;
+    } else if (stale) {
+      run(features ?? pending);
+      pending = undefined;
+    }
   };
 }

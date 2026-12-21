@@ -20,7 +20,9 @@ import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 import org.openwebmap.app.testing.FakeHttp
+import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
+import org.openwebmap.app.testing.routeFixture
 import java.io.File
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -30,6 +32,22 @@ class OfflineRegionsTest {
     private val dom = LngLat(6.9583, 50.9413)
     private val duesseldorf = LngLat(6.7735, 51.2277)
     private val berlin = LngLat(13.4, 52.52)
+
+    @Test
+    fun `country downloads follow the app language even for a saved list or just a partial file`() {
+        val belgium = koeln.copy(id = "belgie", name = "België / Belgique")
+        val saved = parseRegions(encodeRegions(listOf(belgium))).single()
+        assertEquals("Belgien", saved.displayName("de"))
+        assertEquals("Belgium", saved.displayName("en"))
+        assertEquals("België", saved.displayName("nl"))
+        assertEquals("Belgique", saved.displayName("fr"))
+        assertEquals("Niederlande", offlineRegionName("nederland", "de"))
+        assertEquals("Luxemburg", offlineRegionName("luxembourg", "de"))
+        assertEquals("Österreich", offlineRegionName("oesterreich", "de"))
+        assertEquals("Schweiz & Liechtenstein", offlineRegionName("schweiz-liechtenstein", "de"))
+        assertEquals("Köln", koeln.displayName("fr"))
+        assertEquals("koeln", offlineRegionName("koeln", "de"))
+    }
 
     @Test
     fun `reads the server's list and leaves out what is no usable region`() {
@@ -527,6 +545,61 @@ class OfflineRegionsTest {
             assertFalse(routing.postJson(path, """{"encoded_polyline":"$line"}""").local)
             assertTrue(asked.isEmpty())
         }
+    }
+
+    private fun laneTrace(intersection: String, code: String = "Ok") =
+        """{"code":"$code","matchings":[{"legs":[{"steps":[{"intersections":[$intersection]}]}]}]}"""
+
+    @Test
+    fun `a covered route keeps the server's lanes and can still ask it for a live time`() = runTest {
+        val path = "/api/route/trace_route"
+        val router = Router(routing, { "en" }) { "" }
+        val route = routeFixture("route/koeln-car.json")
+        val lanes = fixture("trace/koeln-car-lanes.json")
+        http.on(path) { ok(lanes) }
+        assertEquals(setOf(3, 4, 5, 7), router.lanes(route).keys)
+
+        // A matched road without lane guidance is also an answer.
+        http.on(path) { ok(laneTrace("""{"location":[6.94,50.936]}""")) }
+        assertTrue(router.lanes(route).isEmpty())
+        now += 20_000
+        http.on(path) { ok(serverRoute) }
+        assertEquals(10.0, router.liveTimeS(route.shape, TravelMode.CAR, RouteOptions()))
+        assertEquals(3, http.to(path).size)
+        assertTrue(asked.isEmpty())
+
+        // The very same match must be rejected for the time request.
+        val timeRequest = http.to(path).last().body!!
+        http.on(path) { ok(lanes) }
+        assertTrue(runCatching { routing.postJsonToServer(path, timeRequest) }.exceptionOrNull() is ApiException)
+    }
+
+    @Test
+    fun `unusable lane replies and offline mode still get lanes from the phone`() = runTest {
+        val path = "/api/route/trace_route"
+        val route = routeFixture("route/koeln-car.json")
+        val lanes = fixture("trace/koeln-car-lanes.json")
+        val connection = RoutingHttp(
+            http, regions = { listOf(koeln) }, tilesOf = { tiles },
+            engine = { _, _, _ -> ok(lanes) }, offlineFirst = { offlineFirst }, nowMs = { now },
+        )
+        val router = Router(connection, { "en" }) { "" }
+        val bad = listOf(
+            ok(serverRoute), // a time is no substitute for the requested OSRM trace
+            ok("""{"code":"Ok","matchings":[{}]}"""),
+            ok(laneTrace("""{"location":[6.94,50.936]}""", code = "NoMatch")),
+            ok(laneTrace("""{"location":["6.94",50.936]}""")),
+            ok(laneTrace("""{"location":[6.94,50.936],"lanes":[{"valid":"false","indications":[]}]}""")),
+            HttpResponse(503, "{}"),
+        )
+        for (answer in bad) {
+            http.on(path) { answer }
+            assertEquals(answer.body, setOf(3, 4, 5, 7), router.lanes(route).keys)
+            now += RoutingHttp.SERVER_DOWN_MS + 1
+        }
+        offlineFirst = true
+        assertEquals(setOf(3, 4, 5, 7), router.lanes(route).keys)
+        assertEquals(bad.size, http.to(path).size)
     }
 
     @Test

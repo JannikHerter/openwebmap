@@ -209,6 +209,11 @@ data class Route(
      */
     val passesClosure: Boolean = false,
     /**
+     * The stops (their indexes) no car gets to, which the route reaches on a road nearby: so do
+     * its alternatives.
+     */
+    val nearbyStops: List<Int> = emptyList(),
+    /**
      * The phone's own router answered (a downloaded region, see `RoutingHttp`): the times are
      * without live traffic, and closures are not known to it.
      */

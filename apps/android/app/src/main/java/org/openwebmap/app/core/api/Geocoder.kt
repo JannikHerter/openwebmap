@@ -7,6 +7,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
@@ -56,7 +59,11 @@ internal data class PhotonGeometry(val coordinates: List<Double> = emptyList())
 internal data class PhotonFeature(val geometry: PhotonGeometry, val properties: PhotonProperties)
 
 @Serializable
-internal data class PhotonResponse(val features: List<PhotonFeature> = emptyList())
+internal data class PhotonResponse(
+    val features: List<PhotonFeature> = emptyList(),
+    // Optional on a nearby search. An unfamiliar value mustn't invalidate a custom server's places.
+    val radius_km: JsonElement? = null,
+)
 
 /** When a region is available for fallback, SearchHttp has already decoded the server's reply. */
 internal class CheckedSearchResponse(response: HttpResponse, val data: PhotonResponse) :
@@ -93,7 +100,7 @@ internal fun isNearStreet(p: PhotonProperties): Boolean = p.type == "house" && p
 // Many rows share a country. Only retain names for two-letter codes and the app's four languages.
 private val countryNames = ConcurrentHashMap<Pair<String, String>, String>()
 
-private fun countryName(code: String, language: String): String {
+internal fun countryName(code: String, language: String): String {
     fun localized() = Locale.Builder().setRegion(code).build().getDisplayCountry(Locale.forLanguageTag(language))
     return if (language in SEARCH_LANGUAGES) countryNames.computeIfAbsent(code to language) { localized() } else localized()
 }
@@ -507,16 +514,23 @@ class Geocoder(
 ) {
     private val lang: String get() = language().takeIf { it in SEARCH_LANGUAGES } ?: "default"
 
-    private suspend fun search(params: List<Pair<String, String>>, path: String = "/api/search/api", via: Http = http): Found {
-        val res = via.get(path, params)
-        if (!res.ok) throw ApiException("search failed: HTTP ${res.status}")
-        val data = try {
-            res.searchData()
+    private fun HttpResponse.checkedData(): PhotonResponse {
+        if (!ok) throw ApiException("search failed: HTTP $status")
+        return try {
+            searchData()
         } catch (e: IllegalArgumentException) {
             throw ApiException("search: unreadable answer", e)
         }
+    }
+
+    private fun PhotonResponse.places(): List<Place> {
         val language = language()
-        return Found(data.features.mapNotNull { placeFromPhoton(it, language, nearStreet) }, res.local)
+        return features.mapNotNull { placeFromPhoton(it, language, nearStreet) }
+    }
+
+    private suspend fun search(params: List<Pair<String, String>>, path: String = "/api/search/api", via: Http = http): Found {
+        val res = via.get(path, params)
+        return Found(res.checkedData().places(), res.local)
     }
 
     /**
@@ -708,7 +722,14 @@ class Geocoder(
         limit: Int = 30,
         /** Filters on extra tags (`osm_extra`, our geocoder's addition): "cuisine:pizza". */
         extra: List<String> = emptyList(),
-    ): Found {
+    ): Found = nearbyStep(center, osmTags, radiusKm, limit, extra, emptyList(), limit).first
+
+    /** A single tag request may try wider radii until there are enough raw hits. Only a
+     * server reporting a requested radius can skip steps in this list (web: `nearbyStep`). */
+    internal suspend fun nearbyStep(
+        center: LngLat, osmTags: List<String>, radiusKm: Double, limit: Int, extra: List<String>,
+        furtherKm: List<Double>, minimum: Int,
+    ): Pair<Found, Double?> {
         val chunks = osmTags.distinct().chunked(MAX_OSM_TAGS).ifEmpty { listOf(emptyList()) }
         val base = listOf(
             "lon" to "%.6f".format(Locale.ROOT, center.lon),
@@ -717,9 +738,18 @@ class Geocoder(
             "limit" to limit.toString(),
             "lang" to lang,
         )
-        suspend fun ask(tags: List<String>): Found {
+        // Split requests have to be merged at the same radius before counting.
+        val widen = chunks.size == 1 && osmTags.isNotEmpty() && furtherKm.isNotEmpty() && !phoneAnswers()
+        suspend fun ask(tags: List<String>): Pair<Found, Double?> {
             val params = base + tags.map { "osm_tag" to it } + extra.map { "osm_extra" to it }
-            return search(params, "/api/search/reverse")
+            val path = "/api/search/reverse"
+            if (!widen) return search(params, path) to null
+            val res = http.get(path, params + listOf("radius_steps" to furtherKm.joinToString(","), "min_results" to minimum.toString()))
+            // Photon rejects unknown parameters. An older OpenWebMap server just ignores them.
+            if (res.status == 400) return search(params, path) to null
+            val data = res.checkedData()
+            val km = (data.radius_km as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull
+            return Found(data.places(), res.local) to km?.takeIf { !res.local && (it == radiusKm || it in furtherKm) }
         }
         // Most categories fit in one request. Only launch parallel jobs for the others.
         val answers = if (chunks.size == 1) listOf(ask(chunks.first())) else coroutineScope {
@@ -729,14 +759,15 @@ class Geocoder(
         // find it; a list's rows are keyed by it): the first kept, knowing its other tags (a
         // museum's chip finds the attraction), as the web app
         val byId = LinkedHashMap<String, Place>()
-        for (answer in answers) for (p in answer.places) {
+        for ((answer, _) in answers) for (p in answer.places) {
             val kept = byId[p.id]
             if (kept == null) byId[p.id] = p
             else if (p.category != null && p.category != kept.category && p.category !in kept.otherCategories) byId[p.id] = kept.copy(otherCategories = kept.otherCategories + p.category)
         }
         val unique = byId.values.toList()
         val places = if (answers.size == 1) unique else unique.sortedBy { distanceM(center, it.lngLat) }.take(limit)
-        return Found(places.filter { it.name.isNotEmpty() && !STARTS_WITH_NUMBER.containsMatchIn(it.name) }, answers.any { it.fromPhone })
+        val found = Found(places.filter { it.name.isNotEmpty() && !STARTS_WITH_NUMBER.containsMatchIn(it.name) }, answers.any { it.first.fromPhone })
+        return found to answers.first().second
     }
 
     /**

@@ -142,7 +142,7 @@ class NearbyRankTest {
 
     @Test
     fun widenUntilStopsAtTheFirstRadiusWithEnough() {
-        val (answer, km) = widenUntil(listOf(1.0, 3.0, 8.0), { within.getValue(it) }, { it.size }, 20)
+        val (answer, km) = widenUntil(listOf(1.0, 3.0, 8.0), { km, _ -> within.getValue(km) to null }, { it.size }, 20)
         assertEquals(1.0, km, 0.0)
         assertEquals(20, answer.size)
     }
@@ -151,7 +151,7 @@ class NearbyRankTest {
     fun widenUntilCountsOnlyTheOpenOnesWithOpenNow() {
         // Sunday: the 20 nearest are all closed, the station's supermarket a step further is open
         val asked = ArrayList<Double>()
-        val (answer, km) = widenUntil(listOf(1.0, 3.0, 8.0), { asked += it; within.getValue(it) }, { a -> a.count { it.second } }, 1)
+        val (answer, km) = widenUntil(listOf(1.0, 3.0, 8.0), { r, _ -> asked += r; within.getValue(r) to null }, { a -> a.count { it.second } }, 1)
         assertEquals(3.0, km, 0.0)
         assertEquals(listOf(1.0, 3.0), asked)
         assertTrue(answer.any { it.first == "station" })
@@ -159,7 +159,7 @@ class NearbyRankTest {
 
     @Test
     fun widenUntilKeepsTheRadiusCap() {
-        val (answer, km) = widenUntil(listOf(1.0, 3.0, 8.0), { within.getValue(it) }, { a -> a.count { it.second } }, 20)
+        val (answer, km) = widenUntil(listOf(1.0, 3.0, 8.0), { km, _ -> within.getValue(km) to null }, { a -> a.count { it.second } }, 20)
         assertEquals(8.0, km, 0.0)
         assertEquals(22, answer.size)
     }

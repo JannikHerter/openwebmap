@@ -362,6 +362,8 @@ The process has three parts, and together they didn't fit:
 
 - **JS heap.** Garbage fills it up to the cap before V8 collects it all. At the old cap of
   512 MB the heap alone could take two thirds of the container. `PLACES_HEAP_MB` is now 432.
+  The worker that draws shared maps has its own V8 heap. The cap applies to each heap
+  separately, and the container limit covers both. The worker exits after a minute idle.
 - **Buffers outside the heap** (downloads, radar images): up to ~180 MB for moments.
 - **malloc.** When a big buffer is freed, glibc raises the size from which it gives memory
   back to the system (128 kB at first, up to 32 MB). Later buffers come from the malloc heap,

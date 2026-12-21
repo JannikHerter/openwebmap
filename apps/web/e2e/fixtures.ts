@@ -206,6 +206,8 @@ async function codeLoaded(page: Page): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
       const entryRan = await page.evaluate(async () => {
+        // The static homepage test deliberately disables JavaScript.
+        if (matchMedia("(scripting: none)").matches) return true;
         const app = window as unknown as { __owmLoadAll?: () => Promise<unknown> };
         if (app.__owmLoadAll) {
           await app.__owmLoadAll();
