@@ -660,11 +660,12 @@ export async function nativeName(place: Place, signal?: AbortSignal): Promise<st
   return found && found.name !== place.name ? found.name : undefined;
 }
 
+/** The geocoder's places only: a saved map's labels tell a tap on the map nothing new. */
 export async function searchPlaces(
   query: string,
   opts: { near?: LngLat; zoom?: number; limit?: number; signal?: AbortSignal } = {},
 ): Promise<Place[]> {
-  return (await search(query, opts)).places;
+  return (await onlineSearch(query, opts)).places;
 }
 
 interface SearchOptions {

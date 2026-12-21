@@ -1,6 +1,6 @@
 import { type Feature, fromVectorTileJs, GeoJSONWrapper } from "@maplibre/vt-pbf";
 import { afterEach, expect, it, vi } from "vitest";
-import { search } from "../search/photon.ts";
+import { search, searchPlaces } from "../search/photon.ts";
 
 const point = (name: string, kind: string, x: number): Feature => ({
   type: 1,
@@ -50,6 +50,8 @@ it("searches only the saved part of a tile, reuses it and forgets deleted views"
   vi.stubGlobal("navigator", { onLine: true });
   expect((await search("Markt")).places).toEqual(places);
   expect(tile).toHaveBeenCalledTimes(1);
+  // a tap on the map keeps the tapped place, which knows its kind
+  await expect(searchPlaces("Markt")).rejects.toThrow("unreachable");
   areas.pop();
   await expect(search("Markt")).rejects.toThrow("unreachable");
 });
