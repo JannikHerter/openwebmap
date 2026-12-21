@@ -1,5 +1,5 @@
 import { EtagMismatch } from "pmtiles";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   InitialRanges,
   initialRanges,
@@ -369,6 +369,82 @@ describe("preparing a view", () => {
     expect(reads).toHaveLength(0);
     // The usual read still reaches the service worker for an offline area.
     expect((await pmtilesArchive(url).getZxy(1, 1, 0))?.data).toEqual(new Uint8Array([42]).buffer);
+  });
+});
+
+describe("the first view from a worker", () => {
+  const basemap = "https://x.org/tiles/basemap.pmtiles";
+  const view = { center: [6, 50] as [number, number], zoom: 5, pitch: 0, bearing: 0 };
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    vi.stubGlobal("location", { origin: "https://x.org", search: "", hash: "#map=5/50/6" });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("the page waits for a slow worker, but not for one that ended without a word", async () => {
+    const workers: FakeWorker[] = [];
+    class FakeWorker {
+      onmessage = (_: { data: unknown }) => {};
+      postMessage = vi.fn();
+      terminate = vi.fn();
+      constructor() {
+        workers.push(this);
+      }
+    }
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("document", { documentElement: { hasAttribute: () => true } });
+    vi.stubGlobal("innerWidth", 412);
+    vi.stubGlobal("innerHeight", 839);
+    const reads = serveArchive();
+    const { startInitialTiles } = await import("./startup.ts");
+    const { RangeSource } = await import("./pmtiles.ts");
+    startInitialTiles(view);
+    const [worker] = workers;
+    if (!worker) throw new Error("no worker started");
+    expect(worker.postMessage).toHaveBeenCalledTimes(1);
+    const header = new RangeSource(basemap).getBytes(0, 7);
+    for (let i = 0; i < 40; i++) {
+      worker.onmessage({ data: "alive" });
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(reads).toEqual([]);
+    // the browser killed it: no error, no message
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(new TextDecoder().decode((await header).data)).toBe("PMTiles");
+    expect(reads).toEqual([0]);
+    expect(worker.terminate).toHaveBeenCalled();
+    // later ranges don't wait at all
+    await new RangeSource(basemap).getBytes(16389, 1);
+    expect(reads).toEqual([0, 16389]);
+  });
+
+  it("the worker names its downloads once it knows them, so a stalled one holds up no other range", async () => {
+    const { reads, ready, finish } = holdRange(16389);
+    const serve = fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const result = await serve(url, init);
+      result.headers.set("etag", '"build"');
+      return result;
+    });
+    const messages: unknown[] = [];
+    vi.stubGlobal("postMessage", (message: unknown) => messages.push(structuredClone(message)));
+    const scope = { onmessage: (_: { data: unknown }) => {}, close: vi.fn() };
+    vi.stubGlobal("self", scope);
+    await import("./startup.ts");
+    scope.onmessage({ data: { ...view, width: 10, height: 10 } });
+    await ready;
+    const inFlight = new Set([rangeUrl(basemap, 16389, 1)]);
+    await vi.waitFor(() => expect(messages).toContainEqual({ archive: basemap, inFlight }));
+    expect(messages).not.toContain("done");
+    finish();
+    await vi.waitFor(() => expect(messages.at(-1)).toBe("done"));
+    expect(scope.close).toHaveBeenCalled();
+    expect(reads.filter((start) => start === 16389)).toHaveLength(1);
   });
 });
 

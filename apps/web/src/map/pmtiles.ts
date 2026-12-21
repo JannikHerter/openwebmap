@@ -76,7 +76,7 @@ export class InitialRanges {
     return this.range(key)?.promise;
   }
 
-  /** After a move only wait for downloads that have already started. */
+  /** No more lookups (all done, or the view moved): only wait for downloads already started. */
   finish(inFlight?: Set<string>) {
     if (inFlight) for (const key of inFlight) this.range(key);
     this.done = true;

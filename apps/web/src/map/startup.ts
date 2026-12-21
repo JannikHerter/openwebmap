@@ -1,9 +1,12 @@
-import { PMTiles, type RangeResponse } from "pmtiles";
+import { findTile, type RangeResponse, SharedPromiseCache, zxyToTileId } from "pmtiles";
 import { canPrepare, InitialRanges, initialRanges, RangeSource, rangeUrl } from "./pmtiles.ts";
 
 type Camera = { center: [number, number]; zoom: number; pitch: number; bearing: number };
 type View = Camera & { width: number; height: number };
-type Message = { archive: string; key?: string; result?: RangeResponse; inFlight?: Set<string> };
+type Message =
+  | "alive"
+  | "done"
+  | { archive: string; key?: string; result?: RangeResponse; inFlight?: Set<string> };
 const archives = ["basemap", "shields", "overlays"];
 const url = (name: string) => `${location.origin}/tiles/${name}.pmtiles`;
 
@@ -11,7 +14,7 @@ let moved = false;
 /** Send the same compressed bytes as a normal fetch. The worker needs its own
  * copy for directory lookups. The page consumes each range through RangeSource. */
 class StartupSource extends RangeSource {
-  readonly pending = new Set<string>();
+  private readonly pending = new Set<string>();
 
   override async getBytes(offset: number, length: number, signal?: AbortSignal, etag?: string) {
     if (moved) throw new DOMException("View changed", "AbortError");
@@ -26,15 +29,19 @@ class StartupSource extends RangeSource {
       postMessage({ archive: this.getKey(), key, result });
     }
   }
+
+  /** No more ranges will follow these: the page fetches any other one itself. */
+  reportInFlight() {
+    postMessage({ archive: this.getKey(), inFlight: this.pending });
+  }
 }
 
 async function prepareTiles(
   source: StartupSource,
   { center: [lon, lat], zoom, width, height }: View,
 ) {
-  // Leave tile decompression to the normal map path. PMTiles still decodes the index here.
-  const archive = new PMTiles(source, undefined, async (data) => data);
-  const h = await archive.getHeader();
+  const index = new SharedPromiseCache();
+  const h = await index.getHeader(source);
   if (!h.etag || lon < h.minLon || lon > h.maxLon || lat < h.minLat || lat > h.maxLat) return;
   if (
     (source.getKey() === url("shields") && zoom < 6) ||
@@ -48,21 +55,53 @@ async function prepareTiles(
   const size = 512 * 2 ** (zoom - z);
   const dx = width / (2 * size);
   const dy = height / (2 * size);
-  const pending = [];
+  const downloads: Promise<unknown>[] = [];
+  /** Start a tile's download as soon as its own directories are here. */
+  const request = async (tile: number) => {
+    let offset = h.rootDirectoryOffset;
+    let length = h.rootDirectoryLength;
+    // the root and at most three levels of leaves, as in PMTiles
+    for (let depth = 0; depth < 4; depth++) {
+      const entry = findTile(await index.getDirectory(source, offset, length, h), tile);
+      if (!entry) return;
+      if (entry.runLength > 0) {
+        const start = h.tileDataOffset + entry.offset;
+        // a failed download is reported to the page, which tries again
+        downloads.push(source.getBytes(start, entry.length, undefined, h.etag).catch(() => {}));
+        return;
+      }
+      offset = h.leafDirectoryOffset + entry.offset;
+      length = entry.length;
+    }
+  };
+  const lookups = [];
   for (let i = Math.floor(x - dx); i < x + dx; i++) {
     for (let j = Math.floor(y - dy); j < y + dy; j++) {
-      pending.push(archive.getZxyAttempt(z, i, j));
+      lookups.push(request(zxyToTileId(z, i, j)));
     }
   }
-  await Promise.allSettled(pending);
+  await Promise.allSettled(lookups);
+  // One slow download must not hold up ranges that aren't coming from here.
+  source.reportInFlight();
+  await Promise.all(downloads);
 }
 
+/** Browsers can end a worker without any event (iOS does it to hidden pages), and the map
+ * would wait for its ranges forever. So the worker says it is alive until it is done, and
+ * the page takes over after some silence. A slow download is no silence, and neither is a
+ * busy page: its overdue checks run as one, and the waiting messages come before the next. */
+const ALIVE_MS = 500;
+const CHECK_MS = 1000;
+const SILENT_CHECKS = 3;
+
 let active: Worker | undefined;
+let watch: ReturnType<typeof setInterval> | undefined;
 export function movedInitialView() {
   active?.postMessage("moved");
 }
 
 export function stopInitialTiles() {
+  clearInterval(watch);
   active?.terminate();
   active = undefined;
   for (const ranges of initialRanges.values()) ranges.finish();
@@ -90,10 +129,14 @@ function launch() {
   const worker = active;
   worker.onerror = stopInitialTiles;
   worker.onmessageerror = stopInitialTiles;
-  // Only watch for a worker that fails to start. A slow transfer can take much longer.
-  const timeout = setTimeout(stopInitialTiles, 8000);
-  worker.onmessage = ({ data }: MessageEvent<Message | "ready">) => {
-    if (data === "ready") return clearTimeout(timeout);
+  let silent = 0;
+  watch = setInterval(() => {
+    if (++silent === SILENT_CHECKS) stopInitialTiles();
+  }, CHECK_MS);
+  worker.onmessage = ({ data }: MessageEvent<Message>) => {
+    silent = 0;
+    if (data === "alive") return;
+    if (data === "done") return clearInterval(watch);
     const ranges = initialRanges.get(data.archive);
     if (data.key) ranges?.put(data.key, data.result);
     else ranges?.finish(data.inFlight);
@@ -126,19 +169,20 @@ export function startInitialTiles(view: Camera) {
 if (typeof document !== "undefined") {
   if (document.documentElement.hasAttribute("data-app")) launch();
 } else if (typeof self !== "undefined") {
-  postMessage("ready");
+  postMessage("alive");
+  setInterval(() => postMessage("alive"), ALIVE_MS);
   self.onmessage = async ({ data }: MessageEvent<View>) => {
     const sources = archives.map((name) => new StartupSource(url(name)));
     self.onmessage = () => {
       moved = true;
-      for (const source of sources)
-        postMessage({ archive: source.getKey(), inFlight: source.pending });
+      for (const source of sources) source.reportInFlight();
     };
     await Promise.allSettled(
       sources.map((source) =>
         prepareTiles(source, data).finally(() => postMessage({ archive: source.getKey() })),
       ),
     );
+    postMessage("done");
     self.close();
   };
 }

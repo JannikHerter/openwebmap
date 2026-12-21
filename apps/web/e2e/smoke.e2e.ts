@@ -81,6 +81,41 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   await expect(search).toHaveValue("Amsterdam");
 });
 
+test("the first map still draws when the browser ends its startup worker", async ({
+  page,
+  devBuild,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "only phones load the first map in a worker");
+  // iOS ends the workers of hidden pages without any event: do it on the first range
+  await page.addInitScript(() => {
+    const Original = Worker;
+    window.Worker = class extends Original {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener("message", ({ data }) => {
+          if (!data?.archive) return;
+          this.terminate();
+          document.documentElement.dataset.workerEnded = "";
+        });
+      }
+    };
+  });
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-worker-ended", "");
+  // the page's own requests: its resource timing leaves out those of workers
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .some(({ name }) => /\/tiles\/basemap\.pmtiles\?r=[1-9]/.test(name)),
+      ),
+    )
+    .toBe(true);
+  if (devBuild) await mapIdle(page);
+});
+
 test("a shared place looks up its details while the card downloads", async ({ page, devBuild }) => {
   test.skip(devBuild, "the dev build loads all views up front");
   let release = () => {};
