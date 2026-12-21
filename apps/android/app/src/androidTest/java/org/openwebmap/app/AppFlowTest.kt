@@ -503,6 +503,28 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("the recorded car trip takes 402 seconds")
+    fun placeTimeUsesOneRequestedRouteAndExpiresWhenThePhoneMoves() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placeTimeRequest")
+        val requests = fakeHttp().routeRequests
+        assertTrue(requests.isEmpty())
+        tap("placeTimeRequest")
+        waitForTag("placeTimeResult")
+        compose.onNodeWithTag("placeTimeResult")
+            .assertTextEquals("${app.getString(R.string.vehicleCar)} · 7 ${app.getString(R.string.minAbbr)}")
+        assertEquals(Panel.PLACE, vm().ui.value.panel)
+        saveScreen("place-time")
+
+        val location = app.container.location as FakeLocation
+        runBlocking { location.moveTo(TRAM_STOP) }
+        waitForTag("placeTimeRequest")
+        compose.onNodeWithTag("placeTimeResult").assertDoesNotExist()
+        assertEquals(1, requests.size)
+    }
+
+    @Test
     fun searchOpensThePlaceCardAndThePlaceCanBeSaved() {
         launch()
         searchAndChoose("Rudolfplatz")
