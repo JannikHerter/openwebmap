@@ -160,7 +160,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 val routes = container.router.routes(waypoints, TravelMode.CAR, options, findMore = {
                     container.ensureServer(server)
                     limit > 1
-                }, awaitShown = ::awaitDrawn, withinMs = MORE_ALTERNATIVES_WAIT_MS, onReady = { ready ->
+                }, awaitShown = if (limit > 1) ::awaitDrawn else null, withinMs = MORE_ALTERNATIVES_WAIT_MS, onReady = { ready ->
                     withContext(Dispatchers.Main.immediate) {
                         container.ensureServer(server)
                         env.map.showPreview(ready.take(limit), 0, to, stops)

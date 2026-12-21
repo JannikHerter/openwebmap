@@ -155,6 +155,19 @@ class RouteServerTest : ViewModelTestBase() {
     }
 
     @Test
+    fun `the app looks for others after a second without a frame`() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMinutes(1))
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        http.on(route) { ok((if ("exclude_locations" in it.json) recorded.getValue("holzelfingen") else recorded).toString()) }
+        vm.directionsTo(to)
+        idle()
+        assertEquals(1, vm.ui.value.routes.size)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
+        assertEquals(2, vm.ui.value.routes.size)
+    }
+
+    @Test
     fun `choosing an alternative while the primary roads load keeps that trip and its charging plan`() {
         container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }
         idle()

@@ -430,6 +430,16 @@ class RouterTest {
     }
 
     @Test
+    fun `a trip that gets no alternatives doesn't wait for the screen`() = runTest {
+        answerGeisingen()
+        val stop = LngLat(9.3, 48.4)
+        val routes = router.routes(listOf(geisingen, stop, reutlingen), TravelMode.CAR, RouteOptions(),
+            findMore = { true }, awaitShown = { fail("waits for the screen") }, onReady = {})
+        assertEquals(listOf("r0"), routes.map { it.id })
+        assertEquals(0, routeRequests().count { "exclude_locations" in it.json })
+    }
+
+    @Test
     fun `the screen's own requests for the first route don't put alternatives behind slow road names`() = runTest {
         answerGeisingen()
         // Traffic, warnings and roads along the route are asked for as it is shown.

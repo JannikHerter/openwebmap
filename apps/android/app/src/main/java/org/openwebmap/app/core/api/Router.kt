@@ -980,7 +980,7 @@ class Router(
         /**
          * Returns once the routes of [onReady] are on the screen. Asking for alternatives and
          * comparing them waits for it, the road names don't: on a slow phone that work would
-         * delay the first route.
+         * delay the first route. Not called for a trip that gets no alternatives.
          */
         awaitShown: (suspend () -> Unit)? = null,
         /** Android Auto's budget for [moreAlternatives], independent of the primary labels. */
@@ -1083,7 +1083,7 @@ class Router(
             // Look before the wait: the screen asks for the traffic and warnings along the
             // route as it shows it. Those short requests are no reason to wait for slow names.
             val overlap = !motorwaySpeed && http.canOverlapAlternatives(probes)
-            awaitShown?.invoke()
+            if (mayHaveAlternatives(routes, waypoints, options, planned)) awaitShown?.invoke()
             if (!overlap) details.await()
             if (probe(routes.single())) moreAlternatives(routes, waypoints, options, planned, withinMs) else emptyList()
         }
@@ -1214,14 +1214,16 @@ class Router(
         emptyList()
     }
 
+    // only when the router gave one route (over 500 km it gives a choice itself)
+    private fun mayHaveAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions, planned: PlannedTime?): Boolean {
+        val best = listed.singleOrNull() ?: return false
+        return waypoints.size == 2 && !best.timeRestricted && !best.passesClosure && !best.onPhone &&
+            (planned == null || !options.avoidPlanned)
+    }
+
     private suspend fun findAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions, planned: PlannedTime?): List<Route> = coroutineScope {
-        val best = listed.firstOrNull()
-        // only when the router gave one route (over 500 km it gives a choice itself)
-        if (best == null || waypoints.size != 2 || listed.size != 1 ||
-            best.timeRestricted || best.passesClosure || best.onPhone || (planned != null && options.avoidPlanned)
-        ) {
-            return@coroutineScope emptyList()
-        }
+        if (!mayHaveAlternatives(listed, waypoints, options, planned)) return@coroutineScope emptyList()
+        val best = listed.single()
         val mode = best.mode
         val wheelchair = mode == TravelMode.WALK && options.wheelchair
         // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
