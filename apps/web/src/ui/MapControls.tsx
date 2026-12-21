@@ -4,7 +4,6 @@ import { createPortal } from "react-dom";
 import { formatDistance } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
-import { lazyNamed } from "../lib/lazy.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
@@ -13,6 +12,7 @@ import { lastPosition, notePosition } from "../search/pivot.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
+import { LocationDialog } from "./LocationDialog.tsx";
 import { mapPadding } from "./layout.ts";
 
 /**
@@ -20,7 +20,8 @@ import { mapPadding } from "./layout.ts";
  * 60° it loads about three times the tiles and draw calls and misses 60 frames/s on a mid-range GPU.
  */
 const VIEW_3D_PITCH = 61;
-const LocationDialog = lazyNamed(() => import("./LocationDialog.tsx"), "LocationDialog");
+/** An older position isn't offered for sharing (the Android app has the same limit). */
+const FIX_MAX_AGE_MS = 60_000;
 
 export function MapControls() {
   const map = useMap();
@@ -28,7 +29,7 @@ export function MapControls() {
   const navigating = view === "navigating";
   const [accuracy, setAccuracy] = useState<number>();
   const [dot, setDot] = useState<HTMLElement | null>(null);
-  const [snapshot, setSnapshot] = useState<LngLat | "stale">();
+  const [snapshot, setSnapshot] = useState<LngLat | "locating" | "stale">();
   const dispatch = useDispatch();
   const geolocate = useRef<maplibregl.GeolocateControl | null>(null);
   const [tilted, setTilted] = useState(false);
@@ -104,6 +105,24 @@ export function MapControls() {
     };
   }, [map, navigating]);
 
+  /** The fix at the tap, at most a minute old. */
+  function inspectPosition() {
+    const fix = lastPosition();
+    if (fix && Date.now() - fix.at <= FIX_MAX_AGE_MS) {
+      setSnapshot(fix.lngLat);
+      return;
+    }
+    // Browsers may send no position while the device doesn't move (nav/gps.ts): ask for one.
+    setSnapshot("locating");
+    // A dialog closed in the meantime stays closed.
+    const settle = (at: LngLat | "stale") => setSnapshot((now) => (now === "locating" ? at : now));
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => settle([coords.longitude, coords.latitude]),
+      () => settle("stale"),
+      { enableHighAccuracy: true, maximumAge: FIX_MAX_AGE_MS, timeout: 10_000 },
+    );
+  }
+
   return (
     <div className={`map-controls${layersOpen ? " layers-open" : ""}`}>
       {dot && accuracy !== undefined && !measure && picking === undefined && view !== "addPlace"
@@ -116,8 +135,7 @@ export function MapControls() {
               onClick={(event) => {
                 // Consume the tap before MapLibre picks a label or drops a pin underneath.
                 event.stopPropagation();
-                const fix = lastPosition();
-                setSnapshot(fix && Date.now() - fix.at <= 60_000 ? fix.lngLat : "stale");
+                inspectPosition();
               }}
             />,
             dot,

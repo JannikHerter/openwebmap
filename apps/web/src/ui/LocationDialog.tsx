@@ -6,10 +6,17 @@ import { reverseGeocode } from "../search/photon.ts";
 import { Icon } from "./Icon.tsx";
 
 /** Keep the fix out of the page URL, place history and automatic place-card requests. */
-export function LocationDialog({ at, onClose }: { at: LngLat | "stale"; onClose: () => void }) {
+export function LocationDialog({
+  at,
+  onClose,
+}: {
+  at: LngLat | "locating" | "stale";
+  onClose: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    ref.current?.showModal();
+    const dialog = ref.current;
+    if (dialog && !dialog.open) dialog.showModal();
   }, []);
   return (
     <dialog ref={ref} className="location-dialog" aria-label={t("myLocation")} onClose={onClose}>
@@ -24,7 +31,11 @@ export function LocationDialog({ at, onClose }: { at: LngLat | "stale"; onClose:
           <Icon name="close" />
         </button>
       </header>
-      {at === "stale" ? <p role="status">{t("locationStale")}</p> : <Snapshot at={at} />}
+      {typeof at === "string" ? (
+        <p role="status">{t(at === "stale" ? "locationStale" : "loading")}</p>
+      ) : (
+        <Snapshot at={at} />
+      )}
       <LiveShareSection />
     </dialog>
   );

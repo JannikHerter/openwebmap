@@ -30,6 +30,7 @@ test("the blue dot shares only the fix at the tap, separately from live sharing"
   const copied: string[] = [];
   await page.exposeFunction("recordShare", (data: ShareData) => shared.push(data));
   await page.exposeFunction("recordCopy", (url: string) => copied.push(url));
+  await page.clock.install();
   await page.goto("/?simulate=1#map=15/49.6116/6.1319");
   await page.evaluate((mobile) => {
     const record = window as unknown as {
@@ -76,6 +77,8 @@ test("the blue dot shares only the fix at the tap, separately from live sharing"
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(page.locator(".place-card")).toHaveCount(0);
   expect(new URL(page.url()).searchParams.has("place")).toBe(false);
+  // a browser may send no position while the device stands still: a later tap asks for one
+  await page.clock.fastForward(61_000);
   await dot.press("Enter");
   await expect(dialog).toContainText("50.940000, 6.990000");
 });
