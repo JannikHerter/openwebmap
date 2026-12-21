@@ -4,6 +4,7 @@ import {
   coordinatesInLink,
   incomingFromSearch,
   parseGeoUri,
+  parseNavigationUri,
   parseShared,
 } from "./incoming.ts";
 
@@ -28,6 +29,26 @@ describe("parseGeoUri", () => {
     expect(parseGeoUri("geo:0,0")).toBeUndefined();
     expect(parseGeoUri("geo:95,4")).toBeUndefined();
     expect(parseGeoUri("https://example.com")).toBeUndefined();
+  });
+});
+
+describe("navigation links", () => {
+  it("reads a named bike destination in a share URL even with a separate title", () => {
+    const link = "google.navigation:mode=b&q=K%C3%B6lner+Dom";
+    expect(
+      addressForShare(`https://owm.test/?share_title=Trip&share_url=${encodeURIComponent(link)}`),
+    ).toEqual({
+      address: "/",
+      own: false,
+      navigation: { destination: "Kölner Dom", mode: "bicycle" },
+    });
+  });
+
+  it("defaults to driving and requires a destination", () => {
+    expect(parseNavigationUri("google.navigation:q=Bonn&mode=x")?.mode).toBe("auto");
+    expect(parseNavigationUri("google.navigation:q=Bonn")?.mode).toBe("auto");
+    expect(parseNavigationUri("google.navigation:mode=w")).toBeUndefined();
+    expect(parseNavigationUri("geo:0,0?q=Bonn")).toBeUndefined();
   });
 });
 
