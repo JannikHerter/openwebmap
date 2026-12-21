@@ -63,8 +63,8 @@ async function until(what: string, holds: () => boolean) {
 // without the limit on a search: it would free a place that was never given back
 const folder = mkdtempSync(join(tmpdir(), "owm-route-queue-"));
 const config = join(folder, "Caddyfile");
-check("a search may run for 15 s", CADDYFILE.includes("response_header_timeout 15s"));
-writeFileSync(config, CADDYFILE.replace("response_header_timeout 15s", ""));
+check("a search may run for 45 s", CADDYFILE.includes("response_header_timeout 45s"));
+writeFileSync(config, CADDYFILE.replace("response_header_timeout 45s", ""));
 
 router.listen(0, "0.0.0.0");
 await once(router, "listening");

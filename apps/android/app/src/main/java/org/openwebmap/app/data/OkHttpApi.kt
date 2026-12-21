@@ -50,7 +50,7 @@ private const val TRANSIT_PLAN_TIMEOUT_S = 45L
 
 /**
  * How long a long bike or walking search that nobody is waiting for may take: it may wait for
- * its turn at the gateway, which stops one that has run for the usual 15 s (web: valhalla.ts).
+ * its turn at the gateway, and can run for about 15 s itself (web: valhalla.ts).
  */
 private const val BACKGROUND_SEARCH_TIMEOUT_S = 45L
 

@@ -374,8 +374,10 @@ transit service. Two of the six threads are always left for it.
 - The two extra threads cost Valhalla 0.2 GB of memory when idle and 0.4 GB under load (0.43
   instead of 0.23, 0.71 instead of 0.31, after about 100 long searches). Where that is too
   much: `VALHALLA_THREADS=4` and `VALHALLA_BACKGROUND_SEARCHES=2`.
-- The gateway stops a search that has run for 15 s, as the clients did. They wait up to 45 s,
-  because the time in the queue comes on top.
+- The clients wait up to 45 s instead of 15 s, because the time in the queue comes on top. The
+  gateway lets a search run just as long: near the 300 km limit one takes about 15 s on
+  openwebmap.org with nobody else there (Basel–Frankfurt by bike: 14.6 and 16.4 s on
+  2026-12-21), so a limit of 15 s would cut off the times of the longest rides.
 - A search whose client hangs up leaves the queue, or is stopped if it runs.
 - An older app sends no mark and an older gateway ignores it: both work as before.
 

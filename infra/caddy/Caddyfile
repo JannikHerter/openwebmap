@@ -76,12 +76,12 @@ http://:8080 {$OWM_SITE} {
 	#
 	# A long bike or walking search that nobody is waiting for (another tab's time, extra
 	# alternatives: web valhalla.ts, Android Router.kt) says so in X-Owm-Lane. It can take
-	# 3-15 s, and a handful of them held every worker thread of Valhalla while everybody else's
+	# 3-17 s, and a handful of them held every worker thread of Valhalla while everybody else's
 	# route waited. So only VALHALLA_BACKGROUND_SEARCHES of them run at once (two fewer than
 	# VALHALLA_THREADS), and the others wait here, in the order they came. One whose client
-	# hangs up leaves the queue, or is stopped. The 15 s are for the search alone, as long as
-	# clients used to wait for it. Not marked, so never in this queue: what somebody waits
-	# for, every car route, and shorter trips.
+	# hangs up leaves the queue, or is stopped. The apps do so after 45 s, queue included; the
+	# limit below only frees the place of a client that never does. Not marked, so never in
+	# this queue: what somebody waits for, every car route, and shorter trips.
 	@backgroundSearch {
 		path /api/route/route
 		header X-Owm-Lane background
@@ -98,7 +98,7 @@ http://:8080 {$OWM_SITE} {
 			response_buffers 4MiB
 			transport http {
 				max_conns_per_host {$VALHALLA_BACKGROUND_SEARCHES:4}
-				response_header_timeout 15s
+				response_header_timeout 45s
 			}
 		}
 	}

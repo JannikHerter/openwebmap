@@ -531,7 +531,7 @@ function clamp(value: number, min: number, max: number): number {
 const LONG_SEARCH_M = 40_000;
 /**
  * A long search nobody is waiting for may wait for its turn at the gateway, which runs a few at
- * once (infra/caddy/Caddyfile) and stops one that has run for the usual 15 s itself.
+ * once (infra/caddy/Caddyfile). Near the 300 km limit the search alone takes about 15 s there.
  */
 const BACKGROUND_TIMEOUT_MS = 45_000;
 
