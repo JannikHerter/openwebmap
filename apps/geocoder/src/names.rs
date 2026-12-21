@@ -33,7 +33,8 @@ struct Found {
     nearest: Option<((f64, u64, usize), Place)>,
 }
 
-/// Width of a cell in degrees: a town's place is looked for up to one cell away (1.4–2.2 km).
+/// Width of a cell in degrees: a place with a town is looked for in the object's cell and the
+/// eight around it (at least 1.4 km each way, at most about 5 km).
 const CELL: f64 = 0.02;
 
 fn cell(lon: f64, lat: f64) -> (i32, i32) {
@@ -76,7 +77,8 @@ impl Names {
         }
         if let Some((n, found)) = self.by_osm.get(&p.osm).map(|&i| &self.list[i]) {
             found.lock().unwrap().in_dump = true;
-            if p.names.is_empty() {
+            // (one with only an old name or a house's name has none either)
+            if !p.names.contains_key("default") {
                 p.names.insert("default".into(), n.name.clone());
             }
         }

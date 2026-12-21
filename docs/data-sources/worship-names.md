@@ -87,8 +87,8 @@ Raphael", "Pauluskirche" and "St. Paul").
   church the Photon dumps have without a name gets it. Most aren't in the dumps at all (1,834 of
   5,035 are), because Nominatim leaves out what has neither a name nor an address: those are
   added, with the town, district and postcode of the nearest place in the dump, at most about
-  2 km away. In a test build of Austria the search found 610 of the 611 churches named by OSM's
-  `wikidata=*`, 609 of them as the first result.
+  5 km away. In a test build of Austria the search found all 611 churches named by OSM's
+  `wikidata=*`, 610 of them as the first result.
 - The search index is built on the serving box, from the names of the last run
   (`remote-build.sh` copies them there): a new name is on the map a month before it is found,
   as with the Overture places.

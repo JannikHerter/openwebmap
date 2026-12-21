@@ -743,7 +743,7 @@ fn names_churches_from_other_sources() {
 {"osm":"W52","name":"Kapelle St. Nirgends","source":"wikidata","lon":3.0,"lat":54.0}
 "#;
     fs::write(&file, names).unwrap();
-    let chapel = r#"{"type":"Place","content":[{"object_type":"W","object_id":50,"osm_key":"amenity","osm_value":"place_of_worship","categories":["osm.amenity.place_of_worship"],"address_type":"house","importance":0.0001,"housenumber":"9","address":{"street":"Hauptstraße","city":"Köln"},"postcode":"50667","country_code":"de","centroid":[6.953,50.9401]}]}"#;
+    let chapel = r#"{"type":"Place","content":[{"object_type":"W","object_id":50,"name":{"old_name":"Alte Kapelle"},"osm_key":"amenity","osm_value":"place_of_worship","categories":["osm.amenity.place_of_worship"],"address_type":"house","importance":0.0001,"housenumber":"9","address":{"street":"Hauptstraße","city":"Köln"},"postcode":"50667","country_code":"de","centroid":[6.953,50.9401]}]}"#;
     let opts = build::Options { names: Some(file), extra_tags: vec!["wikidata".into()], ..options(&dir) };
     build::build(format!("{FIXTURE}\n{chapel}\n").as_bytes(), &opts).unwrap();
     let e = Engine::open(&opts.out).unwrap();
