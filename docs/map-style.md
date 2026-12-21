@@ -37,7 +37,9 @@ and the Jobcenter (in central Köln 30 % of the health places and nearly all off
 named places in the region, 2026-12). `scripts/data/extra-pois.ts` makes points of them for
 `overlays.pmtiles` (layer `pois`, [map-layers.md](data-sources/map-layers.md)), drawn by
 `pois_extra`: the same look, right below `pois` so the basemap's POIs are placed first. The
-same layer has the unnamed toilets and playgrounds mapped as areas, and the shops, doctors and offices only Overture Maps knows (ADR 0020,
+same layer has the unnamed toilets and playgrounds mapped as areas, the places of worship whose
+name only Wikidata or a monument list has ([worship-names.md](data-sources/worship-names.md)),
+and the shops, doctors and offices only Overture Maps knows (ADR 0020,
 [overture-places.md](data-sources/overture-places.md)): their kinds are marked `both`.
 - A kind says which layer has it (`layer`: the basemap's by default, `"extra"`, `"both"`), and
   each layer's expressions list only its kinds: the style stays within its size budget

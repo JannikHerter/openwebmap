@@ -353,7 +353,7 @@ export const POI_KINDS: Record<string, PoiKind> = {
   manor: k("culture", 3, "carto:historic/manor"),
   city_gate: k("culture", 3, "carto:historic/city_gate"),
   monastery: k("culture", 2, "maki:place-of-worship"),
-  place_of_worship: k("culture", 2, "maki:place-of-worship"),
+  place_of_worship: b("culture", 2, "maki:place-of-worship"),
   monument: k("culture", 2, "maki:monument"),
   memorial: k("culture", 4, "carto:historic/memorial"),
   artwork: k("culture", 4, "carto:tourism/artwork"),

@@ -46,6 +46,14 @@
         <item>Foursquare (Apache-2.0)</item>
         <item>All the Places (CC0)</item>
     </string-array>
+    <string name="aboutChurchesTitle">Names of churches</string>
+    <string name="aboutChurchesIntro">Where OpenStreetMap has a church or chapel without a name, OpenWebMap shows its name from Wikidata or an official list of monuments, shortened to the building\'s name. The matched names are under the ODbL.</string>
+    <string-array name="aboutChurchSources" translatable="false" tools:ignore="TypographyDashes">
+        <item>Wikidata (CC0)</item>
+        <item>Landesamt für Denkmalpflege im Regierungspräsidium Stuttgart, www.denkmalpflege-bw.de, dl-de/by-2-0</item>
+        <item>Landesamt für Denkmalpflege Schleswig-Holstein (CC BY 4.0)</item>
+        <item>Agentschap Onroerend Erfgoed (Modellicentie Gratis Hergebruik v1.0)</item>
+    </string-array>
     <string name="addStop">Add stop</string>
     <string name="appName" translatable="false">OpenWebMap</string>
     <string name="arriveAtStop">Arrive at stop %1$s</string>

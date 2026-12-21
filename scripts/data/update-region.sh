@@ -7,6 +7,8 @@
 #        - basemap tiles extract        (network, starts right away — needs no OSM)
 #        - the Overture places OSM lacks (~5 min, ≤ 4 GB, build-overture.sh): the search
 #          import and our own tiles wait for it (it runs while routing builds)
+#        - names for the churches OSM has none for (~2 min, build-worship-names.sh): our own
+#          tiles wait for it
 #        - terrain extract (Mapterhorn)  (network, ~1.5 GB, kept for 90 days)
 #        - search index import          (download-addresses.sh, then import-geocoder.sh:
 #                                        ~25 min, ≤ 6 GB; or Photon's
@@ -26,7 +28,7 @@
 #
 #   scripts/data/update-region.sh                 everything except transit
 #   STEPS="search routing" scripts/data/update-region.sh
-#   STEPS="download tiles terrain overture search routing overlays transit" ...   with transit
+#   STEPS="download tiles terrain overture worship search routing overlays transit" ...   with transit
 #   SWAP=0 scripts/data/update-region.sh          build host (remote-build.sh): leave the
 #        new routing graph in data/valhalla-next and the MOTIS build in data/transit/build
 #        instead of swapping them in (and starting Valhalla/MOTIS) here
@@ -50,7 +52,7 @@ LOGS="$ROOT/data/logs"
 mkdir -p "$LOGS"
 rm -f "$LOGS"/.*.result
 # unset = everything; set (even empty) = only the steps listed
-STEPS="${STEPS-download tiles terrain overture search routing overlays venues}"
+STEPS="${STEPS-download tiles terrain overture worship search routing overlays venues}"
 STEPS=" ${STEPS} "
 STEPS="${STEPS// photon / search }"
 # The search index: the own geocoder once it exists, Photon until then
@@ -100,6 +102,9 @@ fi
 # take them, so that a place on the map is found too. A failed build (Overture's S3 down, a
 # changed schema) doesn't fail the update: the last places stay, and the summary says STALE
 has overture && run_bg overture "$ROOT/scripts/data/build-overture.sh"
+# names for the places of worship OSM has none for, from the fresh extract (~2 min): like the
+# Overture places, a failed build keeps the last ones
+has worship && run_bg worship "$ROOT/scripts/data/build-worship-names.sh"
 # waits_for <step>: until the step (if it runs at all) has ended, well or not
 waits_for() { while has "$1" && [[ ! -f "$LOGS/.$1.result" ]]; do sleep 5; done; }
 # the address registers first (house numbers OSM lacks): one that fails keeps its previous
@@ -125,6 +130,7 @@ has download && run_bg lez "$ROOT/scripts/data/download.sh" lez
 # shellcheck disable=SC2329 # called by step
 overlays() {
   waits_for overture
+  waits_for worship
   "$ROOT/scripts/data/build-overlays.sh" && "$ROOT/scripts/data/build-transit-lines.sh"
 }
 has overlays && run_bg overlays overlays
@@ -154,7 +160,8 @@ for f in "$LOGS"/.*.result; do
   name=${name#.}
   read -r secs code <"$f"
   if [[ $code == 0 ]]; then result=ok
-  elif [[ $name == overture ]]; then result="STALE (failed: the last places, if any, stay)"
+  elif [[ $name == overture || $name == worship ]]; then
+    result="STALE (failed: the last ones, if any, stay)"
   else result=FAILED failed=1; fi
   printf '  %-16s %3d min  %s\n' "$name" $((secs / 60)) "$result"
   rm -f "$f"
