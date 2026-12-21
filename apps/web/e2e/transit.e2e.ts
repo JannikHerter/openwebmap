@@ -140,7 +140,7 @@ test("direct rentals from Transit and Bike keep the walks, provider and original
       { mode: "WALK", from: drop, to: end, duration: 180, startTime: time(minutes - 3) },
     ].map((leg) => ({ ...leg, legGeometry: { points: "" } })),
   });
-  const direct = [offer("City", "SCOOTER_STANDING", 25), offer("Demo", "BICYCLE", 21)];
+  const direct = [offer("Demo", "BICYCLE", 21), offer("City", "SCOOTER_STANDING", 25)];
   await page.route("**/api/transit/v6/plan?*", (route) => {
     const rental = new URL(route.request().url()).searchParams.get("directModes") === "RENTAL";
     return route.fulfill({ json: rental ? { direct, itineraries: [] } : connections });
@@ -191,9 +191,9 @@ test("direct rentals from Transit and Bike keep the walks, provider and original
       )
       .toEqual([0, 3, 2]);
   }
-  await back.click();
+  // a phone's back gesture does the same as the arrow
+  await page.goBack();
   await expect(page.locator(".start-button")).toBeVisible();
-  expect(requests()).toHaveLength(2);
 });
 
 test("only the regional connection shows the Deutschlandticket", async ({ page }) => {

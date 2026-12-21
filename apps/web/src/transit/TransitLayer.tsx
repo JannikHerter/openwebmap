@@ -127,10 +127,12 @@ export function itineraryFeatures(it: TransitItinerary | undefined) {
         geometry: { type: "LineString" as const, coordinates: l.shape },
       })),
   };
+  // pickup and return only without transit: beside a stop, its name would be there twice
+  const marked = it.legs.some((l) => l.kind === "transit") ? "transit" : "rental";
   const stops = {
     type: "FeatureCollection" as const,
     features: it.legs
-      .filter((l) => l.kind === "transit" || l.kind === "rental")
+      .filter((l) => l.kind === marked)
       .flatMap((l) =>
         [l.from, l.to].map((s) => ({
           type: "Feature" as const,

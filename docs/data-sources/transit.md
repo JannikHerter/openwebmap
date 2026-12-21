@@ -466,7 +466,8 @@ vehicle type, the pick-up station and the operator's web link.
 
 On web and Android, **Rent a bike or scooter** in Bike or Transit asks only for direct
 rides now (`directModes=RENTAL`, empty pre/post modes). Both walks count toward the
-one-hour limit. The regular transit search keeps its shorter limit and sharing preference.
+one-hour limit. The service returns at most the three fastest systems (shared cars, which
+the list leaves out, count too), so a city with more operators shows only those. The regular transit search keeps its shorter limit and sharing preference.
 Operators can report a pickup or a return station. The plan includes no vehicle counts,
 remaining battery ranges or prices.
 

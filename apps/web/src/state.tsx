@@ -140,7 +140,7 @@ export interface AppState {
   fewerTransfers: boolean;
   /** "Leave now" stays anchored to the initial request when paging. */
   transitRequestedAt: number;
-  /** A preview over Bike or Transit. Closing it restores the original selection. */
+  /** A preview over Bike or Transit. Browser history's Back restores the original selection. */
   rentals?: {
     status: "loading" | "ready" | "error";
     itineraries: TransitItinerary[];
@@ -283,7 +283,6 @@ export type Action =
   | { type: "setReachMinutes"; minutes: number }
   | { type: "setMode"; mode: TravelMode }
   | { type: "openRentals" }
-  | { type: "closeRentals" }
   | { type: "rentalsLoaded"; itineraries?: TransitItinerary[] }
   | { type: "selectRental"; index: number }
   | { type: "setOptions"; options: Partial<RouteOptions> }
@@ -867,10 +866,6 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "openRentals":
       return { ...state, rentals: { status: "loading", itineraries: [], selectedRoute: 0 } };
-    case "closeRentals": {
-      const { rentals: _rentals, ...rest } = state;
-      return rest;
-    }
     case "rentalsLoaded":
       if (!state.rentals) return state;
       return {

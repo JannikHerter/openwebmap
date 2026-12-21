@@ -788,15 +788,7 @@ export async function directRentals(from: LngLat, to: LngLat, signal: AbortSigna
   const { direct } = await getJson<MotisPlanResponse>(`${BASE}/v6/plan?${params}`, signal, 30_000);
   const types = new Set(["BICYCLE", "CARGO_BICYCLE", "SCOOTER_STANDING", "SCOOTER_SEATED"]);
   return direct
-    .filter(({ legs }) => {
-      const rides = legs.filter((l) => l.mode !== "WALK");
-      return (
-        rides.length === 1 &&
-        rides[0]?.mode === "RENTAL" &&
-        types.has(rides[0].rental?.formFactor ?? "")
-      );
-    })
-    .sort((a, b) => a.duration - b.duration)
+    .filter(({ legs }) => legs.some((l) => types.has(l.rental?.formFactor ?? "")))
     .map(parseItinerary);
 }
 

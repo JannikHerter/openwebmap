@@ -482,7 +482,7 @@ function Panel({
             type="button"
             className="icon-button"
             aria-label={t("back")}
-            onClick={() => dispatch({ type: rentals ? "closeRentals" : "home" })}
+            onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
           >
             <Icon name="back" />
           </button>
