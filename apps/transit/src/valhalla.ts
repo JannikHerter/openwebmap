@@ -21,6 +21,8 @@ export const isWalk = (c: Costing): boolean => c === "pedestrian" || c === "whee
 /** The costing name Valhalla knows. */
 const valhallaCosting = (c: Costing): string => (c === "wheelchair" ? "pedestrian" : c);
 
+export const expansionMinutes = (seconds: number): number => Math.max(1, Math.ceil(seconds / 60));
+
 export interface ValhallaOptions {
   baseUrl: string;
   fetch?: typeof fetch;
@@ -191,9 +193,10 @@ export class Valhalla {
     maxSeconds: number,
     reverse = false,
     signal?: AbortSignal,
+    placements?: boolean[],
   ): Promise<ExpansionTree | undefined> {
-    const minutes = Math.max(1, Math.ceil(maxSeconds / 60));
-    for (const surface of await this.placements(origin, signal)) {
+    const minutes = expansionMinutes(maxSeconds);
+    for (const surface of placements ?? (await this.placements(origin, signal))) {
       try {
         const bytes = await this.postBytes(
           "/expansion",
