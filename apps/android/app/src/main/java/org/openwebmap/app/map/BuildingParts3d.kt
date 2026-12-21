@@ -41,7 +41,7 @@ private const val SLICE_NS = 4_000_000L
  * So long after its last move the map is at rest: the renderer knows the camera's place too, and
  * no scan starts between two quick swipes.
  */
-private const val SETTLED_MS = 500L
+private const val REST_MS = 500L
 
 private const val AROUND_PX = 4
 
@@ -67,10 +67,11 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
     private var resend = false
     /** The view's tiles whose parts are known: the same tiles hold the same buildings. */
     private var tiles: String? = null
-    /** The camera has stood here since everything there is to look for from here was queued. */
-    private var seen: CameraPosition? = null
+    /** Where the camera is, and since when. */
+    private var place: CameraPosition? = null
     private var movedAt = 0L
-    private val settled get() = SystemClock.uptimeMillis() - movedAt >= SETTLED_MS
+    /** Everything there is to look for from there is queued. */
+    private var seen = false
     /** All tiles of the view were there for the last frame. */
     private var full = false
 
@@ -79,39 +80,43 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
     private var camera: CameraPosition? = null
     private var groups = ArrayDeque<Reachable>()
 
-    init {
-        map.addOnCameraMoveListener {
-            movedAt = SystemClock.uptimeMillis()
-            seen = null
-        }
-    }
-
     /** The map has drawn a frame, `fully` with all tiles there: labels may still fade in. */
     fun onFrame(style: Style, fully: Boolean) {
         full = fully
-        if (fully && settled) look(style)
+        if (atRest() && fully) look(style)
+    }
+
+    /** (The map's own move listener doesn't tell of `scrollBy`, which pans the car's map.) */
+    private fun atRest(): Boolean {
+        val now = map.cameraPosition
+        if (now != place) {
+            place = now
+            movedAt = SystemClock.uptimeMillis()
+            seen = false
+        }
+        return SystemClock.uptimeMillis() - movedAt >= REST_MS
     }
 
     /** The map has drawn everything it has asked for (during navigation it moves on right away). */
     fun onIdle(style: Style) {
         look(style)
-        if (!settled) handler.postDelayed({ if (full && settled) look(style) }, SETTLED_MS)
+        if (!atRest()) handler.postDelayed({ if (atRest() && full) look(style) }, REST_MS)
     }
 
     private fun look(style: Style) {
-        val now = map.cameraPosition
-        if (now == seen || !style.isFullyLoaded || now.zoom < BUILDINGS_MIN_ZOOM) return
+        val rest = atRest()
+        if (!style.isFullyLoaded || map.cameraPosition.zoom < BUILDINGS_MIN_ZOOM) return
         val source = style.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return
         val inView = tilesInView()
+        // (the view can grow without a move: a phone turned round)
+        if (seen && inView == tiles) return
         if (inView != tiles) {
             val found = source.querySourceFeatures(arrayOf(BUILDINGS), eq(get("kind"), "building_part"))
             parts.load(found.mapNotNull { tilePart(polygonsOf(it.geometry()), Point::longitude, Point::latitude) })
             tiles = inView
         }
-        if (settled) {
-            parts.retry()
-            seen = now
-        }
+        parts.retry()
+        seen = rest
         camera = null // there may be other groups to look up now
         if (running) return
         running = true
@@ -149,7 +154,7 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
             f.id()?.toLongOrNull()?.let { TileOutline(it, polygonsOf(f.geometry())) }
         }
         // nothing found proves something only where the map is drawn
-        val sure = full && settled && map.cameraPosition.zoom >= BUILDINGS_MIN_ZOOM
+        val sure = full && atRest() && map.cameraPosition.zoom >= BUILDINGS_MIN_ZOOM
         parts.found(at.group, outlines, sure, Point::longitude, Point::latitude)
     }
 
@@ -173,7 +178,7 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
      */
     fun onNewRenderer(style: Style?) {
         resend = true
-        seen = null
+        seen = false
         val source = style?.takeIf { it.isFullyLoaded }?.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return
         for (id in flat) source.mark(id, true)
     }
@@ -189,7 +194,7 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
 
     fun stop() {
         running = false
-        seen = null
+        seen = false
         handler.removeCallbacksAndMessages(null)
     }
 

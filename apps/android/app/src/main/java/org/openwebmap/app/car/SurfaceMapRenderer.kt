@@ -245,7 +245,7 @@ class SurfaceMapRenderer(
     private fun release() {
         controller?.let {
             (carContext.applicationContext as OwmApp).container.mapPois.remove(it)
-            // its scans stop and their thread ends (before the view goes)
+            // its scans stop (before the view goes)
             it.destroy()
         }
         controller = null
