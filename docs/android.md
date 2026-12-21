@@ -261,7 +261,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   one "Add the menu", which sends its link as a note to OpenStreetMap's mappers, as the web
   app's card does). Overnight hours ("Fr 18:00-02:00", also written "18:00-26:00") count as the web app's
   `opening_hours` library counts them (the hours after midnight on the next day; the test
-  compares the two). Complex hours (public holidays, "week 1-26", sunset …) are shown as
+  compares the two). Seasonal ranges such as "Oct-Mar" and "Oct 28-Feb 25" apply to each
+  date separately, including across New Year. "Mo-Su,PH" covers every day. Complex hours
+  (holiday exceptions, "week 1-26", sunset …) are shown as
   written: the web app works them out with the `opening_hours` JavaScript library and its
   holiday calendars, which has no Kotlin port, and a JVM library for it would be a new
   dependency. And what our servers know: departures at stops
