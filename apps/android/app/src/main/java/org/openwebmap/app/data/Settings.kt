@@ -43,6 +43,7 @@ data class Prefs(
     val wheelchair: Boolean = false,
     /** Public transport: local and regional transport only (no ICE, IC/EC, long-distance buses). */
     val regionalOnly: Boolean = false,
+    val fewerTransfers: Boolean = false,
     val routeOptions: RouteOptions = RouteOptions(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
@@ -165,6 +166,7 @@ class Settings(context: Context) {
             transit = store.getBoolean("transit", false),
             wheelchair = store.getBoolean("wheelchair", false),
             regionalOnly = store.getBoolean("regionalOnly", false),
+            fewerTransfers = store.getBoolean("fewerTransfers", false),
             routeOptions = options ?: RouteOptions(),
             simulate = store.getBoolean("simulate", false),
             offline = store.getBoolean("offline", false),
@@ -202,6 +204,7 @@ class Settings(context: Context) {
             putBoolean("transit", p.transit)
             putBoolean("wheelchair", p.wheelchair)
             putBoolean("regionalOnly", p.regionalOnly)
+            putBoolean("fewerTransfers", p.fewerTransfers)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putBoolean("simulate", p.simulate)
             putBoolean("offline", p.offline)
