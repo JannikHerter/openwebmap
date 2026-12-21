@@ -761,7 +761,7 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
       if (!transit) return;
       time = planTransit(transit, signal).then((plan) => shortest(plan.itineraries) ?? null);
     } else {
-      time = fetchModeDuration(points, tab, options, signal, when);
+      time = fetchModeDuration(points, tab, options, signal, when, mode);
     }
     time
       .catch(() => null)
