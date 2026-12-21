@@ -989,25 +989,66 @@ test("place card: send to phone fits the whole QR code on a short screen", async
 
 test("measure distance from the map menu", async ({ page, isMobile, devBuild }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
-  test.skip(isMobile, "right-click menu; touch uses long press");
   await page.goto("/#map=14/50.9413/6.9583");
-  await page.waitForFunction(() =>
-    (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
-  );
+  await mapIdle(page);
   const canvas = page.locator(".maplibregl-canvas");
   const box = await canvas.boundingBox();
   if (!box) throw new Error("no map");
+  const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
-  await page.mouse.click(box.x + box.width / 2, y, { button: "right" });
-  await page.getByRole("button", { name: "Measure distance" }).click();
-  await page.mouse.move(box.x + box.width / 2 + 200, y);
-  await expect(canvas).toHaveCSS("cursor", "crosshair");
-  await page.mouse.click(box.x + box.width / 2 + 200, y);
+  const menu = page.getByRole("button", { name: "Measure distance" });
+  const touch = isMobile ? await page.context().newCDPSession(page) : null;
+  const finger = (type: "touchStart" | "touchMove" | "touchEnd", dy = 0) =>
+    touch?.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ x, y: y + dy, id: 1 }],
+    });
+  await page.mouse.click(x, y, { button: "right" });
+  await menu.click();
   const bar = page.getByRole("status", { name: "Measure distance" });
-  // 200 px at zoom 14 (512 px tiles) around 51° N ≈ 600 m
-  await expect(bar.locator(".measure-total")).toHaveText(/^[5-7]\d0 m$/);
-  await bar.getByRole("button", { name: "Undo" }).click();
-  await expect(bar.locator(".measure-total")).toHaveText("0 m");
+  const total = bar.locator(".measure-total");
+  const add = bar.getByRole("button", { name: "Add point" });
+  const undo = bar.getByRole("button", { name: "Undo" });
+  await expect(total).toHaveText("0 m");
+  await expect(canvas).toHaveCSS("cursor", "crosshair");
+  await expect(add).toBeDisabled();
+  if (touch) {
+    await finger("touchStart");
+    await finger("touchMove", -60);
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 60, { steps: 6 });
+  }
+  // Two readings before release, and still just the starting point.
+  await expect(page.locator(".measure-aim")).toBeVisible();
+  await expect(total).not.toHaveText("0 m");
+  const first = (await total.textContent()) ?? "";
+  if (touch) await finger("touchMove", -120);
+  else await page.mouse.move(x, y - 120, { steps: 6 });
+  await expect(total).not.toHaveText(first);
+  await expect(undo).toBeDisabled();
+  if (touch) {
+    await finger("touchEnd");
+    await touch.detach();
+  } else await page.mouse.up();
+  await mapIdle(page);
+  const preview = (await total.textContent()) ?? "";
+  if (!isMobile) {
+    await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    await mapIdle(page);
+    await expect(total).toHaveText(preview);
+  }
+  await add.click();
+  await expect(page.locator(".measure-aim")).toBeHidden();
+  await expect(total).toHaveText(preview);
+  if (isMobile) await page.touchscreen.tap(x, y + 180);
+  else await page.mouse.click(x + 200, y);
+  await expect(total).not.toHaveText(preview);
+  await undo.click();
+  await expect(total).toHaveText(preview);
+  await undo.click();
+  await expect(total).toHaveText("0 m");
   await bar.getByRole("button", { name: "Done" }).click();
   await expect(bar).toBeHidden();
 });

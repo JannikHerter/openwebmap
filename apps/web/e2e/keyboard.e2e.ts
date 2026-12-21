@@ -221,6 +221,17 @@ test("measuring from the keyboard menu keeps the map focused, ? and Escape leave
   const bar = page.getByRole("status", { name: "Measure distance" });
   await expect(bar).toBeVisible();
   await expect(canvas).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  const aim = page.locator(".measure-aim");
+  await expect(aim).toBeVisible();
+  await expect(page.locator(".map-badge").first()).toBeVisible();
+  const total = bar.locator(".measure-total");
+  const preview = (await total.textContent()) ?? "";
+  await page.keyboard.press("Enter");
+  await expect(aim).toBeHidden();
+  await expect(total).toHaveText(preview);
+  await page.keyboard.press("Backspace");
+  await expect(total).toHaveText("0 m");
   // the shortcut list closes with Escape; the measuring goes on
   await page.keyboard.press("?");
   const dialog = page.getByRole("dialog", { name: "Keyboard shortcuts" });

@@ -51,6 +51,16 @@ export function formatDistance(meters: number, units = UNITS): string {
   return `${km < 10 ? numberFmt.format(km) : Math.round(km)} ${units.km}`;
 }
 
+/** The ruler keeps metre precision so you can aim for a particular distance. */
+const measuredKm = new Intl.NumberFormat(locale, {
+  minimumFractionDigits: 3,
+  maximumFractionDigits: 3,
+});
+export function formatMeasuredDistance(meters: number): string {
+  const m = Math.round(meters);
+  return m < 1000 ? `${m} ${UNITS.m}` : `${measuredKm.format(m / 1000)} ${UNITS.km}`;
+}
+
 /** Keep Valhalla's single metres between close turns so a short stretch never reads "0 m". */
 export function formatManeuverDistance(meters: number): string {
   return meters < 10 ? `${meters} ${UNITS.m}` : formatDistance(meters);

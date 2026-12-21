@@ -4760,6 +4760,20 @@ details[open] > summary:not(.plain)::after {
 
 /* --- measure distance ---------------------------------------------------------------- */
 
+.measure-aim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* The preview marks the same spot as Enter. */
+body:has(.measure-aim) .map-crosshair {
+  display: none;
+}
+
 .measure-bar {
   position: absolute;
   z-index: 4;
@@ -4797,6 +4811,7 @@ body:has(.measure-bar) .offline-notice {
 
 .measure-total {
   font-size: 1.2em;
+  font-variant-numeric: tabular-nums;
 }
 
 /* beside the side panel, under the category chips: the bottom of the map has the radar bar,
@@ -4823,9 +4838,15 @@ body:has(.measure-bar) .offline-notice {
     bottom: auto;
     /* clear of the map buttons, which reach up here on a landscape phone */
     inset-inline: 12px 64px;
+    gap: 8px;
+    padding: 8px 10px;
     width: auto;
     max-width: none;
     transform: none;
+  }
+
+  .measure-bar .action {
+    padding-inline: 10px;
   }
 
   /* a live location is watched: under its banner (up to two lines here) */
