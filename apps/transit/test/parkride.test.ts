@@ -3,7 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
-import { type CarPark, CarParks, PARK_S, parkRideSide } from "../src/parkride.ts";
+import {
+  type CarPark,
+  CarParks,
+  JOINED_MS,
+  PARK_S,
+  parkRideSide,
+  UNWANTED_MS,
+} from "../src/parkride.ts";
 import { plan, withoutPointlessDrives } from "../src/plan.ts";
 import { createApp } from "../src/server.ts";
 import type { Valhalla } from "../src/valhalla.ts";
@@ -244,6 +251,88 @@ describe("park and ride", () => {
       .mockResolvedValueOnce([[{ timeS: 250, distM: 300 }, null]]);
     expect((await ask())?.offsets.map((o) => o.stopId)).toEqual(["st"]);
     expect((await ask())?.offsets.map((o) => o.stopId)).toEqual(["st", "other"]);
+  });
+
+  /** A drive matrix that waits for `finish` (with an error: fails), and the signals it got. */
+  function heldDrive(valhalla: Valhalla) {
+    const matrix = valhalla.matrix.bind(valhalla);
+    let finish!: (error?: Error) => void;
+    const held = new Promise<Error | undefined>((resolve) => {
+      finish = resolve;
+    });
+    const matrices = vi.spyOn(valhalla, "matrix").mockImplementationOnce(async (...args) => {
+      const error = await held;
+      if (error) throw error;
+      args[3]?.throwIfAborted();
+      return matrix(...args);
+    });
+    const drives = () => matrices.mock.calls.filter((c) => c[2] === "auto").map((c) => c[3]);
+    return { finish, drives };
+  }
+
+  it("cancels a preview's work once no request has come back for it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const { deps } = setup();
+      const { finish, drives } = heldDrive(deps.valhalla);
+      const ask = () => {
+        const request = new AbortController();
+        const side = parkRideSide(deps, O, 1800, request.signal);
+        side.catch(() => {});
+        return { side, cancel: () => request.abort() };
+      };
+      const preview = ask();
+      preview.cancel();
+      await expect(preview.side).rejects.toMatchObject({ name: "AbortError" });
+      await vi.advanceTimersByTimeAsync(UNWANTED_MS - 1);
+      // another request in time keeps it going, for as long as that one waits
+      const full = ask();
+      await vi.advanceTimersByTimeAsync(UNWANTED_MS * 3);
+      expect(drives()).toHaveLength(1);
+      expect(drives()[0]?.aborted).toBe(false);
+      full.cancel();
+      await expect(full.side).rejects.toMatchObject({ name: "AbortError" });
+      await vi.advanceTimersByTimeAsync(UNWANTED_MS);
+      expect(drives()[0]?.aborted).toBe(true);
+      // and nobody joins the cancelled one
+      expect((await ask().side)?.offsets).toHaveLength(1);
+      expect(drives()).toHaveLength(2);
+      // whose late end leaves the new result alone
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      await ask().side;
+      expect(drives()).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tries itself when the preview it joined fails, but not for longer than its own time", async () => {
+    const { deps, motis, query } = setup();
+    const { finish, drives } = heldDrive(deps.valhalla);
+    const deadline = new AbortController();
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) =>
+      ms === JOINED_MS ? deadline.signal : timeout(ms),
+    );
+    try {
+      const preview = parkRideSide(deps, O, 1800);
+      const full = plan(deps, query("WALK,CAR"), new AbortController().signal);
+      // everything but the held drive has run: the full plan has joined, without a matrix
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(AbortSignal.timeout).toHaveBeenCalledWith(JOINED_MS);
+      expect(drives()).toHaveLength(1);
+      finish(new Error("Valhalla timed out"));
+      await expect(preview).rejects.toThrow("Valhalla timed out");
+      expect((await full).itineraries[0]?.legs[0]?.mode).toBe("CAR");
+      expect(motis.lastPlan?.from.some((o) => o.mode === "CAR")).toBe(true);
+      expect(drives()).toHaveLength(2);
+      expect(drives()[1]?.aborted).toBe(false);
+      deadline.abort();
+      expect(drives()[1]?.aborted).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it("expires access even when it is used again", async () => {
