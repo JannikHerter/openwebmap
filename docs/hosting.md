@@ -254,8 +254,9 @@ in the `caddy-data` volume: keep it across updates. Plain HTTP stays on `127.0.0
 which the data scripts' health checks use. This matters for speed, not only for the padlock:
 a map view is dozens of small tile requests at once, which browsers send six at a time over
 HTTP/1.1; and geolocation, the service worker (offline maps) and live-location encryption
-only work on HTTPS pages at all. Checked with Caddy's own CA for `localhost`
-(`scripts/ci/smoke-gateway.sh`), not yet with a real name and Let's Encrypt. Behind
+only work on HTTPS pages at all. If a proxy of your own terminates TLS, turn on HTTP/2 there:
+besides the tiles, watching a live location keeps one request open. Checked with Caddy's own
+CA for `localhost` (`scripts/ci/smoke-gateway.sh`), not yet with a real name and Let's Encrypt. Behind
 Cloudflare leave `OWM_SITE` unset: Cloudflare terminates TLS and reaches the gateway on
 `:8080` (compose binds that port to 127.0.0.1, so e.g. through a Cloudflare Tunnel).
 Shared place links' previews in messengers name the site with absolute URLs, taken from the

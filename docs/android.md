@@ -429,9 +429,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   a share does, its notification says so and has "Stop". A share survives the app being
   closed, and a stop the relay hasn't confirmed is retried (also after a restart) until the
   share would have expired anyway. Watching: a live link shared to the app ("Share" → the app),
-  or opened with it, shows the blue dot and follows it until the map is moved; links of another
-  server than the configured one are not followed (the app talks to its own server only) and
-  say so.
+  or opened with it, shows the blue dot and follows it until the map is moved. While the app is
+  off the screen it asks the relay nothing; back on it, it reads the latest position at once.
+  Links of another server than the configured one are not followed (the app talks to its own
+  server only) and say so.
 - **Exchanging saved places** (`core/text/Exchange.kt`, `Transfer.kt`; the web app's
   `lib/exchange.ts` and `lib/transfer.ts`): Settings → "Your data" saves them as GeoJSON or GPX
   through the system's file picker, imports GeoJSON, GPX and KML files (only names, coordinates
