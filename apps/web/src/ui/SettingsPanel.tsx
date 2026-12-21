@@ -118,12 +118,6 @@ function GuidanceVoice() {
   const { voices, voice, selected, preferred, setPreferred } = useVoice();
   const [failed, setFailed] = useState(false);
   const language = LANGUAGES.find((l) => l.id === speechLanguage)?.name ?? speechLanguage;
-  const preview = useRef(false);
-  useEffect(() => {
-    return () => {
-      if (preview.current) speechSynthesis.cancel();
-    };
-  }, []);
 
   return (
     <fieldset className="settings-group settings-voice">
@@ -134,7 +128,6 @@ function GuidanceVoice() {
             aria-label={t("guidanceVoice")}
             value={selected ? preferred : ""}
             onChange={(event) => {
-              if (preview.current) speechSynthesis.cancel();
               setFailed(false);
               setPreferred(event.target.value);
             }}
@@ -151,7 +144,6 @@ function GuidanceVoice() {
             type="button"
             className="link-button"
             onClick={() => {
-              preview.current = true;
               setFailed(false);
               speak(tSpeech("voiceSample"), false, voice, true, () => setFailed(true));
             }}

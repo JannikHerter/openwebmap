@@ -23,8 +23,7 @@ export function voiceId(voice: SpeechSynthesisVoice) {
 }
 
 function availableVoices() {
-  if (typeof speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined")
-    return [];
+  if (typeof speechSynthesis === "undefined") return [];
   return localVoices(speechSynthesis.getVoices(), speechLocale);
 }
 

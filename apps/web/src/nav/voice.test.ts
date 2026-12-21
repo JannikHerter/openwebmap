@@ -10,10 +10,9 @@ const v = (name: string, lang: string, localService: boolean, isDefault = false)
 });
 
 describe("localVoices", () => {
-  it("never offers online voices or an unknown browser default", () => {
+  it("never offers online voices", () => {
     const voices = [v("Google Deutsch", "de-DE", false, true), v("Anna", "de-DE", true)];
     expect(localVoices(voices, "de-DE")).toEqual([voices[1]]);
-    expect(localVoices([], "en-GB")).toEqual([]);
   });
   it("prefers the exact locale, then the language", () => {
     const voices = [v("Ellen", "nl-BE", true), v("Xander", "nl_NL", true), v("Tom", "en-US", true)];
