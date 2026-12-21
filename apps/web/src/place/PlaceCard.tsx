@@ -28,8 +28,9 @@ import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx
 import { AtThisPlace } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, telUrl } from "./address.ts";
+import { cardMenu } from "./cardMenu.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
-import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
+import { cuisineLabel, kindLabel, placeAttributes, servesFood } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
@@ -221,7 +222,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const phones = cardPhones(place, media?.contact);
   const attributes = placeAttributes(tags);
   const email = tags.email ?? tags["contact:email"];
-  const menu = menuUrl(tags);
+  const menu = cardMenu(place);
   // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (only for a
   // mapped place with details, so not while those are still being looked up)
   // the tag itself, not whether it makes a link: "ask at the bar" is the mappers' to fix
@@ -474,9 +475,26 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
         {menu ? (
           <li>
             <Icon name="menu" />
-            <a href={menu} target="_blank" rel="noopener noreferrer">
-              {t("menuLink")}
-            </a>
+            <div>
+              <a href={menu.url} target="_blank" rel="noopener noreferrer">
+                {menu.chain ? t("menuChain") : menu.pdfPages ? t("menuPdf") : t("menuLink")}
+              </a>
+              {menu.pdfPages ? (
+                <div className="menu-pages">
+                  {Object.entries(menu.pdfPages).map(([section, page]) => (
+                    <a
+                      key={section}
+                      className="chip-button"
+                      href={`${menu.url}#page=${page}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {t("menuPage", { section, page })}
+                    </a>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           </li>
         ) : canAddMenu ? (
           <li>

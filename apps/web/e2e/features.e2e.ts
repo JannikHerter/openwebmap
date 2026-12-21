@@ -1457,6 +1457,49 @@ function restaurantFeature(id: number, extra: Record<string, string>) {
   };
 }
 
+test("Piazza Rossa links to the menu and the Pizza page without a submission", async ({
+  page,
+  isMobile,
+}) => {
+  await page.route("**/api/search/api?*", (route) =>
+    route.fulfill({
+      json: {
+        features: [
+          {
+            geometry: { coordinates: [13.409291, 52.5190043] },
+            properties: {
+              osm_type: "N",
+              osm_id: 437190321,
+              osm_key: "amenity",
+              osm_value: "restaurant",
+              name: "Piazza Rossa",
+              street: "Rathausstraße",
+              housenumber: "5",
+              city: "Berlin",
+              countrycode: "DE",
+              extra: { "contact:website": "http://www.piazza-rossa.com/", cuisine: "italian" },
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto("/?place=13.409291,52.5190043&name=Piazza+Rossa&osm=n437190321");
+  const card = page.getByRole("article", { name: "Piazza Rossa" });
+  const pdf =
+    "https://piazzarossa.de/wp-content/uploads/2026/03/Speisekarte-Piazza-Rossa-02.03.26.pdf";
+  await expect(card.getByRole("link", { name: "Menu (PDF)" })).toHaveAttribute("href", pdf);
+  const pizza = card.getByRole("link", { name: "Pizza · page 4" });
+  await expect(pizza).toHaveAttribute("href", `${pdf}#page=4`);
+  await expect(pizza).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(card.getByRole("button", { name: "Add the menu" })).toHaveCount(0);
+  await pizza.click({ trial: true });
+  if (process.env.OWM_SHOTS)
+    await page.screenshot({
+      path: `${process.env.OWM_SHOTS}/menu-${isMobile ? "mobile" : "desktop"}.png`,
+    });
+});
+
 test("a restaurant's card links its menu and says how to reserve (OSM tags)", async ({ page }) => {
   await page.route("**/api/search/api?*", (route) =>
     route.fulfill({

@@ -1014,6 +1014,18 @@ details[open] > summary:not(.plain)::after {
   padding-block: 7px;
 }
 
+.menu-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: 10px;
+}
+
+.menu-pages .chip-button {
+  color: inherit;
+  text-decoration: none;
+}
+
 /* "Add the menu": reads as a link in the list */
 .place-details .link-button {
   padding: 0;

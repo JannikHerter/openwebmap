@@ -258,7 +258,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   hours with "open now" where they are simple enough to work out, on the place's clock
   (Europe/Brussels, as the web app's `place/simpleHours.ts`) and, on a tap, as a week from
   today on; phone, website and the menu from `website:menu`). Where no menu link is mapped,
-  Android checks [a few verified restaurant links](research/2026-12-menus.md#android-menu-links)
+  both apps check [a few verified restaurant links](research/2026-12-menus.md#verified-menu-links)
   before offering "Add the menu", which sends a link as a note to OpenStreetMap's mappers.
   Overnight hours ("Fr 18:00-02:00", also written "18:00-26:00") count as the web app's
   `opening_hours` library counts them (the hours after midnight on the next day; the test
