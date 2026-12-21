@@ -432,12 +432,14 @@ test("opening Bike shows the ride its time came from, until the trip is refreshe
   };
   await swap(2);
   // A change for the car leaves the Bike tab its time, and the ride behind it.
-  const toll = drives;
+  const [toll, reported] = [drives, reports];
   await page.locator(".options-toggle").click();
   await page.getByLabel("Avoid tolls").check();
   await page.locator(".options-toggle").click();
   await expect.poll(() => drives).toBe(toll + 1);
   await opened("auto");
+  // the new drive's own look-up first, so the one below is the ride's
+  await expect.poll(() => reports).toBeGreaterThan(reported);
   const before = reports;
   await tab("bicycle").click();
   await opened("bicycle");
