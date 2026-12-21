@@ -4,6 +4,7 @@ import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
 import androidx.car.app.testing.TestAppManager
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -30,6 +31,24 @@ class NavigationScreenTest : CarTest() {
     private fun navigating(): NavigationScreen {
         startTrip()
         return show(NavigationScreen(env))
+    }
+
+    @Test
+    fun `a speed sign arriving on the phone does not send the same step to the car again`() {
+        http.speedLimits = """{"edges":[{"length":1,"speed_limit":30}]}"""
+        val screen = navigating()
+        var updates = 0
+        val job = container.scope.launch { env.drives.collect { updates++ } }
+        idle()
+        assertNull(state.speedLimit)
+        assertEquals(1, updates)
+        idle(30) // the gateway's answer on the test clock
+        assertEquals(30, state.speedLimit?.kph)
+        assertEquals(1, updates)
+        driveTo(state.route.shape[36])
+        assertTrue(updates > 1)
+        assertEquals("Take the exit.", screen.routing().currentStep!!.cue.toString())
+        job.cancel()
     }
 
     @Test

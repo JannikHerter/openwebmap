@@ -195,6 +195,9 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var routeFixture = "route-car.json"
 
+    @Volatile
+    var limitsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     /** Optional road labels can be much slower than the actual directions. */
     @Volatile
     var labelsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -215,6 +218,8 @@ class FakeHttp(private val context: Context) : Http {
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
         delay(30)
         return when {
+            path == "/tiles/junctions/cycling-13-101.json" ->
+                HttpResponse(200, """{"tile":"cycling-13-101","radiusM":65000,"junctions":[[6.9583,50.9413,"031"],[6.95,50.94,"28"],[6.940605,50.936596,"16"]]}""")
             method == "POST" && path == "/api/places/v1/live" -> {
                 if (liveCreateFails) return HttpResponse(503, "")
                 liveCreated += body.orEmpty()
@@ -247,6 +252,10 @@ class FakeHttp(private val context: Context) : Http {
             routesHeld?.await()
             if ("\"costing\":\"bicycle\"" in body && "\"directions_type\":\"none\"" in body) bikeEstimateHeld?.await()
         }
+        if (path == "/api/route/trace_attributes" && "\"edge.speed_limit\"" in body) limitsHeld?.let {
+            it.await()
+            return HttpResponse(200, fixture("trace/duesseldorf-speed-limits.json"))
+        }
         if (path == "/api/route/trace_attributes" && "\"edge.names\"" in body) labelsHeld?.let { gate ->
             labelsRequested.complete(Unit)
             try {
@@ -260,7 +269,8 @@ class FakeHttp(private val context: Context) : Http {
         return when (path) {
             "/api/route/route" -> HttpResponse(200, fixture(routeFixture))
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
-            "/api/route/trace_route" -> HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
+            "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
+                else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
             "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")
             "/api/places/v1/notes" -> HttpResponse(201, """{"id":7,"url":"https://www.openstreetmap.org/note/7"}""")

@@ -24,6 +24,10 @@ import org.openwebmap.app.OwmApp
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.live.LiveLink
+import org.openwebmap.app.core.live.LivePosition
+import org.openwebmap.app.core.live.encryptPosition
+import org.openwebmap.app.core.live.newLiveKey
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TrafficSummary
 import org.openwebmap.app.core.model.TravelMode
@@ -128,6 +132,46 @@ class TrafficServerTest {
         vm.setOfflineMode(false)
         looper.idle()
         assertEquals("4.5703,51.6797,5.2734,52.3828", http.to(events).single().param("bbox"))
+    }
+
+    @Test
+    fun `a hidden live viewer releases its wait and resumes without sending the shared view to traffic`() {
+        val looper = shadowOf(Looper.getMainLooper())
+        looper.idle()
+        val (key, text) = newLiveKey()
+        val link = LiveLink("AbCdEfGhIjKlMnOp", text)
+        val path = "/api/places/v1/live/${link.id}"
+        val blob = encryptPosition(key, LivePosition(50.9413, 6.9583, t = 1_795_000_000_000))
+        var cancelled = 0
+        http.on(path) {
+            if (it.query.isEmpty()) return@on ok("""{"version":"updated01234","iv":"${blob.iv}","data":"${blob.data}"}""")
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled++
+            }
+        }
+        vm.watchLive(link)
+        vm.onStarted()
+        looper.idle()
+        assertEquals(LiveViewStatus.LIVE, vm.ui.value.liveView?.status)
+        showCologne()
+        vm.onMapMovedByUser()
+        vm.onStopped()
+        looper.idleFor(1, TimeUnit.MINUTES)
+        assertEquals(1, cancelled)
+        assertEquals(2, http.to(path).size)
+
+        vm.onStarted()
+        looper.idle()
+        assertEquals(listOf(null, "updated01234", null, "updated01234"), http.to(path).map { it.param("after") })
+        assertEquals(false, vm.ui.value.liveView?.following)
+        assertNoTraffic()
+        vm.setServerUrl(b)
+        looper.idle()
+        assertEquals(2, cancelled)
+        assertEquals(LiveViewStatus.OTHER_SERVER, vm.ui.value.liveView?.status)
+        assertEquals(4, http.to(path).size)
     }
 
     @Test

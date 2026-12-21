@@ -959,6 +959,28 @@ class AppFlowTest {
         }
     }
 
+    @Test
+    @RecordedOnly("holds the speed limits of the recorded drive to Düsseldorf")
+    fun theSignAppearsAfterStartWithoutWaitingForAnotherPosition() {
+        val limits = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        fakeHttp().limitsHeld = limits
+        launch()
+        val vm = vm()
+        scenario!!.onActivity { vm.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        waitForTag("route-0")
+        // 396 m along the recorded route, past the car park with no limit in the map.
+        val at = checkNotNull(vm.ui.value.route).shape[30]
+        runBlocking { (app.container.location as FakeLocation).moveTo(at) }
+        tap("startButton")
+        waitForTag("navSpeed")
+        val sign = compose.onNodeWithContentDescription(app.getString(R.string.speedLimit, 50))
+        sign.assertDoesNotExist()
+        limits.complete(Unit)
+        compose.waitUntil(10_000) { sign.isDisplayed() }
+        assertEquals(at, app.container.navigation.state.value?.fix?.lngLat)
+    }
+
     private fun startGuidanceFromSearch() {
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
@@ -1839,6 +1861,25 @@ class AppFlowTest {
         assertEquals(4, app.container.settings.prefs.value.routeOptions.hikeDifficulty)
         // a hike has no wheelchair switch
         assertEquals(0, shown("wheelchair"))
+    }
+
+    @Test
+    fun aBikeTripByJunctionNumbers() {
+        org.junit.Assume.assumeFalse("uses the fake junction network", live)
+        val trip = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&names=Dom%7CRudolfplatz&mode=bicycle"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        tap("tripToolsToggle")
+        enterText("junctionNumbers", "31 99")
+        tap("junctionsPlan")
+        waitForText(app.getString(R.string.junctionNotNear, "99", "31"))
+        enterText("junctionNumbers", "31 28 16", replace = true)
+        tap("junctionsPlan")
+        waitForTag("trackActive")
+        val vm = vm()
+        compose.waitUntil(20_000) { vm.ui.value.route?.id == "track" }
+        assertEquals(app.getString(R.string.junctionN, "31"), vm.ui.value.from?.name)
+        assertEquals(app.getString(R.string.junctionN, "16"), vm.ui.value.to?.name)
     }
 
     @Test

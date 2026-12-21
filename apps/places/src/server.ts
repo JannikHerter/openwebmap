@@ -700,10 +700,16 @@ export function createApp(
       );
       return result.ok ? c.body(null, 204) : c.json({ error: "rejected" }, result.status);
     });
-    app.get("/v1/live/:id{[A-Za-z0-9_-]{16}}", (c) => {
+    app.get("/v1/live/:id{[A-Za-z0-9_-]{16}}", async (c) => {
       c.header("cache-control", "no-store");
-      const snapshot = live.shares.get(c.req.param("id"));
-      return snapshot ? c.json(snapshot) : c.json({ error: "ended" }, 404);
+      const id = c.req.param("id");
+      const after = c.req.method === "GET" ? c.req.query("after") : undefined;
+      if (after) await live.shares.waitForChange(id, after, c.req.raw.signal);
+      // Re-read after waking: a newer position or a stop may have won the race.
+      const snapshot = live.shares.get(id);
+      if (!snapshot) return c.json({ error: "ended" }, 404);
+      if (after && after === snapshot.version) return c.body(null, 204);
+      return c.json(snapshot);
     });
     app.delete("/v1/live/:id{[A-Za-z0-9_-]{16}}", (c) => {
       const result = live.shares.stop(c.req.param("id"), bearer(c.req.header("authorization")));
