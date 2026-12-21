@@ -1013,8 +1013,8 @@ test("measure distance from the map menu", async ({ page, isMobile, devBuild }) 
   await expect(canvas).toHaveCSS("cursor", "crosshair");
   await expect(add).toBeDisabled();
   if (touch) {
-    await finger("touchStart");
-    await finger("touchMove", -60);
+    // Sent together: a pause between them would be a long press.
+    await Promise.all([finger("touchStart"), finger("touchMove", -60)]);
   } else {
     await page.mouse.move(x, y);
     await page.mouse.down();

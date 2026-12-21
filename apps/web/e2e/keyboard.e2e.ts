@@ -227,6 +227,7 @@ test("measuring from the keyboard menu keeps the map focused, ? and Escape leave
   await expect(page.locator(".map-badge").first()).toBeVisible();
   const total = bar.locator(".measure-total");
   const preview = (await total.textContent()) ?? "";
+  await expect(page.getByTestId("measure-announcement")).toHaveText(preview);
   await page.keyboard.press("Enter");
   await expect(aim).toBeHidden();
   await expect(total).toHaveText(preview);

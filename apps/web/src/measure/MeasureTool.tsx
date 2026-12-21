@@ -130,8 +130,20 @@ export function MeasureTool() {
     return () => document.removeEventListener("keydown", onKey);
   }, [dispatch]);
 
+  const reading = formatMeasuredDistance(
+    total + (last && preview ? distanceM(last, preview.at) : 0),
+  );
+  // Screen readers hear the total once the map rests. Emptied first: adding the point keeps
+  // the total, and the same words again are only read if the region changes.
+  const [spoken, setSpoken] = useState("");
+  useEffect(() => {
+    if (!measure) return;
+    setSpoken("");
+    const timer = setTimeout(() => setSpoken(reading), 400);
+    return () => clearTimeout(timer);
+  }, [measure, reading]);
+
   if (!measure || !last) return null;
-  const distance = total + (preview ? distanceM(last, preview.at) : 0);
   const leg = preview && `M${preview.from.x} ${preview.from.y} L${preview.aim.x} ${preview.aim.y}`;
   return (
     <>
@@ -151,10 +163,10 @@ export function MeasureTool() {
         className="measure-bar"
         role="status"
         aria-label={t("measureDistance")}
-        aria-live={preview ? "off" : "polite"}
+        aria-live="off"
       >
         <div>
-          <strong className="measure-total">{formatMeasuredDistance(distance)}</strong>
+          <strong className="measure-total">{reading}</strong>
           <span className="muted">{t("measureHint")}</span>
         </div>
         <button
@@ -177,6 +189,9 @@ export function MeasureTool() {
           {t("done")}
         </button>
       </div>
+      <span className="visually-hidden" aria-live="polite" data-testid="measure-announcement">
+        {spoken}
+      </span>
     </>
   );
 }
