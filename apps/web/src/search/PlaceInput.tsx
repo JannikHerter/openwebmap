@@ -9,11 +9,13 @@ import {
 } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { parseShared } from "../lib/incoming.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { routePosition } from "../nav/gps.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
+import { useDispatch } from "../state.tsx";
 import { AddressText } from "../ui/AddressText.tsx";
 import { CATEGORIES, categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -163,6 +165,7 @@ export function PlaceInput({
   floating,
   onAddMissing,
 }: Props) {
+  const dispatch = useDispatch();
   const [text, setText] = useState(value?.name ?? "");
   const [results, setResults] = useState<Place[]>([]);
   const [brand, setBrand] = useState<BrandMatch | undefined>();
@@ -567,6 +570,26 @@ export function PlaceInput({
           autoFocus={autoFocus}
           onChange={(e) => {
             choice.current++;
+            // Handle a pasted link before the typeahead can send it to the geocoder.
+            if (/https?:\/\//i.test(e.target.value)) {
+              const shared = parseShared("", e.target.value, "");
+              if (shared && "trip" in shared) {
+                dispatch({ type: "importDirections", trip: shared.trip });
+                return;
+              }
+              if (shared && "lngLat" in shared) {
+                const [lon, lat] = shared.lngLat;
+                void choose({
+                  id: `pin:${lon},${lat}`,
+                  name: shared.name ?? `${lat}, ${lon}`,
+                  lngLat: shared.lngLat,
+                  isPin: true,
+                });
+                return;
+              }
+              setText(shared?.query ?? "");
+              return;
+            }
             // Pasting or accepting an autofill suggestion enters a whole query at once.
             const edit = e.nativeEvent as InputEvent;
             if (

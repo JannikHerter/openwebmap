@@ -1,6 +1,8 @@
 {
   "searchPlaceholder": "Yer ve adres ara",
   "directions": "Yol tarifi",
+  "chooseSharedStop": "Paylaşılan rota · {total} yerden {n}. yeri seçin",
+  "unsupportedLink": "OpenWebMap bu bağlantıyı açamıyor. Yer adlarını veya koordinatları paylaşmayı deneyin.",
   "close": "Kapat",
   "back": "Geri",
   "from": "Başlangıç",

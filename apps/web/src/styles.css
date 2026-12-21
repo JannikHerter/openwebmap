@@ -3672,6 +3672,21 @@ details[open] > summary:not(.plain)::after {
   margin-block-start: 12px;
 }
 
+.directions-import {
+  width: 100%;
+}
+
+.directions-import .place-results {
+  position: static;
+  text-align: start;
+  box-shadow: none;
+  max-height: min(45dvh, 360px);
+}
+
+.directions-import .action {
+  margin-block-start: 12px;
+}
+
 .qr-code {
   width: 240px;
   max-width: 100%;
