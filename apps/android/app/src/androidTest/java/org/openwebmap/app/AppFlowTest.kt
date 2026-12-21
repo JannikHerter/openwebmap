@@ -44,7 +44,9 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onChildren
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
+import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.map.LAYER_EVENT_LINES
@@ -1560,7 +1562,7 @@ class AppFlowTest {
             // the view follows the sharer in Berlin
             vm.onViewChanged(LngLat(13.405, 52.52), 15.0, org.openwebmap.app.core.geo.BBox(13.39, 52.51, 13.42, 52.53))
             // "navigate to Bahnhof" from an assistant (google.navigation:q=Bahnhof)
-            vm.onIncoming(org.openwebmap.app.core.text.Incoming.Query("Bahnhof", navigate = true))
+            vm.onIncoming(checkNotNull(parseNavigationUri("google.navigation:q=Bahnhof")))
         }
         // the best match is looked for (limit 1) beside the typed search
         compose.waitUntil(10_000) { fakeHttp().searchAsked.any { it["limit"] == "1" } }
@@ -1658,21 +1660,50 @@ class AppFlowTest {
     }
 
     @Test
-    fun aNavigationLinkOpensDirections() {
-        launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605")).setClass(app, MainActivity::class.java))
+    fun drivingToANameAfterCyclingPreviewsACarRoute() {
+        app.container.settings.update { it.copy(mode = TravelMode.BIKE) }
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=Rudolfplatz&mode=d")).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        compose.onNodeWithTag("mode-CAR").assertIsSelected()
+        assertEquals(TravelMode.CAR, vm().ui.value.route?.mode)
+        assertNull(app.container.navigation.state.value)
+    }
+
+    @Test
+    fun walkingToCoordinatesReplacesTransitAndThePreviousDrivingMode() {
+        app.container.settings.update { it.copy(mode = TravelMode.CAR, transit = true) }
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605&mode=w")).setClass(app, MainActivity::class.java))
         waitForTag("directionsPanel")
         waitForTag("route-0")
+        compose.onNodeWithTag("mode-WALK").assertIsSelected()
+        assertEquals(TravelMode.WALK, vm().ui.value.route?.mode)
+    }
+
+    @Test
+    fun aMotorizedTwoWheelerLinkUsesAMotorcycleForThisTripOnly() {
+        app.container.settings.update { it.copy(mode = TravelMode.BIKE, wheelchair = true) }
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605&mode=l")).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        val vm = vm()
+        assertEquals(TravelMode.CAR, vm.ui.value.route?.mode)
+        val options = org.openwebmap.app.ui.tripPrefs(vm.ui.value, vm.prefs.value).routeOptions
+        compose.runOnIdle { vm.setOptions(options.copy(avoidTolls = !options.avoidTolls)) }
+        assertEquals(Vehicle.MOTORCYCLE, vm.ui.value.linkOptions?.vehicle)
+        assertEquals(true, vm.ui.value.linkOptions?.wheelchair)
+        assertEquals(Vehicle.CAR, app.container.settings.prefs.value.routing.vehicle)
     }
 
     @Test
     fun theCarsNavigateIntentIsOursOnThePhoneAndOpensDirections() {
         // Android Auto's "navigate to" when no car is connected goes to the activity
+        app.container.settings.update { it.copy(mode = TravelMode.WALK) }
         val intent = Intent("androidx.car.app.action.NAVIGATE", Uri.parse("geo:50.936596,6.940605"))
         val handlers = app.packageManager.queryIntentActivities(Intent(intent).setPackage(app.packageName), 0)
         assertEquals(listOf(MainActivity::class.java.name), handlers.map { it.activityInfo.name })
         launch(intent.setClass(app, MainActivity::class.java))
         waitForTag("directionsPanel")
         waitForTag("route-0")
+        assertEquals(TravelMode.CAR, vm().ui.value.route?.mode)
     }
 
     @Test
@@ -2141,6 +2172,13 @@ class AppFlowTest {
         assertNull(fakeHttp().planQueries.last()["transitModes"])
         val asked = fakeHttp().planQueries.size
         tap("optionsChip")
+        // Direct trains arrive later here. Prefer them locally, keeping the earlier arrival.
+        tap("fewerTransfers")
+        compose.onNodeWithTag("itinerary-0").assertTextContains(app.getString(R.string.transfersNone), substring = true)
+        compose.onNodeWithTag("itinerary-2").assertTextContains("RB 48")
+        tap("fewerTransfers")
+        compose.onNodeWithTag("itinerary-0").assertTextContains("RB 48")
+        assertEquals(asked, fakeHttp().planQueries.size)
         waitForTag("regionalOnly")
         tap("regionalOnly")
         compose.waitUntil(10_000) { fakeHttp().planQueries.size > asked }
@@ -2684,7 +2722,7 @@ class AppFlowTest {
         waitForTag("begun-koeln")
         waitForTag("continue-koeln")
         assertEquals(0, shown("available-koeln"))
-        compose.onNodeWithTag("discard-koeln", useUnmergedTree = true).performClick()
+        tap("discard-koeln")
         compose.waitUntil(10_000) { shown("begun-koeln") == 0 && !part.exists() }
         // back among the regions to download
         waitForTag("available-koeln")

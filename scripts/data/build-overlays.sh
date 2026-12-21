@@ -29,6 +29,12 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
 OUT="$DATA/overlays"
 IMAGE="openwebmap/datatools:local"
+# before 24.2 Node has no import.meta.main: hiking-routes.ts, extra-pois.ts and
+# boundary-lines.ts would write nothing and still exit 0
+node --input-type=module -e 'process.exit(import.meta.main ? 0 : 1)' || {
+  echo "build-overlays.sh needs Node >= 24.2 (this is $(node --version || echo "no Node"))" >&2
+  exit 1
+}
 mkdir -p "$OUT" "$DATA/tiles"
 [[ -s "$DATA/osm/admin-boundaries.osm.pbf" ]] || {
   echo "no data/osm/admin-boundaries.osm.pbf — run: scripts/data/download.sh osm" >&2
@@ -70,7 +76,14 @@ run ogr2ogr -f GeoJSONSeq junctions.raw.geojsonl filtered.osm.pbf points \
 node "$ROOT/scripts/data/build-junctions.ts" "$OUT/junctions.raw.geojsonl" \
   "$OUT/junctions.geojsonl" "$DATA/tiles"
 source "$ROOT/scripts/data/regions.sh"
-node "$ROOT/scripts/data/junction-tiles.ts" "$DATA/tiles" "$TILES_BBOX"
+# only a faster way to the files above: without the cells the apps load those. The previous
+# build's cells must go then, their junctions are older.
+cells_warning=""
+if ! node "$ROOT/scripts/data/junction-tiles.ts" "$DATA/tiles" "$TILES_BBOX"; then
+  rm -rf "$DATA/tiles/junctions"
+  cells_warning="WARNING: no junction cells (data/tiles/junctions), junction-tiles.ts failed: planning a trip by junction numbers works, but its first use is slower"
+  echo "$cells_warning" >&2
+fi
 
 echo "==> extra POIs"
 run osmium tags-filter filtered.osm.pbf nwr/healthcare nwr/office -o pois.osm.pbf --overwrite
@@ -125,3 +138,5 @@ mv "$DATA/tiles/boundaries.pmtiles.tmp" "$DATA/tiles/boundaries.pmtiles"
 ls -la "$DATA/tiles/overlays.pmtiles" "$DATA/tiles/pois.pmtiles" "$DATA/tiles/boundaries.pmtiles" "$DATA/tiles"/junctions-*.json
 # intermediates are several GB
 rm -f "$OUT"/*.osm.pbf "$OUT"/*.geojsonl "$OUT"/*.geojsonseq "$OUT"/*.mbtiles
+# again at the end: the one above is far up in the log
+if [[ -n $cells_warning ]]; then echo "$cells_warning" >&2; fi

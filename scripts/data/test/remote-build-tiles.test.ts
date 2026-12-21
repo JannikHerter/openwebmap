@@ -4,7 +4,7 @@
 // stub ssh (the "serve host" is a temporary home directory on this machine), a stub pmtiles
 // (writes what it was asked for), a stub docker (the shield builder's container) and a stub
 // curl (the build list).
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -22,7 +22,6 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { writeJunctionTiles } from "../junction-tiles.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
 /** The region's box, as regions.sh has it. */
@@ -127,7 +126,11 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     ];
     writeFileSync(join(dir, "junctions-cycling.json"), JSON.stringify(rows));
     writeFileSync(join(dir, "junctions-hiking.json"), "[]");
-    writeJunctionTiles(dir, "5.25,52.25,5.5,52.25");
+    execFileSync(process.execPath, [
+      join(SCRIPTS, "junction-tiles.ts"),
+      dir,
+      "5.25,52.25,5.5,52.25",
+    ]);
     writeFileSync(join(dir, "junctions/unfinished.json.tmp"), "partial");
     const r = await remoteBuild({ STEPS: "overlays" }, ["fetch"]);
     expect(r.code, r.out).toBe(0);
@@ -140,6 +143,16 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     });
     expect(JSON.parse(tile("junctions/hiking-11-104.json") ?? "null")?.junctions).toEqual([]);
     expect(tile("junctions/unfinished.json.tmp")).toBeUndefined();
+
+    // the next build has no cells: the served ones, now older than the full files, go
+    rmSync(join(dir, "junctions"), { recursive: true });
+    const next = JSON.stringify([...rows, [5.3, 52.3, "31"]]);
+    writeFileSync(join(dir, "junctions-cycling.json"), next);
+    writeFileSync(join(dir, "junctions-hiking.json"), "[]");
+    const without = await remoteBuild({ STEPS: "overlays" }, ["fetch"]);
+    expect(without.code, without.out).toBe(0);
+    expect(tile("junctions-cycling.json")).toBe(next);
+    expect(readdirSync(join(serveData(), "tiles/junctions"))).toEqual([]);
   });
 
   it("downloads the basemap, world overview and terrain on the serve host and renames them in", async () => {

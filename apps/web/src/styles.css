@@ -790,6 +790,13 @@ details[open] > summary:not(.plain)::after {
   align-items: center;
 }
 
+/* Dense charging lists can have 500 stations. Lay out offscreen rows as they approach
+   the viewport, keeping every result in the document for Find and keyboard navigation. */
+.category .place-list > li:nth-child(n + 51):not(:focus-within) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 74px;
+}
+
 .list-item {
   flex: 1;
   display: flex;
@@ -2789,6 +2796,25 @@ details[open] > summary:not(.plain)::after {
 .nav-eta strong {
   font-size: 1.3em;
   color: var(--ok);
+}
+
+/* Keep the trip bar compact. The native picker supplies the labels and keyboard controls. */
+.nav-voice {
+  position: relative;
+}
+
+.nav-voice select {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  opacity: 0;
+}
+
+.nav-voice:has(:focus-visible) {
+  outline: 2px solid var(--accent);
 }
 
 /* narrow phones (and the narrow footer of a landscape phone): "Re-centre" as an icon only, so
