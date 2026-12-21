@@ -255,7 +255,6 @@ export function SettingsPanel() {
           </label>
         ))}
       </fieldset>
-      <GuidanceVoice />
       <fieldset className="settings-group">
         <legend>{t("theme")}</legend>
         {themes.map((o) => (
@@ -304,6 +303,7 @@ export function SettingsPanel() {
           </label>
         ))}
       </fieldset>
+      <GuidanceVoice />
       <fieldset className="settings-group settings-live">
         <legend>{t("liveShare")}</legend>
         <LiveShare />
