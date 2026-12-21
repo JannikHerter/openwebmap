@@ -84,7 +84,9 @@ const swapped = () =>
   existsSync(join(root, "swap.log")) &&
   readFileSync(join(root, "swap.log"), "utf8").includes("transit .upload");
 
-describe("refresh-transit.sh upload", () => {
+// Each test runs real shell scripts, which can take over 5 s on a busy machine. Same timeout
+// as the scripts project in vitest.config.ts.
+describe("refresh-transit.sh upload", { timeout: 60_000 }, () => {
   it("swaps a complete upload in and succeeds", async () => {
     await upload();
     const r = await refresh();

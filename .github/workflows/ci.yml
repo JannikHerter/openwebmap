@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A PR's newer push cancels its older run. Every push to main keeps a group of its own and always
+# finishes: publish-images pushes what update-stack.sh deploys, budgets saves main's numbers.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 # On a pull request into main, `geocoder`, `android` and `images` end early when it changes
 # nothing they check (scripts/ci/skip-unchanged.sh). On main every job does its work.
 jobs:

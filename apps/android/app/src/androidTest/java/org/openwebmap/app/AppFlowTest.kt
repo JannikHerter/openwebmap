@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
@@ -59,7 +60,6 @@ import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.ui.Panel
 import org.openwebmap.app.ui.RouteLoad
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -181,11 +181,14 @@ class AppFlowTest {
 
     @Before
     fun setUp() {
-        // A freshly booted emulator (CI's) may show "System UI isn't responding". That dialog
-        // keeps the window focus, and Android refuses a tap injected into it: closed, as a user would.
-        val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
-        ParcelFileDescriptor.AutoCloseInputStream(shell).use { it.readBytes() }
+        // An emulator (CI's) may show "System UI isn't responding", mostly when freshly booted. That
+        // dialog keeps the window focus, and Android refuses a tap injected into it: closed with its
+        // own button, as a user would, which also restarts System UI. Not with `am broadcast` and
+        // CLOSE_SYSTEM_DIALOGS: Android 11's dialog doesn't listen to it, and the command waits for
+        // every receiver, so a System UI that hangs held up each test for three minutes.
+        InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow
+            ?.findAccessibilityNodeInfosByViewId("android:id/aerr_close")
+            ?.firstOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         // every test starts as a fresh install
         app.getSharedPreferences("settings", 0).edit().clear().commit()
         File(app.filesDir, "places.json").delete()
@@ -501,6 +504,28 @@ class AppFlowTest {
         assertTrue(state.results.isEmpty())
         enterText("searchField", "Tankstelle")
         waitForTag("searchCategory")
+    }
+
+    @Test
+    @RecordedOnly("the recorded car trip takes 402 seconds")
+    fun placeTimeUsesOneRequestedRouteAndExpiresWhenThePhoneMoves() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placeTimeRequest")
+        val requests = fakeHttp().routeRequests
+        assertTrue(requests.isEmpty())
+        tap("placeTimeRequest")
+        waitForTag("placeTimeResult")
+        compose.onNodeWithTag("placeTimeResult")
+            .assertTextEquals("${app.getString(R.string.vehicleCar)} · 7 ${app.getString(R.string.minAbbr)}")
+        assertEquals(Panel.PLACE, vm().ui.value.panel)
+        saveScreen("place-time")
+
+        val location = app.container.location as FakeLocation
+        runBlocking { location.moveTo(TRAM_STOP) }
+        waitForTag("placeTimeRequest")
+        compose.onNodeWithTag("placeTimeResult").assertDoesNotExist()
+        assertEquals(1, requests.size)
     }
 
     @Test

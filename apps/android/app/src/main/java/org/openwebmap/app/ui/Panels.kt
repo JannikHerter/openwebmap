@@ -92,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -120,6 +121,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.categoryOf
 import org.openwebmap.app.core.model.filterOptions
 import org.openwebmap.app.core.model.SavedGroup
@@ -139,6 +141,7 @@ import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.humanizeCode
 import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.placeShareText
@@ -147,6 +150,8 @@ import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.data.Places
 import org.openwebmap.app.data.Prefs
+import org.openwebmap.app.location.ROUTE_START_MAX_AGE_MS
+import org.openwebmap.app.location.ageMs
 
 /** The panel's content for the current view; the same on a phone's sheet and a tablet's side panel. */
 @Composable
@@ -165,7 +170,7 @@ fun PanelContent(
         // (a phone has the search bar and the chips over the map, a wide screen in the card)
         Panel.PLACE -> ui.place?.let { place ->
             PlacePanel(
-                vm, place, saved, prefs.serverUrl, fix, nearbyChips = layout != PaneLayout.Sheet,
+                vm, place, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet,
                 extras = ui.placeExtras.takeIf { it.id == place.id },
                 tour = ui.tourDesign?.takeIf { it.goal.id == place.id },
             )
@@ -487,18 +492,67 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     }
 }
 
+/** Opening a card alone mustn't send the phone's position to the router. A tap asks once,
+ * even as new GPS fixes arrive. Leaving the card or the foreground cancels that request. */
+@Composable
+private fun PlaceTime(vm: AppViewModel, place: Place, prefs: Prefs, fix: Fix) {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    if (lifecycle != Lifecycle.State.RESUMED || !vm.canTimeTrip(fix)) return
+    val mode = prefs.mode
+    val name = stringResource(if (mode == TravelMode.CAR) prefs.routeOptions.vehicle.label else mode.label)
+    val context = LocalContext.current
+    key(place.id, place.lngLat, prefs.serverUrl, mode, prefs.routing, prefs.offline) {
+        var origin by remember { mutableStateOf<Fix?>(null) }
+        val start = origin
+        LaunchedEffect(fix) {
+            // Ignore jitter, but don't leave a time from a previous street on screen.
+            if (start != null && distanceM(start.lngLat, fix.lngLat) > 100) origin = null
+        }
+        if (start == null) {
+            TextButton(onClick = { origin = fix }, modifier = Modifier.testTag("placeTimeRequest")) {
+                OwmIcon(mode.icon, name, size = 18.dp)
+                Text(stringResource(R.string.placeTime), Modifier.padding(start = 6.dp))
+            }
+        } else {
+            var seconds by remember { mutableStateOf<Double?>(null) }
+            LaunchedEffect(start) {
+                val time = vm.placeDuration(start, place.lngLat, prefs)
+                if (time == null) {
+                    Toast.makeText(context, R.string.routeError, Toast.LENGTH_SHORT).show()
+                } else if (vm.canTimeTrip(start)) {
+                    seconds = time
+                    delay(ROUTE_START_MAX_AGE_MS - start.ageMs())
+                }
+                origin = null
+            }
+            val duration = seconds?.let { formatDuration(it, vm.strings) }
+            Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                OwmIcon(mode.icon, null, size = 18.dp)
+                Text(
+                    listOf(name, duration ?: stringResource(R.string.loading)).joinToString(" · "),
+                    Modifier.padding(start = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag(if (duration == null) "placeTimeLoading" else "placeTimeResult"),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlacePanel(
     vm: AppViewModel,
     place: Place,
     saved: Places,
-    serverUrl: String,
+    prefs: Prefs,
     fix: Fix?,
     nearbyChips: Boolean,
     extras: PlaceExtras?,
     tour: TourDesign?,
 ) {
     val context = LocalContext.current
+    val serverUrl = prefs.serverUrl
     val locale = Locale.forLanguageTag(vm.strings.locale)
     val language = vm.strings.language
     val entry = remember(saved.saved, place.id) { saved.saved.firstOrNull { it.place.id == place.id } }
@@ -522,12 +576,23 @@ private fun PlacePanel(
             val coordinates = if (place.isPin || address == null) remember(place.lngLat) {
                 "%.5f, %.5f".format(Locale.ROOT, place.lngLat.lat, place.lngLat.lon)
             } else null
-            val distance = fix?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) }
-            Text(
-                listOfNotNull(distance, coordinates).joinToString(" · "),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            var expired by remember(fix) { mutableStateOf(false) }
+            LaunchedEffect(fix) {
+                if (fix != null) {
+                    delay(ROUTE_START_MAX_AGE_MS - fix.ageMs())
+                    expired = true
+                }
+            }
+            val here = fix?.takeIf { !expired && vm.hasLocationPermission }
+            val distance = here?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    listOfNotNull(distance, coordinates).joinToString(" · "),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (here != null && !place.isMyLocation) PlaceTime(vm, place, prefs, here)
+            }
         }
         // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
         PlaceKind(place, language)

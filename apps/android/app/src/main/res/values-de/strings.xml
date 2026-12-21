@@ -654,6 +654,7 @@
     <string name="showFewer">Weniger anzeigen</string>
     <string name="floorUnknown">Stockwerk nicht erfasst</string>
     <string name="floorPlan">Etagenplan</string>
+    <string name="placeTime">Reisezeit ab Standort</string>
     <string name="travelGuide">Reiseführer</string>
     <string name="sourceInLanguage">%1$s (auf %2$s)</string>
     <string name="reviews">Bewertungen</string>

@@ -971,6 +971,23 @@ details[open] > summary:not(.plain)::after {
   margin: 4px 0 0;
 }
 
+.place-time {
+  font-size: 0.9em;
+  margin-block-start: 4px;
+}
+
+.place-time .link-button {
+  display: flex;
+  min-block-size: 36px;
+  padding-inline: 0;
+  text-align: start;
+}
+
+.place-time .link-button[aria-disabled="true"] {
+  color: inherit;
+  cursor: default;
+}
+
 .place-icon {
   display: grid;
   place-items: center;
