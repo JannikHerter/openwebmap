@@ -192,7 +192,7 @@ export function pmtilesArchive(url: string): PMTiles {
 }
 
 /**
- * Read the basemap's index for the centre of a view before MapLibre asks for its tiles.
+ * Read the archive's index for the centre of a view before MapLibre asks for its tiles.
  * The header contains the root directory. A city at the next zoom usually needs just
  * one more directory (~9 kB), otherwise a round trip in front of every tile in the view.
  * Use the archive's own cache so a request in flight is shared with the tiles too.

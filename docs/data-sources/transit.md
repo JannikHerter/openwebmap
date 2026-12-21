@@ -607,6 +607,21 @@ parameters and answer format, so the app didn't change.
   MOTIS offered them for direct trips as one-way rides between two stations (e.g. stadtmobil
   Milchhof → Heidehofstraße, `returnConstraint: ROUNDTRIP_STATION`), which the operator
   doesn't allow.
+
+  Opening Transit after the duration preview or changing a filter asks for a new plan.
+  The service repeats the GBFS queries, range and geofence checks, stop selection and
+  timetable search. For 30 s it can reuse the untimed street geometry, distances and
+  times between **public points** from Valhalla (pickup → stop or return station,
+  return station → stop and stop → pickup). This cache holds no trip endpoints,
+  vehicle identifiers, availability or decisions about a ride. It checks the graph build
+  and Valhalla version on each plan, places each point again and requires the same
+  costing, direction, time contour and exact coordinates. A missing build id or a
+  tunnel or ferry placement falls back to fresh routing.
+
+  A full set of trees can take tens of MiB. Only the edges leading to the requested
+  points are kept, with shared edges stored once at the original precision. The whole
+  cache is limited to 256 entries and 6 MiB of arrays. A result over 768 KiB is used
+  in full for that plan and left out of the cache.
 - **Limits:** at most 6 parallel Valhalla requests, 3 sharing plans at a time and 16 plans
   (64 waiting, then 503). Memory: ~0.2 GB idle (heap ~60 MB), up to ~0.45 GB under 4
   parallel sharing requests (heap cap 256 MB). Per client (`X-Client-IP` from the gateway):
@@ -741,6 +756,15 @@ in a straight line within reach, the drive to each (one Valhalla matrix), the st
 back as the drive and the walk (routed then). The whole way to the stop stays within
 `street_routing_max_prepost_transit_seconds` (30 min), so drives of up to ~25 min.
 
+The tab's time estimate, the full plan and later pages can share the best drive and walk
+to each stop for one minute (32 starts). The start, time budget, walking speed, car park
+index and Valhalla graph must match. These matrices have no `date_time`, so Valhalla
+uses static speeds and ignores live closures. The service checks
+`tileset_last_modified` on each request, alongside the first matrix on a miss. Timetable
+imports restart the service with MOTIS. Up to 16 calculations may outlive their requests
+so the full plan can use a cancelled preview's work. Each plan still asks MOTIS for its
+own departures and routes its own legs.
+
 - A drive must save time: MOTIS keeps one for its fewer changes even when a trip without it
   leaves no earlier and arrives no later (from Köln Neumarkt to Düsseldorf: 81 min by car and
   S-Bahn next to 43 min by tram and train); such a trip is dropped.
@@ -842,16 +866,30 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   no sooner than `mintravel` (out of town), at most `max` hours on the flat (DIN 33466 at
   4 km/h; default 3–6 h) and at least a third of `min` (climb can make DIN three times the
   flat time: 10 km with 1,500 m up are 2.5 h flat, 6.25 h by DIN). Ranked by the trips there and back (the way back assumed
-  as long as the way there to the end), bigger networks a little ahead. Each route's best
-  candidate first, then the second best: the first 24 get heights every 50 m (ups and downs
-  under 5 m ignored) and their DIN time. The heights come from the terrain archive
+  as long as the way there to the end), bigger networks a little ahead. Each route keeps
+  its best three pairs, with ties in stop order. Each route's best candidate comes first,
+  then the second best of each and then the third. Only the first 24 can qualify. We time
+  them in order with heights every 50 m (ups and downs under 5 m ignored), skipping duplicates
+  of accepted Stages and stopping when the list is full. The heights come from the terrain archive
   (`data/tiles/terrain.pmtiles`, `TRANSIT_TERRAIN_FILE`, `apps/transit/src/heights.ts`, as for
   the weather card: ADR 0017), Valhalla's `/height` only for points outside it. A failed
   request drops the candidate; a point with no height at all leaves the climb unknown: timed
   on the flat, the answer without `ascentM`/`descentM`, and the clients show no climb (not
-  "↑ 0 m"). One line at a time, so a few decoded tiles serve it: ~40 ms more per answer than
-  without heights (300 route lookups, local, 2026-12-12). Those within `[min, max]` are kept: one per route, one
-  per pair of places (routes sharing a trail give the same Stage), ten at most.
+  "↑ 0 m"). We look up one line at a time, southernmost point first so each tile decodes
+  down to the last row needed in one pass. The profile keeps the trail's direction for
+  ascent and descent. We keep up to ten Stages within `[min, max]`, one per route and one
+  per pair of places (routes sharing a trail give the same Stage).
+- **Changing the Stage length.** In compose, `TRANSIT_HIKE_TIMETABLE` points at the
+  `tt.bin` shared with MOTIS. With no street graph and a stop as the start,
+  [MOTIS v2.11.4's one-to-all](https://github.com/motis-project/motis/blob/v2.11.4/src/endpoints/one_to_all.cc#L131-L134)
+  uses the scheduled timetable alone. We check the running version, street graph and file
+  identity on every search for a preset length. A different version, a street graph or
+  missing information disables reuse. We always look up the starting stops and their walks
+  again. For the same ordered stop ids, walk times, departure, travel band and timetable
+  we can then reuse the first 24 pairs for each of the three lengths for 30 seconds. Only
+  eight searches fit, keyed by a salted hash, with no home coordinates or client ids.
+  Reloading the routes drops the pairs. Heights are still looked up on demand and the
+  journey planner still uses realtime data.
 - `GET /api/transit/v1/hikes/route?id&lat&lon[&min][&max]` looks for stops along the route
   (circles every 2.5 km) and pairs them across the picked point. In a town the 24 most
   centred pairs can all be too short. The service reserves one of the 24 height lookups

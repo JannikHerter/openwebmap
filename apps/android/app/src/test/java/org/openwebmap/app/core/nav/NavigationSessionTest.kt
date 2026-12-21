@@ -6,11 +6,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -642,9 +644,9 @@ class NavigationSessionTest {
 
     @Test
     fun `a reroute through a closure with no way round is taken, and said`() = navTest {
-        // from here the router only finds a way when it may pass live closures
+        // from here the router only finds a way when it may pass live closures (without the time it ignores them)
         http.on("/api/route/route") { request ->
-            if ("\"ignore_closures\":true" !in request.body.orEmpty()) HttpResponse(400, fixture("route/error-442.json"))
+            if (request.json["date_time"] != null && "\"ignore_closures\":true" !in request.body.orEmpty()) HttpResponse(400, fixture("route/error-442.json"))
             else ok(fixture("route/koeln-car-reroute.json"))
         }
         session.start(route, trip, RouteOptions())
@@ -761,19 +763,119 @@ class NavigationSessionTest {
     // ---- what the route says about itself ----
 
     @Test
-    fun `shows the speed limit at the position once the limits of the route are there`() = navTest {
+    fun `a speed limit arriving after a fix uses the latest position without waiting for another fix`() = navTest {
         session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(6_800.0)))
         session.onFix(fix(onRoute(500.0)))
         assertNull(state.speedLimit)
+        val before = state
         settle()
-        session.onFix(fix(onRoute(500.0)))
-        assertEquals(SpeedLimit(known = true, kph = 50), state.speedLimit)
+        assertEquals(before.copy(speedLimit = SpeedLimit(known = true, kph = 50)), state)
         // the first metres are a car park the map has no limit for
         session.onFix(fix(onRoute(30.0)))
         assertEquals(SpeedLimit(known = false, kph = null), state.speedLimit)
         // 80 on the Zoobrücke's exit
         session.onFix(fix(onRoute(6_800.0)))
         assertEquals(SpeedLimit(known = true, kph = 80), state.speedLimit)
+    }
+
+    @Test
+    fun `the sign and lanes here do not wait for speed limits 150 km away`() = navTest {
+        val long = route.copy(shape = route.shape + listOf(LngLat(7.0, 52.0), LngLat(7.0, 53.0)))
+        val second = CompletableDeferred<Unit>()
+        var asked = 0
+        http.on("/api/route/trace_attributes") { request ->
+            if ("edge.speed_limit" !in request.body!! || ++asked == 1) return@on null
+            second.await()
+            throw ApiException("no match")
+        }
+        session.start(long, trip, RouteOptions())
+        session.onFix(fix(onRoute(500.0)))
+        settle()
+        assertEquals(2, asked)
+        assertEquals(50, state.speedLimit?.kph)
+        session.onFix(fix(onRoute(cum[route.maneuvers[5].beginShapeIndex] - 500)))
+        assertEquals(listOf(false, false, true), state.lanes?.map { it.valid })
+        session.onFix(fix(onRoute(6_800.0)))
+        assertEquals(80, state.speedLimit?.kph)
+        second.complete(Unit)
+        settle()
+        assertEquals(80, state.speedLimit?.kph)
+        assertEquals(2, asked)
+    }
+
+    @Test
+    fun `a cancelled limit cannot overwrite the same route restarted`() = navTest {
+        val late = CompletableDeferred<Unit>()
+        var asked = 0
+        http.on("/api/route/trace_attributes") { request ->
+            if ("edge.speed_limit" !in request.body!! || ++asked == 2) return@on null
+            withContext(NonCancellable) { late.await() }
+            ok("""{"edges":[{"length":1,"speed_limit":90}]}""")
+        }
+        session.start(route, trip, RouteOptions())
+        settle()
+        // StateFlow can retain exactly the same route instance across a restart.
+        session.start(route.copy(), trip, RouteOptions())
+        settle()
+        assertSame(route, state.route)
+        session.onFix(fix(onRoute(500.0)))
+        assertEquals(50, state.speedLimit?.kph)
+        late.complete(Unit)
+        settle()
+        assertEquals(50, state.speedLimit?.kph)
+        session.onFix(fix(onRoute(510.0)))
+        assertEquals(50, state.speedLimit?.kph)
+    }
+
+    @Test
+    fun `a reroute uses its own limit at the last fix even when the previous route answers late`() = navTest {
+        val late = CompletableDeferred<Unit>()
+        val reroute = "route/koeln-car-reroute.json"
+        val detour = routeFixture(reroute).shape.first()
+        http.on("/api/route/route") { ok(fixture(reroute)) }
+        var asked = 0
+        http.on("/api/route/trace_attributes") { request ->
+            if ("edge.speed_limit" !in request.body!!) return@on null
+            if (++asked == 1) {
+                withContext(NonCancellable) { late.await() }
+                ok("""{"edges":[{"length":1,"speed_limit":90}]}""")
+            } else ok("""{"edges":[{"length":1,"speed_limit":"unlimited"}]}""")
+        }
+        session.start(route, trip, RouteOptions())
+        settle()
+        repeat(3) { session.onFix(fix(detour)) }
+        assertEquals(RouteStatus.REROUTING, state.status)
+        assertNull(state.speedLimit)
+        settle()
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals(SpeedLimit(known = true, kph = null), state.speedLimit)
+        late.complete(Unit)
+        settle()
+        session.onFix(fix(detour))
+        assertEquals(SpeedLimit(known = true, kph = null), state.speedLimit)
+        assertEquals(2, asked)
+    }
+
+    @Test
+    fun `answers beside the route or without GPS wait for a fix on the road`() = navTest {
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(beside(500.0)))
+        settle()
+        assertNull(state.speedLimit)
+        session.onFix(fix(onRoute(500.0)))
+        assertEquals(50, state.speedLimit?.kph)
+        advance(20_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        assertNull(state.speedLimit)
+
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(500.0)))
+        session.setGpsProblem(GpsProblem.UNAVAILABLE)
+        settle()
+        assertNull(state.speedLimit)
+        session.onFix(fix(onRoute(6_800.0)))
+        assertEquals(80, state.speedLimit?.kph)
     }
 
     @Test
@@ -1162,9 +1264,9 @@ class NavigationSessionTest {
 
     @Test
     fun `a faster way through a closure does not replace the route`() = navTest {
-        // the router only finds the other way when it may pass live closures
+        // the router only finds the other way when it may pass live closures (without the time it ignores them)
         http.on("/api/route/route") { request ->
-            if ("\"ignore_closures\":true" !in request.body.orEmpty()) HttpResponse(400, fixture("route/error-442.json"))
+            if (request.json["date_time"] != null && "\"ignore_closures\":true" !in request.body.orEmpty()) HttpResponse(400, fixture("route/error-442.json"))
             else ok(otherWay(timeS = 600.0))
         }
         http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }
@@ -1421,8 +1523,10 @@ class NavigationSessionTest {
         // a few positions on the route may be a road that crosses it
         repeat(4) { session.onFix(fix(onRoute(320.0 + it * 10))) }
         assertEquals(RouteStatus.REROUTING, state.status)
+        assertNull(state.speedLimit)
         session.onFix(fix(onRoute(360.0)))
         assertEquals(RouteStatus.READY, state.status)
+        assertEquals(50, state.speedLimit?.kph)
         assertEquals(trip, state.waypoints)
         // the answer, a minute later, goes nowhere
         driveOn(90_000)

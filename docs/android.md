@@ -112,12 +112,20 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   only finds such a route when it ignores the time. The previews warn; navigation never
   switches to one as a "faster way"; if a reroute has no other way, it takes it, says so and
   keeps the warning on the screen. The web app has the same rule for faster ways.
-- **Closures with no way round** (roadworks on the only road into a village): before
-  ignoring the time, the router is asked again with `ignore_closures` (still timed, so the
-  jams count) and the route is marked `passesClosure`. It is handled like the above, with its
+- **Closures with no way round** (roadworks on the only road into a village): when the router
+  finds a way without the time (it ignores live closures then, too), it is asked again with
+  `ignore_closures` (timed, so the jams count). A route it gives is taken before the one
+  without the time, and marked `passesClosure`. It is handled like the above, with its
   own warning ("There is no way round a road closure"). The first answer had no path, so
   the route passes at least one closure. With closures ignored it may also cross one that a
   detour would have avoided (as the try without the time always could).
+- **Places no car gets to** (the Stephansdom in Vienna: the nearest road is a driveway 1.5 m
+  high): without a way even without the time, the router may put the stop on another road
+  within 150 m, not in a tunnel or on a motorway. Only the stops that need it: the others, and
+  one that is just closed now, stay where they are (`Router.unreachableStops`). The route has
+  no note, like any other that ends on the road nearest to a place. A truck's stops are tried
+  on a road nearby first, before the two cases above. The same in the web app, and offline
+  (the phone's router gets the same requests).
 - **Where the web app differs for now:** it does not call a reroute off when the driver is
   back on the route (its routes are loaded by the directions state, not by navigation), so
   its banner keeps the old route's next turn while a new route is on its way; it asks for a
