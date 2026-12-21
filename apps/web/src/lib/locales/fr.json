@@ -384,7 +384,7 @@
   "noResults": "Aucun résultat",
   "searching": "Recherche…",
   "searchError": "La recherche n'est pas disponible pour le moment.",
-  "searchOffline": "Vous êtes hors ligne. Enregistrez d’abord une carte pour y chercher des lieux par nom.",
+  "searchOffline": "Vous êtes hors ligne. La recherche ne trouve que les noms des cartes enregistrées auparavant.",
   "routeOffline": "Vous êtes hors ligne : les itinéraires nécessitent une connexion.",
   "coordinates": "Coordonnées",
   "plusCode": "Plus Code",

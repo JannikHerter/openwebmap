@@ -384,7 +384,7 @@
   "noResults": "Geen resultaten",
   "searching": "Zoeken…",
   "searchError": "Zoeken is nu niet beschikbaar.",
-  "searchOffline": "Je bent offline. Bewaar eerst een kaart om op naam te kunnen zoeken.",
+  "searchOffline": "Je bent offline. Zoeken vindt alleen namen op kaarten die je eerder hebt bewaard.",
   "routeOffline": "Je bent offline: routeplanning heeft een verbinding nodig.",
   "coordinates": "Coördinaten",
   "plusCode": "Pluscode",

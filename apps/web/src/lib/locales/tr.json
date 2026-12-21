@@ -384,7 +384,7 @@
   "noResults": "Sonuç yok",
   "searching": "Aranıyor…",
   "searchError": "Arama şu anda kullanılamıyor.",
-  "searchOffline": "Çevrim dışısınız. Ada göre arama yapmak için önce bir harita kaydedin.",
+  "searchOffline": "Çevrim dışısınız. Arama yalnızca daha önce kaydettiğiniz haritalardaki adları bulur.",
   "routeOffline": "Çevrim dışısınız: yol tarifi bağlantı gerektirir.",
   "coordinates": "Koordinatlar",
   "plusCode": "Plus Code",

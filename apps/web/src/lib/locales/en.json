@@ -384,7 +384,7 @@
   "noResults": "No results",
   "searching": "Searching…",
   "searchError": "Search is not available right now.",
-  "searchOffline": "You're offline. Save a map first to search it by name.",
+  "searchOffline": "You're offline. Search only finds names on maps you saved earlier.",
   "routeOffline": "You're offline: directions need a connection.",
   "coordinates": "Coordinates",
   "plusCode": "Plus code",
