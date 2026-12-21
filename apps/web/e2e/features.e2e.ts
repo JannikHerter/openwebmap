@@ -3144,16 +3144,19 @@ test("north-up guidance follows new fixes after a reload and re-centre", async (
     context.setGeolocation({ longitude, latitude: 50.943, accuracy: 5 });
   await move(6.958);
   await page.locator(".start-button").click();
-  const follows = (longitude: number) =>
-    page.waitForFunction((lng) => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-      return (
-        map.getZoom() > 16.9 &&
-        Math.abs(map.getCenter().lng - lng) < 0.00001 &&
-        Math.abs(map.getBearing()) < 0.1 &&
-        map.getPitch() < 0.1
-      );
-    }, longitude);
+  const follows = (longitude: number, pitch = 0) =>
+    page.waitForFunction(
+      ({ longitude: lng, pitch }) => {
+        const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+        return (
+          map.getZoom() > 16.9 &&
+          Math.abs(map.getCenter().lng - lng) < 0.00001 &&
+          Math.abs(map.getBearing()) < 0.1 &&
+          Math.abs(map.getPitch() - pitch) < 0.1
+        );
+      },
+      { longitude, pitch },
+    );
   await follows(6.958);
   await page.mouse.move(140, 370);
   await page.mouse.down();
@@ -3166,6 +3169,13 @@ test("north-up guidance follows new fixes after a reload and re-centre", async (
   await follows(6.958);
   await move(6.957);
   await follows(6.957);
+  // 3D is off here at first. Switched on, it stays on for the trip, with north still at the top.
+  const tilt = page.locator(".map-button.tilt");
+  await expect(tilt).toHaveAttribute("aria-pressed", "false");
+  await tilt.click();
+  await follows(6.957, 50);
+  await move(6.956);
+  await follows(6.956, 50);
 });
 
 test("landscape navigation keeps the rotated map controls above the trip bar", async ({ page }) => {
