@@ -115,6 +115,8 @@ export function feedSourceOf(placeId: string): ChargeLocation["source"] | undefi
   return /^charging:([a-z]+):/.exec(placeId)?.[1] as ChargeLocation["source"] | undefined;
 }
 
+const placeId = (loc: ChargeLocation) => `charging:${loc.source}:${loc.id}`;
+
 /**
  * A feed location as a place for the charging list: many stations in the NL/LU feeds have no
  * name in OSM and so aren't in the search index. Plugs and power become OSM-style tags, so
@@ -132,7 +134,7 @@ export function placeFromLocation(loc: ChargeLocation, fallbackName: string): Pl
   }
   if (loc.operator) tags.operator = loc.operator;
   return {
-    id: `charging:${loc.source}:${loc.id}`,
+    id: placeId(loc),
     name: loc.name || loc.operator || fallbackName,
     lngLat: [loc.lngLat[0], loc.lngLat[1]],
     category: "amenity=charging_station",
@@ -169,8 +171,9 @@ export function nearestLocation(
   let bestD = Number.POSITIVE_INFINITY;
   for (const l of locations) {
     const d = distanceM(at, l.lngLat);
+    if (d >= bestD || d > Math.max(maxM, sameNameM)) continue;
     const limit = namesOperator(name, l) ? sameNameM : maxM;
-    if (d <= limit && d < bestD) {
+    if (d <= limit) {
       best = l;
       bestD = d;
     }
@@ -187,9 +190,20 @@ export function locationFor(
   place: Pick<Place, "id" | "lngLat" | "name">,
 ): ChargeLocation | undefined {
   return (
-    locations.find((l) => place.id === `charging:${l.source}:${l.id}`) ??
+    locations.find((l) => place.id === placeId(l)) ??
     nearestLocation(locations, place.lngLat, 60, place.name)
   );
+}
+
+/** As on the card, but find the feed's own rows once for the whole list. */
+export function listLocationFor(locations: ChargeLocation[]) {
+  const byId = new Map<string, ChargeLocation>();
+  for (const loc of locations) {
+    const id = placeId(loc);
+    if (!byId.has(id)) byId.set(id, loc);
+  }
+  return (place: Pick<Place, "id" | "lngLat" | "name">) =>
+    byId.get(place.id) ?? nearestLocation(locations, place.lngLat, 60, place.name);
 }
 
 /** Free / total connectors over all plugs, if the location has live data. */

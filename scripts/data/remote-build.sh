@@ -69,7 +69,7 @@
 # /etc/ssh/ssh_host_ed25519_key.pub, read here over your authenticated connection.
 #
 # The build host needs Docker with compose, rsync (with rrsync), python3, curl, unzip and
-# Node >= 24, and should run the build as uid 1000 (the compose file runs containers as
+# Node >= 24.2, and should run the build as uid 1000 (the compose file runs containers as
 # ${UID:-1000}); for DE + NL + BE + LU ~32 GB RAM (peak ~18 GB: Valhalla build + geocoder
 # import in parallel, MOTIS import ~8 GB after them) and ~150 GB disk.
 # hcloud-build-server.sh creates such a machine by the hour. The serve host runs the stack
@@ -776,7 +776,10 @@ pull_dir() {
     script+="
 echo '==> tiles → data/tiles'
 at_target 'mkdir -p tiles .incoming-tiles'
-\"\${RS[@]}\" --delay-updates --partial-dir=\$TD/.incoming-tiles $(q "${inc[@]}") --exclude='*' \"\$(from tiles)/\" \"\$(to tiles)/\""
+\"\${RS[@]}\" --delay-updates --partial-dir=\$TD/.incoming-tiles $(q "${inc[@]}") --exclude='*' \"\$(from tiles)/\" \"\$(to tiles)/\"
+# the build writes the junction cells after the full files: older ones are from a build before
+# (this one's failed, or the region shrank), and the apps would miss its new junctions
+at_target 'if [ -d tiles/junctions ] && [ -f tiles/junctions-hiking.json ]; then find tiles/junctions -name \"*.json\" ! -newer tiles/junctions-hiking.json -delete; fi'"
   fi
   while read -r kind src dst; do
     case $kind in

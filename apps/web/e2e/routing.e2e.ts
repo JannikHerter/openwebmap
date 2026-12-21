@@ -220,7 +220,9 @@ test("a dropped pin routes before its address arrives and keeps a new edit", asy
   ).toHaveLength(1);
 });
 
-test("a late pin name does not count as another GPS fix toward a reroute", async ({ page }) => {
+test("a late pin name does not count as another GPS fix toward a reroute", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const { pending, release } = await routeToPin(page);
   // Start off the planned route. A different speed lets us see each position arrive.
   const gps = await page.evaluateHandle(() => {
@@ -266,11 +268,9 @@ test("a late pin name does not count as another GPS fix toward a reroute", async
   await expect(page.locator(".nav-lanes")).toHaveCount(0);
 });
 
-test("the selected route starts first and late labels don't repeat its map matching", async ({
-  page,
-  context,
-  devBuild,
-}) => {
+test("the selected route starts first and late labels don't repeat its map matching", {
+  tag: "@desktop",
+}, async ({ page, context, devBuild }) => {
   await page.goto("/?dir=;9.211414,48.491951&names=|Reutlingen&mode=auto");
   if (devBuild) {
     await mapIdle(page);
@@ -327,9 +327,9 @@ test("the selected route starts first and late labels don't repeat its map match
   expect(await count("pedestrian")).toBe(2);
 });
 
-test("returning to Bike or Walk keeps complete directions but checks live reports again", async ({
-  page,
-}) => {
+test("returning to Bike or Walk keeps complete directions but checks live reports again", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const now = Date.now();
   await page.clock.setFixedTime(new Date(now));
   const [trip, alternative] = [recorded.trip, recorded.trochtelfingen.trip].map((t) => ({
@@ -454,7 +454,9 @@ async function openBikeTrip(page: Page, held = false) {
   return { asked, tab, opened, compared, release };
 }
 
-test("opening Bike joins the search for its time, also after a look at Walk", async ({ page }) => {
+test("opening Bike joins the search for its time, also after a look at Walk", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const { asked, tab, opened, release } = await openBikeTrip(page, true);
   await tab("pedestrian").click();
   await opened("pedestrian");
@@ -465,9 +467,9 @@ test("opening Bike joins the search for its time, also after a look at Walk", as
   expect(asked.rides).toHaveLength(1);
 });
 
-test("opening Bike shows the ride its time came from, also after a change for the car", async ({
-  page,
-}) => {
+test("opening Bike shows the ride its time came from, also after a change for the car", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const { asked, tab, opened, compared } = await openBikeTrip(page);
   // a changed trip asks for its own ride
   await page.getByRole("button", { name: "Swap start and destination" }).click();
@@ -489,7 +491,9 @@ test("opening Bike shows the ride its time came from, also after a change for th
   await expect.poll(() => asked.reports).toBeGreaterThan(before);
 });
 
-test("opening Bike asks for a new ride after a refresh and for an Outing", async ({ page }) => {
+test("opening Bike asks for a new ride after a refresh and for an Outing", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const { asked, tab, opened, compared } = await openBikeTrip(page);
   // the tab still has its time, but its ride is asked for again
   const { drives } = asked;
@@ -525,10 +529,9 @@ const baseline = encodePolyline(
   6,
 );
 
-test("active reports arrive independently of a slow or failed comparison", async ({
-  page,
-  context,
-}) => {
+test("active reports arrive independently of a slow or failed comparison", {
+  tag: "@desktop",
+}, async ({ page, context }) => {
   await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
   await page.goto("/?dir=;9.211414,48.491951&names=|Reutlingen&mode=auto");
   const reports: Route[] = [];
@@ -635,10 +638,9 @@ test("alerts only speaks traffic near a turn and keeps directions on screen", as
   await expect.poll(async () => (await speech.jsonValue()).cancelled).toBeGreaterThan(before);
 });
 
-test("the selected route starts navigation without repeating lookups or a spoken turn when the comparison arrives", async ({
-  page,
-  context,
-}) => {
+test("the selected route starts navigation without repeating lookups or a spoken turn when the comparison arrives", {
+  tag: "@desktop",
+}, async ({ page, context }) => {
   await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
   await page.goto("/?dir=;9.211414,48.491951&names=|Reutlingen&mode=auto");
   const pending = await chooseStart(page, baseline);
