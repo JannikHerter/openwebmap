@@ -12,7 +12,9 @@ test("the blue dot shares only the fix at the tap, separately from live sharing"
   await context.setGeolocation({ longitude: 6.131898, latitude: 49.6116, accuracy: 5 });
   const requests: URL[] = [];
   await page.route("**/api/search/reverse?*", (route) => {
-    requests.push(new URL(route.request().url()));
+    const url = new URL(route.request().url());
+    // radius 3: the start screen's area card asks for the town at the map's rounded centre
+    if (url.searchParams.get("radius") !== "3") requests.push(url);
     return route.fulfill({
       json: {
         features: [
