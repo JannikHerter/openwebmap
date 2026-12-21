@@ -4,7 +4,7 @@ import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
 import { distanceM, type LngLat } from "./lib/geo.ts";
 import { t } from "./lib/i18n.ts";
-import { incomingFromSearch } from "./lib/incoming.ts";
+import { incomingFromSearch, parseNavigationUri } from "./lib/incoming.ts";
 import { lazyNamed } from "./lib/lazy.ts";
 import { useStored } from "./lib/storage.ts";
 import {
@@ -205,7 +205,15 @@ function SearchBar() {
   }, [view, closePlace]);
 
   return (
-    <div className="search-bar">
+    <div
+      className="search-bar"
+      onPaste={(event) => {
+        const link = parseNavigationUri(event.clipboardData.getData("text/plain"));
+        if (!link) return;
+        event.preventDefault();
+        dispatch({ type: "openNavigation", link });
+      }}
+    >
       <PlaceInput
         value={value}
         // Toggling a category changes the selection within the same history entry.

@@ -30,6 +30,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -59,6 +60,7 @@ import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.Progress
 import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
@@ -132,7 +134,7 @@ class NavigationBannerTest {
                     layout = PaneLayout.Sheet,
                     strings = container.strings,
                     onRecenter = {},
-                    onMute = {},
+                    onVoiceMode = { state = state.copy(voiceMode = it) },
                     onStop = {},
                     onTopHeight = {},
                     onBottomHeight = {},
@@ -144,6 +146,19 @@ class NavigationBannerTest {
     }
 
     private fun shown(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size
+
+    @Test
+    fun theSpeakerShowsTheCurrentModeAndLetsTheDriverChooseAnyOfTheThree() {
+        show()
+        for (choice in listOf(VoiceMode.ALERTS_ONLY, VoiceMode.MUTED, VoiceMode.FULL)) {
+            compose.onNodeWithTag("navVoice").performTouchInput { click() }
+            compose.onNodeWithTag("voice:${state.voiceMode.name}").assertIsSelected()
+            compose.onNodeWithTag("voice:${choice.name}").assertIsDisplayed().performTouchInput { click() }
+            compose.onNodeWithTag("voice:${choice.name}").assertDoesNotExist()
+            assertEquals(choice, state.voiceMode)
+            compose.onNodeWithTag("navInstruction").assertIsDisplayed()
+        }
+    }
 
     @Test
     fun theFooterIncludesOnlyChargesStillAhead() {
@@ -292,7 +307,6 @@ class NavigationBannerTest {
         var scale by mutableStateOf(1f)
         var following by mutableStateOf(true)
         var voiceUnavailable by mutableStateOf(false)
-        var muted = false
         var stopped = false
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.FontScale(scale) then DeviceConfigurationOverride.ForcedSize(size)) {
@@ -302,7 +316,7 @@ class NavigationBannerTest {
                         NavigationOverlay(
                             state = state, following = following, voiceUnavailable = voiceUnavailable, satellite = false,
                             layout = chooseLayout(size.width.value, size.height.value, null, navigating = true),
-                            strings = container.strings, onRecenter = { following = true }, onMute = { muted = it }, onStop = { stopped = true },
+                            strings = container.strings, onRecenter = { following = true }, onVoiceMode = { state = state.copy(voiceMode = it) }, onStop = { stopped = true },
                             onTopHeight = {}, onBottomHeight = {},
                         )
                     }
@@ -324,7 +338,7 @@ class NavigationBannerTest {
             assertTrue("Lanes clipped at $size", bounds("navLanes").height >= 27 * dp)
             bounds("navInstruction")
             bounds("navEta")
-            for (tag in listOf("navMute", "navStop")) {
+            for (tag in listOf("navVoice", "navStop")) {
                 val button = bounds(tag)
                 assertTrue("$tag at $size: $button of $window", button.height >= 39 * dp && button.bottom <= window.bottom + 1)
             }
@@ -352,10 +366,11 @@ class NavigationBannerTest {
         compose.onNodeWithTag("navRecenter").assertDoesNotExist()
         voiceUnavailable = false
         state = state.copy(progress = state.progress!!.copy(next = turn))
-        compose.onNodeWithTag("navMute").performTouchInput { click() }
+        compose.onNodeWithTag("navVoice").performTouchInput { click() }
+        compose.onNodeWithTag("voice:MUTED").performClick()
         compose.onNodeWithTag("navStop").performTouchInput { click() }
         compose.waitForIdle()
-        assertTrue(muted && stopped)
+        assertTrue(state.muted && stopped)
         checkWindow(320, 560, 1.5f)
     }
 
@@ -370,7 +385,7 @@ class NavigationBannerTest {
                     NavigationOverlay(
                         state = state, following = true, voiceUnavailable = false, satellite = false,
                         layout = layout, strings = container.strings,
-                        onRecenter = {}, onMute = {}, onStop = {}, onTopHeight = {}, onBottomHeight = {},
+                        onRecenter = {}, onVoiceMode = {}, onStop = {}, onTopHeight = {}, onBottomHeight = {},
                         card = { m -> NavEventCard(long, Load.DONE, container.strings, onClose = {}, modifier = m) },
                     )
                 }
