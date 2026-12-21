@@ -482,6 +482,56 @@ test("terrain hillshade and contour lines appear", async ({ page }) => {
   ).toBeGreaterThan(0);
 });
 
+test("contour workers draw the same tiles as the page fallback", async ({ page }) => {
+  // Only contours read terrain here. Catch a worker script that silently falls back
+  // to the page even in a browser with all the worker APIs.
+  await page.addInitScript(() => {
+    window.createImageBitmap = new Proxy(window.createImageBitmap, {
+      apply(decode, receiver, args) {
+        if (args[0] instanceof Blob && args[0].type === "image/webp") performance.mark("page-dem");
+        return Reflect.apply(decode, receiver, args);
+      },
+    });
+  });
+  async function tiles(fallback: boolean) {
+    if (fallback) await page.reload();
+    else await page.goto("/#map=13/47.425/11.03");
+    await mapReady(page);
+    if (fallback) {
+      // MapLibre has already started its own workers.
+      await page.evaluate(() => {
+        Object.defineProperty(window, "Worker", { value: undefined });
+      });
+    }
+    await openLayers(page);
+    const contours = page.getByRole("button", { name: "Contour lines", exact: true });
+    await contours.click();
+    await expect.poll(() => hasLayer(page, "owm-contour-labels"), { timeout: 15_000 }).toBe(true);
+    await mapIdle(page);
+    const result = await page.evaluate(async () => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const manager = map.style.tileManagers["owm-contours"];
+      if (!manager) throw new Error("Missing contour source");
+      const ids = manager.getRenderableIds().sort();
+      const hashes = await Promise.all(
+        ids.map(async (id) => {
+          const bytes = manager.getTileByID(id)?.latestRawTileData;
+          if (!bytes?.byteLength) throw new Error(`Missing contour data for ${id}`);
+          return [id, Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))];
+        }),
+      );
+      return { hashes, decodedOnPage: performance.getEntriesByName("page-dem").length > 0 };
+    });
+    expect(result.decodedOnPage).toBe(fallback);
+    expect(result.hashes.length).toBeGreaterThan(0);
+    await contours.click();
+    await expect.poll(() => hasLayer(page, "owm-contour-lines")).toBe(false);
+    return result.hashes;
+  }
+  const generated = await tiles(false);
+  expect(await tiles(true)).toEqual(generated);
+});
+
 test("layer choice is remembered after a reload", async ({ page }) => {
   await page.goto("/#map=14/52.373/4.893");
   await mapReady(page);
@@ -588,6 +638,92 @@ test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)
       return (map.querySourceFeatures as (id: string) => unknown[])("owm-flow").length;
     }),
   ).toBeGreaterThan(50);
+});
+
+test("returning to a traffic grid restores both layers only while every reply is fresh", async ({
+  page,
+}) => {
+  const start = Date.parse("2026-03-01T10:00:00Z");
+  await page.clock.install({ time: start });
+  await page.clock.setFixedTime(start);
+  const requests: number[] = [];
+  let changed = false;
+  const line: [number, number][] = [
+    [4.88, 52.373],
+    [4.9, 52.373],
+  ];
+  await page.route(
+    (url) => /^\/api\/traffic\/v1\/(flow\/(shapes|speeds)|events)$/.test(url.pathname),
+    (route) => {
+      const { pathname, searchParams } = new URL(route.request().url());
+      const zoom = Number(searchParams.get("zoom"));
+      requests.push(zoom);
+      const n = changed ? 32 : zoom;
+      const speeds = pathname.endsWith("speeds");
+      // The speeds have spent 26 of their 30 seconds in the HTTP cache already.
+      const date = new Date(start - (speeds && zoom === 11 && !changed ? 26_000 : 0));
+      const headers = { date: date.toUTCString(), "cache-control": "public, max-age=30" };
+      const json = pathname.endsWith("shapes")
+        ? {
+            epoch: "e",
+            precision: 5,
+            sources: ["ndw-speed"],
+            features: [[1, 0, encodePolyline(line, 5)]],
+          }
+        : speeds
+          ? { epoch: "e", speeds: [[1, n, 50, 2]], measuredAt: {} }
+          : {
+              type: "FeatureCollection",
+              features: [
+                {
+                  type: "Feature",
+                  geometry: { type: "Point", coordinates: [4.89, 52.373] },
+                  properties: { id: `jam-${n}`, kind: "jam", active: true, source: "autobahn" },
+                },
+              ],
+            };
+      return route.fulfill({ json, headers });
+    },
+  );
+  const drawn = (n: number) =>
+    expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+            const first = (layer: string) =>
+              map.queryRenderedFeatures({ layers: [layer] })[0]?.properties;
+            return [first("owm-flow-line")?.speedKph, first("owm-events-icon")?.id];
+          }),
+        { timeout: 15_000 },
+      )
+      .toEqual([n, `jam-${n}`]);
+  await page.goto("/#map=11/52.3730/4.8900");
+  await mapReady(page);
+  await drawn(11);
+  await jumpTo(page, { zoom: 12 });
+  await drawn(12);
+  await jumpTo(page, { zoom: 11 });
+  await drawn(11);
+
+  // Start the next gesture while a hit's debounce is still pending. Its timer
+  // fires mid-zoom at 10.5, a grid that should never be requested.
+  await page.clock.pauseAt(start + 1000);
+  await page.evaluate(() => {
+    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    map.jumpTo({ zoom: 12 });
+    map.easeTo({ zoom: 9, duration: 600, easing: (t) => t });
+  });
+  await page.clock.runFor(700);
+  await page.clock.resume();
+  await drawn(9);
+  expect(requests).toEqual([11, 11, 11, 12, 12, 12, 9, 9, 9]);
+
+  changed = true;
+  await page.clock.setFixedTime(start + 5_000);
+  await jumpTo(page, { zoom: 11 });
+  await drawn(32);
+  expect(requests.filter((zoom) => zoom === 11)).toHaveLength(6);
 });
 
 test("a flow line's popup shows its speeds in the UI's language (Dutch)", async ({ page }) => {

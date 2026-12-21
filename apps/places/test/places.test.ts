@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { PlaceMediaResponse } from "@openwebmap/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cachedSearch,
@@ -481,6 +482,90 @@ describe("image proxy", () => {
 });
 
 describe("getMedia", () => {
+  it.each(["wikidata", "article"])(
+    "serves the credited %s photo and description while the search adds to the gallery",
+    async (via) => {
+      let finish!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const requests: string[] = [];
+      const app = createApp({
+        userAgent: "test",
+        secret: "s",
+        publicPrefix: "/api/places",
+        images: {} as never,
+        fetchJson: async (url) => {
+          requests.push(url);
+          if (url.includes("list=search")) {
+            await gate;
+            return fixture("commons-search-depicts.json");
+          }
+          if (url.includes("prop=imageinfo")) {
+            const titles = new URL(url).searchParams.get("titles")?.split("|");
+            const { query } = fixture("commons-imageinfo.json") as {
+              query: { pages: { title: string }[] };
+            };
+            return { query: { pages: query.pages.filter((p) => titles?.includes(p.title)) } };
+          }
+          if (via === "article" && url.includes("wikidata.org")) {
+            const item = fixture("wikidata-entity.json") as {
+              entities: Record<string, { claims: { P18?: unknown } }>;
+            };
+            for (const entity of Object.values(item.entities)) delete entity.claims.P18;
+            return item;
+          }
+          if (via === "article" && url.includes("wikipedia.org")) {
+            return {
+              extract: "A brewery in Cologne.",
+              originalimage: {
+                source:
+                  "https://upload.wikimedia.org/wikipedia/commons/a/ab/Früh_Brauhaus_Köln_-_Am_Hof_12_und_14_(4626-28).jpg",
+              },
+            };
+          }
+          return answer({
+            "wikidata.org": "wikidata-entity.json",
+            "panoramax.xyz": "panoramax-search.json",
+            "wikipedia.org": "wikipedia-summary.json",
+          })(url);
+        },
+      });
+      const url = `/v1/media?lat=${FRUEH[1]}&lon=${FRUEH[0]}&wikidata=Q153852&lang=nl&name=Früh-${via}`;
+      const options = { headers: { Prefer: "respond-async" } };
+      const early = await app.request(url, options);
+      const card = (await early.json()) as PlaceMediaResponse;
+      const rest = app.request(url);
+      finish();
+      const full = await rest;
+      const media = (await full.json()) as PlaceMediaResponse;
+      expect(early.status).toBe(202);
+      expect(early.headers.get("cache-control")).toBe("no-store");
+      expect(card.description).toMatchObject({ source: "Wikipedia" });
+      expect(card.description).toEqual(media.description);
+      expect(card.photos).toEqual([media.photos[0]]);
+      expect(card.photos[0]).toMatchObject({
+        via,
+        author: expect.any(String),
+        license: expect.any(String),
+        url: expect.stringMatching(/^\/api\/places\/v1\/image\//),
+      });
+      expect(media.photos[1]?.via).toBe("depicts");
+      expect(full.status).toBe(200);
+      expect(full.headers.get("cache-control")).toBe("public, max-age=3600");
+      const cached = await app.request(url, options);
+      expect(cached.status).toBe(200);
+      expect(await cached.json()).toEqual(media);
+      expect(requests.filter((u) => u.includes("list=search"))).toHaveLength(1);
+      expect(
+        requests.flatMap((u) => new URL(u).searchParams.get("titles")?.split("|") ?? []),
+      ).toEqual([
+        "File:Früh Brauhaus Köln - Am Hof 12 und 14 (4626-28).jpg",
+        "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg",
+      ]);
+    },
+  );
+
   it("requests image metadata while the place's street photos are still loading", async () => {
     const events: string[] = [];
     const media = await getMedia(

@@ -642,9 +642,9 @@ class NavigationSessionTest {
 
     @Test
     fun `a reroute through a closure with no way round is taken, and said`() = navTest {
-        // from here the router only finds a way when it may pass live closures
+        // from here the router only finds a way when it may pass live closures (without the time it ignores them)
         http.on("/api/route/route") { request ->
-            if ("\"ignore_closures\":true" !in request.body.orEmpty()) HttpResponse(400, fixture("route/error-442.json"))
+            if (request.json["date_time"] != null && "\"ignore_closures\":true" !in request.body.orEmpty()) HttpResponse(400, fixture("route/error-442.json"))
             else ok(fixture("route/koeln-car-reroute.json"))
         }
         session.start(route, trip, RouteOptions())
@@ -1162,9 +1162,9 @@ class NavigationSessionTest {
 
     @Test
     fun `a faster way through a closure does not replace the route`() = navTest {
-        // the router only finds the other way when it may pass live closures
+        // the router only finds the other way when it may pass live closures (without the time it ignores them)
         http.on("/api/route/route") { request ->
-            if ("\"ignore_closures\":true" !in request.body.orEmpty()) HttpResponse(400, fixture("route/error-442.json"))
+            if (request.json["date_time"] != null && "\"ignore_closures\":true" !in request.body.orEmpty()) HttpResponse(400, fixture("route/error-442.json"))
             else ok(otherWay(timeS = 600.0))
         }
         http.on("/api/route/trace_route") { ok(withTripTime(fixture("trace/koeln-car-time.json"), 1_100.0)) }

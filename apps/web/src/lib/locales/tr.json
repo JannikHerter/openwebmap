@@ -180,6 +180,7 @@
   "reviewPublic": "Mangrove Reviews'da (CC BY 4.0) herkese açık olarak yayımlanır ve bu cihazda saklanan bir anahtarla imzalanır; hesap gerekmez. Yayımlanan bir değerlendirme tamamen geri alınamaz.",
   "reviewPublish": "Değerlendirmeyi yayımla",
   "reviewThanks": "Teşekkürler – değerlendirmeniz yayımlandı.",
+  "reviewModified": "Görüntüleme için düzenlendi",
   "reviewFailed": "Değerlendirme yayımlanamadı. Lütfen daha sonra tekrar deneyin.",
   "reviewNeedsRating": "Yıldız seçin veya birkaç kelime yazın.",
   "writeReview": "Değerlendirme yaz",

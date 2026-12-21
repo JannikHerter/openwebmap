@@ -661,6 +661,7 @@
     <string name="reviews">Reviews</string>
     <string name="writeReview">Write a review</string>
     <string name="reviewThanks">Thanks – your review is published.</string>
+    <string name="reviewModified">Edited for display</string>
     <string name="reviewAverage">%1$s of 5 stars</string>
     <string name="reviewStar1">1 star</string>
     <string name="reviewStarsN">%1$s stars</string>

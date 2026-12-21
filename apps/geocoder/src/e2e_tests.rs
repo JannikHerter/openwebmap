@@ -140,6 +140,20 @@ fn builds_and_answers_queries() {
     assert_eq!(p["name"], "Hauptstraße");
     assert!(server::handle_reverse(&e, "lat=50.9401&lon=6.951&layer=nonsense").is_err());
     assert!(server::handle_reverse(&e, "lat=91&lon=6.951").is_err());
+    // Café Krone is just over 2 km away. Stop at the first sufficient radius,
+    // or return the widest one even when it still has only one café.
+    let cafes = "lat=50.96&lon=6.951&osm_tag=amenity:cafe&limit=50";
+    for (start, minimum, expected) in [(1, 1, 3), (3, 1, 3), (1, 2, 20)] {
+        let steps = if start == 1 { "3,8,20" } else { "8,20" };
+        let query = format!("{cafes}&radius={start}&radius_steps={steps}&min_results={minimum}");
+        let answer: Value = serde_json::from_str(&server::handle_reverse(&e, &query).unwrap()).unwrap();
+        assert_eq!(answer["radius_km"].as_f64(), Some(expected as f64));
+        let single = features(&e, &format!("{cafes}&radius={expected}"), true);
+        assert_eq!(answer["features"], Value::Array(single));
+    }
+    for steps in ["3,8,20,40", "3,2", "NaN", "51"] {
+        assert!(server::handle_reverse(&e, &format!("{cafes}&radius_steps={steps}")).is_err());
+    }
     assert!(server::handle_search(&e, "q=").is_err());
 }
 

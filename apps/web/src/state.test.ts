@@ -15,6 +15,22 @@ import {
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
 describe("reducer", () => {
+  it("only the current tap can finish a town lookup, even for the same label", () => {
+    const label = place(7, "Neustadt");
+    const answer = { type: "showPlace", forLabel: label, place: place(7, "R1") } as const;
+    const pending = reducer(initialState, { type: "showLabel", label });
+    expect(pending.place).toBeUndefined();
+    expect(reducer(pending, answer).place).toBe(answer.place);
+    for (const next of [
+      reducer(pending, { type: "closePlace" }),
+      reducer(pending, { type: "showPlace", place: place(8) }),
+      reducer(pending, { type: "showLabel", label: { ...label } }),
+      reducer(pending, { type: "restore", snapshot: snapshotOf(initialState) }),
+    ]) {
+      expect(reducer(next, answer)).toBe(next);
+    }
+  });
+
   it("an answer to an earlier form's note isn't a later form's, and isn't kept in history", () => {
     const at: [number, number] = [6.95, 50.94];
     const first = reducer(initialState, { type: "openAddPlace", lngLat: at });

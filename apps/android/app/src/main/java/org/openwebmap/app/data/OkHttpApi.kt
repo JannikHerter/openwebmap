@@ -190,7 +190,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse =
         getFromServer(path, query, serverUrl)
 
-    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String): HttpResponse {
+    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean): HttpResponse {
         val via = when (path) {
             "/api/search/api", "/api/search/reverse", "/api/search/brand" -> foreground
             // Only the selected card. A list can request dozens of brief thumbnails.
@@ -198,7 +198,9 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
             "/api/transit/v6/plan" -> planClient
             else -> client
         }
-        return execute(Request.Builder().url(url(path, query, server)).header("Accept", "application/json").build(), via)
+        val request = Request.Builder().url(url(path, query, server)).header("Accept", "application/json")
+        if (preferAsync) request.header("Prefer", "respond-async")
+        return execute(request.build(), via)
     }
 
     override suspend fun postJson(path: String, body: String): HttpResponse {

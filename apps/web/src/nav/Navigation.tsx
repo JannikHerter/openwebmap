@@ -37,7 +37,8 @@ import {
   snapAhead,
   stopPositions,
   stopsReached,
-  traveledPart,
+  type TraveledLine,
+  traveledLine,
   tripFrom,
 } from "./progress.ts";
 import {
@@ -607,18 +608,24 @@ export function Navigation() {
     };
   }, [map, fix, progress, following, markerElement]);
 
-  // the way driven in another colour than the way ahead; up to where the marker is (off the
-  // route: the last spot on it)
+  // Off the route keep the last spot on it, even when route metadata changes.
+  const traveled = useRef<TraveledLine | undefined>(undefined);
   useEffect(() => {
-    if (!map || !route || !progress || progress.snap.distanceM >= OFF_ROUTE_M) return;
-    showTraveled(map, traveledPart(route.shape, progress.snap));
-  }, [map, route, progress]);
-  // (a new route: nothing of the old one's; and none after the trip)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: clears when the route changes
+    if (!map || !shape) return;
+    const redraw = () => showTraveled(map, traveled.current);
+    map.on("style.load", redraw);
+    return () => {
+      map.off("style.load", redraw);
+      showTraveled(map, undefined, traveled.current);
+      traveled.current = undefined;
+    };
+  }, [map, shape]);
   useEffect(() => {
-    if (!map) return;
-    return () => showTraveled(map, undefined);
-  }, [map, route]);
+    if (!map || !shape || !progress || progress.snap.distanceM >= OFF_ROUTE_M) return;
+    const line = traveledLine(shape, progress.snap, traveled.current);
+    showTraveled(map, line, traveled.current);
+    traveled.current = line;
+  }, [map, shape, progress]);
 
   useEffect(
     () => () => {

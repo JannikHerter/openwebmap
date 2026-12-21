@@ -167,7 +167,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   Graph tags, the address from our geocoder's `/reverse`, and a map image it draws itself
   from the basemap tiles in the light style's colours, with the app's pin, the name in the
   map's font and the OpenStreetMap credit (`apps/places/src/preview`: 1200 × 630, a palette
-  PNG of 50–160 kB, ~250 ms). People and search engines get the app as before.
+  PNG of 50–160 kB). Drawing and compressing a map takes hundreds of milliseconds, so one
+  worker does it off the event loop that answers other places requests. Two drawings can
+  overlap tile reads, 16 more can wait, and requests for the same image share one drawing.
+  The worker exits after a minute idle. The service keeps the last 64 images keyed by the
+  basemap file and the view. People and search engines get the app as before.
 - **Languages**: English, German, Dutch, French, Turkish and Arabic (`src/lib/i18n.ts`, one
   JSON file per language in `src/lib/locales/`, loaded
   at startup; right-to-left layout for Arabic). Map labels, search, Valhalla's instructions
@@ -428,7 +432,16 @@ include `osm_tag` filter (other than `place:…`), or a `layer` without houses, 
 or type terms in the 3×3 or 5×5 cells of the finest map level that covers the radius are used
 instead (at most 50,000 matches, the nearest `limit` kept). Rings are capped (64 rings,
 300,000 points), so a point near a pole or in an empty sea costs no more than one in a city.
-Our one addition to Photon's parameters: `osm_extra=cuisine:pizza,italian` keeps only places
+
+For Nearby, `limit=50&radius=1&radius_steps=3,8,20&min_results=20` lets one tag request try up to
+three larger radii. Each uses the usual cells and match cap. The server stops at the first
+answer with enough raw hits and reports `radius_km`. The web app continues from the next
+step if deduplication, filters or “open now” leave too few rows. An older server answers
+only `radius`. If Photon rejects the new parameters, the app retries without them.
+In both cases the app steps through the remaining radii itself. Searches split across
+several tag requests always step together on the client.
+
+`osm_extra=cuisine:pizza,italian` keeps only places
 whose extra tag has one of the values (`|` between alternatives, e.g.
 `diet:vegan:yes,only|cuisine:vegan`; repeated parameters all apply). It reads the stored
 details, so it needs no other index, and it makes "pizza near me" the nearest pizza places

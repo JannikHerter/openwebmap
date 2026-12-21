@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes } from "./access.ts";
-import { distanceM, type LatLon, METRES_PER_DEG_LAT, metresPerDegLon, swapLatLon } from "./geo.ts";
+import { TtlCache } from "./cache.ts";
+import { boxAround, distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import type { Motis, MotisLeg, MotisPlace, PlanOffset } from "./motis.ts";
-import { type AccessSide, streetLeg } from "./plan.ts";
+import { type AccessSide, raceAbort, streetLeg } from "./plan.ts";
 import type { Valhalla } from "./valhalla.ts";
 
 /**
@@ -40,11 +41,21 @@ const CELL = 0.1;
 export class CarParks {
   readonly size: number;
   private readonly cells = new Map<string, CarPark[]>();
+  private readonly minRow = Number.POSITIVE_INFINITY;
+  private readonly maxRow = Number.NEGATIVE_INFINITY;
+  private readonly minCol = Number.POSITIVE_INFINITY;
+  private readonly maxCol = Number.NEGATIVE_INFINITY;
 
   constructor(rows: CarPark[]) {
     this.size = rows.length;
     for (const r of rows) {
-      const k = cellKey(Math.floor(r.lat / CELL), Math.floor(r.lon / CELL));
+      const i = Math.floor(r.lat / CELL);
+      const j = Math.floor(r.lon / CELL);
+      this.minRow = Math.min(this.minRow, i);
+      this.maxRow = Math.max(this.maxRow, i);
+      this.minCol = Math.min(this.minCol, j);
+      this.maxCol = Math.max(this.maxCol, j);
+      const k = cellKey(i, j);
       const cell = this.cells.get(k);
       if (cell) cell.push(r);
       else this.cells.set(k, [r]);
@@ -64,11 +75,15 @@ export class CarParks {
 
   /** Car parks within `radiusM` of `p`, nearest first. */
   near(p: LatLon, radiusM: number): Array<CarPark & { distanceM: number }> {
-    const dLat = radiusM / METRES_PER_DEG_LAT;
-    const dLon = radiusM / metresPerDegLon(p.lat);
+    // Clip to the indexed grid. Near a pole the longitude range can be so wide that j++ stalls.
+    const [south, west, north, east] = boxAround(p, radiusM);
+    const i0 = Math.max(this.minRow, Math.floor(south / CELL));
+    const i1 = Math.min(this.maxRow, Math.floor(north / CELL));
+    const j0 = Math.max(this.minCol, Math.floor(west / CELL));
+    const j1 = Math.min(this.maxCol, Math.floor(east / CELL));
     const out: Array<CarPark & { distanceM: number }> = [];
-    for (let i = Math.floor((p.lat - dLat) / CELL); i <= Math.floor((p.lat + dLat) / CELL); i++)
-      for (let j = Math.floor((p.lon - dLon) / CELL); j <= Math.floor((p.lon + dLon) / CELL); j++)
+    for (let i = i0; i <= i1; i++)
+      for (let j = j0; j <= j1; j++)
         for (const c of this.cells.get(cellKey(i, j)) ?? []) {
           const d = distanceM(p, c);
           if (d <= radiusM) out.push({ ...c, distanceM: d });
@@ -99,23 +114,20 @@ interface Chain {
   totalS: number;
 }
 
-/**
- * The start side of a plan by park and ride: the stops within `maxS` of `from` by driving to
- * a P+R car park, parking and walking. Undefined when no P+R car park is in reach.
- */
-export async function parkRideSide(
-  deps: { motis: Motis; valhalla: Valhalla; carParks: CarParks },
+interface ParkRideDeps {
+  motis: Motis;
+  valhalla: Valhalla;
+  carParks: CarParks;
+}
+
+/** Only the times and distances to the stops. Each plan routes its own legs below. */
+async function parkRideAccess(
+  deps: ParkRideDeps,
   from: LatLon,
-  maxS: number,
+  near: CarPark[],
+  maxDriveS: number,
   signal?: AbortSignal,
-): Promise<AccessSide | undefined> {
-  const maxDriveS = maxS - PARK_S;
-  if (maxDriveS <= 0) return undefined;
-  const near = deps.carParks
-    .near(from, maxDriveS * CAR_SPEED)
-    .filter((c) => c.parkRide)
-    .slice(0, MAX_CAR_PARKS);
-  if (!near.length) return undefined;
+) {
   const [drives] = await deps.valhalla.matrix([from], near, "auto", signal);
   const reached = near
     .map((carPark, i) => ({ carPark, drive: drives?.[i] }))
@@ -123,13 +135,14 @@ export async function parkRideSide(
       (
         r,
       ): r is {
-        carPark: CarPark & { distanceM: number };
+        carPark: CarPark;
         drive: { timeS: number; distM: number };
       } => !!r.drive && r.drive.timeS <= maxDriveS,
     );
   if (!reached.length) return undefined;
   // per car park the stops a short walk away, by the walking times there
   const best = new Map<string, Chain>();
+  let complete = true;
   await Promise.all(
     reached.map(async ({ carPark, drive }) => {
       const walkMax = Math.min(PARK_WALK_S, maxDriveS - drive.timeS);
@@ -138,7 +151,13 @@ export async function parkRideSide(
       const [walks] = await deps.valhalla.matrix([carPark], stops, "pedestrian", signal);
       for (const [i, stop] of stops.entries()) {
         const w = walks?.[i];
-        if (!w || w.timeS > walkMax) continue;
+        // A 400 leaves a whole matrix batch null. Use the other parks this time, but
+        // don't keep a possibly incomplete answer. The drives above fit in one batch.
+        if (!w) {
+          complete = false;
+          continue;
+        }
+        if (w.timeS > walkMax) continue;
         const totalS = drive.timeS + PARK_S + w.timeS;
         const known = best.get(stop.stopId);
         if (!known || totalS < known.totalS)
@@ -152,7 +171,95 @@ export async function parkRideSide(
       }
     }),
   );
-  if (!best.size) return undefined;
+  return best.size ? { best, complete } : undefined;
+}
+
+interface Job {
+  motis: Motis;
+  valhalla: Valhalla;
+  graph: Promise<number | undefined>;
+  access: ReturnType<typeof parkRideAccess>;
+}
+
+// The car park index is replaced on reload. MOTIS' map/stops uses the static timetable,
+// whose swaps restart MOTIS and transit together. Road graph swaps can happen independently.
+const accessByParks = new WeakMap<CarParks, TtlCache<Job>>();
+const MAX_ACTIVE = 16;
+let active = 0;
+
+async function cachedAccess(deps: ParkRideDeps, from: LatLon, maxS: number, signal?: AbortSignal) {
+  const maxDriveS = maxS - PARK_S;
+  if (maxDriveS <= 0) return undefined;
+  const { carParks, valhalla, motis } = deps;
+  const near = carParks
+    .near(from, maxDriveS * CAR_SPEED)
+    .filter((c) => c.parkRide)
+    .slice(0, MAX_CAR_PARKS);
+  if (!near.length) return undefined;
+
+  let cache = accessByParks.get(carParks);
+  if (!cache) {
+    cache = new TtlCache<Job>(32, 60_000);
+    accessByParks.set(carParks, cache);
+  }
+  // These matrices have no date_time. Valhalla disables current and predicted speeds
+  // (including closures) for them. If that changes, they must no longer be shared.
+  // Check the graph in parallel with a cold matrix. Only a hit waits for /status.
+  const key = `${from.lat},${from.lon},${maxS},${valhalla.walkSpeed}`;
+  const previous = cache.get(key);
+  const graph = valhalla
+    .status(AbortSignal.timeout(250))
+    .then((s) => s.tileset_last_modified)
+    .catch(() => undefined);
+  if (previous?.valhalla === valhalla && previous.motis === motis) {
+    const [before, now] = await Promise.all([previous.graph, graph]);
+    signal?.throwIfAborted();
+    if (!now) return parkRideAccess(deps, from, near, maxDriveS, signal);
+    if (before === now && cache.get(key) === previous) return previous.access;
+  }
+
+  // Let a cancelled preview finish for the full plan. Bound that work separately from
+  // the cache: even eviction must not free a slot while the matrices are still running.
+  if (active >= MAX_ACTIVE) return parkRideAccess(deps, from, near, maxDriveS, signal);
+  const controller = new AbortController();
+  const access = parkRideAccess(deps, from, near, maxDriveS, controller.signal);
+  active++;
+  const job = { motis, valhalla, graph, access };
+  cache.set(key, job);
+  const discard = () => {
+    if (cache.get(key) === job) cache.delete(key);
+  };
+  graph.then((version) => {
+    if (!version) discard();
+  });
+  try {
+    const result = await access;
+    if (!result?.complete) discard();
+    return result;
+  } catch (e) {
+    discard();
+    controller.abort();
+    throw e;
+  } finally {
+    active--;
+  }
+}
+
+/**
+ * The start side of a plan by park and ride: the stops within `maxS` of `from` by driving to
+ * a P+R car park, parking and walking. Undefined when no P+R car park is in reach.
+ */
+export async function parkRideSide(
+  deps: ParkRideDeps,
+  from: LatLon,
+  maxS: number,
+  signal?: AbortSignal,
+): Promise<AccessSide | undefined> {
+  signal?.throwIfAborted();
+  const access = cachedAccess(deps, from, maxS, signal);
+  const result = await (signal ? raceAbort(access, signal) : access);
+  if (!result) return undefined;
+  const { best } = result;
   // Several departures often use the same car park and platform. Share only the street
   // routes within this plan (one signal), never the departures' times or stop details.
   const routes = new Map<string, ReturnType<Valhalla["route"]>>();
