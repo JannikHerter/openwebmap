@@ -112,6 +112,7 @@ fun BoxScope.NavigationOverlay(
     onStop: () -> Unit,
     onTopHeight: (Int) -> Unit,
     onBottomHeight: (Int) -> Unit,
+    onSearch: () -> Unit = {},
     /** Over the map above the controls: a closure tapped on the map (NavEventCard), if any. */
     card: @Composable (Modifier) -> Unit = {},
     /** Under "You have arrived": the question how it was (ArrivalRating), if any. */
@@ -133,6 +134,16 @@ fun BoxScope.NavigationOverlay(
     }
     val locale = Locale.forLanguageTag(strings.locale)
     val compact = layout is PaneLayout.Side && layout.compactNavigation
+    val mapButtons: @Composable (Modifier) -> Unit = { modifier ->
+        Row(modifier) {
+            if (state.route.mode.motorised && !state.arrived) {
+                FilledTonalIconButton(onClick = onSearch, enabled = state.canSearchStops, modifier = Modifier.testTag("navSearch")) {
+                    OwmIcon(R.drawable.ic_search, stringResource(R.string.searchAlongDrive))
+                }
+            }
+            MapCreditsButton(satellite = satellite)
+        }
+    }
     val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, modifier, compact, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
         Footer(state, following, strings, locale, now, onRecenter, onVoiceMode, onStop, modifier, compact)
@@ -153,7 +164,7 @@ fun BoxScope.NavigationOverlay(
                         Speed(state, Modifier.padding(12.dp))
                         Box(Modifier.weight(1f))
                         // the map's credits stay reachable while navigating
-                        MapCreditsButton(satellite = satellite, Modifier.padding(4.dp))
+                        mapButtons(Modifier.padding(4.dp))
                     }
                     footer(Modifier.fillMaxWidth())
                 }
@@ -172,7 +183,7 @@ fun BoxScope.NavigationOverlay(
                     if (!compact) {
                         Column {
                             card(Modifier.weight(1f, fill = false).fillMaxWidth().padding(bottom = gap))
-                            MapCreditsButton(satellite = satellite)
+                            mapButtons(Modifier)
                             Speed(state, Modifier)
                         }
                     }
@@ -196,7 +207,7 @@ fun BoxScope.NavigationOverlay(
                     }
                     Row {
                         if (!following && !state.arrived) Recenter(onRecenter)
-                        MapCreditsButton(satellite = satellite)
+                        mapButtons(Modifier)
                     }
                 }
             }
@@ -211,7 +222,7 @@ fun BoxScope.NavigationOverlay(
                             .padding(8.dp),
                     )
                     Speed(state, Modifier.align(Alignment.BottomStart).padding(12.dp))
-                    MapCreditsButton(satellite = satellite, Modifier.align(Alignment.BottomEnd).padding(4.dp))
+                    mapButtons(Modifier.align(Alignment.BottomEnd).padding(4.dp))
                 }
                 // the fold itself stays empty
                 Box(Modifier.height((layout.panelTopDp - layout.mapBottomDp).dp))

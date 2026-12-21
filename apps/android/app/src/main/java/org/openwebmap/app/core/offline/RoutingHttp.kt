@@ -57,6 +57,8 @@ class RoutingHttp(
      */
     private val serverDownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    override fun canOverlapAlternatives(probes: Int) = online.canOverlapAlternatives(probes)
+
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse = online.get(path, query)
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? =

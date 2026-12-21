@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
@@ -58,7 +59,6 @@ import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.ui.Panel
 import org.openwebmap.app.ui.RouteLoad
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -180,11 +180,14 @@ class AppFlowTest {
 
     @Before
     fun setUp() {
-        // A freshly booted emulator (CI's) may show "System UI isn't responding". That dialog
-        // keeps the window focus, and Android refuses a tap injected into it: closed, as a user would.
-        val shell = InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand("am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS")
-        ParcelFileDescriptor.AutoCloseInputStream(shell).use { it.readBytes() }
+        // An emulator (CI's) may show "System UI isn't responding", mostly when freshly booted. That
+        // dialog keeps the window focus, and Android refuses a tap injected into it: closed with its
+        // own button, as a user would, which also restarts System UI. Not with `am broadcast` and
+        // CLOSE_SYSTEM_DIALOGS: Android 11's dialog doesn't listen to it, and the command waits for
+        // every receiver, so a System UI that hangs held up each test for three minutes.
+        InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow
+            ?.findAccessibilityNodeInfosByViewId("android:id/aerr_close")
+            ?.firstOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         // every test starts as a fresh install
         app.getSharedPreferences("settings", 0).edit().clear().commit()
         File(app.filesDir, "places.json").delete()
@@ -560,6 +563,25 @@ class AppFlowTest {
 
         tap(hasText(app.getString(R.string.home)))
         compose.waitUntil(5_000) { app.container.places.places.value.saved.first().label == PlaceLabel.HOME }
+    }
+
+    @Test
+    fun seasonalHoursShowTheStatusAndOpenTheWeekOnThePlaceCard() {
+        org.junit.Assume.assumeFalse("recorded Berlin Zoo hours", live)
+        launch()
+        val model = vm()
+        val hours = "Oct 28-Feb 25 Mo-Su,PH 09:00-16:30; Feb 26-Mar 24 Mo-Su,PH 09:00-18:00; " +
+            "Mar 26-Sep 22 Mo-Su,PH 09:00-18:30; Sep 23-Oct 27 Mo-Su,PH 09:00-18:00"
+        val zoo = Place(
+            "W9393789", "Berlin Zoo", LngLat(13.3392306, 52.5084494), address = "Hardenbergplatz 8, 10787 Berlin",
+            category = "tourism=zoo", tags = mapOf("opening_hours" to hours),
+        )
+        compose.runOnIdle { model.showPlace(zoo) }
+        waitForTag("openState")
+        scrollToInSheet("openState").assert(hasText("·", substring = true))
+        saveScreen("seasonal-hours")
+        tap(hasText("Oct 28-Feb 25", substring = true))
+        waitForTag("weekHours")
     }
 
     /** Failed 9 of 10 times on the Android 11 phone before `closeStrayKeyboard` (MainActivity). */
@@ -1028,6 +1050,45 @@ class AppFlowTest {
         scrollToInSheet("startButton").assertIsEnabled().performClick()
         compose.runOnIdle { assertNotNull("Start should begin guidance", app.container.navigation.state.value) }
         waitForTag("navFooter")
+    }
+
+    @Test
+    @RecordedOnly("uses the recorded drive via Köln Hbf")
+    fun searchingDuringGuidanceKeepsTheDriveUntilAddStopAndClosesWhenMoving() {
+        launch()
+        val navigation = app.container.navigation
+        val phone = app.container.location as FakeLocation
+        val stops = listOf(Place("start", "Ehrenfeld", LngLat(6.9183, 50.9512)), Place("goal", "Koelnmesse", LngLat(6.9805, 50.9423)))
+        fakeHttp().routeFixture = "route/koeln-car.json"
+        val drive = runBlocking {
+            app.container.router.liveRoute(stops.map { it.lngLat }, TravelMode.CAR, RouteOptions(), id = "drive")
+        }
+        fakeHttp().routeFixture = "route/koeln-car-stop.json"
+        runBlocking { phone.moveTo(drive.shape.first()) }
+        scenario!!.onActivity { navigation.start(drive, stops, RouteOptions()) }
+        fun search() {
+            compose.waitUntil(10_000) { navigation.state.value?.canSearchStops == true }
+            tap("navSearch")
+            enterText("stopQuery", "Köln Hbf")
+            compose.onNodeWithTag("stopQuery").performImeAction()
+            waitForTag("addDriveStop-0")
+            compose.onNodeWithTag("stopDetour-0").assertTextContains("+10", substring = true)
+            assertTrue(navigation.state.value?.route === drive)
+        }
+        search()
+        saveScreen("drive-stop-search")
+        tap("cancelStopSearch")
+        assertEquals(stops, navigation.state.value?.waypoints)
+        tap("navSearch")
+        waitForTag("stopQuery")
+        runBlocking { phone.moveTo(drive.shape.first(), speedMps = 10.0) }
+        compose.waitUntil(10_000) { shown("stopQuery") == 0 }
+        compose.onNodeWithTag("navSearch").assertIsNotEnabled()
+        runBlocking { phone.moveTo(drive.shape.first()) }
+        search()
+        tap("addDriveStop-0")
+        compose.waitUntil(10_000) { shown("stopQuery") == 0 }
+        assertEquals(listOf("Köln Hbf", "Koelnmesse"), navigation.state.value!!.waypoints.drop(1).map { it.name })
     }
 
     @Test

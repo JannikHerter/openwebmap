@@ -78,16 +78,17 @@ WHERE p.key IS NOT NULL AND p.key <> '' AND c.dataset IN (SELECT dataset FROM li
 -- containing the other), but only its name's words count, with the brand's: alt and official
 -- names often carry the town ("A&O Dortmund Hauptbahnhof"), a word the neighbours share.
 CREATE TABLE osm AS
-SELECT row_number() OVER () AS id, lon, lat, brand_wikidata,
+SELECT row_number() OVER () AS id, lon, lat, brand_wikidata, brand, website, postcode, street_address,
        -- (without a name, the brand is one too)
        list_transform(CASE WHEN name IS NULL AND brand IS NOT NULL THEN list_append(names, brand)
                            ELSE names END, lambda n: norm(n)) AS folded_names,
        words(concat_ws(' ', name, brand)) AS name_words
 FROM (
-  SELECT lon, lat, name, brand, brand_wikidata, coalesce(names, []) AS names
+  SELECT lon, lat, name, brand, brand_wikidata, coalesce(names, []) AS names, website, postcode, street_address
   FROM read_json(getvariable('osm'), format = 'newline_delimited',
                  columns = {'lon': 'DOUBLE', 'lat': 'DOUBLE', 'name': 'VARCHAR',
-                            'names': 'VARCHAR[]', 'brand': 'VARCHAR', 'brand_wikidata': 'VARCHAR'})
+                            'names': 'VARCHAR[]', 'brand': 'VARCHAR', 'brand_wikidata': 'VARCHAR',
+                            'website': 'VARCHAR', 'postcode': 'VARCHAR', 'street_address': 'VARCHAR'})
 );
 
 -- 3. Duplicates of OSM places. How common a word is in the region's names: sharing a rare one
@@ -115,7 +116,7 @@ SELECT m.id, unnest(m.folded_names) AS folded, m.brand_wikidata, m.lon, m.lat, w
        cell_y(m.lat) AS cy, cell_x(m.lon) AS cx
 FROM osm m LEFT JOIN kept_words('osm') w USING (id);
 CREATE TABLE duplicates AS
-SELECT DISTINCT id FROM (
+SELECT id FROM (
   SELECT o.id, o.folded AS a, m.folded AS b, o.brand_wikidata = m.brand_wikidata AS same_brand,
          len(list_intersect(o.rare, m.rare)) AS rare_shared,
          len(list_intersect(o.plain, m.plain)) AS shared,
@@ -129,7 +130,17 @@ WHERE d < 200 AND (
   OR (d < 150 AND length(a) >= 4 AND length(b) >= 4 AND (contains(a, b) OR contains(b, a)))
   OR (d < 150 AND coalesce(rare_shared, 0) > 0)                     -- "Schwaderlapp"
   OR (d < 30 AND coalesce(shared, 0) > 0)                           -- next door with a word in common
-);
+)
+UNION
+-- A listing can have the right address and a point kilometres away. Match without the
+-- grid only on the full website, postcode, street and number, and an OSM name or brand.
+-- Overture sometimes gives a range where OSM has its first number ("5-9" and "5").
+SELECT o.id FROM ov o JOIN osm m
+  ON rtrim(o.website, '/') = rtrim(m.website, '/')
+ AND o.address.postcode = m.postcode
+ AND (o.address.freeform = m.street_address
+      OR regexp_replace(o.address.freeform, ' ([0-9]+)-[0-9]+$', ' \1') = m.street_address)
+WHERE o.folded <> '' AND (list_contains(m.folded_names, o.folded) OR o.folded = norm(m.brand));
 
 -- 4. Overture's own doubles: its sources describe one place twice now and then (the same
 --    dentist from Meta and BrightQuery). The one of a narrow category stays (a bank, not the

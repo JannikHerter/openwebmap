@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.SpeedLimit
@@ -247,6 +248,11 @@ data class NavState(
     val remainingS: Double
         get() = if (arrived) 0.0 else (progress?.remainingS ?: route.timeS) + chargingMinutesLeft * 60
 
+    /** Typing on the phone requires a current, stationary fix. Unknown speed is not zero. */
+    val canSearchStops: Boolean
+        get() = route.mode.motorised && !arrived && status == RouteStatus.READY && gps == null &&
+            progress?.onRoute == true && fix?.speedMps?.let { it in 0.0..0.5 } == true
+
     val turnShown: TurnShown
         get() = when {
             arrived || status != RouteStatus.READY || progress?.next == null -> TurnShown.NONE
@@ -277,6 +283,15 @@ data class NavState(
 }
 
 enum class Side { LEFT, RIGHT }
+
+/** A proposed drive, kept separate from guidance until the driver chooses it. */
+class StopPreview internal constructor(
+    internal val original: Route,
+    internal val reached: Int,
+    internal val waypoints: List<Place>,
+    val route: Route,
+    val addedS: Double,
+)
 
 class NavigationSession(
     /** Main-thread scope that outlives the screens (the application's). */
@@ -989,13 +1004,35 @@ class NavigationSession(
      * the route comes to after a loop is not taken for one passed earlier.
      */
     suspend fun addStop(stop: Place, alongM: Double? = null, measuredOn: Route? = null): Boolean {
+        val plan = routeWithStop(stop, alongM, measuredOn) ?: return false
+        // a stop reached while the router worked would be driven back to: asked again without it
+        if (reachedStops != plan.reached) return addStop(stop, alongM, measuredOn)
+        takeRoute(plan.route, plan.waypoints)
+        return true
+    }
+
+    suspend fun previewStop(found: AlongPlace, measuredOn: Route): StopPreview? {
+        val s = _state.value ?: return null
+        if (!s.canSearchStops || s.route !== measuredOn || found.alongM < s.progress!!.snap.alongM) return null
+        return routeWithStop(found.place, found.alongM, measuredOn)
+    }
+
+    fun acceptStop(plan: StopPreview): Boolean {
         val s = _state.value ?: return false
-        if (s.arrived || s.status != RouteStatus.READY) return false
-        val at = s.progress?.takeIf { it.onRoute }?.snap?.point ?: s.fix?.lngLat ?: return false
+        if (!s.canSearchStops || s.route !== plan.original || reachedStops != plan.reached) return false
+        if (distanceM(s.progress!!.snap.point, plan.waypoints.first().lngLat) > STOP_REACHED_M) return false
+        takeRoute(plan.route, plan.waypoints)
+        return true
+    }
+
+    private suspend fun routeWithStop(stop: Place, alongM: Double?, measuredOn: Route?): StopPreview? {
+        val s = _state.value ?: return null
+        if (s.arrived || s.status != RouteStatus.READY) return null
+        val at = s.position ?: return null
         val reachedAsked = reachedStops
         val trip = tripFrom(here(at), s.waypoints, reachedAsked)
         val carAlongM = s.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
-        val stopAlongM = alongM?.takeIf { measuredOn === s.route } ?: snapAhead(s.route.shape, carAlongM, stop.lngLat) ?: return false
+        val stopAlongM = alongM?.takeIf { measuredOn === s.route } ?: snapAhead(s.route.shape, carAlongM, stop.lngLat) ?: return null
         // before the first stop still ahead that the route reaches later (trip: here, those stops, the destination)
         val later = stops.drop(reachedAsked).indexOfFirst { it != null && it > stopAlongM }
         val index = if (later >= 0) later + 1 else trip.size - 1
@@ -1005,15 +1042,13 @@ class NavigationSession(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return false
+            return null
         }
-        val now = _state.value ?: return false
+        val now = _state.value ?: return null
         // ended, rerouted or switched to a faster way meanwhile: that trip is not this one
-        if (now.route !== s.route || now.status != RouteStatus.READY || now.arrived) return false
-        // a stop reached while the router worked would be driven back to: asked again without it
-        if (reachedStops != reachedAsked) return addStop(stop, alongM, measuredOn)
-        takeRoute(route, waypoints)
-        return true
+        if (now.route !== s.route || now.status != RouteStatus.READY || now.arrived) return null
+        // Compare driving time only. Planned charging breaks are unchanged.
+        return StopPreview(s.route, reachedAsked, waypoints, route, route.timeS - (s.progress?.remainingS ?: s.route.timeS))
     }
 
     /** Goes on with another route (a reroute, or a faster way found while driving). */
