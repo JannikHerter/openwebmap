@@ -185,7 +185,9 @@ then every thread pays for reruns and a fix of its own.
   against main's on one runner and fails when it is clearly slower. Its summary has the table
   (docs/development.md#measuring-speed). CI's `android-perf` job ("Android speed",
   `android-perf.yml`, advisory) does the same for the Android app's host benchmarks of
-  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). In dev builds the map
+  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). Both run only on PRs with
+  the `perf` label: add it when the change could affect speed, not by default (CI runs 20 jobs
+  at once, docs/development.md#ci-runners). In dev builds the map
   instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
@@ -202,8 +204,9 @@ then every thread pays for reruns and a fix of its own.
   a failure CI reported, and then only that task or test class. Then the UI tests on a
   phone-sized and a wide device. Check CI screenshots and the paired debug APKs first.
   Use the Android UI workflow's `test` input for a class or method (docs/android.md).
-  CI runs them on two managed emulators (`ciGroupDebugAndroidTest`) when
-  `apps/android` changes; on a device of your own use `connected-test.sh`, always with a
+  CI runs them on a managed phone emulator when `apps/android` changes, and on main on a
+  tablet too. For a wide layout run both on your branch before merging
+  (`gh workflow run android-ui.yml --ref <branch>`); on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
 - Performance budgets: CI's `budgets` job compares sizes and counts (web bundle, map style,

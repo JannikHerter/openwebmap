@@ -375,6 +375,28 @@ reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren'
 for that reason: they run only when `apps/android` or their workflow changes. A merge queue would test each combination without these rules, but GitHub offers
 it only to repositories owned by an organisation.
 
+### CI runners
+
+GitHub runs at most 20 of the account's jobs at once (its Free plan;
+[40 with Pro](https://docs.github.com/en/actions/reference/limits)). The minutes are free, the
+places are not: jobs start in the order they came, so an advisory job makes other pull
+requests' required ones wait. On 2026-12-20 a push to a pull request for the web app and
+`core/` took ~113 runner minutes in 19 jobs, and the required jobs were done after 5.6 hours
+(median; four days before 18 minutes). Hence:
+
+- **The speed jobs** (`web-perf`, `android-perf`) run on a pull request with the `perf` label
+  only. Set it when the change could make something slower or is meant to make it faster:
+  `gh pr edit <n> --add-label perf`.
+- **The Android UI tests** run on the phone in a pull request, on phone and tablet on main.
+  When you change a wide layout, run both on your branch before merging:
+  `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
+  merge, the fix is yours.
+- **`images`** waits for no other job on a pull request. On main `publish-images` builds,
+  checks and pushes them after `check` and `geocoder` passed.
+
+Before adding a job, look at what it takes per push and how often it finds something the
+others don't.
+
 ## Updating the data (new region, fresh OSM)
 
 ```bash
@@ -586,11 +608,11 @@ off then, as Chrome can't slow down its requests. The URL can be the live site
 ### On CI: the web-perf job
 
 `.github/workflows/web-perf.yml` (“Web speed”) times a PR's web app against main's and
-fails when it is clearly slower. It is advisory, not a required check. It runs on PRs that
-change the app (`apps/web`, `packages/shared`, the lockfile) once they are ready for review,
-on a draft with the `perf` label, and by hand (Actions → Web speed → Run workflow: a branch
-against its merge base with main). A run takes about 15 minutes on one runner. The repository
-is public, so the minutes are free, and a newer push cancels the older run.
+fails when it is clearly slower. It is advisory, not a required check. It runs on PRs with the
+`perf` label that change the app (`apps/web`, `packages/shared`, the lockfile;
+[why not on all](#ci-runners)), and by hand (Actions → Web speed → Run workflow: a branch
+against its merge base with main). A run takes about 15 minutes on one runner, and a newer
+push cancels the older run.
 
 How it measures (`scripts/ci/bench-ab.sh`):
 
