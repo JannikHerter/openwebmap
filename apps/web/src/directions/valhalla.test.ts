@@ -725,6 +725,58 @@ describe("opening the Bike tab after its time", () => {
     expect(none.sent).toHaveLength(1);
   });
 
+  it.each(["queued", "running", "failing", "done"])(
+    "a long ride's hidden search that is %s doesn't hold up the tap",
+    async (hidden) => {
+      const far: [[number, number], [number, number]] = [cologne, [8.6821, 50.1109]]; // Frankfurt
+      const sent: Array<{ lane: string | null; signal: AbortSignal }> = [];
+      const answer = () => Response.json({ trip, alternates: [{ trip }] });
+      vi.stubGlobal(
+        "fetch",
+        (input: string, init: { headers: HeadersInit; signal: AbortSignal }) => {
+          if (!input.endsWith("/route"))
+            return Promise.resolve(new Response(null, { status: 503 }));
+          const lane = new Headers(init.headers).get("x-owm-lane");
+          sent.push({ lane, signal: init.signal });
+          // the one that has to win answers once both had to be sent, the other never does
+          return new Promise<Response>((resolve, reject) => {
+            init.signal.addEventListener("abort", () => reject(init.signal.reason));
+            if (hidden === "done") resolve(answer());
+            else if (lane === (hidden === "running" ? "background" : null))
+              setTimeout(resolve, 0, answer());
+            else if (hidden === "failing") resolve(new Response("busy", { status: 503 }));
+          });
+        },
+      );
+      const tab = new AbortController();
+      const timed = fetchModeDuration(
+        far,
+        "bicycle",
+        DEFAULT_ROUTE_OPTIONS,
+        tab.signal,
+        undefined,
+        "auto",
+      ).catch(() => null);
+      if (hidden === "done") await timed;
+      tab.abort();
+      const routes = await fetchRoutes(
+        far,
+        "bicycle",
+        DEFAULT_ROUTE_OPTIONS,
+        undefined,
+        undefined,
+        { openTab: true },
+      );
+      expect(routes).toHaveLength(2);
+      expect(sent.map((s) => s.lane)).toEqual(
+        hidden === "done" ? ["background"] : ["background", null],
+      );
+      // whichever is still running is cancelled
+      const loser = { queued: 0, running: 1 }[hidden];
+      if (loser !== undefined) expect(sent[loser]?.signal.aborted).toBe(true);
+    },
+  );
+
   it.each(["refreshed or changed trip", "other bike", "over a minute old", "rerouting"])(
     "asks again: %s",
     async (why) => {

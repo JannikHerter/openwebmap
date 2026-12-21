@@ -107,7 +107,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
   line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
   takes 0.3 to 12 s for it, and opening the tab then uses that answer, or joins the search while
-  it runs (`sharedSearch.ts`, `fetchModeDuration`). The answer is at most a minute old and gone
+  it runs (`sharedSearch.ts`, `fetchModeDuration`). A search over 40 km may still be queued at
+  the gateway, so the opened tab then also asks without queueing, takes the first answer and
+  cancels the other search (`openTabRide`). The answer is at most a minute old and gone
   after a refresh or any change to the trip. Not for nearer trips (the search takes about 0.1 s,
   and the larger answer would cost every trip across town data), not on foot (with alternatives
   the search takes up to four times as long, and the tab's time with it), not while a walk or a

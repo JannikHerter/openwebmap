@@ -992,6 +992,38 @@ function rideKey(waypoints: LngLat[], options: RouteOptions): string {
   return JSON.stringify([waypoints, costingOptions("bicycle", options, true)]);
 }
 
+/**
+ * The ride behind the Bike tab's time, now that the tab is open. Nobody was waiting for that
+ * search, so a long one may still be queued at the gateway (`speculative`): `ask` in the
+ * normal way too then, take the first answer and cancel the other search.
+ */
+function openTabRide(
+  waypoints: LngLat[],
+  options: RouteOptions,
+  ask: (signal?: AbortSignal) => Promise<ValhallaResponse>,
+  signal?: AbortSignal,
+): { requested: number; answer: Promise<ValhallaResponse> } | undefined {
+  const answered = new AbortController();
+  const until = signal ? AbortSignal.any([signal, answered.signal]) : answered.signal;
+  const timed = tabRide.take(rideKey(waypoints, options), until);
+  if (!timed) return undefined;
+  // "no route" is an answer. Anything else gets the try a new request would have had.
+  const otherwise = (other: () => Promise<ValhallaResponse>) => (err: unknown) => {
+    signal?.throwIfAborted();
+    if (err instanceof RoutingError && err.noRoute) throw err;
+    return other();
+  };
+  const { requested } = timed;
+  if (timed.done || !isLongSearch("bicycle", waypoints))
+    return { requested, answer: timed.answer.catch(otherwise(() => ask(signal))) };
+  const unqueued = ask(until);
+  const answer = Promise.race([
+    timed.answer.catch(otherwise(() => unqueued)),
+    unqueued.catch(otherwise(() => timed.answer)),
+  ]).finally(() => answered.abort());
+  return { requested, answer };
+}
+
 /** The trip changed, was refreshed or closed: its Bike tab needs a new answer. */
 export function forgetTabRide() {
   tabRide.forget();
@@ -1029,9 +1061,10 @@ export async function fetchRoutes(
   const exclude = avoid.spots;
   // closures that can't be avoided (the only way in): the normal route, and say so
   let avoidFailed = false;
-  const ask = () => request(waypoints, mode, options, !planned, "alternates", signal, when);
+  const ask = (cancel = signal) =>
+    request(waypoints, mode, options, !planned, "alternates", cancel, when);
   const ready =
-    openTab && mode === "bicycle" ? tabRide.take(rideKey(waypoints, options), signal) : undefined;
+    openTab && mode === "bicycle" ? openTabRide(waypoints, options, ask, signal) : undefined;
   const requested = ready?.requested ?? Date.now();
   const main = exclude.length
     ? request(waypoints, mode, options, !planned, "single", signal, when, exclude, true, true, {
@@ -1041,14 +1074,7 @@ export async function fetchRoutes(
         avoidFailed = true;
         return ask();
       })
-    : ready
-      ? ready.answer.catch((err) => {
-          signal?.throwIfAborted();
-          // "no route" is an answer. Anything else gets the try a new request would have had.
-          if (err instanceof RoutingError && err.noRoute) throw err;
-          return ask();
-        })
-      : ask();
+    : (ready?.answer ?? ask());
   // the comparison without live traffic is extra: it must not hold up the route itself
   const baselineRequest =
     mode === "auto" && !planned

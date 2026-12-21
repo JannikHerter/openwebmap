@@ -26,14 +26,17 @@ export class SharedSearch<T> {
   }
 
   /** The search already made for `key`, running or done. Its answer is handed out once. */
-  take(key: string, signal?: AbortSignal): { requested: number; answer: Promise<T> } | undefined {
+  take(
+    key: string,
+    signal?: AbortSignal,
+  ): { requested: number; done: boolean; answer: Promise<T> } | undefined {
     const search = this.find(key);
     if (!search) return undefined;
     const answer = this.wait(search, signal).then((found) => {
       this.drop(search);
       return found;
     });
-    return { requested: search.requested, answer };
+    return { requested: search.requested, done: search.done, answer };
   }
 
   /** Nobody can join or take the search any more. Those already waiting still get their answer. */
