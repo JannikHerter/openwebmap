@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -389,7 +391,14 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     Column {
         SearchField(vm, ui.query, ui.searchTarget, ui.near)
         HorizontalDivider()
-        LazyColumn(Modifier.fillMaxWidth().testTag("searchResults")) {
+        val list = rememberLazyListState()
+        // Better results may arrive above the ones shown. A list keeps its first row in place
+        // then, and the best one would be out of sight above it.
+        DisposableEffect(ui.results) {
+            if (!list.canScrollBackward) list.requestScrollToItem(0)
+            onDispose {}
+        }
+        LazyColumn(Modifier.fillMaxWidth().testTag("searchResults"), state = list) {
             if (ui.query.isBlank()) {
                 if (ui.searchTarget == SearchTarget.FROM) {
                     item {
@@ -462,7 +471,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                     PlaceRow(
                         place,
                         placeIcon(place),
-                        onClick = { if (vm.canChooseResult(ui.query, place)) choose(place) },
+                        onClick = { choose(place) },
                         // (from the place searched around, if it was)
                         trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
                     )

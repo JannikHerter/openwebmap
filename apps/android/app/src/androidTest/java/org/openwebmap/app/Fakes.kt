@@ -90,6 +90,10 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
             // the tram stop of that name alone
             path == "/api/search/api" && q.startsWith("tram") -> fixture("search-tramstop.json")
+            // the second of Rudolfplatz's results alone
+            path == "/api/search/api" && q.startsWith("marie") -> org.json.JSONObject(fixture("search-rudolfplatz.json")).let {
+                it.put("features", org.json.JSONArray().put(it.getJSONArray("features").getJSONObject(1))).toString()
+            }
             path == "/api/search/api" -> """{"features":[]}"""
             // car parks: the same places as car parks (a card opened from the list is one)
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:parking") } ->

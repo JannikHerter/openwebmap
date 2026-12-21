@@ -1450,24 +1450,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun submitSearch() = search(_ui.value.query, submit = true)
 
-    /** A tap can outlive the row that drew it, or a change of search bias. */
-    fun canChooseResult(query: String, place: Place): Boolean {
-        val current = _ui.value
-        return current.panel == Panel.SEARCH && current.query == query && place in current.results &&
-            (current.searchLoad == Load.DONE || suggestions.previewIsCurrent())
-    }
-
     private fun search(text: String, submit: Boolean) {
         val query = text.take(200)
-        _ui.update { it.copy(query = query, results = emptyList(), resultsFromPhone = false, searchLoad = Load.IDLE) }
+        _ui.update { it.copy(query = query) }
         searchJob?.cancel()
         if (query.isBlank()) {
             suggestions.cancel()
+            _ui.update { it.copy(results = emptyList(), searchLoad = Load.IDLE) }
             return
         }
         parseCoordinates(query)?.let { at ->
-            suggestions.cancel()
-            _ui.update { it.copy(results = listOf(pin(at)), resultsFromPhone = false, searchLoad = Load.DONE) }
+            val places = listOf(pin(at))
+            suggestions.cancel(showing = places)
+            _ui.update { it.copy(results = places, resultsFromPhone = false, searchLoad = Load.DONE) }
             return
         }
         // a plus code: a full one, or a short one without a town near where the search looks;
@@ -1475,11 +1470,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val plus = findPlusCode(query)
         val town = plus?.near?.takeIf { !plus.full && it.isNotEmpty() }
         if (plus != null && town == null) {
-            suggestions.cancel()
             // before the map has shown anything (a code shared to the app): where it opens
             val opens = prefs.value.camera?.let { (lon, lat) -> LngLat(lon, lat) }
             val spot = plusCodeSpot(plus.code, searchCenter(_ui.value.near).first ?: opens)
-            _ui.update { it.copy(results = listOfNotNull(spot?.let { at -> plusCodePlace(plus.code, at) }), resultsFromPhone = false, searchLoad = Load.DONE) }
+            val places = listOfNotNull(spot?.let { at -> plusCodePlace(plus.code, at) })
+            suggestions.cancel(showing = places)
+            _ui.update { it.copy(results = places, resultsFromPhone = false, searchLoad = Load.DONE) }
             return
         }
         suggestions.search(
@@ -1504,7 +1500,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update { it.copy(results = found.places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
             },
             failed = {
-                _ui.update { it.copy(results = emptyList(), searchLoad = Load.ERROR, searchNeedsRegion = searchNeedsRegion()) }
+                _ui.update { it.copy(searchLoad = Load.ERROR, searchNeedsRegion = searchNeedsRegion()) }
             },
         )
     }

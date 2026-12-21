@@ -6,7 +6,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Place
+import kotlin.math.abs
 
 private val separators = Regex("[^\\p{L}\\p{N}]+")
 
@@ -23,8 +25,18 @@ internal fun stillMatching(places: List<Place>, text: String): List<Place> {
 }
 
 /**
+ * Whether a preview asked for as this one still helps a search as `now`. The centre is the raw
+ * GPS fix while the user is on the visible map: it moves every second without meaning another
+ * place. The exact search always asks around the latest one.
+ */
+internal fun SuggestionKey.stillServes(now: SuggestionKey): Boolean =
+    copy(center = now.center, zoom = now.zoom) == now && abs(zoom - now.zoom) < 1 &&
+        (center == now.center || center != null && now.center != null && distanceM(center, now.center) < 500)
+
+/**
  * One phone field, on Main. The exact search still owns the cache, errors and completion.
  * While the text grows, let one cheap local suggestion request survive subsequent keys.
+ * The list is never emptied to wait: its rows stay until better ones or the answer arrive.
  */
 internal class PhoneSuggestions(
     private val scope: CoroutineScope,
@@ -40,20 +52,15 @@ internal class PhoneSuggestions(
     private var lastPreview: Long? = null
     private var lastEdit = 0L
     private var text = ""
-    private var source: SuggestionKey? = null
     private var rows = emptyList<Place>()
 
-    fun cancel() {
+    /** `showing`: what the list shows instead, without a search (typed coordinates). */
+    fun cancel(showing: List<Place> = emptyList()) {
         exact?.cancel()
         early?.cancel()
         text = ""
-        source = null
-        rows = emptyList()
+        rows = showing
     }
-
-    private fun current(request: SuggestionKey) = online() && request == key(request.text)
-
-    fun previewIsCurrent() = source?.let(::current) == true
 
     fun search(
         query: String,
@@ -67,7 +74,8 @@ internal class PhoneSuggestions(
         // Leave numbers to the exact search, which understands addresses.
         val extending = !submit && allowPreview && text.isNotEmpty() && query.length > text.length &&
             query.startsWith(text) && query.none(Char::isDigit)
-        if (extending && (source == null || previewIsCurrent())) exact?.cancel() else cancel()
+        exact?.cancel()
+        if (!extending) early?.cancel()
         val now = nowMs()
         val interval = now - lastEdit
         lastEdit = now
@@ -76,22 +84,23 @@ internal class PhoneSuggestions(
         val cached = if (submit) null else session.cached(query) { if (online()) context else null }
         if (cached != null) {
             early?.cancel()
-            source = context
             rows = cached
             done(Found(cached))
             return
         }
 
-        if (rows.isNotEmpty()) rows = stillMatching(rows, query)
+        // Narrow the rows to those that still fit. When none does, or the text changed another
+        // way (a letter deleted, a house number), all of them stay.
+        val fitting = if (extending) stillMatching(rows, query) else emptyList()
+        if (fitting.isNotEmpty()) rows = fitting
         loading(rows)
         // Never fan out a burst into five HTTP calls per key. Try again only if the
         // previous prefix no longer helps, at most once per 600 ms. Pasting needs none.
         // An explicit airport code needs the filtered airport lookup in the full search.
         if (extending && query.trim().length >= 3 && queryAsAirportCode(query) != query.trim() &&
-            rows.isEmpty() && early?.isActive != true &&
+            fitting.isEmpty() && early?.isActive != true &&
             lastPreview?.let { now - it < 600 } != true && online()
         ) {
-            source = context
             lastPreview = now
             early = startPreview(context)
         }
@@ -99,8 +108,8 @@ internal class PhoneSuggestions(
         // A 150–200 ms typist would otherwise start and cancel a full search every
         // other key. Allow one more key while a preview is pending or still ambiguous.
         // Keep the usual cadence for a single candidate, exact name or house number.
-        val batching = extending && interval in 120L..200L && (rows.size > 1 || early?.isActive == true) &&
-            rows.none { it.name.equals(query, ignoreCase = true) }
+        val batching = extending && online() && interval in 120L..200L &&
+            (fitting.size > 1 || early?.isActive == true) && fitting.none { it.name.equals(query, ignoreCase = true) }
         exact = scope.launch {
             if (!submit) {
                 session.waitForPause(query)
@@ -116,16 +125,12 @@ internal class PhoneSuggestions(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                if (isActive) {
-                    rows = emptyList()
-                    failed()
-                }
+                if (isActive) failed()
                 return@launch
             }
             if (!isActive) return@launch
             session.remember(request, answer)
-            source = request
-            rows = if (answer.fromPhone || !allowPreview) emptyList() else answer.places
+            rows = answer.places
             done(answer)
         }
     }
@@ -138,8 +143,10 @@ internal class PhoneSuggestions(
         } catch (_: Exception) {
             return@launch
         }
-        if (isActive && current(request)) {
-            rows = stillMatching(places, text)
+        if (!isActive || !online() || !request.stillServes(key(request.text))) return@launch
+        val fitting = stillMatching(places, text)
+        if (fitting.isNotEmpty()) {
+            rows = fitting
             loading(rows)
         }
     }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
@@ -54,7 +55,7 @@ class PhoneSuggestionsTest {
     }
 
     @Test
-    fun `discard a late prefix on edits or changed context and never preview offline`() = runTest {
+    fun `discard a late preview on edits or changed context and never preview offline`() = runTest {
         var context = key
         var online = true
         var shown = emptyList<Place>()
@@ -82,18 +83,87 @@ class PhoneSuggestionsTest {
         advanceTimeBy(100)
         assertTrue(shown.isEmpty())
         advanceUntilIdle()
-        begin()
-        advanceTimeBy(100)
-        assertEquals(listOf(dom), shown)
-        type("Kölner Domkloster 5")
-        assertTrue(shown.isEmpty())
-        type("Köl")
-        assertTrue(shown.isEmpty())
-        advanceUntilIdle()
         online = false
         begin()
         advanceUntilIdle()
-        assertEquals(5, starts)
+        assertEquals(4, starts)
+    }
+
+    @Test
+    fun `rows stay through every edit until better ones or the answer arrive`() = runTest {
+        val zoo = Place("2", "Kölner Zoo", center, address = "Riehler Straße 173, 50735 Köln")
+        for (fromPhone in listOf(false, true)) {
+            var fails = false
+            val lists = ArrayList<List<Place>>()
+            var failures = 0
+            val phone = PhoneSuggestions(this, { currentTime }, { key.copy(text = it) }, { !fromPhone }, { emptyList() }) { lists += it }
+            fun type(text: String, submit: Boolean = false) = phone.search(text, submit, true, {
+                delay(500)
+                if (fails) throw ApiException("down")
+                Found(if (it.text == "Kölner Q") emptyList() else listOf(dom, zoo), fromPhone)
+            }, { lists += it.places }, { failures++ })
+            type("Kölner")
+            advanceUntilIdle()
+            assertEquals(listOf(dom, zoo), lists.last())
+            lists.clear()
+            // a letter deleted, a house number, a word that fits no row, another word
+            for (text in listOf("Kölne", "Kölner Domkloster 5", "Kölner", "Kölner X", "Kölner Xy", "Bonn")) {
+                type(text)
+                advanceTimeBy(100)
+            }
+            assertEquals(List(6) { listOf(dom, zoo) }, lists)
+            // a word that fits one of them
+            type("Kölner")
+            type("Kölner Z")
+            assertEquals(listOf(zoo), lists.last())
+            // the search failed: typed text or the keyboard's search key
+            fails = true
+            type("Kölner Zo")
+            advanceUntilIdle()
+            type("Kölner Zo", submit = true)
+            advanceUntilIdle()
+            assertEquals(2, failures)
+            assertEquals(listOf(zoo), lists.last())
+            // the answer is that there is nothing
+            fails = false
+            type("Kölner Q")
+            assertEquals(listOf(zoo), lists.last())
+            advanceUntilIdle()
+            assertTrue(lists.last().isEmpty())
+        }
+    }
+
+    @Test
+    fun `a preview survives the position moving while it is on its way`() = runTest {
+        var at = center
+        var shown = emptyList<Place>()
+        var starts = 0
+        var asked: LngLat? = null
+        val phone = PhoneSuggestions(this, { currentTime }, { key.copy(text = it, center = at) }, { true }, {
+            starts++
+            delay(250)
+            listOf(dom)
+        }) { shown = it }
+        // a new fix with every key: 35 m apart, as on a motorway
+        for (text in listOf("Kö", "Köl", "Köln", "Kölne", "Kölner")) {
+            at = LngLat(at.lon + 0.0005, at.lat)
+            phone.search(text, false, true, { asked = it.center; Found(listOf(dom)) }, {}, { error("failed") })
+            advanceTimeBy(100)
+        }
+        assertEquals(listOf(dom), shown)
+        assertEquals(1, starts)
+        advanceUntilIdle()
+        assertEquals(at, asked)
+    }
+
+    @Test
+    fun `a preview serves a search nearby at about the same zoom, language and server`() {
+        assertTrue(key.stillServes(key.copy(center = LngLat(6.961, 50.941), zoom = 12.4)))
+        assertTrue(key.copy(center = null).stillServes(key.copy(center = null)))
+        for (other in listOf(
+            key.copy(center = LngLat(6.97, 50.94)), key.copy(center = null), key.copy(zoom = 14.0),
+            key.copy(language = "nl"), key.copy(server = "other"), key.copy(text = "Kö"),
+        )) assertFalse(key.stillServes(other))
     }
 
     @Test
