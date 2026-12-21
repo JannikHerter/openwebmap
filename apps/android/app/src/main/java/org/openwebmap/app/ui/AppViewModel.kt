@@ -132,11 +132,10 @@ import org.openwebmap.app.core.live.NoLocationException
 import org.openwebmap.app.core.live.liveUpdates
 import org.openwebmap.app.core.model.matchesCharger
 import org.openwebmap.app.core.model.NearbyFilter
+import org.openwebmap.app.core.model.NearbyHours
+import org.openwebmap.app.core.model.isOpenAt
 import org.openwebmap.app.core.model.byRelevance
 import org.openwebmap.app.core.model.matchesFilters
-import org.openwebmap.app.core.text.openAt
-import org.openwebmap.app.core.text.placeNow
-import org.openwebmap.app.core.text.simpleSchedule
 import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.AirQuality
 import org.openwebmap.app.core.api.AirStation
@@ -253,7 +252,6 @@ import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
 import org.openwebmap.app.map.TrafficFeed
 import org.openwebmap.app.data.normalizeServerUrl
-import java.util.Calendar
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.pow
@@ -353,7 +351,7 @@ fun keepsRoutesShown(load: RouteLoad, routes: Int, transit: Boolean): Boolean =
 
 /**
  * Cuisine, filters and notes a search asked of the nearby list (core/model/QueryIntent.kt; web:
- * `nearbyIntent`). `cuisineLabel`: the word typed for it ("Pizza", "Döner"). OPEN is `openOnly`.
+ * `nearbyIntent`). `cuisineLabel`: the word typed for it ("Pizza", "Döner"). OPEN is `NearbyHours.Now`.
  */
 data class NearbyAsk(
     val cuisine: Cuisine? = null,
@@ -409,8 +407,8 @@ data class UiState(
     val categoryFuel: Map<String, FuelBadge> = emptyMap(),
     /** The charging list's plug and power filters. */
     val chargerFilters: Set<ChargerFilter> = emptySet(),
-    /** Only what is open now (where the opening hours are simple enough to tell). */
-    val openOnly: Boolean = false,
+    /** Null includes places without known opening hours. */
+    val nearbyHours: NearbyHours? = null,
     /** What a search asked of the list ("vegan pizza with a terrace"): chips, each on or off. */
     val nearbyAsk: NearbyAsk? = null,
     /** The map was moved by hand since the list was searched around the view: "Search this area". */
@@ -570,22 +568,26 @@ data class UiState(
     /** Notable places first: only where people choose (restaurants, sights), not for a cash machine. */
     val categoryRanked: Boolean get() = categories.isNotEmpty() && categories.all { it.ranked }
 
-    /** The places that pass "open now" and the plug filters: what the tag chips are made from. */
+    /** The places that pass the hours and plug filters: what the tag chips are made from. */
     val categoryFilterBase: List<Place>
-        get() = if (!openOnly && chargerFilters.isEmpty()) categoryPlaces
+        get() = if (nearbyHours == null && chargerFilters.isEmpty()) categoryPlaces
         else {
-            val now = placeNow()
+            val at = nearbyHours?.clock()
             categoryPlaces.filter { p ->
-                (!openOnly || openNow(p, now)) &&
+                (at == null || p.isOpenAt(at)) &&
                     // the plug filters are the charging stations': the other kinds stay
                     (chargerFilters.isEmpty() || Category.CHARGING !in categories || !chargingRow(p, categories) || matchesCharger(p.tags, chargerFilters))
             }
         }
 
+    /** Keep distance order for fitting the map to the nearest visible places. */
+    val categoryFiltered: List<Place>
+        get() = categoryFilterBase.let { base -> if (nearbyFilters.isEmpty()) base else base.filter { matchesFilters(it, nearbyFilters) } }
+
     /** The list's places that pass its filters, in its order (web: CategoryPanel.tsx `visible`). */
     val categoryShown: List<Place>
         get() {
-            val shown = categoryFilterBase.let { base -> if (nearbyFilters.isEmpty()) base else base.filter { matchesFilters(it, nearbyFilters) } }
+            val shown = categoryFiltered
             val at = categoryAt
             return if (categoryRanked && !nearestFirst && at != null) byRelevance(shown, { it.tags }, { distanceM(at, it.lngLat) }) else shown
         }
@@ -633,10 +635,6 @@ fun parkedPlace(parked: ParkedCar, name: String, since: String) =
     Place(id = PARKED_ID, name = name, lngLat = parked.lngLat, address = since, category = "amenity=parking")
 
 const val PARKED_ID = "parking"
-
-/** Open now by its opening hours (only the simple ones: as the list's line, `openAt`). */
-fun openNow(place: Place, now: Calendar = placeNow()): Boolean =
-    place.tags["opening_hours"]?.let(::simpleSchedule)?.let { openAt(it, now) } == true
 
 fun isChargingStation(place: Place) = place.category == "amenity=charging_station"
 
@@ -1047,7 +1045,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     via = emptyList(), transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
                 ).let { n -> if (n.tripOnly) n.copy(linkOptions = null, tripOnly = false) else n }
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
-                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), openOnly = false, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
+                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), nearbyHours = null, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
                 Panel.REACH -> next.copy(reach = null)
@@ -1080,7 +1078,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (left == Panel.PLACE && _ui.value.panel == Panel.CATEGORY && pendingFeed?.fitAtGesture != userGestures) {
             val now = _ui.value
             val center = now.near?.lngLat
-            if (now.categoryPlaces.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(now.categoryPlaces.take(12).map { it.lngLat } + listOfNotNull(center))))
+            val shown = now.categoryFiltered
+            if (shown.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(shown.take(12).map { it.lngLat } + listOfNotNull(center))))
         }
         // back from one connection: all of them in view again
         if (left == Panel.TRANSIT_TRIP) fitTransit()
@@ -2056,7 +2055,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near,
                 categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = nearest,
-                nearbyAsk = ask, openOnly = if (ask != null) Filter.OPEN in ask.filters else it.openOnly,
+                nearbyAsk = ask, nearbyHours = when {
+                    ask == null -> it.nearbyHours
+                    Filter.OPEN in ask.filters -> NearbyHours.Now
+                    else -> null
+                },
             )
         }
         push(Panel.CATEGORY)
@@ -2174,14 +2177,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // place: a few streets' walk, more where there is little)
                 val radiusKm = if (near != null) 3.0 else (20_000 / 2.0.pow(zoom)).coerceIn(1.0, 25.0)
                 val state = _ui.value
-                val openOnly = state.openOnly
-                val now = placeNow()
                 val (answer, feedRadiusKm) = c.computeForServer(server) {
                     val ask = state.nearbyAsk
+                    val at = state.nearbyHours?.clock()
                     c.geocoder.nearbyPlaces(
                         categories, center, radiusKm, ask?.activeCuisine, ask?.activeFilters.orEmpty(),
                         hasIndex = c.offlineSearch.available().isNotEmpty(),
-                        open = if (openOnly) { p -> openNow(p, now) } else null,
+                        open = at?.let { time -> { p: Place -> p.isOpenAt(time) } },
                     )
                 }
                 val found = if (feedRadiusKm == null) answer.places else coroutineScope {
@@ -2200,8 +2202,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE, categoryAt = center) }
                 // (not after the user moved the map meanwhile: their view stays, as the web app)
-                // (with "open now": the open ones, perhaps a few km further than the closed ones)
-                val fitTo = if (openOnly) found.filter { openNow(it, now) } else found
+                val fitTo = _ui.value.categoryFiltered
                 if (fit && fitTo.isNotEmpty() && userGestures == gesturesBefore && _ui.value.panel == Panel.CATEGORY) {
                     _camera.trySend(CameraCommand.Fit(bboxOf(fitTo.take(12).map { it.lngLat } + center)))
                 }
@@ -2222,9 +2223,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(chargerFilters = if (filter in it.chargerFilters) it.chargerFilters - filter else it.chargerFilters + filter)
     }
 
-    /** "Open now" on or off: the list asked again, as wide as it then needs (web: the same). */
-    fun setOpenOnly(on: Boolean) {
-        _ui.update { it.copy(openOnly = on) }
+    /** Ask again: the radius may change when the user changes or clears the time. */
+    fun setNearbyHours(hours: NearbyHours?) {
+        _ui.update { it.copy(nearbyHours = hours) }
         val s = _ui.value
         val (center, zoom) = categoryCenter ?: return
         if (s.categories.isEmpty() || s.categoryLoad == Load.ERROR) return

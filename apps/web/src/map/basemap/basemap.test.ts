@@ -592,6 +592,8 @@ describe("which POIs are shown", () => {
     expect(shown({ kind: "toilets" }, 16.9)).toBe(false);
     expect(shown({ kind: "toilets" }, 17)).toBe(true);
     expect(shown({ kind: "drinking_water" }, 18)).toBe(true);
+    expect(shown({ kind: "playground" }, 16.9)).toBe(false);
+    expect(shown({ kind: "playground" }, 17)).toBe(true);
     expect(shown({ kind: "fire_station" }, 18)).toBe(false);
     expect(shown({ kind: "restaurant" }, 18)).toBe(false);
   });
@@ -608,6 +610,11 @@ describe("which POIs are shown", () => {
     expect(extra(lawyer, 16.9)).toBe(false);
     expect(extra(lawyer, 17)).toBe(true);
     expect(extra({ kind: "doctor", name: "Dr. Weber" }, 16)).toBe(true);
+    // toilets and playgrounds mapped as an area, which the basemap leaves out unnamed
+    expect(extra({ kind: "toilets" }, 17)).toBe(true);
+    expect(extra({ kind: "playground" }, 16.9)).toBe(false);
+    expect(extra({ kind: "playground" }, 17)).toBe(true);
+    expect(extra({ kind: "restaurant" }, 18)).toBe(false);
     // a university's office isn't the university (tier 1 in the basemap)
     expect(extra({ kind: "university", name: "Prüfungsamt" }, 15.9)).toBe(false);
     expect(shown({ kind: "university", name: "Universität zu Köln" }, 13)).toBe(true);

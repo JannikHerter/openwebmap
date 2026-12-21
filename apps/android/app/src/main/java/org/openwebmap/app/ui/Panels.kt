@@ -119,6 +119,7 @@ import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.MAX_ROW_MEDIA
 import org.openwebmap.app.core.model.NearbyAttr
 import org.openwebmap.app.core.model.NearbyFilter
+import org.openwebmap.app.core.model.NearbyHours
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
@@ -974,7 +975,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             }
             Load.DONE -> when {
                 ui.categories.isEmpty() -> StatusRow(stringResource(R.string.chooseCategory))
-                ui.categoryShown.isEmpty() -> StatusRow(stringResource(R.string.noneInView))
+                ui.categoryShown.isEmpty() -> StatusRow(stringResource(if (ui.nearbyHours != null) R.string.noKnownOpen else R.string.noneInView))
                 ui.categoryFromPhone -> OfflineHint()
             }
             Load.IDLE -> Unit
@@ -1010,7 +1011,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                         extra = {
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
                             if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            place.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
+                            if (ui.nearbyHours !is NearbyHours.At) place.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = goodOrBad(open))
                             }
                             ui.categoryLive[place.id]?.let { LiveBadge(it) }
@@ -1094,7 +1095,7 @@ private fun RowThumb(vm: AppViewModel, path: String, server: String) {
 }
 
 /**
- * Over the list: "Open now", the charging list's plug and power filters (only those some station
+ * Over the list: opening hours, the charging list's plug and power filters (only those some station
  * of the list has, and those switched on), and "Search this area" once the map was moved.
  */
 @Composable
@@ -1110,13 +1111,7 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(
-                selected = ui.openOnly,
-                onClick = { vm.setOpenOnly(!ui.openOnly) },
-                label = { Text(stringResource(R.string.openNow)) },
-                leadingIcon = { OwmIcon(R.drawable.ic_clock, null, size = 18.dp) },
-                modifier = Modifier.testTag("openOnly"),
-            )
+            NearbyHoursChips(ui.nearbyHours, vm::setNearbyHours)
             // what the search asked for ("Pizza", "Outdoor seating"), each on or off
             val ask = ui.nearbyAsk
             if (ask != null) {

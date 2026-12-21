@@ -4,8 +4,8 @@
 #   indoor   rooms and corridors with their level (zoom 15+, overzoomed beyond)
 #   junctions  numbered junctions of the cycling and walking node networks (fietsknooppunten,
 #            wandelknooppunten, Knotenpunkte; OSM rcn_ref / rwn_ref), zoom 11–15
-#   pois     the named offices and healthcare places the basemap leaves out (extra-pois.ts),
-#            and the Overture places OSM lacks (data/overture/places.geojsonl, when
+#   pois     the named offices and healthcare places the basemap leaves out, and toilets and
+#            playgrounds mapped as an area without a name (extra-pois.ts), and the Overture places OSM lacks (data/overture/places.geojsonl, when
 #            build-overture.sh made one), zoom 15, overzoomed beyond (the web app's
 #            `pois_extra` layer)
 # and data/tiles/junctions-{cycling,hiking}.json and junctions/, the same junctions for
@@ -51,7 +51,7 @@ run() {
 echo "==> filtering the OSM extract"
 run osmium tags-filter /data/valhalla/region.osm.pbf \
   r/route=hiking,foot,bicycle,mtb nwr/indoor=room,corridor,area,level n/rcn_ref n/rwn_ref \
-  nwr/healthcare nwr/office -o filtered.raw.osm.pbf --overwrite
+  nwr/healthcare nwr/office wr/amenity=toilets wr/leisure=playground -o filtered.raw.osm.pbf --overwrite
 # region.osm.pbf joins four country extracts: objects on the borders are in it twice
 run osmium sort filtered.raw.osm.pbf -o filtered.sorted.osm.pbf --overwrite
 run osmium merge filtered.sorted.osm.pbf -o filtered.osm.pbf --overwrite
@@ -86,7 +86,8 @@ if ! node "$ROOT/scripts/data/junction-tiles.ts" "$DATA/tiles" "$TILES_BBOX"; th
 fi
 
 echo "==> extra POIs"
-run osmium tags-filter filtered.osm.pbf nwr/healthcare nwr/office -o pois.osm.pbf --overwrite
+run osmium tags-filter filtered.osm.pbf nwr/healthcare nwr/office wr/amenity=toilets \
+  wr/leisure=playground -o pois.osm.pbf --overwrite
 run osmium export pois.osm.pbf -a type,id -f geojsonseq --geometry-types=point,polygon \
   -o pois.raw.geojsonseq --overwrite
 node "$ROOT/scripts/data/extra-pois.ts" <"$OUT/pois.raw.geojsonseq" >"$OUT/pois.geojsonl"
