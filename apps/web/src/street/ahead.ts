@@ -39,7 +39,8 @@ interface Entry {
   data: Promise<StreetPicture | null>;
   /** The answer, once it is here. */
   found?: StreetPicture | null;
-  image?: HTMLImageElement;
+  /** The picture's file was asked for: stops it. */
+  file?: AbortController;
   /** The lookup or the picture's file is on its way. */
   looking: boolean;
   loading: boolean;
@@ -49,20 +50,20 @@ export class PictureAhead {
   private from: string | undefined;
   private entries: Entry[] = [];
   private standing: Standing | undefined;
-  /** The picture stepped to: kept until the viewer has asked for it, the browser may drop it. */
+  /** The picture stepped to: its file may still be on its way. */
   private taken: Entry | undefined;
-  private images = 0;
+  private files = 0;
   private lookups = 0;
   private refused = false;
   private readonly lookUp: (url: string, signal: AbortSignal) => Promise<StreetPicture | null>;
-  private readonly createImage: () => HTMLImageElement;
+  private readonly loadFile: (url: string, signal: AbortSignal) => Promise<void>;
 
   constructor(
     lookUp: (url: string, signal: AbortSignal) => Promise<StreetPicture | null>,
-    createImage = () => new Image(),
+    loadFile = fetchFile,
   ) {
     this.lookUp = lookUp;
-    this.createImage = createImage;
+    this.loadFile = loadFile;
   }
 
   /** Where one stands and looks now; undefined: nothing to fetch (a step, the page hidden). */
@@ -76,13 +77,13 @@ export class PictureAhead {
       this.from = standing.from;
       this.entries = [];
       this.letGo();
-      this.images = 0;
+      this.files = 0;
       this.lookups = 0;
     }
     const entry = this.entries.find((e) => e.url === standing.url);
-    if (entry?.loading && !standing.sharp) this.stopImage(entry);
+    if (entry?.loading && !standing.sharp) this.stopFile(entry);
     if (!standing.still || !standing.url) return;
-    if (entry) this.loadImage(entry);
+    if (entry) this.startFile(entry);
     else if (this.lookups < MAX_AHEAD) this.start(standing.url);
   }
 
@@ -109,7 +110,7 @@ export class PictureAhead {
   }
 
   private letGo(): void {
-    if (this.taken?.loading) this.stopImage(this.taken);
+    if (this.taken?.loading) this.stopFile(this.taken);
     this.taken = undefined;
   }
 
@@ -127,7 +128,7 @@ export class PictureAhead {
     entry.data
       .then((found) => {
         entry.found = found;
-        if (this.entries.includes(entry) && this.standing?.url === url) this.loadImage(entry);
+        if (this.entries.includes(entry) && this.standing?.url === url) this.startFile(entry);
       })
       // stays silent: the step asks again
       .catch(() => {})
@@ -136,39 +137,41 @@ export class PictureAhead {
       });
   }
 
-  private loadImage(entry: Entry): void {
-    if (!this.standing?.still || !this.standing.sharp || entry.image || this.images >= MAX_AHEAD)
+  private startFile(entry: Entry): void {
+    if (!this.standing?.still || !this.standing.sharp || entry.file || this.files >= MAX_AHEAD)
       return;
     if (!entry.found?.panorama || this.refused) return;
-    this.images += 1;
-    const image = this.createImage();
-    image.fetchPriority = "low";
-    image.decoding = "async";
-    image.onload = () => {
-      entry.loading = false;
-    };
-    image.onerror = () => {
-      // not when it was stopped: emptying `src` is an error too
-      if (entry.image !== image) return;
-      entry.loading = false;
-      this.refused = true;
-    };
-    entry.image = image;
+    this.files += 1;
+    const file = new AbortController();
+    entry.file = file;
     entry.loading = true;
-    image.src = entry.found.url;
+    this.loadFile(entry.found.url, file.signal)
+      .catch(() => {
+        if (!file.signal.aborted) this.refused = true;
+      })
+      .finally(() => {
+        if (entry.file === file) entry.loading = false;
+      });
   }
 
   private stop(entry: Entry): void {
     if (entry.looking) entry.abort.abort();
-    if (entry.loading) this.stopImage(entry);
+    if (entry.loading) this.stopFile(entry);
   }
 
-  private stopImage(entry: Entry): void {
+  private stopFile(entry: Entry): void {
     entry.loading = false;
-    const image = entry.image;
-    entry.image = undefined;
-    if (image) image.src = "";
+    entry.file?.abort();
+    entry.file = undefined;
   }
+}
+
+/** Into the browser's cache, where the viewer's own request for the picture finds it. */
+async function fetchFile(url: string, signal: AbortSignal): Promise<void> {
+  // `x-ahead`: while Panoramax refuses requests, the service doesn't ask it for this one
+  const res = await fetch(url, { signal, priority: "low", headers: { "x-ahead": "1" } });
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  await res.arrayBuffer();
 }
 
 /**

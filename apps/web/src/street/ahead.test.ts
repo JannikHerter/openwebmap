@@ -5,20 +5,6 @@ import { mayFetchAhead, PictureAhead, type Standing } from "./ahead.ts";
 const picture = (id: string, panorama = true) =>
   ({ id, url: `/image/${id}.jpg`, panorama }) as StreetPicture;
 
-/** An image element, as far as `PictureAhead` uses it: an emptied `src` is an error. */
-class FakeImage {
-  private url = "";
-  onload?: () => void;
-  onerror?: () => void;
-  get src() {
-    return this.url;
-  }
-  set src(url: string) {
-    this.url = url;
-    if (!url) this.onerror?.();
-  }
-}
-
 function setup() {
   const lookups: Array<{
     url: string;
@@ -26,7 +12,7 @@ function setup() {
     answer: (p: StreetPicture | null) => Promise<void>;
     fail: () => Promise<void>;
   }> = [];
-  const images: FakeImage[] = [];
+  const files: Array<{ url: string; signal: AbortSignal; fail: () => Promise<void> }> = [];
   const settle = async () => {
     for (let i = 0; i < 5; i++) await Promise.resolve();
   };
@@ -46,11 +32,17 @@ function setup() {
           },
         });
       }),
-    () => {
-      const image = new FakeImage();
-      images.push(image);
-      return image as unknown as HTMLImageElement;
-    },
+    (url, signal) =>
+      new Promise((_, reject) => {
+        files.push({
+          url,
+          signal,
+          fail: () => {
+            reject(new Error("refused"));
+            return settle();
+          },
+        });
+      }),
   );
   const at = (more: Partial<Standing> = {}): Standing => ({
     from: "here",
@@ -60,31 +52,31 @@ function setup() {
     refused: false,
     ...more,
   });
-  return { ahead, lookups, images, at };
+  return { ahead, lookups, files, at };
 }
 const signal = () => new AbortController().signal;
 
 describe("PictureAhead", () => {
   it("looks the next picture up once the view rests, and loads its file after the sharp tiles", async () => {
-    const { ahead, lookups, images, at } = setup();
+    const { ahead, lookups, files, at } = setup();
     ahead.update(at({ still: false, sharp: false }));
     expect(lookups).toHaveLength(0);
     ahead.update(at({ sharp: false }));
     ahead.update(at({ sharp: false }));
     expect(lookups.map((l) => l.url)).toEqual(["/a"]);
     await lookups[0]?.answer(picture("a"));
-    expect(images).toHaveLength(0);
+    expect(files).toHaveLength(0);
     ahead.update(at());
     ahead.update(at());
-    expect(images.map((i) => i.src)).toEqual(["/image/a.jpg"]);
+    expect(files.map((f) => f.url)).toEqual(["/image/a.jpg"]);
   });
 
   it("only looks up a flat picture", async () => {
-    const { ahead, lookups, images, at } = setup();
+    const { ahead, lookups, files, at } = setup();
     ahead.update(at());
     await lookups[0]?.answer(picture("a", false));
     ahead.update(at());
-    expect(images).toHaveLength(0);
+    expect(files).toHaveLength(0);
     expect(await ahead.take("/a", signal())).toMatchObject({ id: "a" });
   });
 
@@ -108,18 +100,18 @@ describe("PictureAhead", () => {
   });
 
   it("keeps loading the file of the picture stepped to, until the next step or the end", async () => {
-    const { ahead, lookups, images, at } = setup();
+    const { ahead, lookups, files, at } = setup();
     ahead.update(at());
     await lookups[0]?.answer(picture("a"));
     ahead.take("/a", signal());
     ahead.update(undefined);
-    expect(images[0]?.src).toBe("/image/a.jpg");
+    expect(files[0]).toMatchObject({ url: "/image/a.jpg", signal: { aborted: false } });
     ahead.close();
-    expect(images[0]?.src).toBe("");
+    expect(files[0]?.signal.aborted).toBe(true);
   });
 
   it("stops when one looks another way, and when the page is hidden or the viewer closes", async () => {
-    const { ahead, lookups, images, at } = setup();
+    const { ahead, lookups, files, at } = setup();
     ahead.update(at());
     ahead.update(at({ url: "/b", still: false }));
     expect(lookups[0]?.signal.aborted).toBe(true);
@@ -127,27 +119,27 @@ describe("PictureAhead", () => {
     expect(ahead.take("/a", signal())).toBeUndefined();
     ahead.update(at({ url: "/b" }));
     await lookups[1]?.answer(picture("b"));
-    expect(images[0]?.src).toBe("/image/b.jpg");
+    expect(files[0]).toMatchObject({ url: "/image/b.jpg", signal: { aborted: false } });
     ahead.update(undefined);
-    expect(images[0]?.src).toBe("");
+    expect(files[0]?.signal.aborted).toBe(true);
   });
 
   it("lets the sharp tiles of a new view go first", async () => {
-    const { ahead, lookups, images, at } = setup();
+    const { ahead, lookups, files, at } = setup();
     ahead.update(at());
     await lookups[0]?.answer(picture("a"));
     // turning a little needs no tiles: it goes on
     ahead.update(at({ still: false }));
-    expect(images[0]?.src).toBe("/image/a.jpg");
+    expect(files[0]).toMatchObject({ url: "/image/a.jpg", signal: { aborted: false } });
     ahead.update(at({ sharp: false }));
-    expect(images[0]?.src).toBe("");
+    expect(files[0]?.signal.aborted).toBe(true);
     ahead.update(at());
-    expect(images).toHaveLength(2);
-    expect(images[1]?.src).toBe("/image/a.jpg");
+    expect(files).toHaveLength(2);
+    expect(files[1]).toMatchObject({ url: "/image/a.jpg", signal: { aborted: false } });
   });
 
   it("starts at most two lookups and two files from a picture, however one turns", async () => {
-    const { ahead, lookups, images, at } = setup();
+    const { ahead, lookups, files, at } = setup();
     for (const url of ["/a", "/b", "/c", "/a", "/b"]) {
       ahead.update(at({ url }));
       await lookups.at(-1)?.answer(picture(url));
@@ -157,7 +149,7 @@ describe("PictureAhead", () => {
       }
     }
     expect(lookups.map((l) => l.url)).toEqual(["/a", "/b"]);
-    expect(images).toHaveLength(2);
+    expect(files).toHaveLength(2);
     // the next picture has its own two
     ahead.update(at({ from: "there", url: "/c" }));
     expect(lookups).toHaveLength(3);
@@ -173,20 +165,20 @@ describe("PictureAhead", () => {
   });
 
   it("fetches no more files ahead once one was refused, but still looks pictures up", async () => {
-    const { ahead, lookups, images, at } = setup();
+    const { ahead, lookups, files, at } = setup();
     ahead.update(at());
     await lookups[0]?.answer(picture("a"));
-    images[0]?.onerror?.();
+    await files[0]?.fail();
     expect(await ahead.take("/a", signal())).toMatchObject({ id: "a" });
     ahead.update(at({ from: "a", url: "/b" }));
     await lookups[1]?.answer(picture("b"));
     ahead.update(at({ from: "a", url: "/b" }));
-    expect(images).toHaveLength(1);
+    expect(files).toHaveLength(1);
     expect(await ahead.take("/b", signal())).toMatchObject({ id: "b" });
   });
 
   it("fetches no more files ahead once a sharp tile was refused", async () => {
-    const { ahead, lookups, images, at } = setup();
+    const { ahead, lookups, files, at } = setup();
     ahead.update(at({ sharp: false, refused: true }));
     await lookups[0]?.answer(picture("a"));
     // the tile came after all, and the next picture's tiles too
@@ -194,16 +186,16 @@ describe("PictureAhead", () => {
     ahead.update(at({ from: "a", url: "/b" }));
     await lookups[1]?.answer(picture("b"));
     ahead.update(at({ from: "a", url: "/b" }));
-    expect(images).toHaveLength(0);
+    expect(files).toHaveLength(0);
     expect(await ahead.take("/b", signal())).toMatchObject({ id: "b" });
   });
 
   it("passes on that a picture is missing", async () => {
-    const { ahead, lookups, images, at } = setup();
+    const { ahead, lookups, files, at } = setup();
     ahead.update(at());
     await lookups[0]?.answer(null);
     ahead.update(at());
-    expect(images).toHaveLength(0);
+    expect(files).toHaveLength(0);
     expect(await ahead.take("/a", signal())).toBeNull();
   });
 });

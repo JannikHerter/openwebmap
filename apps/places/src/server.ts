@@ -812,9 +812,9 @@ export function createApp(
   });
 
   /** An image through the cache: 404 if there is none, 503 if its server is too busy for us. */
-  const sendImage = async (c: Context, src: string, tile = false) => {
+  const sendImage = async (c: Context, src: string, kind?: "tile" | "ahead") => {
     const { signal } = c.req.raw;
-    const image = await deps.images.get(src, signal, tile).catch((err: unknown) => {
+    const image = await deps.images.get(src, signal, kind).catch((err: unknown) => {
       if (err instanceof UpstreamBusy) return err;
       return signal.aborted ? undefined : logUpstream("image", err);
     });
@@ -838,7 +838,7 @@ export function createApp(
       .tile({ collection, id }, Number(c.req.param("col")), Number(c.req.param("row")))
       .catch((err: unknown) => logUpstream("street", err));
     if (!src) return c.text("not found", 404);
-    return sendImage(c, src, true);
+    return sendImage(c, src, "tile");
   });
 
   app.get("/v1/image/:sig", async (c) => {
@@ -846,7 +846,8 @@ export function createApp(
     if (!verify(deps.secret, src, c.req.param("sig")) || !allowedSource(src)) {
       return c.text("forbidden", 403);
     }
-    return sendImage(c, src);
+    // the web app's next street photo, before anyone steps there (apps/web/src/street/ahead.ts)
+    return sendImage(c, src, c.req.header("x-ahead") ? "ahead" : undefined);
   });
 
   const imagery = deps.imagery;
