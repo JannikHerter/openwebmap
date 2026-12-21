@@ -2517,6 +2517,13 @@ class AppFlowTest {
         tap("directRentals")
         waitForText("DemoRad")
         waitForTag("transitAttribution")
+        // the map too: the ride instead of the own bike's route
+        compose.waitUntil("the rental is drawn, the bike route isn't", 20_000) {
+            onMap { map, view ->
+                val all = android.graphics.RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
+                map.queryRenderedFeatures(all, "owm-transit").isNotEmpty() && map.queryRenderedFeatures(all, "owm-route").isEmpty()
+            }
+        }
         saveScreen("direct-rentals")
         tap("itinerary-0")
         waitForTag("rentalLeg")
