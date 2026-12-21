@@ -34,7 +34,7 @@ struct Found {
 }
 
 /// Width of a cell in degrees: a place with a town is looked for in the object's cell and the
-/// eight around it (at least 1.4 km each way, at most about 5 km).
+/// eight around it (at least 1.3 km each way, at most about 5 km).
 const CELL: f64 = 0.02;
 
 fn cell(lon: f64, lat: f64) -> (i32, i32) {
