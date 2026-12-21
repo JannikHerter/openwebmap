@@ -31,6 +31,33 @@ describe("reducer", () => {
     }
   });
 
+  it("dismissing a pending town label brings back what it covered, trip included", () => {
+    const trip = {
+      ...initialState,
+      view: "directions" as const,
+      waypoints: [place(6), place(8)],
+      categories: ["cafe" as const],
+    };
+    const card = reducer(trip, { type: "showPlace", place: place(7), fromAlongRoute: true });
+    const list = { ...trip, view: "category" as const };
+    for (const before of [card, list]) {
+      const pending = reducer(before, { type: "showLabel", label: place(9) });
+      expect(pending.place).toBeUndefined();
+      expect(reducer(pending, { type: "closePlace" })).toEqual(before);
+      // a second label tapped while the first is pending covers the same page
+      const second = reducer(pending, { type: "showLabel", label: place(10) });
+      expect(reducer(second, { type: "closePlace" })).toEqual(before);
+    }
+    // changes made meanwhile stay
+    const pending = reducer(card, { type: "showLabel", label: place(9) });
+    const hidden = reducer(pending, { type: "setTrafficVisible", visible: false });
+    expect(reducer(hidden, { type: "closePlace" })).toEqual({ ...card, trafficVisible: false });
+    // the found town leaves nothing of the preview behind
+    const found = reducer(pending, { type: "showPlace", place: place(9) });
+    expect(found).not.toHaveProperty("pendingLabel");
+    expect(found).not.toHaveProperty("underLabel");
+  });
+
   it("an answer to an earlier form's note isn't a later form's, and isn't kept in history", () => {
     const at: [number, number] = [6.95, 50.94];
     const first = reducer(initialState, { type: "openAddPlace", lngLat: at });
