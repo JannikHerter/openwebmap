@@ -2774,6 +2774,25 @@ details[open] > summary:not(.plain)::after {
   color: var(--ok);
 }
 
+/* Keep the trip bar compact. The native picker supplies the labels and keyboard controls. */
+.nav-voice {
+  position: relative;
+}
+
+.nav-voice select {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  opacity: 0;
+}
+
+.nav-voice:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+
 /* narrow phones (and the narrow footer of a landscape phone): "Re-centre" as an icon only, so
    arrival time, mute and end keep their room (the label stays for screen readers) */
 @media (max-width: 419px), (max-height: 480px) and (orientation: landscape) {
