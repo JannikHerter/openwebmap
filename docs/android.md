@@ -633,7 +633,10 @@ The app's MapLibre is MapLibre Native's release 13.8.0 with a few patches (ADR 0
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
 second in their first 15 seconds and from 88–100 to 108–113 over the first minute: with fewer labels around,
-the map was fast before too (ADR 0021's drive is measured there). The same labels appear at the same places.
+the map was fast before too (ADR 0021's drive is measured there). The drives show the same labels at the
+same places. When two labels of equal rank want the same spot, now and then a different one gets it than in
+plain MapLibre: there, labels with the same text close together can swap their ids when a tile is matched
+again, and a tilted map places labels with a new id before the hidden ones. With `0004` labels keep their ids.
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
