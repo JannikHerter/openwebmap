@@ -36,7 +36,7 @@ import type { OfflineFiles } from "./offline-files.ts";
 export { clientKey, isPrivateAddress };
 
 import type { LiveShares } from "./live.ts";
-import { getMedia, type MediaDeps } from "./media.ts";
+import { getMedia, type MediaDeps, type MediaQuery, takeFollowUp } from "./media.ts";
 import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./notes.ts";
 import type { ParkingStore } from "./parking.ts";
 import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
@@ -59,6 +59,30 @@ const num = (v: string | undefined) => {
   const n = Number(v);
   return v !== undefined && v !== "" && Number.isFinite(n) ? n : undefined;
 };
+
+/**
+ * A card can ask for confirmed content while a Commons search is still running. Its ordinary
+ * GET then joins that same lookup or reads the completed cache entry.
+ */
+const wantsEarly = (c: Context) =>
+  c.req.header("Prefer") === "respond-async" && c.req.query("brief") !== "1";
+
+function mediaQuery(q: Record<string, string>): MediaQuery {
+  const lat = num(q.lat);
+  const lon = num(q.lon);
+  return {
+    ...(lat !== undefined ? { lat } : {}),
+    ...(lon !== undefined ? { lon } : {}),
+    ...(q.wikidata ? { wikidata: q.wikidata } : {}),
+    ...(q.wikipedia ? { wikipedia: q.wikipedia } : {}),
+    ...(q.image ? { image: q.image } : {}),
+    ...(q.commons ? { commons: q.commons } : {}),
+    ...(q.panoramax ? { panoramax: q.panoramax.slice(0, 200) } : {}),
+    ...(q.name?.trim() ? { name: q.name.trim().slice(0, 100) } : {}),
+    lang: /^[a-z]{2}$/.test(q.lang ?? "") ? (q.lang as string) : "en",
+    ...(q.brief === "1" ? { brief: true } : {}),
+  };
+}
 
 export interface ImageryDeps {
   sources: ResolvedSource[];
@@ -200,8 +224,13 @@ export function createApp(
         onError: (c) => c.json({ error: "request too large" }, 413),
       }),
     );
+  // A card that got an early answer (202) asks once more for the rest. That joins the lookup
+  // the first request already paid for.
+  const limitedLookups = limited(limits.lookups);
+  app.use("/v1/media", (c, next) =>
+    !wantsEarly(c) && takeFollowUp(mediaQuery(c.req.query())) ? next() : limitedLookups(c, next),
+  );
   for (const path of [
-    "/v1/media",
     "/v1/reviews",
     "/v1/reviews/summary",
     "/v1/street",
@@ -209,7 +238,7 @@ export function createApp(
     "/v1/parking",
     "/v1/forecast",
   ])
-    app.use(path, limited(limits.lookups));
+    app.use(path, limitedLookups);
   app.use("/v1/charging/along", limited(limits.charging));
   for (const path of [
     // (not `/v1/imagery/:z/*`: it matches /v1/imagery/sources too, and a client out of tiles
@@ -375,29 +404,9 @@ export function createApp(
    */
   app.get("/v1/media", async (c) => {
     const q = c.req.query();
-    const lat = num(q.lat);
-    const lon = num(q.lon);
-    // A card can ask for confirmed content while a Commons search is still running.
-    // Its ordinary GET then joins that same lookup or reads the completed cache entry.
-    const progressive = c.req.header("Prefer") === "respond-async" && q.brief !== "1";
     let media: Awaited<ReturnType<typeof getMedia>>;
     try {
-      media = await getMedia(
-        {
-          ...(lat !== undefined ? { lat } : {}),
-          ...(lon !== undefined ? { lon } : {}),
-          ...(q.wikidata ? { wikidata: q.wikidata } : {}),
-          ...(q.wikipedia ? { wikipedia: q.wikipedia } : {}),
-          ...(q.image ? { image: q.image } : {}),
-          ...(q.commons ? { commons: q.commons } : {}),
-          ...(q.panoramax ? { panoramax: q.panoramax.slice(0, 200) } : {}),
-          ...(q.name?.trim() ? { name: q.name.trim().slice(0, 100) } : {}),
-          lang: /^[a-z]{2}$/.test(q.lang ?? "") ? (q.lang as string) : "en",
-          ...(q.brief === "1" ? { brief: true } : {}),
-        },
-        deps,
-        progressive,
-      );
+      media = await getMedia(mediaQuery(q), deps, wantsEarly(c));
     } catch (err) {
       logUpstream("media", err);
       return c.json({ photos: [] }, 503);
