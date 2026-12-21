@@ -31,6 +31,7 @@ import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage } from "../transit/coverage.ts";
 import { optionsQuery, planTransit } from "../transit/motis.ts";
 import {
+  RentalResults,
   TransitDateTime,
   TransitOptions,
   TransitResults,
@@ -444,7 +445,15 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   const [open, setOpen] = useState<Extra>();
   const panelId = useId();
   const tools = mode !== "transit";
-  const { outing, fewerTransfers } = useAppState();
+  const state = useAppState();
+  const { outing, fewerTransfers, waypoints, transitTime } = state;
+  const dispatch = useDispatch();
+  const canRent =
+    !options.wheelchair &&
+    waypoints.length === 2 &&
+    !waypoints.includes(null) &&
+    ((mode === "bicycle" && !outing && !activeTrack(state)) ||
+      (mode === "transit" && !options.bikeOnBoard && transitTime.time === undefined));
   // the clock matters for public transport, for traffic on the road and for an Outing
   const timed = mode === "transit" || mode === "auto" || outing !== undefined;
   const shown = open === "tools" && !tools ? undefined : open;
@@ -487,6 +496,16 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
         {timed ? <TransitWhen /> : null}
         {chip("options", t("options"), count)}
         {tools ? chip("tools", t("tripTools")) : null}
+        {canRent ? (
+          <button
+            type="button"
+            className="chip-button"
+            onClick={() => dispatch({ type: "openRentals" })}
+          >
+            <Icon name="bike" size={16} />
+            {t("directRentals")}
+          </button>
+        ) : null}
         {/* after the buttons, also for the keyboard: it is drawn on a row of its own */}
         {timed ? <TransitDateTime /> : null}
       </div>
@@ -955,6 +974,14 @@ export function DirectionsPanel() {
         : routes[choices?.fastest ?? 0]?.timeS,
     state.routeAttempt,
   );
+  if (state.rentals) {
+    return (
+      <>
+        <RentalResults />
+        <LiveShare onlyActive />
+      </>
+    );
+  }
   // a transit trip from or to a country without timetables of its own
   const uncovered =
     mode === "transit"

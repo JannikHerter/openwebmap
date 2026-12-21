@@ -130,11 +130,14 @@ export function itineraryFeatures(it: TransitItinerary | undefined) {
   const stops = {
     type: "FeatureCollection" as const,
     features: it.legs
-      .filter((l) => l.kind === "transit")
+      .filter((l) => l.kind === "transit" || l.kind === "rental")
       .flatMap((l) =>
         [l.from, l.to].map((s) => ({
           type: "Feature" as const,
-          properties: { name: s.name, color: l.color ?? "#475569" },
+          properties: {
+            name: l.kind === "rental" && s.name === "END" ? "" : s.name,
+            color: l.kind === "rental" ? "#0d9488" : (l.color ?? "#475569"),
+          },
           geometry: { type: "Point" as const, coordinates: s.lngLat },
         })),
       ),
@@ -145,9 +148,13 @@ export function itineraryFeatures(it: TransitItinerary | undefined) {
 /** Draws the selected public transport itinerary and fits the map to it. */
 export function TransitLayer() {
   const map = useMap();
-  const { itineraries, selectedRoute, view, mode } = useAppState();
+  const state = useAppState();
+  const { view } = state;
+  const { itineraries, selectedRoute } = state.rentals ?? state;
   const itinerary =
-    view === "directions" && mode === "transit" ? itineraries[selectedRoute] : undefined;
+    view === "directions" && (state.rentals || state.mode === "transit")
+      ? itineraries[selectedRoute]
+      : undefined;
   const fittedFor = useRef<string | undefined>(undefined);
   const bounds = useRef<[number, number, number, number] | undefined>(undefined);
   const viewRef = useRef(view);

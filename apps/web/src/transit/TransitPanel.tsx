@@ -23,8 +23,10 @@ import { type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
 import {
+  directRentals,
   optionsQuery,
   planTransit,
+  TransitError,
   type TransitItinerary,
   type TransitLeg,
   type TransitStop,
@@ -181,10 +183,11 @@ export function LineChip({
 
 /** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
 export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
+  const directRental = !firstTransit(itinerary) && itinerary.legs.some((l) => l.rental);
   // short walks left out; a train that changes its number on the way (interlined, "S 41 ›
   // S 41") shown once: it is one ride for the passenger
   const legs = itinerary.legs
-    .filter((l) => l.kind !== "walk" || l.durationS >= 120)
+    .filter((l) => directRental || l.kind !== "walk" || l.durationS >= 120)
     .filter(
       (l, i, all) =>
         !(
@@ -231,7 +234,7 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
                 }
               >
                 <Icon
-                  name={l.kind === "rental" ? "bike" : l.kind === "car" ? "car" : "walk"}
+                  name={l.kind === "rental" ? rentalIcon(l) : l.kind === "car" ? "car" : "walk"}
                   size={14}
                 />
                 <span>{Math.round(l.durationS / 60)}</span>
@@ -292,6 +295,7 @@ function ItineraryOption({
   onSelect: () => void;
 }) {
   const first = firstTransit(itinerary);
+  const ride = !first && itinerary.legs.find((l) => l.rental);
   const fare = itineraryFare(itinerary);
   return (
     <button
@@ -306,6 +310,13 @@ function ItineraryOption({
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
       <WalkWarnings itinerary={itinerary} />
+      {ride ? (
+        <span className="itinerary-meta muted">
+          {rentalLabel(ride)}
+          {ride.distanceM ? ` · ${formatDistance(ride.distanceM)}` : ""}
+          {ride.rental?.station ? ` · ${ride.rental.station}` : ""}
+        </span>
+      ) : null}
       {first ? (
         <span className="itinerary-meta muted">
           {t("transitFromStop", { time: formatTime(new Date(first.start)), stop: first.from.name })}
@@ -552,17 +563,32 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
   );
 }
 
-/** "Ride a nextbike Berlin bike from Alexanderplatz · 12 min · 2.4 km", and the operator's page. */
+function rentalIcon(leg: TransitLeg) {
+  const type = leg.rental?.formFactor;
+  if (type === "CAR") return "car";
+  return type?.startsWith("SCOOTER") || type === "MOPED" ? "scooter" : "bike";
+}
+
+function rentalLabel(leg: TransitLeg) {
+  const system = leg.rental?.system ?? "";
+  const kind = rentalIcon(leg);
+  if (kind === "car") return t("rentCar", { system });
+  if (kind === "scooter") return t("rentScooter", { system });
+  return t(leg.rental?.electric ? "rentElectricBike" : "rentBike", { system });
+}
+
+/** Pickup, return and operator details supplied by the sharing feed. */
 function RentalLegView({ leg }: { leg: TransitLeg }) {
   const r = leg.rental;
-  const scooter = r?.formFactor?.startsWith("SCOOTER") || r?.formFactor === "MOPED";
-  const car = r?.formFactor === "CAR";
   return (
     <li className="leg walk-leg rental-leg">
-      <Icon name={car ? "car" : scooter ? "scooter" : "bike"} size={18} />
+      <Icon name={rentalIcon(leg)} size={18} />
       <span>
-        {t(car ? "rentCar" : scooter ? "rentScooter" : "rentBike", { system: r?.system ?? "" })}
+        {rentalLabel(leg)}
         {r?.station ? <span className="muted"> · {r.station}</span> : null}
+        {r?.returnStation ? (
+          <span className="muted"> · {t("rentalReturn", { station: r.returnStation })}</span>
+        ) : null}
         <span className="muted">
           {" · "}
           {formatDuration(leg.durationS)}
@@ -719,22 +745,29 @@ export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary })
   );
 }
 
-export function TransitAttribution({ sharing = false }: { sharing?: boolean }) {
+export function TransitAttribution({
+  sharing = false,
+  timetable = true,
+}: {
+  sharing?: boolean;
+  timetable?: boolean;
+}) {
   return (
     <p className="transit-attribution muted">
-      {t("timetableData")}{" "}
-      {TRANSIT_SOURCES.map((s, i) => (
-        <Fragment key={s.name}>
-          {i > 0 ? " · " : ""}
-          <a href={s.url} target="_blank" rel="noopener noreferrer">
-            {s.name}
-          </a>{" "}
-          (<LicensedText text={s.licence} />)
-        </Fragment>
-      ))}
+      {timetable ? t("timetableData") : null}{" "}
+      {timetable &&
+        TRANSIT_SOURCES.map((s, i) => (
+          <Fragment key={s.name}>
+            {i > 0 ? " · " : ""}
+            <a href={s.url} target="_blank" rel="noopener noreferrer">
+              {s.name}
+            </a>{" "}
+            (<LicensedText text={s.licence} />)
+          </Fragment>
+        ))}
       {sharing ? (
         <>
-          <br />
+          {timetable ? <br /> : null}
           {t("sharingData")}{" "}
           {SHARING_SOURCES.map((src, k) => (
             <Fragment key={src.name}>
@@ -808,15 +841,64 @@ function usePaging() {
   return { busy, load, cursors: transitCursors };
 }
 
+/** On demand only. The original plan and its selected route stay intact underneath. */
+export function RentalResults() {
+  const { rentals, waypoints } = useAppState();
+  const dispatch = useDispatch();
+  const from = waypoints[0]?.lngLat;
+  const to = waypoints[1]?.lngLat;
+  useEffect(() => {
+    if (rentals?.status !== "loading" || !from || !to) return;
+    const controller = new AbortController();
+    directRentals(from, to, controller.signal).then(
+      (itineraries) => {
+        if (!controller.signal.aborted) dispatch({ type: "rentalsLoaded", itineraries });
+      },
+      (err) => {
+        if (controller.signal.aborted) return;
+        dispatch({
+          type: "rentalsLoaded",
+          ...(err instanceof TransitError && err.noRoute ? { itineraries: [] } : {}),
+        });
+      },
+    );
+    return () => controller.abort();
+  }, [rentals, from, to, dispatch]);
+  if (!rentals || rentals.status === "loading") return <p role="status">{t("routing")}</p>;
+  if (rentals.status === "error") {
+    return (
+      <p className="status error" role="alert">
+        {t(navigator.onLine ? "routeError" : "routeOffline")}{" "}
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => dispatch({ type: "openRentals" })}
+        >
+          {t("tryAgain")}
+        </button>
+      </p>
+    );
+  }
+  if (!rentals.itineraries.length) return <p role="status">{t("noDirectRentals")}</p>;
+  return (
+    <>
+      <p className="hint">{t("rentalAvailability")}</p>
+      <TransitResults />
+    </>
+  );
+}
+
 /** `actions`: shown after the connections, before the timetable credits (the last line). */
 export function TransitResults({ actions }: { actions?: ReactNode }) {
   const state = useAppState();
-  const { itineraries, selectedRoute, transitTime } = state;
+  const { rentals, transitTime } = state;
+  const { itineraries, selectedRoute } = rentals ?? state;
   const dispatch = useDispatch();
-  const { busy, load, cursors } = usePaging();
+  const { busy, load, cursors: pages } = usePaging();
+  const cursors = rentals ? undefined : pages;
   const selected = itineraries[selectedRoute];
   const groups = departureGroups(
-    transitOrder(state),
+    rentals ? [...itineraries.entries()] : transitOrder(state),
     selectedRoute,
     transitTime.arriveBy ? transitTime.time : undefined,
   );
@@ -844,7 +926,12 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
                   itinerary={group.trip}
                   everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
                   selected={group === current}
-                  onSelect={() => dispatch({ type: "selectRoute", index: group.index })}
+                  onSelect={() =>
+                    dispatch({
+                      type: rentals ? "selectRental" : "selectRoute",
+                      index: group.index,
+                    })
+                  }
                 />
                 <JourneyDepartures group={group} />
               </li>
@@ -886,6 +973,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
       {actions}
       {itineraries.length ? (
         <TransitAttribution
+          timetable={!rentals}
           sharing={itineraries.some((it) => it.legs.some((l) => l.kind === "rental"))}
         />
       ) : null}

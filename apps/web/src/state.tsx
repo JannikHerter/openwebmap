@@ -140,6 +140,12 @@ export interface AppState {
   fewerTransfers: boolean;
   /** "Leave now" stays anchored to the initial request when paging. */
   transitRequestedAt: number;
+  /** A preview over Bike or Transit. Closing it restores the original selection. */
+  rentals?: {
+    status: "loading" | "ready" | "error";
+    itineraries: TransitItinerary[];
+    selectedRoute: number;
+  };
   /** Paging cursors of the current transit plan (earlier / later connections). */
   transitCursors?: { earlier?: string | undefined; later?: string | undefined };
   /** Departure / arrival time for public transport (undefined time = now). */
@@ -276,6 +282,10 @@ export type Action =
   | { type: "closeAddPlace" }
   | { type: "setReachMinutes"; minutes: number }
   | { type: "setMode"; mode: TravelMode }
+  | { type: "openRentals" }
+  | { type: "closeRentals" }
+  | { type: "rentalsLoaded"; itineraries?: TransitItinerary[] }
+  | { type: "selectRental"; index: number }
   | { type: "setOptions"; options: Partial<RouteOptions> }
   | { type: "routesLoading" }
   /** More about the place being shown (looked up after it came from a link). */
@@ -415,7 +425,7 @@ function withWaypoints(
 }
 
 function clearRoutes(state: AppState): AppState {
-  const { transitCursors: _cursors, destinationQuery: _query, ...rest } = state;
+  const { transitCursors: _cursors, destinationQuery: _query, rentals: _rentals, ...rest } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
 }
 
@@ -731,7 +741,8 @@ export function reducer(state: AppState, action: Action): AppState {
       const destination = waypoints.length - 1;
       waypoints.splice(destination, 0, null);
       const picking = state.picking === destination ? destination + 1 : state.picking;
-      return { ...state, waypoints, picking };
+      const { rentals: _rentals, ...rest } = state;
+      return { ...rest, waypoints, picking };
     }
     case "removeWaypoint": {
       const waypoints = [...state.waypoints];
@@ -854,10 +865,33 @@ export function reducer(state: AppState, action: Action): AppState {
       const next = { ...state, options: { ...state.options, ...action.options } };
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
     }
-    case "retryRoutes": {
-      const { here } = action;
+    case "openRentals":
+      return { ...state, rentals: { status: "loading", itineraries: [], selectedRoute: 0 } };
+    case "closeRentals": {
+      const { rentals: _rentals, ...rest } = state;
+      return rest;
+    }
+    case "rentalsLoaded":
+      if (!state.rentals) return state;
       return {
         ...state,
+        rentals: {
+          status: action.itineraries ? "ready" : "error",
+          itineraries: action.itineraries ?? [],
+          selectedRoute: 0,
+        },
+      };
+    case "selectRental":
+      return state.rentals
+        ? { ...state, rentals: { ...state.rentals, selectedRoute: action.index } }
+        : state;
+    case "retryRoutes": {
+      const { here } = action;
+      // Refresh only the preview unless the underlying trip also has a new GPS position.
+      const next = state.rentals ? reducer(state, { type: "openRentals" }) : state;
+      if (state.rentals && !here) return next;
+      return {
+        ...next,
         ...(here
           ? {
               // The route still on screen belongs to the previous GPS position.
@@ -1005,6 +1039,7 @@ export function reducer(state: AppState, action: Action): AppState {
         // Back can leave navigation without Stop. The snapshot already has the planned trip.
         plannedTransitTime: _plannedTime,
         plannedWaypoints: _plannedStops,
+        rentals: _rentals,
         place: _place,
         pendingLabel: _label,
         underLabel: _under,

@@ -104,6 +104,98 @@ test("a seat forecast stays with its departure when switching connections", asyn
   await expect(rides.first()).not.toContainText("2nd class");
 });
 
+test("direct rentals from Transit and Bike keep the walks, provider and original trip", async ({
+  page,
+  devBuild,
+}) => {
+  const plans = planRequests(page);
+  const start = { name: "START", lat: 52.5251, lon: 13.3694 };
+  const pickup = { name: "Europaplatz", lat: 52.526, lon: 13.369 };
+  const drop = { name: "Grunerstraße", lat: 52.52, lon: 13.414 };
+  const end = { name: "END", lat: 52.5219, lon: 13.4132 };
+  const time = (min: number) => new Date(Date.UTC(2026, 11, 20, 9, min)).toISOString();
+  const offer = (systemName: string, formFactor: string, minutes: number) => ({
+    startTime: time(0),
+    endTime: time(minutes),
+    duration: minutes * 60,
+    transfers: 0,
+    legs: [
+      { mode: "WALK", from: start, to: pickup, duration: 60, startTime: time(0) },
+      {
+        mode: "RENTAL",
+        from: pickup,
+        to: drop,
+        duration: (minutes - 4) * 60,
+        startTime: time(1),
+        rental: {
+          providerId: systemName,
+          systemName,
+          formFactor,
+          propulsionType: "ELECTRIC_ASSIST",
+          fromStationName: pickup.name,
+          toStationName: drop.name,
+          url: "https://example.org/",
+        },
+      },
+      { mode: "WALK", from: drop, to: end, duration: 180, startTime: time(minutes - 3) },
+    ].map((leg) => ({ ...leg, legGeometry: { points: "" } })),
+  });
+  const direct = [offer("City", "SCOOTER_STANDING", 25), offer("Demo", "BICYCLE", 21)];
+  await page.route("**/api/transit/v6/plan?*", (route) => {
+    const rental = new URL(route.request().url()).searchParams.get("directModes") === "RENTAL";
+    return route.fulfill({ json: rental ? { direct, itineraries: [] } : connections });
+  });
+  await page.goto("/?dir=13.3694,52.5251;13.4132,52.5219&mode=transit");
+  const choices = page.locator(".itinerary-option");
+  await choices.nth(1).click();
+  const requests = () => plans.filter((url) => url.searchParams.get("directModes") === "RENTAL");
+  expect(requests()).toHaveLength(0);
+  const rent = page.getByRole("button", { name: "Rent a bike or scooter" });
+  await rent.click();
+  await expect(choices).toHaveCount(2);
+  await expect(choices.first()).toContainText("Demo e-bike");
+  await expect(choices.first().locator(".walk-chip")).toHaveCount(3);
+  expect(Object.fromEntries(requests()[0]?.searchParams ?? [])).toMatchObject({
+    fromPlace: "52.525100,13.369400",
+    toPlace: "52.521900,13.413200",
+    preTransitModes: "",
+    postTransitModes: "",
+    maxDirectTime: "3600",
+  });
+  await choices.nth(1).click();
+  await expect(page.locator(".rental-leg")).toContainText("City scooter");
+  await expect(page.locator(".rental-leg")).toContainText("Return at Grunerstraße");
+  await expect(page.locator(".rental-leg a")).toHaveAttribute("href", "https://example.org/");
+  await expect(page.locator(".transit-attribution")).toContainText("nextbike");
+  await expect(page.locator(".fare-note")).toHaveCount(0);
+  const back = page.getByRole("button", { name: "Back", exact: true });
+  await back.click();
+  await expect(choices.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await page.locator('[role="tab"][data-mode="bicycle"]').click();
+  await expect(page.locator(".start-button")).toBeVisible({ timeout: 30_000 });
+  await rent.click();
+  await expect(choices).toHaveCount(2);
+  await expect(page.locator(".start-button")).toHaveCount(0);
+  if (devBuild) {
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+          return ["owm-routes", "owm-transit", "owm-transit-stops"].map((id) => {
+            const source = map?.getSource(id) as
+              | { serialize(): { data?: { features?: unknown[] } } }
+              | undefined;
+            return source?.serialize().data?.features?.length ?? 0;
+          });
+        }),
+      )
+      .toEqual([0, 3, 2]);
+  }
+  await back.click();
+  await expect(page.locator(".start-button")).toBeVisible();
+  expect(requests()).toHaveLength(2);
+});
+
 test("only the regional connection shows the Deutschlandticket", async ({ page }) => {
   // Live results can all include an ICE. Keep the RB + ICE and direct ICE, and make
   // the fixture's third connection a regional train.

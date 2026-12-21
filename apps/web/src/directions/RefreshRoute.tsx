@@ -34,10 +34,10 @@ export function useRefreshRoute(): { refresh: () => Promise<void>; locating: boo
 
 /** The directions header's refresh button (see `useRefreshRoute`). */
 export function RefreshRoute() {
-  const { waypoints, routeStatus } = useAppState();
+  const { waypoints, routeStatus, rentals } = useAppState();
   const { refresh, locating } = useRefreshRoute();
   if (waypoints.length < 2 || waypoints.some((w) => w === null)) return null;
-  const busy = locating || routeStatus === "loading";
+  const busy = locating || (rentals?.status ?? routeStatus) === "loading";
   return (
     <button
       type="button"
