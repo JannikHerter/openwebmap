@@ -45,7 +45,7 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
 - Hotel classification (OSM `stars` on places to stay, "4 stars superior") is shown next to
   the kind of place; it is the official classification, not a rating by visitors.
 
-## Visitor access on Android
+## Visitor access on web and Android
 
 The card uses the selected sight’s own OpenStreetMap `access=private` or `access=no`
 on historic and tourism features, parks and gardens. It skips conditional rules and

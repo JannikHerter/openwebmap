@@ -37,6 +37,7 @@ import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
 import { useSaved, withSaved } from "./saved.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
+import { visitorAccess } from "./visitorAccess.ts";
 
 /** "Wikipedia", or "Wikipedia (in German)" for a text in another language than the UI's. */
 function SourceLink({ text }: { text: PlaceDescription }) {
@@ -73,6 +74,25 @@ function editUrl(place: Place): string {
   if (place.osm) return `https://www.openstreetmap.org/edit?${place.osm.type}=${place.osm.id}`;
   const [lon, lat] = place.lngLat;
   return `https://www.openstreetmap.org/note/new#map=19/${lat}/${lon}`;
+}
+
+function VisitorAccess({ place }: { place: Place }) {
+  const message = visitorAccess(place);
+  if (!message) return null;
+  const vaduz = message === "accessVaduz";
+  const host =
+    language === "de" ? "" : language === "fr" || language === "nl" ? `${language}.` : "en.";
+  const url = vaduz
+    ? `https://${host}tourismus.li/map/poi/schloss-vaduz-8fb7e6cf-99b5-4ffb-b600-9e4c66398e1f.html`
+    : osmUrl(place);
+  return (
+    <p className="small">
+      {t(message)}{" "}
+      <a href={url} target="_blank" rel="noopener noreferrer">
+        {vaduz ? "Liechtenstein Marketing" : "OpenStreetMap"}
+      </a>
+    </p>
+  );
 }
 
 function normalizeUrl(url: string): string {
@@ -249,6 +269,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
             {place.isPin ? t("droppedPin") : place.name}
           </h2>
           {subtitle ? <p className="muted">{subtitle}</p> : null}
+          <VisitorAccess place={place} />
           {place.isPin ? (
             <>
               {/* where it is, not only coordinates */}
