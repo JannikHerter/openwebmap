@@ -235,6 +235,17 @@ class TransitFaresTest {
     }
 
     @Test
+    fun `fewer transfers leads with the direct departures that are in time`() {
+        val change = trip(listOf(s7(0, "x").legs.single()), "change").copy(transfers = 1)
+        val (early, late) = s7(5, "early") to re1(20, "late")
+        val search = TransitSearch(TransitPlan(listOf(change, early, late)), 10 * MIN, arriveBy = false, fewerTransfers = true)
+        assertEquals(listOf(listOf(late, early), listOf(change)), search.results.groups)
+        val arrive = search.copy(time = 45 * MIN, arriveBy = true)
+        assertEquals(late, arrive.results.groups.first().preferredTrip(arrive.time))
+        assertEquals(listOf(listOf(change), listOf(early, late)), search.copy(fewerTransfers = false).results.groups)
+    }
+
+    @Test
     fun `every 10 min from three or more departures of the same connection`() {
         val f = frequencies(listOf(s7(0, "a"), re1(5, "r"), s7(10, "b", 3), s7(20, "c"), s7(30, "d")))
         assertEquals(10, f["a"])
