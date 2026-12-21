@@ -26,13 +26,14 @@ export interface PoiKind {
   tier: Tier;
   /** `null`: a label without an icon (large named areas such as forests). */
   icon: string | null;
-  /** Worth showing without a name (toilets, drinking water, ATM, parking). */
+  /** Worth showing without a name (toilets, playgrounds, drinking water, ATM, parking). */
   unnamed?: boolean;
   /**
    * Which POI layer has the kind: the basemap's (`pois`, the default), the extra one
    * (EXTRA_POI_LAYER: a value of `healthcare=*` or `office=*`, scripts/data/extra-pois.ts) or
    * both: the extra layer also has the Overture places OSM lacks, as the tag of their category
-   * (scripts/data/overture-categories.ts). A layer's expressions list only its kinds, which
+   * (scripts/data/overture-categories.ts), and the unnamed toilets and playgrounds mapped as
+   * areas. A layer's expressions list only its kinds, which
    * keeps the style small.
    */
   layer?: "extra" | "both";
@@ -51,8 +52,8 @@ const x = (category: PoiCategory, tier: Tier, icon: string | null): PoiKind => (
   layer: "extra",
 });
 /** A kind both POI layers have (PoiKind.layer). */
-const b = (category: PoiCategory, tier: Tier, icon: string | null): PoiKind => ({
-  ...k(category, tier, icon),
+const b = (category: PoiCategory, tier: Tier, icon: string | null, unnamed = false): PoiKind => ({
+  ...k(category, tier, icon, unnamed),
   layer: "both",
 });
 
@@ -315,7 +316,7 @@ export const POI_KINDS: Record<string, PoiKind> = {
   embassy: k("public", 3, "maki:embassy"),
   prison: k("public", 3, "maki:prison"),
   ranger_station: k("public", 3, "maki:ranger-station"),
-  toilets: k("public", 4, "maki:toilet", true),
+  toilets: b("public", 4, "maki:toilet", true),
   drinking_water: k("public", 4, "maki:drinking-water", true),
   recycling: k("public", 4, "maki:recycling"),
   // offices of the state: office=* (the extra POI layer)
@@ -405,7 +406,7 @@ export const POI_KINDS: Record<string, PoiKind> = {
   // Nature & sport
   park: k("nature", 2, "maki:park"),
   garden: k("nature", 3, "maki:garden"),
-  playground: k("nature", 3, "maki:playground"),
+  playground: b("nature", 3, "maki:playground", true),
   dog_park: k("nature", 4, "maki:dog-park"),
   cemetery: k("nature", 3, "maki:cemetery"),
   picnic_site: k("nature", 4, "maki:picnic-site"),
@@ -548,7 +549,7 @@ function matchKind<T extends string | number>(
     fallback = common[0];
     groups.delete(fallback);
   }
-  // none (no unnamed kind in the extra layer's): a `match` needs a branch
+  // none (every kind of the extra layer has an icon): a `match` needs a branch
   if (!groups.size) return ["literal", fallback] as ExpressionSpecification;
   const branches = [...groups].flatMap(([v, names]) => [names.length === 1 ? names[0] : names, v]);
   return ["match", KIND, ...branches, fallback] as unknown as ExpressionSpecification;
@@ -627,8 +628,8 @@ const unlessOccluded: ExpressionSpecification = [
 /** The basemap's POI layer: the app looks POIs up by its id (map clicks, category search). */
 export const POI_LAYER = "pois";
 /**
- * The offices and healthcare places the basemap leaves out (scripts/data/extra-pois.ts) and the
- * Overture places OSM doesn't have (scripts/data/build-overture.sh, ADR 0020), from our own
+ * The offices, healthcare places and unnamed toilets and playgrounds the basemap leaves out
+ * (scripts/data/extra-pois.ts) and the Overture places OSM doesn't have (scripts/data/build-overture.sh, ADR 0020), from our own
  * tiles (overlays.pmtiles, layer `pois`): drawn like the `pois` layer, right below it, so the
  * basemap's POIs are placed first where two collide.
  */
