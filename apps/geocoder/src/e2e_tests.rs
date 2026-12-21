@@ -1,6 +1,7 @@
 //! End to end: build an index from a small dump (testdata/fixture.jsonl), open it and query
 //! it through the same handlers the server uses.
 
+use std::fs;
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -34,6 +35,7 @@ fn options(dir: &TempDir) -> build::Options {
         languages: vec!["de".into(), "nl".into(), "en".into(), "fr".into()],
         extra_tags: Vec::new(),
         max_bad_ratio: 0.001,
+        names: None,
     }
 }
 
@@ -726,6 +728,36 @@ fn hidden_street_takes_the_first_address_in_the_dump() {
     // both houses are found by it
     let p = first(&e, "q=Bahnhofstra%C3%9Fe+2+Wiltz&lang=de", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(2), Some("2")), "{p}");
+}
+
+/// Names from other sources (`--names`): for a chapel the dump has without one, and for one it
+/// doesn't have, which gets the town of the nearest place in the dump.
+#[test]
+fn names_churches_from_other_sources() {
+    let dir = TempDir::new("names");
+    fs::create_dir_all(&dir.0).unwrap();
+    let file = dir.0.join("names.jsonl");
+    let names = r#"{"osm":"W50","name":"Kapelle St. Erhard","source":"de-bw","lon":6.953,"lat":50.9401}
+{"osm":"W51","name":"Kapelle St. Wendelin","source":"wikidata","lon":6.9512,"lat":50.9403,"wikidata":"Q1"}
+{"osm":"N42","name":"Not the café's name","source":"wikidata","lon":6.951,"lat":50.9401}
+{"osm":"W52","name":"Kapelle St. Nirgends","source":"wikidata","lon":3.0,"lat":54.0}
+"#;
+    fs::write(&file, names).unwrap();
+    let chapel = r#"{"type":"Place","content":[{"object_type":"W","object_id":50,"osm_key":"amenity","osm_value":"place_of_worship","categories":["osm.amenity.place_of_worship"],"address_type":"house","importance":0.0001,"housenumber":"9","address":{"street":"Hauptstraße","city":"Köln"},"postcode":"50667","country_code":"de","centroid":[6.953,50.9401]}]}"#;
+    let opts = build::Options { names: Some(file), extra_tags: vec!["wikidata".into()], ..options(&dir) };
+    build::build(format!("{FIXTURE}\n{chapel}\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+
+    let p = first(&e, "q=Kapelle+St.+Erhard", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(50), Some("9")), "{p}");
+    let p = first(&e, "q=Kapelle+St.+Wendelin+K%C3%B6ln", false);
+    assert_eq!((p["osm_type"].as_str(), p["osm_id"].as_u64()), (Some("W"), Some(51)), "{p}");
+    assert_eq!((p["osm_value"].as_str(), p["city"].as_str()), (Some("place_of_worship"), Some("Köln")));
+    assert_eq!((p["postcode"].as_str(), p["street"].as_str()), (Some("50667"), None));
+    assert_eq!(p["extra"]["wikidata"], "Q1");
+    // OSM's own name stays, and what is far from everything in the dump stays out
+    assert_eq!(first(&e, "q=Cafe+Krone", false)["osm_id"], 42);
+    assert!(features(&e, "q=Kapelle+St.+Nirgends", false).iter().all(|f| f["properties"]["osm_id"] != 52));
 }
 
 #[test]

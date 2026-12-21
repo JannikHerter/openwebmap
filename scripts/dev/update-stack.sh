@@ -411,6 +411,12 @@ if [[ ! -s $overture ]]; then
 elif [[ $overture -nt $DATA/geocoder/index/meta.json ]]; then
   need recommended "the Overture places in the search index (places.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
 fi
+names="$DATA/worship/names/names.jsonl"
+if [[ ! -s $names ]]; then
+  need recommended "the names for churches without one, for the map and search (data/worship/names/names.jsonl)" "scripts/data/build-worship-names.sh, then scripts/data/build-overlays.sh and scripts/data/import-geocoder.sh"
+elif [[ $names -nt $DATA/geocoder/index/meta.json ]]; then
+  need recommended "the church names in the search index (names.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
+fi
 if ((${#required[@]})); then
   say "the new version needs data this machine doesn't have; the stack keeps running what it ran."
   say "Run in $main (data scripts only there, AGENTS.md), then this script again:"

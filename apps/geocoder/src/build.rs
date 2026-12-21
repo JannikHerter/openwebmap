@@ -33,6 +33,7 @@ use tantivy::{Index, IndexSettings, IndexSortByField, Order, TantivyDocument};
 use crate::brand::{self, BrandClasses, BrandStats};
 use crate::dump::{self, Config, Item, Names, Place};
 use crate::extsort::Sorter;
+use crate::names;
 use crate::store::{self, DocRec, HnRec, Info, Meta, Rev};
 use crate::text;
 
@@ -45,6 +46,8 @@ pub struct Options {
     pub extra_tags: Vec<String>,
     /// fail when more than this share of the input lines can't be parsed (truncated dump)
     pub max_bad_ratio: f64,
+    /// names for objects without one: JSON lines (names.rs)
+    pub names: Option<PathBuf>,
 }
 
 /// Index fields (see `Fields::new`).
@@ -131,7 +134,7 @@ enum Parsed {
     Bad(String),
 }
 
-fn parse_for_sort(line: &str, cfg: &Config, line_no: u64) -> Vec<Parsed> {
+fn parse_for_sort(line: &str, cfg: &Config, extra_names: &names::Names, line_no: u64) -> Vec<Parsed> {
     let items = match dump::parse_line(line, cfg) {
         Ok(i) => i,
         Err(e) => return vec![Parsed::Bad(e.to_string())],
@@ -143,7 +146,8 @@ fn parse_for_sort(line: &str, cfg: &Config, line_no: u64) -> Vec<Parsed> {
             Item::Header { data_timestamp } => Some(Parsed::Header(data_timestamp)),
             Item::Countries(c) => Some(Parsed::Countries(c)),
             Item::Other => None,
-            Item::Place(p) => {
+            Item::Place(mut p) => {
+                extra_names.visit(&mut p, line_no, k);
                 let named = !p.names.is_empty();
                 // unnamed shops, ATMs … with an address: documents too (found by category
                 // and reverse lookups, like in Photon); plain houses stay house numbers only
@@ -327,6 +331,11 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     let cfg =
         Config { languages: opts.languages.clone(), extra_tags: opts.extra_tags.iter().cloned().collect() };
 
+    let extra_names = match &opts.names {
+        Some(path) => names::Names::parse(&fs::read_to_string(path)?)?,
+        None => names::Names::default(),
+    };
+
     // ---- 1. parse (worker threads) ----
     let sa = Sorter::new(&opts.tmp, "a", mem / 2);
     let workers = opts.threads.clamp(1, 16);
@@ -336,7 +345,7 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
     type ParseOut = (Sorter, [u64; 5], BTreeMap<String, Names>, String, BrandStats);
     let (sa, stats, countries, data_timestamp, brands) = thread::scope(|scope| -> io::Result<ParseOut> {
         for _ in 0..workers {
-            let (rx, tx, cfg) = (work_rx.clone(), res_tx.clone(), &cfg);
+            let (rx, tx, cfg, extra_names) = (work_rx.clone(), res_tx.clone(), &cfg, &extra_names);
             scope.spawn(move || {
                 loop {
                     let batch = match rx.lock().unwrap().recv() {
@@ -346,7 +355,7 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
                     let (first, lines) = batch;
                     let mut out: Vec<Parsed> = Vec::new();
                     for (i, l) in lines.iter().enumerate() {
-                        out.extend(parse_for_sort(l, cfg, first + i as u64));
+                        out.extend(parse_for_sort(l, cfg, extra_names, first + i as u64));
                     }
                     if tx.send(out).is_err() {
                         break;
@@ -475,6 +484,16 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
             "{n_bad} of {n_lines} input lines could not be parsed (limit {}): truncated or wrong dump?",
             opts.max_bad_ratio
         )));
+    }
+
+    let mut sa = sa;
+    if extra_names.len() > 0 {
+        let (n_names, mut added) = (extra_names.len(), 0u64);
+        for p in extra_names.missing() {
+            added += 1;
+            sa.push(format!("u\x1f{:012}-000", n_lines + added), format!("P{}", serde_json::to_string(&p)?))?;
+        }
+        log(&start, &format!("{n_names} names from other sources, {added} of them for places not in the dump"));
     }
 
     let brand_classes = brands.classes();

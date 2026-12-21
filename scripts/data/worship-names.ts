@@ -23,6 +23,11 @@ export interface WorshipName {
   name: string;
   /** which source knows it: "wikidata", or a monument list's id (SOURCES) */
   source: string;
+  /** where it is, and OSM's `wikidata=*`: for the search, which doesn't have most of these
+   *  places (geocoder's names.rs) */
+  lon: number;
+  lat: number;
+  wikidata?: string;
 }
 
 /** An entry of a source. */
@@ -277,7 +282,10 @@ export function matchNames(places: OsmWorship[], candidates: Candidate[]): Worsh
     // (nor a church OSM has twice, once with its name: the building and a point in it)
     if (o.named || osm.near(o.at).some((other) => other.named && gap(o, other) === 0)) return [];
     const c = (o.qid && byQid.get(o.qid)) || (o.shrine ? undefined : nearest(o));
-    return c ? [{ osm: o.osm, name: c.name, source: c.source }] : [];
+    if (!c) return [];
+    const [lon = 0, lat = 0] = o.at;
+    const known = { osm: o.osm, name: c.name, source: c.source, lon, lat };
+    return [o.qid ? { ...known, wikidata: o.qid } : known];
   });
 }
 
