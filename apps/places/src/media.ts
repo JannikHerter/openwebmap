@@ -274,18 +274,34 @@ export function withoutTagged(json: unknown, ids: string[]): PanoramaxSearch {
 
 type Primary = (media: PlaceMediaResponse) => void;
 
+/** Lookups whose card got an early answer and hasn't asked for the full one yet. */
+const followUps = new Set<string>();
+const MAX_FOLLOW_UPS = 1000;
+
+/** ~10 m: slightly different coordinates of the same place share one cache entry. */
+function mediaKey(q: MediaQuery): string {
+  return JSON.stringify({
+    ...q,
+    ...(q.lat !== undefined ? { lat: Math.round(q.lat * 1e4) / 1e4 } : {}),
+    ...(q.lon !== undefined ? { lon: Math.round(q.lon * 1e4) / 1e4 } : {}),
+  });
+}
+
+/**
+ * Whether this is the second request of a card that got an early answer: once per early answer,
+ * and only while its lookup runs or its answer is kept, so it never asks another service.
+ */
+export function takeFollowUp(q: MediaQuery): boolean {
+  const key = mediaKey(q);
+  return followUps.delete(key) && (inFlight.has(key) || fresh(cache.get(key)));
+}
+
 export function getMedia(
   q: MediaQuery,
   deps: MediaDeps,
   progressive = false,
 ): Promise<PlaceMediaResponse & { pending?: boolean }> {
-  // ~10 m: slightly different coordinates of the same place share one cache entry
-  const rounded = {
-    ...q,
-    ...(q.lat !== undefined ? { lat: Math.round(q.lat * 1e4) / 1e4 } : {}),
-    ...(q.lon !== undefined ? { lon: Math.round(q.lon * 1e4) / 1e4 } : {}),
-  };
-  const key = JSON.stringify(rounded);
+  const key = mediaKey(q);
   const hit = cache.get(key);
   if (fresh(hit) && hit) return Promise.resolve(hit.value);
   const running = inFlight.get(key);
@@ -295,7 +311,12 @@ export function getMedia(
   let primary: Primary | undefined;
   const pending = progressive
     ? new Promise<PlaceMediaResponse & { pending: true }>((resolve) => {
-        primary = (media) => resolve({ ...media, pending: true });
+        primary = (media) => {
+          followUps.add(key);
+          if (followUps.size > MAX_FOLLOW_UPS)
+            followUps.delete(followUps.values().next().value as string);
+          resolve({ ...media, pending: true });
+        };
       })
     : undefined;
   // (the exact position for the lookups: ±25° from 10 m away is no angle to round)
@@ -558,20 +579,22 @@ async function loadMedia(
   const earlyFiles = primary && searching && !panoramaxIds.length ? unique() : [];
   const earlyInfo = imageInfo(earlyFiles);
   const text = primary && searching ? description() : undefined;
-  if (primary && text && extraPhotos) {
-    const ready = await Promise.race([
-      Promise.all([earlyInfo, text]),
-      extraPhotos.then(() => undefined),
-    ]);
-    if (ready && searching) {
-      const [info, details] = ready;
-      const first = info && parseCommonsImageInfo(info, earlyFiles, viaOf)[0];
-      // An unranked title (Commons normalized it) could still fall behind a search hit.
-      const photos =
-        first?.via && first.author && first.license && allowedSource(first.src)
-          ? [signedPhoto(first)]
-          : [];
-      if (photos.length || details.description) primary({ ...details, photos });
+  const ready = text ? Promise.all([earlyInfo, text]) : undefined;
+  const answerEarly = ([info, details]: Awaited<NonNullable<typeof ready>>) => {
+    const first = info && parseCommonsImageInfo(info, earlyFiles, viaOf)[0];
+    // An unranked title (Commons normalized it) could still fall behind a search hit.
+    const photos =
+      first?.via && first.author && first.license && allowedSource(first.src)
+        ? [signedPhoto(first)]
+        : [];
+    if (photos.length || details.description) primary?.({ ...details, photos });
+  };
+  let answered = false;
+  if (ready && extraPhotos) {
+    const early = await Promise.race([ready, extraPhotos.then(() => undefined)]);
+    if (early && searching) {
+      answerEarly(early);
+      answered = true;
     }
   }
   const depicts = await extraPhotos;
@@ -624,12 +647,19 @@ async function loadMedia(
   }
 
   const uniqueFiles = unique();
+  // The search ended before the first batch did, but found more files: they take a second
+  // request now, so the card gets what that split was for. Nothing found: one request, one answer.
+  const late =
+    !answered && earlyFiles.length && uniqueFiles.length > earlyFiles.length
+      ? ready?.then(answerEarly)
+      : undefined;
   const [info, extraInfo, details, guide, panoramax] = await Promise.all([
     earlyInfo,
     imageInfo(uniqueFiles.slice(earlyFiles.length)),
     text ?? description(),
     guidePromise,
     streetPhotos,
+    late,
   ]);
 
   // Commons can normalize two different titles to one page, even across batches.

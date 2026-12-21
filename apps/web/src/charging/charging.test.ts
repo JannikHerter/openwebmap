@@ -4,6 +4,7 @@ import {
   availability,
   boxAround,
   formatChargePrice,
+  listLocationFor,
   locationFor,
   nearestLocation,
 } from "./charging.ts";
@@ -49,6 +50,27 @@ describe("charging helpers", () => {
     expect(locationFor([a, b], { id: "osm:node:1", name: "Station", lngLat: at })?.id).toBe(
       "ocpdb:1",
     );
+  });
+
+  it("indexes a dense list once, preserving card matches for shared sites and missing ids", () => {
+    const at: [number, number] = [4.9, 52.37];
+    let reads = 0;
+    const locations = Array.from({ length: 500 }, (_, i) => ({
+      ...loc(String(i), at),
+      get id() {
+        reads++;
+        return String(i);
+      },
+    }));
+    const match = listLocationFor(locations);
+    for (const [i, location] of locations.entries()) {
+      expect(match({ id: `charging:ndw:${i}`, name: "A", lngLat: at })).toBe(location);
+    }
+    expect(reads).toBeLessThanOrEqual(locations.length);
+    for (const id of ["osm:node:1", "charging:ndw:missing", "charging:ocpdb:2"]) {
+      const place = { id, name: "A", lngLat: at };
+      expect(match(place)).toBe(locationFor(locations, place));
+    }
   });
 
   it("sums availability only when live data is there", () => {

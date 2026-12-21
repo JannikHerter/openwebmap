@@ -168,6 +168,12 @@ interface PackedIndex {
   tiles: Record<string, [number, number, number]>;
 }
 
+// Unlike the reads of a recipe, two adjacent tiles in the store must stay separate here:
+// the phone may have only one of them, and keeps the unpacked bytes.
+interface CorridorRecipe extends Recipe {
+  routingParts?: number[];
+}
+
 /**
  * The cells' `.routing.tar.gz`: their tiles' members of the packed store, then the tar's end
  * (two empty blocks and the record's padding) packed. Also what it unpacks to.
@@ -176,15 +182,17 @@ export function routingRecipe(
   idx: PackedIndex,
   packed: RecipeSource,
   cells: number[],
-): { recipe: Recipe; unpacked: number; tiles: number } {
+): { recipe: CorridorRecipe; unpacked: number; tiles: number } {
   const b = new Builder();
   b.sources.push(packed);
+  const routingParts: number[] = [];
   let unpacked = 0;
   let tiles = 0;
   for (const name of routingTiles(cells)) {
     const t = idx.tiles[name];
     if (!t) continue;
     b.add(0, t[0], t[1]);
+    routingParts.push(t[0], t[1], t[2]);
     unpacked += t[2];
     tiles++;
   }
@@ -193,7 +201,8 @@ export function routingRecipe(
   const rest = 2 * BLOCK + ((RECORD - (end % RECORD)) % RECORD);
   for (let at = 0; at < rest; at += MEMBER)
     b.literal(gzipSync(Buffer.alloc(Math.min(MEMBER, rest - at)), { level: 6 }));
-  return { recipe: b.recipe(), unpacked: unpacked + rest, tiles };
+  routingParts.push(-1, b.ownLength, rest);
+  return { recipe: { ...b.recipe(), routingParts }, unpacked: unpacked + rest, tiles };
 }
 
 // ---- the map (offline-virtual.py `map_recipe`, a port of go-pmtiles' extract) --------------
@@ -528,9 +537,35 @@ export interface CorridorInfo {
   /** The tar the packed file unpacks to. */
   routingBytes: number;
   routingGzBytes: number;
+  layout?: { map: number[]; routing: number[] };
 }
 
 export type CorridorKind = "pmtiles" | "routing.tar.gz";
+
+/**
+ * Triples in file order: offset in this build's source, bytes on the wire, bytes on the
+ * phone. -1 is specific to this file (map directories or tar end), always downloaded.
+ * No source names, file contents or extra archive reads. Omit very fragmented layouts.
+ */
+function layout(recipe: CorridorRecipe): number[] | undefined {
+  if (recipe.routingParts) return recipe.routingParts;
+  if (recipe.parts.length > 3 * 4096) return;
+  const parts: number[] = [];
+  for (let i = 0; i < recipe.parts.length; i += 3) {
+    const n = recipe.parts[i + 2] as number;
+    parts.push(recipe.parts[i] === 0 ? (recipe.parts[i + 1] as number) : -1, n, n);
+  }
+  return parts;
+}
+
+/** Bind each response to the layout the phone is using, including across deploys. */
+export function layoutTag(name: string, recipe: CorridorRecipe): string | undefined {
+  const parts = layout(recipe);
+  if (parts)
+    return createHash("sha256")
+      .update(`${name}:${parts.join(",")}`)
+      .digest("hex");
+}
 
 export class OfflineCorridors {
   /** The folder of the region files (data/tiles/offline), with the links in `.sources`. */
@@ -612,13 +647,15 @@ export class OfflineCorridors {
   }
 
   /** What the corridor of `cells` (`cellsName`) would be now, or null. */
-  async info(cellsText: string): Promise<CorridorInfo | null> {
+  async info(cellsText: string, withLayout = false): Promise<CorridorInfo | null> {
     const cells = parseCells(cellsText);
     const src = cells && (await this.sources());
     if (!cells || !src) return null;
     const routing = routingRecipe(src.idx, src.packed, cells);
     if (routing.tiles === 0) return null;
     const map = await this.recipe(src, cellsText, cells, "pmtiles");
+    const mapParts = withLayout && layout(map);
+    const routingParts = routing.recipe.routingParts;
     return {
       built: src.built,
       bbox: cellsBox(cells),
@@ -626,6 +663,7 @@ export class OfflineCorridors {
       mapBytes: map.size,
       routingBytes: routing.unpacked,
       routingGzBytes: routing.recipe.size,
+      layout: mapParts && routingParts ? { map: mapParts, routing: routingParts } : undefined,
     };
   }
 
@@ -633,7 +671,7 @@ export class OfflineCorridors {
    * The recipe of a corridor's file of the build `built`, or null: no such build (any more), no
    * such cells, or no routing tiles there.
    */
-  async file(built: string, cellsText: string, kind: CorridorKind): Promise<Recipe | null> {
+  async file(built: string, cellsText: string, kind: CorridorKind): Promise<CorridorRecipe | null> {
     const cells = parseCells(cellsText);
     const src = cells && (await this.sources());
     if (!cells || !src || src.built !== built) return null;

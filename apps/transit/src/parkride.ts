@@ -179,6 +179,12 @@ interface Job {
   valhalla: Valhalla;
   graph: Promise<number | undefined>;
   access: ReturnType<typeof parkRideAccess>;
+  /** Stops the calculation, and lets no other request join it. */
+  cancel: () => void;
+  settled: boolean;
+  /** How many requests want the result, and the timer that cancels when none does. */
+  waiting: number;
+  unwanted?: NodeJS.Timeout;
 }
 
 // The car park index is replaced on reload. MOTIS' map/stops uses the static timetable,
@@ -186,6 +192,27 @@ interface Job {
 const accessByParks = new WeakMap<CarParks, TtlCache<Job>>();
 const MAX_ACTIVE = 16;
 let active = 0;
+/**
+ * Opening the full plan cancels the preview and asks again at the same moment. Work nobody
+ * came back for by then is of no use (another start, the panel closed): its up to 31 matrices
+ * would only hold up other plans.
+ */
+export const UNWANTED_MS = 500;
+/**
+ * When the work a request joined fails, it tries itself until this long after it came: the
+ * apps wait 15 s for a plan, and one without park and ride must still reach them.
+ */
+export const JOINED_MS = 10_000;
+
+/** Keeps the job running until the returned function is called. */
+function want(job: Job): () => void {
+  clearTimeout(job.unwanted);
+  job.waiting++;
+  return () => {
+    job.waiting--;
+    if (!job.waiting && !job.settled) job.unwanted = setTimeout(job.cancel, UNWANTED_MS);
+  };
+}
 
 async function cachedAccess(deps: ParkRideDeps, from: LatLon, maxS: number, signal?: AbortSignal) {
   const maxDriveS = maxS - PARK_S;
@@ -202,6 +229,8 @@ async function cachedAccess(deps: ParkRideDeps, from: LatLon, maxS: number, sign
     cache = new TtlCache<Job>(32, 60_000);
     accessByParks.set(carParks, cache);
   }
+  const abortable = <T>(p: Promise<T>) => (signal ? raceAbort(p, signal) : p);
+  const calculate = (until?: AbortSignal) => parkRideAccess(deps, from, near, maxDriveS, until);
   // These matrices have no date_time. Valhalla disables current and predicted speeds
   // (including closures) for them. If that changes, they must no longer be shared.
   // Check the graph in parallel with a cold matrix. Only a hit waits for /status.
@@ -212,36 +241,57 @@ async function cachedAccess(deps: ParkRideDeps, from: LatLon, maxS: number, sign
     .then((s) => s.tileset_last_modified)
     .catch(() => undefined);
   if (previous?.valhalla === valhalla && previous.motis === motis) {
-    const [before, now] = await Promise.all([previous.graph, graph]);
-    signal?.throwIfAborted();
-    if (!now) return parkRideAccess(deps, from, near, maxDriveS, signal);
-    if (before === now && cache.get(key) === previous) return previous.access;
+    const deadline = AbortSignal.timeout(JOINED_MS);
+    const leave = want(previous);
+    try {
+      const [before, now] = await abortable(Promise.all([previous.graph, graph]));
+      if (!now) return await abortable(calculate(signal));
+      if (before === now && cache.get(key) === previous) {
+        try {
+          return await abortable(previous.access);
+        } catch {
+          signal?.throwIfAborted();
+          const own = signal ? AbortSignal.any([signal, deadline]) : deadline;
+          return await raceAbort(calculate(own), own);
+        }
+      }
+    } finally {
+      leave();
+    }
   }
 
-  // Let a cancelled preview finish for the full plan. Bound that work separately from
+  // Let a cancelled preview go on for the full plan. Bound that work separately from
   // the cache: even eviction must not free a slot while the matrices are still running.
-  if (active >= MAX_ACTIVE) return parkRideAccess(deps, from, near, maxDriveS, signal);
+  if (active >= MAX_ACTIVE) return abortable(calculate(signal));
   const controller = new AbortController();
-  const access = parkRideAccess(deps, from, near, maxDriveS, controller.signal);
+  const access = calculate(controller.signal);
   active++;
-  const job = { motis, valhalla, graph, access };
-  cache.set(key, job);
-  const discard = () => {
+  const cancel = () => {
     if (cache.get(key) === job) cache.delete(key);
-  };
-  graph.then((version) => {
-    if (!version) discard();
-  });
-  try {
-    const result = await access;
-    if (!result?.complete) discard();
-    return result;
-  } catch (e) {
-    discard();
     controller.abort();
-    throw e;
-  } finally {
+  };
+  const job: Job = { motis, valhalla, graph, access, cancel, settled: false, waiting: 0 };
+  cache.set(key, job);
+  const settle = (complete: boolean) => {
     active--;
+    job.settled = true;
+    clearTimeout(job.unwanted);
+    // incomplete or failed: the next request calculates it anew
+    if (!complete) cancel();
+  };
+  access.then(
+    (result) => settle(!!result?.complete),
+    () => settle(false),
+  );
+  graph.then((version) => {
+    // no other request can check the graph: don't offer it (the ones waiting keep it)
+    if (!version && cache.get(key) === job) cache.delete(key);
+  });
+  const leave = want(job);
+  try {
+    return await abortable(access);
+  } finally {
+    leave();
   }
 }
 
@@ -256,8 +306,7 @@ export async function parkRideSide(
   signal?: AbortSignal,
 ): Promise<AccessSide | undefined> {
   signal?.throwIfAborted();
-  const access = cachedAccess(deps, from, maxS, signal);
-  const result = await (signal ? raceAbort(access, signal) : access);
+  const result = await cachedAccess(deps, from, maxS, signal);
   if (!result) return undefined;
   const { best } = result;
   // Several departures often use the same car park and platform. Share only the street

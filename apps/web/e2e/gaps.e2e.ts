@@ -68,10 +68,9 @@ test("home with a note: one tap from the home screen to directions", async ({ pa
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
-test("navigation warns of a traffic report ahead and takes a clearly faster route", async ({
-  page,
-  devBuild,
-}) => {
+test("navigation warns of a traffic report ahead and takes a clearly faster route", {
+  tag: "@desktop",
+}, async ({ page, devBuild }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   let shape: Array<[number, number]> = [];
   let checks = 0;
