@@ -662,10 +662,13 @@ Releases are GitHub releases tagged `android-v<version>` with the signed APK att
 links to the matching APK from `/api/places/v1/android/release`. If that lookup fails, the
 button falls back to the redirect at `/api/places/v1/android/latest`.
 
-Both use the same release. The places service asks GitHub's API at most once an hour
-for the newest published `android-v*` release (pre-releases count, drafts don't) and takes
-its first `.apk` (it looks at the newest 30 releases). While GitHub can't be reached it
-keeps the last APK it knew. With none known yet the redirect sends the browser to the releases page.
+Both use the same release. The places service looks up the newest published `android-v*`
+release (pre-releases count, drafts don't) in GitHub's API at most once an hour and takes its
+first `.apk`. Our MapLibre builds are releases of the same repository, so it reads the list in
+pages of 100 until one has an app release, up to the newest 1000 releases. While GitHub can't
+be reached or lists no app release, it keeps the last APK it knew. With none known yet the
+redirect sends the browser to the releases page with the search `?q=apk`. GitHub searches the
+notes, so an app release's notes have to mention its APK, or it is missing there.
 A new release is offered within about an hour (plus the 5-minute browser cache),
 with no change to the website. Another repository's releases:
 `PLACES_ANDROID_REPO=owner/name`.
