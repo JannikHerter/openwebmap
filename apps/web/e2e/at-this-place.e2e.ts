@@ -96,6 +96,49 @@ test("a museum's card lists what's inside it, by floor, with the floor plan", as
   await expect(page.locator(".place-card h2")).toHaveText("Het Café");
 });
 
+test("the zoo's limited access stays separate from accessible toilets inside", async ({ page }) => {
+  const zoo = feature(42, "Zoo", "tourism", "zoo", {
+    wheelchair: "limited",
+    "wheelchair:description": "Use the side gate",
+  });
+  await page.route("**/api/search/api?*", (route) => route.fulfill({ json: { features: [zoo] } }));
+  await page.route("**/api/search/inside?*", (route) =>
+    route.fulfill({
+      json: {
+        venue: { ...INSIDE.venue, osm: "N42", name: "Zoo" },
+        features: [
+          feature(1, "Aquarium", "tourism", "aquarium", { "toilets:wheelchair": "yes" }),
+          feature(2, "West WC", "amenity", "toilets", { wheelchair: "no" }),
+          feature(3, "Café", "amenity", "cafe", { wheelchair: "yes" }),
+          feature(4, "Shop", "shop", "gift", { "toilets:wheelchair": "limited" }),
+          feature(5, "East WC", "amenity", "toilets", { wheelchair: "yes" }),
+          feature(6, "Kiosk", "shop", "kiosk", { "toilets:wheelchair": "yes" }),
+          feature(7, "Bistro", "amenity", "restaurant", { "toilets:wheelchair": "yes" }),
+        ],
+      },
+    }),
+  );
+  await page.goto("/?place=4.885,52.36&name=Zoo&osm=n42&cat=tourism%3Dzoo");
+  const section = page.getByRole("region", { name: "Accessibility" });
+  await expect(section).toContainText("Wheelchair access: limited");
+  await expect(section).toContainText("Use the side gate");
+  await expect(section.getByRole("button")).toHaveText([
+    "Accessible toilet at East WC",
+    "Accessible toilet at Aquarium",
+    "Accessible toilet at Kiosk",
+    "View all (4)",
+  ]);
+  const more = section.getByRole("button", { name: "View all (4)" });
+  await expect(more).toHaveAccessibleDescription("Accessibility");
+  await more.click();
+  await expect(section.getByRole("button", { name: "Accessible toilet at Bistro" })).toBeVisible();
+  await section.getByRole("button", { name: "Accessible toilet at East WC" }).click();
+  await expect(page.locator(".place-card h2")).toHaveText("East WC");
+  await expect(section).toContainText("Wheelchair access to toilets: yes");
+  await expect(section.getByRole("button")).toHaveCount(0);
+  await expect(section).not.toContainText("Use the side gate");
+});
+
 test("no section for a place that isn't a venue, or when the geocoder can't answer", async ({
   page,
 }) => {

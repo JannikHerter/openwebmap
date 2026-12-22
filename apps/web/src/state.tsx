@@ -1,5 +1,6 @@
 import { createContext, type Dispatch, type ReactNode, useContext, useReducer } from "react";
 import type { ChargerFilter } from "./charging/filters.ts";
+import { routeChoices } from "./directions/alternatives.ts";
 import {
   DEFAULT_ROUTE_OPTIONS,
   type Route,
@@ -180,7 +181,7 @@ export interface AppState {
    */
   outing?: OutingSettings;
   /**
-   * What a designed Tour or a two-wheeler link changed for its trip only:
+   * What a designed Tour, a two-wheeler link or a pinned route changed for its trip only:
    * the options and time from before, back on the next trip and kept on this device
    * (Android: `linkOptions`).
    */
@@ -313,7 +314,7 @@ export type Action =
   | { type: "startNavigation" }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
-  | { type: "restore"; snapshot: import("./lib/url.ts").HistorySnapshot };
+  | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
 
 const OPTIONS_KEY = "route-options";
 
@@ -883,12 +884,18 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         routes:
           state.view === "navigating" ? action.routes.slice(0, state.routes.length) : action.routes,
+        // Only the first transition from one route to a choice. Later labels and
+        // traffic details must leave a route picked on the map or in the list alone.
+        selectedRoute:
+          state.mode === "auto" && state.view === "directions" && state.routes.length === 1
+            ? routeChoices(action.routes).fastest
+            : state.selectedRoute,
       };
     case "routesLoaded":
       return {
         ...state,
         routes: action.routes,
-        selectedRoute: 0,
+        selectedRoute: state.mode === "auto" ? routeChoices(action.routes).fastest : 0,
         routeStatus: action.routes.length ? "ready" : "no-route",
       };
     case "routesFailed":
@@ -985,9 +992,19 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "setTrafficVisible":
       return { ...state, trafficVisible: action.visible };
+    case "openPinnedRoute": {
+      // The pinned options apply to this trip only. A track left in this tab may have
+      // the same endpoints, but isn't part of the pin.
+      const { track: _track, ...rest } = state;
+      const beforeTour = { options: state.options, transitTime: state.transitTime };
+      return reducer(rest, { type: "restore", snapshot: { ...action.snapshot, beforeTour } });
+    }
     case "restore": {
       const {
         destinationQuery: _query,
+        // Back can leave navigation without Stop. The snapshot already has the planned trip.
+        plannedTransitTime: _plannedTime,
+        plannedWaypoints: _plannedStops,
         place: _place,
         pendingLabel: _label,
         underLabel: _under,

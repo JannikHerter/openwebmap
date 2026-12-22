@@ -1,11 +1,20 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { formatDistance } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
-import { useStored } from "../lib/storage.ts";
+import { useStored, writeStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
 import { reverseGeocode } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
-import { cancelDownload, currentDownload, startDownload, subscribeDownload } from "./downloads.ts";
+import {
+  cancelDownload,
+  canDownload,
+  currentDownload,
+  downloadNetwork,
+  startDownload,
+  subscribeDownload,
+  subscribeNetwork,
+  wifiOnlyKey,
+} from "./downloads.ts";
 import {
   type AreaPlan,
   areasKey,
@@ -35,7 +44,7 @@ export function OfflineMaps() {
   const [view, setView] = useState<{ bbox: Bbox; plan: AreaPlan }>();
   const download = useSyncExternalStore(subscribeDownload, currentDownload);
   const progress = download && !download.failed ? download : undefined;
-  const failed = download?.failed === true;
+  const network = useSyncExternalStore(subscribeNetwork, downloadNetwork);
 
   useEffect(() => {
     if (!map) return;
@@ -59,9 +68,10 @@ export function OfflineMaps() {
       (view.bbox[0] + view.bbox[2]) / 2,
       (view.bbox[1] + view.bbox[3]) / 2,
     ];
-    const place = await reverseGeocode(center).catch(() => undefined);
-    const name =
-      place?.address || place?.name || `${center[1].toFixed(3)}, ${center[0].toFixed(3)}`;
+    const name = async (signal: AbortSignal) => {
+      const place = await reverseGeocode(center, signal).catch(() => undefined);
+      return place?.address || place?.name || `${center[1].toFixed(3)}, ${center[0].toFixed(3)}`;
+    };
     await startDownload(name, view.bbox, view.plan);
   };
 
@@ -69,6 +79,24 @@ export function OfflineMaps() {
     <fieldset className="settings-group offline-maps">
       <legend>{t("offlineMaps")}</legend>
       <p className="dialog-note">{t("offlineHint")}</p>
+      <label className="settings-option">
+        <input
+          type="checkbox"
+          checked={network !== "any"}
+          onChange={(event) => writeStored(wifiOnlyKey, event.target.checked)}
+          aria-describedby="offline-network"
+        />
+        {t("offlineWifiOnly")}
+      </label>
+      <p className="dialog-note" id="offline-network" aria-live="polite">
+        {network === "unknown"
+          ? t("offlineWifiUnknown")
+          : network === "blocked"
+            ? t("offlineWifiRequired")
+            : network === "wifi"
+              ? t("offlineWifiHotspot")
+              : t("offlineAnyNetwork")}
+      </p>
       {progress ? (
         <div className="offline-progress">
           <progress aria-label={t("offlineSaving")} max={progress.total} value={progress.done} />
@@ -80,7 +108,12 @@ export function OfflineMaps() {
           </button>
         </div>
       ) : (
-        <button type="button" className="action" disabled={!view} onClick={() => void save()}>
+        <button
+          type="button"
+          className="action"
+          disabled={!view || !canDownload(network)}
+          onClick={() => void save()}
+        >
           <Icon name="download" size={16} />
           <span>
             {t("offlineSaveView")}
@@ -88,7 +121,11 @@ export function OfflineMaps() {
           </span>
         </button>
       )}
-      {failed ? <p className="status error">{t("offlineFailed")}</p> : null}
+      {download?.failed ? (
+        <p className="status error" role="alert">
+          {t(download.failed === "network" ? "offlineWifiStopped" : "offlineFailed")}
+        </p>
+      ) : null}
       {areas.length ? (
         <ul className="offline-areas">
           {areas.map((area) => (

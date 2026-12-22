@@ -40,6 +40,7 @@ import org.openwebmap.app.core.offline.parseRegions
 import org.openwebmap.app.core.offline.regionOffer
 import java.io.File
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * One file of a region's download: from `path` on the server into `file`, `bytes` large;
@@ -54,7 +55,7 @@ data class OfflineDownload(
     /** Why it stopped, if it did. */
     val problem: Problem? = null,
 ) {
-    enum class Problem { FAILED, NO_SPACE }
+    enum class Problem { FAILED, NO_SPACE, WIFI_REQUIRED }
 }
 
 /**
@@ -71,11 +72,13 @@ class OfflineStore(
     private val files: FileDownloads?,
     private val scope: CoroutineScope,
     /** Where the regions are kept; a test names its own folder. */
-    private val dir: File = File(context.getExternalFilesDir(null) ?: context.filesDir, "offline"),
+    private val dir: File,
     /** Where the work on the files runs: a region is gigabytes, not for the screen's thread. */
     private val io: CoroutineContext = Dispatchers.IO,
     /** Files of a region were deleted: whoever holds one open lets go of it (the routing engine). */
     private val onRemoved: () -> Unit = {},
+    /** Null blocks the download, an empty context lets Android choose the network. */
+    private val downloadContext: () -> CoroutineContext? = { EmptyCoroutineContext },
     /** The server asked: a list of one server's builds says nothing about another's. */
     private val serverOf: () -> String = { "" },
 ) {
@@ -116,6 +119,9 @@ class OfflineStore(
 
     /** One download writes at a time: a stopped one has closed its file before the next begins. */
     private val transfers = Mutex()
+
+    /** The open file may still be using mobile data after Wi-Fi becomes the default. */
+    private var transferringOn: CoroutineContext? = null
 
     /** The list and the files it names change together. */
     private val list = Mutex()
@@ -315,6 +321,13 @@ class OfflineStore(
     private val wishes = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private fun wish(id: String): Int = wishes.merge(id, 1, Int::plus)!!
 
+    /** Show the row immediately, but only start the foreground service for an allowed download. */
+    private fun begin(region: OfflineRegion): Boolean {
+        val allowed = downloadContext() != null
+        _download.value = OfflineDownload(region, problem = if (allowed) null else OfflineDownload.Problem.WIFI_REQUIRED)
+        return allowed
+    }
+
     /**
      * Downloads the build of a region the server has now (the list on the screen may be of a
      * while ago; `onList`: the one just read). Stopping, discarding or deleting meanwhile takes
@@ -328,7 +341,7 @@ class OfflineStore(
         // the server of the tap: the list, the files and the region are all of it
         val tappedOn = serverOf()
         // said at once: the list is asked for first, which can take a while
-        _download.value = OfflineDownload(region)
+        if (!begin(region)) return
         scope.launch {
             val answer = try {
                 val newFiles = installed.value.none { it.files == region.files }
@@ -369,7 +382,7 @@ class OfflineStore(
     private fun start(region: OfflineRegion, server: String, pruneOthers: Boolean, layouts: JsonArray?) {
         val downloads = files ?: return
         if (job?.isActive == true || !isRegionId(region.id) || !isBuildStamp(region.built)) return
-        _download.value = OfflineDownload(region)
+        if (!begin(region)) return
         val mine = scope.launch(io, start = CoroutineStart.LAZY) {
             val me = coroutineContext[Job]
             // only the download that is the current one speaks on the screen
@@ -428,17 +441,26 @@ class OfflineStore(
                     val part = part(file)
                     // (a packed part is complete only once its note says so: downloadPacked knows)
                     if (!have(file, bytes) && (packed > 0 || part.length() < bytes)) {
+                        ensureActive()
                         val base = before
                         val progress = { done: Long -> say { it?.copy(doneBytes = maxOf(it.doneBytes, base + done)) } }
                         val layout = plans.firstOrNull { it.name == path.substringAfterLast('/') }
-                        val assembled = if (layout != null && downloads is AreaRanges && (part.length() == 0L || noted == server)) {
-                            downloadWithLayout(layout, region, downloads, server, part, { serverOf() == server }, progress)
-                        } else null
-                        val ok = assembled ?: if (packed > 0) downloads.downloadPacked(path, part, bytes, packed, server, progress)
-                        else {
-                            // (the note of a packed download of it before: not of what comes now)
-                            resumeNote(part).delete()
-                            downloads.download(path, part, bytes, server, progress)
+                        val network = synchronized(decision) { downloadContext().also { transferringOn = it } }
+                            ?: return@launch stop(before + part.length(), OfflineDownload.Problem.WIFI_REQUIRED)
+                        val ok = try {
+                            withContext(network) {
+                                val assembled = if (layout != null && downloads is AreaRanges && (part.length() == 0L || noted == server)) {
+                                    downloadWithLayout(layout, region, downloads, server, part, { serverOf() == server }, progress)
+                                } else null
+                                assembled ?: if (packed > 0) downloads.downloadPacked(path, part, bytes, packed, server, progress)
+                                else {
+                                    // (the note of a packed download of it before: not of what comes now)
+                                    resumeNote(part).delete()
+                                    downloads.download(path, part, bytes, server, progress)
+                                }
+                            }
+                        } finally {
+                            synchronized(decision) { transferringOn = null }
                         }
                         // stopped meanwhile: nothing more of this download, whatever arrived
                         ensureActive()
@@ -536,13 +558,32 @@ class OfflineStore(
     }
 
     /** Stops the download; what arrived stays, to go on from later. */
-    fun cancel() {
+    fun cancel() = stop(null)
+
+    /** The default network or the user's preference changed, possibly mid-file. */
+    fun checkDownloadNetwork() {
+        val current = _download.value ?: return
+        val required = downloadContext()
+        val active = synchronized(decision) { transferringOn }
+        if (required == null) {
+            if (current.problem == null) stop(current.copy(problem = OfflineDownload.Problem.WIFI_REQUIRED))
+        } else if (current.problem == null && required is DownloadNetwork && active != null && active != required) {
+            // Retry on a socket bound to the required network, even if Wi-Fi is already available.
+            stop(current.copy(problem = OfflineDownload.Problem.FAILED))
+        } else if (current.problem == OfflineDownload.Problem.WIFI_REQUIRED) {
+            // The ordinary "Tap Download to go on" now applies. Never restart without a tap.
+            _download.value = current.copy(problem = OfflineDownload.Problem.FAILED)
+        }
+    }
+
+    private fun stop(result: OfflineDownload?) {
         _download.value?.region?.id?.let(::wish)
         val stopped = synchronized(decision) {
             // both files are there and are becoming the region this moment: too late to stop
             if (committing) return
-            _download.value = null
-            job?.also { it.cancel() }
+            job?.cancel()
+            _download.value = result
+            job
         }
         scope.launch(io) {
             stopped?.join()
@@ -641,6 +682,10 @@ class OfflineStore(
     }
 }
 
+internal fun NetworkCapabilities?.unmeteredWifi(): Boolean =
+    this != null && hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+        !hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+
 /**
  * Whether the phone has a connection that reaches the internet, as Android sees it. `fixed`: a
  * test's answer, whatever the device it runs on is connected to.
@@ -648,9 +693,21 @@ class OfflineStore(
 class Connectivity(context: Context, fixed: Boolean? = null) {
     private val _online = MutableStateFlow(fixed ?: true)
     val online: StateFlow<Boolean> = _online.asStateFlow()
+    private val _unmeteredWifi = MutableStateFlow<Network?>(null)
+    val unmeteredWifi: StateFlow<Network?> = _unmeteredWifi.asStateFlow()
 
     private val manager: ConnectivityManager? = context.getSystemService(ConnectivityManager::class.java)
     private val fixedUnmetered = fixed
+
+    /** Pin only to the current default (including a VPN), never look for a way around it. */
+    fun wifiDownload(): CoroutineContext? {
+        if (fixedUnmetered == true) return EmptyCoroutineContext
+        val manager = manager ?: return null
+        val network = unmeteredWifi.value ?: return null
+        return runCatching {
+            if (manager.activeNetwork == network && manager.getNetworkCapabilities(network).unmeteredWifi()) DownloadNetwork(network) else null
+        }.getOrNull()
+    }
 
     /**
      * Whether the connection now costs nothing per byte (Wi-Fi, not a phone's hotspot): Android's
@@ -662,20 +719,24 @@ class Connectivity(context: Context, fixed: Boolean? = null) {
 
     init {
         if (fixed == null) runCatching {
-            val now = manager?.getNetworkCapabilities(manager.activeNetwork)
+            val active = manager?.activeNetwork
+            val now = manager?.getNetworkCapabilities(active)
             _online.value = now?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            _unmeteredWifi.value = active.takeIf { now.unmeteredWifi() }
             manager?.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                        _unmeteredWifi.value = network.takeIf { capabilities.unmeteredWifi() }
                         _online.value = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     }
 
                     override fun onLost(network: Network) {
+                        _unmeteredWifi.value = null
                         _online.value = false
                     }
                 },
             )
-        }
+        }.onFailure { _unmeteredWifi.value = null }
     }
 }
 

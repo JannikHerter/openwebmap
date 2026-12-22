@@ -80,6 +80,8 @@ export interface MotisLeg {
   steps?: boolean;
   /** Ours: a step-free walk was asked for, and this one couldn't be checked. */
   stepsUnchecked?: boolean;
+  /** Ours: a station exit near the final walk, in the timetable's language. */
+  nearbyExit?: string;
   mode: MotisMode;
   from: MotisPlace;
   to: MotisPlace;
@@ -164,6 +166,7 @@ export interface TransitStop {
   name: string;
   lngLat: LngLat;
   stopId?: string;
+  parentId?: string;
   /** Platform / track (realtime if known, else from the timetable). */
   track?: string;
   /** The track changed compared with the timetable. */
@@ -211,6 +214,7 @@ export interface TransitLeg {
   steps?: boolean;
   /** A walk that couldn't be checked for steps (wheelchair). */
   stepsUnchecked?: boolean;
+  nearbyExit?: string;
   intermediateStops: TransitStop[];
   shape: LngLat[];
   cancelled: boolean;
@@ -414,6 +418,7 @@ function stopOf(p: MotisPlace): TransitStop {
     cancelled: p.cancelled === true,
   };
   if (p.stopId) stop.stopId = p.stopId;
+  if (p.parentId?.trim()) stop.parentId = p.parentId;
   const time = Date.parse(p.departure ?? p.arrival ?? "");
   if (Number.isFinite(time)) stop.time = time;
   const track = platformOf(p);
@@ -455,6 +460,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
   if (leg.distance !== undefined) out.distanceM = leg.distance;
   if (leg.steps === true) out.steps = true;
   else if (leg.stepsUnchecked === true) out.stepsUnchecked = true;
+  if (street === "walk" && leg.nearbyExit?.trim()) out.nearbyExit = leg.nearbyExit.trim();
   if (leg.mode === "RENTAL") {
     const r = leg.rental ?? {};
     const url = [r.rentalUriWeb, r.url].find((u) => u?.startsWith("https://"));

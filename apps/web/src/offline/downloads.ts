@@ -1,4 +1,35 @@
+import { readStored } from "../lib/storage.ts";
 import { type AreaPlan, type Bbox, saveArea } from "./offline.ts";
+
+export const wifiOnlyKey = "offline-wifi-only";
+
+// Only some browsers report the transport. effectiveType (e.g. "4g") measures speed.
+type Connection = EventTarget & { type?: string; saveData?: boolean; metered?: boolean };
+const connection = () => (navigator as Navigator & { connection?: Connection }).connection;
+
+export function downloadNetwork() {
+  if (readStored<boolean>(wifiOnlyKey, true) === false) return "any";
+  const info = connection();
+  if (!info?.type || info.type === "unknown") return "unknown";
+  return info.type === "wifi" && !info.saveData && !info.metered && navigator.onLine
+    ? "wifi"
+    : "blocked";
+}
+
+export function canDownload(network: ReturnType<typeof downloadNetwork>) {
+  return network === "any" || network === "wifi";
+}
+
+export function subscribeNetwork(listener: () => void): () => void {
+  const info = connection();
+  const events = ["online", "offline", "storage", "owm-storage"];
+  for (const event of events) window.addEventListener(event, listener);
+  info?.addEventListener("change", listener);
+  return () => {
+    for (const event of events) window.removeEventListener(event, listener);
+    info?.removeEventListener("change", listener);
+  };
+}
 
 /**
  * The running area download, outside React: going back to the map from the settings must
@@ -7,7 +38,7 @@ import { type AreaPlan, type Bbox, saveArea } from "./offline.ts";
 export interface Download {
   done: number;
   total: number;
-  failed?: boolean;
+  failed?: "network" | "save";
 }
 
 let current: Download | undefined;
@@ -28,18 +59,32 @@ export function currentDownload(): Download | undefined {
   return current;
 }
 
-export async function startDownload(name: string, bbox: Bbox, plan: AreaPlan): Promise<void> {
-  if (controller) return;
+export async function startDownload(
+  name: string | ((signal: AbortSignal) => Promise<string>),
+  bbox: Bbox,
+  plan: AreaPlan,
+): Promise<void> {
+  if (controller || !canDownload(downloadNetwork())) return;
   controller = new AbortController();
+  const { signal } = controller;
+  // Keep watching even when the settings panel closes or another tab changes the preference.
+  const unsubscribe = subscribeNetwork(() => {
+    if (!canDownload(downloadNetwork())) controller?.abort("network");
+  });
   set({ done: 0, total: plan.tiles });
   try {
+    const label = typeof name === "string" ? name : await name(signal);
+    signal.throwIfAborted();
     // storage quota: ask the browser not to evict saved maps first
     await navigator.storage?.persist?.().catch(() => false);
-    await saveArea(name, bbox, plan, (done, total) => set({ done, total }), controller.signal);
+    signal.throwIfAborted();
+    await saveArea(label, bbox, plan, (done, total) => set({ done, total }), signal);
     set(undefined);
-  } catch (error) {
-    set((error as Error).name === "AbortError" ? undefined : { done: 0, total: 0, failed: true });
+  } catch {
+    const failed = signal.reason === "network" ? "network" : signal.aborted ? undefined : "save";
+    set(failed ? { done: 0, total: 0, failed } : undefined);
   } finally {
+    unsubscribe();
     controller = undefined;
   }
 }

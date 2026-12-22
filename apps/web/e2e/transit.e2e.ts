@@ -1,3 +1,4 @@
+import intercity from "../src/transit/fixtures/plan-amsterdam-utrecht.json" with { type: "json" };
 import connections from "../src/transit/fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
 import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
@@ -98,6 +99,26 @@ test("only the regional connection shows the Deutschlandticket", async ({ page }
   await expect(covered.getByText("Deutschlandticket")).toBeVisible();
 });
 
+test("the nearby station exit belongs to the selected connection’s last walk", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+  const plan = structuredClone(connections);
+  const walk = plan.itineraries[0]?.legs.at(-1);
+  if (!walk) throw new Error("Missing final walk in the Köln fixture");
+  const nearbyExit = "Konrad-Adenauer-Platz, Treppe zur Straßenbahnhaltestelle";
+  Object.assign(walk, { nearbyExit });
+  await page.route("**/api/transit/v6/plan?*", (route) => route.fulfill({ json: plan }));
+  await page.goto(KOELN_DUESSELDORF);
+
+  const last = page.locator(".legs .walk-leg").last();
+  await expect(last).toContainText(`Nearby station exit · ${nearbyExit}`);
+  expect(await last.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+  await page.locator(".itinerary-option").nth(1).click();
+  await expect(page.getByText(nearbyExit)).toHaveCount(0);
+});
+
 test("wheelchair walks warn on each connection before selection, even for short walks", async ({
   page,
   isMobile,
@@ -136,6 +157,32 @@ test("wheelchair walks warn on each connection before selection, even for short 
   await choices.nth(1).click();
   await expect(summary).toContainText(unchecked);
   await expect(summary).not.toContainText(steps);
+});
+
+test("switch direct departures from the results and the journey details", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+  await page.route("**/api/transit/v6/plan?*", (route) => route.fulfill({ json: intercity }));
+  await page.goto(AMSTERDAM_UTRECHT);
+  const card = page.locator(".itinerary-option");
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText("Pl. 5");
+  const picker = page.getByRole("dialog", { name: "Departures" });
+  const results = page.locator(".route-list .journey-departures");
+  await expect(results).toContainText("Departures (3)");
+  await results.click();
+  await expect(picker.locator(".scheduled")).toBeVisible();
+  expect(await picker.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await picker.getByRole("button", { name: /Maastricht/ }).click();
+  await expect(card).toContainText("Pl. 4");
+  await expect(page.locator(".legs .headsign")).toHaveText("Maastricht");
+  await page.locator(".route-details .journey-departures").click();
+  await expect(picker.getByRole("button", { pressed: true })).toContainText("Maastricht");
+  await picker.getByRole("button", { name: /Pl\. 5/ }).click();
+  await expect(page.locator(".legs .headsign")).toHaveText("Nijmegen");
+  await expect(card).toContainText("Pl. 5");
 });
 
 test("Amsterdam Centraal → Utrecht Centraal by public transport", async ({ page }) => {

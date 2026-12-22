@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -15,6 +16,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -22,22 +24,31 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.api.FileDownloads
+import org.openwebmap.app.core.offline.AreaRange
+import org.openwebmap.app.core.offline.AreaRanges
 import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.RangeRefused
 import org.openwebmap.app.core.offline.sha256
 import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.zip.GZIPOutputStream
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.random.Random
 
 /** Settings → Download, including its list refresh, two distinct build stamps,
  * the packed and unpacked positions of each gap, and a restart between taps. */
 @RunWith(RobolectricTestRunner::class)
 class RegionDownloadTest {
+    private object WifiKey : CoroutineContext.Key<CoroutineContext.Element>
+
     @get:Rule val folder = TemporaryFolder()
     @get:Rule val timeout = Timeout.seconds(60)
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -358,6 +369,35 @@ class RegionDownloadTest {
             verify(store)
             store.delete(next.id)!!.join()
         }
+    }
+
+    @Test
+    fun `every range and the whole file after a refused one keep to the network of the Wi-Fi setting`() = runBlocking {
+        install(old)
+        val wifi = object : AbstractCoroutineContextElement(WifiKey) {}
+        val api = OkHttpApi { base }
+        var ranges = 0
+        val files = object : FileDownloads by api, AreaRanges by api {
+            override suspend fun download(path: String, to: File, bytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean {
+                assertSame(wifi, currentCoroutineContext()[WifiKey])
+                return api.download(path, to, bytes, server, onProgress)
+            }
+
+            override suspend fun downloadRange(
+                path: String, server: String, range: AreaRange, out: OutputStream, onMember: (Long, Long) -> Unit,
+            ): Boolean {
+                assertSame(wifi, currentCoroutineContext()[WifiKey])
+                ranges++
+                if (path.endsWith(".pmtiles")) throw RangeRefused()
+                return api.downloadRange(path, server, range, out, onMember)
+            }
+        }
+        val store = OfflineStore(context, api, files, this, folder.root, serverOf = { base }, downloadContext = { wifi })
+        store.startNewest(next)
+        assertNull(store.download.first { it == null || it.problem != null })
+        assertEquals(3, ranges) // one refused for the map, two gaps of the graph
+        assertTrue(requests.contains("second.b02.pmtiles all"))
+        verify(store)
     }
 
     @Test
