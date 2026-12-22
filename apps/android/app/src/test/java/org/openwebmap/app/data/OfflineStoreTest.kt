@@ -189,6 +189,8 @@ class OfflineStoreTest {
         val restarted = store()
         assertEquals(listOf(region), restarted.installed.value)
         assertEquals("routing", restarted.routingFile(region).readText())
+        assertTrue(restarted.rename(region.id, "Weekend"))
+        assertEquals(listOf(region.copy(localName = "Weekend")), store().installed.value)
         restarted.delete(region.id)
         advanceUntilIdle()
         assertFalse(restarted.mapFile(region).exists())
