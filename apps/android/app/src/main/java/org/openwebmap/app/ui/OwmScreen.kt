@@ -197,6 +197,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val air by vm.air.collectAsStateWithLifecycle()
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
+    var snapshot by remember { mutableStateOf<org.openwebmap.app.core.model.Place?>(null) }
+    snapshot?.let { pin ->
+        LocationDialog(vm, pin, prefs.serverUrl, !ui.offline && ui.liveView == null) { snapshot = null }
+    }
     // the indoor maps' levels in view, and the one picked (web: IndoorLevels)
     var indoorLevels by remember { mutableStateOf(emptyList<String>()) }
     // (the same list until its rooms change: compared by reference, not polygon by polygon)
@@ -274,6 +278,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             }
 
             override fun onTap(tap: MapTap, at: LngLat) {
+                if (vm.ui.value.panel == Panel.OFFLINE_AREA) return
                 // measuring: every tap is a point, also on a label or a marker (web: MapInteractions)
                 if (vm.ui.value.measure != null) return vm.measureAdd(at)
                 // navigating: a tap anywhere else on the map (a place, a label too) closes a closure's card
@@ -281,6 +286,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 // "Add a missing place": a tap puts its pin there, also on a label (web: MapInteractions)
                 if (vm.ui.value.panel == Panel.ADD_PLACE) return vm.moveAddPlace(at)
                 when (tap) {
+                    MapTap.MyLocation -> if (!navigating) snapshot = vm.locationSnapshot()
                     is MapTap.Event -> vm.openEvent(tap.id)
                     // not while the routes are being replaced (their cards can't be chosen either)
                     is MapTap.AlternativeRoute -> if (!keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)) vm.selectRoute(tap.index)
@@ -304,7 +310,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 }
             }
 
-            override fun onLongPress(at: LngLat) = vm.onMapLongPress(at)
+            override fun onLongPress(at: LngLat) {
+                if (vm.ui.value.panel != Panel.OFFLINE_AREA) vm.onMapLongPress(at)
+            }
             override fun canDragWaypoints() = vm.canDragWaypoints()
             override fun onWaypointDropped(hit: WaypointHit, at: LngLat) = vm.moveWaypoint(hit.id, hit.role, at)
             override fun onMovedByUser() = vm.onMapMovedByUser()
@@ -319,7 +327,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("root")) {
-        val layout = chooseLayout(maxWidth.value, maxHeight.value, fold, navigating = navigating)
+        val picking = ui.panel == Panel.OFFLINE_AREA && !navigating
+        val layout = chooseLayout(maxWidth.value, maxHeight.value, fold, navigating = navigating || picking)
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val windowHeight = maxHeight
         val windowWidthPx = constraints.maxWidth
@@ -355,7 +364,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
-        MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
+        val mapPrefs = if (picking) prefs.copy(baseLayer = BaseLayer.MAP, showTraffic = false, radar = false, layers = org.openwebmap.app.core.model.MapLayers()) else prefs
+        MapEffects(controller, ui, mapPrefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
         // the map no panel covers: the floors in view are those drawn there (web: freeBoxes)
         val freeMap = freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, navigating, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx)
         if (!navigating && !mapCovered && ui.panel == Panel.DIRECTIONS && !prefs.transit && ui.routes.size > 1 && ui.measure == null) {
@@ -399,6 +409,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx, navigating, prefs.navigationNorthUp, ui.panel, insetTopPx, insetBottomPx,
         ) {
             val c = controller ?: return@LaunchedEffect
+            if (picking) return@LaunchedEffect // the picker fits the selection in its own viewport
             val dp = density.density
             var left = 0
             var top = insetTopPx
@@ -454,6 +465,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 nav, vm, ui, layout, server = prefs.serverUrl, satellite = prefs.baseLayer == BaseLayer.SATELLITE,
                 onTopHeight = { navTopPx = it }, onBottomHeight = { navBottomPx = it },
             )
+        } else if (picking) {
+            OfflineAreaPicker(vm, ui, prefs.serverUrl, controller, layout)
         } else {
             val panel: @Composable () -> Unit = {
                 // each panel comes in: fades in and rises a little (not all at once in a frame)
@@ -684,7 +697,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             }
         }
 
-        if (prefs.serverUrl.isEmpty() && !navigating && ui.panel != Panel.SETTINGS) {
+        if (prefs.serverUrl.isEmpty() && !navigating && ui.panel != Panel.SETTINGS && !picking) {
             // over the map's part of the window (the map has nothing to show yet), which also
             // keeps it clear of a hinge
             val area = when (layout) {

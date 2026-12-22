@@ -26,16 +26,20 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
   per place card (`/reviews?q=`), which is also the fallback while the copy isn't loaded. It
   is the default of `pnpm dev:places`, which restarts on every saved file and would download
   the region each time; `PLACES_REVIEWS_MIRROR=1 pnpm dev:places` to work on the copy.
-- `GET /v1/reviews?name=&lat=&lon=[&osm=][&alt=][&city=]`: a place card's reviews.
+- `GET /v1/reviews?name=&lat=&lon=[&osm=][&alt=][&wikipedia=][&city=]`: a place card's reviews.
 - Under [Mangrove's terms, §8](https://mangrove.reviews/terms), each review links to its
   Mangrove page and its own licence. The [standard](https://open-reviews.net/standard/)
   allows CC BY 4.0 (also the default when `metadata.license` is absent) and CC BY-SA 4.0
   or 3.0. We skip unknown licences. The card marks reviews edited for display, including
   excerpts cut to 600 characters. Older clients get the distinct licences in the response's
   shared `license` field.
-- `POST /v1/reviews/summary {places: [{name, lat, lon, osm?, alt?, city?}]}` (at most 50):
+- `POST /v1/reviews/summary {places: [{name, lat, lon, osm?, alt?, wikipedia?, city?}]}` (at most 50):
   count and average per place for result lists, from the copy only, so a list never makes us
   ask Mangrove; null for a place without reviews.
+- Web and Android send the place's OSM `wikipedia` tag alongside its OSM id. A review
+  within 150 m that has no object id can match the full article title after normalising case, accents and
+  punctuation. This uses the tag already on the search result and makes no extra requests.
+  The service also recognises Mangrove's `type/id/version` as `type/id`.
 - Left out: reviews written by a program (`metadata.is_generated`, e.g. the "Review
   Summarizer" bot's summaries in Brussels), and records that aren't reviews (claims, reports,
   deletions). An edit replaces the review it names. Reviews by the owner or staff

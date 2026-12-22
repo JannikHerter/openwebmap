@@ -157,6 +157,10 @@
     <string name="movePoint">%1$s verplaatsen</string>
     <string name="moveUp">Omhoog</string>
     <string name="myLocation">Mijn locatie</string>
+    <string name="shareLocationOnce">Deze locatie eenmalig delen</string>
+    <string name="lookupLocationAddress">Adres op de server opzoeken</string>
+    <string name="nearbyAddress">Adres in de buurt\n%1$s</string>
+    <string name="noNearbyAddress">Geen adres in de buurt beschikbaar.</string>
     <string name="plusCode">Pluscode</string>
     <string name="copyPlusCode">Pluscode kopiëren</string>
     <string name="plusCodeCopied">Pluscode gekopieerd</string>
@@ -240,6 +244,7 @@
     <string name="busBay">Perron %1$s</string>
     <string name="busBayChanged">Perron %1$s (gewijzigd)</string>
     <string name="readMoreAt">Meer op %1$s</string>
+    <string name="downloadedCopy">Gedownloade kopie</string>
     <string name="recent">Recent</string>
     <string name="recentCleared">Recente plaatsen gewist</string>
     <string name="recenter">Centreren</string>
@@ -307,6 +312,9 @@
     <string name="stopReached">Tussenstop bereikt: %1$s</string>
     <string name="stopsBetween">%1$s haltes</string>
     <string name="stopsBetweenOne">1 halte</string>
+    <string name="transitManySeats">2e klas bij vertrek · Naar verwachting veel zitplaatsen vrij</string>
+    <string name="transitFewSeats">2e klas bij vertrek · Naar verwachting weinig zitplaatsen vrij</string>
+    <string name="transitStandingOnly">2e klas bij vertrek · Naar verwachting alleen staanplaatsen</string>
     <string name="supermarket">Supermarkten</string>
     <string name="swap">Start en bestemming omwisselen</string>
     <string name="refreshRoute">Route vernieuwen</string>
@@ -464,11 +472,17 @@
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyPetrol">≈ %1$s l benzine · %2$s kg CO₂</string>
+    <string name="energyDiesel">≈ %1$s l diesel · %2$s kg CO₂</string>
+    <string name="energyHybrid">≈ %1$s l benzine (hybride) · %2$s kg CO₂</string>
+    <string name="carEngine">Motor: %1$s</string>
+    <string name="enginePetrol">Benzine</string>
+    <string name="engineDiesel">Diesel</string>
+    <string name="engineHybrid">Benzinehybride</string>
+    <string name="engineElectric">Elektrisch</string>
     <string name="optimizeStops">Stops optimaliseren</string>
     <string name="optimizing">Bezig met optimaliseren…</string>
     <string name="optimizeFailed">De stops konden niet worden geoptimaliseerd.</string>
     <string name="evRange">Elektrische auto: bereik (km)</string>
-    <string name="evRangeNone">geen EV</string>
     <string name="evStops">Laadstops</string>
     <string name="evNeedsCharging">Langer dan het bereik</string>
     <string name="evStopsN">Laadstops: %1$s</string>
@@ -1039,4 +1053,14 @@
     <string name="updateCheckHint">Vraagt %1$s ongeveer eens per dag of er een nieuwere versie is</string>
     <string name="updateInstall">Bijwerken naar %1$s</string>
     <string name="updateInstallReady">%1$s installeren</string>
+    <string name="offlinePickArea">Gebied kiezen</string>
+    <string name="offlineBoxName">Gebied · %1$.3f°, %2$.3f°</string>
+    <string name="offlineBoxHint">Verschuif de kaart onder het kader. Pas de grootte aan in hele rastercellen.</string>
+    <string name="offlineBoxWidth">Breedte · %1$d km</string>
+    <string name="offlineBoxHeight">Hoogte · %1$d km</string>
+    <string name="offlineBoxIncludes">Kaart, navigatie en routes met de auto, op de fiets en te voet binnen het gebied. Geen offline zoekfunctie, extra plaatsen, openbaar vervoer of live verkeer.</string>
+    <string name="offlineBoxCost">Download tot %1$s\n%2$s op deze telefoon</string>
+    <string name="offlineBoxUnavailable">Gebied niet beschikbaar. Controleer je verbinding of verplaats het kader.</string>
+    <string name="offlineBoxSaved">Dit gebied staat al op deze telefoon.</string>
+    <string name="offlineBoxStored">%1$s · kaart en routes, zonder zoeken</string>
 </resources>

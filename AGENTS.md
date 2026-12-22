@@ -86,6 +86,7 @@ pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR that changes it)
 apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ tests without Gradle, queues automatically on a cache miss
+apps/android/maplibre/build.sh [version|source|archive]   # our MapLibre: its release with maplibre/patches (docs/android.md#our-maplibre)
 apps/android/scripts/light-avd.sh                  # prepare the small OWM_Light_API_30 phone for the Device panel
 apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
 apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head unit for a real phone
@@ -159,7 +160,8 @@ then every thread pays for reruns and a fix of its own.
 - No fixed sleeps to wait for something (`sleep 2`, `waitForTimeout`, "look again after
   300 ms"). Wait for the thing itself: an element, a log line, `mapIdle()`, or a lock the test
   holds until the code says it is waiting (#259, #262). When a test moves time, use a fake clock
-  (`page.clock`, Vitest's fake timers) and let pending timers run before the jump (#165).
+  (`page.clock`, Vitest's fake timers; `scripts/dev/test/fake-clock.sh` for a bash script that
+  sleeps in a loop) and let pending timers run before the jump (#165).
 - A test that is slow by nature (big fixtures, a generator) sets a generous timeout of its
   own (60 s, like `basemap.test.ts` and the scripts project) instead of Vitest's 5 s default.
 - Web e2e specs import `test` and `expect` from `./fixtures.ts`, never `@playwright/test`:
@@ -179,7 +181,8 @@ then every thread pays for reruns and a fix of its own.
 - Web app changes: run only the e2e specs your change touches here
   (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`).
   The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against
-  openwebmap.org's backend: read its result and its `web-e2e-report` artifact (traces) on
+  openwebmap.org's backend. It runs once the PR has the `ready-to-merge` label (see
+  [Merging](#merging)): read its result and its `web-e2e-report` artifact (traces) on
   your PR. Run the whole suite here only when the change needs a backend that isn't deployed
   yet. CI's `web-perf` job ("Web speed", `web-perf.yml`, advisory) times the PR's build
   against main's on one runner and fails when it is clearly slower. Its summary has the table
@@ -204,8 +207,8 @@ then every thread pays for reruns and a fix of its own.
   a failure CI reported, and then only that task or test class. Then the UI tests on a
   phone-sized and a wide device. Check CI screenshots and the paired debug APKs first.
   Use the Android UI workflow's `test` input for a class or method (docs/android.md).
-  CI runs them on a managed phone emulator when `apps/android` changes, and on main on a
-  tablet too. For a wide layout run both on your branch before merging
+  CI runs them on a managed phone emulator when `apps/android` changes, once the PR has the
+  `ready-to-merge` label ([Merging](#merging)), and on main on a tablet too. For a wide layout run both on your branch before merging
   (`gh workflow run android-ui.yml --ref <branch>`); on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
@@ -220,6 +223,13 @@ then every thread pays for reruns and a fix of its own.
   prints). Add `?simulate=1` to the URL to simulate driving along a route in navigation mode.
 
 ## Merging
+
+The UI tests (`web-e2e`, `android-ui`) run once per pull request, not on every push. When the
+change is finished and reviewed, set `gh pr edit <n> --add-label ready-to-merge`: the ones for
+the files you changed start, and start again on every later push. **Don't merge before they
+have finished on the last commit**, and explain or fix each failure: they aren't required, so
+GitHub would let you. Before that, run the specs your change touches yourself, and don't set the
+label to get an early look (docs/development.md#ci-runners).
 
 Main requires the `check`, `geocoder`, `android` and `images` jobs of `ci.yml` to pass, not
 an up-to-date branch. If main changed the code your PR builds on since its CI ran,

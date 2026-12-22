@@ -1,0 +1,207 @@
+diff --git a/include/nigiri/routing/raptor/raptor.h b/include/nigiri/routing/raptor/raptor.h
+index e9ace0c7..aedd5910 100644
+--- a/include/nigiri/routing/raptor/raptor.h
++++ b/include/nigiri/routing/raptor/raptor.h
+@@ -77,7 +77,7 @@ struct raptor {
+         n_locations_{tt_.n_locations()},
+         n_routes_{tt.n_routes()},
+         n_rt_transports_{Rt ? rtt->n_rt_transports() : 0U},
+-        state_{state.resize(n_locations_, n_routes_, n_rt_transports_)},
++        state_{state.resize(n_locations_, n_routes_, n_rt_transports_, Vias)},
+         tmp_{state_.get_tmp<Vias>()},
+         best_{state_.get_best<Vias>()},
+         round_times_{state.get_round_times<Vias>()},
+@@ -88,7 +88,6 @@ struct raptor {
+         lb_{lb},
+         via_stops_{via_stops},
+         base_{base},
+-        bounds_{std::as_const(state_).template get_bounds<Vias>()},
+         prf_idx_{prf_idx},
+         allowed_claszes_{allowed_claszes},
+         require_bike_transport_{require_bike_transport},
+@@ -124,7 +123,7 @@ struct raptor {
+                               : nullptr;
+
+     auto const src = std::as_const(s).template get_round_times<Vias>();
+-    auto dst = s.template get_bounds<Vias>();
++    auto dst = s.template get_bounds<Vias>(n_rows);
+
+     // Copy k=0 verbatim (rest is folded from here).
+     for (auto x = std::size_t{0U}; x != n; ++x) {
+@@ -169,7 +168,11 @@ struct raptor {
+     }
+   }
+
+-  void set_bounds(unsigned const last_round) { bounds_last_k_ = last_round; }
++  void set_bounds(unsigned const last_round) {
++    // The other direction has now populated the shared bounds matrix.
++    bounds_ = std::as_const(state_).template get_bounds<Vias>(last_round);
++    bounds_last_k_ = last_round;
++  }
+
+   void reset_arrivals() {
+     utl::fill(time_at_dest_, kInvalid);
+diff --git a/include/nigiri/routing/raptor/raptor_state.h b/include/nigiri/routing/raptor/raptor_state.h
+index 608bb6e3..d232c143 100644
+--- a/include/nigiri/routing/raptor/raptor_state.h
++++ b/include/nigiri/routing/raptor/raptor_state.h
+@@ -1,6 +1,7 @@
+ #pragma once
+
+ #include <array>
++#include <cassert>
+ #include <span>
+ #include <vector>
+
+@@ -29,7 +30,8 @@ struct raptor_state {
+
+   raptor_state& resize(unsigned n_locations,
+                        unsigned n_routes,
+-                       unsigned n_rt_transports);
++                       unsigned n_rt_transports,
++                       via_offset_t n_vias = kMaxVias);
+
+   template <via_offset_t Vias>
+   void print(timetable const& tt, date::sys_days, delta_t invalid);
+@@ -82,20 +84,30 @@ struct raptor_state {
+   }
+
+   template <via_offset_t Vias>
+-  flat_matrix_view<std::array<delta_t, Vias + 1>> get_bounds() {
++  flat_matrix_view<std::array<delta_t, Vias + 1>> get_bounds(
++      std::size_t const rows) {
++    // Only PONG needs bounds. The ping search overwrites every required
++    // row, so growth need not copy the old buffer or double its capacity.
++    auto const labels = n_locations_ * rows * (Vias + 1U);
++    if (bounds_storage_.size() < labels) {
++      std::vector<delta_t>{}.swap(bounds_storage_);
++      bounds_storage_.resize(labels);
++    }
+     return {{reinterpret_cast<std::array<delta_t, Vias + 1>*>(
+                  bounds_storage_.data()),
+-             n_locations_ * (kMaxTransfers + 2)},
+-            kMaxTransfers + 2U,
++             n_locations_ * rows},
++            rows,
+             n_locations_};
+   }
+
+   template <via_offset_t Vias>
+-  flat_matrix_view<std::array<delta_t, Vias + 1> const> get_bounds() const {
++  flat_matrix_view<std::array<delta_t, Vias + 1> const> get_bounds(
++      std::size_t const rows) const {
++    assert(bounds_storage_.size() >= n_locations_ * rows * (Vias + 1U));
+     return {{reinterpret_cast<std::array<delta_t, Vias + 1> const*>(
+                  bounds_storage_.data()),
+-             n_locations_ * (kMaxTransfers + 2)},
+-            kMaxTransfers + 2U,
++             n_locations_ * rows},
++            rows,
+             n_locations_};
+   }
+
+diff --git a/src/routing/raptor/raptor_state.cc b/src/routing/raptor/raptor_state.cc
+index 4f5254a2..44f3d4a5 100644
+--- a/src/routing/raptor/raptor_state.cc
++++ b/src/routing/raptor/raptor_state.cc
+@@ -13,13 +13,19 @@ namespace nigiri::routing {
+
+ raptor_state& raptor_state::resize(unsigned const n_locations,
+                                    unsigned const n_routes,
+-                                   unsigned const n_rt_transports) {
++                                   unsigned const n_rt_transports,
++                                   via_offset_t const n_vias) {
++  // The views use Vias + 1 labels per location. Keep both PONG directions'
++  // spans valid for the same dimensions. When switching dimensions, release
++  // the old vectors first so resize can't retain or double their capacity.
++  auto const labels = n_locations * (n_vias + 1U);
++  if (!tmp_storage_.empty() && tmp_storage_.size() != labels) {
++    *this = raptor_state{};
++  }
+   n_locations_ = n_locations;
+-  tmp_storage_.resize(n_locations * (kMaxVias + 1));
+-  best_storage_.resize(n_locations * (kMaxVias + 1));
+-  round_times_storage_.resize(n_locations * (kMaxVias + 1) *
+-                              (kMaxTransfers + 2));
+-  bounds_storage_.resize(n_locations * (kMaxVias + 1) * (kMaxTransfers + 2));
++  tmp_storage_.resize(labels);
++  best_storage_.resize(labels);
++  round_times_storage_.resize(labels * (kMaxTransfers + 2));
+   station_mark_.resize(n_locations);
+   prev_station_mark_.resize(n_locations);
+   route_mark_.resize(n_routes);
+diff --git a/test/routing/raptor_state_test.cc b/test/routing/raptor_state_test.cc
+new file mode 100644
+index 00000000..5a477f61
+--- /dev/null
++++ b/test/routing/raptor_state_test.cc
+@@ -0,0 +1,69 @@
++#include "gtest/gtest.h"
++
++#include "nigiri/routing/raptor/raptor_state.h"
++
++namespace nigiri::routing {
++namespace {
++
++template <via_offset_t Vias>
++void check_dimensions(raptor_state& s) {
++  constexpr auto n = 11U;
++  constexpr auto labels = n * (Vias + 1U);
++  constexpr auto rounds = kMaxTransfers + 2U;
++  s.resize(n, 5U, 2U, Vias);
++  ASSERT_EQ(labels, s.tmp_storage_.size());
++  ASSERT_EQ(labels, s.best_storage_.size());
++  ASSERT_EQ(labels * rounds, s.round_times_storage_.size());
++  ASSERT_TRUE(s.bounds_storage_.empty());
++
++  // PONG constructs two directions on the same buffers.
++  auto tmp = s.get_tmp<Vias>();
++  auto best = s.get_best<Vias>();
++  auto times = s.get_round_times<Vias>();
++  auto const& shared = s;
++  // Subsequent ping iterations can use fewer rows, then need more again.
++  auto peak = 0U;
++  for (auto const rows : {3U, 1U, 4U, 2U, rounds}) {
++    peak = rows > peak ? rows : peak;
++    auto write = s.get_bounds<Vias>(rows);
++    ASSERT_EQ(rows, write.n_rows_);
++    ASSERT_EQ(labels * peak, s.bounds_storage_.size());
++    write[rows - 1U][n - 1U][Vias] = static_cast<delta_t>(rows);
++    auto const read = shared.get_bounds<Vias>(rows);
++    ASSERT_EQ(rows, read.n_rows_);
++    EXPECT_EQ(rows, read[rows - 1U][n - 1U][Vias]);
++    auto const prefix = shared.get_bounds<Vias>(1U);
++    EXPECT_EQ(write.entries_.data(), prefix.entries_.data());
++  }
++  auto bounds = s.get_bounds<Vias>(rounds);
++  ASSERT_EQ(labels * rounds, s.bounds_storage_.size());
++  tmp.back()[Vias] = 1;
++  best.back()[Vias] = 2;
++  times[rounds - 1U][n - 1U][Vias] = 3;
++  bounds[rounds - 1U][n - 1U][Vias] = 4;
++  s.resize(n, 5U, 2U, Vias);
++  EXPECT_EQ(tmp.data(), s.get_tmp<Vias>().data());
++  EXPECT_EQ(best.data(), s.get_best<Vias>().data());
++  EXPECT_EQ(times.entries_.data(), s.get_round_times<Vias>().entries_.data());
++  auto const view = shared.get_bounds<Vias>(rounds);
++  EXPECT_EQ(bounds.entries_.data(), view.entries_.data());
++  EXPECT_EQ(4, view[rounds - 1U][n - 1U][Vias]);
++  EXPECT_EQ(1, s.tmp_storage_.back());
++  EXPECT_EQ(2, s.best_storage_.back());
++  EXPECT_EQ(3, s.round_times_storage_.back());
++  EXPECT_EQ(4, s.bounds_storage_.back());
++  EXPECT_EQ(bounds.entries_.data(), s.get_bounds<Vias>(1U).entries_.data());
++}
++
++TEST(raptor_state, requested_vias) {
++  auto s = raptor_state{};
++  check_dimensions<0>(s);
++  check_dimensions<1>(s);
++  check_dimensions<2>(s);
++  check_dimensions<0>(s);
++  check_dimensions<2>(s);
++  check_dimensions<1>(s);
++}
++
++}  // namespace
++}  // namespace nigiri::routing

@@ -308,72 +308,90 @@ export interface Chain {
  * matter: a way is turned round where it runs against the chain.
  */
 export function buildChains(ways: Way[]): Chain[] {
-  const byKey = new Map<string, number[]>();
+  const byKey = new Map<string, WayEnds[]>();
   for (const [i, w] of ways.entries()) {
-    push(byKey, w.lines.join(","), i);
+    push(byKey, w.lines.join(","), { id: i + 1, first: w.first, last: w.last });
   }
   const chains: Chain[] = [];
-  const used = new Uint8Array(ways.length);
   for (const members of byKey.values()) {
-    // node → the ways of this line set that end there (a closed way twice)
-    const ends = new Map<number, number[]>();
-    for (const i of members) {
-      const w = ways[i] as Way;
-      for (const n of [w.first, w.last]) push(ends, n, i);
-    }
-    const next = (node: number, from: number): number | undefined => {
-      const at = ends.get(node);
-      if (at?.length !== 2) return undefined;
-      const other = at[0] === from ? at[1] : at[0];
-      return other === undefined || other === from || used[other] ? undefined : other;
-    };
-    for (const start of members) {
-      if (used[start]) continue;
-      used[start] = 1;
-      const w0 = ways[start] as Way;
-      const coords = [...w0.coords];
-      let from = w0.first;
-      let to = w0.last;
-      // forwards from the end
-      for (let cur = start, n = next(to, cur); n !== undefined; n = next(to, cur)) {
-        used[n] = 1;
-        const w = ways[n] as Way;
-        const forward = w.first === to;
-        appendCoords(coords, w.coords, forward);
-        to = forward ? w.last : w.first;
-        cur = n;
-      }
-      // backwards from the start: each way turned to end where the chain begins
-      const before: number[][] = [];
-      for (let cur = start, n = next(from, cur); n !== undefined; n = next(from, cur)) {
-        used[n] = 1;
-        const w = ways[n] as Way;
-        const forward = w.last === from;
-        before.push(forward ? w.coords : reversePoints(w.coords));
-        from = forward ? w.first : w.last;
-        cur = n;
-      }
-      const head: number[] = [];
-      // the nearest way was found first; the shared point once
-      for (let k = before.length - 1; k >= 0; k--) {
-        const pts = before[k] as number[];
-        for (let i = 0; i < pts.length - 2; i++) head.push(pts[i] as number);
-      }
-      chains.push({
-        from,
-        to,
-        coords: head.length ? head.concat(coords) : coords,
-        lines: w0.lines,
-      });
+    for (const { from, to, path, seed } of planChains(members)) {
+      const first = ways[(path[seed] as number) - 1] as Way;
+      const coords = chainCoords(path, seed, (id) => (ways[id - 1] as Way).coords);
+      chains.push({ from, to, coords, lines: first.lines });
     }
   }
   return chains;
 }
 
-/** Adds a way's points after the chain's (the shared point once). */
-function appendCoords(chain: number[], way: number[], forward: boolean) {
-  const pts = forward ? way : reversePoints(way);
-  for (let i = 2; i < pts.length; i++) chain.push(pts[i] as number);
+/** One way in a set. The positive id is its position in the input, starting at 1. */
+export interface WayEnds {
+  id: number;
+  first: number;
+  last: number;
+}
+
+/**
+ * Join one set of ways in input order without their geometry. A negative id in the resulting
+ * path means traverse that way backwards. Keep the position of the original way (seed) so
+ * both joins keep its copy of the shared point, even when the coordinates disagree.
+ */
+export function* planChains(ways: WayEnds[]) {
+  const used = new Uint8Array(ways.length);
+  const ends = new Map<number, number[]>();
+  for (const [i, w] of ways.entries()) {
+    push(ends, w.first, i);
+    push(ends, w.last, i); // a closed way twice
+  }
+  const next = (node: number, from: number): number | undefined => {
+    const at = ends.get(node);
+    if (at?.length !== 2) return undefined;
+    const other = at[0] === from ? at[1] : at[0];
+    return other === undefined || other === from || used[other] ? undefined : other;
+  };
+  for (const [start, w0] of ways.entries()) {
+    if (used[start]) continue;
+    used[start] = 1;
+    const after = [w0.id];
+    let from = w0.first;
+    let to = w0.last;
+    for (let cur = start, n = next(to, cur); n !== undefined; n = next(to, cur)) {
+      used[n] = 1;
+      const w = ways[n] as WayEnds;
+      const forward = w.first === to;
+      after.push(forward ? w.id : -w.id);
+      to = forward ? w.last : w.first;
+      cur = n;
+    }
+    const before: number[] = [];
+    for (let cur = start, n = next(from, cur); n !== undefined; n = next(from, cur)) {
+      used[n] = 1;
+      const w = ways[n] as WayEnds;
+      const forward = w.last === from;
+      before.push(forward ? w.id : -w.id);
+      from = forward ? w.first : w.last;
+      cur = n;
+    }
+    yield { from, to, path: before.reverse().concat(after), seed: before.length };
+  }
+}
+
+/** Read one chain's points in path order, with exactly one copy of each join. */
+export function chainCoords(
+  path: ArrayLike<number>,
+  seed: number,
+  read: (id: number) => ArrayLike<number>,
+): number[] {
+  const coords: number[] = [];
+  for (let k = 0; k < path.length; k++) {
+    const id = path[k] as number;
+    const way = read(Math.abs(id));
+    const end = way.length - (k < seed ? 2 : 0);
+    for (let i = k > seed ? 2 : 0; i < end; i += 2) {
+      const pos = id > 0 ? i : way.length - i - 2;
+      coords.push(way[pos] as number, way[pos + 1] as number);
+    }
+  }
+  return coords;
 }
 
 export function reversePoints(coords: number[]): number[] {
@@ -398,34 +416,62 @@ function reverseChain(c: Chain) {
  * Cycles can't all agree; the first direction wins.
  */
 export function orientChains(chains: Chain[]): void {
-  const at = new Map<number, number[]>();
+  const ends = new Float64Array(2 * chains.length);
   for (const [i, c] of chains.entries()) {
-    push(at, c.from, i);
-    if (c.to !== c.from) push(at, c.to, i);
+    ends[2 * i] = c.from;
+    ends[2 * i + 1] = c.to;
   }
-  const shares = (a: Chain, b: Chain) => a.lines.some((l) => b.lines.includes(l));
-  const done = new Uint8Array(chains.length);
-  for (let s = 0; s < chains.length; s++) {
+  const reverse = chainDirections(ends, (i) => (chains[i] as Chain).lines);
+  for (const [i, c] of chains.entries()) if (reverse[i]) reverseChain(c);
+}
+
+/**
+ * Compute the same traversal before loading any coordinates. Sort endpoint indices by their
+ * OSM node id. Stable sort keeps neighbouring chains in input order (including on cycles).
+ * The two ends of a closed chain occur side by side, and it can be visited only once.
+ */
+export function chainDirections(ends: Float64Array, lines: (i: number) => number[]): Uint8Array {
+  const ordered = new Uint32Array(ends.length);
+  for (let i = 0; i < ordered.length; i++) ordered[i] = i;
+  ordered.sort((a, b) => (ends[a] as number) - (ends[b] as number));
+  const nodeAt = (i: number) => ends[ordered[i] as number] as number;
+  const firstAt = (node: number) => {
+    let lo = 0,
+      hi = ordered.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (nodeAt(mid) < node) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const n = ends.length / 2;
+  const done = new Uint8Array(n);
+  const reverse = new Uint8Array(n);
+  const queue: number[] = [];
+  for (let s = 0; s < n; s++) {
     if (done[s]) continue;
     done[s] = 1;
-    const queue = [s];
+    queue.push(s);
     while (queue.length) {
-      const c = chains[queue.pop() as number] as Chain;
-      for (const [node, outward] of [
-        [c.to, true],
-        [c.from, false],
-      ] as const)
-        for (const j of at.get(node) ?? []) {
+      const i = queue.pop() as number;
+      const current = lines(i);
+      // First continue out of this chain's end, then lead into its start.
+      for (const outward of [true, false]) {
+        const node = ends[2 * i + (outward !== Boolean(reverse[i]) ? 1 : 0)] as number;
+        for (let p = firstAt(node); p < ordered.length && nodeAt(p) === node; p++) {
+          const j = (ordered[p] as number) >>> 1;
           if (done[j]) continue;
-          const d = chains[j] as Chain;
-          if (!shares(c, d)) continue;
-          // outward: d should start here; inward: d should end here
-          if (outward ? d.from !== node : d.to !== node) reverseChain(d);
+          const other = lines(j);
+          if (!current.some((l) => other.includes(l))) continue;
+          if (ends[2 * j + (outward ? 0 : 1)] !== node) reverse[j] = 1;
           done[j] = 1;
           queue.push(j);
         }
+      }
     }
   }
+  return reverse;
 }
 
 /** Offsets of a bundle's lines from its middle, in line widths: 3 lines → -1, 0, 1. */

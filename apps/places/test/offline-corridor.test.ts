@@ -227,6 +227,8 @@ print(json.dumps(out))
     expect(await corridors.file("0123456789abcdef", NAME, "pmtiles")).toBeNull();
     // cells with no routing tiles at all: no corridor
     expect(await corridors.info(cellsName([cellAt(-30, 0)]))).toBeNull();
+    // Just east of the fixture, the parent tiles still reach here but no local streets do.
+    expect(await corridors.info(cellsName([cellAt(6.65, 49.8)]))).toBeNull();
   });
 
   it("describes each source slice in file order, down to individual packed tiles", async () => {

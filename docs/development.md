@@ -298,14 +298,22 @@ memory after a job releases its slot.
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
-- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 8
-  runners) when the web app changes, with this commit's app and openwebmap.org as its
+- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 6
+  runners, 8 on main) when the web app changes, on a pull request once it is labelled
+  `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
   backend: the stack's data don't fit a hosted runner. Here run only the specs your change
   touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
   its `web-e2e-report` artifact is the HTML report with a trace of every failure
   (`playwright show-report <unzipped folder>`). A test that needs a backend change of the
   same PR fails there until the change is deployed (on main too): run that one here against
   the local stack. The job isn't required; only the required jobs decide whether main is red.
+  On a pull request the phone tests run at pixel ratio 1 instead of the phone's 2.625: the
+  same layout and the same tests in ~40 % less time, as the runner draws the map on its CPU
+  (34 tests with 2 workers on 4 cores: 60 s instead of 100–109 s, 2026-12-22). Main runs them on
+  the real screen, and so do local runs (`OWM_E2E_PHONE_DPR=1` for CI's). Tag a test of what a
+  sharp screen gets (image sizes, the map's pixel ratio) `@sharp`: it keeps the real ratio on
+  pull requests too. For a change that depends on the ratio in many places, run the suite on
+  your branch before merging (`gh workflow run web-e2e.yml --ref <branch>`).
 - **Run data experiments remotely.** For a development graph, push your branch and run
   `gh workflow run dev-routing.yml --ref "$(git branch --show-current)" -f country=luxembourg`.
   The workflow offers five single-country extracts with a fallback mirror. It builds without elevation, checks
@@ -378,7 +386,8 @@ each pass against an older main can still break it together (#40 and #55 broke `
 Never `--admin`. Renaming or removing one of the four jobs needs the ruleset changed with
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
-for that reason: they run only when `apps/android` or their workflow changes. A merge queue would test each combination without these rules, but GitHub offers
+for that reason: they run only when `apps/android` or their workflow changes, and like the web
+e2e suite only with the `ready-to-merge` label. Wait for both before you merge. A merge queue would test each combination without these rules, but GitHub offers
 it only to repositories owned by an organisation.
 
 ### CI runners
@@ -393,19 +402,35 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
 - **The speed jobs** (`web-perf`, `android-perf`) run on a pull request with the `perf` label
   only. Set it when the change could make something slower or is meant to make it faster:
   `gh pr edit <n> --add-label perf`.
+- **The UI tests** (`web-e2e`, `android-ui`) run on a pull request with the `ready-to-merge`
+  label only: when it is set, and on every push after that. Set it when the change is finished
+  and reviewed (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
+  They were three quarters of the runner minutes, mostly for commits that were replaced before
+  the merge: from 2026-12-18 to 12-22 the merged pull requests had 134 complete web runs where
+  84 were enough, and 209 Android runs instead of 80.
 - **The Android UI tests** run on the phone in a pull request, on phone and tablet on main.
   When you change a wide layout, run both on your branch before merging:
   `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
   merge, the fix is yours.
-- **`images`** waits for no other job on a pull request. On main `publish-images` builds,
-  checks and pushes them after `check` and `geocoder` passed.
+- **`images`** waits for no other job on a pull request, and builds only the images whose
+  inputs it changes (what their Dockerfile copies, read from it). On main `publish-images`
+  builds, checks and pushes all of them after `check` and `geocoder` passed. Both reuse the
+  layers main's last run left in the registry (`<service>:buildcache`,
+  `scripts/ci/build-images.sh`), so unchanged steps, compiling the geocoder's dependencies
+  above all, don't run again. The packages an image installs with `apt-get` are therefore as
+  old as its base image or Dockerfile: a new one of either installs them anew. To build
+  everything from nothing, delete the `buildcache` tags.
 - **`geocoder`, `android` and `images`** end within seconds on a pull request into main that
-  changes nothing they check: they are required, so they always start. Each lists its paths in
-  `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a file outside them, add
-  it there. On main all of them do their work, so a path missing from a list shows up there.
-- **The web e2e suite and the Android UI tests on main** run one at a time, and the next run
-  is for the newest merge. The ones in between show as cancelled, which is no failure. If a run
-  fails and the last green one is several merges back, look at all of them.
+  changes nothing they check: they are required, so they always start. `geocoder` and `android`
+  list their paths in `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a
+  file outside them, add it there. On main all of them do their work, so a path missing from a list shows up there.
+- **On main, `ci.yml`, the web e2e suite and the Android UI tests** run one at a time each, and
+  the next run is for the newest merge. The ones in between show as cancelled, which is no
+  failure. If a run fails and the last green one is several merges back, look at all of them.
+  A commit whose `ci.yml` run was cancelled has no images: `update-stack.sh` goes on with the
+  newer main, a deploy takes the newest commit that has them
+  ([hosting.md](hosting.md#deploying)). (On 2026-12-22 every merge still had a run of its own:
+  42 of the day's 44 were unfinished at 11:00.)
 
 Before adding a job, look at what it takes per push and how often it finds something the
 others don't.
@@ -437,9 +462,10 @@ was ~80 min). The script keeps the machine from suspending while it runs
 before this was added. Speed-ups built in:
 
 - downloads younger than 7 days and an unchanged OSM merge are skipped (`FORCE=1` redoes them),
-- `timezones.sqlite` is always reused, `admins.sqlite` when the extract list is unchanged,
+- `timezones.sqlite` is always reused, `admins.sqlite` when the extracts and country relations
+  match and all country codes are present (local outlines force a rebuild),
   elevation tiles (`data/valhalla-elevation`) are downloaded once and kept across graph swaps,
-- no copy-on-write (`chattr +C`) for the build directories on btrfs,
+- no copy-on-write (`chattr +C`) by default for the build directories on Btrfs,
 - a watchdog aborts and retries a Photon import that stops making progress for 3 minutes.
 
 The geocoder import (≤ 6 GB, container limit `GEOCODER_BUILD_MEMORY`) and the Valhalla build
@@ -500,6 +526,27 @@ node apps/geocoder/eval/landmarks.ts --out data/geocoder-eval/landmarks.jsonl
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/landmarks.jsonl --engine new=http://localhost:2322
 ```
 
+Before expanding the region, sample the local Photon dumps with `zstd` installed.
+The sampler reads each configured file once and samples Switzerland and
+Liechtenstein separately from their shared dump. Compare both indexes on the
+same query file for the existing countries, then sample the expanded region
+to check the new countries.
+
+```bash
+node apps/geocoder/eval/region.ts --dumps data/photon --per-kind 96 --seed 42
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/region.jsonl \
+  --engine live=http://localhost:2322 --engine new=http://localhost:2325 \
+  --by-country --out data/geocoder-eval/region-report.json
+```
+
+Each country gets up to 96 names, their five-character prefixes where possible,
+and up to 96 street addresses inside `TILES_BBOX`. The output shows the actual
+sample counts and fails if a country has no usable samples. Alternate queries
+in each group use a map location 2 km away. Check recall at 1 and 5 for each
+country and category and inspect any losses. Keep the four-country suite above
+for its other categories, including reverse lookup. Keep queries and reports
+local because they include addresses and coordinates.
+
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
 container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 
@@ -533,15 +580,24 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 
 ### Routing graph extras
 
+- **Large builds** — [cache and disk options, measurements and trade-offs](research/2026-12-routing-build-capacity.md).
+  The normal build keeps its 200 MB soft tile cache. `VALHALLA_BUILD_HARD_CACHE=1` evicts
+  older tiles on insertion. `VALHALLA_BUILD_STORAGE=btrfs-zstd` compresses temporary files
+  and removes loose tiles after validation. Both options apply only to the build.
+- **Roads** — `download.sh osm` checks the replication times before merging and tries
+  older cached downloads once more. If they still differ, wait for the publisher to
+  finish updating the extracts. `download.sh merge` checks without downloading.
+  Run `scripts/data/download.sh osm` if `region.inputs` is missing or out of date.
 - **Countries (`admins.sqlite`)** — driving side, country access defaults, border crossings.
   Built from `data/osm/admin-boundaries.osm.pbf` (`scripts/data/download.sh boundaries`):
   the boundaries of the merged extract plus complete copies of the country relations in
   `COUNTRY_RELATIONS` (`regions.sh`), fetched from the OSM API (cached 30 days, ~55 MB).
   Geofabrik extracts cut boundary relations at their edge, and Valhalla drops a country
   whose outline doesn't close: the Netherlands' relation (2323309) includes the Caribbean
-  islands, so NL roads had no country until 2026-11-20. Check:
-  `sqlite3 data/valhalla/admins.sqlite "select name from admins where admin_level=2"` —
-  `build-routing.sh` warns when a country is missing.
+  islands, so NL roads had no country until 2026-11-20. The builder now requires each
+  configured ISO code at level 2. To use the road extract's own borders, set
+  [`OSM_BOUNDARY_OVERPASS`](research/2026-12-routing-build-capacity.md#matching-borders-to-roads)
+  for both the download and the build.
 - **Elevation** — `use_hills` for bike/foot and `elevation_interval` on routes (the
   profiles): the build samples Skadi tiles from the public AWS bucket `elevation-tiles-prod`
   (kept in `data/valhalla-elevation`) and stores the heights in the graph, so the running
@@ -706,7 +762,8 @@ same numbers on every machine, so it doesn't flake on a busy runner. Each metric
 in `scripts/ci/perf-budgets.json`, and the job fails when one is more than its budget plus the
 tolerance (2 % of the budget unless the metric sets its own; 0 for counts that should only
 change on purpose). Its log and the run's summary list every metric with its value, its
-budget and the change against main's commit the PR builds on.
+budget and the change against main's commit the PR builds on (or the nearest one before it
+that has numbers).
 
 | metric | what |
 |---|---|
@@ -719,11 +776,11 @@ budget and the change against main's commit the PR builds on.
 | `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't). Left out on a pull request that doesn't change the app |
 
 The first load is an English visitor's: in another language the app also waits for that
-language's dictionary (about 15 kB more), which grows in step with the English texts.
+language's dictionary (about 11 kB more), which grows in step with the English texts.
 
 The job builds nothing itself: it measures the web build of the `check` job and the APK size
 of the `android` job, so it ends shortly after `android`. Main's numbers come from the cache,
-saved by every push to main; without them the column shows –.
+saved by each CI run on main; without them the column shows –.
 
 To see the web metrics here (seconds, no browser):
 

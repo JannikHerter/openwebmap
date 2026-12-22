@@ -1,5 +1,6 @@
 package org.openwebmap.app
 
+import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
@@ -1052,6 +1053,35 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("uses the recorded walk and its two alternatives")
+    fun returningToAWalkLetsMeStartTheSecondRoute() {
+        app.container.settings.update { it.copy(mode = TravelMode.WALK) }
+        val http = fakeHttp()
+        http.routeFixture = "route/koeln-walk-de.json"
+        http.labelsHeld = kotlinx.coroutines.CompletableDeferred(Unit)
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("park", "Rheinpark", LngLat(6.9745, 50.948))) }
+        fun waitForWalk() = compose.waitUntil(10_000) {
+            val s = model.ui.value
+            s.routeLoad == RouteLoad.READY && s.routes.size == 3 &&
+                s.routes.all { it.mode == TravelMode.WALK && "Teststraße" in it.via }
+        }
+        waitForWalk()
+        val walks = model.ui.value.routes
+        http.routeFixture = "route/koeln-bike.json"
+        tap("mode-BIKE")
+        compose.waitUntil(10_000) { model.ui.value.route?.mode == TravelMode.BIKE }
+        http.routeFixture = "route/koeln-walk-de.json"
+        tap("mode-WALK")
+        waitForWalk()
+        tap("route-1")
+        tap("startButton")
+        waitForTag("navBanner")
+        assertEquals(walks[1], model.nav.value?.route)
+    }
+
+    @Test
     fun directionsCanStartWhileLabelsLoadAndTheComparisonKeepsTheSelectedEvRoute() {
         org.junit.Assume.assumeFalse("holds optional router responses", live)
         app.container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }
@@ -1698,6 +1728,55 @@ class AppFlowTest {
     }
 
     @Test
+    fun tappingTheBlueDotSharesOnlyTheFixAtTheTap() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 15.0)) }
+        launch()
+        val dot = dotOnScreen(org.maplibre.android.geometry.LatLng(COLOGNE.lat, COLOGNE.lon), "owm-me-dot")
+        val phone = app.container.location as FakeLocation
+        // A small movement within the dot's accuracy: share the raw fix, not the steadied dot.
+        runBlocking { phone.moveTo(LngLat(6.958321, 50.941312)) }
+        tapScreen(dot)
+        waitForText("50.941312, 6.958321")
+        val lookup = app.getString(R.string.lookupLocationAddress)
+        waitForText(lookup)
+        assertTrue(fakeHttp().reverseAsked.isEmpty())
+        compose.onNodeWithTag("placePanel").assertDoesNotExist()
+
+        runBlocking { phone.moveTo(TRAM_STOP) }
+        compose.onNodeWithText(lookup).performScrollTo().performClick()
+        waitForText("Domkloster 4")
+        val query = fakeHttp().reverseAsked.single()
+        assertEquals("6.958321", query["lon"])
+        assertEquals("50.941312", query["lat"])
+        saveScreen("location-snapshot")
+
+        // Intercept the chooser without handing the position to another app.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            var send: Intent? = null
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action != Intent.ACTION_CHOOSER) return null
+                send = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+                return Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null)
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        try {
+            compose.onNodeWithText(app.getString(R.string.shareLocationOnce)).performScrollTo().performClick()
+            compose.waitForIdle()
+            assertEquals(Intent.ACTION_SEND, monitor.send?.action)
+            assertEquals("${app.container.settings.serverUrl}/?place=6.958321,50.941312", monitor.send?.getStringExtra(Intent.EXTRA_TEXT))
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+        assertNull(app.container.live.state.value)
+        compose.onNodeWithText(app.getString(R.string.liveShare)).performScrollTo().performClick()
+        waitForTag("liveStart")
+        assertNull(app.container.live.state.value)
+    }
+
+    @Test
     fun anEndedLiveShareCanBeSharedAgain() {
         org.junit.Assume.assumeFalse("the fake relay", live)
         launch()
@@ -2183,6 +2262,39 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("uses the recorded Cologne to Düsseldorf drive")
+    fun carEngineChangesTheEstimateAndOnlyElectricShowsChargingStops() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        fun estimate(label: Int, litres: Double, kg: String) {
+            val text = app.getString(label, String.format(locale, "%.1f", litres), kg)
+            waitForText(text)
+            scrollToInSheet(hasText(text))
+        }
+        estimate(R.string.energyPetrol, 2.4, "6")
+        tap("optionsChip")
+        tap("carEngine")
+        tap(hasText(app.getString(R.string.engineElectric)))
+        enterText("numberField", "200")
+        tap("numberOk")
+        waitForTag("evNote")
+        waitForText(app.getString(R.string.energyKwh, "6"))
+
+        tap("carEngine")
+        tap("carEngine-HYBRID")
+        estimate(R.string.energyHybrid, 2.0, "5")
+        assertEquals(0, shown("evNote"))
+        assertEquals(0, shown("evRange"))
+        saveScreen("hybrid-estimate")
+        tap("carEngine")
+        tap("carEngine-DIESEL")
+        estimate(R.string.energyDiesel, 1.9, "5")
+    }
+
+    @Test
     fun switchingFromAFuelSavingCarToAMopedKeepsTheMopedSpeed() {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
@@ -2500,6 +2612,9 @@ class AppFlowTest {
         tap("itinerary-0")
         waitForTag("transitTripPanel")
         waitForText("Köln Messe/Deutz Bf")
+        // Only the first ride has a forecast in this fixture.
+        compose.onNodeWithTag("seatForecast-1", useUnmergedTree = true).assertTextContains(app.getString(R.string.transitFewSeats))
+        assertEquals(0, shown("seatForecast-3"))
         // The fixture adds an exit description. It mustn't hide the steps warning.
         scrollToInSheet(hasText(app.getString(R.string.nearbyStationExit, "Konrad-Adenauer-Platz")))
         // its last walk has steps (so the transit service says): said at that walk only
@@ -2609,6 +2724,80 @@ class AppFlowTest {
                 s.getLinkAnnotations(0, s.length).mapNotNull { (it.item as? androidx.compose.ui.text.LinkAnnotation.Url)?.url }
             }
         }
+
+    @Test
+    @RecordedOnly("holds the places response while a downloaded article is on screen")
+    fun aDownloadedExcerptIsLabelledAndStaysAboveTheIncomingPhoto() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val dir = File(app.cacheDir, "offline-card-test").apply { mkdirs() }
+        val index = assets.open("fixtures/offline/tuebingen-mitte.search.sqlite").use { it.readBytes() }
+        val region = OfflineRegion(
+            "tuebingen", "Tübingen", listOf(9.045, 48.515, 9.065, 48.525), 5, 7, "20261202T095029Zee59f09b",
+            searchBytes = index.size.toLong(), searchFormat = org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT,
+        )
+        File(dir, "${region.files}.pmtiles").writeText("map!!")
+        File(dir, "${region.files}.routing.tar").writeText("routing")
+        File(dir, "${region.files}.search.sqlite").writeBytes(index)
+        File(dir, "installed.json").writeText(encodeRegions(listOf(region)))
+        val replies = kotlinx.coroutines.channels.Channel<HttpResponse>(1)
+        val followUps = java.util.concurrent.atomic.AtomicInteger()
+        val http = object : Http by fakeHttp() {
+            override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean) =
+                when {
+                    path != "/api/places/v1/media" -> get(path, query)
+                    preferAsync -> replies.receive()
+                    else -> HttpResponse(503, "").also { followUps.incrementAndGet() }
+                }
+        }
+        val place = Place(
+            "W29274390", "Stiftskirche St. Georg", LngLat(9.056, 48.5201),
+            osmType = "way", osmId = 29274390, tags = mapOf("wikidata" to "Q875952"),
+        )
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // Process the immediate follow-up failure before the next UI frame.
+            app.containerOverride = AppContainer(
+                app, http, FakeLocation(place.lngLat), onlineOverride = true, offlineDirOverride = dir,
+                compute = kotlinx.coroutines.Dispatchers.Main.immediate,
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity {
+            vm = ViewModelProvider(it)[AppViewModel::class.java]
+            vm.choose(place)
+        }
+        val label = app.getString(R.string.downloadedCopy)
+        waitForText(label)
+        scrollToInSheet(hasText(label, substring = true))
+        assertTrue(licenceLinks(label).contains("https://creativecommons.org/licenses/by-sa/4.0/"))
+        val text = checkNotNull(vm.ui.value.placeExtras.media?.description).text
+        assertTrue(text.contains("Tübingen"))
+        tap(hasText(text))
+        val expandedHeight = compose.onNodeWithText(text).fetchSemanticsNode().size.height
+        val answer = org.json.JSONObject(assets.open("fixtures/place-media.json").bufferedReader().use { it.readText() })
+        answer.getJSONObject("description").put("text", "Updated article. $text").put("url", "https://en.wikipedia.org/wiki/Stiftskirche")
+        replies.trySend(HttpResponse(200, answer.toString())).getOrThrow()
+        waitForText("Updated article.")
+        waitForText("A. Author")
+        compose.onNodeWithText(label, substring = true).assertDoesNotExist()
+        assertTrue(compose.onNodeWithText("Updated article. $text").fetchSemanticsNode().size.height >= expandedHeight)
+        val description = compose.onNodeWithTag("placeDescription").fetchSemanticsNode()
+        val photos = compose.onNodeWithTag("placePhotos").fetchSemanticsNode()
+        assertTrue(description.positionInRoot.y < photos.positionInRoot.y)
+
+        // Reopening asks again. This time only a photo makes it through before
+        // the connection drops, also for the retry. The photo and the text both stay.
+        pressBack()
+        scenario!!.onActivity { vm.choose(place) }
+        waitForText(label)
+        answer.remove("description")
+        replies.trySend(HttpResponse(202, answer.toString())).getOrThrow()
+        waitForText("A. Author")
+        compose.waitUntil(20_000) { followUps.get() == 2 }
+        compose.waitForIdle()
+        compose.onNodeWithText(label, substring = true).assertExists()
+        compose.onNodeWithText(text).assertExists()
+    }
 
     @Test
     fun aStopTappedOnTheMapGetsItsDeparturesOnceItIsKnownToBeOne() {
@@ -2849,8 +3038,9 @@ class AppFlowTest {
     @Test
     fun theAirQualityLayerShowsTheStationsAndWhatWasMeasuredAtOne() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
-        // the map at a station in Köln
-        app.getSharedPreferences("settings", 0).edit().putString("camera", "6.9576,50.9473,12").commit()
+        // About 20 dp from the blue dot: inside its tap tolerance but clear of the dot itself.
+        // Settings has already read the preferences in setUp. Update the running container.
+        app.container.settings.update { it.copy(camera = Triple(6.9576, 50.9473, 10.5)) }
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -3066,6 +3256,25 @@ class AppFlowTest {
         waitForText("Café Nirgendwo")
         waitForTag("placeForecast")
         assertEquals(0, shown("placeDepartures"))
+    }
+
+    @Test
+    fun choosingAnOfflineAreaShowsTheCostOfTheSelectedCellsBeforeDownloading() {
+        org.junit.Assume.assumeFalse("the recorded Munich estimates", live)
+        app.container.settings.update { it.copy(camera = Triple(11.57, 48.14, 13.0)) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap("openOffline")
+        tap("pickOfflineArea")
+        fun size(bytes: Long) = android.text.format.Formatter.formatFileSize(app, bytes)
+        waitForText(app.getString(R.string.offlineBoxCost, size(56_380_250), size(125_756_989)))
+        tap(hasContentDescription("+ " + app.getString(R.string.offlineBoxWidth, 19)))
+        waitForText(app.getString(R.string.offlineBoxCost, size(65_136_844), size(140_626_877)))
+        scrollToInSheet("downloadBox")
+        saveScreen("offline-area")
+        pressBack()
+        waitForTag("offlinePanel")
+        assertTrue(app.container.offline.installed.value.isEmpty())
     }
 
     @Test
