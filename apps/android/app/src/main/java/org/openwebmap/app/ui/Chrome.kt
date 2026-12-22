@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.IMAGERY_YEARS
 import org.openwebmap.app.core.model.MapLayers
@@ -515,6 +516,55 @@ internal fun StreetPhotoHint(zoomedOut: Boolean, onDismiss: () -> Unit) {
     }
 }
 
+/** Keep guidance on the native map. No links to other panels or the terrain viewer here. */
+@Composable
+internal fun NavigationMapButtons(
+    prefs: Prefs,
+    offline: Boolean,
+    tilted: Boolean,
+    imageryNote: ImageryNote?,
+    onTraffic: (Boolean) -> Unit,
+    onBaseLayer: (BaseLayer) -> Unit,
+    onLayers: (MapLayers) -> Unit,
+    on3d: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val satellite = prefs.baseLayer == BaseLayer.SATELLITE && !offline
+    val note = imageryText(imageryNote)
+    Box {
+        MapButton(R.drawable.ic_layers, stringResource(R.string.layers), { open = true }, Modifier.testTag("navLayers"))
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.widthIn(min = 260.dp)) {
+            if (!offline) {
+                TrafficSwitch(prefs.showTraffic, onTraffic)
+                SatelliteSwitch(satellite, onBaseLayer)
+                StreetPhotosSwitch(prefs.layers, onLayers)
+            }
+            LayerSwitch(R.string.layer3d, R.drawable.ic_cube, tilted, "layer3d", on3d)
+            if (satellite && note != null) {
+                Text(licensed(note), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+    MapCreditsButton(satellite, radar = prefs.radar, air = prefs.layers.air, imagery = note.takeIf { imageryNote is ImageryNote.Credit })
+}
+
+@Composable
+private fun TrafficSwitch(show: Boolean, onTraffic: (Boolean) -> Unit) {
+    LayerSwitch(R.string.layerTraffic, R.drawable.ic_traffic, show, "layerTraffic") { onTraffic(!show) }
+}
+
+@Composable
+private fun SatelliteSwitch(satellite: Boolean, onBaseLayer: (BaseLayer) -> Unit) {
+    LayerSwitch(R.string.layerSatellite, R.drawable.ic_satellite, satellite, "layerSatellite") {
+        onBaseLayer(if (satellite) BaseLayer.MAP else BaseLayer.SATELLITE)
+    }
+}
+
+@Composable
+private fun StreetPhotosSwitch(layers: MapLayers, onLayers: (MapLayers) -> Unit) {
+    LayerSwitch(R.string.layerStreetPhotos, R.drawable.ic_camera, layers.streetPhotos, "layerStreetPhotos") { onLayers(layers.copy(streetPhotos = !layers.streetPhotos)) }
+}
+
 /** The map's layers: a title, then a switch row each (and the traffic sources, the aerial photos' year). */
 @Composable
 private fun LayerList(
@@ -534,7 +584,7 @@ private fun LayerList(
         Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.titleLarge,
     )
-    LayerSwitch(R.string.layerTraffic, R.drawable.ic_traffic, prefs.showTraffic, "layerTraffic") { onTraffic(!prefs.showTraffic) }
+    TrafficSwitch(prefs.showTraffic, onTraffic)
     DropdownMenuItem(
         text = { Text(stringResource(R.string.trafficSources)) },
         onClick = {
@@ -545,9 +595,7 @@ private fun LayerList(
         modifier = Modifier.testTag("trafficSources"),
     )
     val satellite = prefs.baseLayer == BaseLayer.SATELLITE
-    LayerSwitch(R.string.layerSatellite, R.drawable.ic_satellite, satellite, "layerSatellite") {
-        onBaseLayer(if (satellite) BaseLayer.MAP else BaseLayer.SATELLITE)
-    }
+    SatelliteSwitch(satellite, onBaseLayer)
     LayerSwitch(R.string.layerRadar, R.drawable.ic_rain, prefs.radar, "layerRadar") { onRadar(!prefs.radar) }
     LayerSwitch(R.string.airQuality, R.drawable.ic_wind, layers.air, "layerAir") { onLayers(layers.copy(air = !layers.air)) }
     if (satellite) {
@@ -576,7 +624,7 @@ private fun LayerList(
     LayerSwitch(R.string.layerHiking, R.drawable.ic_walk, layers.hiking, "layerHiking") { onLayers(layers.copy(hiking = !layers.hiking)) }
     LayerSwitch(R.string.layerCycling, R.drawable.ic_bike, layers.cycling, "layerCycling") { onLayers(layers.copy(cycling = !layers.cycling)) }
     LayerSwitch(R.string.layerIndoor, R.drawable.ic_indoor, layers.indoor, "layerIndoor") { onLayers(layers.copy(indoor = !layers.indoor)) }
-    LayerSwitch(R.string.layerStreetPhotos, R.drawable.ic_camera, layers.streetPhotos, "layerStreetPhotos") { onLayers(layers.copy(streetPhotos = !layers.streetPhotos)) }
+    StreetPhotosSwitch(layers, onLayers)
     LayerSwitch(R.string.layer3d, R.drawable.ic_cube, tilted, "layer3d") {
         close()
         on3d()

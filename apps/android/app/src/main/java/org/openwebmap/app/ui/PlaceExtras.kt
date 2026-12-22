@@ -50,6 +50,7 @@ import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceDescription
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.PlacePhoto
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.text.nextChange
 import org.openwebmap.app.core.text.openAt
 import org.openwebmap.app.core.text.PLACE_ZONE
@@ -126,14 +127,19 @@ internal fun WeekHours(hours: String) {
 
 /** Photos with their credits, and a few sentences about the place. */
 @Composable
-internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String, server: String) {
+internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, place: Place, server: String, downloaded: Boolean) {
     val context = LocalContext.current
-    // The full gallery can arrive while the first photo is still downloading.
-    if (media.photos.isNotEmpty()) key(server, media.photos.first().url) {
-        PlacePhotos(media.photos, name) { vm.photo(it, 640, server)?.asImageBitmap() }
+    // Keep an excerpt someone has started reading in place when the photos arrive.
+    val textFirst = remember(place.id, server) { downloaded }
+    @Composable fun Photos() {
+        // The full gallery can arrive while the first photo is still downloading.
+        if (media.photos.isNotEmpty()) key(server, media.photos.first().url) {
+            PlacePhotos(media.photos, place.name) { vm.photo(it, 640, server)?.asImageBitmap() }
+        }
     }
+    if (!textFirst) Photos()
     media.description?.let { about ->
-        var open by remember(about.text) { mutableStateOf(false) }
+        var open by remember(place.id, server) { mutableStateOf(false) }
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeDescription")) {
             Text(
                 about.text.take(1200),
@@ -143,13 +149,18 @@ internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                licensed(listOf(stringResource(R.string.readMoreAt, sourceName(vm, about)), about.license.take(30)).filter { it.isNotBlank() }.joinToString(" · ")),
+                licensed(listOfNotNull(
+                    if (downloaded) stringResource(R.string.downloadedCopy) else null,
+                    stringResource(R.string.readMoreAt, sourceName(vm, about)),
+                    about.license.take(30).takeIf { it.isNotBlank() },
+                ).joinToString(" · ")),
                 Modifier.padding(top = 4.dp).clickable(role = Role.Button) { openPage(context, about.url) },
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
     }
+    if (textFirst) Photos()
     // the travel guide's lines about it (web: PlaceCard's place-travel)
     media.travel?.let { guide ->
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeTravel")) {

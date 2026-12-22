@@ -1,8 +1,8 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
   formatDateTime,
-  formatDistance,
   formatDuration,
   formatPrice,
   formatTime,
@@ -554,6 +554,7 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
 
 /** "Ride a nextbike Berlin bike from Alexanderplatz · 12 min · 2.4 km", and the operator's page. */
 function RentalLegView({ leg }: { leg: TransitLeg }) {
+  const { formatDistance } = useDistances();
   const r = leg.rental;
   const scooter = r?.formFactor?.startsWith("SCOOTER") || r?.formFactor === "MOPED";
   const car = r?.formFactor === "CAR";
@@ -667,6 +668,7 @@ export function TransitOptions() {
 }
 
 function WalkLegView({ leg }: { leg: TransitLeg }) {
+  const { formatDistance } = useDistances();
   return (
     <li className="leg walk-leg">
       <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />

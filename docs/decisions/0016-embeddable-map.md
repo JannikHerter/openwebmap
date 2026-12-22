@@ -60,6 +60,6 @@ Options looked at:
   which `no-referrer` would rule out. A site owner can still add `referrerpolicy` to the
   snippet. Requests from inside the embed (tiles, fonts) send no referrer (`embed.html`).
 - One more page to keep working: `pnpm --filter @openwebmap/web test:e2e` covers it
-  (`e2e/embed.e2e.ts`), `scripts/ci/smoke-gateway.sh` checks its headers.
+  (`e2e/embed.e2e.ts`, and `src/embed/embedPage.app.test.ts` in Vitest), `scripts/ci/smoke-gateway.sh` checks its headers.
 - Not in the Android app: embedding is a website feature. The app's share links open the web
   app, where the Embed button is.

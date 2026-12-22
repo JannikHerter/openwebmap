@@ -20,24 +20,44 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
 source "$ROOT/scripts/data/regions.sh"
-PMTILES_VERSION="1.31.2"
 MAXZOOM="${TERRAIN_MAXZOOM:-12}"
 URL="${TERRAIN_URL:-https://download.mapterhorn.com/planet.pmtiles}"
 OUT="${TILES_OUT:-$DATA/tiles}/terrain.pmtiles"
 MAX_AGE_DAYS="${MAX_AGE_DAYS:-90}"
 
-mkdir -p "$(dirname "$OUT")" "$DATA/bin"
-if [[ ! -x "$DATA/bin/pmtiles" ]]; then
-  curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" |
-    tar -xz -C "$DATA/bin" pmtiles
-fi
+# A recent extract can still have last month's smaller region. Check the
+# PMTiles v3 header and declared tile data before reusing or publishing it.
+check_terrain() {
+  python3 -I - "$1" "$TILES_BBOX" "$MAXZOOM" <<'PY'
+import os, struct, sys
+path, bbox, zoom = sys.argv[1:]
+with open(path, "rb") as f:
+    h = f.read(127)
+    size = os.fstat(f.fileno()).st_size
+if len(h) != 127 or h[:8] != b"PMTiles\x03" or h[99] != 4:
+    sys.exit(f"{path}: expected a WebP PMTiles v3 archive")
+offset, length = struct.unpack_from("<QQ", h, 56)
+if not length or offset < 127 or offset + length > size:
+    sys.exit(f"{path}: missing or truncated tile data")
+if h[100] != 0 or h[101] < int(zoom) or h[118] > h[101]:
+    sys.exit(f"{path}: expected terrain through zoom {zoom}")
+w, s, e, n = struct.unpack_from("<4i", h, 102)
+west, south, east, north = [round(float(c) * 1e7) for c in bbox.split(",")]
+if w > west + 1 or s > south + 1 or e < east - 1 or n < north - 1:
+    sys.exit(f"{path}: terrain does not cover {bbox}")
+PY
+}
+if [[ ${1:-} == --check ]]; then check_terrain "$2"; exit; fi
 
-# Terrain changes rarely (Mapterhorn releases every few months): keep a recent extract
-if [[ "${FORCE:-0}" != 1 && -s "$OUT" && -n "$(find "$OUT" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]]; then
+# A box cannot establish coverage of a custom outline. Always recut those.
+if [[ "${FORCE:-0}" != 1 && -z $TILES_REGION && -s "$OUT" && -n "$(find "$OUT" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]] &&
+  check_terrain "$OUT"; then
   echo "==> terrain.pmtiles is younger than $MAX_AGE_DAYS days (kept; FORCE=1 to refresh)"
   exit 0
 fi
 
+mkdir -p "$(dirname "$OUT")"
+"$ROOT/scripts/data/download.sh" pmtiles
 area="$(tiles_area)"
 echo "==> Terrain extract from $URL (${area#--}, z0–$MAXZOOM)"
 # ~20 min at the ~1.5 MB/s Mapterhorn's server gave us (2026-11-20). pmtiles extract can't
@@ -45,5 +65,6 @@ echo "==> Terrain extract from $URL (${area#--}, z0–$MAXZOOM)"
 extract_fits "$(dirname "$OUT")" "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM"
 "$DATA/bin/pmtiles" extract "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM" \
   --download-threads=8
+[[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
 echo "Done: $(du -h "$OUT" | cut -f1) $OUT"

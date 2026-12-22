@@ -15,7 +15,7 @@ set -euo pipefail
 [[ ${GITHUB_EVENT_NAME:-} == pull_request && ${GITHUB_BASE_REF:-} == main ]] || exit 0
 for path in "$@"; do
   # a path that moved would otherwise never count as changed again
-  [[ $path == :* || -e $path ]] || { echo "::error::$path is gone: correct the job's list in ci.yml"; exit 1; }
+  [[ $path == :* || -e $path ]] || { echo "::error::$path is gone: correct the job's list in ci.yml, or the Dockerfile's COPY line"; exit 1; }
 done
 changed="$(git diff --name-only --no-renames HEAD^1 HEAD -- "$@" .github/workflows/ci.yml scripts/ci/skip-unchanged.sh)"
 if [[ -n $changed ]]; then

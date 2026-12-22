@@ -1,0 +1,65 @@
+// @vitest-environment happy-dom
+import type { AirStation, AirStationsResponse } from "@openwebmap/shared";
+import { expect, test } from "vitest";
+import { act, button, click, openApp, press, screen, waitFor } from "../test/app.tsx";
+
+const station = (
+  id: string,
+  name: string,
+  lon: number,
+  lat: number,
+  index: number,
+): AirStation => ({
+  ...{ id, name, lon, lat, index },
+  measuredAt: new Date(Date.now() - 3600_000).toISOString(),
+  components: [{ code: "NO2", value: 61, unit: "µg/m³" }],
+  source: "Umweltbundesamt",
+  license: "dl-de/by-2-0",
+});
+
+test("air quality layer: a dot per station, a legend, and what was measured on click", async () => {
+  const { map, $ } = await openApp("/#map=12/50.9413/6.9583", {
+    routes: {
+      "/api/places/v1/air/stations": {
+        stations: [
+          station("uba:1", "Köln Turiner Straße", 6.9583, 50.9413, 2),
+          station("uba:2", "Köln-Chorweiler", 6.8869, 51.0193, 0),
+        ],
+      } satisfies AirStationsResponse,
+    },
+  });
+  await click(button("Map layers"));
+  await click(button("Air quality"));
+  await waitFor(() => expect(map.data("owm-air")).toHaveLength(2));
+  expect(map.getLayer("owm-air-stations")).toMatchObject({ type: "circle", source: "owm-air" });
+  const legend = screen.getByRole("region", { name: "Air quality" }).textContent;
+  expect(legend).toContain("Very good");
+  expect(legend).toContain("Very poor");
+  expect(legend).toContain("Nothing is estimated between them");
+  const credit = map.getSource("owm-air").attribution;
+  expect(credit).toContain("IRCEL-CELINE");
+  expect(credit).toContain('href="https://www.govdata.de/dl-de/by-2-0"');
+
+  await press("Escape"); // the layer picker
+  // a click on a dot, as the app put it on the map
+  const dot = map.data("owm-air").find((f) => f.properties.index === 2);
+  map.features = [{ ...dot, layer: { id: "owm-air-stations" } }];
+  await act(async () => map.pointer("click", [6.9583, 50.9413]));
+  const popup = $(".air-popup");
+  expect(popup?.textContent).toContain("Air quality: Moderate");
+  expect(popup?.textContent).toContain("Köln Turiner Straße");
+  expect(popup?.textContent).toContain("NO2 61 µg/m³");
+  expect(popup?.textContent).toContain("Umweltbundesamt");
+  // the licence's name links to its text, as CC BY and Datenlizenz Deutschland ask
+  expect(popup?.querySelector("a")?.href).toBe("https://www.govdata.de/dl-de/by-2-0");
+  // the click is the station's, not a dropped pin
+  expect(location.search).toBe("");
+  expect($(".place-card")).toBeNull();
+
+  await click(button("Map layers"));
+  await click(button("Air quality"));
+  await waitFor(() => expect(map.getSource("owm-air")).toBeUndefined());
+  expect(map.getLayer("owm-air-stations")).toBeUndefined();
+  expect(screen.queryByRole("region", { name: "Air quality" })).toBeNull();
+  expect($(".air-popup")).toBeNull();
+});
