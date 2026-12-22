@@ -286,8 +286,7 @@ memory after a job releases its slot.
   Light checks need no slot, run them while you work (measured
   2026-12-09, CPU time): `pnpm lint` 2 s, Biome on a few files, one Vitest file
   (`pnpm exec vitest run <file>`) 1 s, `pnpm typecheck` 7 s, even the whole `pnpm check`
-  (~45 s, about one core: most of `pnpm test` is tests that wait). Compare an e2e run: 7–9.5
-  cores for 4–5 min.
+  (~45 s, about one core: most of `pnpm test` is tests that wait).
 - Run [Android core tests](android.md#core-tests-without-gradle) directly with
   `apps/android/scripts/core-test.sh`. A cached jar skips the queue. On a cache miss the
   script takes an Android slot automatically. Different worktrees can each need a Kotlin
@@ -879,9 +878,9 @@ what it placed where without WebGL, from which it never reads anything back. So
 and their collisions, clicks, events and thrown errors are real.
 
 - **What the map looks like** is checked in `e2e/drawing.e2e.ts`: one check for each kind of layer
-  (water, roads, buildings, labels, aerial photos, relief, 3D buildings, globe, route and traffic,
-  the embed) counts the pixels that change when it is hidden, and one compares the water's colour on
-  the screen with the palette's. Add a check there when a feature brings a new kind of layer or
+  (water, roads, buildings, labels, aerial photos, dots, relief, 3D buildings, globe, route and
+  traffic, the embed) counts the pixels that change when it is hidden, and one compares the
+  water's colour on the screen with the palette's. Add a check there when a feature brings a new kind of layer or
   a new way to draw one, not for every layer.
 - **Tag a test `@draws`** when it takes a screenshot or reads the canvas (`toDataURL`, the
   printed route), and let it check the pixels: without the tag it would get an empty

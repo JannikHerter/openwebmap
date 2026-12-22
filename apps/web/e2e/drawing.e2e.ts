@@ -3,12 +3,15 @@ import { DARK, WARM_LIGHT } from "../src/map/basemap/palette.ts";
 import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
 /**
- * What the map looks like, in pixels: the only tests that draw it (`@draws`, e2e/fixtures.ts).
- * All others ask MapLibre what it placed, which it knows without drawing. Each kind of layer
- * (fill, line, symbol, raster, hillshade, extrusion …) has a shader of its own, and the globe
- * and the relief draw them all in another way: one check for each.
+ * What the map looks like, in pixels: with the printed route (features) and the offline map
+ * the only tests that draw it (`@draws`, e2e/fixtures.ts). All others ask MapLibre what it
+ * placed, which it knows without drawing. Each kind of layer (fill, line, symbol, circle,
+ * raster, hillshade, extrusion) has a shader of its own, and the globe and the relief draw them
+ * all in another way: one check for each.
  */
 test.describe(() => {
+  // up to 30 s on CI, which has no GPU
+  test.describe.configure({ timeout: 120_000 });
   test.skip(({ devBuild }) => !devBuild, "needs window.__owmMap of the dev build");
 
   let errors: string[] = [];
@@ -50,10 +53,10 @@ test.describe(() => {
     }
   });
 
-  test("the satellite view shows the aerial photos", { tag: ["@desktop", "@draws"] }, async ({
-    page,
-  }) => {
-    await layersOn(page, { base: "satellite" });
+  test("the satellite view shows the aerial photos, with an air quality station on top", {
+    tag: ["@desktop", "@draws"],
+  }, async ({ page }) => {
+    await layersOn(page, { base: "satellite", air: true });
     // 1×1, red: the photos come from outside services
     const red = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
@@ -62,9 +65,25 @@ test.describe(() => {
     await page.route(/\/api\/places\/v1\/imagery\/\d+\/\d+\/\d+/, (route) =>
       route.fulfill({ contentType: "image/png", body: red }),
     );
+    const station = {
+      id: "e2e:1",
+      name: "Amsterdam",
+      lon: 4.893,
+      lat: 52.373,
+      index: 2,
+      measuredAt: new Date().toISOString(),
+      components: [],
+      source: "Umweltbundesamt",
+      license: "dl-de/by-2-0",
+    };
+    await page.route("**/api/places/v1/air/stations", (route) =>
+      route.fulfill({ json: { stations: [station] } }),
+    );
     await page.goto("/#map=15/52.373/4.893");
     await layerThere(page, "owm-imagery");
     expect(await pixelsOf(page, /^owm-imagery$/)).toBeGreaterThan(100_000);
+    await layerThere(page, "owm-air-stations"); // the app's dots are all circle layers
+    expect(await pixelsOf(page, /^owm-air-stations$/)).toBeGreaterThan(100);
   });
 
   test("the relief shows its shading and contour lines", {

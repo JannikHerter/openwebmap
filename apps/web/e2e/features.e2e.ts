@@ -965,7 +965,8 @@ test("route: send to phone (QR), GPX export and print", {
   const picture = page.locator("img.print-map");
   await expect(picture).toBeVisible();
   // a map, not an empty canvas: many colours
-  const colours = await picture.evaluate((img: HTMLImageElement) => {
+  const colours = await picture.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
     const ctx = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
     ctx?.drawImage(img, 0, 0);
     const pixels = ctx?.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data.buffer;
