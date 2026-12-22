@@ -555,8 +555,10 @@ What to know before changing it:
 ### Car energy estimates
 
 Under **Car → Options → Engine**, petrol is the default. Each device remembers the fuel
-locally. Changing between fuels updates the selected route without requesting a new route,
-changing its speed cap or reordering alternatives. Shared links still carry an electric
+locally. Changing between fuels updates the estimates without requesting a new route,
+changing its speed cap or reordering alternatives. With several routes, `routeEnergy`
+(`core/api/RouteEnergy.kt`, web `directions/routeEnergy.ts`) compares them with the
+selected one and points out the one that uses least. Shared links still carry an electric
 range when set. Electric takes precedence over the stored fuel and uses the existing kWh
 estimate and charging planner.
 

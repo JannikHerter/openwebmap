@@ -512,6 +512,13 @@
     <string name="truckHeight">Hoogte (m)</string>
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
+    <string name="energyLitres">≈ %1$s l</string>
+    <string name="switchToRoute">Kies de route van %1$s</string>
+    <string name="lessLitres">≈ %1$s l minder</string>
+    <string name="lessKwh">≈ %1$s kWh minder</string>
+    <string name="driveFaster">%1$d min sneller</string>
+    <string name="driveSlower">%1$d min langzamer</string>
+    <string name="sameDriveTime">vergelijkbare rijtijd</string>
     <string name="energyPetrol">≈ %1$s l benzine · %2$s kg CO₂</string>
     <string name="energyDiesel">≈ %1$s l diesel · %2$s kg CO₂</string>
     <string name="energyHybrid">≈ %1$s l benzine (hybride) · %2$s kg CO₂</string>
