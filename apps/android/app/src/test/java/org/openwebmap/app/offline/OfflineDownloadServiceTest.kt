@@ -8,9 +8,6 @@ import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -29,7 +26,10 @@ import org.openwebmap.app.testing.FakeHttp
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.shadows.ShadowPausedLooper
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /** The service that keeps a region's download going while the app is in the background. */
 @RunWith(RobolectricTestRunner::class)
@@ -63,8 +63,20 @@ class OfflineDownloadServiceTest {
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
-    private fun waitFor(done: () -> Boolean) = runBlocking {
-        withTimeout(10_000) { container.offline.download.first { done() } }
+    /**
+     * The service has said how the download went and stopped itself. The download ends on
+     * another thread, and its state shows that a moment before the service is told: so this runs
+     * what is posted to the main thread, as it comes, until the service is done.
+     */
+    private fun waitForStop(service: ServiceController<OfflineDownloadService>) {
+        val main = shadowOf(Looper.getMainLooper()) as ShadowPausedLooper
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        main.idle()
+        while (!shadowOf(service.get()).isStoppedBySelf) {
+            assertTrue("the service didn't stop", System.nanoTime() < end)
+            main.poll(10_000)
+            main.idle()
+        }
     }
 
     /** The download begins (as a tap does): the service it asks for is started. */
@@ -97,10 +109,9 @@ class OfflineDownloadServiceTest {
         idle()
         assertTrue(scheduled().isEmpty())
         assertTrue(Settings(app).prefs.value.autoUpdateRegions)
-        begin()
+        val service = begin()
         server.arrive.complete(true)
-        waitFor { container.offline.download.value == null }
-        idle()
+        waitForStop(service)
         val job = scheduled().single()
         assertTrue(job.isPeriodic && job.isPersisted && job.isRequireCharging && job.isRequireStorageNotLow)
         assertEquals(JobInfo.NETWORK_TYPE_UNMETERED, job.networkType)
@@ -125,14 +136,12 @@ class OfflineDownloadServiceTest {
         assertEquals("Stop", progress.actions.single().title.toString())
 
         server.arrive.complete(true)
-        waitFor { container.offline.download.value == null }
-        idle()
+        waitForStop(service)
         assertEquals(listOf(koeln), container.offline.installed.value)
         val done = shown()
         assertEquals("Köln", done.title())
         assertEquals("Downloaded: ready for use without a connection.", done.text())
         assertTrue(!done.ongoing)
-        assertTrue(shadowOf(service.get()).isStoppedBySelf)
     }
 
     @Test
@@ -154,11 +163,9 @@ class OfflineDownloadServiceTest {
     fun `says when the download failed`() {
         val service = begin()
         server.arrive.complete(false)
-        waitFor { container.offline.download.value?.problem != null }
-        idle()
+        waitForStop(service)
         assertEquals("The download stopped. Tap Download to go on.", shown().text())
         assertTrue(!shown().ongoing)
-        assertTrue(shadowOf(service.get()).isStoppedBySelf)
     }
 
     @Test
