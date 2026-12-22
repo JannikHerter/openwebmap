@@ -1341,6 +1341,15 @@ answer without an article takes it away. A first photo, an answer that lacks a s
 (`incomplete`) or a failed request leaves it there. Text that was there first stays above photos
 that come later.
 
+On the phone, if a typed search still has no rows 250 ms after the request starts,
+the app also checks downloaded regions (`RegionSuggestions`). Where the server's last answer
+took longer than 125 ms, it waits twice that time instead, at most a second: its rows are
+about to come. It labels these suggestions while the online search continues. Only direct
+name or address matches at the top of the regional results qualify. Short queries (under five
+characters) and plus codes wait for the full answer. While the user types on, the suggestions
+that still fit stay. The normal search replaces them as a unit once the user lifts their finger.
+Its deadlines, the one-minute fallback and which results can be reused stay the same.
+
 The phone's search is a port of the geocoder's (`apps/geocoder/src/search.rs`): a ranking
 change there is ported to `core/offline/search`. To compare the two on a region, serve the
 phone's search over a region file and run the eval against both (the geocoder serving the

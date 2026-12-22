@@ -277,13 +277,17 @@ class AppContainer(
     /** The timeline (off until switched on): recording, its store (docs/research/2026-12-timeline.md). */
     val timeline = org.openwebmap.app.timeline.TimelineController(context, settings)
 
-    /** The blue dot and timeline may look up an address automatically only on the phone. */
+    /**
+     * The blue dot and timeline may look up an address automatically only on the phone. Search
+     * suggestions use it too while the server's answer is on its way.
+     */
     val phoneGeocoder by lazy {
         val phoneSearch = SearchHttp(
             org.openwebmap.app.core.timeline.PhoneOnly,
             engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
             hasIndex = { offlineSearch.available().isNotEmpty() },
             offlineFirst = { true },
+            phoneContext = SearchHttp.spareThread,
         )
         Geocoder(phoneSearch, { true }, org.openwebmap.app.core.timeline.PhoneOnly, strings::nearStreet) { strings.language }
     }

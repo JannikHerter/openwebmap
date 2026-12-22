@@ -284,6 +284,7 @@
     <string name="savedPlaces">Gespeicherte Orte</string>
     <string name="searchError">Die Suche ist gerade nicht verfügbar.</string>
     <string name="searchOfflineHint">Offline: Ergebnisse aus heruntergeladenen Regionen</string>
+    <string name="searchRegionsPending">Ergebnisse aus heruntergeladenen Regionen · Online-Suche läuft…</string>
     <string name="searchPlaceholder">Orte und Adressen suchen</string>
     <string name="searching">Suche…</string>
     <string name="server">Server</string>

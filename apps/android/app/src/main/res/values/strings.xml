@@ -296,6 +296,7 @@
     <string name="savedPlaces">Saved places</string>
     <string name="searchError">Search is not available right now.</string>
     <string name="searchOfflineHint">Offline: results from downloaded regions</string>
+    <string name="searchRegionsPending">Results from downloaded regions · Still searching online…</string>
     <string name="searchPlaceholder">Search places and addresses</string>
     <string name="searching">Searching…</string>
     <string name="server">Server</string>
