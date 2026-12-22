@@ -540,7 +540,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
   in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all six are
   pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
-  `latest`: what runs is one known commit.
+  `latest`: what runs is one known commit. (`buildcache` holds only the layers the next build
+  reuses.)
 - **On the box** (`infra/compose.images.yml` on top of the other files). The settings live
   in `infra/.env`, which compose reads for every command (so a later `restart` or `up` uses
   the same ones). openwebmap.org's:
