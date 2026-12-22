@@ -29,6 +29,10 @@ export interface MotisLeg {
   scheduledEndTime: string;
   realTime: boolean;
   scheduled?: boolean;
+  routeId?: string;
+  agencyId?: string;
+  tripShortName?: string;
+  intermediateStops?: MotisPlace[];
   distance?: number;
   legGeometry: { points: string; precision: number; length: number };
   rental?: Record<string, unknown>;

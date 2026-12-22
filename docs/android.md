@@ -437,6 +437,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is
   ended within 300 m of its destination, remembers where the car is (on the phone and in the
   car alike); a chip on the home screen opens it, its card forgets it.
+- **Tap the blue dot** to inspect the phone's latest fix (at most a minute old). The
+  coordinates stay fixed while the dialog is open, even if the phone moves. Downloaded
+  regions can supply a nearby address. Asking the server for one takes a separate tap.
+  "Share this location once" opens Android's chooser with just a pin link (a `geo:` URI
+  without a server). Live sharing still requires choosing a duration and starting it.
 - **Live location sharing** (`core/live/`, the web app's `live/`; ADR 0009): Settings → "Share
   your live location" for 15 min, 1 h or 4 h. The phone makes the key, encrypts each position
   (AES-GCM, the same blob and link as the web app, so a browser watches a phone and the other
@@ -733,7 +738,7 @@ CI runs them on two emulators that Gradle creates, starts and shuts down itself 
 devices in `app/build.gradle.kts`): a small phone on Android 11 and a small tablet
 (960 × 600 dp) on the target Android, with Google APIs images and software rendering. The
 workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
-phone on a pull request, both on main ([why](development.md#ci-runners)). To run both on a
+phone on a pull request with the `ready-to-merge` label, both on main ([why](development.md#ci-runners)). To run both on a
 branch, for a change to a wide layout or outside `apps/android`, start it under Actions →
 Android UI tests. The same works locally, and can't reach a connected phone:
 

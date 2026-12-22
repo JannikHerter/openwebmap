@@ -157,6 +157,10 @@
     <string name="movePoint">%1$s verschieben</string>
     <string name="moveUp">Nach oben</string>
     <string name="myLocation">Mein Standort</string>
+    <string name="shareLocationOnce">Diesen Standort einmal teilen</string>
+    <string name="lookupLocationAddress">Adresse auf dem Server suchen</string>
+    <string name="nearbyAddress">Adresse in der Nähe\n%1$s</string>
+    <string name="noNearbyAddress">Keine Adresse in der Nähe verfügbar.</string>
     <string name="plusCode">Plus Code</string>
     <string name="copyPlusCode">Plus Code kopieren</string>
     <string name="plusCodeCopied">Plus Code kopiert</string>
@@ -308,6 +312,9 @@
     <string name="stopReached">Zwischenziel erreicht: %1$s</string>
     <string name="stopsBetween">%1$s Halte</string>
     <string name="stopsBetweenOne">1 Halt</string>
+    <string name="transitManySeats">2. Klasse bei Abfahrt · Voraussichtlich viele Sitzplätze frei</string>
+    <string name="transitFewSeats">2. Klasse bei Abfahrt · Voraussichtlich wenige Sitzplätze frei</string>
+    <string name="transitStandingOnly">2. Klasse bei Abfahrt · Voraussichtlich nur Stehplätze</string>
     <string name="supermarket">Supermärkte</string>
     <string name="swap">Start und Ziel tauschen</string>
     <string name="refreshRoute">Route aktualisieren</string>

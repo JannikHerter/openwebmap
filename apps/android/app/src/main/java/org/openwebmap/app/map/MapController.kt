@@ -217,6 +217,7 @@ private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
 private const val SRC_SKETCH = "owm-sketch"
 private const val SRC_ME = "owm-me"
+private const val LAYER_ME_DOT = "owm-me-dot"
 private const val SRC_RADAR = "owm-radar"
 private const val SRC_AIR = "owm-air"
 private const val LAYER_AIR = "owm-air-stations"
@@ -268,6 +269,7 @@ private val DRAGGABLE_ROLES = setOf("start", "stop", "destination")
 
 /** What a tap on the map hit. */
 sealed interface MapTap {
+    data object MyLocation : MapTap
     data class Event(val id: String) : MapTap
     data class AlternativeRoute(val index: Int) : MapTap
     /** `kind`: what the basemap says it is ("train_station", "cafe"), if it does. */
@@ -1194,7 +1196,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ).withFilter(Expression.has("heading")),
         )
         puck.above(
-            CircleLayer("owm-me-dot", SRC_ME).withProperties(
+            CircleLayer(LAYER_ME_DOT, SRC_ME).withProperties(
                 circleColor("#2563eb"),
                 circleRadius(7f),
                 circleStrokeColor("#ffffff"),
@@ -1747,6 +1749,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     fun hitTest(point: PointF): MapTap {
         val slop = 14 * context.resources.displayMetrics.density
         val box = RectF(point.x - slop, point.y - slop, point.x + slop, point.y + slop)
+        // A direct hit on the blue dot wins even over another marker.
+        if (me != null && map.queryRenderedFeatures(point, LAYER_ME_DOT).isNotEmpty()) return MapTap.MyLocation
         if (markers.isNotEmpty()) {
             map.queryRenderedFeatures(box, LAYER_MARKERS).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Marker(it) }
         }
@@ -1761,6 +1765,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         if (airStations != null) {
             map.queryRenderedFeatures(box, LAYER_AIR).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Air(it) }
         }
+        // Allow a finger's imprecision without stealing taps on nearby interactive overlays.
+        if (me != null && map.queryRenderedFeatures(box, LAYER_ME_DOT).isNotEmpty()) return MapTap.MyLocation
         if (streetTiles != null && map.queryRenderedFeatures(box, LAYER_STREET_HIT, LAYER_STREET_PICTURES).isNotEmpty()) return MapTap.StreetPhoto
         for (f in map.queryRenderedFeatures(box, *POI_LAYERS)) {
             val at = f.geometry() as? Point ?: continue
