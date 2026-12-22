@@ -5,6 +5,7 @@ on:
 permissions: {}
 concurrency:
   group: >-
+    stub-old-web-e2e-${{ (github.event_name == 'workflow_dispatch'
     || (github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge'))
     && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
