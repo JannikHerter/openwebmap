@@ -414,7 +414,7 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   merge, the fix is yours.
 - **`check`** runs on an arm64 runner, free for public repositories like the x64 ones. Its 4
   cores are real ones, the x64 runners' are two cores with two threads each (`lscpu`): the same
-  job took 61–66 s in three runs, on x64 70–124 s in a dozen (2026-12-22). A tool it downloads
+  steps took 61, 64 and 66 s there, on x64 81, 90 and 96 s (2026-12-22). A tool it downloads
   has to exist for arm64 (`scripts/ci/install-test-tools.sh`). `images` and `android` stay on
   x64: the server is x64, and Android's build tools have no arm64 version for Linux.
 - **`images`** waits for no other job on a pull request, and builds only the images whose
