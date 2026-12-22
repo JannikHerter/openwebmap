@@ -53,10 +53,14 @@ beforeEach(() => {
   }
   copyFileSync(new URL(`../../../${script}`, import.meta.url), join(root, script));
   stub("platform-tools/adb", "printf 'emulator-5554\\tdevice\\nphone123\\tdevice\\n'");
-  stub("cmdline-tools/latest/bin/avdmanager", 'mkdir -p "$ANDROID_AVD_HOME/phone.avd"');
+  stub(
+    "cmdline-tools/latest/bin/avdmanager",
+    'mkdir -p "$ANDROID_AVD_HOME/phone.avd"; echo "hw.lcd.width = 1" > "$ANDROID_AVD_HOME/phone.avd/config.ini"',
+  );
   stub(
     "emulator/emulator",
     `trap 'echo stopped > "$ANDROID_HOME/stopped"; exit' TERM
+    cp "$ANDROID_AVD_HOME/phone.avd/config.ini" "$ANDROID_HOME/config.ini"
     echo "$*" > "$ANDROID_HOME/started"
     while :; do sleep 0.1; done`,
   );
@@ -74,6 +78,7 @@ it("tests on an emulator of its own and throws it away", () => {
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toContain("1 tests ran on the phone, 0 were skipped");
   expect(readFileSync(join(root, "started"), "utf8")).toContain("-avd phone -port 5556 -no-window");
+  expect(readFileSync(join(root, "config.ini"), "utf8")).toMatch(/^hw\.lcd\.width=1080\n/);
   const calls = readFileSync(join(root, "gradle"), "utf8").trim().split("\n");
   expect(calls).toHaveLength(2);
   expect(calls[1]).toMatch(/^emulator-5556 .*class=org\.openwebmap\.app\.CarMapSurfaceTest#a$/);

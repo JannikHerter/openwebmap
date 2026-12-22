@@ -20,11 +20,11 @@ device=$1
 # its surface. x86_64, as the APK has no 32-bit x86 code and the images can't run ARM code.
 case $device in
   # a small phone on an older Android, like OWM_Phone_API_30 (docs/android.md)
-  phone) image='system-images;android-30;google_apis;x86_64' profile=pixel_5 ;;
+  phone) image='system-images;android-30;google_apis;x86_64' width=1080 height=2340 density=440 ;;
   # A wide screen on the Android the app targets: the panel at the side. Android Studio's small
   # tablet (960 x 600 dp), not the Pixel Tablet: drawn in software, the time the tests take
   # grows with the pixels, and the Pixel Tablet has 1.8 times as many.
-  tablet) image='system-images;android-37.0;google_apis;x86_64' profile=small_tablet ;;
+  tablet) image='system-images;android-37.0;google_apis;x86_64' width=1920 height=1200 density=320 ;;
   *) usage ;;
 esac
 tests=()
@@ -67,9 +67,16 @@ emulator() {
     # the licences are accepted on CI's runners and wherever the app has been built
     "$sdk/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}" </dev/null
   fi
-  echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n "$device" -k "$image" -d "$profile"
-  printf '%s\n' hw.cpu.ncore=2 hw.ramSize=2048 disk.dataPartition.size=6G hw.keyboard=no \
-    >>"$work/avd/$device.avd/config.ini"
+  # The Pixel 5's buttons and sensors for both. The tablet has the same but for its screen, and
+  # the SDK tools on CI's runners don't know it.
+  echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n "$device" -k "$image" -d pixel_5
+  local config="$work/avd/$device.avd/config.ini" setting
+  sed -i '/^skin\./d' "$config"
+  for setting in hw.lcd.width=$width hw.lcd.height=$height hw.lcd.density=$density \
+    hw.cpu.ncore=2 hw.ramSize=2048 disk.dataPartition.size=6G hw.keyboard=no; do
+    sed -i "/^${setting%%=*} *=/d" "$config"
+    echo "$setting" >>"$config"
+  done
   exec "$sdk/emulator/emulator" -avd "$device" -port "$port" -no-window -no-audio \
     -no-boot-anim -no-snapshot -gpu "$gpu"
 }
@@ -99,7 +106,8 @@ waiter=$!
 # whichever ends first: an emulator that has stopped never boots
 if ! wait -n "$waiter" "$emulator" || ! kill -0 "$emulator" 2>/dev/null; then
   echo "The emulator did not start:" >&2
-  tail -n 40 "$work/emulator.log" >&2
+  # without sdkmanager's progress bars
+  tr '\r' '\n' <"$work/emulator.log" | grep -vE '^\[=* *\] |^ *$' | tail -n 40 >&2 || true
   exit 1
 fi
 waiter=""
