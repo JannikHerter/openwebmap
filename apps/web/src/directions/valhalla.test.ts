@@ -139,18 +139,92 @@ it("a remembered fuel-saving setting leaves the moped's 45 km/h profile alone", 
 });
 
 describe("costingOptions on foot", () => {
-  it("a hike allows mountain paths up to its SAC limit, a walk keeps Valhalla's default", () => {
+  it("walks and hikes favour footways, only a hike raises the SAC limit", () => {
     const hike = { ...DEFAULT_ROUTE_OPTIONS, walkType: "hike" as const, hikeDifficulty: 4 };
+    const walking = {
+      use_ferry: 0.5,
+      walkway_factor: 0.75,
+      sidewalk_factor: 0.85,
+      use_tracks: 0.8,
+    };
     expect(costingOptions("pedestrian", hike, false)).toEqual({
-      pedestrian: { use_ferry: 0.5, max_hiking_difficulty: 4, use_tracks: 0.8, use_hills: 0.8 },
+      pedestrian: { ...walking, max_hiking_difficulty: 4, use_hills: 0.8 },
     });
     expect(costingOptions("pedestrian", DEFAULT_ROUTE_OPTIONS, false)).toEqual({
-      pedestrian: { use_ferry: 0.5 },
+      pedestrian: walking,
     });
     // the wheelchair wins: no mountain paths in a wheelchair
     expect(costingOptions("pedestrian", { ...hike, wheelchair: true }, false)).toEqual({
       pedestrian: { use_ferry: 0.5, type: "wheelchair" },
     });
+  });
+});
+
+describe("walking along a busy road", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("goes round the section without a sidewalk and keeps a way through if necessary", async () => {
+    const from: [number, number] = [9, 48];
+    const to: [number, number] = [9.004, 48];
+    const trip = (time: number, lat = 48) => ({
+      summary: { length: 0.3, time },
+      legs: [
+        {
+          shape: encodePolyline([from, [9.002, lat], to], 6),
+          maneuvers: [{ type: 1, street_names: ["Rue du Moulin"] }],
+        },
+      ],
+    });
+    const road = trip(200);
+    const path = (time: number) => trip(time, 48.001);
+    let edge: Record<string, unknown> = { road_class: "secondary", speed_limit: 90 };
+    let detour = path(225);
+    let alternative = road;
+    const asks: Array<{ exclude_locations?: { lon: number }[] }> = [];
+    let checks = 0;
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      if (input.endsWith("/trace_attributes")) {
+        checks++;
+        const at = { use: "road", length: 0.15, ...edge };
+        return Response.json({
+          edges:
+            body.encoded_polyline === road.legs[0]?.shape
+              ? [
+                  { ...at, sidewalk: "left", begin_shape_index: 0, end_shape_index: 1 },
+                  { ...at, sidewalk: "none", begin_shape_index: 1, end_shape_index: 2 },
+                ]
+              : [{ use: "footway", length: 0.3 }],
+        });
+      }
+      asks.push(body);
+      return Response.json(
+        body.exclude_locations
+          ? { trip: detour, alternates: [{ trip: alternative }] }
+          : { trip: road },
+      );
+    });
+    const walk = async () =>
+      (await fetchRoutes([from, to], "pedestrian", DEFAULT_ROUTE_OPTIONS)).map((r) => r.timeS);
+    expect(await walk()).toEqual([225]);
+    expect(asks[1]?.exclude_locations).toHaveLength(1);
+    expect(asks[1]?.exclude_locations?.[0]?.lon).toBeCloseTo(9.003, 6);
+    // the road, the way round and its alternative: the labels take no request of their own
+    expect(checks).toBe(3);
+    detour = road;
+    expect(await walk()).toEqual([200]);
+    expect(asks).toHaveLength(4);
+    alternative = path(240);
+    expect(await walk()).toEqual([240]);
+    // a town street without the tag, and a quiet lane, are no reason to go round
+    for (const quiet of [
+      { road_class: "primary", speed_limit: 50 },
+      { road_class: "unclassified", speed_limit: 100 },
+    ]) {
+      edge = quiet;
+      asks.length = 0;
+      expect(await walk()).toEqual([200]);
+      expect(asks).toHaveLength(1);
+    }
   });
 });
 
@@ -218,6 +292,99 @@ describe("closureSpots", () => {
       }),
     ).toHaveLength(1);
   });
+});
+
+describe("routes around planned closures", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const points: [number, number][] = [
+    [7, 51],
+    [7.1, 51],
+  ];
+  const options = { ...DEFAULT_ROUTE_OPTIONS, avoidPlanned: true };
+  const when = { time: Date.parse("2026-12-10T09:00:00Z"), arriveBy: true };
+  const route = (chosen: RouteOptions = options) =>
+    fetchRoutes(points, "auto", chosen, undefined, when);
+
+  // Each number is the new closures along that pass. The detours take one minute
+  // longer per spot, so the timetable lookup must move with the departure.
+  function answer(closures: number[], failure?: "lookup" | "untimed" | "speed" | "no path") {
+    const calls: string[] = [];
+    const times: string[] = [];
+    let id = 0;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.includes("/events/along?")) {
+        times.push(new URL(url, "https://example.org").searchParams.get("at") ?? "");
+        if (failure === "lookup" && times.length === 2) return new Response(null, { status: 503 });
+        const features = Array.from({ length: closures.shift() ?? 0 }, () => ({
+          properties: { id: ++id, routable: true },
+          geometry: { type: "Point", coordinates: [7 + id / 1000, 51] },
+        }));
+        return Response.json({ features });
+      }
+      if (url.endsWith("/trace_attributes") && failure === "speed")
+        return new Response(null, { status: 503 });
+      if (url.endsWith("/trace_attributes"))
+        return Response.json({ edges: [{ names: ["A 57"], length: 7 }] });
+      const body = JSON.parse(String(init.body));
+      const n = body.exclude_locations?.length ?? 0;
+      const full = body.alternates ? "alternates" : `single ${n}`;
+      calls.push(body.directions_type === "none" ? "summary" : full);
+      if (n && failure === "no path") return Response.json({ error_code: 171 }, { status: 400 });
+      if (calls.length === 2 && failure === "untimed")
+        return Response.json({ error_code: 442 }, { status: 400 });
+      const summary = { length: 7, time: 1200 + n * 60, has_highway: failure === "speed" };
+      const turn = {
+        ...summary,
+        type: 1,
+        instruction: `Drive ${calls.length}`,
+        begin_shape_index: 0,
+        end_shape_index: 1,
+      };
+      const leg = {
+        shape: encodePolyline(points, 6),
+        maneuvers: body.directions_type ? undefined : [turn],
+      };
+      return Response.json({ trip: { legs: [leg], summary } });
+    });
+    return { calls, times };
+  }
+
+  it("checks each detour at its own departure and keeps the last directions and labels", async () => {
+    const { calls, times } = answer([3, 3, 0]);
+    const [found] = await route();
+    expect(calls).toEqual(["summary", "single 3", "single 6"]);
+    expect(times.map((t) => t.slice(11, 16))).toEqual(["08:40", "08:37", "08:34"]);
+    expect(found).toMatchObject({
+      departAt: when.time - 1_560_000,
+      plannedAvoided: 6,
+      maneuvers: [{ instruction: "Drive 3" }],
+      via: ["A57"],
+    });
+  });
+
+  it.each([
+    { reports: [0], expected: ["summary", "alternates"] },
+    { reports: [1, 1, 1], expected: ["summary", "single 1", "single 2", "single 3"] },
+    { reports: [1, 20], expected: ["summary", "single 1", "single 20"] },
+  ])("still asks for the final route with $reports new closures", async ({ reports, expected }) => {
+    const { calls } = answer(reports);
+    await route();
+    expect(calls).toEqual(expected);
+  });
+
+  it.each(["lookup", "speed", "untimed", "no path"] as const)(
+    "keeps the normal retry and warnings after a detour problem (%s)",
+    async (failure) => {
+      const { calls } = answer([1, 0], failure);
+      const speeds = failure === "speed" ? { auto: 180 } : {};
+      const [found] = await route({ ...options, speeds });
+      expect(calls).toHaveLength(failure === "untimed" || failure === "no path" ? 4 : 3);
+      expect(found?.maneuvers[0]?.instruction).toBe(`Drive ${calls.length}`);
+      expect(found?.plannedAvoided).toBe(failure === "no path" ? "impossible" : 1);
+      expect(!!found?.plannedIncomplete).toBe(failure === "lookup");
+      expect(found?.timeRestricted).toBeFalsy();
+    },
+  );
 });
 
 describe("smoothHeights", () => {
@@ -665,7 +832,7 @@ describe("fetchRoutes: returning to a mode", () => {
       const onReusable = vi.fn();
       const shown = await fetchRoutes(
         points,
-        problem === "driving" ? "auto" : "pedestrian",
+        problem === "driving" ? "auto" : problem === "aborted" ? "bicycle" : "pedestrian",
         DEFAULT_ROUTE_OPTIONS,
         controller.signal,
         undefined,
@@ -882,9 +1049,9 @@ describe("fetchRoutes: wheelchair alternatives", () => {
       const body = JSON.parse(init.body as string) as Body;
       bodies.push(body);
       const factor = body.costing_options.pedestrian.walkway_factor;
-      // along footpaths: step-free; along streets: over steps
+      // favouring footpaths: step-free; favouring sidewalks: over steps
       if (factor === 0.6) return new Response(JSON.stringify({ trip: muenster.weighed[0]?.trip }));
-      if (factor === 1.5)
+      if (body.costing_options.pedestrian.sidewalk_factor === 0.6)
         return new Response(JSON.stringify({ trip: stepped(muenster.weighed[1]?.trip as Trip) }));
       // a spot left out (the route has no steps to go round): an answer that can't be read
       if (body.exclude_locations?.length && main === muenster.trip)
@@ -1363,6 +1530,63 @@ describe("personal route speeds", () => {
       expect(unchanged?.timeS).toBe(255);
     }
   });
+  it("overlaps a bounded number of stops and applies late matches to the right turns", async () => {
+    const points: [number, number][] = [0, 1, 2, 3].map((lat) => [0, lat]);
+    const legs = points.slice(1).map((_, i) => ({
+      shape: encodePolyline(points.slice(i, i + 2), 6),
+      maneuvers: [{ length: 111, time: 4000 }],
+    }));
+    const release = new Map<number, () => void>();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/route"))
+        return Response.json({
+          trip: { summary: { has_highway: true, length: 333, time: 12000 }, legs },
+        });
+      const body = JSON.parse(String(init.body));
+      const lat = decodePolyline(body.encoded_polyline, 6)[0]?.[1] ?? -1;
+      if (body.date_time) await new Promise<void>((done) => release.set(lat, done));
+      const speeds = { no_flow: lat === 2 ? 90 : 100, current_flow: lat === 1 ? 50 : undefined };
+      return Response.json({ edges: [{ ...road, length: 111, speeds_non_faded: speeds }] });
+    });
+    const routes = fetchRoutes(points, "auto", options);
+    await vi.waitFor(() => expect([...release.keys()]).toEqual([0, 1]));
+    release.get(1)?.();
+    await vi.waitFor(() => expect(release.has(2)).toBe(true));
+    release.get(2)?.();
+    release.get(0)?.();
+    const [route] = await routes;
+    expect(route?.maneuvers.map((m) => m.timeS)).toEqual([2224, 4000, 1780]);
+    expect(route?.timeS).toBe(8004);
+    expect(route?.baselineTimeS).toBe(6228);
+  });
+
+  it.each([
+    ["a stop preview while driving", undefined, 1],
+    ["a planned trip", { time: Date.UTC(2030, 0, 1), arriveBy: false }, 4],
+  ])("bounds the matches of %s", async (_, when, atOnce) => {
+    const points: [number, number][] = [0, 1, 2, 3, 4, 5, 6].map((lat) => [0, lat]);
+    const legs = points.slice(1).map((_, i) => ({
+      shape: encodePolyline(points.slice(i, i + 2), 6),
+      maneuvers: [{ length: 111, time: 4000 }],
+    }));
+    let running = 0;
+    let most = 0;
+    let asked = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/route"))
+        return Response.json({
+          trip: { summary: { has_highway: true, length: 666, time: 24000 }, legs },
+        });
+      asked++;
+      most = Math.max(most, ++running);
+      await new Promise((done) => setTimeout(done));
+      running--;
+      return Response.json({ edges: [{ ...road, length: 111 }] });
+    });
+    await fetchLiveRoute(points, "auto", options, undefined, when);
+    expect([asked, most]).toEqual([6, atOnce]);
+  });
+
   it.each(["live", "baseline"])(
     "recovers error 443 and skips delay for a partial %s match",
     async (partial) => {

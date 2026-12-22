@@ -1,10 +1,13 @@
 package org.openwebmap.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 import org.openwebmap.app.core.offline.search.SearchParams
@@ -67,6 +70,33 @@ class OfflineSearchRegionsTest {
     }
 
     @Test
+    fun `a preview must match the object, the linked article and the requested language`() {
+        val regions = OfflineSearchRegions({ installed }, { fixture })
+        val church = Place(
+            "W29274390", "Stiftskirche St. Georg", LngLat(9.056, 48.5201), osmType = "way", osmId = 29274390,
+            tags = mapOf("wikidata" to "Q875952", "wikipedia" to "de:Stiftskirche (Tübingen)"),
+        )
+        for (language in listOf("en", "de")) {
+            val text = checkNotNull(regions.preview(church, language)).description
+            assertEquals(regions.description(church, language), text)
+            assertEquals(language, text.lang)
+        }
+        assertNull(regions.preview(church.copy(osmId = 1), "de"))
+        assertNull(regions.preview(church.copy(osmType = "node"), "de"))
+        assertNull(regions.preview(church.copy(tags = church.tags + ("wikidata" to "Q1")), "de"))
+        assertNull(regions.preview(church.copy(tags = emptyMap()), "de"))
+        // The ordinary offline fallback can still offer an English article in the French UI.
+        assertNull(regions.preview(church, "fr"))
+        assertEquals("en", regions.description(church, "fr")?.lang)
+        // an update of the same build adds its extra places: another record, the same index
+        installed = listOf(region.copy(poisBytes = 5))
+        assertEquals("de", regions.preview(church, "de")?.description?.lang)
+        assertEquals("de", regions.description(church, "de")?.lang)
+        installed = emptyList()
+        assertNull(regions.preview(church, "de"))
+    }
+
+    @Test
     fun `the place card's text opens only the indexes of the regions the place is in`() {
         val far = region.copy(id = "far", bbox = listOf(6.8, 50.85, 7.1, 51.05))
         // the far region's file would fail to open: it must not be tried
@@ -124,6 +154,9 @@ class OfflineSearchRegionsTest {
         installed = listOf(texts, region)
         val dropped = ArrayList<OfflineRegion>()
         val third = OfflineSearchRegions({ installed }, { if (it.id == "texts") badText else fixture }, onDamaged = { dropped += it })
+        // A speculative read can skip damage, but may not delete a download.
+        assertEquals(region, third.preview(church.copy(tags = mapOf("wikidata" to "Q875952")), "de")?.region)
+        assertTrue(dropped.isEmpty())
         assertTrue(third.description(church, "de") != null)
         assertEquals(listOf(texts), dropped)
     }

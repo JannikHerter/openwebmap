@@ -1,4 +1,4 @@
-import type { Position } from "@openwebmap/shared";
+import { packShape, toPositions } from "./polyline.ts";
 import type { MatchedEdge, MatchResult } from "./valhalla.ts";
 
 /**
@@ -18,8 +18,6 @@ export interface PackedMatch {
   points: number;
   lengthM: number;
 }
-
-const SHAPE_FACTOR = 1e6;
 
 /** Road classes and uses: a handful of distinct strings, shared by all packed matches. */
 const names: string[] = [];
@@ -74,19 +72,7 @@ export function packMatch(m: MatchResult): PackedMatch | undefined {
     i32[4 * k + 2] = e.beginShapeIndex;
     i32[4 * k + 3] = e.endShapeIndex;
   }
-  const s = edges * 4;
-  for (let k = 0; k < points; k++) {
-    const p = m.shape[k] as Position;
-    // -0 would come back as 0 (Int32Array has no negative zero)
-    if (p.length !== 2 || Object.is(p[0], -0) || Object.is(p[1], -0)) return undefined;
-    const x = Math.round(p[0] * SHAPE_FACTOR);
-    const y = Math.round(p[1] * SHAPE_FACTOR);
-    // exactly what decoding Valhalla's polyline gave (an integer divided by 1e6), or nothing
-    if (!isInt32(x) || !isInt32(y) || x / SHAPE_FACTOR !== p[0] || y / SHAPE_FACTOR !== p[1])
-      return undefined;
-    i32[s + 2 * k] = x;
-    i32[s + 2 * k + 1] = y;
-  }
+  if (!packShape(m.shape, i32.subarray(edges * 4))) return undefined;
   return { buf, edges, points, lengthM: m.lengthM };
 }
 
@@ -124,12 +110,6 @@ export function unpackMatch(p: PackedMatch): MatchResult {
     edge.endShapeIndex = i32[4 * k + 3] as number;
     edges[k] = edge;
   }
-  const s = p.edges * 4;
-  const shape: Position[] = new Array(p.points);
-  for (let k = 0; k < p.points; k++)
-    shape[k] = [
-      (i32[s + 2 * k] as number) / SHAPE_FACTOR,
-      (i32[s + 2 * k + 1] as number) / SHAPE_FACTOR,
-    ];
+  const shape = toPositions(i32.subarray(p.edges * 4));
   return { edges, shape, lengthM: p.lengthM };
 }

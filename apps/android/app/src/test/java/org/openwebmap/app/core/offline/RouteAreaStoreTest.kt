@@ -99,6 +99,28 @@ class RouteAreaStoreTest {
     }
 
     @Test
+    fun `a local name follows its area across trips but expires with it`() = runTest {
+        serve(ehingen)
+        serve(trips[1])
+        val store = store()
+        store.prepare(ehingen, emptyList())
+        val first = store.areas.value.single()
+        clock += day
+        store.prepare(trips[1], emptyList())
+        assertTrue(store.rename(first.region, "  Back roads  "))
+        assertEquals(first.usedAtMs, store.areas.value.last().usedAtMs)
+        assertEquals("", store.areas.value.first().region.localName)
+
+        val again = store()
+        clock += day
+        again.prepare(ehingen.reversed(), emptyList())
+        assertEquals("Back roads", again.areas.value.first().region.localName)
+        clock += AREA_KEEP_MS + day
+        again.prepare(ehingen, emptyList())
+        assertEquals("", again.areas.value.single().region.localName)
+    }
+
+    @Test
     fun `on mobile data it is offered with its size, and downloaded only on a yes`() = runTest {
         serve(ehingen)
         unmetered = false

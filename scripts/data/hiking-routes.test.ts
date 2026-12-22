@@ -1,3 +1,8 @@
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { decodePolyline } from "../../packages/shared/src/polyline.ts";
 import { chain, lengthOf, type Point, routeOf } from "./hiking-routes.ts";
@@ -58,6 +63,34 @@ describe("routeOf", () => {
   const feature = (properties: Record<string, unknown>, parts: Point[][]) => ({
     properties,
     geometry: { type: "MultiLineString", coordinates: parts },
+  });
+  it("writes one row per line in a JSON array, keeping the first copy on a border", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "hiking-routes-"));
+    try {
+      const input = join(dir, "in.geojsonl");
+      const output = join(dir, "out.json");
+      const first = feature({ osm_id: 1, route: "hiking", name: "Weg\u2028三\nΔ" }, [piece(0, 7)]);
+      const other = feature({ osm_id: 2, route: "foot", ref: "P" }, [piece(1, 8)]);
+      const duplicate = feature({ osm_id: 1, route: "hiking", ref: "later" }, [piece(0, 9)]);
+      await writeFile(input, [first, duplicate, other].map((r) => JSON.stringify(r)).join("\n"));
+      const build = () =>
+        execFileSync(
+          process.execPath,
+          [fileURLToPath(new URL("./hiking-routes.ts", import.meta.url)), input, output],
+          { stdio: "pipe" },
+        );
+      build();
+      const rows = [routeOf(first), routeOf(other)];
+      const json = await readFile(output, "utf8");
+      expect(json).toBe(`{"routes":[\n${rows.map((r) => JSON.stringify(r)).join(",\n")}\n]}`);
+      // Failing after a partial write keeps the complete file available for reloads.
+      await writeFile(input, `${JSON.stringify(first)}\n{bad`);
+      expect(build).toThrow();
+      expect(await readFile(output, "utf8")).toBe(json);
+      await expect(readFile(`${output}.tmp`)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
   it("makes a hiking route one encoded line with its name, ref and network", () => {
     const route = routeOf(

@@ -45,9 +45,10 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ChargeLocation
 import org.openwebmap.app.core.api.ChargePrice
 import org.openwebmap.app.core.api.PARKING_SOURCES
+import org.openwebmap.app.core.api.REGION_ZONE
 import org.openwebmap.app.core.api.ParkingSite
 import org.openwebmap.app.core.api.ParkingTypical
-import org.openwebmap.app.core.api.PoolOccupancy
+import org.openwebmap.app.core.api.VenueOccupancy
 import org.openwebmap.app.core.api.WeeklyOccupancy
 import org.openwebmap.app.core.api.Usual
 import org.openwebmap.app.core.api.formatChargePrice
@@ -59,6 +60,7 @@ import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import org.openwebmap.app.core.text.Ago
@@ -249,30 +251,32 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null)
 }
 
 @Composable
-fun PoolInfo(pool: PoolOccupancy, nowMs: Long) {
-    Column(Modifier.fillMaxWidth().testTag("poolInfo")) {
-        LiveHeader(stringResource(R.string.poolBusyness))
-        pool.live?.let { reading ->
+fun VenueBusyness(venue: VenueOccupancy, nowMs: Long) {
+    val locale = LocalConfiguration.current.locales[0]
+    Column(Modifier.fillMaxWidth().testTag("venueBusyness")) {
+        LiveHeader(stringResource(R.string.venueBusyness))
+        venue.live?.let { reading ->
+            val count = stringResource(R.string.venueCount, NumberFormat.getIntegerInstance(locale).format(reading.count))
             Text(
-                stringResource(R.string.poolLevel, reading.level, reading.count),
+                reading.level?.let { "${stringResource(R.string.venueLevel, it.value, it.of)} · $count" } ?: count,
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 fontWeight = FontWeight.SemiBold,
             )
             formatAgo(reading.updated, nowMs)?.let { SmallNote(stringResource(R.string.chargingReported, it)) }
         }
-        SmallNote(stringResource(R.string.poolSource))
-        pool.typical?.let {
-            UsualOccupancy(it, nowMs, pool.currentHourCount(nowMs), null, percent = false)
+        SmallNote("${stringResource(R.string.chargingSource)}: ${venue.source} · ${stringResource(R.string.venueSensorNote)}")
+        venue.typical?.let {
+            UsualOccupancy(it, nowMs, venue.currentHourCount(nowMs), null, percent = false, zone = venue.zone)
         }
     }
 }
 
-/** One scale across weekdays. Pool counts can exceed 100 and have no capacity denominator. */
+/** One scale across weekdays. Counts of people can exceed 100 and have no capacity denominator. */
 @Composable
-private fun UsualOccupancy(typical: WeeklyOccupancy, nowMs: Long, live: Int?, verdict: Usual?, percent: Boolean) {
+private fun UsualOccupancy(typical: WeeklyOccupancy, nowMs: Long, live: Int?, verdict: Usual?, percent: Boolean, zone: ZoneId = REGION_ZONE) {
     val range = hourRange(typical) ?: return
     val locale = LocalConfiguration.current.locales[0]
-    val today = weekHour(nowMs)
+    val today = weekHour(nowMs, zone)
     var day by rememberSaveable(typical.id) { mutableIntStateOf(today.day) }
     var picking by remember { mutableStateOf(false) }
     val dayNames = remember(locale) { DayOfWeek.entries.map { it.getDisplayName(TextStyle.FULL_STANDALONE, locale).replaceFirstChar { c -> c.titlecase(locale) } } }
@@ -294,7 +298,7 @@ private fun UsualOccupancy(typical: WeeklyOccupancy, nowMs: Long, live: Int?, ve
 
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("usualOccupancy")) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(if (percent) R.string.parkingUsual else R.string.poolUsual), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(if (percent) R.string.parkingUsual else R.string.venueUsual), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
             val dayLabel = "${stringResource(R.string.parkingUsualDay)}: ${dayNames[day]}"
             Box {
                 TextButton(onClick = { picking = true }, modifier = Modifier.semantics { contentDescription = dayLabel }) { Text(dayNames[day]) }

@@ -157,6 +157,10 @@
     <string name="movePoint">Déplacer %1$s</string>
     <string name="moveUp">Monter</string>
     <string name="myLocation">Votre position</string>
+    <string name="shareLocationOnce">Partager cette position une fois</string>
+    <string name="lookupLocationAddress">Rechercher l’adresse sur le serveur</string>
+    <string name="nearbyAddress">Adresse à proximité\n%1$s</string>
+    <string name="noNearbyAddress">Aucune adresse à proximité disponible.</string>
     <string name="plusCode">Plus Code</string>
     <string name="copyPlusCode">Copier le Plus Code</string>
     <string name="plusCodeCopied">Plus Code copié</string>
@@ -165,6 +169,11 @@
     <string name="navigationRunning">Navigation en cours</string>
     <string name="noLocalVoice">Pas de guidage vocal : cet appareil n\'a pas de voix pour cette langue qui fonctionne sans Internet. Installez-en une dans les paramètres de synthèse vocale.</string>
     <string name="noLocalVoiceShort">Pas de voix pour cette langue sur le téléphone</string>
+    <string name="placePronunciation">Prononciation · %1$s</string>
+    <string name="playPlaceName">Écouter le nom</string>
+    <string name="playPlaceAddress">Écouter l’adresse</string>
+    <string name="stopPronunciation">Arrêter</string>
+    <string name="placeVoiceError">Lecture impossible. Dans les paramètres de synthèse vocale, vérifiez qu’une voix hors connexion est installée pour cette langue.</string>
     <string name="noResults">Aucun résultat</string>
     <string name="noRoute">Aucun itinéraire trouvé.</string>
     <string name="noSavedPlaces">Pas encore de lieux enregistrés.</string>
@@ -201,6 +210,8 @@
     <string name="offlineWifiRequired">Téléchargement arrêté. Utilisez un Wi-Fi sans limite de données ou désactivez « Wi-Fi uniquement ».</string>
     <string name="offlineModeOff">Mode hors ligne désactivé</string>
     <string name="offlineModeHint">Cartes et itinéraires depuis l\'appareil, même connecté. Les trajets hors de ses régions sont toujours demandés à votre serveur.</string>
+    <string name="regionUpdates">Tenir les régions à jour</string>
+    <string name="regionUpdatesHint">Vérifier chaque jour sur votre serveur les mises à jour des régions téléchargées. Uniquement en charge, sur un réseau sans limite de données et avec assez d’espace. En pause en mode hors ligne. Les zones que vous avez choisies ne sont pas mises à jour.</string>
     <string name="offlineNoMapHere">Hors ligne : aucune région téléchargée ne couvre cette partie de la carte.</string>
     <string name="offlineNoneInstalled">Aucune région téléchargée.</string>
     <string name="offlineNoRegions">Ce serveur ne propose pas de régions hors ligne.</string>
@@ -216,7 +227,10 @@
     <string name="routeArea">Zone autour d\'un itinéraire</string>
     <string name="routeAreaKept">%1$s · gardée jusqu\'au %2$s</string>
     <string name="routeAreaFailed">Interrompu. Reprend pendant le trajet dès le retour de la connexion.</string>
-    <string name="routeAreaDelete">Supprimer la zone autour d\'un itinéraire</string>
+    <string name="offlineRename">Renommer %1$s</string>
+    <string name="offlineName">Nom sur cet appareil</string>
+    <string name="offlineNameHint">Laissez ce champ vide pour utiliser « %1$s ».</string>
+    <string name="offlineRenameFailed">Impossible d’enregistrer le nom. Réessayez.</string>
     <string name="openingHours">Horaires d\'ouverture</string>
     <string name="openNow">Ouvert</string>
     <string name="openAt">Ouvert à…</string>
@@ -240,6 +254,7 @@
     <string name="busBay">Quai %1$s</string>
     <string name="busBayChanged">Quai %1$s (modifié)</string>
     <string name="readMoreAt">Plus sur %1$s</string>
+    <string name="downloadedCopy">Copie téléchargée</string>
     <string name="recent">Récents</string>
     <string name="recentCleared">Lieux récents effacés</string>
     <string name="recenter">Recentrer</string>
@@ -269,6 +284,7 @@
     <string name="savedPlaces">Lieux enregistrés</string>
     <string name="searchError">La recherche n\'est pas disponible pour le moment.</string>
     <string name="searchOfflineHint">Hors ligne : résultats des régions téléchargées</string>
+    <string name="searchRegionsPending">Résultats des régions téléchargées · Recherche en ligne en cours…</string>
     <string name="searchPlaceholder">Rechercher un lieu ou une adresse</string>
     <string name="searching">Recherche…</string>
     <string name="server">Serveur</string>
@@ -293,6 +309,14 @@
     <string name="skyThunder">orages</string>
     <string name="speedLimit">Limitation à %1$s km/h</string>
     <string name="spokenMetres">%1$s mètres</string>
+    <string name="distanceUnits">Unités de distance</string>
+    <string name="kilometres">Kilomètres</string>
+    <string name="miles">Miles</string>
+    <string name="spokenFeet">%1$s pieds</string>
+    <string name="spokenKilometre">%1$s kilomètre</string>
+    <string name="spokenKilometres">%1$s kilomètres</string>
+    <string name="spokenMile">%1$s mile</string>
+    <string name="spokenMiles">%1$s miles</string>
     <string name="start">Démarrer</string>
     <string name="startSimulated">Démarrer (simulé)</string>
     <string name="stayOn">Restez à bord</string>
@@ -306,6 +330,9 @@
     <string name="stopReached">Étape atteinte : %1$s</string>
     <string name="stopsBetween">%1$s arrêts</string>
     <string name="stopsBetweenOne">1 arrêt</string>
+    <string name="transitManySeats">2ᵉ classe au départ · Nombreuses places assises prévues</string>
+    <string name="transitFewSeats">2ᵉ classe au départ · Peu de places assises prévues</string>
+    <string name="transitStandingOnly">2ᵉ classe au départ · Uniquement des places debout prévues</string>
     <string name="supermarket">Supermarchés</string>
     <string name="swap">Inverser départ et destination</string>
     <string name="refreshRoute">Actualiser l’itinéraire</string>
@@ -473,7 +500,7 @@
     <string name="optimizeStops">Optimiser les étapes</string>
     <string name="optimizing">Optimisation…</string>
     <string name="optimizeFailed">Les étapes n\'ont pas pu être optimisées.</string>
-    <string name="evRange">Voiture électrique : autonomie (km)</string>
+    <string name="evRange">Voiture électrique : autonomie (%1$s)</string>
     <string name="evStops">Arrêts de recharge</string>
     <string name="evNeedsCharging">Plus long que l\'autonomie</string>
     <string name="evStopsN">Arrêts de recharge : %1$s</string>
@@ -561,10 +588,11 @@
     <string name="chargingAdHoc">Sans abonnement</string>
     <string name="chargingPerSession">%1$s par session</string>
     <string name="chargingChecked">vérifié %1$s</string>
-    <string name="poolBusyness">Affluence à la piscine</string>
-    <string name="poolLevel">Niveau %1$d sur 4 · Comptage %2$d</string>
-    <string name="poolUsual">Fréquentation habituelle par heure</string>
-    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Les capteurs peuvent compter une personne plusieurs fois, même en dehors des heures d’ouverture au public.</string>
+    <string name="venueBusyness">Affluence</string>
+    <string name="venueLevel">Niveau %1$d sur %2$d</string>
+    <string name="venueCount">Comptage %1$s</string>
+    <string name="venueUsual">Fréquentation habituelle par heure</string>
+    <string name="venueSensorNote">Les capteurs peuvent compter une personne plusieurs fois, même en dehors des heures d’ouverture.</string>
     <string name="parkingLive">Places libres maintenant</string>
     <string name="parkingFreeOneOf">1 place libre sur %1$s</string>
     <string name="parkingFreeOf">%1$s places libres sur %2$s</string>
@@ -780,6 +808,13 @@
     <string name="pinRoute">Ajouter l’itinéraire à l’écran d’accueil</string>
     <string name="pinRouteFailed">Ce raccourci est indisponible.</string>
     <string name="tripTools">Outils de trajet</string>
+    <string name="getRide">Demander une course</string>
+    <string name="rideDetails">Départ · %1$s\n\nDestination · %2$s</string>
+    <string name="ridePrivacy">L’appli choisie reçoit ces noms et coordonnées. Vérifiez le prix et confirmez la course dans cette appli.</string>
+    <string name="rideUber">Ouvrir l’appli Uber</string>
+    <string name="rideShare">Partager la demande</string>
+    <string name="rideRequest">Pourriez-vous m’emmener ?\n\n%1$s</string>
+    <string name="rideUnavailable">Impossible d’ouvrir cette appli. Essayez une autre option.</string>
     <string name="roundTrip">Boucle</string>
     <string name="roundTripLength">Longueur de la boucle</string>
     <string name="roundTripPlan">Planifier une boucle</string>
@@ -798,7 +833,7 @@
     <string name="trackNotShared">Les liens partagés ne contiennent que le départ et l\'arrivée.</string>
     <string name="trackClear">Arrêter</string>
     <string name="trackInvalid">Ce fichier ne contient pas de trace GPX utilisable.</string>
-    <string name="trackTooLong">Les traces jusqu\'à 195 km peuvent être suivies.</string>
+    <string name="trackTooLong">Les traces jusqu\'à %1$s peuvent être suivies.</string>
     <string name="trackStart">Début de la trace</string>
     <string name="trackEnd">Fin de la trace</string>
     <string name="junctionsCycling">Points-nœuds vélo</string>
@@ -1047,4 +1082,14 @@
     <string name="updateCheckHint">Demande à %1$s environ une fois par jour si une version plus récente existe</string>
     <string name="updateInstall">Mettre à jour vers %1$s</string>
     <string name="updateInstallReady">Installer %1$s</string>
+    <string name="offlinePickArea">Choisir une zone</string>
+    <string name="offlineBoxName">Zone · %1$.3f°, %2$.3f°</string>
+    <string name="offlineBoxHint">Faites glisser la carte sous le cadre. Ajustez sa taille par cases entières.</string>
+    <string name="offlineBoxWidth">Largeur · %1$s</string>
+    <string name="offlineBoxHeight">Hauteur · %1$s</string>
+    <string name="offlineBoxIncludes">Carte, navigation et itinéraires en voiture, à vélo et à pied dans la zone. Sans recherche hors ligne, lieux supplémentaires, transports en commun ni trafic en direct.</string>
+    <string name="offlineBoxCost">Jusqu’à %1$s à télécharger\n%2$s sur ce téléphone</string>
+    <string name="offlineBoxUnavailable">Zone indisponible. Vérifiez la connexion ou déplacez le cadre.</string>
+    <string name="offlineBoxSaved">Cette zone est déjà sur ce téléphone.</string>
+    <string name="offlineBoxStored">%1$s · carte et itinéraires, sans recherche</string>
 </resources>

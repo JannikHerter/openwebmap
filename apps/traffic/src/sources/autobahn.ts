@@ -11,9 +11,9 @@ import { lineLengthM, thinLine } from "../polyline.ts";
 import { parseSchedule, scheduleActive } from "../schedule.ts";
 import { connectedParts, splitFlow } from "../valhalla.ts";
 import {
-  compactFlow,
   type EdgeSpeed,
   emptySnapshot,
+  flowCompactor,
   mapConcurrent,
   type SourceContext,
   type SourceSnapshot,
@@ -268,6 +268,7 @@ async function applyToRouting(
   );
 
   let matchErrors = 0;
+  const compactFlow = flowCompactor();
   let lastError = "";
   await mapConcurrent(relevant, 4, async (event) => {
     const coords = thinLine((event.geometry as LineStringGeometry).coordinates, 15);

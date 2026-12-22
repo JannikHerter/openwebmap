@@ -256,7 +256,7 @@ function poolSpecs(country: Country): PoolSpec[] {
 }
 
 /** Keeps the `k` items with the largest keys (a min-heap). */
-class TopK<T> {
+export class TopK<T> {
   k: number;
   keys: number[] = [];
   items: T[] = [];
@@ -681,7 +681,7 @@ class Generator {
   }
 }
 
-function expectedOf(d: DumpPlace): ExpectedPlace {
+export function expectedOf(d: DumpPlace): ExpectedPlace {
   const p: ExpectedPlace = { lon: d.centroid[0], lat: d.centroid[1] };
   if (d.object_type) p.osm_type = d.object_type;
   if (d.object_id !== undefined) p.osm_id = d.object_id;

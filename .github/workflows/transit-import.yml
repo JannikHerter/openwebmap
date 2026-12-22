@@ -46,6 +46,7 @@ on:
       - scripts/data/transit-lock.sh
       - scripts/data/transit-motis/*.patch
       - scripts/data/transit-prepare-feed.py
+      - scripts/data/transit-occupancy.py
       - scripts/data/upload-transit.sh
 
 permissions:

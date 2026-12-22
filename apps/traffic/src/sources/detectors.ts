@@ -3,7 +3,7 @@ import { distanceM } from "@openwebmap/shared/geo";
 import type { Matcher } from "../matcher.ts";
 import { distanceToLineM } from "../polyline.ts";
 import type { MatchedEdge, MatchResult } from "../valhalla.ts";
-import { compactFlow, emptySnapshot, mapConcurrent, type SourceSnapshot } from "./types.ts";
+import { emptySnapshot, flowCompactor, mapConcurrent, type SourceSnapshot } from "./types.ts";
 
 /**
  * Point detectors (loops, magnetometers) on motorway carriageways: Meten-in-Vlaanderen and
@@ -257,6 +257,7 @@ export async function detectorSnapshot(
   budget = { remaining: MATCH_BUDGET_PER_POLL },
 ): Promise<SourceSnapshot & { matchErrors: number; pending: number }> {
   const snapshot = { ...emptySnapshot(), matchErrors: 0, pending: 0 };
+  const compactFlow = flowCompactor();
   const detectors = all.map((d): Detector => {
     const age = now - Date.parse(d.measuredAt ?? "");
     if (d.speedKph === undefined || age <= MAX_VALUE_AGE_MS) return d;

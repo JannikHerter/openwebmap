@@ -15,7 +15,7 @@ import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds } from "./api.ts";
+import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds, refreshFlow } from "./api.ts";
 import { type FlowData, flowChange, joinFlow, needsNewShapes } from "./flow.ts";
 import { compactTransfer, packedFlow } from "./flowTransfer.ts";
 import { snapToGrid } from "./grid.ts";
@@ -404,8 +404,10 @@ function contains(
   );
 }
 
-export function TrafficLayer({ visible }: { visible: boolean }) {
+export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving3d: boolean }) {
   const map = useMap();
+  const driving = useRef(driving3d);
+  driving.current = driving3d;
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const populated = useRef(new Set<keyof typeof layers>());
@@ -504,6 +506,16 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
         b.getEast(),
         b.getNorth(),
       ];
+      // The pitched driving camera sees to the horizon. A turn would throw away
+      // even an in-flight request. Keep the nearest kilometre in every direction
+      // covered by the padded 4 km box below, independent of heading.
+      if (driving.current && zoom >= 15 && map.getPitch() > 60) {
+        const { lng, lat } = map.getCenter();
+        view[0] = lng - 0.015;
+        view[1] = lat - 0.009;
+        view[2] = lng + 0.015;
+        view[3] = lat + 0.009;
+      }
       // Skip when the view is still inside what we loaded (e.g. the navigation camera moving
       // every second) and the data is fresh; refetch on leaving it or crossing a zoom band.
       const inLoaded = loaded && loaded.band === band && contains(loaded.bbox, view);
@@ -578,12 +590,13 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
             decoded = undefined;
             return { shapesAt: now };
           }
-          const [cachedShapes, speeds] = await Promise.all([
+          const [cachedShapes, cachedSpeeds] = await Promise.all([
             keep?.flow?.shapes ?? fetchFlowShapes(bbox, atZoom, signal),
             fetchFlowSpeeds(bbox, atZoom, signal),
           ]);
           if (signal.aborted) return { shapesAt: now };
           let shapes = cachedShapes;
+          let speeds = cachedSpeeds;
           let shapesAt = keep?.shapesAt ?? now;
           // Don't unpack a restored grid just to compare identical speeds. Check
           // the actual source too: another request may have drawn only its roads.
@@ -594,12 +607,13 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
             if (current && current.shapes === shapes.text && current.speeds === speeds.text)
               return { shapesAt, flow: { ...keep.flow, speeds } };
           }
-          const live: FlowSpeedsResponse = JSON.parse(speeds.text);
+          let live: FlowSpeedsResponse = JSON.parse(speeds.text);
           if (needsNewShapes(shapesOf(shapes), live)) {
             recent.clear();
-            shapes = await fetchFlowShapes(bbox, atZoom, signal, true);
+            ({ shapes, speeds } = await refreshFlow(bbox, atZoom, speeds, signal));
+            live = JSON.parse(speeds.text);
             shapesAt = now;
-            // Still different after revalidation? Draw what can be joined as usual,
+            // Still sites without a shape after revalidation? Draw what can be joined as usual,
             // but never restore an incomplete result on a later move.
             if (!signal.aborted && needsNewShapes(shapesOf(shapes), live)) shapes.until = 0;
           }

@@ -13,6 +13,7 @@
 - [data-sources/transit.md](data-sources/transit.md) — timetables, realtime, bike and scooter sharing (GBFS), fares (yearly upkeep)
 - [data-sources/charging.md](data-sources/charging.md) — EV charging, charging stops on long drives
 - [data-sources/parking.md](data-sources/parking.md) — car park occupancy
+- [data-sources/occupancy.md](data-sources/occupancy.md) — how busy other places are, from operators' open counts
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles, outlines of selected places

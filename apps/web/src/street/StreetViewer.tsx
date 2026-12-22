@@ -2,6 +2,7 @@ import type { StreetPicture, StreetPictureRef, StreetPictureResponse } from "@op
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t } from "../lib/i18n.ts";
@@ -187,6 +188,7 @@ function WalkRing({
   disabled: boolean;
   onWalk: (way: Way) => void;
 }) {
+  const { formatShortDistance } = useDistances();
   if (!ways.length) return null;
   return (
     <div className="street-ring">
@@ -198,7 +200,7 @@ function WalkRing({
           style={{ transform: `rotate(${w.bearing - yaw}deg) translateY(-54px)` }}
           aria-label={t("streetWalk", {
             dir: t(COMPASS[compassPoint(w.bearing)] as MessageKey),
-            m: Math.max(1, Math.round(w.distance)),
+            distance: formatShortDistance(Math.max(1, Math.round(w.distance))),
           })}
           disabled={disabled}
           onClick={() => onWalk(w)}

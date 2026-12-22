@@ -1,6 +1,6 @@
 import type * as maplibregl from "maplibre-gl";
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
-import { formatDistance } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { cumulative, pointAlong } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
@@ -16,6 +16,7 @@ const H = 72;
  * crosshair with distance + height and a marker at that point on the map.
  */
 export function ElevationChart({ route }: { route: Route }) {
+  const { formatDistance } = useDistances();
   const profile = route.elevation;
   const map = useMap();
   const [hover, setHover] = useState<number | undefined>();

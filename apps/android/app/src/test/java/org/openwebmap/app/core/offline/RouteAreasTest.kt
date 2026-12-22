@@ -14,6 +14,29 @@ class RouteAreasTest {
     private val luxembourg = LngLat(6.1, 49.6)
 
     @Test
+    fun `a picked rectangle snaps to whole cells and survives a restart without becoming a temporary route area`() {
+        val munich = LngLat(11.57, 48.14)
+        val box = OfflineBox.around(munich)
+        assertEquals("h1xa", cellsName(box.cells))
+        assertEquals(box, box.resize(columns = 2).resize(columns = 1))
+        assertEquals(BBox(11.5, 48.0, 11.75, 48.25), box.bounds)
+        val json = """{"built":"20499b179c1f53b7","bbox":[11.5,48,11.75,48.25],"cells":1,"mapBytes":11263549,"routingBytes":114493440,"routingGzBytes":45116701}"""
+        val region = box.region(json, "Munich")!!
+        assertEquals(56_380_250L, region.mapBytes + region.routingGzBytes)
+        assertEquals(125_756_989L, region.bytes)
+        assertFalse(region.searchReadable)
+        assertFalse(region.isArea)
+        assertEquals(region, parseRegions(encodeRegions(listOf(region))).single())
+        assertNull(parseRegionList(encodeRegions(listOf(region))))
+        val larger = OfflineBox.around(munich, 2, 3)
+        assertNull(larger.region(json, "Wrong box"))
+        assertEquals(larger, OfflineBox.fromId(larger.id))
+        assertEquals(listOf(-1441, -1440, -1, 0, 1439, 1440), larger.cells.map { it - cellAt(munich) })
+        assertFalse(OfflineBox.around(LngLat(-0.1, 51.5)).supported)
+        assertNull(OfflineBox.fromId("box-${cellAt(munich)}-16-17"))
+    }
+
+    @Test
     fun `cells are named as the server names them`() {
         // (apps/places/src/offline-corridor.ts cellsName of the same three points)
         assertEquals("b3fz-h313-h8ko", cellsName(listOf(cellAt(luxembourg), cellAt(ehingen), cellAt(LngLat(-0.1, -0.1)))))

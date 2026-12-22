@@ -50,6 +50,7 @@ import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.data.ThemeChoice
+import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.update.AppUpdater
 import org.openwebmap.app.update.UpdateState
 
@@ -94,6 +95,24 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         }
         SwitchRow(stringResource(R.string.navigationNorthUp), prefs.navigationNorthUp, onChange = vm::setNavigationNorthUp)
         SwitchRow(stringResource(R.string.simulation), prefs.simulate, hint = stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
+
+        Title(stringResource(R.string.distanceUnits))
+        FlowRow(Modifier.selectableGroup()) {
+            for ((units, label) in listOf(
+                DistanceUnits.KILOMETRES to R.string.kilometres,
+                DistanceUnits.MILES to R.string.miles,
+            )) {
+                val selected = prefs.distanceUnits == units
+                Row(
+                    Modifier.selectable(selected, role = Role.RadioButton) { vm.setDistanceUnits(units) }
+                        .heightIn(min = 48.dp).padding(horizontal = 16.dp).testTag("distanceUnits:${units.name}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = selected, onClick = null)
+                    Text(stringResource(label), Modifier.padding(start = 12.dp))
+                }
+            }
+        }
 
         Title(stringResource(R.string.liveShare))
         LiveShareSettings(vm)

@@ -1,0 +1,70 @@
+# Our MapLibre for the Android app: MapLibre Native's release with apps/android/maplibre/patches
+# on top (ADR 0021, docs/android.md#our-maplibre). Builds it once per set of patches, about
+# half an hour, and publishes it as the pre-release `maplibre-<version>`, whose version is a hash
+# of them. A version that is published already isn't built again.
+#
+# After a change of the patches: put the new version into gradle/libs.versions.toml and the
+# checksum from this job's summary into maplibre/archive.sha256. The app only takes an archive
+# with that checksum.
+name: MapLibre for Android
+
+on:
+  # not pull_request: only branches of this repository publish
+  push:
+    paths:
+      - apps/android/maplibre/build.sh
+      - apps/android/maplibre/patches/**
+      - .github/workflows/maplibre.yml
+  workflow_dispatch:
+
+# to publish the release
+permissions:
+  contents: write
+
+concurrency:
+  group: maplibre-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  maplibre:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: apps/android/maplibre
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(./build.sh version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh release view "maplibre-$version" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "maplibre-$version.zip"; then
+            echo "MapLibre $version is published already" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ !steps.version.outputs.published }}
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - if: ${{ !steps.version.outputs.published }}
+        run: |
+          ./build.sh archive
+          # the libraries before they were stripped, to read native crash reports and profiles
+          tar -czf "build/symbols-$VERSION.tar.gz" -C "build/source-$VERSION/platform/android/MapLibreAndroid/build/intermediates/merged_native_libs/vulkanRelease/"*/out/lib .
+          { echo '`maplibre/archive.sha256`:'; echo '```'; (cd build && sha256sum "maplibre-$VERSION.zip"); echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+      - if: ${{ !steps.version.outputs.published }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "maplibre-$VERSION" "build/maplibre-$VERSION.zip" "build/symbols-$VERSION.tar.gz" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "MapLibre $VERSION for the Android app" \
+            --notes "Not an app: the map library OpenWebMap's Android build uses. MapLibre Native ${VERSION%%-*} (BSD-2-Clause) with the patches in \`apps/android/maplibre/patches\`, built by CI from this tag."
