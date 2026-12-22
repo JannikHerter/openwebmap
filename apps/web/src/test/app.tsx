@@ -1,0 +1,356 @@
+import { act, configure, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
+import { expect, onTestFinished, vi } from "vitest";
+import { FakeMap, fakeMapLibre } from "./fakeMap.ts";
+
+export { act, screen, waitFor, within } from "@testing-library/react";
+export type { FakeFeature } from "./fakeMap.ts";
+
+/**
+ * The whole app in Vitest, in a light DOM (happy-dom) instead of a browser: for what the app
+ * asks its services, what it makes of the answers and what it says. A test takes some 100 ms,
+ * the same one in a browser 1.5–5 s of a CI runner. Real: every component, the state, the URL
+ * and history, localStorage. Not real: the map (./fakeMap.ts), the services (`routes` below,
+ * nothing goes to a network), and layout: CSS isn't loaded, every element is 300 × 40 px at
+ * the top left, nothing covers anything. Whatever is about those belongs in e2e/ (docs/development.md#tests).
+ *
+ * A test file starts with `// @vitest-environment happy-dom` and is named `*.app.test.ts`.
+ */
+
+/**
+ * A slow machine must not fail a wait: every test waits for the thing itself. While writing
+ * tests, `OWM_TEST_WAIT=1000` makes a wait for something that never comes fail sooner.
+ */
+configure({
+  asyncUtilTimeout: Number(process.env.OWM_TEST_WAIT ?? 15_000),
+  // the whole page as text would bury the message
+  getElementError: (message) => new Error(message?.split("\n\nIgnored nodes:")[0] ?? ""),
+});
+vi.setConfig({ testTimeout: 30_000 });
+
+/** An answer to a request: a Response, or a value sent as JSON. */
+type Answer = Response | object;
+type Handler = Answer | ((request: Request, url: URL) => Answer | Promise<Answer>);
+/**
+ * Answers by path: exact (`/api/places/v1/fuel`) or everything below it (`/api/search/*`).
+ * The first entry that fits wins, a test's own before the defaults.
+ */
+export type Routes = Record<string, Handler>;
+
+/** Nothing found, no feeds: for the requests a test isn't about. */
+const NOTHING: Routes = {
+  "/api/search/*": { type: "FeatureCollection", features: [] },
+};
+
+export interface AppOptions {
+  /** localStorage, without the `owm:` prefix: `{ language: "de" }`. */
+  stored?: Record<string, unknown>;
+  routes?: Routes;
+  /** The phone's layout (what the app decides from the width, not CSS). */
+  mobile?: boolean;
+  /** Where the device is; "denied" refuses, `null` never answers. Default: Berlin. */
+  position?: [number, number] | "denied" | null;
+  /** Starts a clock at this time, which `tick()` moves: for delays and dates. */
+  now?: number | string;
+  /** Opens the app again in the same test: with what it stored. */
+  keepStorage?: boolean;
+}
+
+export type App = Awaited<ReturnType<typeof openApp>>;
+
+let closeApp: (() => void) | undefined;
+
+/** Opens the app at a URL (`/?place=…#map=…`) as a fresh page. */
+export async function openApp(url = "/", options: AppOptions = {}) {
+  const { stored = {}, routes = {}, mobile = false, position = [13.405, 52.52] } = options;
+  const { now, keepStorage } = options;
+  // a new page: modules read the URL and the storage once, when they load
+  vi.resetModules();
+  vi.doMock("maplibre-gl", () => fakeMapLibre);
+  FakeMap.made = [];
+  closeApp?.();
+  if (!keepStorage) {
+    localStorage.clear();
+    sessionStorage.clear();
+  }
+  for (const [key, value] of Object.entries(stored))
+    localStorage.setItem(`owm:${key}`, JSON.stringify(value));
+  const { happyDOM } = window as unknown as {
+    happyDOM: { setURL(url: string): void; setViewport(size: object): void };
+  };
+  happyDOM.setViewport(mobile ? { width: 412, height: 839 } : { width: 1280, height: 720 });
+  happyDOM.setURL(new URL(url, "http://localhost:5173").href);
+  history.replaceState(null, "", location.href);
+
+  const requests: Request[] = [];
+  const table = [...Object.entries(routes), ...Object.entries(NOTHING)];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(
+      new URL(String(input instanceof Request ? input.url : input), location.href),
+      init,
+    );
+    requests.push(request);
+    const at = new URL(request.url);
+    const [, handler] = table.find(([path]) => matches(path, at.pathname)) ?? [];
+    // a request given up fails at once, whatever the service still does
+    const { signal } = request;
+    signal.throwIfAborted();
+    const aborted = new Promise<never>((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason));
+    });
+    aborted.catch(() => {}); // after the answer nobody waits for it
+    const answer =
+      typeof handler === "function" ? await Promise.race([handler(request, at), aborted]) : handler;
+    // a service that is down: what every view must cope with
+    if (!answer) return new Response("", { status: 503 });
+    return answer instanceof Response ? answer.clone() : Response.json(answer);
+  });
+  // an answer may arrive between two steps of a test, as in a browser: no news
+  const { error } = console;
+  vi.spyOn(console, "error").mockImplementation((...args) => {
+    if (!/not wrapped in act|act\(\.\.\.\)/.test(String(args[0]))) error(...args);
+  });
+  const device = stubDevice(position);
+  const speech = stubSpeech();
+  if (now !== undefined) {
+    // time still passes (so waits work); `tick` skips ahead
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date(now) });
+  }
+  // no layout here: everything has a size, so the app doesn't take it for hidden
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
+    () => new DOMRect(0, 0, 300, 40),
+  );
+  // the one selector of the app that happy-dom doesn't know
+  const { querySelector } = Element.prototype;
+  vi.spyOn(Element.prototype, "querySelector").mockImplementation(function (
+    this: Element,
+    selector: string,
+  ) {
+    if (!selector.endsWith(":placeholder-shown")) return querySelector.call(this, selector);
+    const fields = this.querySelectorAll<HTMLInputElement>(selector.replace(/:[a-z-]+$/, ""));
+    return [...fields].find((field) => !field.value && field.placeholder) ?? null;
+  });
+
+  const [{ App }, { AppStateProvider }, { stateFromUrl }, { languageReady }, { loadAllViews }] =
+    await Promise.all([
+      import("../App.tsx"),
+      import("../state.tsx"),
+      import("../lib/url.ts"),
+      import("../lib/i18n.ts"),
+      import("../lib/lazy.ts"),
+    ]);
+  // Once per file it compiles the views: not in a test's waits.
+  await Promise.all([languageReady, loadAllViews()]);
+  const view = render(
+    <StrictMode>
+      <AppStateProvider initial={stateFromUrl(location.search)}>
+        <App />
+      </AppStateProvider>
+    </StrictMode>,
+  );
+  closeApp = () => {
+    closeApp = undefined;
+    view.unmount();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  };
+  onTestFinished(() => closeApp?.());
+  await waitFor(() => expect(FakeMap.made.some((m) => !m.removed)).toBe(true));
+  await act(async () => {});
+
+  return {
+    get map() {
+      const map = FakeMap.made.findLast((m) => !m.removed);
+      if (!map) throw new Error("no map");
+      return map;
+    },
+    /** What the app asked for, by path (as in `routes`): the URLs, oldest first. */
+    asked: (path: string) =>
+      requests.map((r) => new URL(r.url)).filter((at) => matches(path, at.pathname)),
+    requests,
+    device,
+    speech,
+    $: (selector: string) => document.querySelector<HTMLElement>(selector),
+    $$: (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)],
+  };
+}
+
+const matches = (pattern: string, path: string) =>
+  pattern.endsWith("*") ? path.startsWith(pattern.slice(0, -1)) : path === pattern;
+
+/** The device's position: `move` is a new fix, "denied" a refusal, null none at all. */
+function stubDevice(start: AppOptions["position"]) {
+  let now = start;
+  let ids = 0;
+  let asks = 0;
+  const watches = new Map<
+    number,
+    (at: AppOptions["position"], fixed?: GeolocationPosition) => void
+  >();
+  const listen = (success: PositionCallback, failure?: PositionErrorCallback | null) => {
+    return (at: AppOptions["position"], fixed?: GeolocationPosition) => {
+      if (at === "denied")
+        failure?.({
+          code: 1,
+          PERMISSION_DENIED: 1,
+          TIMEOUT: 3,
+          message: "",
+        } as GeolocationPositionError);
+      else if (at) success(fixed ?? fix(at));
+    };
+  };
+  Object.defineProperty(navigator, "geolocation", {
+    configurable: true,
+    value: {
+      getCurrentPosition: (...args: Parameters<Geolocation["getCurrentPosition"]>) => {
+        asks++;
+        setTimeout(() => listen(args[0], args[1])(now));
+      },
+      watchPosition: (...args: Parameters<Geolocation["watchPosition"]>) => {
+        const id = ++ids;
+        const tell = listen(args[0], args[1]);
+        watches.set(id, tell);
+        setTimeout(() => watches.has(id) && tell(now));
+        return id;
+      },
+      clearWatch: (id: number) => watches.delete(id),
+    } satisfies Partial<Geolocation>,
+  });
+  return {
+    /** How often the app asked for the position once (not the watches). */
+    asks: () => asks,
+    watching: () => watches.size,
+    move: (at: AppOptions["position"], coords?: Partial<GeolocationCoordinates>) =>
+      act(async () => {
+        now = at;
+        const fixed = at && at !== "denied" ? fix(at, coords) : undefined;
+        for (const tell of [...watches.values()]) tell(at, fixed);
+      }),
+  };
+}
+
+/** What the app says aloud. */
+function stubSpeech() {
+  const said: string[] = [];
+  const calls = { said, cancelled: 0 };
+  vi.stubGlobal(
+    "SpeechSynthesisUtterance",
+    class extends EventTarget {
+      text: string;
+      lang = "";
+      constructor(text: string) {
+        super();
+        this.text = text;
+      }
+    },
+  );
+  vi.stubGlobal(
+    "speechSynthesis",
+    Object.assign(new EventTarget(), {
+      getVoices: () => [],
+      speak: (utterance: { text: string }) => said.push(utterance.text),
+      cancel: () => calls.cancelled++,
+      speaking: false,
+      pending: false,
+    }),
+  );
+  return calls;
+}
+
+/** A GPS fix as the browser reports it. */
+export function fix(at: [number, number], coords: Partial<GeolocationCoordinates> = {}) {
+  return {
+    timestamp: Date.now(),
+    coords: { longitude: at[0], latitude: at[1], accuracy: 5, ...coords },
+  } as GeolocationPosition;
+}
+
+/** A promise a test resolves itself: for an answer that comes late. */
+export function later<T = Response | object>() {
+  let resolve: (value: T) => void = () => {};
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve: (value: T) => act(async () => resolve(value)) };
+}
+
+/** Moves the clock on (`openApp(…, { now })`), running the timers on the way. */
+export const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+/** Press, focus, release, click: what a mouse or a finger does to an element. */
+export async function click(el: Element | null | undefined) {
+  if (!el) throw new Error("nothing to click");
+  if (el.closest("[inert], [hidden]")) throw new Error("not clickable: hidden or inert");
+  await act(async () => {
+    const init = { bubbles: true, cancelable: true, composed: true, button: 0, detail: 1 };
+    el.dispatchEvent(new PointerEvent("pointerdown", init));
+    if (el.dispatchEvent(new MouseEvent("mousedown", init))) {
+      const target = el.closest<HTMLElement>(
+        "button, a[href], input, select, textarea, [tabindex]",
+      );
+      if (target) target.focus();
+      else (document.activeElement as HTMLElement | null)?.blur();
+    }
+    el.dispatchEvent(new PointerEvent("pointerup", init));
+    el.dispatchEvent(new MouseEvent("mouseup", init));
+    (el as HTMLElement).click();
+  });
+}
+
+/** Puts text into a field, as typing it at once (or pasting) does. */
+export async function fill(el: Element, text: string) {
+  const field = el as HTMLInputElement;
+  await act(async () => {
+    field.focus();
+    // past React's own setter on the element, or it would see no change
+    const { set } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value") ?? {};
+    set?.call(field, text);
+    field.dispatchEvent(new InputEvent("input", { bubbles: true, data: text }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+/** Chooses an option of a `<select>` by its text. */
+export async function change(select: Element, label: string) {
+  const field = select as HTMLSelectElement;
+  const chosen = [...field.options].find((o) => o.text.trim() === label);
+  if (!chosen) throw new Error(`no "${label}" in ${[...field.options].map((o) => o.text)}`);
+  await act(async () => {
+    field.value = chosen.value;
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+/** A key on the focused element (or on the one given). */
+export async function press(key: string, el: Element = document.activeElement ?? document.body) {
+  await act(async () => {
+    const init = { key, bubbles: true, cancelable: true };
+    const go = el.dispatchEvent(new KeyboardEvent("keydown", init));
+    if (go && key === "Enter" && el.matches("button, a[href]")) (el as HTMLElement).click();
+    el.dispatchEvent(new KeyboardEvent("keyup", init));
+  });
+}
+
+/** The browser's back button. */
+export async function goBack() {
+  await act(async () => {
+    const popped = new Promise((done) => addEventListener("popstate", done, { once: true }));
+    history.back();
+    await popped;
+  });
+}
+
+/** Waits until an element has the focus. */
+export const focused = (el: () => Element) =>
+  waitFor(() => {
+    if (document.activeElement !== el())
+      throw new Error(
+        `the focus is on ${(document.activeElement?.cloneNode() as Element)?.outerHTML}`,
+      );
+  });
+
+export const button = (name: string | RegExp) => screen.getByRole("button", { name });
+export const box = (name: string | RegExp) =>
+  screen.getByRole<HTMLInputElement>("combobox", { name });
+export const option = (name: string | RegExp) => screen.findByRole("option", { name });
