@@ -34,6 +34,7 @@ beforeEach(() => {
   stub(
     join(root, "bin/docker"),
     `echo "$*" >>"${root}/docker.log"
+[[ $* == *"osmium fileinfo"* ]] && echo yes # in OSM order
 cd "${root}/data/overlays" && touch {routes,junctions,boundaries}.raw.geojsonl \\
   {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq carparks.geojsonseq`,
   );

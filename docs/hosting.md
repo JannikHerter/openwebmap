@@ -192,8 +192,8 @@ page cache for the routing tiles).
 | gateway | 128 MB | `GATEWAY_MEMORY` |
 
 Together 15.45 GB, ~0.55 GB for the OS. Transit needs the 768 MB for the hiking routes of
-hikes by public transport: ~100 MB of them (~70 MB outside the heap), 344 MB at start, and three
-discoveries at once took it to 430 MB. Why hard limits: a container's limit covers its
+hikes by public transport: with the earlier, larger route index it took 344 MB at start and
+430 MB with three discoveries at once ([memory](data-sources/transit.md#hikes)). Why hard limits: a container's limit covers its
 process memory and the page cache **it brought in**, so a service that reads a lot can only
 evict its own cached pages, not the other services'. They don't reserve a share of the
 cache for anyone, though. The kernel charges a cached page to the cgroup that read it first,
