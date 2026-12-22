@@ -233,6 +233,7 @@ class AppContainer(
     )
     val charging = ChargingApi(http)
     val parking = ParkingApi(http)
+    val occupancy = org.openwebmap.app.core.api.OccupancyApi(http)
     val fuel = org.openwebmap.app.core.api.FuelApi(http)
     val lez = org.openwebmap.app.core.api.LezZones(http) { settings.serverUrl }
     val junctions = org.openwebmap.app.core.trip.JunctionNetworks(http) { settings.serverUrl }
