@@ -93,6 +93,11 @@ class OfflineRegionsTest {
         assertNull(parseRegionList("""{"regions":[{"id":"koeln","bbox":"here"}]}"""))
         // and back: what the phone keeps of its own regions
         assertEquals(listOf(koeln, nrw), parseRegions(encodeRegions(listOf(koeln, nrw))))
+        val named = koeln.copy(localName = "Weekend")
+        val manifest = encodeRegions(listOf(named))
+        assertEquals(listOf(named), parseRegions(manifest))
+        // The same JSON from a server cannot set the user's label.
+        assertEquals(listOf(koeln), parseRegionList(manifest))
         assertEquals(252L, koeln.bytes)
     }
 
