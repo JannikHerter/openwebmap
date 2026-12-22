@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButton
@@ -14,8 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,8 +27,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.offline.AREA_KEEP_MS
+import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.offlineRegionName
 import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.Prefs
@@ -50,7 +56,28 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         )
         SwitchRow(stringResource(R.string.offlineMode), prefs.offline, hint = stringResource(R.string.offlineModeHint)) { vm.setOfflineMode(it) }
 
-        download?.let { DownloadRow(it, ::size, onCancel = vm::cancelDownload, onRetry = { vm.downloadRegion(it.region) }) }
+        // A download can be tapped far down the list. Show the reason it stopped beside the switch.
+        val controls = remember { BringIntoViewRequester() }
+        val scope = rememberCoroutineScope()
+        fun start(region: OfflineRegion) {
+            // Tapping the same blocked region again leaves the state unchanged.
+            if (download?.problem == OfflineDownload.Problem.WIFI_REQUIRED && download?.region == region) {
+                scope.launch { controls.bringIntoView() }
+            }
+            vm.downloadRegion(region)
+        }
+        Column(Modifier.bringIntoViewRequester(controls)) {
+            SwitchRow(
+                stringResource(R.string.offlineWifiOnly), prefs.regionWifiOnly,
+                hint = stringResource(R.string.offlineWifiHint), onChange = vm::setRegionWifiOnly,
+            )
+            download?.let {
+                if (it.problem == OfflineDownload.Problem.WIFI_REQUIRED) {
+                    LaunchedEffect(it.region) { controls.bringIntoView() }
+                }
+                DownloadRow(it, ::size, onCancel = vm::cancelDownload, onRetry = { vm.downloadRegion(it.region) })
+            }
+        }
 
         Title(stringResource(R.string.offlineInstalled))
         if (installed.isEmpty()) {
@@ -67,7 +94,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             RegionRow(name, detail, "installed-${region.id}") {
                 // one download at a time (a failed one that still shows is none)
                 if (newer != null && (download == null || download?.problem != null)) {
-                    TextButton(onClick = { vm.downloadRegion(newer) }) { Text(stringResource(R.string.offlineUpdate)) }
+                    TextButton(onClick = { start(newer) }) { Text(stringResource(R.string.offlineUpdate)) }
                 }
                 IconButton(onClick = { vm.deleteRegion(region.id) }, Modifier.testTag("delete-${region.id}")) {
                     OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDelete, name))
@@ -103,7 +130,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                     }
                     if (offered != null) {
                         TextButton(
-                            onClick = { vm.downloadRegion(offered) },
+                            onClick = { start(offered) },
                             Modifier.testTag("continue-$id"),
                             enabled = download == null || download?.problem != null,
                         ) { Text(stringResource(R.string.offlineContinue)) }
@@ -126,7 +153,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 for (region in available.filter { r -> installed.none { it.id == r.id } && r.id !in stopped }) {
                     RegionRow(region.displayName(language), size(region.bytes), "available-${region.id}") {
                         TextButton(
-                            onClick = { vm.downloadRegion(region) },
+                            onClick = { start(region) },
                             Modifier.testTag("download-${region.id}"),
                             // one at a time
                             enabled = download == null || download?.problem != null,
@@ -210,6 +237,7 @@ private fun DownloadRow(download: OfflineDownload, size: (Long) -> String, onCan
                     when (download.problem) {
                         OfflineDownload.Problem.FAILED -> stringResource(R.string.offlineFailed)
                         OfflineDownload.Problem.NO_SPACE -> stringResource(R.string.offlineNoSpace)
+                        OfflineDownload.Problem.WIFI_REQUIRED -> stringResource(R.string.offlineWifiRequired)
                         null -> stringResource(R.string.offlineDownloading, size(download.doneBytes), size(download.region.bytes))
                     },
                     style = MaterialTheme.typography.bodySmall,

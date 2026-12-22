@@ -271,3 +271,15 @@ re-evaluated `var`: 8,000–15,000 times now, 1.3–4.1 million with the layered
 busy machine doesn't fail it. A value
 used in several places is still bound in a `let`, for the size: the style holds each shield
 expression ~40 times.
+
+**A list in an `in` is copied per feature on Android**: MapLibre Native copies it twice each time
+it is evaluated. Write `["in", x, ["literal", […]]]` as usual: the export turns it into a `match`
+with the same answer, which looks the value up in a hash table.
+
+**The areas that fade in have no `minzoom` on purpose** (`landuse_park`, `_farm`, `_residential`,
+`_industrial`, `_commercial`), although their tiles are laid out, and drawn on Android, while they
+are still transparent. Until a tile is loaded, one from further out stands in for it, on Android
+always the one four zooms up. A `minzoom` takes the areas out of that tile, so they show up late:
+starting them one or two zooms below their fade, the first look near Paris at zoom 11.9 differed in
+76 % of the pixels. Low enough for no first look to change (four below the fade), it leaves out
+0–2 % of the fills. What costs is that MapLibre Native draws fills at opacity 0.

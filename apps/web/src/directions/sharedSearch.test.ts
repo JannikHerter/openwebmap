@@ -31,9 +31,9 @@ describe("SharedSearch", () => {
     expect(await time).toBe("AbortError");
     expect(searches[0]?.signal.aborted).toBe(false);
     searches[0]?.resolve("answer");
-    expect(await route).toBe("answer");
+    expect(await route?.answer).toBe("answer");
     // the tab still shows it: opened again, it's the same one
-    expect(await shared.take("a")).toBe("answer");
+    expect(await shared.take("a")?.answer).toBe("answer");
   });
 
   it("is cancelled once nobody waits for it, and then can't be joined", async () => {
@@ -56,7 +56,7 @@ describe("SharedSearch", () => {
     const [tab, route] = [new AbortController(), new AbortController()];
     ask("a", tab.signal).catch(() => {});
     tab.abort();
-    shared.take("a", route.signal)?.catch(() => {});
+    shared.take("a", route.signal)?.answer.catch(() => {});
     await settled();
     route.abort();
     const again = ask("a");
@@ -64,7 +64,7 @@ describe("SharedSearch", () => {
     expect(searches).toHaveLength(1);
     searches[0]?.resolve("answer");
     expect(await again).toBe("answer");
-    expect(await shared.take("a")).toBe("answer");
+    expect(await shared.take("a")?.answer).toBe("answer");
   });
 
   it("keeps an answer when the one who asked for it leaves", async () => {
@@ -75,7 +75,7 @@ describe("SharedSearch", () => {
     await time;
     tab.abort();
     await settled();
-    expect(await shared.take("a")).toBe("answer");
+    expect(await shared.take("a")?.answer).toBe("answer");
   });
 
   it.each(["another key", "forgotten", "failed"])("is not taken: %s", async (why) => {

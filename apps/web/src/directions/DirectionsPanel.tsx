@@ -41,11 +41,13 @@ import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
 import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
+import { routeChoices } from "./alternatives.ts";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { EnergyLine, EvStops } from "./EvStops.tsx";
 import { EV_USABLE } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { maneuverIcon } from "./maneuvers.ts";
+import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
@@ -904,6 +906,8 @@ export function DirectionsPanel() {
   const dispatch = useDispatch();
   const { refresh } = useRefreshRoute();
   const route = routes[selectedRoute];
+  const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
+  const fastest = choices?.fastest ?? fastestIndex(routes);
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
   const simulated = new URLSearchParams(window.location.search).has("simulate");
   const { itineraries } = state;
@@ -920,7 +924,7 @@ export function DirectionsPanel() {
       ? undefined
       : mode === "transit"
         ? shortest(itineraries)
-        : routes[0]?.timeS,
+        : routes[choices?.fastest ?? 0]?.timeS,
     state.routeAttempt,
   );
   // a transit trip from or to a country without timetables of its own
@@ -1043,16 +1047,26 @@ export function DirectionsPanel() {
           <span>{t(uncovered === "be" ? "transitPartlyBelgium" : "transitPartlyAustria")}</span>
         </p>
       ) : null}
-      {mode === "transit" ? <TransitResults actions={<LiveShareSection />} /> : null}
+      {mode === "transit" ? (
+        <TransitResults
+          actions={
+            <>
+              <PinRoute />
+              <LiveShareSection />
+            </>
+          }
+        />
+      ) : null}
 
       {/* one route: its summary below says it all */}
       {routes.length > 1 ? (
         <ul className="route-list">
-          {routes.map((r, i, all) => (
+          {routes.map((r, i) => (
             <li key={r.id}>
               <button
                 type="button"
                 className={`route-option${i === selectedRoute ? " selected" : ""}`}
+                aria-pressed={i === selectedRoute}
                 onClick={() => dispatch({ type: "selectRoute", index: i })}
               >
                 <span className="route-time">{formatDuration(r.timeS)}</span>
@@ -1060,9 +1074,12 @@ export function DirectionsPanel() {
                 {r.via.length ? (
                   <span className="route-via">{t("viaRoads", { roads: r.via.join(", ") })}</span>
                 ) : null}
-                {i === fastestIndex(all) || r.hasToll || r.hasFerry ? (
+                {i === fastest || i === choices?.shortest || r.hasToll || r.hasFerry ? (
                   <span className="route-badges">
-                    {i === fastestIndex(all) ? <span className="badge">{t("fastest")}</span> : null}
+                    {i === fastest ? <span className="badge">{t("fastest")}</span> : null}
+                    {i === choices?.shortest ? (
+                      <span className="badge">{t("shortest")}</span>
+                    ) : null}
                     {r.hasToll ? <span className="badge neutral">{t("routeHasToll")}</span> : null}
                     {r.hasFerry ? (
                       <span className="badge neutral">{t("routeHasFerry")}</span>
@@ -1154,7 +1171,7 @@ export function DirectionsPanel() {
           <div className="route-details">
             <RouteActions
               route={route}
-              alternative={selectedRoute !== 0}
+              alternative={selectedRoute !== (choices?.fastest ?? 0)}
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />
             <div className="route-facts">

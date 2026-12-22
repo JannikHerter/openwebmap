@@ -105,6 +105,7 @@
     <string name="departAt">Depart %1$s</string>
     <string name="departLabel">Depart at…</string>
     <string name="departures">Departures</string>
+    <string name="journeyTimes">Full journey · %1$s</string>
     <string name="departuresStale">Couldn\'t be updated: times may have changed.</string>
     <string name="destinationLeft">on the left</string>
     <string name="destinationRight">on the right</string>
@@ -117,6 +118,7 @@
     <string name="fasterRoute">Faster route found: %1$s min quicker</string>
     <string name="fasterRouteSpoken">Traffic ahead. Taking a route that is %1$s minutes faster.</string>
     <string name="fastest">Fastest</string>
+    <string name="shortest">Shortest</string>
     <string name="followingLocation">Following your location</string>
     <string name="forecast">Weather</string>
     <string name="forecastSource">Forecast: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
@@ -206,6 +208,9 @@
     <string name="offlineMaps">Offline maps</string>
     <string name="offlineMapsHint">Regions on this phone, for when there is no connection</string>
     <string name="offlineMode">Offline mode</string>
+    <string name="offlineWifiOnly">Download regions over Wi-Fi only</string>
+    <string name="offlineWifiHint">Use only unmetered Wi-Fi. Turn this off to allow mobile data and metered Wi-Fi.</string>
+    <string name="offlineWifiRequired">Download stopped. Use unmetered Wi-Fi or turn off Wi-Fi only.</string>
     <string name="offlineModeOff">Offline mode is off</string>
     <string name="offlineModeHint">Maps and routes from this phone, also with a connection. Trips outside its regions still go to your server.</string>
     <string name="offlineNoMapHere">Offline: no downloaded region covers this part of the map.</string>
@@ -374,6 +379,7 @@
     <string name="walk">Walk</string>
     <string name="walkFor">Walk %1$s</string>
     <string name="driveTo">Drive %1$s to %2$s</string>
+    <string name="nearbyStationExit">Nearby station exit · %1$s</string>
     <string name="walkHasSteps">This walk has steps or an escalator.</string>
     <string name="walkOnly">Walk all the way: %1$s</string>
     <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>
@@ -676,6 +682,8 @@
     <!-- The source of a place's text in another language than the UI's: "Wikipedia (in German)" -->
     <string name="sourceInLanguage">%1$s (in %2$s)</string>
     <string name="reviews">Reviews</string>
+    <string name="searchReviews">Search reviews (%1$d)</string>
+    <string name="noMatchingReviews">No matching reviews.</string>
     <string name="writeReview">Write a review</string>
     <string name="reviewThanks">Thanks – your review is published.</string>
     <string name="reviewModified">Edited for display</string>
@@ -738,6 +746,14 @@
     <string name="editOsm">Improve this place on OpenStreetMap</string>
     <string name="addPhoto">Add a photo on MapComplete</string>
     <string name="features">Features</string>
+    <string name="accessibility">Accessibility</string>
+    <string name="wheelchairYes">Wheelchair accessible</string>
+    <string name="wheelchairLimited">Limited wheelchair access</string>
+    <string name="wheelchairNo">No wheelchair access</string>
+    <string name="toiletAccessYes">Wheelchair-accessible toilet</string>
+    <string name="toiletAccessLimited">Limited wheelchair access to toilets</string>
+    <string name="toiletAccessNo">No wheelchair-accessible toilet</string>
+    <string name="accessibleToiletAt">Accessible toilet at %1$s</string>
     <string name="reportPlaceholder">e.g. \"The café closed in 2026\" or \"The path continues to the river\"</string>
     <string name="surfacePaved">Paved</string>
     <string name="surfaceCompacted">Gravel / compacted</string>
@@ -761,6 +777,8 @@
     <string name="lezCheckVehicle">check whether your vehicle may enter</string>
     <string name="lezInfo">Rules</string>
     <string name="exportRouteGpx">GPX file</string>
+    <string name="pinRoute">Add route to home screen</string>
+    <string name="pinRouteFailed">Home screen shortcut unavailable.</string>
     <string name="tripTools">Trip tools</string>
     <string name="roundTrip">Round trip</string>
     <string name="roundTripLength">Length of the round trip</string>

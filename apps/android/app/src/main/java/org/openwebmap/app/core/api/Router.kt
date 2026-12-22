@@ -8,6 +8,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -669,6 +670,19 @@ fun routeLimitM(mode: TravelMode, options: RouteOptions): Double =
     // every costing is listed; an unknown one gets the car's limit
     COSTING_LIMIT_M[costingFor(mode, options)] ?: 1_500_000.0
 
+/**
+ * From this far on (straight line) a bike or walking search can take the router seconds (web:
+ * valhalla.ts, with the measurements).
+ */
+private const val LONG_SEARCH_M = 40_000.0
+
+/** How the router's queue sees this trip if nobody waits for it: null, not at all (always by car). */
+private fun backgroundSearch(mode: TravelMode, waypoints: List<LngLat>): BackgroundSearch? = when {
+    isSlowSearch(mode, waypoints) -> BackgroundSearch.FAR
+    mode != TravelMode.CAR && lineLength(waypoints) > LONG_SEARCH_M -> BackgroundSearch.LONG
+    else -> null
+}
+
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine): steps, escalator. */
 private val STEPS = setOf(40, 41)
 
@@ -701,6 +715,17 @@ fun hasSteps(route: Route): Boolean = route.maneuvers.any { it.type in STEPS }
 
 private fun tripHasSteps(trip: VTrip) = trip.legs.any { leg -> leg.maneuvers.any { it.type in STEPS } }
 
+/**
+ * From this far on (straight line) a bike or walking search can need longer than the usual
+ * deadline: up to 16 s alone on openwebmap.org (web: valhalla.ts `SLOW_SEARCH_M`, with the
+ * measurements).
+ */
+private const val SLOW_SEARCH_M = 100_000.0
+
+/** Whether the router may need longer than the usual deadline for this trip (never by car). */
+internal fun isSlowSearch(mode: TravelMode, waypoints: List<LngLat>): Boolean =
+    mode != TravelMode.CAR && lineLength(waypoints) > SLOW_SEARCH_M
+
 // Auto waits for these details before enabling Start. Include any retries in one budget.
 private const val ROUTE_DETAIL_WAIT_MS = 5_000L
 
@@ -713,15 +738,21 @@ class Router(
     /** "Arrive at stop 2" in the UI language. */
     private val arriveAtStop: (Int) -> String,
 ) {
-    /** A mode tab can use the phone's estimate. A comparison or an extra alternative cannot. */
-    private enum class Purpose(val serverOnly: Boolean = false, val estimate: Boolean = false) {
+    /**
+     * A mode tab can use the phone's estimate. A comparison or an extra alternative cannot.
+     * `speculative`: nobody is waiting for the answer, so a long search leaves the router to
+     * those who are ([BackgroundSearch]).
+     */
+    private enum class Purpose(val serverOnly: Boolean = false, val estimate: Boolean = false, val speculative: Boolean = false) {
         DIRECTIONS,
         /** The driver left the route and waits for this one alone. */
         REROUTE,
-        MODE_TIME(estimate = true),
+        MODE_TIME(estimate = true, speculative = true),
+
+        /** Only looked up when somebody taps for it on a place card, who then waits. */
         PLACE_TIME(estimate = true),
         COMPARISON(serverOnly = true, estimate = true),
-        ALTERNATIVE(serverOnly = true),
+        ALTERNATIVE(serverOnly = true, speculative = true),
     }
 
     private suspend fun <T> routeDetail(onPhone: Boolean = false, lookup: suspend () -> T?): T? = try {
@@ -838,8 +869,16 @@ class Router(
                 }
             }
         }
-        val res = try {
+        suspend fun post() =
             if (purpose.serverOnly) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
+        val res = try {
+            val queue = if (purpose.speculative) backgroundSearch(mode, waypoints) else null
+            when {
+                queue != null -> withContext(queue) { post() }
+                // a far ride or walk: with the time the router needs for it (OkHttpApi `slowSearches`)
+                isSlowSearch(mode, waypoints) -> withContext(SlowSearch) { post() }
+                else -> post()
+            }
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }

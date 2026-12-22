@@ -23,6 +23,7 @@ import kotlin.math.roundToInt
 internal data class MotisPlace(
     val name: String = "",
     val stopId: String? = null,
+    val parentId: String? = null,
     val lat: Double = 0.0,
     val lon: Double = 0.0,
     val arrival: String? = null,
@@ -84,6 +85,7 @@ internal data class MotisLeg(
     /** Set by our transit service on walks of a step-free plan (apps/transit/src/plan.ts). */
     val steps: Boolean? = null,
     val stepsUnchecked: Boolean? = null,
+    val nearbyExit: String? = null,
 )
 
 @Serializable
@@ -143,6 +145,8 @@ data class TransitStop(
     val cancelled: Boolean = false,
     /** Departure (or arrival) there, epoch ms. */
     val time: Long? = null,
+    /** Station containing this platform, when the timetable supplies one. */
+    val parentId: String? = null,
 )
 
 data class TransitLeg(
@@ -184,6 +188,8 @@ data class TransitLeg(
     val steps: Boolean = false,
     /** A walk that couldn't be checked for steps (wheelchair). */
     val stepsUnchecked: Boolean = false,
+    /** A station exit near the final walk, in the timetable's language. */
+    val nearbyExit: String? = null,
 )
 
 data class TransitItinerary(
@@ -204,7 +210,9 @@ data class TransitPlan(
     val walk: TransitItinerary? = null,
     val earlierCursor: String? = null,
     val laterCursor: String? = null,
-)
+) {
+    val groups by lazy { departureGroups(itineraries) }
+}
 
 data class Departure(
     val id: String,
@@ -363,6 +371,7 @@ private fun stopOf(p: MotisPlace) = TransitStop(
     name = p.name,
     lngLat = LngLat(p.lon, p.lat),
     stopId = p.stopId?.takeIf { it.isNotEmpty() },
+    parentId = p.parentId?.takeIf { it.isNotBlank() },
     track = platformOf(p.track, p.scheduledTrack, p.description),
     trackChanged = !p.track.isNullOrEmpty() && !p.scheduledTrack.isNullOrEmpty() && p.track != p.scheduledTrack,
     cancelled = p.cancelled == true,
@@ -392,6 +401,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         alerts = alertTexts(leg.alerts),
         steps = leg.steps == true,
         stepsUnchecked = leg.steps != true && leg.stepsUnchecked == true,
+        nearbyExit = leg.nearbyExit?.trim()?.takeIf { street == LegKind.WALK && it.isNotEmpty() },
     )
     if (leg.mode == "RENTAL") {
         val r = leg.rental
@@ -657,12 +667,14 @@ class TransitApi(private val http: Http, private val language: () -> String) {
      * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
      * walk to the train beats "no route".
      */
-    suspend fun plan(q: TransitQuery): TransitPlan {
+    suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit = {}): TransitPlan {
         suspend fun ask(query: TransitQuery) = planOnce(query)
         val plan = ask(q)
         // a page of a plan with long walks: the pages after it need the same limits
         if (q.cursor?.startsWith(LONG_WALK) == true) return plan.copy(earlierCursor = long(plan.earlierCursor), laterCursor = long(plan.laterCursor))
         if (plan.itineraries.isNotEmpty() || q.cursor != null || q.longWalk) return plan
+        // An Outing can hold the expensive retry until it knows the day and destination.
+        beforeLongWalk()
         // the second question failing: the walk the first one found is still a way there
         val far = try {
             ask(q.copy(longWalk = true))
