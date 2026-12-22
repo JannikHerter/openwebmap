@@ -236,9 +236,9 @@ async function reportSoftwareRenderer(page: Page) {
   });
 }
 
-test("the map detects software rendering on its own canvas and still permits full detail", async ({
-  page,
-}) => {
+test("the map detects software rendering on its own canvas and still permits full detail", {
+  tag: "@sharp",
+}, async ({ page }) => {
   await reportSoftwareRenderer(page);
   await page.goto("/#map=12/50.9413/6.9583");
   await mapReady(page);

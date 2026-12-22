@@ -1,4 +1,4 @@
-# The whole web e2e suite (desktop + mobile), each test on one of 8 runners, against this
+# The whole web e2e suite (desktop + mobile), split over 6 runners (main: 8), against this
 # commit's app with openwebmap.org as its backend: the stack's ~100 GB of data don't fit a
 # hosted runner. So a test that needs a backend change of the same PR fails here until that
 # change is deployed. Writes are intercepted by the tests; the proxy refuses the ones that
@@ -44,9 +44,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        # fewer on a pull request: its phone tests take ~40 % less time (OWM_E2E_PHONE_DPR), and
+        # each runner spends most of a minute on its setup
+        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1,2,3,4,5,6]' || '[1,2,3,4,5,6,7,8]') }}
     env:
       OWM_GATEWAY: https://openwebmap.org
+      # The runner has no GPU and draws the map on its CPU. A pull request tests the phone's
+      # layout with 1 pixel per CSS pixel, main and runs by hand with the phone's real 2.625
+      # (playwright.config.ts).
+      OWM_E2E_PHONE_DPR: ${{ github.event_name == 'pull_request' && '1' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -74,7 +80,7 @@ jobs:
       # --fully-parallel: shards split by test, not by file (features.e2e.ts alone is a third).
       # A retry records a trace: every failure has one in the report.
       - run: |
-          pnpm --filter @openwebmap/web test:e2e --shard=${{ matrix.shard }}/8 --fully-parallel \
+          pnpm --filter @openwebmap/web test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }} --fully-parallel \
             --retries=1 --trace=on-first-retry --reporter=blob,line
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
