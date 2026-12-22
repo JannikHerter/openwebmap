@@ -1,6 +1,17 @@
 // @vitest-environment happy-dom
 import { expect, test, vi } from "vitest";
-import { act, box, click, fill, openApp, option, screen, tick, waitFor } from "../test/app.tsx";
+import {
+  act,
+  box,
+  click,
+  fill,
+  openApp,
+  option,
+  screen,
+  tick,
+  waitFor,
+  within,
+} from "../test/app.tsx";
 import { FakeMap } from "../test/fakeMap.ts";
 import { BASEMAP_SOURCE } from "./style.ts";
 
@@ -14,7 +25,8 @@ test("a failing basemap says so until it loads, and offers to try again", async 
     act(async () => void map.fire(type, { sourceId: BASEMAP_SOURCE, ...data }));
   await tell("error", {});
   expect(alert()).toEqual(FAILED);
-  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  // in the map's own alert: the traffic layer, down as well, may offer the same by now
+  within(screen.getByRole("alert")).getByRole("button", { name: "Try again" });
   // After a fast 503 MapLibre still reports the source as loaded when layers become visible.
   await tell("sourcedata", { isSourceLoaded: true, sourceDataType: "visibility" });
   expect(alert()).toEqual(FAILED);
