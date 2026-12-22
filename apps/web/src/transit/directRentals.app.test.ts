@@ -40,10 +40,13 @@ const offer = (systemName: string, formFactor: string, minutes: number) => ({
   ].map((leg) => ({
     ...leg,
     legGeometry: {
-      points: encodePolyline([
-        [leg.from.lon, leg.from.lat],
-        [leg.to.lon, leg.to.lat],
-      ]),
+      points: encodePolyline(
+        [
+          [leg.from.lon, leg.from.lat],
+          [leg.to.lon, leg.to.lat],
+        ],
+        6,
+      ),
       precision: 6,
     },
   })),
