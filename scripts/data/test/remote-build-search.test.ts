@@ -135,7 +135,7 @@ function remoteBuild(
           STEPS: "search",
           DISK_MARGIN_GB: "0",
           SEARCH_MIN_MEM_GB: "0",
-          POLL_S: "1",
+          POLL_S: "0.1",
           SWAP_ENV: "HEALTH_TIMEOUT=0 SEARCH_URL=http://geocoder.invalid",
           ...env,
         },

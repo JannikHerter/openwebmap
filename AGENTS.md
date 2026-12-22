@@ -159,7 +159,8 @@ then every thread pays for reruns and a fix of its own.
 - No fixed sleeps to wait for something (`sleep 2`, `waitForTimeout`, "look again after
   300 ms"). Wait for the thing itself: an element, a log line, `mapIdle()`, or a lock the test
   holds until the code says it is waiting (#259, #262). When a test moves time, use a fake clock
-  (`page.clock`, Vitest's fake timers) and let pending timers run before the jump (#165).
+  (`page.clock`, Vitest's fake timers; `scripts/dev/test/fake-clock.sh` for a bash script that
+  sleeps in a loop) and let pending timers run before the jump (#165).
 - A test that is slow by nature (big fixtures, a generator) sets a generous timeout of its
   own (60 s, like `basemap.test.ts` and the scripts project) instead of Vitest's 5 s default.
 - Web e2e specs import `test` and `expect` from `./fixtures.ts`, never `@playwright/test`:

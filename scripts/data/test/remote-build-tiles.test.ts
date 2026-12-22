@@ -101,7 +101,7 @@ function run(
           SSH: "fake-ssh",
           BUILD_DIR: join(root, "build"),
           DISK_MARGIN_GB: "0",
-          POLL_S: "1",
+          POLL_S: "0.1",
           ...env,
         },
         timeout: 60_000,
@@ -149,6 +149,8 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     const next = JSON.stringify([...rows, [5.3, 52.3, "31"]]);
     writeFileSync(join(dir, "junctions-cycling.json"), next);
     writeFileSync(join(dir, "junctions-hiking.json"), "[]");
+    // a day later: rsync takes a file of the same size and second for the same file
+    for (const f of ["junctions-cycling.json", "junctions-hiking.json"]) daysAgo(join(dir, f), -1);
     const without = await remoteBuild({ STEPS: "overlays" }, ["fetch"]);
     expect(without.code, without.out).toBe(0);
     expect(tile("junctions-cycling.json")).toBe(next);
