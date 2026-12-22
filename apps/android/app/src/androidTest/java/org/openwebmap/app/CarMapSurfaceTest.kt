@@ -7,6 +7,8 @@ import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.Rect
 import android.media.ImageReader
+import android.os.Handler
+import android.os.Looper
 import androidx.car.app.SurfaceContainer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -18,6 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.openwebmap.app.car.CarMapRenderer
 import org.openwebmap.app.car.SurfaceMapRenderer
+import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -29,6 +32,7 @@ import org.openwebmap.app.map.NavigationIcon
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
@@ -45,6 +49,8 @@ class CarMapSurfaceTest {
         var ready = CountDownLatch(1)
         var area: Rect? = null
         var size: Pair<Int, Int>? = null
+        /** Every view the camera came to rest at, with its zoom. */
+        val views = LinkedBlockingQueue<Pair<BBox, Double>>()
         override fun onMapReady() = ready.countDown()
         override fun onAreaChanged(width: Int, height: Int, area: Rect) {
             size = width to height
@@ -52,6 +58,9 @@ class CarMapSurfaceTest {
         }
         override fun onMovedByUser() = Unit
         override fun onZoomedByUser(delta: Double, focus: PointF?) = Unit
+        override fun onViewChanged(bounds: BBox, zoom: Double) {
+            views += bounds to zoom
+        }
     }
 
     private fun showsLabel(frame: Bitmap, x: Int, y: Int): Boolean {
@@ -203,6 +212,66 @@ class CarMapSurfaceTest {
         reader.close()
         larger.close()
         app.container.settings.update { it.copy(offline = false) }
+        app.containerOverride = null
+    }
+
+    /**
+     * The host sends the driver's drags and flings as distances, no touches: the traffic of the
+     * place the map was dragged to is asked for when the camera is said to rest there.
+     */
+    @Test
+    fun aPanIsFollowedByTheViewItEndsAt() {
+        app.getSharedPreferences("settings", 0).edit().clear().commit()
+        instrumentation.runOnMainSync {
+            app.containerOverride = AppContainer(app, locationOverride = FakeLocation(COLOGNE), onlineOverride = true)
+        }
+        // no whole number of dp wide (853.3): MapLibre rounds, which must not add up over a drag
+        val width = 1280
+        val reader = ImageReader.newInstance(width, 720, PixelFormat.RGBA_8888, 2)
+        // nobody looks at the frames here: make room for the next one
+        reader.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, Handler(Looper.getMainLooper()))
+        val listener = Listener()
+        lateinit var renderer: SurfaceMapRenderer
+        instrumentation.runOnMainSync {
+            renderer = SurfaceMapRenderer(app)
+            renderer.listener = listener
+            renderer.onSurfaceAvailable(SurfaceContainer(reader.surface, width, 720, 240))
+        }
+        assertTrue("the map never became ready", listener.ready.await(20, TimeUnit.SECONDS))
+
+        /** The next view the camera rests at after `act`; the ones before it don't count. */
+        fun viewAfter(what: String, act: () -> Unit): BBox {
+            instrumentation.runOnMainSync {
+                listener.views.clear()
+                act()
+            }
+            val (bounds, zoom) = checkNotNull(listener.views.poll(20, TimeUnit.SECONDS)) { "no view reported after $what" }
+            assertEquals("zoom after $what", 15.0, zoom, 1e-6)
+            return bounds
+        }
+        val start = viewAfter("the first position") {
+            renderer.setStyle(dark = false, serverUrl = app.container.settings.serverUrl, language = "en")
+            renderer.setPadding(300, 0, 0, 0)
+            renderer.follow(COLOGNE, 0.0, 15.0, 0.0, animate = false)
+        }
+        val pixel = (start.east - start.west) / width
+
+        // a finger going left, in the small steps the host sends: the map shows what is east
+        val dragged = viewAfter("a drag") { repeat(40) { renderer.onScroll(3f, 0f) } }
+        assertEquals(start.west + 120 * pixel, dragged.west, pixel)
+        assertEquals(start.north, dragged.north, pixel)
+        // it glides on for a quarter of a second's distance
+        val flung = viewAfter("a fling") { renderer.onFling(-800f, 0f) }
+        assertEquals(dragged.west + 200 * pixel, flung.west, pixel)
+        assertEquals(start.north, flung.north, pixel)
+
+        // the tilted map of a trip, thrown down hard: on towards the horizon, not past it and back
+        val tilted = viewAfter("tilting") { renderer.follow(COLOGNE, 0.0, 15.0, 50.0, animate = false) }
+        val ahead = viewAfter("a hard fling") { renderer.onFling(0f, 8_000f) }
+        assertTrue("$ahead isn't north of $tilted", ahead.south > tilted.south && ahead.north > tilted.north)
+
+        instrumentation.runOnMainSync { renderer.destroy() }
+        reader.close()
         app.containerOverride = null
     }
 }

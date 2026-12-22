@@ -142,6 +142,16 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
   the 24-month price) or netcup VPS Lite 4 (32 GB, tight, €25.93). Hetzner's 64 GB
   dedicated EX44/AX41 (€59) are no longer offered; the cheapest now is the AX42 at
   **€99 / month + €49 setup** (server auction from ~€87, no setup fee).
+- **Speed of the cores**: a long bike or walking search is seconds of work for one core
+  (Valhalla has no road hierarchy for either, so it looks at millions of roads), and the VPS's
+  shared cores are slow at it. One request at a time on 2026-12-21: Basel–Frankfurt by bike
+  (294 km in a straight line, a ride of 347 km) took 14.6 s on openwebmap.org and 4.3 s on a
+  desktop (Core i5-12400F), Hamburg–Berlin 7.2–9.9 s and 2.1–2.5 s, a walk Basel–Frankfurt
+  5.5 s and 1.3 s. The time is Valhalla computing: no disk reads, no steal, no throttling, and
+  memory to spare. A plain loop takes 2.2 times as long on the box as on the desktop, and a
+  read from memory outside the cache 3.2 times. So more threads or memory don't shorten such
+  a search, only faster cores would _(not tried on another server)_. The apps give a bike or
+  walking search over 100 km 45 s instead of 15 s (`architecture.md`, "A far ride or walk gets more time").
 - **Whole planet** later: Valhalla ≈ 100 GB disk; the geocoder ~36 GB index with little RAM
   (a few hundred MB of process, the rest page cache; extrapolated in
   `architecture.md#geocoding-appsgeocoder`) instead of Photon's 95 GB and 64–128 GB RAM.

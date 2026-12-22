@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PinnedRoutes } from "../directions/PinnedRoutes.tsx";
 import { formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -185,6 +186,7 @@ export function HomePanel() {
       {/* (not under a shared list: it would grow the panel over the list's fitted dots) */}
       {sharedList?.status === "ready" ? null : <AreaCard />}
       <Shortcuts saved={saved} />
+      <PinnedRoutes />
       <ParkedCar />
       {groups.map((g) => (
         <PlaceList

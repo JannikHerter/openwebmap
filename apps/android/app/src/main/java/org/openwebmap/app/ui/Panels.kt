@@ -180,7 +180,9 @@ fun PanelContent(
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
         Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
-        Panel.TRANSIT_TRIP -> ui.itinerary?.let { TransitTripPanel(vm, it) }
+        Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
+            key(trip) { TransitTripPanel(vm, trip, ui) }
+        }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
@@ -630,6 +632,7 @@ private fun PlacePanel(
         val canAddMenu = place.osmId != null && place.tags.isNotEmpty() && place.tags["website:menu"] == null &&
             servesFood(place.category)
         HorizontalDivider(Modifier.padding(top = 12.dp))
+        PlaceAccessibilitySection(place, extras?.inside) { vm.showPlace(it) }
         hours?.let { value ->
             // "open now" where the hours are simple enough to work out; the value itself always
             openState(value)?.let { (open, text) ->

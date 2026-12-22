@@ -72,6 +72,20 @@ class AlternativesTest {
     // ---- timeline, limits ----
 
     @Test
+    fun `compares the final estimates with the other measure as tie breaker`() {
+        val routes = listOf(
+            straight.copy(timeS = 660.0, lengthM = 12000.0),
+            straight.copy(timeS = 600.0, lengthM = 11000.0),
+            straight.copy(timeS = 600.0, lengthM = 10000.0),
+        )
+        assertEquals(2, routes.fastestRouteIndex())
+        assertEquals(2, routes.shortestRouteIndex())
+        val choice = routes + straight.copy(timeS = 700.0, lengthM = 9000.0)
+        assertEquals(2, choice.fastestRouteIndex())
+        assertEquals(3, choice.shortestRouteIndex())
+    }
+
+    @Test
     fun `spreads each maneuver's time over its length`() {
         val line = timeline(route(listOf(km(0, 0), km(1, 0), km(3, 0)), 36.0)) // 10 m/s
         assertEquals(3000.0, line.metres[2], 5.0)

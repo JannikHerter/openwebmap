@@ -96,7 +96,7 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
         if (atRest() && fully) look(style, faded = false)
     }
 
-    /** (The map's own move listener doesn't tell of `scrollBy`, which pans the car's map.) */
+    /** (By the camera's place: MapLibre's move listener doesn't tell of its own `scrollBy`.) */
     private fun atRest(): Boolean {
         val now = map.cameraPosition
         if (now != place) {
