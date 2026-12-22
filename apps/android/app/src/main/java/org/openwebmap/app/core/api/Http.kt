@@ -108,7 +108,8 @@ open class HttpResponse(
 class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
- * In the context of a route request for a far ride or walk (Router.kt `isSlowSearch`): the
+ * In the context of a route request for a far ride or walk somebody waits for (Router.kt
+ * `isSlowSearch`; the others have [BackgroundSearch]): the
  * router may need longer for it than the usual deadline, so the request gets
  * [SLOW_SEARCH_TIMEOUT_MS].
  */

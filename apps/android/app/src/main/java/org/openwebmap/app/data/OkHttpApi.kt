@@ -523,7 +523,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
      * For a far ride or walk ([SlowSearch]): the router sends nothing until it has the whole
      * answer. The others' 15 s for the call, and OkHttp's 10 s for a read (the wait for the
      * answer's first byte), would give up on routes the server finds. With slots of their own:
-     * a ride and its alternatives must not keep a search or a place card waiting that long.
+     * a far ride must not keep a search or a place card waiting that long.
      */
     private val slowSearches by lazy {
         client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 })

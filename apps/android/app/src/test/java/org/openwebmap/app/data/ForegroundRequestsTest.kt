@@ -110,7 +110,7 @@ class ForegroundRequestsTest {
             // both: the router sends nothing until it has the answer, so the read waits as long as the call
             assertEquals(45_000, slow.callTimeoutMillis)
             assertEquals(45_000, slow.readTimeoutMillis)
-            // slots of its own: a far ride's alternatives must not hold up a search for that long
+            // slots of its own: a far ride must not hold up a search for that long
             assertFalse(slow.dispatcher === route.dispatcher)
             val others = withContext(SlowSearch) { listOf("/api/route/optimized_route", "/api/route/trace_attributes").map { api.clientFor(it) } }
             // and those nobody waits for: they may queue at the gateway, however far, but never before the opened ride

@@ -1033,6 +1033,19 @@ describe("the deadline of a far ride or walk", () => {
     ]);
   });
 
+  it("gives them 45 s from 40 km on too, as they may queue at the gateway, but not the opened route", async () => {
+    const deadlines = router();
+    const karlsruhe: [number, number] = [8.4037, 49.0069]; // 62 km
+    await times(karlsruhe);
+    expect(deadlines.splice(0).sort()).toEqual([
+      ["auto", 15_000],
+      ["bicycle", 45_000],
+      ["pedestrian", 45_000],
+    ]);
+    await fetchRoutes([stuttgart, karlsruhe], "bicycle", DEFAULT_ROUTE_OPTIONS);
+    expect(deadlines).toEqual([["bicycle", 15_000]]);
+  });
+
   it("gives the opened route of a far ride 45 s", async () => {
     const deadlines = router();
     await fetchRoutes([stuttgart, frankfurt], "bicycle", DEFAULT_ROUTE_OPTIONS);
