@@ -485,6 +485,38 @@ class TransitTest {
     }
 
     @Test
+    fun `selected departure uses the raw trip id and matches the scheduled call on a loop`() = runTest {
+        val http = FakeHttp()
+        val row = departures("stoptimes-koeln-hbf").first().copy(expected = ms("2026-11-20T17:55:00Z"))
+        http.on("/api/transit/v6/trip") {
+            ok(
+                """{"legs":[{"tripId":"earlier-through-service","realTime":true,
+                  "from":{"name":"Köln Hbf","stopId":"de_de:05315:11201","scheduledDeparture":"2026-11-20T17:10:00Z"},
+                  "intermediateStops":[
+                    {"name":"Skipped","cancelled":true},
+                    {"name":"Köln Hbf","stopId":"platform-3","parentId":"de_de:05315:11201","scheduledTrack":"2","track":"3",
+                     "scheduledArrival":"2026-11-20T17:49:00Z","arrival":"2026-11-20T17:53:00Z","arrivalTimestampReason":"OBSERVED",
+                     "scheduledDeparture":"2026-11-20T17:50:00Z","departure":"2026-11-20T17:55:00Z","departureTimestampReason":"PREDICTED"}],
+                  "to":{"name":"Hennef Bf","arrival":"2026-11-20T18:20:00Z","scheduledArrival":"2026-11-20T18:20:00Z","arrivalTimestampReason":"NO_RT_DATA"}
+                }]}""",
+            )
+        }
+        val api = TransitApi(http) { "de" }
+        val trip = requireNotNull(api.trip(row))
+        assertEquals(mapOf("tripId" to "20261120_18:29_de_3485715792", "language" to "de"), http.to("/api/transit/v6/trip").single().query.toMap())
+        assertEquals(listOf("Köln Hbf", "Skipped", "Köln Hbf", "Hennef Bf"), trip.calls.map { it.stop.name })
+        assertEquals(2, trip.boarding)
+        assertTrue(trip.calls[1].stop.cancelled)
+        val boarding = trip.calls[trip.boarding]
+        assertTrue(boarding.stop.trackChanged)
+        assertEquals(CallTime(ms("2026-11-20T17:49:00Z"), ms("2026-11-20T17:53:00Z"), true), boarding.arrival)
+        assertEquals(CallTime(row.scheduled, row.expected, false), boarding.departure)
+        assertEquals(CallTime(ms("2026-11-20T18:20:00Z"), null, false), trip.calls.last().arrival)
+        assertNull(api.trip(row.copy(stationId = "other-station")))
+        assertNull(api.trip(row.copy(scheduled = row.expected)))
+    }
+
+    @Test
     fun `the departures of a stop come with its name`() = runTest {
         val http = FakeHttp()
         http.on("/api/transit/v6/stoptimes") { ok(fixture("transit/stoptimes-koeln-hbf.json")) }

@@ -30,6 +30,8 @@ internal data class MotisPlace(
     val departure: String? = null,
     val scheduledArrival: String? = null,
     val scheduledDeparture: String? = null,
+    val arrivalTimestampReason: String? = null,
+    val departureTimestampReason: String? = null,
     val scheduledTrack: String? = null,
     val track: String? = null,
     val description: String? = null,
@@ -220,7 +222,8 @@ data class TransitPlan(
 }
 
 data class Departure(
-    val id: String,
+    val tripId: String,
+    val stationId: String?,
     /** Planned and expected departure (epoch ms). */
     val scheduled: Long,
     val expected: Long,
@@ -488,12 +491,16 @@ internal fun parsePlan(res: MotisPlanResponse): TransitPlan {
     return TransitPlan(itineraries, walk, res.previousPageCursor?.takeIf { it.isNotEmpty() }, res.nextPageCursor?.takeIf { it.isNotEmpty() })
 }
 
+// Match across real-time platform changes, but never by a potentially shared name.
+private fun MotisPlace.stationId() = parentId?.takeIf { it.isNotBlank() } ?: stopId
+
 internal fun parseDepartures(res: MotisStopTimesResponse): List<Departure> = res.stopTimes.map { st ->
     val p = st.place
     val vehicle = vehicleKind(st.mode)
     val color = cssColor(st.routeColor) ?: DEFAULT_LINE_COLORS.getValue(vehicle)
     Departure(
-        id = "${st.tripId}|${p.scheduledDeparture.orEmpty()}|${p.stopId.orEmpty()}",
+        tripId = st.tripId,
+        stationId = p.stationId(),
         scheduled = parseTime(p.scheduledDeparture ?: p.departure) ?: 0,
         expected = parseTime(p.departure ?: p.scheduledDeparture) ?: 0,
         delayMin = if (st.realTime) delayMin(p.departure, p.scheduledDeparture) else null,
@@ -508,6 +515,42 @@ internal fun parseDepartures(res: MotisStopTimesResponse): List<Departure> = res
         cancelled = st.cancelled || st.tripCancelled,
         stopName = p.name,
     )
+}
+
+data class CallTime(val scheduled: Long?, val updated: Long?, val observed: Boolean)
+
+data class TripCall(val stop: TransitStop, val arrival: CallTime, val departure: CallTime)
+
+data class TripStops(val calls: List<TripCall>, val boarding: Int)
+
+// Each event has its own source. Even on a live trip some times are just the timetable.
+private fun callTime(schedule: String?, time: String?, reason: String?): CallTime {
+    val scheduled = parseTime(schedule)
+    val updated = when (reason) {
+        "OBSERVED", "PREDICTED", "PROPAGATED" -> parseTime(time)
+        "INCONSISTENT_RT" -> parseTime(time)?.takeUnless { it == scheduled }
+        else -> null
+    }
+    return CallTime(scheduled, updated, reason == "OBSERVED")
+}
+
+internal fun tripStops(trip: MotisItinerary, departure: Departure): TripStops? {
+    // MOTIS joins stay-seated legs into one run under the *first* trip id, even when
+    // asked for a later one. Match the precise call, including on loops and delayed trips.
+    val leg = trip.legs.singleOrNull() ?: return null
+    val places = listOf(leg.from) + leg.intermediateStops.orEmpty() + leg.to
+    val boarding = places.indices.singleOrNull { i ->
+        val p = places[i]
+        p.stationId() == departure.stationId && parseTime(p.scheduledDeparture) == departure.scheduled
+    } ?: return null
+    val calls = places.map { p ->
+        TripCall(
+            stopOf(p).copy(cancelled = leg.cancelled == true || p.cancelled == true),
+            callTime(p.scheduledArrival, p.arrival, p.arrivalTimestampReason),
+            callTime(p.scheduledDeparture, p.departure, p.departureTimestampReason),
+        )
+    }
+    return TripStops(calls, boarding)
 }
 
 /**
@@ -754,5 +797,14 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         )
         val departures = parseDepartures(res)
         return DepartureBoard(departures.firstOrNull()?.stopName.orEmpty(), departures)
+    }
+
+    suspend fun trip(departure: Departure): TripStops? {
+        if (departure.tripId.isBlank() || departure.stationId.isNullOrBlank()) return null
+        val trip = get<MotisItinerary>(
+            "/api/transit/v6/trip",
+            listOf("tripId" to departure.tripId, "language" to language()),
+        )
+        return tripStops(trip, departure)
     }
 }
