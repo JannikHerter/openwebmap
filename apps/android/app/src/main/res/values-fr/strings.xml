@@ -408,6 +408,13 @@
     <string name="walkStepsUnchecked">L\'accessibilité sans marches de ce trajet à pied n\'a pas pu être vérifiée.</string>
     <string name="website">Site web</string>
     <string name="menuLink">Menu</string>
+    <string name="admission">Entrée</string>
+    <string name="admissionFree">Entrée généralement gratuite · OpenStreetMap</string>
+    <string name="admissionPaid">Entrée payante · OpenStreetMap</string>
+    <string name="admissionVariable">Tarif variable · OpenStreetMap</string>
+    <string name="admissionPrice">Entrée · %1$s (OpenStreetMap)\nLes tarifs et réductions peuvent varier.</string>
+    <string name="ticketsAt">Billets et réservation · %1$s</string>
+    <string name="checkPrices">Voir les tarifs sur %1$s</string>
     <string name="menuAdd">Ajouter le menu</string>
     <string name="menuAddTitle">Ajouter un lien vers le menu</string>
     <string name="menuAddLabel">Lien vers le menu (sur le site de l\'établissement)</string>

@@ -420,6 +420,13 @@
     <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>
     <string name="website">Website</string>
     <string name="menuLink">Menu</string>
+    <string name="admission">Admission</string>
+    <string name="admissionFree">Usually free admission · OpenStreetMap</string>
+    <string name="admissionPaid">Paid admission · OpenStreetMap</string>
+    <string name="admissionVariable">Admission varies · OpenStreetMap</string>
+    <string name="admissionPrice">Admission · %1$s (OpenStreetMap)\nPrices and discounts may vary.</string>
+    <string name="ticketsAt">Tickets and booking · %1$s</string>
+    <string name="checkPrices">Check prices at %1$s</string>
     <string name="menuAdd">Add the menu</string>
     <string name="menuAddTitle">Add a link to the menu</string>
     <string name="menuAddLabel">Link to the menu (on the place\'s own website)</string>
