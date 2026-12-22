@@ -44,7 +44,9 @@ describe("reducer", () => {
     };
     const card = reducer(trip, { type: "showPlace", place: place(7), fromAlongRoute: true });
     const list = { ...trip, view: "category" as const };
-    for (const before of [card, list]) {
+    const inVenue = reducer(trip, { type: "showPlace", place: place(7), fromDirectory: true });
+    const directory = { ...card, directory: { query: "garden", kind: null } };
+    for (const before of [card, list, inVenue, directory]) {
       const pending = reducer(before, { type: "showLabel", label: place(9) });
       expect(pending.place).toBeUndefined();
       expect(reducer(pending, { type: "closePlace" })).toEqual(before);
