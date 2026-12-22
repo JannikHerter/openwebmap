@@ -95,8 +95,9 @@ test("navigation takes over the route's lookups and doesn't repeat a turn when t
   await drive.extras.resolve();
   // One extra query checks the comparison line. The selected route is still current.
   await waitFor(() => expect(calls()).toEqual([limits, lanes, reports + 1]));
-  await waitFor(() => expect($$(".nav-lanes .lane")).toHaveLength(2));
-  expect($$(".nav-lanes .lane").map((lane) => lane.classList.contains("valid"))).toEqual([
+  // The sign at the junction shows the lanes too.
+  await waitFor(() => expect($$(".nav-banner .lane")).toHaveLength(2));
+  expect($$(".nav-banner .lane").map((lane) => lane.classList.contains("valid"))).toEqual([
     false,
     true,
   ]);
@@ -155,4 +156,44 @@ test("a late pin name does not count as another GPS fix toward a reroute", async
   await waitFor(() => expect($(".speedometer")?.textContent).toContain("36"));
   expect($(".speed-sign")?.textContent).toBe("30");
   expect($(".nav-lanes")).toBeNull();
+});
+
+test("the 3D driving view stays off for the trip once switched off, and the next trip has it again", async () => {
+  const app = await openApp(DRIVE_FROM_HERE, { position: START, routes: driveRoutes });
+  const { $, map, device } = app;
+  const view = () => ({ steep: map.getPitch() > 60, arrow: !!map.getLayer("owm-turn-arrow") });
+  const driving = { steep: true, arrow: true };
+  const tilt = () => $(".map-button.tilt");
+  await startDriving(app);
+  await waitFor(() => expect(view()).toEqual(driving));
+  await click(tilt());
+  await waitFor(() => expect(view()).toEqual({ steep: false, arrow: false }));
+  const distance = $(".nav-distance")?.textContent;
+  await device.move([9.402225, 48.234986], { accuracy: 3 });
+  await waitFor(() => expect($(".nav-distance")?.textContent).not.toBe(distance));
+  expect(map.getPitch()).toBe(0);
+  expect(tilt()?.getAttribute("aria-pressed")).toBe("false");
+  await click(tilt());
+  await waitFor(() => expect(view()).toEqual(driving));
+
+  await click(tilt());
+  await click(button("End"));
+  await waitFor(() => expect($(".nav-banner")).toBeNull());
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await waitFor(() => expect(view()).toEqual(driving));
+});
+
+test("with north at the top 3D only tilts the map", async () => {
+  const app = await openApp(DRIVE_FROM_HERE, {
+    stored: { "navigation-north-up": true },
+    position: START,
+    routes: driveRoutes,
+  });
+  const { $, map } = app;
+  const view = () => [map.getPitch(), map.getBearing(), !!map.getLayer("owm-turn-arrow")];
+  await startDriving(app);
+  await waitFor(() => expect(map.getZoom()).toBe(17));
+  expect(view()).toEqual([0, 0, false]);
+  await click($(".map-button.tilt"));
+  await waitFor(() => expect(view()).toEqual([50, 0, false]));
 });
