@@ -81,6 +81,7 @@ import {
   photoCredit,
   widenUntil,
 } from "./nearbyRank.ts";
+import { nearbyTitle } from "./nearbyTitle.ts";
 
 const SOURCE = "owm-nearby";
 const RADIUS_KM = 1;
@@ -147,7 +148,11 @@ const openTime = new Intl.DateTimeFormat(locale, {
 });
 
 /** Open or closed at `at` (else now), for the places with opening hours. */
-function openStatesOf(places: Place[], at?: number): Promise<Map<string, OpenState>> {
+function openStatesOf(
+  places: Place[],
+  at?: number,
+  onPending?: (known: Map<string, OpenState>) => void,
+): Promise<Map<string, OpenState>> {
   return evaluateOpenStates(
     places
       .filter((p) => p.tags?.opening_hours)
@@ -161,6 +166,7 @@ function openStatesOf(places: Place[], at?: number): Promise<Map<string, OpenSta
         },
       })),
     at === undefined ? undefined : new Date(at),
+    onPending,
   ).catch(() => new Map<string, OpenState>());
 }
 
@@ -185,14 +191,6 @@ const defOf = (category: string | undefined) =>
 export function shortAddress(address: string | undefined): string | undefined {
   const parts = address?.split(", ") ?? [];
   return parts.length > 1 ? parts.slice(0, -1).join(", ") : address;
-}
-
-/** "Near Eisenmarkt 4" — a pin that could not be resolved to an address is named generically. */
-export function nearbyTitle(anchor: Place): string {
-  // "pizza near me": around the user
-  if (anchor.isMyLocation) return t("nearby");
-  const unresolvedPin = anchor.isPin && /^-?\d+\.\d+, -?\d+\.\d+$/.test(anchor.name);
-  return unresolvedPin ? t("nearbyPin") : t("nearbyPlace", { place: anchor.name });
 }
 
 function ensureLayers(map: MapLibreMap) {
@@ -595,8 +593,13 @@ export function CategoryPanel() {
   const [evaluated, setEvaluated] = useState<{
     at: number | undefined;
     states: Map<string, OpenState>;
+    /** Only the simple schedules so far: enough for the rows' lines, not to filter by. */
+    pending?: boolean;
   }>();
-  const openStates = evaluated && evaluated.at === at ? evaluated.states : NO_STATES;
+  const openStates =
+    evaluated && evaluated.at === at && !(openOnly && evaluated.pending)
+      ? evaluated.states
+      : NO_STATES;
   const [editingHours, setEditingHours] = useState(false);
   // what a search asked for ("vegan pizza with a terrace"): chips that can be switched off
   // (asked of the geocoder, unlike the chips made from the results' tags below)
@@ -1059,7 +1062,12 @@ export function CategoryPanel() {
           : undefined;
         // Only the geocoder's places carry opening hours. With "open now", never publish
         // them without their states. Otherwise the list needn't wait for the hours parser.
-        const evaluating = openStatesOf(geocoded, at);
+        // The hours known without it come in the same render as the rows and pins.
+        const evaluating = openStatesOf(
+          geocoded,
+          at,
+          openOnly || adding ? undefined : (states) => setEvaluated({ at, states, pending: true }),
+        );
         const statesFirst = openOnly ? await evaluating : undefined;
         if (loading && tap.current) await tap.current;
         if (controller.signal.aborted) return;
@@ -1241,6 +1249,8 @@ export function CategoryPanel() {
 
   const title = brand ? brand.name : anchor ? nearbyTitle(anchor) : t("nearby");
   const looking = defs.length > 0 || !!brand;
+  // (a search that failed leaves the last rows, and nobody fills in their hours any more)
+  const linesPending = evaluated?.pending && status !== "error";
 
   return (
     <section ref={section} className="category">
@@ -1487,7 +1497,11 @@ export function CategoryPanel() {
                     {detail ? `${detail} · ` : ""}
                     {formatDistance(p.distance)}
                   </span>
-                  {at === undefined ? <OpenLine state={openStates.get(p.id)} /> : null}
+                  {linesPending && p.tags?.opening_hours && !openStates.has(p.id) ? (
+                    <span className="pending-hours" aria-hidden="true" />
+                  ) : at === undefined ? (
+                    <OpenLine state={openStates.get(p.id)} />
+                  ) : null}
                   {parking.get(p.id) ? (
                     <span
                       className={`charging-badge ${(parking.get(p.id)?.free ?? 0) > 0 ? "free" : "busy"}`}

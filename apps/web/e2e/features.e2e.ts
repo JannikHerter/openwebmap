@@ -958,9 +958,9 @@ test("route: send to phone (QR), GPX export and print", { tag: "@desktop" }, asy
     (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
   );
   await page.getByRole("button", { name: "Print" }).click();
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed))
-    .toBe(1);
+  // Taking the map picture can outlast expect.poll's 5 s under load. Wait in the page
+  // for the print call within the test's timeout, as for the map above.
+  await page.waitForFunction(() => (window as unknown as { printed: number }).printed === 1);
   // the printout has a picture of the map and the turn list, no map controls
   await page.emulateMedia({ media: "print" });
   await expect(page.locator("img.print-map")).toBeVisible();
@@ -1461,6 +1461,40 @@ test("a place from Overture Maps names its source and licence, and its note says
   );
 });
 
+test("a translated place card shows the local name below the heading", async ({ page }) => {
+  await page.route("**/api/search/api?*", (route) => {
+    const english = new URL(route.request().url()).searchParams.get("lang") === "en";
+    return route.fulfill({
+      json: {
+        features: [
+          {
+            geometry: { coordinates: [13.3392306, 52.5084494] },
+            properties: {
+              osm_type: "W",
+              osm_id: 9393789,
+              osm_key: "tourism",
+              osm_value: "zoo",
+              ...(english
+                ? { name: "Berlin Zoo", local_name: "Zoo Berlin" }
+                : { name: "Zoo Berlin" }),
+            },
+          },
+        ],
+      },
+    });
+  });
+  // The link keeps its title when the recipient's search already answers in German.
+  for (const language of ["en", "de"]) {
+    if (language === "de")
+      await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
+    await page.goto("/?place=13.3392306,52.5084494&name=Berlin+Zoo&osm=w9393789");
+    await expect(page.locator("html")).toHaveAttribute("lang", language);
+    const header = page.locator(".place-header");
+    await expect(header.getByRole("heading", { name: "Berlin Zoo", exact: true })).toBeVisible();
+    await expect(header.getByText("Zoo Berlin", { exact: true })).toBeInViewport({ ratio: 1 });
+  }
+});
+
 /** A restaurant as the search service returns it, with these OSM tags. */
 function restaurantFeature(id: number, extra: Record<string, string>) {
   return {
@@ -1943,9 +1977,9 @@ test("street photos: says so when there are none", async ({ page }) => {
   );
 });
 
-test("street photos: a sharp tile the server is too busy for is asked for again, the next picture isn't fetched ahead", async ({
-  page,
-}) => {
+test("street photos: a sharp tile the server is too busy for is asked for again, the next picture isn't fetched ahead", {
+  tag: "@sharp",
+}, async ({ page }) => {
   const asked = new Map<string, number>();
   const collection = "c0000000-0000-4000-8000-000000000000";
   const next = {
@@ -2197,9 +2231,9 @@ test("place card shows open reviews, the description and travel guide as plain t
   await expect(first).toContainText("<b>Lovely</b> beer");
 });
 
-test("place card asks for photos by the place's name and shows where they come from", async ({
-  page,
-}, testInfo) => {
+test("place card asks for photos by the place's name and shows where they come from", {
+  tag: "@sharp",
+}, async ({ page }) => {
   // a 1×1 PNG in both sizes, so the test needs no image service (not as data: URLs, which
   // Chromium's srcset choice treats as already loaded)
   await page.route("**/test-photo/*", (route) =>
@@ -2251,7 +2285,7 @@ test("place card asks for photos by the place's name and shows where they come f
   // the size the service fetches ahead is the one the card shows: the small one in the
   // desktop panel, the full one across a phone's screen (2.6 device pixels per pixel)
   const hero = asked?.searchParams.get("hero");
-  expect(hero).toBe(testInfo.project.name === "mobile" ? "full" : "small");
+  expect(hero).toBe(test.info().project.name === "mobile" ? "full" : "small");
   await expect
     .poll(() => page.locator(".photo-hero img").evaluate((img: HTMLImageElement) => img.currentSrc))
     .toMatch(new RegExp(`/test-photo/${hero}\\.png$`));
@@ -3068,6 +3102,70 @@ test("short windows keep the map buttons clear of the categories", async ({ page
     (window as unknown as { __owmMap: RotatableMap }).__owmMap.setBearing(40);
   });
   await checkMapButtons(page, 7);
+});
+
+test("north-up guidance follows new fixes after a reload and re-centre", async ({
+  page,
+  context,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const choice = page.getByRole("checkbox", { name: "Keep north at the top" });
+  await expect(choice).not.toBeChecked();
+  await choice.check();
+
+  // A westbound street so the normal follow camera would turn away from north.
+  const shape = encodePolyline(
+    [
+      [6.958, 50.943],
+      [6.946, 50.943],
+    ],
+    6,
+  );
+  const summary = { length: 0.84, time: 90 };
+  const maneuvers = [
+    { type: 1, instruction: "Head west.", begin_shape_index: 0, end_shape_index: 1, ...summary },
+    {
+      type: 4,
+      instruction: "Arrive.",
+      begin_shape_index: 1,
+      end_shape_index: 1,
+      length: 0,
+      time: 0,
+    },
+  ];
+  const trip = { summary, legs: [{ shape, maneuvers }] };
+  await page.route("**/api/route/route", (route) => route.fulfill({ json: { trip } }));
+  await page.goto("/?dir=6.958,50.943;6.946,50.943&names=Start|End&mode=auto");
+  await expect(page.locator(".start-button")).toBeVisible({ timeout: 20_000 });
+  const move = (longitude: number) =>
+    context.setGeolocation({ longitude, latitude: 50.943, accuracy: 5 });
+  await move(6.958);
+  await page.locator(".start-button").click();
+  const follows = (longitude: number) =>
+    page.waitForFunction((lng) => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      return (
+        map.getZoom() > 16.9 &&
+        Math.abs(map.getCenter().lng - lng) < 0.00001 &&
+        Math.abs(map.getBearing()) < 0.1 &&
+        map.getPitch() < 0.1
+      );
+    }, longitude);
+  await follows(6.958);
+  await page.mouse.move(140, 370);
+  await page.mouse.down();
+  await page.mouse.move(230, 370, { steps: 5 });
+  await page.mouse.up();
+  const recenter = page.getByRole("button", { name: "Re-centre" });
+  await expect(recenter).toBeVisible();
+  await jumpTo(page, { bearing: 70, pitch: 30 });
+  await recenter.click();
+  await follows(6.958);
+  await move(6.957);
+  await follows(6.957);
 });
 
 test("landscape navigation keeps the rotated map controls above the trip bar", async ({ page }) => {

@@ -192,8 +192,8 @@ page cache for the routing tiles).
 | gateway | 128 MB | `GATEWAY_MEMORY` |
 
 Together 15.45 GB, ~0.55 GB for the OS. Transit needs the 768 MB for the hiking routes of
-hikes by public transport: ~100 MB of them (~70 MB outside the heap), 344 MB at start, and three
-discoveries at once took it to 430 MB. Why hard limits: a container's limit covers its
+hikes by public transport: with the earlier, larger route index it took 344 MB at start and
+430 MB with three discoveries at once ([memory](data-sources/transit.md#hikes)). Why hard limits: a container's limit covers its
 process memory and the page cache **it brought in**, so a service that reads a lot can only
 evict its own cached pages, not the other services'. They don't reserve a share of the
 cache for anyone, though. The kernel charges a cached page to the cgroup that read it first,
@@ -363,6 +363,92 @@ To see it on the box, as the user the stack runs as:
 `grep Anonymous /proc/$(pgrep -o valhalla_serv)/smaps_rollup`. To run Valhalla with glibc
 again, set `LD_PRELOAD: ""` in its environment.
 
+### Router queue
+
+Bike and walking routes have no road hierarchy in Valhalla, so a long one takes seconds
+(Köln–Frankfurt by bike: 12.6 s on openwebmap.org, the same trip by car 0.25 s), and Valhalla
+works on `VALHALLA_THREADS` requests at a time. Most of those long searches are ones nobody
+waits for: the times on the Bike and Walk tabs, also when somebody looks up a drive, and up to
+five extra searches for alternatives. With four threads one person's long ride held them all,
+and everybody else's route waited for seconds.
+
+So the clients mark these searches (`X-Owm-Lane: background`; web `valhalla.ts`, Android
+`Router.kt`: bike and walking, over 40 km in a straight line), and the gateway passes on
+`VALHALLA_BACKGROUND_SEARCHES` of them at a time (4, as many as Valhalla had threads before).
+The others wait in the gateway, in the order they came. Everything else goes straight to
+Valhalla: the route of the selected tab, every car route, shorter trips, map matching and the
+transit service. Two of the six threads are always left for it.
+
+The slowest of these searches, over 100 km (`X-Owm-Lane: background-far`), get at most
+`VALHALLA_FAR_SEARCHES` (3) of the four places. One of them can take 7–16 s on openwebmap.org, so
+four people who look up drives of 200–300 km would otherwise keep every place, and somebody's 62
+km trip would wait for its Bike and Walk times until they are through. A far search waits for one
+of the three places first, then in the same queue as the others.
+
+- Keep `VALHALLA_BACKGROUND_SEARCHES` two below `VALHALLA_THREADS`. With as many as there are
+  threads, the queue protects nobody. With four threads and two searches, a cyclist who is alone
+  waits about 1.5 s longer for the alternatives (9.2 instead of 7.7 s).
+- The two extra threads cost Valhalla 0.2 GB of memory when idle and 0.4 GB under load (0.43
+  instead of 0.23, 0.71 instead of 0.31, after about 100 long searches). Where that is too
+  much: `VALHALLA_THREADS=4` and `VALHALLA_BACKGROUND_SEARCHES=2`. Leave `VALHALLA_FAR_SEARCHES` alone
+  there: with 1, a lone cyclist's extra searches over 100 km would run one after another, and the
+  last ones could miss the 45 s. Far searches can then keep both places, as they could before.
+- The clients wait up to 45 s instead of 15 s, because the time in the queue comes on top. The
+  gateway lets a search run just as long: near the 300 km limit one takes about 15 s on
+  openwebmap.org with nobody else there (Basel–Frankfurt by bike: 14.6 and 16.4 s on
+  2026-12-21), so a limit of 15 s would cut off the times of the longest rides.
+- A search whose client hangs up leaves the queue, or is stopped if it runs.
+- An older app sends no mark and an older gateway ignores it: both work as before
+  ([Deploying](#deploying)).
+
+Measured on 2026-12-20 on a busy development machine (12 cores), four threads without the queue
+(before) and six with it (after) in turns. The cyclist rides Nürnberg–Ulm. Three people (one of
+them by bike) come within three seconds, five (three by bike) within five seconds:
+
+| | before | after |
+|---|---|---|
+| A lone cyclist's alternatives, mean of 8 runs | 6.8 s | 6.9 s |
+| … 4 runs each with Valhalla held to 8 and to 4 cores | 6.9 and 7.9 s | 7.1 and 7.9 s |
+| Somebody else's 3 km car route meanwhile, slowest | 1.6–3.0 s | 0.1–0.3 s |
+| Three people: somebody else's 3 km car route, slowest | 4.5–5.9 s | 0.3–0.6 s |
+| … the two drives with their alternatives | 1.3–10.5 s | 0.9–1.4 s |
+| … the cyclist's alternatives | 13.3–14.8 s | 8.7–9.0 s |
+| … the drives' Bike tab (its time) | 6.6–10.3 s | 8.3–11.6 s |
+| Five people: somebody else's 3 km car route, slowest | 5.6 s | 1.1 s |
+| … the cyclists' alternatives | 10.3–12.1 s | 9.3–13.9 s |
+| … the drives' Bike tab (its time) | 5.9–12.2 s, missing in 2 of 3 runs | 7.1–16.5 s, never missing |
+
+The limit for searches over 100 km, measured on 2026-12-22 with every deadline scaled to
+openwebmap.org's slower cores (2 runs each, times in its seconds). Four people look up drives of
+219–294 km within two seconds. Somebody else looks up a drive of 62 km three seconds later:
+
+| | before | four places for all | three for the far ones |
+|---|---|---|---|
+| The 62 km trip's Bike tab (its time) | missing after 15 s | 9.2–12.1 s | 4.8–5.6 s |
+| … its Walk tab | missing once, 14.8 s | 8.8–9.8 s | 1.7–2.0 s |
+| Somebody else's 3 km car route, slowest | 9.3–10.0 s | 0.3–0.5 s | 0.2–0.3 s |
+| The four long drives' Bike times | 6 of 8 missing | 1 of 8 missing | 1 of 8 missing |
+
+A lone cyclist's alternatives (Nürnberg–Ulm, 141 km) don't come later with three places than with
+four.
+
+The queue matters more since rides over 100 km may take 45 s
+([architecture.md](architecture.md), "A far ride or walk gets more time"): the opened ride is never
+queued, but its up to five extra searches run three at a time. Measured the same way, one person
+opens Basel–Frankfurt by bike (294 km), 3 and 4 runs: somebody else's 3 km car route waits up to
+21.6–23.9 s without the queue (four threads) and 0.3 s with it (six). The ride's last alternative
+comes after 63.4–67.8 s instead of 61.6–62.9 s. With two such rides opened within four seconds and
+four long drives, the car route waits up to 2.3–6.1 s instead of 32 s.
+
+**What it costs:** the router does the same work, so when several people search long trips at the
+same moment, some of what nobody waits for comes later: a Bike tab's time by 1–4 s. On four
+cores the cyclist's alternatives also take longer while others ask for routes all the time (10.6
+instead of 8.3 s), because those routes now get their share of the processor. The routes and
+times are the same ones. A route somebody has opened is never queued, so several long bike
+routes opened in the same moment can still fill the router.
+
+`scripts/ci/smoke-route-queue.ts` checks the queue on every PR.
+
 ### Places memory
 
 Between 2026-12-12 and 2026-12-17 places was killed seven times at its 768 MB limit
@@ -448,13 +534,14 @@ after 2 min; no manual step (Docker and the containers start by themselves:
 Our own services and the web app reach the box as **images that CI built**, not as builds
 on the box (which would compile Rust and bundle the app next to the running services).
 
-- **What CI does** (`.github/workflows/ci.yml`, job `publish-images`): for every commit on main that
-  passed the checks, `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
+- **What CI does** (`.github/workflows/ci.yml`, job `publish-images`): for each commit on main that
+  passed the checks (merges in quick succession: only the newest, [development.md](development.md#ci-runners)), `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
   `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla
   memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
   in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all six are
   pushed as `ghcr.io/<owner>/<repo>/<service>:<commit id>`. Never a moving tag like
-  `latest`: what runs is one known commit.
+  `latest`: what runs is one known commit. (`buildcache` holds only the layers the next build
+  reuses.)
 - **On the box** (`infra/compose.images.yml` on top of the other files). The settings live
   in `infra/.env`, which compose reads for every command (so a later `restart` or `up` uses
   the same ones). openwebmap.org's:
@@ -481,11 +568,21 @@ on the box (which would compile Rust and bundle the app next to the running serv
   ```
 
   (Without `compose.tls.yml` where a CDN or proxy in front does TLS.) `pull` fails if CI
-  hasn't pushed that commit yet; `--no-build` keeps a missing image from being built here
+  hasn't pushed that commit yet, or never will because a newer merge took its run's place: `git
+  pull` again and wait for the newest commit's run; `--no-build` keeps a missing image from being built here
   instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust. Every
   service whose image changed is recreated; since PR #155 that includes Valhalla (our
   image with jemalloc), which answers again ~2 s after its start (the tiles stay in the
   page cache).
+- **A box whose `infra/.env` sets `VALHALLA_THREADS`**: since 2026-12-20 the gateway lets
+  four long searches run at once, for Valhalla's new default of six threads ([Router
+  queue](#router-queue)). Remove the line, or set `VALHALLA_BACKGROUND_SEARCHES` with it (2 for
+  four threads): otherwise one person's searches can still hold every thread, as before.
+- **The gateway and the apps for the router queue** can go out in any order; the box first is
+  better. The web app is in the gateway's image, so both change together. A browser tab or an
+  Android app from before sends no mark: its hidden searches still go straight to the router, as
+  today, and gain only from the two extra threads. A new Android app on a box that isn't updated
+  is not queued either, but it waits for a hidden search for up to 45 s instead of 15 s.
 - **The data a release needs first**: since 2026-12-10 the web app draws the road shields
   from `data/tiles/shields.pmtiles` (built from the basemap, [map-style.md](map-style.md#road-shields));
   without it the map has none. The tiles phase of every data update builds it; a box whose
@@ -634,6 +731,8 @@ of the static files is the answer.
   It also lets requests set map matching's `breakage_distance`, which the traffic service
   needs for feed lines with points several km apart (a box set up before 2026-12-03: run it
   again and restart Valhalla).
+- Long bike and walking searches that nobody waits for queue in the gateway, so they can't hold
+  all of Valhalla's threads ([Router queue](#router-queue)).
 - No CORS: the gateway sends no `Access-Control-Allow-Origin` (and strips Valhalla's/Photon's
   `*`), so other websites can't call our APIs from their visitors' browsers.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).
@@ -674,15 +773,50 @@ scripts/data/monthly-update.sh owm@62.83.174.116
    stay). Timetables are not part of it: the box refreshes them daily. `TILES_ON=build` and
    `SEARCH_ON=build` build those here too and push them (~14 GB more, ~18 GB RAM with the
    search import), as before 2026-12-09. `DRY_RUN=1` prints what both steps would do.
-2. `build-offline.sh` on the box, detached (`data/logs/build-offline.log` there): all 17
-   regions from the new map, graph and search index (it cuts each region's search index
-   from `data/geocoder/index`, so it starts only after the swap; a failed search import
-   stops the update before it, with the rest swapped in). Measured with one region on the box (2026-12-05,
+2. The box runs this checkout's `build-offline.sh`, helpers and region list in a private
+   job directory. Follow the detached worker in `data/logs/build-offline.log` and check its
+   exit status there. It builds the regions from the new map, graph and search index in
+   `data/geocoder/index` only after a successful swap. Measured with one region on the box (2026-12-05,
    Köln: 4 min, ≥ 13 GB RAM free throughout); all of them took ~1 h on a 12-core machine,
    expect 1–3 h on the box. Its search-cutting container runs with a low CPU weight, the
    rest with `nice`, so the live services come first. It uses the geocoder image the box
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
    build is listed. Only this step again: `... monthly-update.sh owm@62.83.174.116 offline`.
+
+#### Using less disk during the update
+
+Updates run in parallel by default. Preview a serial run on the build machine with
+read-only checks on the box. Remove `DRY_RUN=1` to run it.
+
+```bash
+UPDATE_SERIAL=1 SEARCH_KEEP_DUMPS=0 BUILD_ENV='OSM_KEEP_EXTRACTS=0' \
+  STEPS='download tiles terrain overture worship search routing overlays venues' \
+  DRY_RUN=1 scripts/data/monthly-update.sh owm@maps.example.org
+```
+
+- `UPDATE_SERIAL=1` runs one step at a time. Here the builder finishes first. The box
+  receives and verifies the Overture places and church names in `places`, imports search,
+  downloads tiles and receives the rest. A failed `overture` or `worship` step stops the
+  update. Leave it out of `STEPS` to go on with its last result. Include `venues` for
+  fresh outlines at geocoder restart.
+- The cleanup switches release new country extracts in `data/osm/.merge` after merging
+  and new Photon dumps in `data/photon/.import` after a checked import on the box.
+  Failures keep the inputs for retry. Existing caches stay. Downloads and merged file
+  must still fit together. A fallback mirror may have a different snapshot date.
+  Older cached extracts are refreshed once. Retry later if dates still differ.
+  Missing dates give a warning.
+- Serial uploads of map layers wait in `data/tiles/.upload`. The swap waits for a running
+  offline build and checks the requested stages and routing extract list. When updating
+  search, keep the geocoder running so the swap can check it before publishing the map.
+  Rollback is per service. A later routing failure leaves the new map in place.
+  The update stops before building offline regions on any failure.
+- To resume this example after a successful build, repeat the same settings with
+  `scripts/data/remote-build.sh local owm@maps.example.org places search tiles fetch swap`.
+  After a successful swap run `scripts/data/monthly-update.sh owm@maps.example.org offline`.
+  Only a matching detached job can be followed. Wait for a different job to finish
+  before retrying.
+
+#### Update schedule
 
 When: the data is from Geofabrik's daily extracts, so any day works; the monitor's
 reminder comes at 35 days. The box's data before the first run: map and routing graph
@@ -934,7 +1068,7 @@ BUILD_KNOWN_HOSTS=$(scripts/data/hcloud-build-server.sh known-hosts) \
 scripts/data/hcloud-build-server.sh delete
 ```
 
-`remote-build.sh` (phases `push seed tiles search build fetch swap`, options in its header,
+`remote-build.sh` (default phases `push seed tiles search build fetch swap`, options in its header,
 `DRY_RUN=1` prints everything it would do):
 
 1. **push** copies this checkout to the build host: the files git would commit (tracked and
@@ -962,7 +1096,9 @@ scripts/data/hcloud-build-server.sh delete
    connection. No agent forwarding, and the build host never gets access to the serve host.
    Directories arrive in `X.partial` and are renamed to the staged name (`X.next`,
    `valhalla-next`) only when complete; the tiles wait in `data/.incoming-tiles` (not served)
-   and are renamed into `data/tiles` together at the end.
+   and are renamed into `data/tiles` at the end in parallel mode. Only the selected
+   steps' files are sent. On a tight disk the check credits staged directory files
+   and serial tile uploads that rsync can skip by name, size and timestamp.
 7. **swap** (`swap-staged.sh`, detached): the tiles of the tiles phase are renamed from
    `data/tiles/.next` into `data/tiles`; then the search index, the routing graph
    (`build-routing.sh swap`, which also applies `valhalla-limits.sh`) and the MOTIS data are
@@ -972,6 +1108,14 @@ scripts/data/hcloud-build-server.sh delete
    `data/valhalla-old`). Otherwise the previous version is put back and restarted, and the
    new one is kept as `X.failed` / `data/valhalla-next`. A swap interrupted between its two
    renames is repaired on the next run.
+
+If the upload failed before the swap, resume the update with the original steps and
+settings. After a partial swap, check the logs and retry only the failed parts.
+A missing stage could already be live.
+If the graph is live and a parallel search import failed, use `STEPS=search` with
+`search swap` on the same hosts. If only transit rolled back, use `STEPS=transit` with
+`fetch swap`. If routing rolled back after a successful index swap, use `STEPS=routing`
+with `swap` to retry the staged graph.
 
 The build host needs Docker with compose, rsync (with `rrsync`, part of rsync ≥ 3.2.4),
 python3 and Node ≥ 24.2, ~32 GB RAM and ~150 GB disk for DE, NL, BE and LU (AT, CH and LI add about a fifth); it must be
@@ -1015,15 +1159,16 @@ from a home machine shrinks by ~10 GB (for all of Europe it would be most of the
 - **Not served until the swap:** the files go to `data/tiles/.next` (the gateway answers 404
   for dot paths), and `data/tiles/.next/.done` lists them once all are complete. The swap
   (its `staged-tiles` part, sent only with `TILES_ON=serve`) renames each into `data/tiles`
-  first, before the search index and the routing graph (if it can't, nothing else is
-  swapped either), so `build-offline.sh`
+  before routing (after search in serial mode). The swap checks the file identities
+  and sizes in `.done` before starting, so `build-offline.sh`
   afterwards sees the new basemap and the new graph. A rename is safe under the running
   gateway: Caddy opens the file for each request, so a request in flight finishes on the
   old file (freed once nobody reads it) and the next one gets the new file; a PMTiles client
   that mixes both notices the changed ETag and reloads the header. Never copy over a served
   file in place.
-- **Reused, not repeated:** the terrain is only downloaded when the served one is older than
-  90 days (`FORCE=1` refreshes it); staged files younger than 7 days are kept (also with
+- **Reused, not repeated:** the box keeps served terrain for 90 days if its PMTiles header
+  covers the requested bounds and zooms and the declared tile data is present.
+  `FORCE=1` refreshes it. Staged files younger than 7 days are kept (also with
   `FORCE=1`), but only for the same request: `data/tiles/.next/.request` is a hash of the
   sent scripts (region, tile schema), the files asked for and `TERRAIN_*`, and a stage made
   for another one is deleted by the job and refused by the swap. Fetch runs the job again
@@ -1049,16 +1194,15 @@ there): 68 min of import, 4.3 GB of its own memory (RSS 5.3 GB). The
 home machine then neither downloads the dumps nor builds the index, and its peak drops from
 ~18 GB to the routing graph's ~12 GB.
 
-- **Same scripts, served binary:** this checkout's `import-geocoder.sh`, `download.sh`,
-  `download-addresses.sh` (with the register parsers) and `regions.sh` go to
+- **Same scripts, served binary.** This checkout's `import-geocoder.sh`, `check-search-index.py`,
+  `download.sh`, `download-addresses.sh` (with the register parsers) and `regions.sh` go to
   `data/jobs/search-scripts`; the index is built with the image the box's geocoder runs (the
   running container's image, else `OWM_IMAGES`/`OWM_VERSION` from its `infra/.env`;
   `SEARCH_IMAGE` overrides), so the restarted geocoder reads its format. A served geocoder
   from before the register house numbers (no `geocoder conflate`, e.g. ec4292f) can't add
   the registers: the phase then refuses to start, before any download, since the swap would
-  quietly replace a live index that has them (its check counts documents, not house
-  numbers). Deploy a newer version first, or set `SEARCH_OSM_ONLY=1` for OSM's house
-  numbers only.
+  quietly replace a live index that has them. Deploy a newer version first,
+  or set `SEARCH_OSM_ONLY=1` for OSM's house numbers only.
 - **No Node on the box:** `download-addresses.sh` runs in a `node:24-bookworm` container
   (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
   with a 2.5 GB Node heap. The converter keeps duplicate keys in a temporary SQLite
@@ -1088,20 +1232,42 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   check comes after that wait). `refresh-transit.sh` skips its run while that is
   held, so when the timer fired meanwhile the phase starts `owm-transit-refresh.service`
   right after the import.
-- **Not served until the swap:** `import-geocoder.sh` with `GEOCODER_STAGE=1` checks the new
-  index as always (≥ 90 % of the live index's documents, a test search and reverse lookup)
-  and only then renames it to `data/geocoder/index.next`; the live index and the running
-  geocoder are left alone. The swap is `swap-staged.sh search` as for a fetched index: a
+- **Coverage before staging.** `import-geocoder.sh` requires documents for every country
+  in `regions.sh` and at least 90 % of the live document total. New builds record
+  `country_docs` and `country_housenumbers` alongside `country_codes` in `meta.json`.
+  Once the live index has these counts, the new one must supply them too and keep
+  at least 90 % of each count per configured country. `GEOCODER_ALLOW_SHRINK=1` waives
+  the percentages for an intentional reduction. For example, `SEARCH_OSM_ONLY=1`
+  or `ADDRESSES_ALLOW_MISSING=1` may drop enough house numbers to trip this check.
+  With `SEARCH_ON=serve`, pass the override via `SEARCH_BUILD_ENV="GEOCODER_ALLOW_SHRINK=1"`.
+  The counts cover all input sources together. Check
+  [search recall](development.md#search-geocoder) separately.
+
+  With `SEARCH_ON=build`, the comparison uses the build host's index. The swap
+  compares only the document total on the serve host. To check each country of a
+  transferred index there between `fetch` and `swap`, use the region configuration for that build.
+
+  ```bash
+  source scripts/data/regions.sh
+  python3 -I scripts/data/check-search-index.py data/geocoder/index.next/meta.json \
+    data/geocoder/index/meta.json "${OVERTURE_COUNTRIES[@],,}"
+  ```
+
+- **Staging.** With `GEOCODER_STAGE=1` the importer also checks a search and reverse
+  lookup before renaming the index to `data/geocoder/index.next`. It leaves the live
+  index and the running geocoder alone. The swap is `swap-staged.sh search` as for a fetched index: a
   `restart` of the geocoder (its image and limits stay), a real search as the check, the
-  previous index back if that fails. A failed import keeps the live index; the swap of the
-  other parts goes ahead, and the update stops before the offline regions.
+  previous index back if that fails. A failed import keeps the live index. In parallel
+  mode the other swaps go ahead. In either mode the offline build is skipped.
 - **Run again:** the job records which build it staged (`data/jobs/search.staged`, the
-  directory's inode, which the renames keep). Swap follows a running import, swaps that
+  directory's inode, which the renames keep, and a hash of the requested inputs and
+  settings). After repairing an interrupted swap it checks the document count against
+  the restored live index. Swap follows a matching running import, swaps that
   build when it is staged (if from the last 7 days) or a swap of it was cut off, does
   nothing when it is live already, and stops when it failed its check after a swap
   (`index.failed`) or the import failed (run the `search` phase again for a new one). A
-  running import's scripts are never replaced under it. The dumps and registers are kept
-  and reused while fresh (7 / 30 days).
+  running import's scripts are never replaced under it. By default dumps and registers
+  are reused while fresh (7 / 30 days).
 
 **Page cache.** The kernel charges a file's cached pages to the cgroup that read or wrote
 them first; a hit by another cgroup doesn't move the charge. Measured on the box on

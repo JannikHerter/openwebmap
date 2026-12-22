@@ -168,7 +168,6 @@ function run(env: Record<string, string> = {}): Promise<{ code: number; out: str
           // heavy-lock.sh runs the switch at once; its slots are this test's own
           OWM_HEAVY_LOCKED: "1",
           OWM_HEAVY_DIR: join(tmp, "heavy"),
-          OWM_UPDATE_STACK_WAIT: "3",
           OWM_STACK_SIZE: "",
           ...env,
         },
@@ -321,9 +320,33 @@ describe("update-stack.sh", () => {
     expect(running()).toContain(head);
   });
 
+  it("goes on with the newer main when a merge took the place of the commit's CI run", async () => {
+    // C is merged while the script asks for B's run, which is cancelled: only C gets images
+    git(dev, "commit", "-q", "--allow-empty", "-m", "C");
+    const head = git(dev, "rev-parse", "HEAD");
+    const images = ["geocoder", "traffic", "places", "transit", "valhalla", "gateway"];
+    writeFileSync(
+      join(tmp, "stub/registry"),
+      images.map((s) => `${IMAGES}/${s}:${head}`).join("\n"),
+    );
+    const gh = join(tmp, "stub/bin/gh");
+    writeFileSync(gh, `#!/usr/bin/env bash\ngit -C "${dev}" push -q origin HEAD:main\necho 0\n`);
+    chmodSync(gh, 0o755);
+    const r = await run();
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("main has moved on: starting over with the newer main");
+    expect(r.out).not.toContain("building them here");
+    expect(git(main, "rev-parse", "HEAD")).toBe(head);
+    expect(running()).toBe(`places\t${head}\ngateway\t${head}\n`);
+    // one run, one entry in the log
+    const log = readFileSync(join(main, "data/logs/update-stack.log"), "utf8");
+    expect(log.match(/^===/gm)).toHaveLength(1);
+  });
+
   it("goes back to what ran before when the new version doesn't answer", async () => {
     writeFileSync(join(tmp, "stub/new-broken"), "");
-    const r = await run();
+    // the one test that waits for a stack that never answers
+    const r = await run({ OWM_UPDATE_STACK_WAIT: "3" });
     expect(r.code).toBe(2);
     expect(r.out).toContain("going back to what ran before");
     expect(r.out).toContain("rolled back");

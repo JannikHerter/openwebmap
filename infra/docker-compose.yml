@@ -46,7 +46,9 @@ services:
       # Builds traffic.tar next to the tiles; the traffic service writes live speeds into it
       # the image appends ".tar" itself → data/valhalla/traffic.tar
       traffic_name: "traffic"
-      server_threads: "${VALHALLA_THREADS:-4}"
+      # four for the long searches nobody is waiting for (VALHALLA_BACKGROUND_SEARCHES below) and
+      # two that are always left for everybody else (docs/hosting.md#router-queue)
+      server_threads: "${VALHALLA_THREADS:-6}"
     volumes:
       - ../data/valhalla:/custom_files
     ports:
@@ -268,6 +270,7 @@ services:
       TRANSIT_VALHALLA_URL: "http://valhalla:8002"
       TRANSIT_GBFS_FEEDS_FILE: "/transit/live/gbfs-feeds.json"
       TRANSIT_STATION_EXITS_FILE: "/transit/live/station-exits.json"
+      TRANSIT_OCCUPANCY_FILE: "/transit/live/occupancy.sqlite"
       # park-and-ride and hiking car parks (import-transit.sh)
       # from the region build with the overlays (build-overlays.sh), reloaded when it changes
       TRANSIT_CARPARKS_FILE: "/tiles/carparks.json"
@@ -323,6 +326,13 @@ services:
       # (TRANSIT_STREET_GRAPH=1 import) set TRANSIT_PLAN_UPSTREAM=motis:8080.
       TRANSIT_UPSTREAM: "${TRANSIT_UPSTREAM:-motis:8080}"
       TRANSIT_PLAN_UPSTREAM: "${TRANSIT_PLAN_UPSTREAM:-transit:8096}"
+      # How many long bike and walking searches nobody is waiting for (tab times, extra
+      # alternatives) may run at once, the others queue: two fewer than VALHALLA_THREADS, so that
+      # everybody else's route finds a free one (docs/hosting.md#router-queue)
+      VALHALLA_BACKGROUND_SEARCHES: "${VALHALLA_BACKGROUND_SEARCHES:-4}"
+      # How many of those may be over 100 km, the slowest: one fewer, so that they can't keep
+      # the shorter ones waiting
+      VALHALLA_FAR_SEARCHES: "${VALHALLA_FAR_SEARCHES:-3}"
       # Android App Links (docs/android.md#links): the fingerprint of the key the app is
       # signed with, served in /.well-known/assetlinks.json. Empty: links open in the browser.
       OWM_ANDROID_CERT_SHA256: "${OWM_ANDROID_CERT_SHA256:-}"

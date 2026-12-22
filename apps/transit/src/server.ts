@@ -2,13 +2,14 @@ import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { type Context, Hono } from "hono";
 import { departures } from "./departures.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
-import { MotisError } from "./motis.ts";
+import { MotisError, type MotisPlan } from "./motis.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
 import type { RtAnswer } from "./realtime.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
 
 export interface AppDeps extends PlanDeps {
+  addOccupancy?: (plan: MotisPlan) => void;
   /** GBFS status for /health (feeds, vehicles, last update). */
   sharingStatus?: () => unknown;
   /** The realtime feeds MOTIS fetches from here (realtime.ts), and their status for /health. */
@@ -105,6 +106,7 @@ export function createApp(deps: AppDeps): Hono {
     if (!leave) return c.json({ error: "busy" }, 503);
     try {
       const res = await plan(deps, params, c.req.raw.signal);
+      deps.addOccupancy?.(res);
       return c.json(res);
     } catch (e) {
       if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);

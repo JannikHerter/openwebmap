@@ -2,8 +2,14 @@
 
 Car routes show which low-emission zones they pass through ("Passes through Umweltzone Köln ·
 green sticker required"). The zones are built into one static file,
-`data/tiles/lez.geojson` (~0.75 MB, gzipped by the gateway), served at `/tiles/lez.geojson`
-and loaded by the app only when it shows a car route.
+`data/tiles/lez.geojson` (~0.75 MB), served at `/tiles/lez.geojson` and loaded by the
+apps only when they show a car route.
+
+The build writes a Brotli copy next to it (`lez.geojson.br`, 97 kB), which the gateway sends to
+browsers and the Android app. Other clients, and a server without the copy, get the file
+compressed per request (~200 kB). The gateway can't tell whether the copy belongs to the file:
+after replacing `lez.geojson` by hand or with scripts from before the copy (2026-12-22), delete
+`lez.geojson.br`. The server's monitor reports a copy older than its file.
 
 ```bash
 scripts/data/download.sh lez     # ~1.5 min; also part of update-region.sh (step "lez")

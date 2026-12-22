@@ -45,6 +45,7 @@ export function OfflineMaps() {
   const [view, setView] = useState<{ bbox: Bbox; plan: AreaPlan }>();
   const download = useSyncExternalStore(subscribeDownload, currentDownload);
   const progress = download && !download.failed ? download : undefined;
+  const finishing = progress && progress.done === progress.total;
   const network = useSyncExternalStore(subscribeNetwork, downloadNetwork);
 
   useEffect(() => {
@@ -100,9 +101,13 @@ export function OfflineMaps() {
       </p>
       {progress ? (
         <div className="offline-progress">
-          <progress aria-label={t("offlineSaving")} max={progress.total} value={progress.done} />
+          <progress
+            aria-label={t("offlineSaving")}
+            max={progress.total}
+            value={finishing ? undefined : progress.done}
+          />
           <span className="muted">
-            {progress.done} / {progress.total}
+            {finishing ? t("offlineSaving") : `${progress.done} / ${progress.total}`}
           </span>
           <button type="button" className="link-button" onClick={cancelDownload}>
             {t("cancel")}

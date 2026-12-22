@@ -9,6 +9,7 @@ import { GbfsStore } from "./gbfs/store.ts";
 import { groundHeights } from "./heights.ts";
 import { HikingRoutes } from "./hikes.ts";
 import { Motis } from "./motis.ts";
+import { loadOccupancy } from "./occupancy.ts";
 import { CarParks } from "./parkride.ts";
 import { loadRtFeedList, RtRelay } from "./realtime.ts";
 import { RentalPlanner } from "./rental.ts";
@@ -78,6 +79,7 @@ const stationExits = await loadStationExits(config.stationExits);
 log(`station exits: ${stationExits.size} platforms from ${config.stationExits}`);
 
 const deps: AppDeps = {
+  addOccupancy: loadOccupancy(config.occupancy, log),
   motis,
   valhalla,
   stationExits,

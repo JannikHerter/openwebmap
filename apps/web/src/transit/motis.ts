@@ -76,6 +76,8 @@ export interface MotisAlert {
 }
 
 export interface MotisLeg {
+  /** Ours (apps/transit): second class on the section leaving the boarding stop. */
+  secondClassDepartureForecast?: string;
   /** Ours (apps/transit): a step-free walk was asked for, and there is none. */
   steps?: boolean;
   /** Ours: a step-free walk was asked for, and this one couldn't be checked. */
@@ -210,6 +212,7 @@ export interface TransitLeg {
   textColor?: string;
   /** Stay seated: the vehicle continues as another line. */
   stayOn: boolean;
+  secondClassDepartureForecast?: "manySeatsAvailable" | "fewSeatsAvailable" | "standingRoomOnly";
   /** A walk with steps or an escalator: no step-free way (wheelchair) was found. */
   steps?: boolean;
   /** A walk that couldn't be checked for steps (wheelchair). */
@@ -480,6 +483,15 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     const headsign = headsignOf(leg.headsign, leg.tripTo?.name);
     if (headsign) out.headsign = headsign;
     if (leg.agencyName) out.agency = leg.agencyName;
+    const forecast = leg.secondClassDepartureForecast;
+    if (
+      !out.cancelled &&
+      !out.from.cancelled &&
+      (forecast === "manySeatsAvailable" ||
+        forecast === "fewSeatsAvailable" ||
+        forecast === "standingRoomOnly")
+    )
+      out.secondClassDepartureForecast = forecast;
     const color = cssColor(leg.routeColor) ?? DEFAULT_LINE_COLORS[vehicle];
     out.color = color;
     out.textColor = lineTextColor(color, cssColor(leg.routeTextColor));
@@ -768,7 +780,12 @@ export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<T
  * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
  * walk to the train beats "no route".
  */
-export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
+export async function planTransit(
+  q: TransitQuery,
+  signal?: AbortSignal,
+  /** An Outing can hold the expensive retry until it knows the day and destination. */
+  beforeLongWalk?: () => Promise<void> | void,
+): Promise<TransitPlan> {
   const ask = (query: TransitQuery) => planOnce(query, signal);
   const plan = await ask(q);
   const mark = (cursor: string | undefined) => (cursor ? `${LONG_WALK}${cursor}` : undefined);
@@ -783,6 +800,10 @@ export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promis
     };
   }
   if (plan.itineraries.length || q.cursor || q.longWalk) return plan;
+  if (beforeLongWalk) {
+    await beforeLongWalk();
+    signal?.throwIfAborted();
+  }
   let far: TransitPlan;
   try {
     far = await ask({ ...q, longWalk: true });

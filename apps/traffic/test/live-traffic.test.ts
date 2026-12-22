@@ -164,17 +164,22 @@ describe("LiveTrafficWriter.apply", () => {
 });
 
 describe("EdgeValues", () => {
-  it("finds values by edge id", () => {
-    const ids = [2, 21501814268896, 5, 9007199254740991, 0];
-    const sorted = Float64Array.from(ids).sort();
-    const values = new EdgeValues(
-      sorted,
-      BigUint64Array.from(sorted, (id) => BigInt(id) + 1n),
-    );
-    for (const id of ids) expect(values.get(id)).toBe(BigInt(id) + 1n);
-    for (const id of [1, 3, 21501814268895, -1]) expect(values.get(id)).toBeUndefined();
+  it("walks both lists of edge ids in order with independent cursors", () => {
+    const ids = Float64Array.of(0, 2, 5, 21501814268896, 9007199254740991);
+    const values = new EdgeValues(ids, BigUint64Array.from(ids, BigInt));
+    const find = values.ascendingLookup();
+    expect(find(-1)).toBeUndefined();
+    expect(find(0)).toBe(0n);
+    expect(find(1)).toBeUndefined();
+    expect(find(5)).toBe(5n);
+    expect(find(5)).toBe(5n);
+    expect(find(21501814268895)).toBeUndefined();
+    expect(find(21501814268896)).toBe(21501814268896n);
+    expect(find(Number.MAX_SAFE_INTEGER)).toBe(BigInt(Number.MAX_SAFE_INTEGER));
+    expect(find(Number.POSITIVE_INFINITY)).toBeUndefined();
+    expect(values.ascendingLookup()(2)).toBe(2n);
     expect(values.size).toBe(5);
-    expect(EdgeValues.empty.get(0)).toBeUndefined();
+    expect(EdgeValues.empty.ascendingLookup()(0)).toBeUndefined();
   });
 });
 
@@ -305,7 +310,9 @@ describe("LiveTrafficWriter and shortcuts", () => {
     writer.init();
     expect(writer.status.shortcutIndex).toMatchObject({ tiles: 1, shortcuts: 0 });
 
-    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    const closure = new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]);
+    expect(writer.apply(closure)).toBe(2);
+    expect([...closure.keys()]).toEqual([id(3)]); // the shortcut stays out of the input
     expect(read(id(1))?.closed).toBe(true); // A⇒C over the closed B→C
     expect(read(id(5))?.valid).toBe(false); // the other direction is open
     expect(writer.status).toMatchObject({
@@ -316,6 +323,7 @@ describe("LiveTrafficWriter and shortcuts", () => {
     });
     // looked up for the edge with live data only
     expect(writer.status.shortcutIndex).toMatchObject({ edgesLookedUp: 1, shortcuts: 1 });
+    expect(writer.apply(closure)).toBe(0);
 
     writer.apply(new Map());
     expect(read(id(1))?.valid).toBe(false);

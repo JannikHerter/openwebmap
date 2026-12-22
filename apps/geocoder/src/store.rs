@@ -565,6 +565,11 @@ pub struct Meta {
     pub countries: BTreeMap<String, Names>,
     /// DocRec.country → country code
     pub country_codes: Vec<String>,
+    /// Documents and house numbers per country in the same order. Absent on older builds.
+    #[serde(default)]
+    pub country_docs: Vec<u64>,
+    #[serde(default)]
+    pub country_housenumbers: Vec<u64>,
     /// DocRec.kv → "key=value"
     pub kv: Vec<String>,
     pub docs: u64,

@@ -7,7 +7,7 @@ publisher whose area contains the tile, fetches it from their WMTS/WMS and cache
 
 Code: `apps/places/src/imagery.ts` (source list, tile → source, URL building),
 `apps/places/src/imagery-cache.ts` (disk cache), `apps/places/src/imagery-queue.ts` (the queue
-and rate limits per publisher),
+and rate limits per publisher), `apps/places/src/jpeg-crop.ts` (cuts an image of several tiles),
 `apps/web/src/map/style.ts` (hybrid style), `apps/web/src/ui/LayersPanel.tsx` (picker, credit line).
 Zoom 11–19 shows the orthophotos (see Sources), zoom 5–10 a Sentinel-2 mosaic of Europe
 (next section).
@@ -158,7 +158,7 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   Requests wait up to 10 s for a slot, then get 503 (also when 200 are waiting) — so a client
   scraping through us can't flood a state WMS. After 5 failures in a row a publisher is paused
   for a minute. Concurrent requests for the same tile share one upstream fetch. Turns go in
-  the order the tiles were asked for.
+  the order the tiles were asked for; a tile may take waiting neighbours along (next section).
 - **Dropped tiles**: zooming or panning on, the map aborts the tiles it no longer needs, and
   Caddy passes that on by closing its connection to the service. A tile whose last client has
   gone leaves the queue without using a request of the publisher's budget, so the tiles on the
@@ -170,6 +170,60 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   while the satellite layer is on. Without `bbox` it lists all sources.
 - Responses carry `x-imagery-source: <id>` (debugging, e2e tests).
 
+## Several tiles in one request
+
+A WMS draws an image of any size, and most services take 1.5–4 times as long for an image of
+eight tiles as for one tile, not eight times. So when a tile's turn comes and others still
+wait, it takes along the waiting tiles next to it: the largest full rectangle of at most
+8 tiles, 4 in a row or column (`TileCache.takeBlock`). `jpeg-crop.ts` cuts the answer into
+the tiles, which are cached and served like any other.
+
+- **Only tiles somebody waits for.** There are no fixed blocks around a tile: they would fetch
+  up to three times the pixels. A view costs the publisher the same pixels as with single
+  tiles, in fewer requests. The limits above count requests, so it may draw more pixels in a
+  second; and zooming quickly, more of the tiles passed on the way are fetched before the map
+  drops them.
+- **The first tiles go alone.** While there is a free slot and budget for every waiting tile,
+  each gets its own request; the more tiles wait per request left, the more go together
+  (`PublisherQueue.take`). So when nobody else uses the publisher, a new view's first tile
+  isn't later than without. While zooming, or with several people there, it can be (by up to
+  0.3 s in a replay of such cases), but the view is complete sooner.
+- **No loss.** The cut copies the JPEG's compressed blocks and doesn't decode the photo, as
+  `jpegtran -crop` does. Decoded, a tile equals its part of the larger image. Only in the
+  outermost 2 px the colour may differ slightly where a JPEG stores it at half the
+  resolution: a decoder smooths it with the pixels beside it, which a tile doesn't have at
+  its edge, cut or not. Cutting 8 tiles takes about 4 ms (11 ms at worst).
+- **Fallback.** If the request fails or the answer can't be cut (not baseline, another size),
+  its tiles are asked for one by one, and so is everything from that publisher for 10 minutes.
+- Tiles at borders (transparent PNGs, stacked) are always single requests.
+
+`blocksFrom` in `IMAGERY_SOURCES` turns it on, from a zoom on. Compared 2026-12-20: images of
+4×2 and 4×4 tiles against the same single tiles, at zoom 12, 13, 15, 17 and 19. It is on only
+where the larger image shows the same photo in the same place:
+
+- **Sharpness** within 1 % at every size of detail (the spectrum in three bands, on average of
+  the tiles compared at a zoom; a single tile can differ by up to 3 %, to either side).
+- **Position**: no tile off by more than about 0.1 px. A WMS warps the photos to our projection
+  for each image anew, and some place them a little differently in a larger one. Against the
+  same spot at a finer zoom, the larger image was then often the one further off.
+- No watermark per image, a baseline JPEG with the same quantisation tables.
+
+| Publisher | Together | Why |
+|---|---|---|
+| be-wal, de-bb, de-sn | from z12 | at most 0.02 px, many tiles with exactly the same pixels |
+| de-nw, de-by, de-st | from z12 | at most 0.11 px at z12, 0.03 px from z17 on |
+| de-sh | from z15 | at most 0.07 px; further out up to 0.6 px |
+| de-th | never | up to 0.3 px, always the same way, at every zoom |
+| de-hb, de-hh | never | up to 0.5 px |
+| de-rp | never | up to 0.7 px |
+| de-he | never | up to 1.6 px, and it takes up to 20 s for a larger image |
+| de-bw | never | up to 1.7 px |
+| de-ni | never | 4–8 % softer at z12–15, 2–9 % sharper at z17 |
+| de-mv | never | one watermark per image: 7 of 8 tiles would lose theirs |
+| de-be, eu-s2 | never | progressive JPEGs, which can't be cut this way |
+| de-sl | never | off, not compared |
+| nl, be-vlg, lu, ch, at | never | WMTS: fixed tiles |
+
 ## Adding a source
 
 1. Find the publisher's WMTS (EPSG:3857 / GoogleMapsCompatible matrix set) or WMS 1.3.0 with
@@ -179,3 +233,5 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
 2. Add it to `IMAGERY_SOURCES` with its region codes; add the region to `WANTED` in
    `scripts/data/imagery-coverage.py` and rerun `scripts/data/build-imagery-coverage.sh`.
 3. Add a case to `apps/places/test/imagery.test.ts`, document it in the table above.
+4. A WMS starts without `blocksFrom`. Set it only after comparing larger images with single
+   tiles at several zooms, as above, and if the capabilities allow at least 1024 px.
