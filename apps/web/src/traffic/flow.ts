@@ -55,7 +55,7 @@ export function joinFlow(shapes: FlowShapesResponse, speeds: FlowSpeedsResponse)
 }
 
 /**
- * Whether the shapes are out of date for these speeds: the service restarted (ids mean
+ * Whether the shapes are out of date for these speeds: the epoch changed (ids mean
  * something else now), or sources added measuring sites the shapes don't have.
  */
 export function needsNewShapes(shapes: FlowShapesResponse, speeds: FlowSpeedsResponse): boolean {

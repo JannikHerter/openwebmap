@@ -5,6 +5,7 @@
  * the Photon HTTP API (`path` + `params`) with what a good answer contains (`expect`).
  */
 
+/** The original evaluation's fixed language and category mix. */
 export type Country = "de" | "nl" | "be" | "lu";
 export const COUNTRIES: Country[] = ["de", "nl", "be", "lu"];
 
@@ -107,7 +108,8 @@ export type Expect =
 export interface Query {
   id: string;
   category: Category;
-  country: Country;
+  /** Lower-case ISO code, including countries outside the original evaluation. */
+  country: string;
   /** Sub-kind of the query, e.g. the address format ("street_hn_pc_city"). */
   variant?: string;
   path: "/api" | "/reverse";

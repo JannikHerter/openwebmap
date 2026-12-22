@@ -42,17 +42,17 @@ export function voiceId(voice: SpeechSynthesisVoice) {
   return JSON.stringify([voice.voiceURI, voice.lang, voice.name]);
 }
 
-function availableVoices() {
+function availableVoices(locale: string) {
   if (typeof speechSynthesis === "undefined") return [];
-  return localVoices(speechSynthesis.getVoices(), speechLocale);
+  return localVoices(speechSynthesis.getVoices(), locale);
 }
 
-export function useVoice() {
-  const [preferred, setPreferred] = useStored(`guidanceVoice:${speechLanguage}`, "");
-  const [voices, setVoices] = useState(availableVoices);
+/** The voices on the device for a language, best first; some browsers list them late. */
+export function useLocalVoices(locale: string) {
+  const [voices, setVoices] = useState(() => availableVoices(locale));
   useEffect(() => {
     if (typeof speechSynthesis === "undefined") return;
-    const update = () => setVoices(availableVoices());
+    const update = () => setVoices(availableVoices(locale));
     speechSynthesis.addEventListener("voiceschanged", update);
     window.addEventListener("focus", update);
     update();
@@ -60,7 +60,14 @@ export function useVoice() {
       speechSynthesis.removeEventListener("voiceschanged", update);
       window.removeEventListener("focus", update);
     };
-  }, []);
+  }, [locale]);
+  return voices;
+}
+
+/** The voice for spoken directions: the one chosen in Settings, else the automatic one. */
+export function useVoice() {
+  const [preferred, setPreferred] = useStored(`guidanceVoice:${speechLanguage}`, "");
+  const voices = useLocalVoices(speechLocale);
   const selected = voices.find((v) => voiceId(v) === preferred);
   return { voices, voice: selected ?? voices[0], selected, preferred, setPreferred };
 }
@@ -78,7 +85,7 @@ export function speak(
   if (mode === "muted" || (mode === "alerts" && !alert)) return;
   if (!text || !voice) return;
   // A voice can disappear before the browser delivers voiceschanged.
-  const current = availableVoices().find((v) => voiceId(v) === voiceId(voice));
+  const current = availableVoices(speechLocale).find((v) => voiceId(v) === voiceId(voice));
   if (!current) return onError?.();
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = current.lang;

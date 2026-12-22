@@ -4,7 +4,7 @@ import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDuration } from "../lib/format.ts";
 import { bboxOf, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
-import { trafficReportAt } from "../map/MapInteractions.tsx";
+import { ROUTE_ALTERNATIVES, trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
@@ -16,6 +16,16 @@ import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
 const SOURCE = "owm-routes";
+// First a layer that 3D driving leaves visible: `updateOverlay` goes by the first one.
+const ROUTE_LAYERS = [
+  "owm-route",
+  "owm-route-casing",
+  "owm-route-alt",
+  "owm-walk-alt-casing",
+  "owm-walk-alt",
+  "owm-walk-casing",
+  "owm-walk",
+] as const;
 /** Busy stretches of the selected route, drawn over it in the traffic colours. */
 const TRAFFIC_SOURCE = "owm-route-traffic";
 /** While navigating, how often the route's traffic colours are fetched again. */
@@ -97,7 +107,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: SOURCE,
       metadata: meta,
-      filter: ["!", ["get", "selected"]],
+      filter: ["all", ["!", ["get", "walk"]], ["!", ["get", "selected"]]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#94a3b8",
@@ -113,7 +123,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: SOURCE,
       metadata: meta,
-      filter: ["get", "selected"],
+      filter: ["all", ["!", ["get", "walk"]], ["get", "selected"]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#1e40af",
@@ -128,7 +138,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: SOURCE,
       metadata: meta,
-      filter: ["get", "selected"],
+      filter: ["all", ["!", ["get", "walk"]], ["get", "selected"]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#3b82f6",
@@ -137,6 +147,42 @@ function ensureLayers(map: maplibregl.Map) {
     },
     before,
   );
+  // Round, zero-length dashes make dots. Dash spacing is in line widths, so the
+  // wider white rim needs a proportionally shorter interval to stay centred.
+  for (const selected of [false, true]) {
+    const id = selected ? "owm-walk" : "owm-walk-alt";
+    const line = {
+      type: "line",
+      source: SOURCE,
+      metadata: meta,
+      filter: ["all", ["get", "walk"], ["==", ["get", "selected"], selected]],
+      layout: { "line-cap": "round", "line-join": "round" },
+    } satisfies Omit<maplibregl.LineLayerSpecification, "id">;
+    map.addLayer(
+      {
+        ...line,
+        id: `${id}-casing`,
+        paint: {
+          "line-color": "#ffffff",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 6, 6, 14, 9],
+          "line-dasharray": [0, 1.5],
+        },
+      },
+      before,
+    );
+    map.addLayer(
+      {
+        ...line,
+        id,
+        paint: {
+          "line-color": selected ? "#1d4ed8" : "#64748b",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4, 14, 6],
+          "line-dasharray": [0, 2.25],
+        },
+      },
+      before,
+    );
+  }
   map.addSource(TRAFFIC_SOURCE, {
     type: "geojson",
     data: { type: "FeatureCollection", features: [] },
@@ -229,12 +275,12 @@ function useRouteTraffic(route: Route | undefined, refreshMs?: number): Congesti
 }
 
 /** Draws the routes and fits the map to them when new routes arrive. */
-export function RouteLayer() {
+export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   const map = useMap();
-  const { routes, selectedRoute, view, routeStatus, waypoints } = useAppState();
+  const { routes, selectedRoute, view, routeStatus, waypoints, rentals } = useAppState();
   const dispatch = useDispatch();
   const fittedFor = useRef<string | undefined>(undefined);
-  const visible = view === "directions" || view === "navigating";
+  const visible = (view === "directions" && !rentals) || view === "navigating";
   const active = visible && routes.length > 0;
   const congestion = useRouteTraffic(
     visible ? routes[selectedRoute] : undefined,
@@ -248,7 +294,8 @@ export function RouteLayer() {
   const fit = useCallback(
     (duration: number) => {
       const b = fittedBounds.current;
-      if (!map || !b) return;
+      // Sheet resizes and late alternatives must leave the camera on the previewed turn.
+      if (!map || !b || document.querySelector(".turn-preview")) return;
       fitTrip(map, b, { duration });
     },
     [map],
@@ -274,10 +321,10 @@ export function RouteLayer() {
       if (typeof index === "number") dispatch({ type: "selectRoute", index });
     };
     map.on("style.load", onStyle);
-    map.on("click", "owm-route-alt", onClick);
+    map.on("click", ROUTE_ALTERNATIVES, onClick);
     return () => {
       map.off("style.load", onStyle);
-      map.off("click", "owm-route-alt", onClick);
+      map.off("click", ROUTE_ALTERNATIVES, onClick);
     };
   }, [map, active, dispatch]);
 
@@ -318,7 +365,10 @@ export function RouteLayer() {
       last.selectedRoute === selectedRoute &&
       last.stopsKey === stopsKey &&
       routes.length === last.routes.length &&
-      routes.every((r, i) => r.shape === last.routes[i]?.shape && r.timeS === last.routes[i]?.timeS)
+      routes.every((r, i) => {
+        const prev = last.routes[i];
+        return r.shape === prev?.shape && r.timeS === prev.timeS && r.costing === prev.costing;
+      })
     )
       return;
     drawn.current = active ? { map, routes, selectedRoute, stopsKey } : undefined;
@@ -327,14 +377,18 @@ export function RouteLayer() {
       features: visible
         ? routes.map((r, i) => ({
             type: "Feature" as const,
-            properties: { index: i, selected: i === selectedRoute },
+            properties: {
+              index: i,
+              selected: i === selectedRoute,
+              walk: r.costing === "pedestrian",
+            },
             geometry: { type: "LineString" as const, coordinates: r.shape },
           }))
         : [],
     };
     // selected route last so it is drawn on top
     data.features.sort((a, b) => Number(a.properties.selected) - Number(b.properties.selected));
-    updateOverlay(map, SOURCE, ["owm-route-alt", "owm-route-casing", "owm-route"], data);
+    updateOverlay(map, SOURCE, ROUTE_LAYERS, data);
     // labels at different points along each route so they don't sit on top of each other
     const labels: FeatureCollection = {
       type: "FeatureCollection",
@@ -359,8 +413,51 @@ export function RouteLayer() {
         });
       }
     }
-    updateOverlay(map, LABELS, ["owm-route-time", "owm-route-stops"], labels);
+    updateOverlay(map, LABELS, ["owm-route-stops", "owm-route-time"], labels);
   }, [map, routes, selectedRoute, visible, active, stopsKey]);
+
+  // A new route can also make the layers visible again via updateOverlay.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: after each redraw above
+  useEffect(() => {
+    if (!map || !active) return;
+    for (const id of ["owm-route-alt", "owm-route-time"]) {
+      map.setLayoutProperty(id, "visibility", driving3d ? "none" : "visible");
+    }
+  }, [map, routes, selectedRoute, driving3d, active]);
+
+  // Keep the casing, congestion and travelled line in register as the camera moves
+  // in for the turn. Reuse the route tiles, including when switching back to 2D.
+  useEffect(() => {
+    if (!map || !active || !driving3d) return;
+    const widths = new Map<string, maplibregl.DataDrivenPropertyValueSpecification<number>>();
+    for (const id of [
+      "owm-route",
+      "owm-route-casing",
+      "owm-route-traffic",
+      "owm-route-traveled",
+      "owm-route-traveled-casing",
+      "owm-route-traveled-prefix",
+      "owm-route-traveled-prefix-casing",
+    ]) {
+      const rim = id.endsWith("-casing") ? 2 : 0;
+      const width = map.getPaintProperty(id, "line-width");
+      if (width !== undefined) widths.set(id, width);
+      map.setPaintProperty(id, "line-width", [
+        "interpolate",
+        ["exponential", 2],
+        ["zoom"],
+        16,
+        5 + rim,
+        18,
+        10 + rim,
+        19,
+        19 + rim,
+      ]);
+    }
+    return () => {
+      for (const [id, width] of widths) map.setPaintProperty(id, "line-width", width);
+    };
+  }, [map, active, driving3d]);
 
   useEffect(() => {
     if (!map) return;

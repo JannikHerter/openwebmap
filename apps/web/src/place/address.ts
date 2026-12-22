@@ -20,6 +20,30 @@ const POSTCODE = /(^|,\s*)([A-Z]{1,2}-)?\d{4,5}(\s?[A-Z]{2})?(?=[\s,]|$)/;
 const addressIsGuess = (place: Place) =>
   place.kind === "house" && place.addr !== undefined && !place.addr.housenumber;
 
+// As on Android, country alone is ambiguous in BE, CH and LU.
+const speechLocales = new Map([
+  ["nl", "nl-NL"],
+  ["de", "de-DE"],
+  ["at", "de-AT"],
+  ["li", "de-LI"],
+]);
+
+/** Don't speak a guessed street or append a town in the UI language ("Cologne" for Köln). */
+export function pronunciation(place: Place, contact?: PlaceContact) {
+  if (place.isPin || place.isMyLocation) return;
+  const locale = speechLocales.get(place.country ?? "");
+  const name = place.localName || place.tags?.name || place.name;
+  if (!locale || !name.trim() || name === "?") return;
+  const { street, housenumber } = place.addr ?? {};
+  const address =
+    street && housenumber
+      ? `${street} ${housenumber}`
+      : addressIsGuess(place)
+        ? contact?.address?.trim()
+        : undefined;
+  return { locale, name, address: address === name ? undefined : address };
+}
+
 /**
  * The address the place card shows. In this order:
  * 1. the geocoder's address with a house number: the object's own `addr:*` (OSM);

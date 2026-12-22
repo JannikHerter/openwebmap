@@ -1,7 +1,6 @@
-// scripts/data/build-routing.sh, the build without its swap (SWAP=0, what remote-build.sh's
-// build host runs): the script runs in a temporary checkout (its data/ is a temporary folder)
-// against a stub `docker` whose graph build writes the files the real one leaves.
-import { execFile } from "node:child_process";
+// Run the actual builder and swap checks in a disposable checkout. A stub Docker
+// writes the database, configuration and archives the build container would leave.
+import { execFile, spawnSync } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -20,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
 const HGT_SIZE = 25934402;
+const inputs = "germany-latest.osm.pbf netherlands-latest.osm.pbf";
 
 let root = "";
 const calls = () =>
@@ -28,13 +28,23 @@ const calls = () =>
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "owm-build-routing-"));
   mkdirSync(join(root, "scripts/data"), { recursive: true });
-  for (const f of ["build-routing.sh", "regions.sh"]) {
-    copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
-  }
+  copyFileSync(join(SCRIPTS, "build-routing.sh"), join(root, "scripts/data/build-routing.sh"));
+  writeFileSync(
+    join(root, "scripts/data/regions.sh"),
+    "GEOFABRIK_EXTRACTS=(europe/germany europe/netherlands)\nCOUNTRY_RELATIONS=(90 91)\nOVERTURE_COUNTRIES=(DE NL)\n",
+  );
+  writeFileSync(
+    join(root, "scripts/data/download.sh"),
+    '#!/bin/sh\nexit "$STUB_BOUNDARIES_EXIT"\n',
+    {
+      mode: 0o755,
+    },
+  );
   mkdirSync(join(root, "infra/valhalla"), { recursive: true });
   writeFileSync(join(root, "infra/valhalla/Dockerfile"), "ARG BASE=example/valhalla:1\n");
   mkdirSync(join(root, "data/valhalla"), { recursive: true });
   writeFileSync(join(root, "data/valhalla/region.osm.pbf"), "pbf");
+  writeFileSync(join(root, "data/valhalla/region.inputs"), `${inputs}\n`);
   writeFileSync(join(root, "data/valhalla/valhalla_tiles.tar"), "live graph");
   // the elevation tiles as a git worktree has them (scripts/dev/setup-worktree.sh): a link to
   // the main checkout's folder. One complete tile, one cut short by an interrupted download.
@@ -45,25 +55,32 @@ beforeEach(() => {
   symlinkSync(join(root, "main-elevation"), join(root, "data/valhalla-elevation"));
 
   mkdirSync(join(root, "bin"));
-  // docker: the graph build (the container named owm-valhalla-build) writes the tiles, the
-  // traffic archive and admins.sqlite into the folder mounted at /custom_files and exits
-  // with $STUB_BUILD_EXIT; `docker compose` (only the swap uses it) is logged
+  // Include a subdivision to exercise the admin_level filter.
   writeFileSync(
     join(root, "bin/docker"),
     `#!/bin/sh
 echo "docker $*" >>"${root}/calls.log"
+admins() {
+  python3 -I -c 'import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("create table admins (iso_code text, admin_level integer)")
+db.executemany("insert into admins values (?, 2)", [(n,) for n in sys.argv[2].split()])
+db.execute("insert into admins values (?, 4)", ("DE",))
+db.execute("insert into admins values (null, 2)")
+db.commit()' "$out/admins.sqlite" "$STUB_CODES"
+}
 case "$1" in
   run)
+    out=$(echo "$*" | sed -n 's/.* -v \\([^ ]*\\):\\/custom_files .*/\\1/p')
     case "$*" in
+      *"--entrypoint valhalla_build_admins"*) admins; exit "$STUB_ADMINS_EXIT" ;;
       *"--name owm-valhalla-build"*)
-        out=$(echo "$*" | sed -n 's/.* -v \\([^ ]*\\):\\/custom_files .*/\\1/p')
+        cp "$out/valhalla.json" "$out/build.json"
+        [ "$STUB_RESET_CACHE" != 1 ] || echo '{"mjolnir":{"max_cache_size":200000000}}' >"$out/valhalla.json"
+        mkdir -p "$out/valhalla_tiles"
+        echo tile >"$out/valhalla_tiles/loose.gph"
         echo tiles >"$out/valhalla_tiles.tar"
-        echo traffic >"$out/traffic.tar"
-        python3 -I -c 'import sqlite3, sys
-db = sqlite3.connect(sys.argv[1])
-db.execute("create table admins (name, name_en, admin_level)")
-db.executemany("insert into admins values (?, ?, 2)", [(n, n) for n in ("DE", "NL", "BE", "LU")])
-db.commit()' "$out/admins.sqlite"
+        [ "$STUB_MISSING_TRAFFIC" = 1 ] || echo traffic >"$out/traffic.tar"
         exit "\${STUB_BUILD_EXIT:-0}" ;;
     esac ;;
   inspect) echo "\${STUB_BUILD_EXIT:-0}" ;;
@@ -75,13 +92,23 @@ exit 0
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function buildRouting(env: Record<string, string> = {}): Promise<{ code: number; out: string }> {
+function buildRouting(
+  env: Record<string, string> = {},
+  action = "build",
+): Promise<{ code: number; out: string }> {
   return new Promise((done) => {
     execFile(
       "bash",
-      [join(root, "scripts/data/build-routing.sh")],
+      [join(root, "scripts/data/build-routing.sh"), action],
       {
-        env: { PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`, SWAP: "0", ...env },
+        env: {
+          PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
+          SWAP: "0",
+          STUB_CODES: "DE NL",
+          STUB_BOUNDARIES_EXIT: "0",
+          STUB_ADMINS_EXIT: "0",
+          ...env,
+        },
         timeout: 30_000,
       },
       (err, stdout, stderr) =>
@@ -90,7 +117,10 @@ function buildRouting(env: Record<string, string> = {}): Promise<{ code: number;
   });
 }
 
-describe("build-routing.sh with SWAP=0", () => {
+describe("build-routing.sh", () => {
+  const config = (name: string) =>
+    JSON.parse(readFileSync(join(root, "data/valhalla-next", name), "utf8")).mjolnir;
+
   it("exits 0 after a successful build and leaves the live graph alone", async () => {
     const r = await buildRouting();
     expect(r.code, r.out).toBe(0);
@@ -99,13 +129,186 @@ describe("build-routing.sh with SWAP=0", () => {
       "tiles\n",
     );
     expect(readFileSync(join(root, "data/valhalla/valhalla_tiles.tar"), "utf8")).toBe("live graph");
+    expect(existsSync(join(root, "data/valhalla-next/valhalla_tiles/loose.gph"))).toBe(true);
+    expect(readFileSync(join(root, "data/valhalla-next/region.inputs"), "utf8")).toBe(
+      `${inputs}\n`,
+    );
+    expect(calls()).not.toContain("docker compose");
+    expect(config("build.json")).toEqual({ max_cache_size: 200_000_000 });
+    expect(config("valhalla.json")).toEqual({ max_cache_size: 1_000_000_000 });
+  });
+
+  it("can evict tiles on insert while building and restores all serving defaults", async () => {
+    const r = await buildRouting({
+      VALHALLA_BUILD_HARD_CACHE: "1",
+      VALHALLA_BUILD_CACHE_MB: "160",
+    });
+    expect(r.code, r.out).toBe(0);
+    expect(config("build.json")).toEqual({
+      max_cache_size: 160_000_000,
+      use_lru_mem_cache: true,
+      lru_mem_cache_hard_control: true,
+    });
+    expect(config("valhalla.json")).toEqual({
+      max_cache_size: 1_000_000_000,
+      use_lru_mem_cache: false,
+      lru_mem_cache_hard_control: false,
+    });
+  });
+
+  it("checks cache and storage options before removing a pending graph", async () => {
+    writeFileSync(join(root, "bin/stat"), "#!/bin/sh\necho ext4\n", { mode: 0o755 });
+    const next = join(root, "data/valhalla-next");
+    mkdirSync(next);
+    writeFileSync(join(next, "valhalla_tiles.tar"), "pending");
+    const invalid: Record<string, string>[] = [
+      { VALHALLA_BUILD_HARD_CACHE: "yes" },
+      { VALHALLA_BUILD_HARD_CACHE: "1", VALHALLA_BUILD_CACHE_MB: "0" },
+      { VALHALLA_BUILD_CACHE_MB: "200m" },
+      { VALHALLA_BUILD_STORAGE: "btrfs-zstd" },
+    ];
+    for (const options of invalid) {
+      const r = await buildRouting(options);
+      expect(r.code, r.out).not.toBe(0);
+      expect(r.out).toContain("VALHALLA_BUILD_");
+    }
+    expect(readFileSync(join(next, "valhalla_tiles.tar"), "utf8")).toBe("pending");
+    expect(calls()).toBe("");
+  });
+
+  it("rejects a missing or stale input list before replacing a pending graph", async () => {
+    const next = join(root, "data/valhalla-next");
+    mkdirSync(next);
+    writeFileSync(join(next, "valhalla_tiles.tar"), "pending");
+    const stamp = join(root, "data/valhalla/region.inputs");
+    rmSync(stamp);
+    for (const previous of [
+      "",
+      "netherlands-latest.osm.pbf",
+      inputs.split(" ").reverse().join(" "),
+    ]) {
+      if (previous) writeFileSync(stamp, previous);
+      const r = await buildRouting();
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain("run scripts/data/download.sh osm");
+    }
+    expect(readFileSync(join(next, "valhalla_tiles.tar"), "utf8")).toBe("pending");
+    expect(calls()).toBe("");
+  });
+
+  it("rejects a missing ISO even with extra countries, duplicates and subdivisions", async () => {
+    const r = await buildRouting({ SWAP: "1", STUB_CODES: "NL XX XX" });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("admins.sqlite missing countries: DE");
+    expect(calls()).not.toContain("--name owm-valhalla-build");
+    expect(calls()).not.toContain("docker compose");
+    expect(readFileSync(join(root, "data/valhalla/valhalla_tiles.tar"), "utf8")).toBe("live graph");
+  });
+
+  it("checks the selected relation for the single-country development workflow", async () => {
+    writeFileSync(
+      join(root, "scripts/data/regions.sh"),
+      "GEOFABRIK_EXTRACTS=(europe/netherlands)\nCOUNTRY_RELATIONS=(91)\nOVERTURE_COUNTRIES=(DE NL)\n",
+    );
+    writeFileSync(join(root, "data/valhalla/region.inputs"), "netherlands-latest.osm.pbf");
+    mkdirSync(join(root, "data/osm/boundaries"), { recursive: true });
+    writeFileSync(
+      join(root, "data/osm/boundaries/relation-91.osm"),
+      '<osm><relation id="91"><tag k="ISO3166-1" v="NL"/></relation></osm>',
+    );
+    const r = await buildRouting({ STUB_CODES: "NL" });
+    expect(r.code, r.out).toBe(0);
+  });
+
+  it("keeps an interrupted or stale staged build out of a manual swap", async () => {
+    const result = await buildRouting();
+    expect(result.code, result.out).toBe(0);
+    const next = join(root, "data/valhalla-next");
+    const stamp = join(next, "region.inputs");
+    rmSync(stamp);
+    expect((await buildRouting({}, "swap")).out).toContain("no finished build");
+    writeFileSync(stamp, "netherlands-latest.osm.pbf");
+    expect((await buildRouting({}, "swap")).out).toContain("different extracts");
+    writeFileSync(stamp, inputs);
+    writeFileSync(join(next, "admins.sqlite"), "broken");
+    // The remote wrapper must not roll a healthy live graph back to an older
+    // generation if the staged graph was rejected before the first rename.
+    mkdirSync(join(root, "data/valhalla-old"));
+    const staged = spawnSync("bash", [join(SCRIPTS, "swap-staged.sh"), root, "routing"], {
+      env: { PATH: `${join(root, "bin")}:${process.env.PATH}` },
+      encoding: "utf8",
+    });
+    expect(staged.status).toBe(1);
+    expect(staged.stderr).toContain("cannot check admins.sqlite");
+    expect(calls()).not.toContain("docker compose");
+    expect(readFileSync(join(root, "data/valhalla/valhalla_tiles.tar"), "utf8")).toBe("live graph");
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ["valhalla_build_admins failed", { STUB_ADMINS_EXIT: "137" }],
+    ["could not prepare country outlines", { STUB_BOUNDARIES_EXIT: "1" }],
+    ["routing graph build failed (exit 137)", { STUB_BUILD_EXIT: "137" }],
+    ["expected both archives", { STUB_MISSING_TRAFFIC: "1" }],
+    [
+      "did not keep the requested hard tile cache",
+      { VALHALLA_BUILD_HARD_CACHE: "1", STUB_RESET_CACHE: "1" },
+    ],
+  ])("never publishes a failed build (%s)", async (problem, options) => {
+    const r = await buildRouting({ ...options, SWAP: "1" });
+    expect(r.code, r.out).not.toBe(0);
+    expect(r.out).toContain(problem);
+    expect(existsSync(join(root, "data/valhalla-next"))).toBe(false);
+    if (options.STUB_BOUNDARIES_EXIT) expect(calls()).not.toContain("--name owm-valhalla-build");
     expect(calls()).not.toContain("docker compose");
   });
 
-  it("fails when the graph build fails", async () => {
-    const r = await buildRouting({ STUB_BUILD_EXIT: "137" });
-    expect(r.code, r.out).not.toBe(0);
-    expect(r.out).toContain("routing graph build failed (exit 137)");
+  it("reuses a checked database unless new local outlines are required", async () => {
+    const initial = await buildRouting({ STUB_CODES: "DE NL XX" });
+    expect(initial.code, initial.out).toBe(0);
+    for (const f of ["admins.sqlite", "admins.regions"]) {
+      copyFileSync(join(root, "data/valhalla-next", f), join(root, "data/valhalla", f));
+    }
+    const reused = await buildRouting();
+    expect(reused.code, reused.out).toBe(0);
+    expect(reused.out).toContain("reusing admins.sqlite");
+    const failed = await buildRouting({
+      OSM_BOUNDARY_OVERPASS: "offline",
+      STUB_BOUNDARIES_EXIT: "1",
+    });
+    expect(failed.code).not.toBe(0);
+    expect(failed.out).toContain("could not prepare country outlines");
+    writeFileSync(join(root, "data/valhalla/admins.sqlite"), "broken");
+    const rebuilt = await buildRouting();
+    expect(rebuilt.code, rebuilt.out).toBe(0);
+    expect(rebuilt.out).toContain("cannot check admins.sqlite");
+    expect(rebuilt.out).toContain("building admins.sqlite");
+  });
+
+  it("only compresses build scratch and removes the loose tiles after a successful extract", async () => {
+    for (const tool of ["stat", "chattr", "btrfs"]) {
+      writeFileSync(
+        join(root, "bin", tool),
+        `#!/bin/sh
+echo "${tool} $*" >>"${root}/calls.log"
+if [ "${tool}" = stat ]; then echo btrfs; fi
+`,
+        { mode: 0o755 },
+      );
+    }
+    const option = { VALHALLA_BUILD_STORAGE: "btrfs-zstd" };
+    const next = join(root, "data/valhalla-next");
+    const failed = await buildRouting({ ...option, STUB_BUILD_EXIT: "137" });
+    expect(failed.code).not.toBe(0);
+    const work = `${next}.building`;
+    expect(existsSync(join(work, "valhalla_tiles/loose.gph"))).toBe(true);
+    const result = await buildRouting(option);
+    expect(result.code, result.out).toBe(0);
+    expect(calls()).toContain(`chattr -C ${work}/valhalla_tiles\n`);
+    expect(calls()).toContain(`btrfs property set ${work}/valhalla_tiles compression zstd\n`);
+    expect(calls()).not.toContain(`btrfs property set ${work} `);
+    expect(existsSync(join(next, "valhalla_tiles"))).toBe(false);
+    expect(readFileSync(join(next, "valhalla_tiles.tar"), "utf8")).toBe("tiles\n");
+    expect(readFileSync(join(next, "traffic.tar"), "utf8")).toBe("traffic\n");
   });
 
   it("finds the elevation tiles behind a linked data/valhalla-elevation", async () => {

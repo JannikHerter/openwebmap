@@ -4,8 +4,8 @@ import { type AreaPlan, type Bbox, saveArea } from "./offline.ts";
 export const wifiOnlyKey = "offline-wifi-only";
 
 // Only some browsers report the transport. effectiveType (e.g. "4g") measures speed.
-type Connection = EventTarget & { type?: string; saveData?: boolean; metered?: boolean };
-const connection = () => (navigator as Navigator & { connection?: Connection }).connection;
+export type Connection = EventTarget & { type?: string; saveData?: boolean; metered?: boolean };
+export const connection = () => (navigator as Navigator & { connection?: Connection }).connection;
 
 export function downloadNetwork() {
   if (readStored<boolean>(wifiOnlyKey, true) === false) return "any";
@@ -71,24 +71,45 @@ export async function startDownload(
   const unsubscribe = subscribeNetwork(() => {
     if (!canDownload(downloadNetwork())) controller?.abort("network");
   });
+  window.addEventListener("pagehide", cancelDownload);
   set({ done: 0, total: plan.tiles });
   try {
-    const label = typeof name === "string" ? name : await name(signal);
-    signal.throwIfAborted();
-    // storage quota: ask the browser not to evict saved maps first
-    await navigator.storage?.persist?.().catch(() => false);
+    // Look the name up while the map downloads. Only publishing the area needs both.
+    const label = typeof name === "string" ? name : name(signal);
+    // Ask the browser not to evict saved maps first. Cancel needn't wait for its prompt.
+    const stopped = new Promise<void>((resolve) =>
+      signal.addEventListener("abort", () => resolve(), { once: true }),
+    );
+    await Promise.race([navigator.storage?.persist?.().catch(() => false), stopped]);
     signal.throwIfAborted();
     await saveArea(label, bbox, plan, (done, total) => set({ done, total }), signal);
     set(undefined);
   } catch {
     const failed = signal.reason === "network" ? "network" : signal.aborted ? undefined : "save";
+    controller.abort(); // a failed save can still have a lookup in flight
     set(failed ? { done: 0, total: 0, failed } : undefined);
   } finally {
     unsubscribe();
+    window.removeEventListener("pagehide", cancelDownload);
     controller = undefined;
   }
 }
 
 export function cancelDownload(): void {
   controller?.abort();
+}
+
+/** Share progress and Cancel with manual saves. Never ask for persistent storage
+ * without a gesture, or interrupt a save the user already started. */
+export async function runUpdate(
+  work: (signal: AbortSignal, progress: (done: number, total: number) => void) => Promise<void>,
+) {
+  if (controller) return;
+  controller = new AbortController();
+  try {
+    await work(controller.signal, (done, total) => set({ done, total }));
+  } finally {
+    if (!current?.failed) set(undefined);
+    controller = undefined;
+  }
 }

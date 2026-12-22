@@ -83,7 +83,6 @@ import org.openwebmap.app.core.nav.TurnShown
 import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
-import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
@@ -104,7 +103,7 @@ fun BoxScope.NavigationOverlay(
     state: NavState,
     following: Boolean,
     voiceUnavailable: Boolean,
-    satellite: Boolean,
+    layersAndCredits: @Composable () -> Unit,
     layout: PaneLayout,
     strings: AppStrings,
     onRecenter: () -> Unit,
@@ -141,7 +140,7 @@ fun BoxScope.NavigationOverlay(
                     OwmIcon(R.drawable.ic_search, stringResource(R.string.searchAlongDrive))
                 }
             }
-            MapCreditsButton(satellite = satellite)
+            layersAndCredits()
         }
     }
     val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, modifier, compact, arrival) }
@@ -312,7 +311,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     OwmIcon(maneuverIcon(next.type), null, size = if (compact) 36.dp else 52.dp)
                     Column(Modifier.padding(start = if (compact) 8.dp else 16.dp)) {
                         Text(
-                            formatDistance(progress.distanceToNextM, locale),
+                            displayDistance(progress.distanceToNextM, locale),
                             Modifier.testTag("navDistance"),
                             fontSize = if (compact) 22.sp else 28.sp,
                             fontWeight = FontWeight.Bold,
@@ -352,7 +351,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                 }
                 state.ahead?.let { ahead ->
                     val delay = ahead.event.delayMinutes?.takeIf { it > 0 }?.let { " · " + stringResource(R.string.delay, it) } ?: ""
-                    NoticeLine(R.drawable.ic_traffic, "${eventTitle(ahead.event, strings)}$delay · ${formatDistance(ahead.aheadM, locale)}")
+                    NoticeLine(R.drawable.ic_traffic, "${eventTitle(ahead.event, strings)}$delay · ${displayDistance(ahead.aheadM, locale)}")
                 }
                 val after = progress?.after
                 if (after != null && next != null && !next.isArrival && progress.distanceToNextM < 600 &&
@@ -512,7 +511,7 @@ private fun Footer(
                     // one line each, never broken inside a word (large fonts: cut off at the end)
                     Text(arrival, Modifier.testTag("navEta"), fontSize = if (compact) 20.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${formatDuration(state.remainingS, strings)} · ${formatDistance(progress.remainingM, locale)}",
+                        "${formatDuration(state.remainingS, strings)} · ${displayDistance(progress.remainingM, locale)}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,

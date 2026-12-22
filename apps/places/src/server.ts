@@ -38,6 +38,7 @@ export { clientKey, isPrivateAddress };
 import type { LiveShares } from "./live.ts";
 import { getMedia, type MediaDeps, type MediaQuery, takeFollowUp } from "./media.ts";
 import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./notes.ts";
+import type { OccupancyStore } from "./occupancy/store.ts";
 import type { ParkingStore } from "./parking.ts";
 import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
@@ -50,11 +51,11 @@ import {
   submitToMangrove,
   validateReviewJwt,
 } from "./reviews.ts";
+import { parseWikipediaTag } from "./sources.ts";
 import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
 import type { WarningStore } from "./weather/dwd.ts";
 import type { ForecastService } from "./weather/mosmix.ts";
-import type { ZurichPools } from "./zurich-pools.ts";
 
 const num = (v: string | undefined) => {
   const n = Number(v);
@@ -139,7 +140,8 @@ export function createApp(
     imagery?: ImageryDeps;
     charging?: ChargingStore;
     parking?: ParkingStore;
-    pools?: ZurichPools;
+    /** How busy other places are, from their operators' open counts. */
+    occupancy?: Pick<OccupancyStore, "snapshot">;
     /** Fuel prices: official caps (BE, LU) and station prices (DE: MTS-K). */
     fuel?: Pick<FuelStore, "inBbox" | "sourceOf">;
     /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
@@ -167,7 +169,7 @@ export function createApp(
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
     /** The Android app's offline region files that are recipes (offline-files.ts). */
-    offline?: Pick<OfflineFiles, "serve" | "head" | "serveRecipe">;
+    offline?: Pick<OfflineFiles, "regions" | "serve" | "head" | "serveRecipe">;
     /** The area around a route for the Android app (offline-corridor.ts); needs `offline`. */
     corridors?: Pick<OfflineCorridors, "info" | "file">;
     /** Shared place links' previews in messengers; without it /v1/preview/* answers 404. */
@@ -238,7 +240,6 @@ export function createApp(
     "/v1/street",
     "/v1/street/:collection/:id",
     "/v1/parking",
-    "/v1/zurich-pools",
     "/v1/forecast",
   ])
     app.use(path, limitedLookups);
@@ -258,7 +259,7 @@ export function createApp(
   app.use("/v1/charging", compress());
   app.use("/v1/charging/along", compress());
   app.use("/v1/parking", compress());
-  app.use("/v1/zurich-pools", compress());
+  app.use("/v1/occupancy", compress());
   app.use("/v1/fuel", compress());
   app.use("/v1/warnings", compress());
   app.use("/v1/forecast", compress());
@@ -327,6 +328,11 @@ export function createApp(
    */
   if (deps.offline) {
     const offline = deps.offline;
+    app.get("/v1/offline/regions.json", async (c) => {
+      const list = await offline.regions(c.req.query("layout") ?? "").catch(() => null);
+      if (!list) return c.text("Not found", 404);
+      return c.json(list, 200, { "cache-control": "no-cache" });
+    });
     app.get("/v1/offline/:name", async (c) => {
       const env = c.env as { incoming?: IncomingMessage; outgoing?: ServerResponse } | undefined;
       if (!env?.incoming || !env.outgoing) return c.text("Not found", 404);
@@ -337,7 +343,8 @@ export function createApp(
         const { status, headers } = await offline.head(c.req.param("name"), env.incoming);
         return new Response(null, { status, headers });
       }
-      await offline.serve(c.req.param("name"), env.incoming, env.outgoing);
+      const withLayout = c.req.query("layout") === "1";
+      await offline.serve(c.req.param("name"), env.incoming, env.outgoing, withLayout);
       return RESPONSE_ALREADY_SENT;
     });
 
@@ -511,8 +518,14 @@ export function createApp(
     );
   });
 
-  // All six together. A card lookup never polls the city or contributes to the chart.
-  app.get("/v1/zurich-pools", (c) => c.json(deps.pools?.snapshot() ?? {}));
+  /**
+   * How busy places are, from their operators' open counts: every venue in one answer, by OSM
+   * object, so we don't learn which card asked. From memory: no feed is polled for it.
+   */
+  app.get("/v1/occupancy", (c) => {
+    c.header("cache-control", "public, max-age=60");
+    return c.json(deps.occupancy?.snapshot() ?? { venues: {} });
+  });
 
   /** Live free spaces in car parks (DE: MobiData BW, NL: RDW, BE: Ghent) in a bbox of at most a city. */
   app.get("/v1/parking", async (c) => {
@@ -646,7 +659,7 @@ export function createApp(
   });
 
   /** Signed image proxy (see proxy.ts). */
-  /** Open reviews of a place (Mangrove): `?name=&lat=&lon=[&osm=node/123][&alt=][&city=]`. */
+  /** Open reviews of a place (Mangrove): `?name=&lat=&lon=[&osm=node/123][&alt=][&wikipedia=][&city=]`. */
   app.get("/v1/reviews", async (c) => {
     const q = reviewQuery({
       name: c.req.query("name"),
@@ -654,6 +667,7 @@ export function createApp(
       lon: c.req.query("lon"),
       osm: c.req.query("osm"),
       alt: c.req.query("alt"),
+      wikipedia: c.req.query("wikipedia"),
       city: c.req.query("city"),
     });
     if (!q) return c.json({ error: "name, lat and lon required" }, 400);
@@ -669,7 +683,7 @@ export function createApp(
 
   /**
    * Ratings for a list of places (search results, nearby lists): `{ places: [{ name, lat, lon,
-   * osm?, alt?, city? }] }`, at most 50. Answered from the copy of the region's reviews only.
+   * osm?, alt?, wikipedia?, city? }] }`, at most 50. Answered from the copy of the region's reviews only.
    */
   app.post("/v1/reviews/summary", async (c) => {
     const body = (await c.req.json().catch(() => undefined)) as { places?: unknown } | undefined;
@@ -1019,7 +1033,11 @@ function reviewQuery(p: Record<string, unknown>): ReviewQuery | undefined {
   const lon = num(p.lon === undefined ? undefined : String(p.lon));
   if (!name || lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
     return undefined;
-  const osm = text(p.osm);
+  const osm = /^(node|way|relation)\/\d+$/.exec(text(p.osm))?.[0];
+  const title =
+    osm && typeof p.wikipedia === "string" && p.wikipedia.length <= 200
+      ? parseWikipediaTag(p.wikipedia)?.title
+      : undefined;
   const alt = text(p.alt);
   const city = text(p.city);
   return {
@@ -1027,7 +1045,8 @@ function reviewQuery(p: Record<string, unknown>): ReviewQuery | undefined {
     lat,
     lon,
     ...(alt && alt !== name ? { altName: alt } : {}),
-    ...(/^(node|way|relation)\/\d+$/.test(osm) ? { osm } : {}),
+    ...(osm ? { osm } : {}),
+    ...(title && !title.includes("#") ? { articleTitle: title } : {}),
     ...(city ? { city } : {}),
   };
 }

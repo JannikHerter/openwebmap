@@ -1,5 +1,7 @@
 import { withTimeout } from "../lib/http.ts";
+import { normalize } from "../search/intent.ts";
 import { type Place, photonLang, placeFromPhoton } from "../search/photon.ts";
+import { CATEGORIES } from "../ui/categories.ts";
 
 /**
  * "At this place": the shops, cafés and services inside a venue, from the geocoder's
@@ -39,6 +41,49 @@ export interface Inside {
 
 /** At most this many places come back (the geocoder's limit). */
 export const MAX_INSIDE = 200;
+
+/** In display order. Use the same OSM tags as Nearby and Android's Inside.kt. */
+export const INSIDE_KINDS = [
+  "addPlaceFood",
+  "insideShops",
+  "sights",
+  "insideArt",
+  "toilets",
+  "addPlaceOther",
+] as const;
+type InsideKind = (typeof INSIDE_KINDS)[number];
+export interface DirectoryFilters {
+  query: string;
+  kind: InsideKind | null;
+}
+
+const kindsByTag = new Map<string, InsideKind>();
+for (const { id, osmTags } of CATEGORIES) {
+  const kind =
+    id === "sights" || id === "toilets"
+      ? id
+      : id === "restaurant" || id === "cafe" || id === "bar"
+        ? "addPlaceFood"
+        : null;
+  if (kind) for (const tag of osmTags) kindsByTag.set(tag.replace(":", "="), kind);
+}
+
+export function insideKind({ category = "" }: Place): InsideKind {
+  const kind = kindsByTag.get(category);
+  if (kind) return kind;
+  if (category.startsWith("shop=")) return "insideShops";
+  if (category === "tourism=artwork" || category === "historic=memorial") return "insideArt";
+  return "addPlaceOther";
+}
+
+export function filteredFloors(places: Place[], { query, kind }: DirectoryFilters): FloorGroup[] {
+  const name = normalize(query);
+  return groupByFloor(
+    places.filter(
+      (p) => (!kind || insideKind(p) === kind) && (!name || normalize(p.name).includes(name)),
+    ),
+  );
+}
 
 export async function placesInside(place: Place, signal?: AbortSignal): Promise<Inside | null> {
   if (!place.osm || !place.category) return null;

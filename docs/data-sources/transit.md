@@ -214,6 +214,32 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   limit hit (swapping) and a 6.9 GB `tt.bin` instead of 2.1 GB. That was before the import
   unpacked feeds (PR #127).
 
+### Occupancy forecasts at departure
+
+The daily timetable import with `ch` downloads SBB's [occupancy forecast](https://opentransportdata.swiss/en/cookbook/realtime-prediction-cookbook/belegungsprognose/)
+from [opentransportdata.swiss](https://data.opentransportdata.swiss/en/dataset/occupancy-forecast-json-dataset)
+under its [terms of use](https://opentransportdata.swiss/en/terms-of-use/). Both apps
+credit opentransportdata.swiss with the connection. The archive covers three months
+(137 MB zipped on 2026-12-20). `transit-occupancy.py` indexes today and tomorrow in
+`occupancy.sqlite` alongside the timetables, for SBB, BLS, Thurbo, SOB and Zentralbahn.
+Each import replaces the index. A self-hosted server that skips imports when its timetables
+are unchanged runs out of forecasts after the second operating day. If the download or
+conversion fails, the new timetable goes live without forecasts.
+
+On `/v6/plan`, `secondClassDepartureForecast` is the operator's forecast for the section
+leaving the boarding stop. Android and web show it there. It says nothing about later sections
+or live passenger counts. The Swiss feed, operator, train number, scheduled departure
+(Swiss local date and time including the operating day's offset), station name and next
+stop name must match exactly. Duplicate, unknown and unmatched forecasts are omitted.
+Lookups are local. No route queries go to a publisher.
+
+**Berlin check, 2026-12-20.** The [public VBB GTFS-RT feed](https://production.gtfsrt.vbb.de/)
+(CC BY 4.0, no key) had 6,917 trip updates and 138,412 stop updates. None carried
+`departure_occupancy_status`, and there were no vehicle positions. The configured DELFI
+mirror had 149 service alerts only. OpenOV's two trip update feeds and its separate
+vehicle positions feed also had no standard occupancy fields. The Berlin S9 therefore
+has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requires access.
+
 ## Not included (owner must register / sign)
 
 | Source | What | Why not | What to do |
@@ -223,7 +249,7 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
 | **STIB-MIVB** (Brussels) | GTFS | API key from the [STIB open data portal](https://data.stib-mivb.brussels) | Same as De Lijn |
 | **TEC** (Wallonia) | GTFS + GTFS-RT | API key (same BMC portal as De Lijn) | Same as De Lijn |
 | **DELFI GTFS-RT (official)** | Delays/cancellations for all of DE | Mobilithek organisation + client certificate (organisation in review since 2026-12-05) | Subscribe, then fetch with the certificate; until then DE has alerts only |
-| **VBB realtime** (Berlin/Brandenburg) | GTFS-RT | Needs a key (requested from VBB) | VBB timetables are already in DELFI |
+| **VBB Fahrinfo** (Berlin/Brandenburg) | [Occupancy forecasts](https://opendatavbb.github.io/hafas-api-doku/index.html) | Personal `accessId` | Confirm reuse terms and access before integrating |
 | **mobiliteit.lu** (LU realtime) | HAFAS API | API key on request | Would need a converter to GTFS-RT |
 | **Mobilitätsverbünde Österreich** (AT, all transport associations + ÖBB) | GTFS, one feed for rail and one per transport authority ([data.mobilitaetsverbuende.at](https://data.mobilitaetsverbuende.at)) | Downloads need an account and accepting their licence (reuse allowed with attribution); unclear whether a script may download with it | Register, ask about scripted downloads (licence-requests.md); until then Austria only has the trains of the DE feed |
 | **opentransportdata.swiss GTFS-RT** (CH realtime) | Trip updates, service alerts | Free API key | Register, then the fetch needs an `Authorization` header |
@@ -438,6 +464,13 @@ before, after or instead of transit (`preTransitModes`/`postTransitModes`/`direc
 `WALK,RENTAL`), in MOTIS' format ([Streets](#streets)). A rental leg shows the system, the
 vehicle type, the pick-up station and the operator's web link.
 
+On web and Android, **Rent a bike or scooter** in Bike or Transit asks only for direct
+rides now (`directModes=RENTAL`, empty pre/post modes). Both walks count toward the
+one-hour limit. The service returns at most the three fastest systems (shared cars, which
+the list leaves out, count too), so a city with more operators shows only those. The regular transit search keeps its shorter limit and sharing preference.
+Operators can report a pickup or a return station. The plan includes no vehicle counts,
+remaining battery ranges or prices.
+
 - [`TRANSIT_GBFS_FEEDS`](../../scripts/data/transit-feeds.sh) lists each system as
   `id|url|licence|publisher`. `import-transit.sh` writes the IDs and URLs to
   `data/transit/live/gbfs-feeds.json`. MobiData BW republishes Call a Bike, stadtmobil
@@ -495,6 +528,9 @@ reclaim any of it. Everything else is `mmap`ed page cache. No newer release chan
 `localhost/openwebmap-motis:2.11.4-mmap` with the patches in `scripts/data/transit-motis/` (and
 an upstream PR draft there): both files are mapped copy-on-write instead. The build checks
 afterwards that the memory patches and the [ticketing fix](#import) are still applied.
+The [optional builds and measurements](../../scripts/data/transit-motis/README.md#optional-builds-for-comparison)
+cover a more compact GTFS import and smaller per-query buffers. Both are off for the
+daily import and the server. Mixed requests can still lose journeys at the usual timeout.
 
 - **Getting it onto the server:** the `localhost/` name can't be pulled from any registry,
   so a host without it fails instead of fetching a stranger's image. Either run the build
@@ -866,10 +902,16 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   again at junctions and their ends often miss each other by more than 5 m, so the angles
   mislead. The lines that walk more than 0.5 km over ground they covered before (1,495 routes,
   ~2,000 km of it) are mostly right: lollipops, out along a stem, round the loop and back.
-- **In memory.** The lines as typed arrays and a grid of 0.01° cells over their box, built in
-  passes straight into typed arrays (`apps/transit/src/hikes.ts` `HikingRoutes`): ~100 MB
-  live, loaded in ~1.2 s, a lookup under 1 ms. As objects they took 550 MB; built with lists of
-  numbers, the start alone peaked at 570 MB, over the container's limit.
+- **In memory.** `HikingRoutes` indexes runs of segments in a sparse grid of 0.01° cells.
+  The builder writes one route per line inside the same JSON array. Both readers can
+  read both files. With the new layout the service keeps the encoded lines and decodes
+  coordinates and distances on demand. The cache holds up to 5,000 routes or 250,000
+  points, whichever comes first, with room for one oversized route by itself.
+  In a December 2026 comparison on 34,538 routes, all 626,271 hits from 103,614 searches
+  matched in order. Process RSS after loading fell from 247 to 131 MB, after lookups
+  from 324 to 313 MB and at peak through reload from 430 to 331 MB (decimal MB, Node 24,
+  index alone). Cache misses can cost more CPU. The full service still needs a separate
+  memory check when expanding coverage.
 - `GET /api/transit/v1/hikes?lat&lon&time[&min][&max][&travel][&mintravel]`: from the 2
   nearest stops (one per name, within a 20 min walk) MOTIS' one-to-all gives every stop a trip
   reaches within `travel` (≤ 3 h; `onetoall_max_travel_minutes: 180` and
@@ -914,9 +956,9 @@ home reaches, cut into Stages between two stops, or the Stages of one route pick
   `node:http`, not `fetch` (Node 24's undici fails an assertion that ends the process when a
   large answer ends with the connection, as MOTIS' do: no Content-Length), and its stops are
   parsed one by one as they arrive, keeping only id, name and position.
-- **Memory.** With the routes the service needs `TRANSIT_MEMORY=768m` (the compose files' box
-  sizes): its heap is capped at 256 MB, the routes' arrays are ~70 MB outside it. It starts at
-  344 MB; three 2–3 h discoveries at once took it to 430 MB. The terrain lookups add ~85 MB
+- **Memory.** The service keeps `TRANSIT_MEMORY=768m` and a 256 MiB V8 heap. With the
+  earlier index it started at 344 MB and three 2–3 h discoveries at once took it to
+  430 MB. The terrain lookups added ~85 MB
   (RSS after 900 route lookups with Stages, stable after the first 300: 437 against 353 MB
   without; the last 16 decoded tiles, ~1.3 MB each, and what malloc keeps of the decoding).
 - **Web** (`outing/HikesPanel.tsx`, the "Hikes" chip; a hiking route's popup has "Stages by

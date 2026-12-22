@@ -44,7 +44,9 @@ describe("reducer", () => {
     };
     const card = reducer(trip, { type: "showPlace", place: place(7), fromAlongRoute: true });
     const list = { ...trip, view: "category" as const };
-    for (const before of [card, list]) {
+    const inVenue = reducer(trip, { type: "showPlace", place: place(7), fromDirectory: true });
+    const directory = { ...card, directory: { query: "garden", kind: null } };
+    for (const before of [card, list, inVenue, directory]) {
       const pending = reducer(before, { type: "showLabel", label: place(9) });
       expect(pending.place).toBeUndefined();
       expect(reducer(pending, { type: "closePlace" })).toEqual(before);
@@ -457,9 +459,13 @@ describe("reducer", () => {
     };
     const driving = reducer(directions, { type: "startNavigation" });
     const stopped = reducer(driving, { type: "stopNavigation" });
-    const electric = reducer(stopped, { type: "setOptions", options: { evRangeKm: 300 } });
+    const electric = reducer(stopped, {
+      type: "setOptions",
+      options: { evRangeKm: 300, carFuel: "diesel" },
+    });
     const back = reducer(electric, { type: "restore", snapshot: snapshotOf(driving) });
     expect(back.options.evRangeKm).toBe(directions.options.evRangeKm);
+    expect(back.options.carFuel).toBe("diesel");
     expect(routeRequestKey(back)).toBe(routeRequestKey(electric));
     expect(back.routes).toBe(directions.routes);
     expect(back.routeStatus).toBe("ready");
@@ -628,6 +634,10 @@ describe("routes and their extras", () => {
     const single = reducer(state, { type: "routesLoaded", routes: [first] });
     const more = reducer(single, { type: "routesEnriched", routes });
     expect(more.selectedRoute).toBe(2);
+    // a turn of the first route is open: the choice comes, the route stays
+    const inspected = reducer(single, { type: "routesEnriched", routes, inspecting: true });
+    expect(inspected.routes).toHaveLength(3);
+    expect(inspected.selectedRoute).toBe(0);
     const picked = reducer(more, { type: "selectRoute", index: 0 });
     expect(reducer(picked, { type: "routesEnriched", routes }).selectedRoute).toBe(0);
     expect(

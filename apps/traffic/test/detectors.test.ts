@@ -2,6 +2,7 @@ import type { Position } from "@openwebmap/shared";
 import { distanceM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 import { describe, expect, it } from "vitest";
 import type { MatchRequest } from "../src/matcher.ts";
+import { pointAt, pointCount } from "../src/polyline.ts";
 import {
   chainDirection,
   chainHeadings,
@@ -171,8 +172,8 @@ describe("detectorSnapshot", () => {
     // 8 edges of 500 m: 3 from each end (1.5 km), the 2 in the middle unknown
     expect([...snapshot.edgeSpeeds.keys()].sort()).toEqual([100, 101, 102, 105, 106, 107]);
     const after = snapshot.flow.find((f) => f.id === "cita-flow:a>b:from");
-    expect(after?.coords.length).toBeGreaterThan(1);
-    const end: Position = [after?.coords.at(-2) ?? 0, after?.coords.at(-1) ?? 0];
+    if (!after) throw new Error("no detector segment");
+    const end = pointAt(after.coords, pointCount(after.coords) - 1);
     expect(distanceM(end, at(REACH_M))).toBeLessThan(1);
   });
 

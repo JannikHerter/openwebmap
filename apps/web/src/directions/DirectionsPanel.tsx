@@ -9,28 +9,33 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { RouteZones } from "../lez/RouteZones.tsx";
-import {
-  formatDateTime,
-  formatDistance,
-  formatDuration,
-  formatManeuverDistance,
-  formatTime,
-} from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import { formatDateTime, formatDecimal, formatDuration, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
+import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
 import type { Place } from "../search/photon.ts";
-import { activeTrack, type TransitTime, tripKey, useAppState, useDispatch } from "../state.tsx";
+import {
+  activeTrack,
+  routeRequestKey,
+  type TransitTime,
+  tripKey,
+  useAppState,
+  useDispatch,
+} from "../state.tsx";
 import { fetchSources } from "../traffic/api.ts";
-import { eventTitle } from "../traffic/labels.ts";
+import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage } from "../transit/coverage.ts";
 import { optionsQuery, planTransit } from "../transit/motis.ts";
 import {
+  RentalResults,
   TransitDateTime,
   TransitOptions,
   TransitResults,
@@ -42,6 +47,7 @@ import { reveal } from "../ui/layout.ts";
 import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
 import { routeChoices } from "./alternatives.ts";
+import { DepartureComparison } from "./DepartureComparison.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { EnergyLine, EvStops } from "./EvStops.tsx";
 import { EV_USABLE } from "./ev.ts";
@@ -52,6 +58,8 @@ import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
 import { missedStop } from "./routeDetails.ts";
+import { routeEnergy } from "./routeEnergy.ts";
+import { TurnPreview } from "./TurnPreview.tsx";
 import {
   type BikeType,
   costingOptions,
@@ -106,34 +114,69 @@ function avoidKeys(
 }
 
 /**
- * An electric car's range. The text is the user's while they type: "3" and "30" on the way to
- * "300" are no range yet, so they leave the one in effect alone instead of emptying the field.
+ * Electric takes effect once the driver enters a range. Keep "3" and "30" on the way
+ * to "300" in the field without changing the saved range or planning charging stops.
  */
-function EvRangeField({ rangeKm, set }: { rangeKm: number; set: (km: number) => void }) {
+function CarEngineField({ options }: { options: RouteOptions }) {
+  const dispatch = useDispatch();
+  const { kmPerUnit, symbol } = useDistances();
+  const range = Math.round(options.evRangeKm / kmPerUnit);
+  const min = Math.round(50 / kmPerUnit);
+  const max = Math.round(1000 / kmPerUnit);
   const [draft, setDraft] = useState<string | null>(null);
+  const electric = options.evRangeKm > 0 || draft !== null;
   return (
-    <label className="select-row">
-      {t("evRange")}
-      <input
-        type="number"
-        inputMode="numeric"
-        min={0}
-        max={1000}
-        step={10}
-        placeholder={t("evRangeNone")}
-        value={draft ?? (rangeKm || "")}
-        onChange={(e) => {
-          const text = e.target.value;
-          setDraft(text);
-          // Firefox lets letters in: the value is "" then, which isn't "no range"
-          if (e.target.validity.badInput) return;
-          const v = Number(text);
-          if (text === "") set(0);
-          else if (Number.isFinite(v) && v >= 50) set(Math.min(1000, v));
-        }}
-        onBlur={() => setDraft(null)}
-      />
-    </label>
+    <>
+      <label className="select-row">
+        {t("carEngine")}
+        <select
+          value={electric ? "electric" : options.carFuel}
+          onChange={({ currentTarget: { value } }) => {
+            if (value === "electric") {
+              setDraft("");
+              return;
+            }
+            setDraft(null);
+            dispatch({
+              type: "setOptions",
+              options: { carFuel: value as RouteOptions["carFuel"], evRangeKm: 0 },
+            });
+          }}
+        >
+          <option value="petrol">{t("enginePetrol")}</option>
+          <option value="diesel">{t("engineDiesel")}</option>
+          <option value="hybrid">{t("engineHybrid")}</option>
+          <option value="electric">{t("engineElectric")}</option>
+        </select>
+      </label>
+      {electric ? (
+        <label className="select-row">
+          {t("evRange", { unit: symbol })}
+          <input
+            type="number"
+            inputMode="numeric"
+            min={min}
+            max={max}
+            placeholder={`${min}–${max}`}
+            // biome-ignore lint/a11y/noAutofocus: just chosen Electric, which needs a range; leaving the field empty goes back to the saved fuel
+            autoFocus={draft !== null}
+            value={draft ?? range}
+            onChange={({ currentTarget: field }) => {
+              setDraft(field.value);
+              if (!field.validity.valid) return;
+              const value = field.value === "" ? 0 : field.valueAsNumber;
+              // typing the shown, rounded miles again keeps the exact range
+              if (value === range) return;
+              dispatch({
+                type: "setOptions",
+                options: { evRangeKm: Math.round(value * kmPerUnit) },
+              });
+            }}
+            onBlur={() => setDraft(null)}
+          />
+        </label>
+      ) : null}
+    </>
   );
 }
 
@@ -246,9 +289,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
           </select>
         </label>
       ) : null}
-      {mode === "auto" && options.vehicle === "car" ? (
-        <EvRangeField rangeKm={options.evRangeKm} set={(evRangeKm) => set({ evRangeKm })} />
-      ) : null}
+      {mode === "auto" && options.vehicle === "car" ? <CarEngineField options={options} /> : null}
       {mode === "auto" && supportsEco(options.vehicle) ? (
         <label className="check-row">
           <input
@@ -343,7 +384,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
   );
 }
 
-/** How many of the options that change the route are on (for the Options button). */
+/** How many non-default options are on (for the Options button). */
 function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: boolean): number {
   if (mode === "transit")
     return [
@@ -358,7 +399,9 @@ function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: 
     routeSpeed(mode, options) !== undefined,
     ...avoidKeys(mode, options).map((key) => options[key]),
     mode === "auto" && supportsEco(options.vehicle) && options.eco,
-    mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0,
+    mode === "auto" &&
+      options.vehicle === "car" &&
+      (options.evRangeKm > 0 || options.carFuel !== "petrol"),
     mode === "pedestrian" && options.wheelchair,
     mode === "pedestrian" && !options.wheelchair && options.walkType === "hike",
     // another vehicle or bike than the default counts as one setting
@@ -381,6 +424,7 @@ function MissedStop({
   waypoints: Place[];
   hike: boolean;
 }) {
+  const { formatDistance } = useDistances();
   // a round trip's stops are points on a circle: any path near them will do
   const roundTripPoint = t("roundTripPoint");
   const missed = missedStop(
@@ -416,7 +460,15 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   const [open, setOpen] = useState<Extra>();
   const panelId = useId();
   const tools = mode !== "transit";
-  const { outing, fewerTransfers } = useAppState();
+  const state = useAppState();
+  const { outing, fewerTransfers, waypoints, transitTime } = state;
+  const dispatch = useDispatch();
+  const canRent =
+    !options.wheelchair &&
+    waypoints.length === 2 &&
+    !waypoints.includes(null) &&
+    ((mode === "bicycle" && !outing && !activeTrack(state)) ||
+      (mode === "transit" && !options.bikeOnBoard && transitTime.time === undefined));
   // the clock matters for public transport, for traffic on the road and for an Outing
   const timed = mode === "transit" || mode === "auto" || outing !== undefined;
   const shown = open === "tools" && !tools ? undefined : open;
@@ -459,6 +511,16 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
         {timed ? <TransitWhen /> : null}
         {chip("options", t("options"), count)}
         {tools ? chip("tools", t("tripTools")) : null}
+        {canRent ? (
+          <button
+            type="button"
+            className="chip-button"
+            onClick={() => dispatch({ type: "openRentals" })}
+          >
+            <Icon name="bike" size={16} />
+            {t("directRentals")}
+          </button>
+        ) : null}
         {/* after the buttons, also for the keyboard: it is drawn on a row of its own */}
         {timed ? <TransitDateTime /> : null}
       </div>
@@ -662,7 +724,18 @@ function useTrafficCountries(): Set<string> | undefined {
   return countries;
 }
 
-function TrafficSummary({ route }: { route: Route }) {
+function AvoidedClosure({ event }: { event: TrafficEvent }) {
+  const road = event.road?.trim();
+  return (
+    <span>
+      {road ? t("avoidsClosure", { road }) : t("avoidsAClosure")}
+      {event.cause ? ` · ${causeLabel(event.cause)}` : null}
+      {event.direction ? <span className="muted"> · {event.direction}</span> : null}
+    </span>
+  );
+}
+
+function TrafficSummary({ route, detour }: { route: Route; detour: boolean }) {
   const covered = useTrafficCountries();
   const uncovered = useMemo(() => {
     if (!covered) return false;
@@ -683,6 +756,7 @@ function TrafficSummary({ route }: { route: Route }) {
         <span>{t("trafficPartlyUnknown")}</span>
       </p>
     );
+  if (delayMin < 1 && detour) return null;
   if (delayMin < 1)
     return (
       <p className="fact traffic-summary ok">
@@ -897,7 +971,17 @@ function fastestIndex(routes: Array<{ timeS: number }>): number {
   return next - bestS >= 60 ? best : -1;
 }
 
+function BorderNotice() {
+  return (
+    <span className="leg-alert">
+      <Icon name="warning" size={16} />
+      {t("routeCrossesBorder")}
+    </span>
+  );
+}
+
 export function DirectionsPanel() {
+  const { formatDistance } = useDistances();
   // from the start: a control focused before the first route arrives counts too
   useEffect(trackActivity, []);
   // Chrome lists its voices a moment after the first request: ask before navigation starts, or
@@ -914,6 +998,7 @@ export function DirectionsPanel() {
   const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
   const fastest = choices?.fastest ?? fastestIndex(routes);
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
+  const detour = selectedRoute === 0 ? avoided[0] : undefined;
   const simulated = new URLSearchParams(window.location.search).has("simulate");
   const { itineraries } = state;
   const shape = route?.shape;
@@ -945,6 +1030,14 @@ export function DirectionsPanel() {
       : {}
     : { ...durations, ...(failed ? { [mode]: null } : {}) };
   const electric = mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0;
+  const energy = useMemo(
+    () =>
+      mode === "auto" && routeStatus === "ready"
+        ? routeEnergy(routes, selectedRoute, options)
+        : undefined,
+    [mode, routeStatus, routes, selectedRoute, options],
+  );
+  const saving = energy?.saving;
   // a walk or ride with an Outing starts when the Outing's Approach arrives, not now: its card
   // says when, so the summary leaves "Arrival" out
   const outingRoute = state.outing && (mode === "pedestrian" || mode === "bicycle");
@@ -958,6 +1051,16 @@ export function DirectionsPanel() {
     const vehicle = VEHICLES.find((v) => v.id === options.vehicle);
     return mode === "auto" && vehicle && options.vehicle !== "car" ? t(vehicle.short) : t(label);
   };
+
+  // after every hook: the panel stays mounted while the rentals are shown
+  if (state.rentals) {
+    return (
+      <>
+        <RentalResults />
+        <LiveShare onlyActive />
+      </>
+    );
+  }
 
   return (
     <section className="directions" aria-label={t("directions")}>
@@ -1076,9 +1179,32 @@ export function DirectionsPanel() {
               >
                 <span className="route-time">{formatDuration(r.timeS)}</span>
                 <span className="route-distance">{formatDistance(r.lengthM)}</span>
-                {r.via.length ? (
-                  <span className="route-via">{t("viaRoads", { roads: r.via.join(", ") })}</span>
+                {energy?.tenths[i] || r.via.length ? (
+                  <span className="route-via">
+                    {energy?.tenths[i]
+                      ? t(electric ? "energyKwh" : "energyLitres", {
+                          n: formatDecimal(energy.tenths[i] / 10),
+                        })
+                      : null}
+                    {energy?.tenths[i] && r.via.length ? " · " : null}
+                    {r.via.length ? t("viaRoads", { roads: r.via.join(", ") }) : null}
+                  </span>
                 ) : null}
+                {saving?.index === i ? (
+                  <span className="route-via fact ok">
+                    <Icon name="eco" size={16} />
+                    <span>
+                      {t(electric ? "lessKwh" : "lessLitres", { n: formatDecimal(saving.less) })}
+                      {" · "}
+                      {saving.minutesExtra === 0
+                        ? t("sameDriveTime")
+                        : t(saving.minutesExtra < 0 ? "driveFaster" : "driveSlower", {
+                            min: Math.abs(saving.minutesExtra),
+                          })}
+                    </span>
+                  </span>
+                ) : null}
+                {r.crossesBorder ? <BorderNotice /> : null}
                 {i === fastest || i === choices?.shortest || r.hasToll || r.hasFerry ? (
                   <span className="route-badges">
                     {i === fastest ? <span className="badge">{t("fastest")}</span> : null}
@@ -1131,6 +1257,11 @@ export function DirectionsPanel() {
                   {t("viaRoads", { roads: route.via.join(", ") })}
                 </span>
               ) : null}
+              {detour ? (
+                <span className="route-detour">
+                  <AvoidedClosure event={detour} />
+                </span>
+              ) : null}
               {/* a trip planned from elsewhere: Start guides from where the device is, not from
                   there (a simulated drive does start there). Beside Start, also while it sticks */}
               {waypoints[0] && !waypoints[0].isMyLocation && !simulated ? (
@@ -1138,6 +1269,7 @@ export function DirectionsPanel() {
                   {t("startsFromHere", { from: waypoints[0].name })}
                 </span>
               ) : null}
+              {route.crossesBorder ? <BorderNotice /> : null}
               {routes.length === 1 && (route.hasToll || route.hasFerry) ? (
                 <span className="route-badges">
                   {route.hasToll ? (
@@ -1180,12 +1312,29 @@ export function DirectionsPanel() {
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />
             <div className="route-facts">
-              {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
+              {selectedRoute === 0 ? <TrafficSummary route={route} detour={!!detour} /> : null}
+              {mode === "auto" &&
+              routeStatus === "ready" &&
+              !following &&
+              !route.timeRestricted &&
+              !route.passesClosure &&
+              !options.avoidPlanned &&
+              routeSpeed(mode, options) === undefined ? (
+                <DepartureComparison
+                  key={`${routeRequestKey(state)}:${route.departAt ?? "now"}`}
+                  route={route}
+                />
+              ) : null}
               {mode === "auto" && options.vehicle !== "truck" ? (
-                <EnergyLine route={route} electric={electric} />
+                <EnergyLine
+                  route={route}
+                  electric={electric}
+                  fuel={options.vehicle === "car" ? options.carFuel : "petrol"}
+                />
               ) : null}
               {electric ? <EvStops route={route} rangeKm={options.evRangeKm} /> : null}
-              {mode === "pedestrian" || mode === "bicycle" ? (
+              {/* On refresh the new GPS fix can arrive while the old route is still shown. */}
+              {routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") ? (
                 <MissedStop
                   route={route}
                   waypoints={waypoints.filter((w): w is Place => !!w)}
@@ -1224,19 +1373,12 @@ export function DirectionsPanel() {
                   <span>{t("usesMotorwayAnyway")}</span>
                 </p>
               ) : null}
-              {selectedRoute === 0 && avoided.length ? (
+              {detour && avoided.length > 1 ? (
                 <ul className="avoided-closures">
-                  {avoided.slice(0, 3).map((e) => (
+                  {avoided.slice(1, 3).map((e) => (
                     <li key={e.id}>
                       <Icon name="warning" size={16} />
-                      <span>
-                        {e.road || !e.measure
-                          ? t("avoidsClosure", {
-                              road: e.road ?? e.title.split("|")[0]?.trim() ?? "",
-                            })
-                          : `${t("avoidsAClosure")}: ${eventTitle(e)}`}
-                        {e.direction ? <span className="muted"> · {e.direction}</span> : null}
-                      </span>
+                      <AvoidedClosure event={e} />
                     </li>
                   ))}
                 </ul>
@@ -1279,7 +1421,7 @@ export function DirectionsPanel() {
               }
             />
             <AlongRoute route={route} />
-            <Maneuvers maneuvers={route.maneuvers} />
+            <Maneuvers maneuvers={route.maneuvers} shape={route.shape} />
           </div>
         </>
       ) : null}
@@ -1287,38 +1429,91 @@ export function DirectionsPanel() {
   );
 }
 
+/** How far below the top of the panel's scrolled part an element is. */
+function topInList(el: Element): number {
+  const list = el.closest(".panel-body");
+  return el.getBoundingClientRect().top - (list?.getBoundingClientRect().top ?? 0);
+}
+
 // Road labels, traffic and mode times update separately. The instructions stay the same.
-const Maneuvers = memo(function Maneuvers({ maneuvers }: Pick<Route, "maneuvers">) {
+const Maneuvers = memo(function Maneuvers({
+  maneuvers,
+  shape,
+}: Pick<Route, "maneuvers" | "shape">) {
+  const { formatManeuverDistance } = useDistances();
+  const map = useMap();
+  const [preview, setPreview] = useState<{
+    index: number;
+    button: HTMLButtonElement;
+    top: number;
+    panel: Element;
+    maneuvers: Route["maneuvers"];
+  }>();
+  if (preview && preview.maneuvers !== maneuvers) setPreview(undefined);
   return (
-    <ol className="maneuvers">
-      {maneuvers.map((m) => (
-        <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
-          <Icon name={maneuverIcon(m.type)} />
-          <div>
-            {/* Valhalla's language, English in an Arabic UI: its own direction */}
-            <div>
-              <bdi lang={speechLanguage}>
-                {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
-              </bdi>
-            </div>
-            {m.sign?.exitNumber || m.sign?.branch.length ? (
-              <div className="maneuver-sign">
-                {m.sign.exitNumber ? (
-                  <span className="exit-number">{t("exitNumber", { n: m.sign.exitNumber })}</span>
-                ) : null}
-                {m.sign.branch.map((b) => (
-                  <span key={b} className="road-shield">
-                    {b}
+    <>
+      <ol className="maneuvers">
+        {maneuvers.map((m, index) => (
+          <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
+            <button
+              type="button"
+              disabled={!map || !shape[m.beginShapeIndex]}
+              onClick={(event) => {
+                const button = event.currentTarget;
+                const panel = button.closest(".directions-panel");
+                const top = topInList(button);
+                if (panel) setPreview({ index, button, top, panel, maneuvers });
+              }}
+            >
+              <Icon name={maneuverIcon(m.type)} />
+              <span>
+                {/* Valhalla's language, English in an Arabic UI: its own direction */}
+                <bdi lang={speechLanguage}>
+                  {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
+                </bdi>
+                {m.sign?.exitNumber || m.sign?.branch.length ? (
+                  <span className="maneuver-sign">
+                    {m.sign.exitNumber ? (
+                      <span className="exit-number">
+                        {t("exitNumber", { n: m.sign.exitNumber })}
+                      </span>
+                    ) : null}
+                    {m.sign.branch.map((b) => (
+                      <span key={b} className="road-shield">
+                        {b}
+                      </span>
+                    ))}
                   </span>
-                ))}
-              </div>
-            ) : null}
-            {m.lengthM > 0 ? (
-              <div className="muted">{formatManeuverDistance(m.lengthM)}</div>
-            ) : null}
-          </div>
-        </li>
-      ))}
-    </ol>
+                ) : null}
+                {m.lengthM > 0 ? (
+                  <span className="muted">{formatManeuverDistance(m.lengthM)}</span>
+                ) : null}
+              </span>
+              <Icon name="chevron-right" size={16} />
+            </button>
+          </li>
+        ))}
+      </ol>
+      {preview &&
+        map &&
+        createPortal(
+          <TurnPreview
+            map={map}
+            shape={shape}
+            maneuvers={maneuvers}
+            initial={preview.index}
+            onClose={() => {
+              setPreview(undefined);
+              requestAnimationFrame(() => {
+                // Alternatives found meanwhile push the hidden list down: put the row back.
+                const { button, top } = preview;
+                button.closest(".panel-body")?.scrollBy(0, topInList(button) - top);
+                button.focus({ preventScroll: true });
+              });
+            }}
+          />,
+          preview.panel,
+        )}
+    </>
   );
 });

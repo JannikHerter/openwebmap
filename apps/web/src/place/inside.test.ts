@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "../search/photon.ts";
-import { groupByFloor, isVenue, levelsOfPlace } from "./inside.ts";
+import { filteredFloors, groupByFloor, isVenue, levelsOfPlace } from "./inside.ts";
 
 const place = (id: string, level?: string, category = "shop=books"): Place => ({
   id,
@@ -28,6 +28,24 @@ describe("levelsOfPlace", () => {
     expect(levelsOfPlace(place("a", "UG"))).toEqual([]);
     expect(levelsOfPlace(place("a"))).toEqual([]);
   });
+});
+
+it("keeps food separate from art and shops with the same name, even beyond the preview", () => {
+  const places = [
+    place("Garden", "0", "tourism=artwork"),
+    place("Garden gifts", "0", "shop=gift"),
+    place("Garden café", "1", "amenity=cafe"),
+    place("Bakery", "0", "shop=bakery"),
+    place("Garden Grill", "0;1", "amenity=restaurant"),
+    place("Garden Pub", undefined, "amenity=pub"),
+  ];
+  const food = filteredFloors(places, { query: " GARDEN ", kind: "addPlaceFood" });
+  expect(food.map((g) => [g.level, g.places.map((p) => p.name)])).toEqual([
+    ["0", ["Garden Grill"]],
+    ["1", ["Garden café"]],
+    [undefined, ["Garden Pub"]],
+  ]);
+  expect(filteredFloors(places, { query: "bakery", kind: "addPlaceFood" })).toHaveLength(1);
 });
 
 describe("groupByFloor", () => {

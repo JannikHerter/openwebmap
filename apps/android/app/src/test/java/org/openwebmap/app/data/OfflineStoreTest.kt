@@ -23,7 +23,10 @@ import org.junit.runner.RunWith
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
@@ -163,6 +166,136 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `picked area resumes from corridor files even after the catalogue is refreshed and stays until deleted`() = runTest {
+        val box = OfflineBox.around(LngLat(11.57, 48.14))
+        http.on("/tiles/offline/corridor/h1xa.json") {
+            ok("""{"built":"b1","bbox":[11.5,48,11.75,48.25],"mapBytes":5,"routingBytes":7,"routingGzBytes":4}""")
+        }
+        http.on("/tiles/offline/regions.json") { ok("""{"regions":[]}""") }
+        val base = "/tiles/offline/corridor/b1/h1xa"
+        files.served["$base.pmtiles"] = "map!!".toByteArray()
+        files.served["$base.routing.tar.gz"] = "routing".toByteArray()
+        val store = store()
+        val region = store.estimate(box, "Munich", "")!!
+        files.cutAfter = 2
+        store.start(region)
+        advanceUntilIdle()
+        store.available()
+        advanceUntilIdle()
+        assertEquals(2L, store.begun.value[region.id])
+        files.cutAfter = null
+        store.start(region)
+        advanceUntilIdle()
+        assertEquals(listOf("$base.pmtiles" to 0L, "$base.pmtiles" to 2L, "$base.routing.tar.gz" to 0L), files.asked)
+        val restarted = store()
+        assertEquals(listOf(region), restarted.installed.value)
+        assertEquals("routing", restarted.routingFile(region).readText())
+        // it is in no catalogue: nothing for an automatic check to ask
+        val asked = http.requests.size
+        restarted.updateInstalled { true }
+        assertEquals(asked, http.requests.size)
+        assertTrue(restarted.rename(region.id, "Weekend"))
+        assertEquals(listOf(region.copy(localName = "Weekend")), store().installed.value)
+        restarted.delete(region.id)
+        advanceUntilIdle()
+        assertFalse(restarted.mapFile(region).exists())
+        assertFalse(restarted.routingFile(region).exists())
+    }
+
+    @Test
+    fun `automatic updates obey Wi-Fi only, without a request or an error`() = runTest {
+        var network: CoroutineContext? = EmptyCoroutineContext
+        val store = store { network }
+        serveRebuilt()
+        store.start(koeln)
+        advanceUntilIdle()
+        http.on("/tiles/offline/regions.json") { ok(encodeRegions(listOf(rebuilt))) }
+        network = null
+        store.updateInstalled { true }
+        assertTrue(http.requests.isEmpty())
+        assertNull(store.download.value)
+
+        network = EmptyCoroutineContext
+        val closing = CompletableDeferred<Unit>()
+        files.closing = closing
+        val check = async { store.updateInstalled { true } }
+        runCurrent()
+        assertTrue(store.download.value?.automatic == true)
+        network = null
+        store.checkDownloadNetwork()
+        closing.complete(Unit)
+        advanceUntilIdle()
+        assertTrue(check.isCompleted)
+        assertNull(store.download.value)
+        assertEquals(listOf(koeln), store.installed.value)
+    }
+
+    @Test
+    fun `automatic checks need consent and an installation, and update only that region once`() = runTest {
+        val store = store()
+        serveRebuilt()
+        http.on("/tiles/offline/regions.json") { ok(encodeRegions(listOf(rebuilt, koeln.copy(id = "another")))) }
+        store.updateInstalled { true }
+        store.start(koeln)
+        advanceUntilIdle()
+        files.asked.clear()
+        store.updateInstalled { false }
+        assertTrue(http.requests.isEmpty())
+
+        store.updateInstalled { true }
+        store.updateInstalled { true }
+        assertEquals(listOf(rebuilt), store.installed.value)
+        assertEquals(2, files.asked.size)
+        assertEquals("MAP??", store.mapFile(rebuilt).readText())
+        assertNull(store.download.value)
+    }
+
+    @Test
+    fun `a stopped automatic transfer leaves the region usable and the next check can resume`() = runTest {
+        val store = store()
+        serveRebuilt()
+        store.start(koeln)
+        advanceUntilIdle()
+        http.on("/tiles/offline/regions.json") { ok(encodeRegions(listOf(rebuilt))) }
+        val closing = CompletableDeferred<Unit>()
+        files.closing = closing
+        val check = async { store.updateInstalled { true } }
+        runCurrent()
+        assertTrue(store.download.value?.automatic == true)
+        assertFalse(store.download.value!!.showsNotification)
+        check.cancel()
+        runCurrent()
+        assertNull(store.download.value)
+        closing.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals("map!!", store.mapFile(koeln).readText())
+        store.updateInstalled { true }
+        assertEquals(listOf(rebuilt), store.installed.value)
+    }
+
+    @Test
+    fun `automatic checks skip a build too large to stage and respect delete during the list request`() = runTest {
+        val store = store()
+        serveRebuilt()
+        store.start(koeln)
+        advanceUntilIdle()
+        files.asked.clear()
+        http.on("/tiles/offline/regions.json") { ok(encodeRegions(listOf(rebuilt.copy(mapBytes = Long.MAX_VALUE / 2)))) }
+        store.updateInstalled { true }
+        assertEquals(listOf(koeln), store.installed.value)
+        assertNull(store.download.value)
+        http.on("/tiles/offline/regions.json") {
+            store.delete(koeln.id)
+            ok(encodeRegions(listOf(rebuilt)))
+        }
+        store.updateInstalled { true }
+        advanceUntilIdle()
+        assertTrue(files.asked.isEmpty())
+        assertTrue(store.installed.value.isEmpty())
+    }
+
+    @Test
     fun `lists what the server offers`() = runTest {
         http.on("/tiles/offline/regions.json") {
             ok("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":5,"routingBytes":7,"built":"20261128T130623Z"}]}""")
@@ -194,6 +327,26 @@ class OfflineStoreTest {
         assertEquals(emptyList<OfflineRegion>(), restarted.installed.value)
         advanceUntilIdle()
         assertFalse(store.mapFile(koeln).exists())
+    }
+
+    @Test
+    fun `the latest local name survives an update and restart but not deletion`() = runTest {
+        val store = store()
+        store.start(koeln)
+        advanceUntilIdle()
+        serveRebuilt()
+        files.closing = CompletableDeferred()
+        store.start(rebuilt)
+        runCurrent()
+        assertTrue(store.rename(koeln.id, "  Family / Köln  "))
+        files.closing!!.complete(Unit)
+        advanceUntilIdle()
+        val again = store()
+        assertEquals(rebuilt.copy(localName = "Family / Köln"), again.installed.value.single())
+        again.delete(koeln.id)?.join()
+        again.start(rebuilt)
+        advanceUntilIdle()
+        assertEquals(rebuilt, again.installed.value.single())
     }
 
     @Test

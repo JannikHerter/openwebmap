@@ -6,7 +6,7 @@ import { distanceM, type LngLat } from "./lib/geo.ts";
 import { t } from "./lib/i18n.ts";
 import { incomingFromSearch, parseNavigationUri } from "./lib/incoming.ts";
 import { lazyNamed } from "./lib/lazy.ts";
-import { useStored } from "./lib/storage.ts";
+import { readStored, useStored } from "./lib/storage.ts";
 import {
   type HistorySnapshot,
   pageKey,
@@ -30,11 +30,10 @@ import { groupByList, useSaved } from "./place/saved.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import { type AppState, initialState, labelPending, useAppState, useDispatch } from "./state.tsx";
-import { StreetPhotosLayer } from "./street/StreetPhotosLayer.tsx";
+import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
-import { CategoryPanel, nearbyTitle } from "./ui/CategoryPanel.tsx";
 import { categoryIcon } from "./ui/categories.ts";
 import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
@@ -42,6 +41,7 @@ import { Icon } from "./ui/Icon.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
 import { SheetExpanded } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
+import { nearbyTitle } from "./ui/nearbyTitle.ts";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
 import { AirQualityLayer } from "./weather/AirQualityLayer.tsx";
@@ -54,6 +54,7 @@ const DirectionsPanel = lazyNamed(
   "DirectionsPanel",
 );
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
+const CategoryPanel = lazyNamed(() => import("./ui/CategoryPanel.tsx"), "CategoryPanel");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
 const TrafficPanel = lazyNamed(() => import("./traffic/TrafficPanel.tsx"), "TrafficPanel");
@@ -64,18 +65,22 @@ const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlac
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
- * Fetches the views most visits open soon (a place's card, directions) once the map has drawn
- * and the browser is idle. If someone starts searching sooner, SearchBar gets a head start.
+ * Fetches the views most visits open soon: a category's places, whose chips are on the first
+ * screen, once MapLibre is there; a place's card, street photos and directions once the map has
+ * drawn and the browser is idle. If someone reaches for a chip or starts searching sooner,
+ * SearchChips and SearchBar get a head start.
  */
 function PreloadViews() {
   const map = useMap();
   useEffect(() => {
     if (!map) return;
+    void CategoryPanel.preload();
     let idleId: number | undefined;
     const preload = () => {
       const whenIdle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 200));
       idleId = whenIdle(() => {
         void PlaceCard.preload();
+        void StreetViewer.preload();
         void DirectionsPanel.preload();
       });
     };
@@ -198,9 +203,9 @@ function SearchBar() {
 
   // Use the list's existing entry so browser Back doesn't reopen the card we just left.
   const closePlace = useCallback(() => {
-    if (state.nearbyList) window.history.back();
+    if (state.nearbyList || state.fromDirectory) window.history.back();
     else dispatch({ type: "closePlace" });
-  }, [state.nearbyList, dispatch]);
+  }, [state.nearbyList, state.fromDirectory, dispatch]);
 
   function goBack() {
     if (view === "place") return closePlace();
@@ -245,7 +250,9 @@ function SearchBar() {
         choiceKey={`${pageKey(state)}:${state.categories.join(",")}`}
         initialQuery={initialQuery}
         onFocusChange={(focused) => {
-          if (focused) void PlaceCard.preload();
+          if (!focused) return;
+          void PlaceCard.preload();
+          void CategoryPanel.preload();
         }}
         placeholder={t("searchPlaceholder")}
         // all saved places, by list: on phones this is the way to reach them
@@ -299,7 +306,9 @@ function SearchBar() {
         }
         onChange={(p) => {
           if (!p) return;
-          setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
+          if (readStored("remember-recent", true)) {
+            setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
+          }
           dispatch({ type: "showPlace", place: p });
         }}
         // around the place the query named ("in Köln") or the user ("near me"), else the
@@ -355,6 +364,7 @@ function SearchChips() {
       <div className="search-chips">
         <CategoryChips
           label={nearbyTitle(place)}
+          onReach={CategoryPanel.preload}
           onSelect={(category) => dispatch({ type: "showCategory", category, anchor: place })}
         />
       </div>
@@ -364,6 +374,7 @@ function SearchChips() {
   return (
     <div className="search-chips">
       <CategoryChips
+        onReach={CategoryPanel.preload}
         onSelect={(category) => dispatch({ type: "showCategory", category })}
         extra={
           <>
@@ -425,7 +436,14 @@ function PlaceView({ place }: { place: Place }) {
         if (full)
           dispatch({
             type: "enrichPlace",
-            place: { ...full, id: place.id, lngLat: place.lngLat, name: place.name },
+            // In the recipient's language the result's title may already be the local name.
+            place: {
+              ...full,
+              id: place.id,
+              lngLat: place.lngLat,
+              name: place.name,
+              localName: full.localName ?? full.name,
+            },
           });
         // not found: no tags to wait for (PlaceMedia)
         else dispatch({ type: "lookedUp", id: place.id });
@@ -452,7 +470,7 @@ function Panel({
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { view, place, pendingLabel } = useAppState();
+  const { view, place, pendingLabel, rentals } = useAppState();
   const dispatch = useDispatch();
   /** The directions body is scrolled: a line under the header shows where its content goes. */
   const [scrolled, setScrolled] = useState(false);
@@ -475,11 +493,11 @@ function Panel({
             type="button"
             className="icon-button"
             aria-label={t("back")}
-            onClick={() => dispatch({ type: "home" })}
+            onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
           >
             <Icon name="back" />
           </button>
-          <h1>{t("directions")}</h1>
+          <h1>{t(rentals ? "directRentals" : "directions")}</h1>
           <RefreshRoute />
           <button
             type="button"
@@ -542,6 +560,8 @@ function Panel({
 
 export function App() {
   const { view, trafficVisible, measure, report, mode } = useAppState();
+  /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
+  const [driving3d, setDriving3d] = useState(false);
   const watchingLive = useViewingLive();
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
@@ -582,28 +602,33 @@ export function App() {
       </button>
       {/* directions has its panel title as the page heading; elsewhere panels start at h2 */}
       {view !== "directions" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
-      <MapView>
+      <MapView driving3d={driving3d}>
         {view !== "home" ? <MapFailure /> : null}
         <SheetExpanded.Provider value={setExpanded}>
-          <TrafficLayer visible={trafficVisible && !unmotorised && !watchingLive} />
-          <RouteLayer />
+          <TrafficLayer
+            visible={trafficVisible && !unmotorised && !watchingLive}
+            driving3d={driving3d}
+          />
+          <RouteLayer driving3d={driving3d} />
           <TransitLayer />
           <PlaceOutline />
           <SharedListMarkers />
           <Markers />
           <MapInteractions />
           <MapKeyboard />
-          <MapControls />
+          {view !== "navigating" ? <MapControls /> : null}
           <ErrorBoundary>
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}
-            {view === "navigating" ? <Navigation /> : null}
+            {view === "navigating" ? <Navigation onDriving3d={setDriving3d} /> : null}
           </ErrorBoundary>
           <ImageryCredit />
           <OfflineNotice />
           <RadarLayer />
           <AirQualityLayer />
-          <StreetPhotosLayer />
+          <ErrorBoundary>
+            <StreetPhotosLayer />
+          </ErrorBoundary>
           <IndoorLevels />
           <RoutePopups />
           <LiveViewer />

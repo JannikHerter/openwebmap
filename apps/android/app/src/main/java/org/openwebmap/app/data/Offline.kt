@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,18 +24,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.offline.AreaRanges
+import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.RegionOffer
 import org.openwebmap.app.core.offline.RouteEngine
+import org.openwebmap.app.core.offline.cellsName
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.offline.isBuildStamp
 import org.openwebmap.app.core.offline.isRegionId
 import org.openwebmap.app.core.offline.poisOf
-import org.openwebmap.app.core.offline.parseRegionList
 import org.openwebmap.app.core.offline.parseRegions
+import org.openwebmap.app.core.offline.regionOffer
 import java.io.File
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -51,8 +57,12 @@ data class OfflineDownload(
     val doneBytes: Long = 0,
     /** Why it stopped, if it did. */
     val problem: Problem? = null,
+    /** Android's scheduled job owns this transfer instead of the foreground service. */
+    val automatic: Boolean = false,
 ) {
     enum class Problem { FAILED, NO_SPACE, WIFI_REQUIRED }
+
+    val showsNotification: Boolean get() = !automatic && problem == null
 }
 
 /**
@@ -138,14 +148,16 @@ class OfflineStore(
         // app's end); what was begun of a download stays, to go on from
         scope.launch(io) {
             list.withLock {
-                val owned = _installed.value.flatMap { filesOf(it).map(File::getName) }.toSet()
+                val owned = _installed.value.flatMap { r ->
+                    filesOf(r).map(File::getName) + listOf(regionIndex(mapFile(r)).name, regionIndex(routingFile(r)).name)
+                }.toSet()
                 dir.listFiles()?.filter { REGION_FILE.any(it.name::endsWith) && it.name !in owned }?.forEach { it.delete() }
                 // notes of a server whose parts are gone, and of how far a packed part is
                 val parts = dir.listFiles().orEmpty().filter { it.name.endsWith(".part") }
                 val begun = parts.map(::buildOfPart).toSet()
                 dir.listFiles()?.filter { it.name.endsWith(".server") && it.name.removeSuffix(".server") !in begun }?.forEach { it.delete() }
-                val notes = parts.map { resumeNote(it).name }.toSet()
-                dir.listFiles()?.filter { it.name.endsWith(".part.resume") && it.name !in notes }?.forEach { it.delete() }
+                val notes = parts.flatMap { listOf(resumeNote(it).name, regionIndex(it).name) }.toSet()
+                dir.listFiles()?.filter { (it.name.endsWith(".part.resume") || it.name.endsWith(".part.parts")) && it.name !in notes }?.forEach { it.delete() }
             }
             noteBegun()
         }
@@ -196,6 +208,7 @@ class OfflineStore(
         parts.forEach {
             it.delete()
             resumeNote(it).delete()
+            regionIndex(it).delete()
         }
         parts.map(::buildOfPart).distinct().forEach { files ->
             if (dir.listFiles()?.none { it.name.startsWith("$files.") && it.name.endsWith(".part") } != false) serverFile(files).delete()
@@ -224,17 +237,27 @@ class OfflineStore(
     }.isSuccess
 
     /** What the server offers; null when it can't be asked (offline, or a server without regions). */
-    suspend fun available(): List<OfflineRegion>? {
+    suspend fun available(): List<OfflineRegion>? = available(null)?.regions
+
+    private suspend fun available(layoutFor: String?, prune: Boolean = true): RegionOffer? {
         val asked = ++listsAsked
         val server = serverOf()
-        val res = try {
-            http.get("/tiles/offline/regions.json")
+        suspend fun fetch(query: List<Pair<String, String>>): RegionOffer? {
+            val res = http.getFromServer("/tiles/offline/regions.json", query, server)
+            return if (res.ok && (query.isEmpty() || res.body.length <= 512 * 1024)) regionOffer(res.body) else null
+        }
+        // Old gateways ignore the query. On an HTTP error from the optional
+        // handler, try the static list. A lost connection still costs one timeout.
+        val offer = try {
+            val answer = if (layoutFor != null && isRegionId(layoutFor)) {
+                withContext(io) { fetch(listOf("layout" to layoutFor)) }
+            } else null
+            if (server != serverOf()) return null
+            answer ?: fetch(emptyList()) ?: return null
         } catch (_: ApiException) {
             return null
         }
-        if (!res.ok) return null
-        // an answer that is no list (a login page) says nothing about what the server has
-        val offered = parseRegionList(res.body) ?: return null
+        val offered = offer.regions
         // a server that is no longer the one set: its answer says nothing now (not even to
         // the download it was asked for)
         if (server != serverOf()) return null
@@ -246,6 +269,8 @@ class OfflineStore(
                 newestServer = server
             }
         }
+        // A background check leaves unrelated, unfinished downloads alone.
+        if (!prune) return offer
         // a begun download of a build this server lists is this server's, also when noted
         // under another address of it (a build's name is its own: no other server has one)
         val listed = offered.map { it.files }.toSet()
@@ -258,7 +283,7 @@ class OfflineStore(
         }
         // a list asked for before another one is of a while ago: it says nothing about which
         // builds are still wanted
-        if (asked != listsAsked) return offered
+        if (asked != listsAsked) return offer
         // what was begun of a build the server no longer has can never be finished: of a
         // region it dropped, or of an older build of one it built anew
         scope.launch(io) {
@@ -274,13 +299,25 @@ class OfflineStore(
                 deleteParts(
                     dir.listFiles().orEmpty().filter {
                         it.name.endsWith(".part") && it.name !in wanted && it.name.substringBefore('.') != running &&
+                            OfflineBox.fromId(it.name.substringBefore('.')) == null &&
                             (serverOfPart(it) ?: server) == server
                     },
                 )
                 noteBegun()
             }
         }
-        return offered
+        return offer
+    }
+
+    /** Ask only for the size and build of the selected cells, never for a precise position. */
+    suspend fun estimate(box: OfflineBox, name: String, server: String): OfflineRegion? {
+        if (!box.supported || server != serverOf()) return null
+        val res = try {
+            http.getFromServer("/tiles/offline/corridor/${cellsName(box.cells)}.json", emptyList(), server)
+        } catch (_: ApiException) {
+            return null
+        }
+        return if (res.ok && server == serverOf()) box.region(res.body, name) else null
     }
 
     /** How many times the server's list was asked for: only the newest answer prunes. */
@@ -305,10 +342,15 @@ class OfflineStore(
     private val wishes = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private fun wish(id: String): Int = wishes.merge(id, 1, Int::plus)!!
 
-    /** Show the row immediately, but only start the foreground service for an allowed download. */
-    private fun begin(region: OfflineRegion): Boolean {
+    /**
+     * Show the row immediately, but only start the foreground service for an allowed download.
+     * An automatic one that isn't allowed stays silent: nobody tapped.
+     */
+    private fun begin(region: OfflineRegion, automatic: Boolean = false): Boolean {
         val allowed = downloadContext() != null
-        _download.value = OfflineDownload(region, problem = if (allowed) null else OfflineDownload.Problem.WIFI_REQUIRED)
+        if (allowed || !automatic) {
+            _download.value = OfflineDownload(region, problem = if (allowed) null else OfflineDownload.Problem.WIFI_REQUIRED, automatic = automatic)
+        }
         return allowed
     }
 
@@ -328,7 +370,9 @@ class OfflineStore(
         if (!begin(region)) return
         scope.launch {
             val answer = try {
-                available()
+                val newFiles = installed.value.none { it.files == region.files }
+                // (a picked box isn't in the list, and its id says where it is)
+                available(region.id.takeIf { files is AreaRanges && newFiles && OfflineBox.fromId(it) == null })
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -336,7 +380,7 @@ class OfflineStore(
             }
             // the newest list there is: also when this answer was overtaken by a later one, or
             // got none (an earlier one did); none ever: the region as it was tapped
-            val list = newest() ?: answer
+            val list = newest() ?: answer?.regions
             if (wishes[region.id] != mine || serverOf() != tappedOn) {
                 // taken back by a stop, a discard or a delete (a newer tap has the row now), or
                 // another server was set meanwhile: nothing of it is touched
@@ -354,15 +398,52 @@ class OfflineStore(
             }
             // (without a list of the server: the tapped build, and what was begun of another
             // build stays, as it may be the one the server has)
-            start(build, tappedOn, pruneOthers = list != null)
+            transfer(build, tappedOn, pruneOthers = list != null, layouts = answer?.layouts, automatic = false)
+        }
+    }
+
+    /**
+     * Called on Main like the download buttons. Asks for the list once, with no fallback to a
+     * cached one. A tap while waiting for the list or another region takes priority over this run.
+     */
+    internal suspend fun updateInstalled(allowed: () -> Boolean) {
+        val server = serverOf()
+        // A picked area is in no catalogue: checking it would tell the server its cells every day.
+        val regions = installed.value.filter { OfflineBox.fromId(it.id) == null }
+        fun busy() = download.value?.let { it.problem == null } == true
+        if (regions.isEmpty() || busy() || downloadContext() == null || !allowed()) return
+        val before = wishes.toMap()
+        available(null, prune = false) ?: return
+        for (region in regions) {
+            currentCoroutineContext().ensureActive()
+            if (!allowed() || serverOf() != server || busy()) return
+            if (region !in installed.value || wishes[region.id] != before[region.id]) continue
+            val next = newest()?.firstOrNull { region.updatedBy(it) } ?: continue
+            // Builds start with a UTC timestamp. Leave a rollback or loss of offline
+            // search/POIs to the user's explicit Update button.
+            if (next.built < region.built || (region.searchReadable && !next.searchReadable) ||
+                (region.poisBytes > 0 && next.poisBytes == 0L)
+            ) continue
+            val transfer = transfer(next, server, pruneOthers = true, layouts = null, automatic = true) ?: return
+            try {
+                transfer.join()
+                if (transfer.isCancelled) return
+            } finally {
+                // A stopped job must stop its network call, never a later manual download.
+                if (job === transfer && download.value?.automatic == true) cancel()
+            }
         }
     }
 
     /** Downloads a region (or goes on with one that was cut off). One at a time. */
     fun start(region: OfflineRegion, server: String = serverOf(), pruneOthers: Boolean = true) {
-        val downloads = files ?: return
-        if (job?.isActive == true || !isRegionId(region.id) || !isBuildStamp(region.built)) return
-        if (!begin(region)) return
+        transfer(region, server, pruneOthers, layouts = null, automatic = false)
+    }
+
+    private fun transfer(region: OfflineRegion, server: String, pruneOthers: Boolean, layouts: JsonArray?, automatic: Boolean): Job? {
+        val downloads = files ?: return null
+        if (job?.isActive == true || !isRegionId(region.id) || !isBuildStamp(region.built)) return null
+        if (!begin(region, automatic)) return null
         val mine = scope.launch(io, start = CoroutineStart.LAZY) {
             val me = coroutineContext[Job]
             // only the download that is the current one speaks on the screen
@@ -370,18 +451,20 @@ class OfflineStore(
                 if (job === me) _download.update(state)
             }
             fun stop(done: Long, problem: OfflineDownload.Problem) {
-                say { OfflineDownload(region, done, problem) }
+                say { if (automatic) null else OfflineDownload(region, done, problem) }
                 noteBegun()
             }
             noteBegun()
             // a download that was stopped a moment ago has closed its file by then
             transfers.withLock {
+                val base = OfflineBox.fromId(region.id)?.let { "/tiles/offline/corridor/${region.built}/${cellsName(it.cells)}" }
+                    ?: "/tiles/offline/${region.files}"
                 val parts = listOfNotNull(
-                    Piece("/tiles/offline/${region.files}.pmtiles", mapFile(region), region.mapBytes),
+                    Piece("$base.pmtiles", mapFile(region), region.mapBytes),
                     Piece("/tiles/offline/${region.files}.pois.pmtiles", poisFile(region), region.poisBytes).takeIf { region.poisBytes > 0 },
                     // the routing tiles packed where the server has them so (unpacked on the
                     // way: the same file), else as they are
-                    if (region.routingGzBytes > 0) Piece("/tiles/offline/${region.files}.routing.tar.gz", routingFile(region), region.routingBytes, region.routingGzBytes)
+                    if (region.routingGzBytes > 0) Piece("$base.routing.tar.gz", routingFile(region), region.routingBytes, region.routingGzBytes)
                     else Piece("/tiles/offline/${region.files}.routing.tar", routingFile(region), region.routingBytes),
                     // (an index only a newer app reads is not downloaded: map and routes work without it)
                     Piece("/tiles/offline/${region.files}.search.sqlite", searchFile(region), region.searchBytes).takeIf { region.searchReadable },
@@ -410,7 +493,16 @@ class OfflineStore(
                 }
                 val missing = parts.sumOf { (_, file, bytes) -> if (have(file, bytes)) 0L else bytes - part(file).length() }
                 val had = region.bytes - missing
-                if (!reserve(missing + SPARE_BYTES)) return@launch stop(had, OfflineDownload.Problem.NO_SPACE)
+                // Only an explicit download may ask Android to evict other apps' caches.
+                @SuppressLint("UsableSpace")
+                val room = missing in 0..Long.MAX_VALUE - SPARE_BYTES &&
+                    if (automatic) missing <= dir.usableSpace - SPARE_BYTES else reserve(missing + SPARE_BYTES)
+                if (!room) return@launch stop(had, OfflineDownload.Problem.NO_SPACE)
+                // An automatic update asks for its layout only now: a phone without room for it
+                // must not name the region to the server every day.
+                val wantsLayout = automatic && downloads is AreaRanges &&
+                    !(have(mapFile(region), region.mapBytes) && have(routingFile(region), region.routingBytes))
+                val plans = RegionLayout.read(if (wantsLayout) available(region.id, prune = false)?.layouts else layouts, region)
                 var before = 0L
                 for ((path, file, bytes, packed) in parts) {
                     // another server set meanwhile: not one file from each
@@ -420,12 +512,16 @@ class OfflineStore(
                     if (!have(file, bytes) && (packed > 0 || part.length() < bytes)) {
                         ensureActive()
                         val base = before
-                        val progress = { done: Long -> say { it?.copy(doneBytes = base + done) } }
+                        val progress = { done: Long -> say { it?.copy(doneBytes = maxOf(it.doneBytes, base + done)) } }
+                        val layout = plans.firstOrNull { it.name == path.substringAfterLast('/') }
                         val network = synchronized(decision) { downloadContext().also { transferringOn = it } }
                             ?: return@launch stop(before + part.length(), OfflineDownload.Problem.WIFI_REQUIRED)
                         val ok = try {
                             withContext(network) {
-                                if (packed > 0) downloads.downloadPacked(path, part, bytes, packed, server, progress)
+                                val assembled = if (layout != null && downloads is AreaRanges && (part.length() == 0L || noted == server)) {
+                                    downloadWithLayout(layout, region, downloads, server, part, { serverOf() == server }, progress)
+                                } else null
+                                assembled ?: if (packed > 0) downloads.downloadPacked(path, part, bytes, packed, server, progress)
                                 else {
                                     // (the note of a packed download of it before: not of what comes now)
                                     resumeNote(part).delete()
@@ -453,7 +549,7 @@ class OfflineStore(
                     committing = true
                 }
                 val replaced = try {
-                    withContext(NonCancellable) { commit(region, parts.map { it.file to it.bytes }) }
+                    withContext(NonCancellable) { commit(region, parts.map { it.file to it.bytes }, automatic) }
                 } finally {
                     synchronized(decision) { committing = false }
                 }
@@ -465,13 +561,16 @@ class OfflineStore(
         }
         job = mine
         mine.start()
+        return mine
     }
 
     /**
      * The files of a complete download become the region. Whether an older build was replaced
      * by it; null if that failed (the region that was there stays the region).
      */
-    private suspend fun commit(region: OfflineRegion, files: List<Pair<File, Long>>): Boolean? = list.withLock {
+    private suspend fun commit(region: OfflineRegion, files: List<Pair<File, Long>>, automatic: Boolean): Boolean? = list.withLock {
+        // A deletion already queued when the check started may have finished meanwhile.
+        if (automatic && _installed.value.none { it.id == region.id }) return null
         // the files of regions on the phone: an update of the same build (its search index
         // added) shares them, and must not take them along when it fails
         val inUse = _installed.value.flatMap { filesOf(it) }.toSet()
@@ -486,8 +585,7 @@ class OfflineStore(
         // nothing begun of it any more
         serverFile(region.files).delete()
         val older = _installed.value.filter { it.id == region.id && it.built != region.built }
-        // (an index that wasn't downloaded is no part of it: a newer app downloads it as an update)
-        val stored = if (region.searchReadable) region else region.copy(searchBytes = 0)
+        val stored = region.asInstalled(_installed.value.firstOrNull { it.id == region.id })
         val next = _installed.value.filterNot { it.id == region.id } + stored
         if (!saveManifest(next)) {
             // a region the list doesn't name would be gone with the next start (what the
@@ -495,6 +593,7 @@ class OfflineStore(
             undo()
             return null
         }
+        files.forEach { (file, _) -> regionIndex(part(file)).renameTo(regionIndex(file)) }
         _installed.value = next
         older.forEach { deleteFiles(it) }
         older.isNotEmpty()
@@ -529,6 +628,15 @@ class OfflineStore(
         }
     }
 
+    suspend fun rename(id: String, name: String): Boolean = withContext(io) {
+        list.withLock {
+            val next = _installed.value.map { if (it.id == id) it.copy(localName = name.trim()) else it }
+            if (!saveManifest(next)) return@withLock false
+            _installed.value = next
+            true
+        }
+    }
+
     /** Stops the download; what arrived stays, to go on from later. */
     fun cancel() = stop(null)
 
@@ -537,11 +645,13 @@ class OfflineStore(
         val current = _download.value ?: return
         val required = downloadContext()
         val active = synchronized(decision) { transferringOn }
+        // The daily check tries again by itself: only a tapped download says why it stopped.
+        fun stopFor(problem: OfflineDownload.Problem) = stop(if (current.automatic) null else current.copy(problem = problem))
         if (required == null) {
-            if (current.problem == null) stop(current.copy(problem = OfflineDownload.Problem.WIFI_REQUIRED))
+            if (current.problem == null) stopFor(OfflineDownload.Problem.WIFI_REQUIRED)
         } else if (current.problem == null && required is DownloadNetwork && active != null && active != required) {
             // Retry on a socket bound to the required network, even if Wi-Fi is already available.
-            stop(current.copy(problem = OfflineDownload.Problem.FAILED))
+            stopFor(OfflineDownload.Problem.FAILED)
         } else if (current.problem == OfflineDownload.Problem.WIFI_REQUIRED) {
             // The ordinary "Tap Download to go on" now applies. Never restart without a tap.
             _download.value = current.copy(problem = OfflineDownload.Problem.FAILED)
@@ -637,6 +747,8 @@ class OfflineStore(
     }
 
     private fun deleteFiles(region: OfflineRegion) {
+        regionIndex(mapFile(region)).delete()
+        regionIndex(routingFile(region)).delete()
         mapFile(region).delete()
         poisFile(region).delete()
         routingFile(region).delete()
@@ -645,7 +757,7 @@ class OfflineStore(
 
     private companion object {
         /** The endings of a region's files. */
-        val REGION_FILE = listOf(".pmtiles", ".routing.tar", ".search.sqlite")
+        val REGION_FILE = listOf(".pmtiles", ".routing.tar", ".search.sqlite", ".pmtiles.parts", ".routing.tar.parts")
 
         /** Room to leave on the storage beside a region. */
         const val SPARE_BYTES = 200L * 1024 * 1024
@@ -668,6 +780,8 @@ class Connectivity(context: Context, fixed: Boolean? = null) {
 
     private val manager: ConnectivityManager? = context.getSystemService(ConnectivityManager::class.java)
     private val fixedUnmetered = fixed
+    private val _unmetered = MutableStateFlow(unmetered())
+    val unmeteredNetwork = _unmetered.asStateFlow()
 
     /** Pin only to the current default (including a VPN), never look for a way around it. */
     fun wifiDownload(): CoroutineContext? {
@@ -687,6 +801,15 @@ class Connectivity(context: Context, fixed: Boolean? = null) {
         manager?.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
     }.getOrDefault(false)
 
+    /** A ride can add tens of KB to a tab's time. Stick to the small reply if in doubt. */
+    internal fun allowsFullRide(): Boolean = fixedUnmetered ?: runCatching {
+        val network = manager?.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        network.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+            network.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            network.linkDownstreamBandwidthKbps >= 10_000 &&
+            manager.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED
+    }.getOrDefault(false)
+
     init {
         if (fixed == null) runCatching {
             val active = manager?.activeNetwork
@@ -697,11 +820,13 @@ class Connectivity(context: Context, fixed: Boolean? = null) {
                 object : ConnectivityManager.NetworkCallback() {
                     override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                         _unmeteredWifi.value = network.takeIf { capabilities.unmeteredWifi() }
+                        _unmetered.value = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
                         _online.value = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     }
 
                     override fun onLost(network: Network) {
                         _unmeteredWifi.value = null
+                        _unmetered.value = false
                         _online.value = false
                     }
                 },

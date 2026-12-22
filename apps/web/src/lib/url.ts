@@ -381,6 +381,8 @@ export interface HistorySnapshot {
   place?: AppState["place"];
   fromAlongRoute?: true;
   nearbyList?: AppState["nearbyList"];
+  directory?: AppState["directory"];
+  fromDirectory?: true;
   categories?: AppState["categories"];
   brand?: AppState["brand"];
   anchor?: AppState["anchor"];
@@ -410,6 +412,8 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   };
   if (state.place) snap.place = state.place;
   if (state.view === "place" && state.fromAlongRoute) snap.fromAlongRoute = true;
+  if (state.view === "place" && state.directory) snap.directory = state.directory;
+  if (state.view === "place" && state.fromDirectory) snap.fromDirectory = true;
   if ((state.view === "place" || state.view === "category") && state.nearbyList)
     snap.nearbyList = state.nearbyList;
   if (state.categories.length) snap.categories = state.categories;
@@ -439,6 +443,8 @@ export function pageKey(state: AppState): string {
   if (state.view === "category")
     return `category:${state.anchor?.id ?? (state.areaCenter ? `area:${state.areaCenter.join(",")}` : "map")}${state.brand ? `:brand:${state.brand.query}` : ""}`;
   if (state.view === "navigating") return "navigating";
+  // a page of its own: a phone's back gesture returns to the trip underneath
+  if (state.view === "directions" && state.rentals) return "directions:rentals";
   return state.view;
 }
 
