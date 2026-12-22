@@ -151,7 +151,7 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
   memory to spare. A plain loop takes 2.2 times as long on the box as on the desktop, and a
   read from memory outside the cache 3.2 times. So more threads or memory don't shorten such
   a search, only faster cores would _(not tried on another server)_. The apps give a bike or
-  walking search over 100 km 45 s instead of 15 s (`architecture.md`, "The other tabs' times").
+  walking search over 100 km 45 s instead of 15 s (`architecture.md`, "A far ride or walk gets more time").
 - **Whole planet** later: Valhalla ≈ 100 GB disk; the geocoder ~36 GB index with little RAM
   (a few hundred MB of process, the rest page cache; extrapolated in
   `architecture.md#geocoding-appsgeocoder`) instead of Photon's 95 GB and 64–128 GB RAM.

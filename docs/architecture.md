@@ -117,8 +117,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   done so far. A time found while a walk or train was shown isn't asked for again in full
   under the car tab: that would be a second search on every such trip.
 - **A far ride or walk gets more time.** A bike or walking search over 100 km in a straight
-  line may take 45 s instead of the 15 s every other request has: the opened route, a tab's
-  time and the extra alternatives alike (`routeTimeoutMs` in `valhalla.ts`; Android marks the
+  line may take 45 s instead of the 15 s other routes have: the opened route, a tab's or place
+  card's time and the extra alternatives alike (`routeTimeoutMs` in `valhalla.ts`; Android marks the
   request with `SlowSearch`, and `OkHttpApi` sends it with that deadline for the call and for
   the read, whose 10 s ended every route that took longer). Alone on openwebmap.org a ride near
   the router's limit of 300 km needs 13 to 16 s, and longer while others search (`hosting.md`,
