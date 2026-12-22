@@ -380,7 +380,9 @@ of the three places first, then in the same queue as the others.
   waits about 1.5 s longer for the alternatives (9.2 instead of 7.7 s).
 - The two extra threads cost Valhalla 0.2 GB of memory when idle and 0.4 GB under load (0.43
   instead of 0.23, 0.71 instead of 0.31, after about 100 long searches). Where that is too
-  much: `VALHALLA_THREADS=4`, `VALHALLA_BACKGROUND_SEARCHES=2` and `VALHALLA_FAR_SEARCHES=1`.
+  much: `VALHALLA_THREADS=4` and `VALHALLA_BACKGROUND_SEARCHES=2`. Leave `VALHALLA_FAR_SEARCHES` alone
+  there: with 1, a lone cyclist's extra searches over 100 km would run one after another, and the
+  last ones could miss the 45 s. Far searches can then keep both places, as they could before.
 - The clients wait up to 45 s instead of 15 s, because the time in the queue comes on top. The
   gateway lets a search run just as long: near the 300 km limit one takes about 15 s on
   openwebmap.org with nobody else there (Basel–Frankfurt by bike: 14.6 and 16.4 s on
@@ -554,9 +556,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   page cache).
 - **A box whose `infra/.env` sets `VALHALLA_THREADS`**: since 2026-12-20 the gateway lets
   four long searches run at once, for Valhalla's new default of six threads ([Router
-  queue](#router-queue)). Remove the line, or set `VALHALLA_BACKGROUND_SEARCHES` and
-  `VALHALLA_FAR_SEARCHES` with it (2 and 1 for four threads): otherwise one person's searches can
-  still hold every thread, as before.
+  queue](#router-queue)). Remove the line, or set `VALHALLA_BACKGROUND_SEARCHES` with it (2 for
+  four threads): otherwise one person's searches can still hold every thread, as before.
 - **The gateway and the apps for the router queue** can go out in any order; the box first is
   better. The web app is in the gateway's image, so both change together. A browser tab or an
   Android app from before sends no mark: its hidden searches still go straight to the router, as
