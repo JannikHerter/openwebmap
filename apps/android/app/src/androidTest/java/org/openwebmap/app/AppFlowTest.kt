@@ -506,6 +506,21 @@ class AppFlowTest {
     }
 
     @Test
+    fun aBetterResultArrivingAboveTheOnesShownIsInSight() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        launch()
+        compose.onNodeWithTag("searchBar").performClick()
+        enterText("searchField", "Marie")
+        waitForText("Marie-Luise-Nikuta-Platz")
+        enterText("searchField", "Rudolfplatz", replace = true)
+        compose.waitUntil(20_000) { vm().ui.value.results.size > 1 }
+        compose.waitForIdle()
+        assertEquals("Rudolfplatz", vm().ui.value.results.first().name)
+        // the first row, not only the field's text
+        compose.onNodeWithTag("searchResults").onChildren().onFirst().assertTextContains("Rudolfplatz")
+    }
+
+    @Test
     @RecordedOnly("the recorded car trip takes 402 seconds")
     fun placeTimeUsesOneRequestedRouteAndExpiresWhenThePhoneMoves() {
         launch()

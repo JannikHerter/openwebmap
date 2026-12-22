@@ -542,6 +542,25 @@ class Geocoder(
     suspend fun searchPlaces(query: String, near: LngLat? = null, zoom: Double = 12.0, limit: Int = 8): List<Place> =
         find(query, near, zoom, limit).places
 
+    private fun bias(near: LngLat, zoom: Double) = listOf(
+        "lon" to "%.5f".format(Locale.ROOT, near.lon),
+        "lat" to "%.5f".format(Locale.ROOT, near.lat),
+        "zoom" to min(16.0, max(4.0, zoom + 2)).roundToInt().toString(),
+        "location_bias_scale" to "0.3",
+    )
+
+    /** One request while typing. Never trigger an offline fallback or mark the server down. */
+    internal suspend fun preview(key: SuggestionKey): List<Place> {
+        val q = expandAbbreviations(key.text)
+        val base = listOf("q" to q, "limit" to key.limit.toString(), "lang" to lang)
+        val near = key.center ?: return search(base, via = serverOnly).places
+        val local = search(base + bias(near, key.zoom), via = serverOnly)
+        return mergeResults(local.places, emptyList(), q, key.limit, searchView(near, key.zoom))
+    }
+
+    // About half the width of the view: what the user is looking at.
+    private fun searchView(near: LngLat, zoom: Double) = SearchView(near, max(10.0, 40_000 / 2.0.pow(zoom)))
+
     /**
      * `searchPlaces`, saying whether the phone answered; with `brands` also the chain the query
      * names ("IKEA": its nearest stores among the suggestions, and `Found.brand`).
@@ -558,16 +577,10 @@ class Geocoder(
         if (near == null) return search(base)
         // Strong location bias when zoomed in, weak when looking at the whole country; two
         // levels tighter than the view (see the web app).
-        val bias = listOf(
-            "lon" to "%.5f".format(Locale.ROOT, near.lon),
-            "lat" to "%.5f".format(Locale.ROOT, near.lat),
-            "zoom" to min(16.0, max(4.0, zoom + 2)).roundToInt().toString(),
-            "location_bias_scale" to "0.3",
-        )
+        val bias = bias(near, zoom)
         // the phone's own search: its one query searches every word in names and addresses
         // across the regions already, with the names of all languages
-        // about half the width of the view: what the user is looking at
-        val radiusKm = max(10.0, 40_000 / 2.0.pow(zoom))
+        val view = searchView(near, zoom)
         val airportQuery = listOf("q" to q, "limit" to "1", "lang" to lang, "osm_tag" to "aeroway:aerodrome")
         suspend fun phoneMode(local: Found): Found {
             // the phone's own airport lookup for a code: "eddf" in small letters, as phones type
@@ -579,7 +592,6 @@ class Geocoder(
             } catch (_: Exception) {
                 emptyList()
             }
-            val view = SearchView(near, radiusKm)
             return Found(mergeResults(local.places, emptyList(), q, limit, view, airports = airports), fromPhone = true)
         }
         if (phoneAnswers()) {
@@ -646,7 +658,6 @@ class Geocoder(
             // whatever a chain is called): its stores would push the city's other places out
             val city = all.firstOrNull()
             val cityNamed = city != null && city.kind in MAJOR_KINDS && normalize(city.name) == normalize(q.trim())
-            val view = SearchView(near, radiusKm)
             val found = if (cityNamed) emptyList<Place>().also { stores.cancel() } else stores.await().matches()
             val chain = if (chainLeads(found, mine.places, q, view)) nearStores(found, near) else emptyList()
             val places = mergeResults(

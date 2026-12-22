@@ -49,9 +49,10 @@ import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.nearbyPlaces
 import org.openwebmap.app.core.api.SuggestionKey
-import org.openwebmap.app.core.api.SuggestionSession
+import org.openwebmap.app.core.api.PhoneSuggestions
 import org.openwebmap.app.core.api.DepartureBoard
 import org.openwebmap.app.core.api.Forecast
+import org.openwebmap.app.core.api.Found
 import org.openwebmap.app.core.api.Inside
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.RowMedia
@@ -846,7 +847,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var searchJob: Job? = null
     private var navigationSearchJob: Job? = null
-    private var suggestions = SuggestionSession(android.os.SystemClock::elapsedRealtime)
+    private var suggestions = phoneSuggestions()
     private var placeJob: Job? = null
     private var routeJob: Job? = null
     private var modeTimesJob: Job? = null
@@ -1424,8 +1425,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         searchJob?.cancel()
         // A new intent can ask for the same destination in a different mode.
         navigationSearchJob?.cancel()
-        suggestions = SuggestionSession(android.os.SystemClock::elapsedRealtime)
+        suggestions.cancel()
+        suggestions = phoneSuggestions()
     }
+
+    private fun phoneSuggestions() = PhoneSuggestions(
+        viewModelScope, android.os.SystemClock::elapsedRealtime,
+        key = { query ->
+            val (center, zoom) = searchBias(_ui.value.near)
+            SuggestionKey(query, center, zoom, c.strings.language, c.settings.serverUrl)
+        },
+        online = { !c.offlineActive && !c.searchHttp.answersOnPhone() },
+        preview = { request -> c.computeForServer(request.server) { c.geocoder.preview(request) } },
+        loading = { places ->
+            _ui.update { it.copy(results = places, resultsFromPhone = false, searchLoad = Load.LOADING) }
+        },
+    )
 
     /** `near`: a search around that place (from its card), not around where the map looks. */
     fun openSearch(target: SearchTarget = SearchTarget.EXPLORE, near: Place? = null) {
@@ -1456,16 +1471,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun searchBias(near: Place?): Pair<LngLat?, Double> =
         (if (near == null) liveSearchBias() else null) ?: searchCenter(near)
 
-    fun onQueryChange(text: String) {
+    fun onQueryChange(text: String) = search(text, submit = false)
+
+    fun submitSearch() = search(_ui.value.query, submit = true)
+
+    private fun search(text: String, submit: Boolean) {
         val query = text.take(200)
         _ui.update { it.copy(query = query) }
         searchJob?.cancel()
         if (query.isBlank()) {
+            suggestions.cancel()
             _ui.update { it.copy(results = emptyList(), searchLoad = Load.IDLE) }
             return
         }
         parseCoordinates(query)?.let { at ->
-            _ui.update { it.copy(results = listOf(pin(at)), resultsFromPhone = false, searchLoad = Load.DONE) }
+            val places = listOf(pin(at))
+            suggestions.cancel(showing = places)
+            _ui.update { it.copy(results = places, resultsFromPhone = false, searchLoad = Load.DONE) }
             return
         }
         // a plus code: a full one, or a short one without a town near where the search looks;
@@ -1476,24 +1498,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // before the map has shown anything (a code shared to the app): where it opens
             val opens = prefs.value.camera?.let { (lon, lat) -> LngLat(lon, lat) }
             val spot = plusCodeSpot(plus.code, searchCenter(_ui.value.near).first ?: opens)
-            _ui.update { it.copy(results = listOfNotNull(spot?.let { at -> plusCodePlace(plus.code, at) }), resultsFromPhone = false, searchLoad = Load.DONE) }
-            return
-        }
-        fun key(): SuggestionKey {
-            val (center, zoom) = searchBias(_ui.value.near)
-            return SuggestionKey(query, center, zoom, c.strings.language, c.settings.serverUrl)
-        }
-        suggestions.cached(query) {
-            if (c.offlineActive || c.searchHttp.answersOnPhone()) null else key()
-        }?.let { places ->
+            val places = listOfNotNull(spot?.let { at -> plusCodePlace(plus.code, at) })
+            suggestions.cancel(showing = places)
             _ui.update { it.copy(results = places, resultsFromPhone = false, searchLoad = Load.DONE) }
             return
         }
-        searchJob = viewModelScope.launch {
-            suggestions.waitForPause(query)
-            _ui.update { it.copy(searchLoad = Load.LOADING) }
-            try {
-                val request = key()
+        suggestions.search(
+            query, submit, allowPreview = plus == null,
+            find = { request ->
                 // "pizza near me" → places named pizza, "Ikea in der Nähe" → Ikea; one naming a place
                 // ("Café am Markt", "pizza in Köln") as typed: it may be a name. A chain ("IKEA"): its
                 // nearest stores first (the "all locations" list is the web's so far); a short plus
@@ -1504,16 +1516,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     c.ensureServer(request.server)
                     c.geocoder.find(text, request.center, request.zoom, brands = town == null)
                 }
-                val places = if (plus == null || town == null) found.places
-                else listOfNotNull(firstSettlement(found.places)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { plusCodePlace(plus.code, it, t) } })
-                suggestions.remember(request, found, places)
-                _ui.update { it.copy(results = places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
+                if (plus == null || town == null) found else {
+                    val places = listOfNotNull(firstSettlement(found.places)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { plusCodePlace(plus.code, it, t) } })
+                    Found(places, found.fromPhone, complete = found.complete)
+                }
+            },
+            done = { found ->
+                _ui.update { it.copy(results = found.places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
+            },
+            failed = {
                 _ui.update { it.copy(searchLoad = Load.ERROR, searchNeedsRegion = searchNeedsRegion()) }
-            }
-        }
+            },
+        )
     }
 
     /** A place card's description from the downloaded regions (no photos offline). */
