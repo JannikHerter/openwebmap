@@ -276,19 +276,18 @@ class AppContainer(
     /** The timeline (off until switched on): recording, its store (docs/research/2026-12-timeline.md). */
     val timeline = org.openwebmap.app.timeline.TimelineController(context, settings)
 
-    /**
-     * Names for the timeline's visits, found on the phone: saved places, the names the user
-     * asked the server for, then the downloaded regions' search index. Its geocoder never
-     * reaches the server (`PhoneOnly`); asking it is the user's tap (`AppViewModel.timelineLookUp`).
-     */
-    val visitNames: org.openwebmap.app.core.timeline.VisitNames by lazy {
+    /** The blue dot and timeline may look up an address automatically only on the phone. */
+    val phoneGeocoder by lazy {
         val phoneSearch = SearchHttp(
             org.openwebmap.app.core.timeline.PhoneOnly,
             engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
             hasIndex = { offlineSearch.available().isNotEmpty() },
             offlineFirst = { true },
         )
-        val phoneGeocoder = Geocoder(phoneSearch, { true }, org.openwebmap.app.core.timeline.PhoneOnly, strings::nearStreet) { strings.language }
+        Geocoder(phoneSearch, { true }, org.openwebmap.app.core.timeline.PhoneOnly, strings::nearStreet) { strings.language }
+    }
+
+    val visitNames: org.openwebmap.app.core.timeline.VisitNames by lazy {
         org.openwebmap.app.core.timeline.VisitNames({ places.places.value.saved }, { timeline.positions.names() }, { strings.language }, phoneGeocoder::reverse)
     }
 

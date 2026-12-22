@@ -651,8 +651,10 @@ export class OfflineCorridors {
     const cells = parseCells(cellsText);
     const src = cells && (await this.sources());
     if (!cells || !src) return null;
+    // A hand-picked area can lie entirely outside our roads but share a parent tile
+    // with them. Only offer the download if it contains at least one local tile.
+    if (!cells.some((cell) => src.idx.tiles[tileName(2, cell)])) return null;
     const routing = routingRecipe(src.idx, src.packed, cells);
-    if (routing.tiles === 0) return null;
     const map = await this.recipe(src, cellsText, cells, "pmtiles");
     const mapParts = withLayout && layout(map);
     const routingParts = routing.recipe.routingParts;

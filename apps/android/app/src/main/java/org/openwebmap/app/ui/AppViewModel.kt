@@ -170,6 +170,7 @@ import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.StopPreview
 import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.data.RequestServer
+import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.regionsFor
@@ -266,7 +267,7 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
 
 /**
  * "Add a missing place" (web: ui/AddPlacePanel.tsx `AddPlace`): its pin (taps on the map move it
@@ -531,6 +532,8 @@ data class UiState(
     val offlineCovered: Boolean = false,
     /** The regions the server offers for download (null: not asked yet, or no answer). */
     val offlineAvailable: List<OfflineRegion>? = null,
+    /** The last settled frame in the offline area picker, also across rotation. */
+    val offlineBox: OfflineBox? = null,
     val offlineLoad: Load = Load.IDLE,
     /** A region the server offers for where the map is, not on the phone yet: offered on the map. */
     val offlineOffer: OfflineRegion? = null,
@@ -1014,6 +1017,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The newest position, however old: to centre the map. Routes start from `recentFix()`. */
     fun currentFix(): Fix? = c.location.anyFix()
+
+    /** Freeze the phone's fix at the tap, before any address lookup or further movement. */
+    fun locationSnapshot(): Place? {
+        val here = if (c.location.hasPermission && c.location.isEnabled) c.location.recentFix() else null
+        if (here == null) _notices.trySend(Notice.NO_LOCATION)
+        return here?.let { pin(it.lngLat) }
+    }
+
+    /** Only an explicit lookup supplies a server. Never replace the pin with the result. */
+    suspend fun locationAddress(at: LngLat, server: String? = null): String? = try {
+        val found = if (server == null) c.phoneGeocoder.reverse(at)
+        else c.computeForServer(server) { c.serverGeocoder.reverse(at) }
+        // formatAddress omits the result's own name. Restore a street, never a business.
+        val street = found?.name?.takeIf { found.kind == "street" && it != "?" && found.address?.contains(it) != true }
+        listOfNotNull(street, found?.address).joinToString(", ").ifEmpty { null }
+    } catch (_: ApiException) {
+        null
+    }
 
     private fun push(panel: Panel) = _ui.update {
         it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
@@ -3463,6 +3484,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openOffline() {
         push(Panel.OFFLINE)
         loadOfflineRegions()
+    }
+
+    fun pickOfflineArea(box: OfflineBox? = null) {
+        val at = viewCenter ?: prefs.value.camera?.let { LngLat(it.first, it.second) } ?: currentFix()?.lngLat ?: LngLat(10.0, 51.0)
+        onMapMovedByUser()
+        _ui.update { it.copy(offlineBox = box ?: OfflineBox.around(at)) }
+        push(Panel.OFFLINE_AREA)
+    }
+
+    fun selectOfflineBox(box: OfflineBox) = _ui.update { it.copy(offlineBox = box) }
+
+    suspend fun estimateOfflineBox(box: OfflineBox, name: String, server: String) = c.offline.estimate(box, name, server)
+
+    fun downloadBox(region: OfflineRegion, server: String) {
+        if (server != c.settings.serverUrl || _ui.value.offlineBox?.id != region.id) return
+        // Download only the build whose costs were shown. A new build needs a new estimate.
+        c.offline.start(region, server)
+        back()
     }
 
     // ---- the timeline (docs/research/2026-12-timeline.md) -------------------------------------

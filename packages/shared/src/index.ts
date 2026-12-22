@@ -144,9 +144,9 @@ export type EventsResponse = FeatureCollection<
   Omit<TrafficEvent, "geometry">
 >;
 /**
- * Road shapes of the measured segments, without speeds. They change only when a source adds or
- * drops measuring sites, so clients keep them and refresh only the speeds. Feature ids are the
- * numbers used in `FlowSpeedsResponse`, valid for one `epoch` (one run of the service).
+ * Clients can keep the road shapes and refresh only the speeds. Join feature ids to
+ * `FlowSpeedsResponse` only when both answers have the same opaque `epoch`. Fetch new
+ * shapes when it changes, after a restart or when the service recycles expired ids.
  */
 export type FlowShapesResponse = FeatureCollection<LineStringGeometry, { source: SourceId }> & {
   epoch: string;

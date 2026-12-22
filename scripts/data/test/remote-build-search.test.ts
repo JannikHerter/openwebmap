@@ -86,7 +86,10 @@ case "$*" in
   *"geocoder build"*)
     [[ $STUB_BUILD == fail ]] && { echo "build failed" >&2; exit 1; }
     g=$(mount /data); out=$(echo "$*" | sed -n 's/.*--out \\/data\\/\\([a-z]*\\).*/\\1/p')
-    mkdir -p "$g/$out"; printf '{\\n  "docs": 100,\\n  "build": "new"\\n}\\n' >"$g/$out/meta.json" ;;
+    # A served image from before the per-country counts still lists the indexed codes.
+    source "$OWM_DATA/jobs/search-scripts/scripts/data/regions.sh"
+    printf -v codes '"%s",' "\${OVERTURE_COUNTRIES[@],,}"
+    mkdir -p "$g/$out"; printf '{"docs": 100, "country_codes": [%s], "build": "new"}\\n' "\${codes%,}" >"$g/$out/meta.json" ;;
   *" conflate "*) cat >/dev/null ;;
   *) echo '{"features":[{"type":"Feature"}]}' ;;
 esac
@@ -132,7 +135,7 @@ function remoteBuild(
           STEPS: "search",
           DISK_MARGIN_GB: "0",
           SEARCH_MIN_MEM_GB: "0",
-          POLL_S: "1",
+          POLL_S: "0.1",
           SWAP_ENV: "HEALTH_TIMEOUT=0 SEARCH_URL=http://geocoder.invalid",
           ...env,
         },

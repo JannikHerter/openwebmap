@@ -23,6 +23,8 @@ import org.junit.runner.RunWith
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 import org.openwebmap.app.testing.FakeHttp
@@ -160,6 +162,37 @@ class OfflineStoreTest {
         advanceUntilIdle()
         assertEquals(OfflineDownload.Problem.FAILED, store.download.value?.problem)
         assertTrue(store.installed.value.isEmpty())
+    }
+
+    @Test
+    fun `picked area resumes from corridor files even after the catalogue is refreshed and stays until deleted`() = runTest {
+        val box = OfflineBox.around(LngLat(11.57, 48.14))
+        http.on("/tiles/offline/corridor/h1xa.json") {
+            ok("""{"built":"b1","bbox":[11.5,48,11.75,48.25],"mapBytes":5,"routingBytes":7,"routingGzBytes":4}""")
+        }
+        http.on("/tiles/offline/regions.json") { ok("""{"regions":[]}""") }
+        val base = "/tiles/offline/corridor/b1/h1xa"
+        files.served["$base.pmtiles"] = "map!!".toByteArray()
+        files.served["$base.routing.tar.gz"] = "routing".toByteArray()
+        val store = store()
+        val region = store.estimate(box, "Munich", "")!!
+        files.cutAfter = 2
+        store.start(region)
+        advanceUntilIdle()
+        store.available()
+        advanceUntilIdle()
+        assertEquals(2L, store.begun.value[region.id])
+        files.cutAfter = null
+        store.start(region)
+        advanceUntilIdle()
+        assertEquals(listOf("$base.pmtiles" to 0L, "$base.pmtiles" to 2L, "$base.routing.tar.gz" to 0L), files.asked)
+        val restarted = store()
+        assertEquals(listOf(region), restarted.installed.value)
+        assertEquals("routing", restarted.routingFile(region).readText())
+        restarted.delete(region.id)
+        advanceUntilIdle()
+        assertFalse(restarted.mapFile(region).exists())
+        assertFalse(restarted.routingFile(region).exists())
     }
 
     @Test
