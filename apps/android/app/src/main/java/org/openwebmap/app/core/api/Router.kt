@@ -960,8 +960,9 @@ class Router(
                 tooFar = data.error_code == 154,
             )
         }
-        // (estimates of the time are left as they are)
-        if (mode == TravelMode.WALK && !purpose.estimate && (exclude.isEmpty() || maxBusyRoads != null)) {
+        // (not for estimates of the time, nor a long walk: a second search takes seconds there,
+        // and never came out clean)
+        if (mode == TravelMode.WALK && !purpose.estimate && lineLength(waypoints) <= LONG_SEARCH_M && (exclude.isEmpty() || maxBusyRoads != null)) {
             // no answer must not cost anyone a route: it counts as fine
             val checks = coroutineScope {
                 (listOf(data.trip) + data.alternates.orEmpty().map { it.trip }).map { trip ->
@@ -972,8 +973,8 @@ class Router(
             fun upTo(most: Int) = data.alternates?.filterIndexed { i, _ -> checks[i + 1].size <= most }
             val original = data.copy(local = res.local, busyRoads = spots.size, alternates = upTo(maxBusyRoads ?: spots.size))
             if (maxBusyRoads != null && spots.size > maxBusyRoads) return original.copy(trip = null)
-            // One attempt, not on a long walk: a second search takes seconds, and never came out clean.
-            if (maxBusyRoads == null && spots.isNotEmpty() && lineLength(waypoints) <= LONG_SEARCH_M) {
+            // one attempt
+            if (maxBusyRoads == null && spots.isNotEmpty()) {
                 val limit = maxAlternativeTimeS(data.trip.summary.time)
                 val next = routeDetail(res.local) {
                     request(waypoints, mode, options, live, alternates, headingDeg = headingDeg,
@@ -1004,36 +1005,37 @@ class Router(
      * Not where the limit is 50 or less: in towns a missing tag says little about the pavement
      * (web: valhalla.ts `busyRoads`). Null: no answer.
      */
-    private suspend fun busyRoads(trip: VTrip, onPhone: Boolean): List<ExcludedSpot>? {
-        // trace_attributes is limited to 200 km
-        if (trip.summary.length > 195) return emptyList()
+    private suspend fun busyRoads(trip: VTrip, onPhone: Boolean): List<ExcludedSpot>? = coroutineScope {
+        val legs = trip.legs.map { leg -> async { busyRoads(leg, onPhone) } }.awaitAll()
+        if (null in legs) null else legs.filterNotNull().flatten()
+    }
+
+    private suspend fun busyRoads(leg: VLeg, onPhone: Boolean): List<ExcludedSpot>? {
         val spots = ArrayList<ExcludedSpot>()
-        for (leg in trip.legs) {
-            val edges = trace("trace_attributes", buildJsonObject {
-                put("encoded_polyline", leg.shape)
-                put("costing", "pedestrian")
-                put("shape_match", "walk_or_snap")
-                filters(
-                    "edge.names", "edge.use", "edge.sidewalk", "edge.road_class", "edge.speed_limit", "edge.length",
-                    "edge.begin_shape_index", "edge.end_shape_index",
-                )
-            }, serverOnly = !onPhone)?.edges
-            if (edges.isNullOrEmpty()) return null
-            leg.edges = edges
-            for (e in edges) {
-                // Leave short links at crossings alone. Exclude inside each edge, away from junctions.
-                if (e.use != "road" || e.sidewalk != "none" || (e.length ?: 0.0) < 0.04) continue
-                if (e.road_class !in BUSY) continue
-                val limit = (e.speed_limit as? JsonPrimitive)?.doubleOrNull ?: 0.0
-                if (limit > 0 && limit <= 50) continue
-                val start = e.begin_shape_index ?: continue
-                val end = e.end_shape_index?.coerceAtMost(leg.points.lastIndex) ?: continue
-                if (end <= start) continue
-                val line = leg.points.subList(start, end + 1)
-                val cum = cumulative(line)
-                val point = pointAlong(line, cum, cum.last() / 2).point
-                spots += ExcludedSpot(point.lon, point.lat)
-            }
+        val edges = trace("trace_attributes", buildJsonObject {
+            put("encoded_polyline", leg.shape)
+            put("costing", "pedestrian")
+            put("shape_match", "walk_or_snap")
+            filters(
+                "edge.names", "edge.use", "edge.sidewalk", "edge.road_class", "edge.speed_limit", "edge.length",
+                "edge.begin_shape_index", "edge.end_shape_index",
+            )
+        }, serverOnly = !onPhone)?.edges
+        if (edges.isNullOrEmpty()) return null
+        leg.edges = edges
+        for (e in edges) {
+            // Leave short links at crossings alone. Exclude inside each edge, away from junctions.
+            if (e.use != "road" || e.sidewalk != "none" || (e.length ?: 0.0) < 0.04) continue
+            if (e.road_class !in BUSY) continue
+            val limit = (e.speed_limit as? JsonPrimitive)?.doubleOrNull ?: 0.0
+            if (limit > 0 && limit <= 50) continue
+            val start = e.begin_shape_index ?: continue
+            val end = e.end_shape_index?.coerceAtMost(leg.points.lastIndex) ?: continue
+            if (end <= start) continue
+            val line = leg.points.subList(start, end + 1)
+            val cum = cumulative(line)
+            val point = pointAlong(line, cum, cum.last() / 2).point
+            spots += ExcludedSpot(point.lon, point.lat)
         }
         return spots
     }

@@ -755,11 +755,13 @@ async function request(
       data.error_code === 154,
     );
   }
-  // (estimates of the time are left as they are)
+  // (not for estimates of the time, nor a long walk: a second search takes seconds there, and
+  // never came out clean)
   const allowed = extra.maxBusyRoads;
   if (
     mode === "pedestrian" &&
     (detail === "single" || detail === "alternates") &&
+    !isLongSearch(mode, waypoints) &&
     (!exclude.length || allowed !== undefined)
   ) {
     const deadline = withTimeout(signal, 5000);
@@ -776,8 +778,8 @@ async function request(
     data.alternates = upTo(allowed ?? spots.length);
     if (allowed !== undefined && spots.length > allowed)
       return { alternates: data.alternates, unchecked: data.unchecked };
-    // One attempt, not on a long walk: a second search takes seconds, and never came out clean.
-    if (allowed === undefined && spots.length && !isLongSearch(mode, waypoints)) {
+    // one attempt
+    if (allowed === undefined && spots.length) {
       const limit = maxAlternativeTimeS(data.trip.summary.time);
       const next = await request(
         waypoints,
@@ -846,10 +848,8 @@ async function busyRoads(
   trip: ValhallaTrip,
   signal?: AbortSignal,
 ): Promise<ExcludedSpot[] | undefined> {
-  // trace_attributes is limited to 200 km (service_limits.trace)
-  if (trip.summary.length > 195) return [];
-  const spots: ExcludedSpot[] = [];
-  for (const leg of trip.legs) {
+  const inLeg = async (leg: ValhallaTrip["legs"][number]) => {
+    const spots: ExcludedSpot[] = [];
     const trace = await post<{ edges?: WalkedEdge[] }>(
       "trace_attributes",
       {
@@ -886,8 +886,10 @@ async function busyRoads(
       const [lon, lat] = pointAlong(line, cum, (cum.at(-1) ?? 0) / 2).point;
       spots.push({ lon, lat });
     }
-  }
-  return spots;
+    return spots;
+  };
+  const legs = await Promise.all(trip.legs.map(inLeg));
+  return legs.every((spots) => !!spots) ? legs.flat() : undefined;
 }
 
 /**

@@ -78,8 +78,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   sidewalk. They then ask once more with the middle of up to 20 of them excluded, and show that
   way if it has none left and fits the usual alternative time limit, otherwise an alternative
   that does, otherwise the original: there may be no other way to a stop. Alternatives take no
-  more such stretches than the route shown. A check without an answer costs no route. Not for
-  time estimates (mode tabs, place cards), and no second search for walks over 40 km.
+  more such stretches than the route shown. A check without an answer costs no route, but the
+  web doesn't keep that walk for a return to its tab. Not checked: time estimates (mode tabs,
+  place cards), walks over 40 km in a straight line, and a wheelchair's way round steps.
   Measured on 144 walks of 1.5 and 5 km around 36 small towns in DE, NL, BE, LU, AT and CH
   (2026-12-22): 34 km along such roads instead of 87, and 85 walks a median 38 s longer.
   Roads with a limit of 50 or less don't count: 4 to 41 % of their length has a mapped
