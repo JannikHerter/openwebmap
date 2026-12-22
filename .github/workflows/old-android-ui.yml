@@ -1,0 +1,21 @@
+name: old android-ui
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+permissions: {}
+concurrency:
+  group: >-
+    || (github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge'))
+    && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: sleep 200
