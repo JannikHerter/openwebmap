@@ -1178,6 +1178,30 @@ that turns out to be of another size than `regions.json` says is not written bey
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
 
+**A second region can reuse the first one's map and roads.** On Download, the usual list
+refresh can ask for `regions.json?layout=<id>`. Places derives just that build's offsets from
+its virtual recipes and the packed tiles' index. Each file has an identifier for its immutable
+source archive (path, size and time), shared even across different region build stamps.
+The phone keeps the layout and checksums from installation in optional `.parts` files.
+It sends no list of installed regions (the gaps it asks for do let the server guess that it
+has a neighbour, as with route areas). It looks locally for matching offsets and lengths
+from the same archive and server, checking each copied block or tile against its checksum.
+The route-area downloader's range planner picks up to ten runs of at least 1 MiB per file.
+Each gap comes from the requested region, with `X-Corridor-Layout` (as for a route's
+area) binding the response to that file, archive and layout. The map header, tar end, extra
+POIs and search index always come from the requested build. An archive lasts until the next
+monthly update: a region from before it and one from after share nothing, but updating both
+regions does.
+
+The tap allows the whole region, over the network the Wi-Fi setting below allows. A missing
+or damaged source can be replaced from the last checked position. A restart can still reuse whole chunks after the ordinary resume point,
+but a file resumed without checksums for its prefix cannot supply another download (the
+region's other files can: each index is written when its file is complete). Old
+servers, static files and installations without indexes work as before. Room and progress
+still count the full installed files. If the answer isn't the range asked for (a proxy
+that drops the header), the same tap goes on with an ordinary download; a lost connection
+fails as before, and the next tap still reuses. Deleting either region leaves the other usable.
+
 Region downloads and manual updates default to unmetered Wi-Fi. Turn off “Download regions
 over Wi-Fi only” in Offline maps to allow mobile data and metered Wi-Fi. If the connection
 or setting changes during a download, the app stops a transfer that is no longer allowed.

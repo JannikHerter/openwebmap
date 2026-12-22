@@ -87,6 +87,8 @@ class OfflineRegionsTest {
         // one entry that is no region at all: not a list to delete anything by
         assertNull(parseRegionList("""{"regions":[null]}"""))
         assertNull(parseRegionList("""{"regions":[{}]}"""))
+        assertNull(parseRegionList(encodeRegions(listOf(koeln.copy(poisBytes = -1)))))
+        assertNull(parseRegionList(encodeRegions(listOf(koeln.copy(routingBytes = Long.MAX_VALUE)))))
         assertNull(parseRegionList("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"20261128T130623Z"},{"id":"../x"}]}"""))
         assertNull(parseRegionList("""{"regions":[{"id":"koeln","bbox":"here"}]}"""))
         // and back: what the phone keeps of its own regions
