@@ -269,6 +269,7 @@
     <string name="savedPlaces">Opgeslagen plaatsen</string>
     <string name="searchError">Zoeken is nu niet beschikbaar.</string>
     <string name="searchOfflineHint">Offline: resultaten uit gedownloade regio\'s</string>
+    <string name="searchRegionsPending">Resultaten uit gedownloade regio\'s · Online zoeken gaat door…</string>
     <string name="searchPlaceholder">Zoek plaatsen en adressen</string>
     <string name="searching">Zoeken…</string>
     <string name="server">Server</string>

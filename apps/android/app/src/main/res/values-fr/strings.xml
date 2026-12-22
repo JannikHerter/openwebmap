@@ -269,6 +269,7 @@
     <string name="savedPlaces">Lieux enregistrés</string>
     <string name="searchError">La recherche n\'est pas disponible pour le moment.</string>
     <string name="searchOfflineHint">Hors ligne : résultats des régions téléchargées</string>
+    <string name="searchRegionsPending">Résultats des régions téléchargées · Recherche en ligne en cours…</string>
     <string name="searchPlaceholder">Rechercher un lieu ou une adresse</string>
     <string name="searching">Recherche…</string>
     <string name="server">Serveur</string>
