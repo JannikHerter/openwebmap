@@ -743,6 +743,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
 | `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
 | `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
+| `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
