@@ -1,4 +1,5 @@
 import { type LanguageId, language } from "../lib/i18n.ts";
+import type { Place } from "../search/photon.ts";
 
 /**
  * Human labels for OSM tag values (place types, cuisines) and place attributes.
@@ -1119,7 +1120,7 @@ const ATTRIBUTES = {
     ar: "دورات مياه",
   },
   reservation: {
-    en: "Reservations",
+    en: "Reservations accepted",
     de: "Reservierung möglich",
     nl: "Reserveren mogelijk",
     fr: "Réservation possible",
@@ -1187,7 +1188,10 @@ export interface Attribute {
 }
 
 /** Notable features of a place from its OSM tags, most useful first. */
-export function placeAttributes(tags: Record<string, string>): Attribute[] {
+export function placeAttributes(
+  tags: Record<string, string>,
+  hasReservationLink = false,
+): Attribute[] {
   const out: Attribute[] = [];
   const add = (key: keyof typeof ATTRIBUTES, icon: string) =>
     out.push({ key, icon, label: ATTRIBUTES[key][lang] });
@@ -1209,6 +1213,7 @@ export function placeAttributes(tags: Record<string, string>): Attribute[] {
   else if (tags.reservation === "recommended") add("reservationRecommended", "calendar");
   else if (tags.reservation === "yes") add("reservation", "calendar");
   else if (tags.reservation === "no") add("noReservation", "calendar");
+  else if (tags.reservation === undefined && hasReservationLink) add("reservation", "calendar");
   if (["wlan", "yes", "wifi"].includes(tags.internet_access ?? "")) {
     add(tags["internet_access:fee"] === "no" ? "wifiFree" : "wifi", "wifi");
   }
@@ -1251,4 +1256,22 @@ export function webUrl(value: string | undefined): string | undefined {
  */
 export function menuUrl(tags: Record<string, string>): string | undefined {
   return webUrl(tags["website:menu"]);
+}
+
+/** A table reservation page, never a claim about free tables. See Android's Reservations.kt. */
+export function reservationUrl(place: Place): URL | undefined {
+  if (!servesFood(place.category)) return;
+  const policy = place.tags?.reservation;
+  // Don't override "no" or a restriction such as members_only.
+  if (policy !== undefined && !["yes", "recommended", "required"].includes(policy)) return;
+  for (const key of ["reservation:website", "website:reservation", "website:booking"]) {
+    const value = webUrl(place.tags?.[key]);
+    if (!value) continue;
+    try {
+      const url = new URL(value);
+      if (url.hostname.includes(".") && !url.username && !url.password) return url;
+    } catch {
+      // A malformed tag needn't hide a usable alternative.
+    }
+  }
 }
