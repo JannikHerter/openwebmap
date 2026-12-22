@@ -26,7 +26,7 @@ import {
   renameArea,
 } from "./offline.ts";
 import { showsSavedMap, subscribeSavedMap } from "./savedMap.ts";
-import { updateNetwork, updatesKey, watchUpdates } from "./updates.ts";
+import { removeLeftovers, updateNetwork, updatesKey, watchUpdates } from "./updates.ts";
 
 function formatBytes(bytes: number): string {
   const number = (n: number, digits: number) =>
@@ -259,8 +259,13 @@ function RenameArea({ area }: { area: OfflineArea }) {
 export function OfflineNotice() {
   const [updates] = useStored<false | "fixed" | "unknown">(updatesKey, false);
   const [areas] = useStored<OfflineArea[]>(areasKey, []);
-  const selection = updates && areas.map((a) => a.id).join(",");
-  useEffect(() => (selection && supportsUpdates() ? watchUpdates() : undefined), [selection]);
+  // not which areas: a running update goes on when one is saved or deleted
+  const updating = !!updates && areas.length > 0;
+  useEffect(() => {
+    if (!supportsUpdates()) return;
+    void removeLeftovers();
+    return updating ? watchUpdates() : undefined;
+  }, [updating]);
   const [online, setOnline] = useState(() => navigator.onLine);
   const saved = useSyncExternalStore(subscribeSavedMap, showsSavedMap);
   useEffect(() => {

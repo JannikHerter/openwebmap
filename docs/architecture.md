@@ -220,7 +220,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   keeps two tabs from refreshing at once. The new caches replace the saved set together
   because offline reads pin a single version per archive. If the tab closes, becomes hidden
   or detects a loss of connectivity, it can retry after an hour. Other failures and manual
-  cancellation wait for the next daily check. The next check removes abandoned caches.
+  cancellation wait for the next daily check. Saving or deleting an area doesn't stop a running
+  update. The caches a killed tab leaves behind go when the app next opens online, also with
+  updates switched off or no area left.
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can
