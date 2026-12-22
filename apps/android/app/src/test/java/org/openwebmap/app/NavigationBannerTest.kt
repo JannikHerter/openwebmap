@@ -151,7 +151,7 @@ class NavigationBannerTest {
                         layersAndCredits = layersAndCredits,
                         layout = PaneLayout.Sheet,
                         strings = container.strings,
-                        onRecenter = {},
+                        onToggleCamera = {},
                         onVoiceMode = { state = state.copy(voiceMode = it) },
                         onStop = {},
                         onTopHeight = {},
@@ -381,7 +381,7 @@ class NavigationBannerTest {
                         NavigationOverlay(
                             state = state, following = following, voiceUnavailable = voiceUnavailable, layersAndCredits = layersAndCredits,
                             layout = chooseLayout(size.width.value, size.height.value, null, navigating = true),
-                            strings = container.strings, onRecenter = { following = true }, onVoiceMode = { state = state.copy(voiceMode = it) }, onStop = { stopped = true },
+                            strings = container.strings, onToggleCamera = { following = !following }, onVoiceMode = { state = state.copy(voiceMode = it) }, onStop = { stopped = true },
                             onTopHeight = {}, onBottomHeight = {},
                         )
                     }
@@ -407,8 +407,9 @@ class NavigationBannerTest {
             assertTrue("Lanes clipped at $size", bounds("navLanes").height >= 27 * dp)
             bounds("navInstruction")
             bounds("navEta")
-            for (tag in listOf("navVoice", "navStop")) {
+            for (tag in listOf("navOverview", "navSearch", "navVoice", "navStop")) {
                 val button = bounds(tag)
+                assertTrue("$tag clipped at $size", button.width >= 39 * dp && !button.overlaps(speed))
                 assertTrue("$tag at $size: $button of $window", button.height >= 39 * dp && button.bottom <= window.bottom + 1)
             }
             compose.onNodeWithTag("window").keepPicture("NavigationBannerTest/drive-$width-$fontScale")
@@ -418,10 +419,10 @@ class NavigationBannerTest {
         checkWindow(600, 380, 1.5f)
         checkWindow(640, 390, 1.5f)
         checkWindow(568, 320, 1.5f)
-        // A sign and the voice warning must not push the lanes out of view. Panning
-        // brings back Recenter without taking any width from the arrival time.
+        // A sign and the voice warning must not push the lanes out of view. Switching
+        // to overview brings back Recenter without taking width from the arrival time.
         val eta = bounds("navEta")
-        following = false
+        compose.onNodeWithTag("navOverview").performTouchInput { click() }
         voiceUnavailable = true
         val exit = turn.copy(type = 18, sign = ManeuverSign("16", listOf("A 3", "A 4"), listOf("Oberhausen", "Frankfurt")))
         state = state.copy(progress = state.progress!!.copy(next = exit))
@@ -450,7 +451,7 @@ class NavigationBannerTest {
                     NavigationOverlay(
                         state = state, following = true, voiceUnavailable = false, layersAndCredits = layersAndCredits,
                         layout = layout, strings = container.strings,
-                        onRecenter = {}, onVoiceMode = {}, onStop = {}, onTopHeight = {}, onBottomHeight = {},
+                        onToggleCamera = {}, onVoiceMode = {}, onStop = {}, onTopHeight = {}, onBottomHeight = {},
                         card = { m -> NavEventCard(long, Load.DONE, container.strings, onClose = {}, modifier = m) },
                     )
                 }

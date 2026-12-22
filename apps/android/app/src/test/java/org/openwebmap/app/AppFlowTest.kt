@@ -1293,6 +1293,51 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("moves the phone along the recorded drive")
+    fun routeOverviewFitsOnlyTheWayAheadAndRecentersOnTheLatestPosition() {
+        launch()
+        startGuidanceFromSearch()
+        val trip = app.container.navigation.state
+        val shape = trip.value!!.route.shape
+        val phone = app.container.location as FakeLocation
+        fun driveTo(point: LngLat) {
+            runBlocking { phone.moveTo(point) }
+            compose.waitUntil(15_000) { trip.value?.position?.let { distanceM(it, point) < 5 } == true }
+        }
+        fun waitForFollow(point: LngLat) {
+            compose.waitUntil(15_000) {
+                onMap { map, _ ->
+                    val camera = map.cameraPosition
+                    camera.tilt >= 49.9 && camera.zoom >= 16.9 &&
+                        camera.target?.let { distanceM(LngLat(it.longitude, it.latitude), point) < 10 } == true
+                }
+            }
+        }
+
+        val half = shape[shape.size / 2]
+        driveTo(half)
+        waitForFollow(half)
+        compose.onNodeWithTag("navOverview").performClick()
+        waitForTag("navRecenter")
+        // The second half of this drive runs west. Including the start would put
+        // the centre hundreds of metres east of the midpoint of the remaining leg.
+        val middle = (half.lon + trip.value!!.destination!!.lngLat.lon) / 2
+        compose.waitUntil(15_000) {
+            onMap { map, _ ->
+                val camera = map.cameraPosition
+                camera.tilt < 0.1 && camera.zoom <= 16.1 &&
+                    camera.target?.let { abs(it.longitude - middle) < 0.001 } == true
+            }
+        }
+        saveScreen("route-overview")
+        val later = shape[shape.size * 3 / 4]
+        driveTo(later)
+        compose.onNodeWithTag("navRecenter").performClick()
+        waitForFollow(later)
+        compose.onNodeWithTag("navOverview").assertIsDisplayed()
+    }
+
+    @Test
     fun resizingDuringGuidanceUpdatesTheCameraEvenWhenTheSidePanelStaysTheSame() {
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605")).setClass(app, MainActivity::class.java))
         val dp = compose.onNodeWithTag("root").fetchSemanticsNode().layoutInfo.density.density
