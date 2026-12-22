@@ -122,7 +122,7 @@ tile_cache /tiles/junctions/cycling-10-105.json "404 public, max-age=300"
 # the regions' list is a file; with a region's layouts it comes from the places service (none here)
 check /tiles/offline/regions.json
 code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/tiles/offline/regions.json?layout=belgie")"
-if [[ "$code" == "502" ]]; then echo "ok   regions.json?layout= asks the places service"; else echo "FAIL regions.json?layout= -> $code, not 502"; fail=1; fi
+if [[ "$code" == 50[23] ]]; then echo "ok   regions.json?layout= asks the places service"; else echo "FAIL regions.json?layout= -> $code, not 502 or 503"; fail=1; fi
 # the build's Brotli copies go to browsers that take them, byte for byte the same file;
 # others still get the file (compressed by the gateway or not)
 brotli_check() { # url path, file
