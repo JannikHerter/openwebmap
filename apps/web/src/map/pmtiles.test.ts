@@ -1,13 +1,16 @@
 import { EtagMismatch } from "pmtiles";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rangeKey } from "../offline/ranges.ts";
 import {
   InitialRanges,
   initialRanges,
   pmtilesArchive,
+  pmtilesTile,
   prepareDirectory,
   RangeSource,
   rangeUrl,
   SharedTiles,
+  setSavedTiles,
   type TileData,
 } from "./pmtiles.ts";
 
@@ -208,9 +211,7 @@ describe("RangeSource", () => {
 });
 
 /** Uncompressed PMTiles v3 with a single tile (1/1/0, id 4) and its directory past the header read. */
-function serveArchive(
-  beforeRead?: (start: number, init: RequestInit) => Promise<Response | undefined> | undefined,
-) {
+function archiveBytes() {
   const bytes = new Uint8Array(16390);
   const header = new DataView(bytes.buffer);
   bytes.set(new TextEncoder().encode("PMTiles\x03"));
@@ -225,6 +226,13 @@ function serveArchive(
   bytes.set([1, 4, 0, 5, 1], 127); // one directory at offset 0, length 5
   bytes.set([1, 4, 1, 1, 1], 16384); // one tile at offset 0, length 1
   bytes[16389] = 42;
+  return bytes;
+}
+
+function serveArchive(
+  beforeRead?: (start: number, init: RequestInit) => Promise<Response | undefined> | undefined,
+) {
+  const bytes = archiveBytes();
   const reads: number[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     const range = new Headers(init.headers).get("range") ?? "";
@@ -371,6 +379,65 @@ describe("preparing a view", () => {
     expect(reads).toHaveLength(0);
     // The usual read still reaches the service worker for an offline area.
     expect((await pmtilesArchive(url).getZxy(1, 1, 0))?.data).toEqual(new Uint8Array([42]).buffer);
+  });
+});
+
+describe("areas saved from different versions", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const HEADER = "bytes=0-16383";
+  const DIRECTORY = "bytes=16384-16388";
+  const TILE = "bytes=16389-16389";
+
+  /** Areas with these ranges, by version. As offline, the worker answers with the first one's. */
+  function saveAreas(url: string, areas: Record<string, string[]>) {
+    const bytes = archiveBytes();
+    const [pinned = ""] = Object.keys(areas);
+    const copy = (version: string, range: string | null) => {
+      if (!range || !areas[version]?.includes(range)) return undefined;
+      const [start = 0, end = 0] = range.slice("bytes=".length).split("-").map(Number);
+      return new Response(bytes.slice(start, end + 1), { headers: { etag: `"${version}"` } });
+    };
+    vi.stubGlobal("navigator", { onLine: false });
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      const hit = copy(pinned, new Headers(init.headers).get("range"));
+      if (!hit) throw new TypeError("Failed to fetch");
+      return new Response(hit.body, { status: 206, headers: hit.headers });
+    });
+    vi.stubGlobal("caches", {
+      keys: async () => Object.keys(areas).map((version) => `owm-area-${version}`),
+      match: async (key: string, { cacheName }: { cacheName: string }) =>
+        [HEADER, DIRECTORY, TILE]
+          .filter((range) => rangeKey(url, range) === key)
+          .map((range) => copy(cacheName.slice("owm-area-".length), range))[0],
+    });
+  }
+  const read = (url: string) =>
+    pmtilesTile(
+      { url: `pmtiles://${url}` } as Parameters<typeof pmtilesTile>[0],
+      new AbortController(),
+    );
+
+  setSavedTiles(() => import("../offline/savedTiles.ts"));
+
+  it("draws a tile that only the version the worker didn't pick has", async () => {
+    const url = "https://x.org/two-versions.pmtiles";
+    saveAreas(url, { a: [HEADER, DIRECTORY], b: [HEADER, DIRECTORY, TILE] });
+    expect((await read(`${url}/1/1/0`)).data).toEqual(new Uint8Array([42]));
+    // it may lie outside what the picked version covers
+    expect((await read(url)).data).toMatchObject({ bounds: undefined });
+  });
+
+  it("never completes one version's tile with another's bytes", async () => {
+    const url = "https://x.org/incomplete.pmtiles";
+    saveAreas(url, { a: [HEADER, DIRECTORY], b: [HEADER, TILE] });
+    await expect(read(`${url}/1/1/0`)).rejects.toThrow("Failed to fetch");
+  });
+
+  it("doesn't read an update that is still downloading", async () => {
+    const url = "https://x.org/half-updated.pmtiles";
+    saveAreas(url, { a: [HEADER, DIRECTORY], "update-b": [HEADER, DIRECTORY, TILE] });
+    await expect(read(`${url}/1/1/0`)).rejects.toThrow("Failed to fetch");
   });
 });
 

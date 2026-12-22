@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures.ts";
+import { expect, type Page, test } from "./fixtures.ts";
 
 /**
  * The service worker only exists in the production build (test:e2e:prod). Without
@@ -9,6 +9,13 @@ test.skip(!process.env.OWM_BASE_URL, "needs the production build's service worke
 test.use({ serviceWorkers: "allow" });
 // clearing the HTTP cache needs the Chrome DevTools protocol
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium only");
+
+/** A blank map with the buttons over it is about 50–130 kB as PNG, a city several hundred. */
+const mapSize = (page: Page) =>
+  expect.poll(async () => (await page.locator("canvas.maplibregl-canvas").screenshot()).length, {
+    timeout: 20_000,
+  });
+const drawn = (page: Page) => mapSize(page).toBeGreaterThan(200_000);
 
 test("a saved area opens on a stuck connection and without one, and can be deleted", {
   tag: ["@desktop", "@draws"],
@@ -53,10 +60,7 @@ test("a saved area opens on a stuck connection and without one, and can be delet
     await page.reload();
     expect(await page.evaluate(() => navigator.onLine)).toBe(true);
     await expect(notice).toContainText("Showing a saved map", { timeout: 20_000 });
-    // a blank canvas compresses to almost nothing, a drawn map doesn't
-    await expect
-      .poll(async () => (await canvas.screenshot()).length, { timeout: 20_000 })
-      .toBeGreaterThan(40_000);
+    await drawn(page);
     expect([...waiting]).toEqual(expect.arrayContaining(["/", "/tiles/basemap.pmtiles"]));
   } finally {
     release();
@@ -82,9 +86,7 @@ test("a saved area opens on a stuck connection and without one, and can be delet
       ),
     );
     expect(status).toEqual([206, 206]);
-    await expect
-      .poll(async () => (await canvas.screenshot()).length, { timeout: 20_000 })
-      .toBeGreaterThan(40_000);
+    await drawn(page);
   } finally {
     await context.setOffline(false);
   }
@@ -99,4 +101,55 @@ test("a saved area opens on a stuck connection and without one, and can be delet
       page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith("owm-area-"))),
     )
     .toEqual([]);
+});
+
+test("two areas saved from different versions of the map both draw offline", {
+  tag: ["@desktop", "@draws"],
+}, async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto("/#map=14/50.9413/6.9583");
+  test.skip(
+    await page.evaluate(() => "__owmLoadAll" in window),
+    "needs the production build's service worker (OWM_BASE_URL is a dev server)",
+  );
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  const saved = page.locator(".offline-areas li");
+  const wifiOnly = page.getByRole("checkbox", { name: /only on detected Wi-Fi/ });
+  for (const [i, view] of ["14/50.9413/6.9583", "14/50.7374/7.0982"].entries()) {
+    await page.evaluate((hash) => {
+      location.hash = `#map=${hash}`;
+    }, view);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await wifiOnly.uncheck();
+    await page.getByRole("button", { name: /^Save this view/ }).click();
+    await expect(saved).toHaveCount(i + 1, { timeout: 90_000 });
+  }
+  // the second area as if the archives had been rebuilt before it was saved
+  await page.evaluate(async () => {
+    const areas = (await caches.keys()).filter((name) => name.startsWith("owm-area-"));
+    const cache = await caches.open(areas[1] as string);
+    for (const request of await cache.keys()) {
+      if (!request.url.includes(".pmtiles?")) continue;
+      const response = (await cache.match(request)) as Response;
+      const headers = new Headers(response.headers);
+      headers.set("etag", '"rebuilt"');
+      await cache.put(request, new Response(await response.blob(), { headers }));
+    }
+  });
+
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.clearBrowserCache");
+  await cdp.detach();
+  await context.setOffline(true);
+  await page.reload(); // in the second area
+  await drawn(page);
+  // and on to the first one in the same session, across a place that isn't saved
+  await page.evaluate(() => {
+    location.hash = "#map=14/52.52/13.4";
+  });
+  await mapSize(page).toBeLessThan(200_000);
+  await page.evaluate(() => {
+    location.hash = "#map=14/50.9413/6.9583";
+  });
+  await drawn(page);
 });

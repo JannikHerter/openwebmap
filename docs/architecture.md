@@ -203,6 +203,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
+  Areas saved months apart can hold different versions of the archive, whose byte ranges don't
+  fit together: the worker answers with one version, and the map reads a tile that version
+  lacks from another one, with that version's own index (`savedTiles.ts`).
   Manual saves default to Wi-Fi only. The browser has to report Wi-Fi without Data Saver
   or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
   connection. A change that disallows the download cancels the save and removes its
@@ -218,7 +221,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   the network, the opt-in warns about mobile data before allowing updates on unknown networks.
   An update needs estimated browser quota for the changed areas plus 200 MiB. A Web Lock
   keeps two tabs from refreshing at once. The new caches replace the saved set together
-  because offline reads pin a single version per archive. If the tab closes, becomes hidden
+  so that neighbouring areas don't show different versions. If the tab closes, becomes hidden
   or detects a loss of connectivity, it can retry after an hour. Other failures and manual
   cancellation wait for the next daily check. Saving or deleting an area doesn't stop a running
   update. The caches a killed tab leaves behind go when the app next opens online, also with
