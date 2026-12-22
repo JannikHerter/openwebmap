@@ -131,8 +131,8 @@ jobs:
             { echo "::error file=apps/android/gradle/libs.versions.toml::maplibre/patches make version $version"; exit 1; }
         working-directory: apps/android
       # A pull request continues main's newest build and redoes only what it changes: compiled
-      # classes, dex files, lint, Gradle's notes about them and its configuration (main always
-      # builds from scratch, below). Gradle compares the contents of the files, not their dates.
+      # classes, dex files, lint and Gradle's notes about them. Gradle compares the contents of
+      # the files, not their dates. Main doesn't restore it.
       # Keyed on apps/android as it is in the commit: a merge that leaves it alone saves nothing.
       - id: tree
         if: steps.changed.outputs.skip != 'true'
@@ -144,7 +144,6 @@ jobs:
             apps/android/.gradle
             apps/android/build
             apps/android/app/build
-            ~/.gradle/caches/*/cc-keystore
           key: android-build-${{ steps.tree.outputs.app }}
           restore-keys: android-build-
       # Every unit test runs on every pull request (--rerun), also when Gradle finds nothing
@@ -161,12 +160,14 @@ jobs:
         if: steps.changed.outputs.skip != 'true'
         run: echo "bytes=$(stat -c %s apps/android/app/build/outputs/apk/debug/app-debug.apk)" >> "$GITHUB_OUTPUT"
       # ~95 MB. Without what is large and made again within seconds (870 MB with it): the native
-      # libraries before their symbols are stripped, the APK and the reports.
+      # libraries before their symbols are stripped, the APK and the reports. And without the
+      # configuration cache: it names downloaded files by path and fails the build, instead of
+      # downloading them, when setup-gradle's entry is missing or incomplete.
       - if: github.event_name == 'push'
         working-directory: apps/android
         run: |
           ./gradlew --stop
-          rm -rf app/build/intermediates/merged_native_libs app/build/outputs app/build/reports app/build/test-results
+          rm -rf .gradle/configuration-cache app/build/intermediates/merged_native_libs app/build/outputs app/build/reports app/build/test-results
       - uses: actions/cache/save@v6
         if: github.event_name == 'push'
         with:

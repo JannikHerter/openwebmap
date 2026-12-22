@@ -425,8 +425,8 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   list their paths in `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a
   file outside them, add it there. On main all of them do their work, so a path missing from a list shows up there.
 - **`android`** continues main's newest build on a pull request (`app/build` from the cache,
-  ~95 MB) and redoes only what the change needs. The unit tests always all run. Main builds
-  from scratch and saves its build, so a mistake in Gradle's reuse shows up there.
+  ~95 MB) and redoes only what the change needs. The unit tests always all run. Main doesn't
+  continue an older build and saves its own, so a mistake in Gradle's reuse shows up there.
 - **On main, `ci.yml`, the web e2e suite and the Android UI tests** run one at a time each, and
   the next run is for the newest merge. The ones in between show as cancelled, which is no
   failure. If a run fails and the last green one is several merges back, look at all of them.
