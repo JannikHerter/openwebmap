@@ -580,10 +580,11 @@
     <string name="chargingAdHoc">Sans abonnement</string>
     <string name="chargingPerSession">%1$s par session</string>
     <string name="chargingChecked">vérifié %1$s</string>
-    <string name="poolBusyness">Affluence à la piscine</string>
-    <string name="poolLevel">Niveau %1$d sur 4 · Comptage %2$d</string>
-    <string name="poolUsual">Fréquentation habituelle par heure</string>
-    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Les capteurs peuvent compter une personne plusieurs fois, même en dehors des heures d’ouverture au public.</string>
+    <string name="venueBusyness">Affluence</string>
+    <string name="venueLevel">Niveau %1$d sur %2$d</string>
+    <string name="venueCount">Comptage %1$s</string>
+    <string name="venueUsual">Fréquentation habituelle par heure</string>
+    <string name="venueSensorNote">Les capteurs peuvent compter une personne plusieurs fois, même en dehors des heures d’ouverture.</string>
     <string name="parkingLive">Places libres maintenant</string>
     <string name="parkingFreeOneOf">1 place libre sur %1$s</string>
     <string name="parkingFreeOf">%1$s places libres sur %2$s</string>

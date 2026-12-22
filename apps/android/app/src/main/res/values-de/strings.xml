@@ -580,10 +580,11 @@
     <string name="chargingAdHoc">Ohne Vertrag</string>
     <string name="chargingPerSession">%1$s pro Ladevorgang</string>
     <string name="chargingChecked">abgerufen %1$s</string>
-    <string name="poolBusyness">Auslastung des Bads</string>
-    <string name="poolLevel">Stufe %1$d von 4 · Sensorzählung %2$d</string>
-    <string name="poolUsual">Übliche Anzahl pro Stunde</string>
-    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Sensoren können Personen mehrfach zählen, auch außerhalb der öffentlichen Badezeiten.</string>
+    <string name="venueBusyness">Auslastung</string>
+    <string name="venueLevel">Stufe %1$d von %2$d</string>
+    <string name="venueCount">Sensorzählung %1$s</string>
+    <string name="venueUsual">Übliche Anzahl pro Stunde</string>
+    <string name="venueSensorNote">Sensoren können Personen mehrfach zählen, auch außerhalb der Öffnungszeiten.</string>
     <string name="parkingLive">Freie Plätze jetzt</string>
     <string name="parkingFreeOneOf">1 von %1$s Plätzen frei</string>
     <string name="parkingFreeOf">%1$s von %2$s Plätzen frei</string>
