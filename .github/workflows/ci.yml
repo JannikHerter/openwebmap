@@ -16,7 +16,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # On a pull request into main, `geocoder`, `android` and `images` end early when it changes
-# nothing they check (scripts/ci/skip-unchanged.sh). On main every job does its work.
+# nothing they check (scripts/ci/skip-unchanged.sh), and `images` builds only what it changes.
+# On main every job does its work.
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -28,27 +29,27 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      # the offline recipes' test compares its map cut with `pmtiles extract`: the tool, in
-      # the version the data scripts install
-      - run: |
-          v="$(sed -n 's/^PMTILES_VERSION="\(.*\)"$/\1/p' scripts/data/download.sh)"
-          mkdir -p data/bin
-          curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${v}/go-pmtiles_${v}_Linux_x86_64.tar.gz" |
-            tar -xz -C data/bin pmtiles
-          data/bin/pmtiles version
-      # the Overture places' query (overture-places.sql) is tested with DuckDB's command line
-      # tool, in the version build-overture.sh installs
-      - run: |
-          v="$(sed -n 's/^DUCKDB_VERSION="\(.*\)"$/\1/p' scripts/data/build-overture.sh)"
-          sha="$(sed -n 's/^DUCKDB_SHA256="\(.*\)"$/\1/p' scripts/data/build-overture.sh)"
-          curl -fsSL -o duckdb.tar.gz "https://github.com/duckdb/duckdb/releases/download/v${v}/duckdb-cli-linux-amd64.tar.gz"
-          echo "$sha  duckdb.tar.gz" | sha256sum -c
-          tar -xzf duckdb.tar.gz -C data/bin duckdb && rm duckdb.tar.gz
-          data/bin/duckdb -no-agent --version
-      - run: pnpm test
-      - run: pnpm --filter @openwebmap/web build
+      # what needs nothing but the packages, at the same time: the tests alone don't keep the
+      # runner's 4 cores busy (many wait for a script they run)
+      - parallel:
+          - name: Lint
+            run: pnpm lint
+          - name: Typecheck
+            run: pnpm typecheck
+          # The offline recipes' test compares its map cut with `pmtiles extract`, and the Overture
+          # places' query (overture-places.sql) is tested with DuckDB's command line tool: both in
+          # the versions the data scripts install.
+          # Vitest starts one worker less than there are cores by default. On 4 threads of a
+          # desktop the tests took 58 s with 3 workers, 45 s with 6 and no less with 8.
+          - name: Test
+            run: |
+              scripts/ci/install-test-tools.sh
+              pnpm test --maxWorkers=6
+          # the built app served through the real gateway config (Docker is available on ubuntu runners)
+          - name: Web build and gateway
+            run: |
+              pnpm --filter @openwebmap/web build
+              scripts/ci/smoke-gateway.sh
       # for the budgets job: the very build this job checks
       - uses: actions/upload-artifact@v7
         with:
@@ -56,8 +57,6 @@ jobs:
           path: apps/web/dist
           if-no-files-found: error
           retention-days: 1
-      # built app served through the real gateway config (Docker is available on ubuntu runners)
-      - run: scripts/ci/smoke-gateway.sh
 
   # The geocoder's Rust unit tests (locally: pnpm --filter @openwebmap/geocoder test:rust).
   geocoder:
@@ -125,6 +124,12 @@ jobs:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ui1-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
+      # our MapLibre's version is a hash of its patches (docs/android.md#our-maplibre)
+      - run: |
+          version=$(maplibre/build.sh version)
+          grep -qx "maplibre = \"$version\"" gradle/libs.versions.toml ||
+            { echo "::error file=apps/android/gradle/libs.versions.toml::maplibre/patches make version $version"; exit 1; }
+        working-directory: apps/android
       # resolveUiTestDependencies: what android-ui.yml would otherwise fetch from Maven Central
       # on every run (app/build.gradle.kts). The -D: a download Central refuses with 429 (Too
       # Many Requests) is tried 6 times over ~2.5 min instead of 3 times over 3 s, as in
@@ -199,37 +204,36 @@ jobs:
           path: .perf/main.json
           key: perf-budgets-${{ github.sha }}
 
-  # The images of our services and of the gateway with the web app in it. A pull request that
-  # changes what goes into them builds them in this job, main always in publish-images (a
+  # The images of our services and of the gateway with the web app in it. A pull request builds
+  # the ones it changes something in in this job, main all of them in publish-images (a
   # workspace package missing from a Dockerfile shows up here, not on the serve host), and both
-  # check the gateway image. This one waits for no other job: with every runner busy a job that
-  # `needs` another queues a second time, behind everything that came in meanwhile (2.5 h more
-  # on 2026-12-20).
+  # check the gateway image. Layers that haven't changed come from the registry, where main's
+  # last run left them (scripts/ci/build-images.sh): the packages are public, so this needs no
+  # login, and they don't count towards the Actions cache's 10 GB.
+  # This one waits for no other job: with every runner busy a job that `needs` another queues a
+  # second time, behind everything that came in meanwhile (2.5 h more on 2026-12-20).
   images:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     env: &images-env
       SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+      BUILDX: 1
     steps:
       - &images-checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      # what the Dockerfiles copy, and the scripts below (never skips in publish-images)
-      - &images-changed
-        id: changed
-        run: |
-          scripts/ci/skip-unchanged.sh apps ':!apps/android' packages infra scripts/ci .dockerignore \
-            package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json
       # ghcr.io wants lower case, and the owner's name may not be
       - &images-name
         run: echo "IMAGES=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      # a builder of its own: Docker's can't write a cache to a registry
       - &images-build
-        run: scripts/ci/build-images.sh "$IMAGES" "$GITHUB_SHA"
-        if: steps.changed.outputs.skip != 'true'
-      - &images-smoke
-        run: GATEWAY_IMAGE="$IMAGES/gateway:$GITHUB_SHA" scripts/ci/smoke-gateway.sh
-        if: steps.changed.outputs.skip != 'true'
+        id: build
+        run: |
+          docker buildx create --use
+          scripts/ci/build-images.sh "$IMAGES" "$GITHUB_SHA"
+      - run: GATEWAY_IMAGE="$IMAGES/gateway:$GITHUB_SHA" scripts/ci/smoke-gateway.sh
+        if: steps.build.outputs.gateway == 'true'
 
   # A commit on main that passed the jobs above is pushed as
   # ghcr.io/<owner>/<repo>/<service>:<commit>, for hosts that pull instead of building
@@ -244,10 +248,9 @@ jobs:
     env: *images-env
     steps:
       - *images-checkout
-      - *images-changed
       - *images-name
       - *images-build
-      - *images-smoke
+      - run: GATEWAY_IMAGE="$IMAGES/gateway:$GITHUB_SHA" scripts/ci/smoke-gateway.sh
       - env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

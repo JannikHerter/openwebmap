@@ -42,6 +42,7 @@ mkdir -p "$OUT" "$DATA/tiles"
   echo "no data/osm/admin-boundaries.osm.pbf — run: scripts/data/download.sh osm" >&2
   exit 1
 }
+"$ROOT/scripts/data/download.sh" pmtiles
 docker build -q -t "$IMAGE" "$ROOT/infra/datatools" >/dev/null
 run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" -v "$ROOT/scripts/data:/scripts:ro" \

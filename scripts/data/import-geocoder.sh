@@ -55,7 +55,7 @@
 #      here; the running geocoder is left alone (remote-build.sh's search phase
 #      on a serve host). GEOCODER_NICE=1: the import's containers run with a low CPU weight
 #      (--cpu-shares 128) and idle I/O priority, so the live services come first.
-#      OWM_DATA (default <checkout>/data).
+#      OWM_DATA (default <checkout>/data), GEOCODER_DUMPS (default data/photon).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -83,13 +83,14 @@ if [[ ${GEOCODER_NICE:-0} == 1 ]]; then
 fi
 # geocoder_cmd <command>: the image and its arguments for a `geocoder <command>` container
 geocoder_cmd() {
-  if [[ -n $IDLE ]]; then echo "${IDLE_ENTRY[@]} $IMAGE -c 3 geocoder $1"; else echo "$IMAGE $1"; fi
+  if [[ -n $IDLE ]]; then echo "${IDLE_ENTRY[*]} $IMAGE -c 3 geocoder $1"; else echo "$IMAGE $1"; fi
 }
 
+DUMPS="${GEOCODER_DUMPS:-$DATA/photon}"
 files=()
 for country in "${PHOTON_COUNTRIES[@]}"; do
   f="$(basename "$country").jsonl.zst"
-  [[ -f "$DATA/photon/$f" ]] || { echo "missing $DATA/photon/$f (run scripts/data/download.sh)" >&2; exit 1; }
+  [[ -f "$DUMPS/$f" ]] || { echo "missing $DUMPS/$f (run scripts/data/download.sh)" >&2; exit 1; }
   files+=("/dumps/$f")
 done
 
@@ -104,12 +105,12 @@ running() { [[ -n "$("${COMPOSE[@]}" ps -q geocoder 2>/dev/null)" ]]; }
 # one query against an index directory below data/geocoder, without a server
 offline_query() {
   docker run --rm --user "$(id -u):$(id -g)" -v "$GEO:/data:ro" "$IMAGE" \
-    "$1" --index "/data/$2" "$3" 2>/dev/null | grep -q '"features":\[{'
+    "$1" --index "/data/$2" "$3" 2>/dev/null | grep '"features":\[{' >/dev/null
 }
 # the running geocoder answers real queries
 serving() {
   curl -fsS --max-time 5 "$URL/status" >/dev/null &&
-    curl -fsS --max-time 5 "$URL/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep -q '"features":\[{'
+    curl -fsS --max-time 5 "$URL/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep '"features":\[{' >/dev/null
 }
 wait_serving() {
   local deadline=$((SECONDS + ${HEALTH_TIMEOUT:-120}))
@@ -147,7 +148,7 @@ build_index() {
   # The build fails on a truncated or broken dump (more than 0.1 % unparseable lines).
   docker run --rm --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
     --user "$(id -u):$(id -g)" \
-    -v "$DATA/photon:/dumps:ro" -v "$GEO:/data" "${overture[@]}" "${names[@]}" \
+    -v "$DUMPS:/dumps:ro" -v "$GEO:/data" "${overture[@]}" "${names[@]}" \
     --entrypoint bash "$IMAGE" -c "
       set -o pipefail
       { $IDLE zstd -dc ${files[*]} || exit 1; $extra } | $IDLE geocoder build --out /data/$1 --tmp /data/tmp \

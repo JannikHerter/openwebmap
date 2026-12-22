@@ -3,8 +3,8 @@
 # target Android. They answer the server from recorded files, so no stack is needed
 # (docs/android.md#tests).
 #
-# A workflow of its own so it runs only when the app changes: the jobs take 16 and 21 minutes,
-# and nothing outside apps/android goes into the UI tests (the map styles are copied in with
+# A workflow of its own so it runs only when the app changes: the phone's job takes about 9 minutes
+# (4 of them tests), and nothing outside apps/android goes into the UI tests (the map styles are copied in with
 # `export-native-style`). The app's lint, JVM tests and build run in ci.yml.
 #
 # A pull request runs them once it has the `ready-to-merge` label, not on every push before that
@@ -88,7 +88,7 @@ jobs:
       # of 3 times over 3 s. The cache above has the UI tests' jars, except after a change of
       # its key: until ci.yml's android job has saved the new entry (on main, minutes after
       # this job restored the old one; on a PR that changes it, never), they come from Central.
-      # A run takes 15 to 25 minutes. The limit is the step's, not the job's: the job then goes on
+      # The phone's run takes about 8 minutes. The limit is the step's, not the job's: the job then goes on
       # and uploads what the tests left, which says where they hung.
       - name: Run UI tests
         timeout-minutes: 45
