@@ -20,7 +20,8 @@ test("offline map names stay with their saved area across edits and reloads", as
     ],
   };
   // what a browser needs to have for offline maps
-  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: {} });
+  const serviceWorker = new EventTarget(); // savedMap.ts listens to it
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: serviceWorker });
   onTestFinished(() => void Reflect.deleteProperty(navigator, "serviceWorker"));
   const caches = { delete: vi.fn(async () => true) };
   vi.stubGlobal("caches", caches);

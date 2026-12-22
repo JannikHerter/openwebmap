@@ -26,6 +26,7 @@ import {
   planArea,
   renameArea,
 } from "./offline.ts";
+import { showsSavedMap, subscribeSavedMap } from "./savedMap.ts";
 import { updateNetwork, updatesKey, watchUpdates } from "./updates.ts";
 
 const CoverageDialog = lazyNamed(() => import("./CoverageDialog.tsx"), "CoverageDialog");
@@ -283,6 +284,7 @@ export function OfflineNotice() {
   const selection = updates && areas.map((a) => a.id).join(",");
   useEffect(() => (selection && supportsUpdates() ? watchUpdates() : undefined), [selection]);
   const [online, setOnline] = useState(() => navigator.onLine);
+  const saved = useSyncExternalStore(subscribeSavedMap, showsSavedMap);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     window.addEventListener("online", update);
@@ -292,10 +294,10 @@ export function OfflineNotice() {
       window.removeEventListener("offline", update);
     };
   }, []);
-  if (online) return null;
+  if (online && !saved) return null;
   return (
     <div className="offline-notice" role="status">
-      {t("offlineNotice")}
+      {t(online ? "savedMapNotice" : "offlineNotice")}
     </div>
   );
 }

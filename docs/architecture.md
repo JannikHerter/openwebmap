@@ -203,16 +203,25 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
+  Areas saved months apart can hold different versions of the archive, whose byte ranges don't
+  fit together: the worker answers with one version, and the map reads a tile that version
+  lacks from another one, with that version's own index (`savedTiles.ts`).
   Manual saves default to Wi-Fi only. The browser has to report Wi-Fi without Data Saver
   or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
   connection. A change that disallows the download cancels the save and removes its
   partial cache. Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
+  A connection can also be up but stuck. With a saved area, the page and the header of an
+  archive wait one second for the server, together, then the saved ones open. The requests
+  go on: a late page is cached for the next visit, and a map that turns out to be newer
+  (another ETag) replaces the saved one on screen (`savedMap.ts`, which also checks for the
+  server while a saved map is shown and says so). Ranges after the header come from an area
+  with the same ETag, also on a good connection: they are the same bytes.
   Automatic updates have their own consent and network rule. With them enabled, a visible
   tab checks both archives' ETags daily. It skips known mobile, metered and data-saver connections. If the browser can't identify
   the network, the opt-in warns about mobile data before allowing updates on unknown networks.
   An update needs estimated browser quota for the changed areas plus 200 MiB. A Web Lock
   keeps two tabs from refreshing at once. The new caches replace the saved set together
-  because offline reads pin a single version per archive. If the tab closes, becomes hidden
+  so that neighbouring areas don't show different versions. If the tab closes, becomes hidden
   or detects a loss of connectivity, it can retry after an hour. Other failures and manual
   cancellation wait for the next daily check. The next check removes abandoned caches.
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
