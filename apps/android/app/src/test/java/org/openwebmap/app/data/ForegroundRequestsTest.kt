@@ -87,12 +87,17 @@ class ForegroundRequestsTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val pool = Executors.newCachedThreadPool()
         val pending = CountDownLatch(5)
+        val typing = CountDownLatch(5)
         val release = CountDownLatch(1)
         server.executor = pool
         server.createContext("/maps/api/") { exchange ->
             exchange.use {
                 if (it.requestURI.query == "brief=1") {
                     pending.countDown()
+                    release.await()
+                }
+                if (it.requestURI.query == "q=typing") {
+                    typing.countDown()
                     release.await()
                 }
                 it.sendResponseHeaders(200, -1)
@@ -103,9 +108,9 @@ class ForegroundRequestsTest {
             val api = OkHttpApi { "http://127.0.0.1:${server.address.port}/maps" }
             runBlocking {
                 assertTrue(api.canOverlapAlternatives(5))
-                val cards = List(5) {
+                val held = List(5) {
                     async(start = CoroutineStart.UNDISPATCHED) { api.get("/api/places/v1/media", listOf("brief" to "1")) }
-                }
+                }.toMutableList()
                 try {
                     assertTrue(pending.await(5, TimeUnit.SECONDS))
                     assertFalse(api.canOverlapAlternatives(3))
@@ -116,10 +121,18 @@ class ForegroundRequestsTest {
                         assertTrue(api.postJson("/api/route/route", "{}").ok)
                         assertTrue(api.get("/api/transit/v6/plan").ok)
                     }
+                    // the car's submit doesn't wait for the suggestions still on the way
+                    held += List(5) {
+                        async(start = CoroutineStart.UNDISPATCHED) { api.get("/api/search/api", listOf("q" to "typing")) }
+                    }
+                    assertTrue(typing.await(5, TimeUnit.SECONDS))
+                    withTimeout(5_000) {
+                        withContext(CarSearchSubmit()) { assertTrue(api.get("/api/search/api").ok) }
+                    }
                 } finally {
                     release.countDown()
                 }
-                assertTrue(cards.awaitAll().all { it.ok })
+                assertTrue(held.awaitAll().all { it.ok })
             }
         } finally {
             server.stop(0)

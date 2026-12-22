@@ -72,6 +72,9 @@ class FakeHttp : Http {
     /** No connection: every request fails. */
     var offline = false
 
+    /** Hold or fail individual geocoder calls independently of the other requests. */
+    var searchAnswer: (suspend (List<Pair<String, String>>) -> HttpResponse)? = null
+
     /** What the router answers instead of the recorded route (an error of Valhalla's). */
     var routeAnswer: HttpResponse? = null
     var speedLimits: String = """{"edges":[]}"""
@@ -97,6 +100,7 @@ class FakeHttp : Http {
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty()
         requests += "GET $path q=$q"
+        if (path == "/api/search/api") searchAnswer?.let { return it(query) }
         // a little latency, as a network has: loading states get shown
         delay(30)
         if (offline) throw ApiException("offline")

@@ -155,6 +155,11 @@ internal data class DownloadNetwork(val network: android.net.Network) : Abstract
     companion object Key : CoroutineContext.Key<DownloadNetwork>
 }
 
+/** An explicit car search while its matching suggestions are still on the way. */
+internal class CarSearchSubmit : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<CarSearchSubmit>
+}
+
 /**
  * Requests to the configured server. Every request has a deadline, so a hanging backend shows
  * an error with "Try again" instead of a spinner forever (the web app's 15 s).
@@ -185,6 +190,12 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         foreground.dispatcher.run { runningCallsCount() + probes <= maxRequestsPerHost } &&
             client.dispatcher.run { runningCallsCount() + 2 <= maxRequestsPerHost }
 
+    // Four pending suggestions could otherwise leave only one slot for the four new calls.
+    // The global, native and airport lookups would spend their deadline in the queue.
+    private val carSubmit by lazy {
+        client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 4 }).build()
+    }
+
     private suspend fun checkServer(base: String) {
         val context = currentCoroutineContext()
         val expected = context[RequestServer] ?: return
@@ -207,7 +218,8 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
 
     override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean): HttpResponse {
         val via = when (path) {
-            "/api/search/api", "/api/search/reverse", "/api/search/brand" -> foreground
+            "/api/search/api" -> if (currentCoroutineContext()[CarSearchSubmit] != null) carSubmit else foreground
+            "/api/search/reverse", "/api/search/brand" -> foreground
             // Only the selected card. A list can request dozens of brief thumbnails.
             "/api/places/v1/media" -> if (query.any { it.first == "brief" }) client else foreground
             "/api/transit/v6/plan" -> planClient

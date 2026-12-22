@@ -482,7 +482,7 @@ private fun addressFirst(places: List<Place>, query: String, near: (Place) -> Bo
 }
 
 /** How long the far and native-name queries may hold up suggestions. */
-private const val OPTIONAL_DEADLINE_MS = 1200L
+internal const val OPTIONAL_DEADLINE_MS = 1200L
 
 /** Partial suggestions are useful now, but the next search should retry the missing matches. */
 class Found(

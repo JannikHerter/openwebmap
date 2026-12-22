@@ -29,9 +29,9 @@ internal fun stillMatching(places: List<Place>, text: String): List<Place> {
  * GPS fix while the user is on the visible map: it moves every second without meaning another
  * place. The exact search always asks around the latest one.
  */
-internal fun SuggestionKey.stillServes(now: SuggestionKey): Boolean =
+internal fun SuggestionKey.stillServes(now: SuggestionKey, withinM: Double = 500.0): Boolean =
     copy(center = now.center, zoom = now.zoom) == now && abs(zoom - now.zoom) < 1 &&
-        (center == now.center || center != null && now.center != null && distanceM(center, now.center) < 500)
+        (center == now.center || center != null && now.center != null && distanceM(center, now.center) < withinM)
 
 /**
  * One phone field, on Main. The exact search still owns the cache, errors and completion.
