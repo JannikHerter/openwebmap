@@ -42,8 +42,6 @@ test("without WebGL the map says so and search still works", async () => {
   vi.spyOn(FakeMap.prototype, "setStyle").mockImplementation(() => {
     throw new Error("Failed to initialize WebGL");
   });
-  // (openApp waits for a map that is there)
-  vi.spyOn(FakeMap.prototype, "remove").mockImplementation(() => {});
   const { $ } = await openApp("/", {
     routes: {
       "/api/search/api": {
