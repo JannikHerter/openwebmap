@@ -565,7 +565,9 @@ private fun PlacePanel(
     val entry = remember(saved.saved, place.id) { saved.saved.firstOrNull { it.place.id == place.id } }
     val contact = extras?.media?.contact
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("placePanel")) {
-        PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() })
+        PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() }) {
+            PronunciationAction(place, contact, locale)
+        }
         Column(Modifier.padding(horizontal = 16.dp)) {
             place.localName?.let {
                 Text(

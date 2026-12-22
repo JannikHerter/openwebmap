@@ -130,11 +130,29 @@ jobs:
           grep -qx "maplibre = \"$version\"" gradle/libs.versions.toml ||
             { echo "::error file=apps/android/gradle/libs.versions.toml::maplibre/patches make version $version"; exit 1; }
         working-directory: apps/android
+      # A pull request continues main's newest build and redoes only what it changes: compiled
+      # classes, dex files, lint and Gradle's notes about them. Gradle compares the contents of
+      # the files, not their dates. Main doesn't restore it.
+      # Keyed on apps/android as it is in the commit: a merge that leaves it alone saves nothing.
+      - id: tree
+        if: steps.changed.outputs.skip != 'true'
+        run: echo "app=$(git rev-parse HEAD:apps/android)" >>"$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        if: steps.changed.outputs.skip != 'true' && github.event_name == 'pull_request'
+        with:
+          path: &android-build |
+            apps/android/.gradle
+            apps/android/build
+            apps/android/app/build
+          key: android-build-${{ steps.tree.outputs.app }}
+          restore-keys: android-build-
+      # Every unit test runs on every pull request (--rerun), also when Gradle finds nothing
+      # changed that it knows they read.
       # resolveUiTestDependencies: what android-ui.yml would otherwise fetch from Maven Central
       # on every run (app/build.gradle.kts). The -D: a download Central refuses with 429 (Too
       # Many Requests) is tried 6 times over ~2.5 min instead of 3 times over 3 s, as in
       # android-ui.yml (Gradle's ErrorHandlingModuleComponentRepository reads them).
-      - run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
+      - run: ./gradlew :app:lintDebug :app:testDebugUnitTest --rerun :app:assembleDebug :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
         if: steps.changed.outputs.skip != 'true'
         working-directory: apps/android
       # the screens as the UI tests on the JVM saw them (docs/android.md#where-a-ui-test-runs)
@@ -149,6 +167,20 @@ jobs:
       - id: apk
         if: steps.changed.outputs.skip != 'true'
         run: echo "bytes=$(stat -c %s apps/android/app/build/outputs/apk/debug/app-debug.apk)" >> "$GITHUB_OUTPUT"
+      # ~95 MB. Without what is large and made again within seconds (870 MB with it): the native
+      # libraries before their symbols are stripped, the APK and the reports. And without the
+      # configuration cache: it names downloaded files by path and fails the build, instead of
+      # downloading them, when setup-gradle's entry is missing or incomplete.
+      - if: github.event_name == 'push'
+        working-directory: apps/android
+        run: |
+          ./gradlew --stop
+          rm -rf .gradle/configuration-cache app/build/intermediates/merged_native_libs app/build/outputs app/build/reports app/build/test-results
+      - uses: actions/cache/save@v6
+        if: github.event_name == 'push'
+        with:
+          path: *android-build
+          key: android-build-${{ steps.tree.outputs.app }}
 
   # Performance budgets: sizes and counts that don't depend on time, so a commit gives the same
   # numbers on every machine (scripts/ci/perf-budgets.json, docs/development.md#performance-budgets).
@@ -165,12 +197,12 @@ jobs:
         with:
           fetch-depth: 50
       # HEAD's first parent is the commit of main this builds on: for a pull request (HEAD is its
-      # merge with main) and for a merge to main. A cache step takes at most 10 keys.
+      # merge with main) and for a merge to main. A cache step takes at most 10 keys, `key` included.
       - id: main
         run: |
           {
             echo "keys<<EOF"
-            git log --first-parent -n 10 --format=perf-budgets-%H HEAD^1
+            git log --first-parent -n 9 --format=perf-budgets-%H HEAD^1
             echo EOF
           } >>"$GITHUB_OUTPUT"
       # Node runs the TypeScript directly; nothing to install (the map style has no dependencies)
