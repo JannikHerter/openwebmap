@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -25,6 +26,8 @@ import org.maplibre.android.style.layers.HeatmapLayer
 import org.maplibre.android.style.layers.HillshadeLayer
 import org.maplibre.android.style.layers.Layer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.CannotAddSourceException
@@ -57,9 +60,9 @@ import kotlin.math.tan
  * build for a desktop JVM. Robolectric turns every other native method into one that does nothing
  * (`instrumentedPackages` in robolectric.properties).
  *
- * They keep a camera and the list of a style's sources and layers. Nothing is drawn, no tile is
- * loaded and no feature is ever found under a tap: what a test wants to know of those belongs on
- * an emulator (docs/android.md#where-a-ui-test-runs).
+ * They keep a camera, the list of a style's sources and layers, and which layers are visible.
+ * Nothing is drawn, no tile is loaded and no feature is ever found under a tap: what a test
+ * wants to know of those belongs on an emulator (docs/android.md#where-a-ui-test-runs).
  */
 
 /** What stands behind the `nativePtr` of MapLibre's sources and layers. */
@@ -330,6 +333,9 @@ class ShadowNativeMapView {
                     "fill-extrusion" -> FillExtrusionLayer(id, source)
                     else -> error("a layer of type $type")
                 }
+                if ((layer["layout"]?.jsonObject?.get("visibility") as? JsonPrimitive)?.content == Property.NONE) {
+                    layers.last().setProperties(PropertyFactory.visibility(Property.NONE))
+                }
             }
             loaded = true
             tell("onDidFinishLoadingStyle")
@@ -415,8 +421,15 @@ class ShadowMapRenderer {
 open class ShadowLayer {
     @RealObject
     protected lateinit var real: Layer
+    private var visibility = Property.VISIBLE
 
     @Implementation fun nativeGetId() = Peers.id(real.nativePtr)
+    @Implementation fun nativeGetVisibility(): Any = visibility
+
+    @Implementation
+    fun nativeSetLayoutProperty(name: String, value: Any?) {
+        if (name == "visibility") visibility = value as? String ?: Property.VISIBLE
+    }
 }
 
 // (`initialize` is each class's own native method)
