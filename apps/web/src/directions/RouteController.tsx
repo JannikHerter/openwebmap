@@ -14,10 +14,17 @@ import { optionsQuery, planTransit, TransitError } from "../transit/motis.ts";
 import {
   fetchRoutes,
   fetchTrackRoute,
+  forgetTabRide,
   invalidTruck,
+  type Route,
   type RouteOptions,
   RoutingError,
+  recentRoute,
 } from "./valhalla.ts";
+
+type Comparisons = Partial<
+  Record<"bicycle" | "pedestrian", { key: string; requested: number; routes: Route[] }>
+>;
 
 /** Fetches routes whenever waypoints, mode or options change. Renders nothing. */
 export function RouteController() {
@@ -34,8 +41,8 @@ export function RouteController() {
     shown === "directions" ||
     shown === "navigating" ||
     (shown === "place" && !!state.fromAlongRoute);
-  const complete =
-    waypoints.length >= 2 && !waypoints.includes(null) && !invalidTruck(mode, options);
+  const filled = waypoints.length >= 2 && !waypoints.includes(null);
+  const complete = filled && !invalidTruck(mode, options);
   const key = routeRequestKey(state);
   // a route navigation took over as it is (a faster way): nothing to ask the router
   const taken = state.takenRoute === key;
@@ -43,6 +50,28 @@ export function RouteController() {
   // request starts: starting navigation itself mustn't ask again)
   const navigating = useRef(view === "navigating");
   navigating.current = view === "navigating";
+
+  // Only switching tabs keeps these two answers. A new trip, edit, refresh or navigation
+  // drops both, including any still being enriched. The speech locale lasts for the page
+  // (changing languages reloads it), so it can't change inside a comparison.
+  const comparisons = useRef<Comparisons>({});
+  // A dropped pin gets its name later. Its exact coordinates stay the same.
+  const stops =
+    active && filled && !track && !taken && view !== "navigating"
+      ? JSON.stringify(waypoints.map((w) => w?.lngLat ?? null))
+      : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these changes end a comparison
+  useEffect(
+    () => () => {
+      comparisons.current = {};
+    },
+    [stops, options, state.transitTime, state.routeAttempt, state.outing],
+  );
+  // The ride behind the Bike tab's time stays while the tab shows that time: a change for the
+  // car (its options, the departure) keeps both, and a change for the bike asks for both anew.
+  // In the cleanup, which runs before the tabs ask for the changed trip's times.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these changes end that ride
+  useEffect(() => forgetTabRide, [stops, state.routeAttempt, state.outing]);
 
   // remember vehicle, bike type, avoid options … on this device; not the ones a shared link
   // opened with (on mount), only what the user changes afterwards, and not a designed
@@ -59,6 +88,18 @@ export function RouteController() {
 
   useEffect(() => {
     if (!active || !complete || taken) return;
+    const saved = comparisons.current;
+    const tab =
+      !track && !navigating.current && (mode === "bicycle" || mode === "pedestrian")
+        ? mode
+        : undefined;
+    const requested = Date.now();
+    const last = tab && saved[tab];
+    if (last && last.key === key && recentRoute(last.requested, requested)) {
+      dispatch({ type: "routesLoaded", routes: last.routes });
+      return;
+    }
+    if (tab) delete saved[tab];
     const controller = new AbortController();
     dispatch({ type: "routesLoading" });
     // A reply already being decoded can still resolve (or become a routing error)
@@ -83,6 +124,7 @@ export function RouteController() {
     ];
     if (m === "transit") {
       const { time, arriveBy } = when as TransitTime;
+      const requestedAt = Date.now();
       // MOTIS plans start → destination; intermediate stops are ignored for transit
       planTransit(
         {
@@ -97,6 +139,7 @@ export function RouteController() {
         .then((plan) =>
           commit({
             type: "itinerariesLoaded",
+            requestedAt,
             itineraries: plan.itineraries,
             cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
           }),
@@ -107,20 +150,21 @@ export function RouteController() {
         .then((route) => commit({ type: "routesLoaded", routes: [route] }))
         .catch(failed);
     } else {
-      fetchRoutes(
-        pts,
-        m,
-        opts,
-        controller.signal,
-        when ?? undefined,
-        (routes) => commit({ type: "routesEnriched", routes }),
-        !navigating.current,
-      )
+      fetchRoutes(pts, m, opts, controller.signal, when ?? undefined, {
+        onEnriched: (routes) => commit({ type: "routesEnriched", routes }),
+        findMore: !navigating.current,
+        openTab: tab !== undefined,
+        onReusable: tab
+          ? (routes) => {
+              saved[tab] = { key, requested, routes };
+            }
+          : undefined,
+      })
         .then((routes) => commit({ type: "routesLoaded", routes }))
         .catch(failed);
     }
     return () => controller.abort();
-  }, [active, complete, key, track, dispatch, taken]);
+  }, [active, complete, key, mode, track, dispatch, taken]);
 
   return null;
 }

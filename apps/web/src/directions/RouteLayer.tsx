@@ -9,6 +9,7 @@ import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
+import type { TraveledLine } from "../nav/progress.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { fitTrip, useSheetHeight } from "../ui/layout.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
@@ -23,19 +24,24 @@ const TRAFFIC_REFRESH_MS = 120_000;
 const LABELS = "owm-route-labels";
 /** While navigating, the part of the route already driven: over the route and its traffic. */
 const TRAVELED_SOURCE = "owm-route-traveled";
+const TRAVELED_PREFIX = "owm-route-traveled-prefix";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const NO_CONGESTION: CongestionSpan[] = [];
 
-/** Draws `line` as the part of the route driven already (navigation); undefined = none. */
-export function showTraveled(map: maplibregl.Map, line: LngLat[] | undefined): void {
+function drawPart(map: maplibregl.Map, source: string, line: LngLat[] | undefined) {
   updateOverlay(
     map,
-    TRAVELED_SOURCE,
-    ["owm-route-traveled-casing", "owm-route-traveled"],
-    line && line.length >= 2
+    source,
+    [`${source}-casing`, source],
+    line
       ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } }
       : EMPTY,
   );
+}
+
+export function showTraveled(map: maplibregl.Map, line?: TraveledLine, previous?: TraveledLine) {
+  if (line?.prefix !== previous?.prefix) drawPart(map, TRAVELED_PREFIX, line?.prefix);
+  drawPart(map, TRAVELED_SOURCE, line?.end);
 }
 
 function ensureLayers(map: maplibregl.Map) {
@@ -144,35 +150,35 @@ function ensureLayers(map: maplibregl.Map) {
     before,
   );
   // the way driven in grey, as wide as the route with its casing: the way ahead stands out
-  map.addSource(TRAVELED_SOURCE, { type: "geojson", data: EMPTY });
-  map.addLayer(
-    {
-      id: "owm-route-traveled-casing",
-      type: "line",
-      source: TRAVELED_SOURCE,
-      metadata: meta,
-      layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": "#6b7280",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 6, 14, 11],
-      },
-    },
-    before,
-  );
-  map.addLayer(
-    {
-      id: "owm-route-traveled",
-      type: "line",
-      source: TRAVELED_SOURCE,
-      metadata: meta,
-      layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
-      paint: {
-        "line-color": "#9ca3af",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4, 14, 8],
-      },
-    },
-    before,
-  );
+  const parts = [TRAVELED_PREFIX, TRAVELED_SOURCE];
+  for (const source of parts) map.addSource(source, { type: "geojson", data: EMPTY });
+  // Both fills above both casings, so neither round cap draws a dark seam at the join.
+  for (const casing of [true, false]) {
+    for (const source of parts) {
+      map.addLayer(
+        {
+          id: casing ? `${source}-casing` : source,
+          type: "line",
+          source,
+          metadata: meta,
+          layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": casing ? "#6b7280" : "#9ca3af",
+            "line-width": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              6,
+              casing ? 6 : 4,
+              14,
+              casing ? 11 : 8,
+            ],
+          },
+        },
+        before,
+      );
+    }
+  }
 }
 
 /** The busy stretches of a car route leaving now; looked up again every `refreshMs`. */

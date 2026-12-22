@@ -32,6 +32,8 @@ use flate2::Compression;
 use flate2::write::ZlibEncoder;
 use rusqlite::{Connection, params};
 use serde::Serialize;
+use tantivy::schema::IndexRecordOption;
+use tantivy::{DocSet, TERMINATED, Term};
 
 use crate::dump::Names;
 use crate::engine::Engine;
@@ -335,6 +337,46 @@ fn part_names<'a>(e: &Engine, id: u32, cache: &'a mut HashMap<u32, Option<Names>
     cache.entry(id).or_insert_with(|| e.part(id)).as_ref()
 }
 
+/// All documents that might be in a region, in server id order. A street can be in several
+/// cells. Its other house cells have their own terms so a cut also finds streets across the
+/// border. The exact point and house checks below still decide membership.
+fn candidates(e: &Engine, [west, south, east, north]: [f64; 4]) -> io::Result<Option<Vec<u32>>> {
+    let z = store::OFFLINE_ZOOM;
+    if e.meta.offline_zoom != z {
+        return Ok(None); // earlier indexes need the full scan
+    }
+    // The text index uses the unrounded centre, docs.bin rounds to 1e-7 degrees. A point
+    // that rounds onto a box edge can be in the next cell.
+    let pad = 1.0 / store::COORD_SCALE;
+    let (x0, y0) = store::tile(west - pad, north + pad, z);
+    let (x1, y1) = store::tile(east + pad, south - pad, z);
+    if x0 > x1 || y0 > y1 || (x1 - x0 + 1) * (y1 - y0 + 1) > 65_536 {
+        return Ok(None); // for a continental box just scan, avoid millions of dictionary lookups
+    }
+    let mut ids = Vec::new();
+    for seg in e.searcher().segment_readers() {
+        let inv = seg.inverted_index(e.fields.g).map_err(io::Error::other)?;
+        let rank = seg.fast_fields().u64("id").map_err(io::Error::other)?;
+        for x in x0..=x1 {
+            for y in y0..=y1 {
+                for key in [store::cell_term(z, x, y), store::house_cell_term(x, y)] {
+                    let term = Term::from_field_text(e.fields.g, &key);
+                    let Some(mut docs) = inv.read_postings(&term, IndexRecordOption::Basic)? else { continue };
+                    while docs.doc() != TERMINATED {
+                        let id = rank.first(docs.doc()).filter(|&id| id < e.meta.docs)
+                            .ok_or_else(|| io::Error::other("invalid document id in location grid"))?;
+                        ids.push(id as u32);
+                        docs.advance();
+                    }
+                }
+            }
+        }
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(Some(ids))
+}
+
 /// Writes the region search index of the documents in `opts.bbox` to `out` (replaced).
 pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
     let [west, south, east, north] = opts.bbox;
@@ -342,7 +384,6 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
         let (lon, lat) = (store::dec_coord(d.lon), store::dec_coord(d.lat));
         lon >= west && lon <= east && lat >= south && lat <= north
     };
-    // the server's id → ours (u32::MAX: not in the region)
     // a street whose point is outside the box but some of its house numbers inside is in the
     // region too: an address in the box is found in it (wherever the street's point is: a long
     // road's can be tens of kilometres away). Of a street only what is in the box is in the
@@ -358,14 +399,19 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
         let Some((first, count)) = e.info(d).and_then(|i| i.h) else { return false };
         (first..first + count as u64).any(|i| e.hn(i).is_some_and(|h| number_inside(&h)))
     };
-    let mut ids = vec![u32::MAX; e.n_docs as usize];
-    let mut n = 0u32;
-    for id in 0..e.n_docs {
-        if e.doc(id).is_some_and(|d| inside(&d) || (d.flags & store::F_HAS_HN != 0 && numbers_inside(&d))) {
-            ids[id as usize] = n;
-            n += 1;
+    // The position in this sorted list is the new id. Keep one id per regional document,
+    // instead of a lookup table as large as the entire server index.
+    let selected = |id| {
+        e.doc(id).is_some_and(|d| inside(&d) || (d.flags & store::F_HAS_HN != 0 && numbers_inside(&d)))
+    };
+    let ids = match candidates(e, opts.bbox)? {
+        Some(mut ids) => {
+            ids.retain(|&id| selected(id));
+            ids
         }
-    }
+        None => (0..e.n_docs).filter(|&id| selected(id)).collect(),
+    };
+    let n = ids.len() as u32;
     if n == 0 {
         return Err(io::Error::other(format!("no documents in {:?}", opts.bbox)));
     }
@@ -425,11 +471,8 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
             *hn_streets = 0;
             Ok(())
         };
-        for old in 0..e.n_docs {
-            let id = ids[old as usize];
-            if id == u32::MAX {
-                continue;
-            }
+        for (id, &old) in ids.iter().enumerate() {
+            let id = id as u32;
             let d = e.doc(old).ok_or_else(|| io::Error::other("document vanished"))?;
             let info: Info = e.info(&d).ok_or_else(|| io::Error::other(format!("document {old} has no details")))?;
             // its point and points in the box (see above), and whether it has numbers there
@@ -543,9 +586,8 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                         continue;
                     }
                     let place = store::hn_doc(h.osm)
-                        .and_then(|doc| ids.get(doc as usize).copied())
-                        .filter(|x| *x != u32::MAX)
-                        .map(|x| x + 1)
+                        .and_then(|doc| ids.binary_search(&doc).ok())
+                        .map(|x| x as u32 + 1)
                         .unwrap_or(0);
                     // a named place's number, its place outside the region: it stands for the
                     // place (its OSM object, as in the region the place is in: one result where

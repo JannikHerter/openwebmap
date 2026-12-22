@@ -82,6 +82,7 @@ const deps: AppDeps = {
   ...(realtime ? { realtime } : {}),
   ...(carParks.size ? { carParks } : {}),
   ...(hikingRoutes.size ? { hikingRoutes } : {}),
+  hikeTimetable: config.hikeTimetable,
   // the hiking Stages' climb: the terrain archive, Valhalla's /height where it has none
   heights: groundHeights(terrainHeight(config.terrainFile), valhalla),
   limits: {

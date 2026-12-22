@@ -1,5 +1,5 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { distanceM, type LatLon } from "../src/geo.ts";
 import {
   candidates,
@@ -41,6 +41,10 @@ const TRAVEL_MIN: Record<string, number> = { S0: 60, S8: 30, S14: 40, S20: 50, S
 
 class OneToAllMotis extends FakeMotis {
   calls: Array<{ stopId: string; time: number; maxMinutes: number }> = [];
+  timetable: string | undefined;
+  async oneToAllTimetable() {
+    return this.timetable;
+  }
   async oneToAll(stopId: string, time: Date, maxMinutes: number) {
     this.calls.push({ stopId, time: time.getTime(), maxMinutes });
     return STOPS.map((s) => ({ stop: s, minutes: TRAVEL_MIN[s.stopId] ?? 0 }));
@@ -121,7 +125,7 @@ describe("HikingRoutes", () => {
 
 describe("discoverHikes", () => {
   it("offers one Stage per route, between two stops a trip reaches, the quickest there and back first", async () => {
-    const { deps, motis } = setup([...ROUTES, line(0, 30, "r2", "Nebenweg")]);
+    const { deps, motis, valhalla } = setup([...ROUTES, line(0, 30, "r2", "Nebenweg")]);
     const t = Date.UTC(2026, 5, 6, 6, 0);
     const stages = await discoverHikes(deps, HOME, new Date(t), MIN_S, 6 * 3600, 3 * 3600);
     // on both routes the best is 8 → 20 km (30 + 50 min there and back, 3 h on foot); the
@@ -131,6 +135,7 @@ describe("discoverHikes", () => {
       ["Höhenweg", "S8", "S20"],
       ["Nebenweg", "S14", "S0"],
     ]);
+    expect(valhalla.asked).toHaveLength(2); // no heights for the shared pair or a route already in
     const [first] = stages;
     expect(first?.lengthM).toBeCloseTo(12_000, -2);
     expect(first?.hikeS).toBeCloseTo(3 * 3600, -2);
@@ -144,6 +149,134 @@ describe("discoverHikes", () => {
     expect(motis.calls[0]?.stopId).toBe("H");
     expect(Math.abs((motis.calls[0]?.time ?? 0) - (t + walkS * 1000))).toBeLessThan(5000);
     expect(motis.calls[0]?.maxMinutes).toBeCloseTo((3 * 3600 - walkS) / 60, 0);
+  });
+
+  it("chooses the earliest arrival by id and then name before applying the lower travel limit", async () => {
+    const { deps, motis } = setup();
+    motis.stops.push(stop("H2", 0, 3300));
+    const platform = stop("A", 0);
+    const other = { ...stop("A2", 1), name: "A" };
+    motis.oneToAll = async (id) =>
+      id === "H"
+        ? [
+            { stop: platform, minutes: 70 },
+            { stop: other, minutes: 65 },
+            { stop: stop("B", 14), minutes: 80 },
+            { stop: stop("C", 28), minutes: 95 },
+          ]
+        : [{ stop: platform, minutes: 40 }];
+    // The second start reaches A too soon. Neither A's later trip nor A2 should qualify.
+    const [stage] = await discoverHikes(
+      deps,
+      HOME,
+      new Date(),
+      MIN_S,
+      21600,
+      7200,
+      undefined,
+      3600,
+    );
+    expect([stage?.from.stopId, stage?.to.stopId]).toEqual(["B", "C"]);
+  });
+
+  it("keeps the first pairs on tied scores, even when a better pair arrives later", () => {
+    const stops = STOPS.map((s, i) => ({ ...s, alongM: i * 5000, offM: 0 }));
+    const list = candidates(
+      0,
+      stops,
+      7200,
+      21600,
+      (a, b) => (a.stopId === "S28" && b.stopId === "S0" ? 0 : 1),
+      3,
+    );
+    expect(list.map((c) => [c.from.stopId, c.to.stopId])).toEqual([
+      ["S28", "S0"],
+      ["S0", "S8"],
+      ["S0", "S14"],
+    ]);
+  });
+
+  it("stops timing when full and never fills in from beyond the first 24 pairs", async () => {
+    const routes = Array.from({ length: 25 }, (_, i) => line(20 * i, 20 * i + 14, `r${i}`, "Weg"));
+    const { deps, motis, valhalla } = setup(routes);
+    motis.oneToAll = async () =>
+      routes.flatMap((_, i) => [
+        { stop: stop(`A${i}`, 20 * i), minutes: 30 },
+        { stop: stop(`B${i}`, 20 * i + 14), minutes: 40 },
+      ]);
+    const search = () => discoverHikes(deps, HOME, new Date(), MIN_S, 21600, 7200);
+    expect(await search()).toHaveLength(10);
+    expect(valhalla.asked).toHaveLength(10);
+    valhalla.asked.length = 0;
+    valhalla.climbM = 3000;
+    expect(await search()).toEqual([]);
+    expect(valhalla.asked).toHaveLength(24);
+  });
+
+  it("stops on cancellation during a height lookup instead of trying the next pair", async () => {
+    const { deps } = setup();
+    const cancel = new AbortController();
+    const heights = vi.fn(async () => {
+      cancel.abort();
+      throw cancel.signal.reason;
+    });
+    await expect(
+      discoverHikes({ ...deps, heights }, HOME, new Date(), MIN_S, 21600, 7200, cancel.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(heights).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses just the ranked pairs across length edits, checking walks and heights again", async () => {
+    const { deps, motis, valhalla } = setup();
+    motis.timetable = "today";
+    const cached = { ...deps, hikeTimetable: "tt.bin" };
+    const time = new Date(0);
+    for (const [min, max] of [
+      [10800, 21600],
+      [7200, 14400],
+      [18000, 28800],
+    ] as const) {
+      const actual = await discoverHikes(cached, HOME, time, min, max, 7200);
+      expect(actual).toEqual(await discoverHikes(setup().deps, HOME, time, min, max, 7200));
+    }
+    valhalla.climbM = 3000;
+    expect(await discoverHikes(cached, HOME, time, 10800, 21600, 7200)).toEqual([]);
+    expect(valhalla.calls).toEqual(Array(4).fill("matrix pedestrian"));
+    expect(motis.calls).toHaveLength(1);
+  });
+
+  it("only reuses identical trips with a known timetable, briefly and within a fixed bound", async () => {
+    vi.useFakeTimers();
+    try {
+      const { deps, motis } = setup();
+      const search = (home = HOME, time = 0, min = 0) =>
+        discoverHikes(
+          { ...deps, hikeTimetable: "tt.bin" },
+          home,
+          new Date(time),
+          10800,
+          21600,
+          7200,
+          undefined,
+          min,
+        );
+      await search();
+      await search(); // unverified server
+      motis.timetable = "today";
+      await search();
+      await search(offset(HOME, 10, 0)); // same station, different walk
+      await search(HOME, 60_000);
+      await search(HOME, 0, 3600);
+      motis.timetable = "tomorrow";
+      await search();
+      vi.advanceTimersByTime(31_000);
+      await search();
+      expect(motis.calls).toHaveLength(8);
+      for (let i = 1; i <= 10; i++) await search(HOME, i * 60_000);
+      expect(deps.hikingRoutes.shortlists.size).toBe(8);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("starts out of town when asked to: no Stage from a stop reached sooner", async () => {

@@ -20,6 +20,8 @@ export const config = {
   host: env("TRANSIT_HOST", "0.0.0.0"),
   /** MOTIS (without its own street graph: street_routing: false). */
   motisUrl: env("TRANSIT_MOTIS_URL", "http://localhost:8095"),
+  /** Only when MOTIS and this service share its timetable file (compose). */
+  hikeTimetable: env("TRANSIT_HIKE_TIMETABLE", ""),
   valhallaUrl: env("TRANSIT_VALHALLA_URL", "http://localhost:8002"),
   /** Parallel requests to Valhalla (it runs VALHALLA_THREADS workers). */
   valhallaConcurrency: Number(env("TRANSIT_VALHALLA_CONCURRENCY", "6")),

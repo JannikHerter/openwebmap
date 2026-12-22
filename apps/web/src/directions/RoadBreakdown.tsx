@@ -6,7 +6,7 @@ import { type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { type Breakdown, fetchRoadBreakdown, type RoadBreakdown } from "./routeDetails.ts";
-import { isMotorised, type Route } from "./valhalla.ts";
+import { coversRoute, isMotorised, type Route, recentRoute } from "./valhalla.ts";
 
 const LABELS: Record<string, MessageKey> = {
   paved: "surfacePaved",
@@ -83,6 +83,13 @@ function SegmentedBar({
   );
 }
 
+// Every new route gets a new shape, even on Refresh. Keep a successful trace only as
+// long as its exact line lives, including when its "via" label arrives separately.
+const breakdowns = new WeakMap<
+  Route["shape"],
+  { requested: number; hikeDifficulty?: number; data: RoadBreakdown }
+>();
+
 /**
  * Surface (bike/walk) and way types of the selected route; on a hike also the hardest path
  * and the distance per SAC grade.
@@ -96,15 +103,30 @@ export function RoadBreakdownChart({
   hikeDifficulty?: number;
 }) {
   const [data, setData] = useState<RoadBreakdown | undefined>();
-  const { shape, costing, maneuvers } = route;
+  const { id, shape, costing, maneuvers, lengthM } = route;
   useEffect(() => {
+    const remember = id !== "track" && !isMotorised(costing);
+    const requested = Date.now();
+    const last = remember && breakdowns.get(shape);
+    if (last && last.hikeDifficulty === hikeDifficulty && recentRoute(last.requested, requested)) {
+      setData(last.data);
+      return;
+    }
     setData(undefined);
     const controller = new AbortController();
     fetchRoadBreakdown({ shape, costing, maneuvers }, controller.signal, hikeDifficulty)
-      .then(setData)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (remember && data) {
+          const tracedM = data.roads.reduce((sum, part) => sum + part.meters, 0);
+          if (coversRoute(lengthM, tracedM))
+            breakdowns.set(shape, { requested, hikeDifficulty, data });
+        }
+        setData(data);
+      })
       .catch(() => {});
     return () => controller.abort();
-  }, [shape, costing, maneuvers, hikeDifficulty]);
+  }, [id, shape, costing, maneuvers, lengthM, hikeDifficulty]);
   useRouteSignals(route, data?.signals);
   if (!data) return null;
   const motorised = isMotorised(route.costing);
