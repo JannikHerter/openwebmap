@@ -114,6 +114,8 @@ import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.chargingMinutes
+import org.openwebmap.app.core.api.fastestRouteIndex
+import org.openwebmap.app.core.api.shortestRouteIndex
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.api.routeLimitM
@@ -220,7 +222,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        ModeTabs(prefs, ui.modeTimes, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
+        val comparing = ui.modeTimesFor != null || ui.routeLoad == RouteLoad.LOCATING
+        ModeTabs(prefs, ui.modeTimes, comparing, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
         // when to go, the options and the trip tools: pill chips, each opening its card below; they
         // wrap instead of running off the edge of a narrow side panel or with long (German) labels
         // at the phone sheet's middle stop, all down to these chips shows, and the top of the
@@ -334,7 +337,10 @@ private fun activeOptions(prefs: Prefs): Int {
     val o = prefs.routeOptions
     if (prefs.transit) {
         // sharing only counts while its chip shows (not with a wheelchair or a bike along)
-        return listOf(prefs.wheelchair, prefs.regionalOnly, o.bikeOnBoard, o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair).count { it }
+        return listOf(
+            prefs.wheelchair, prefs.regionalOnly, prefs.fewerTransfers, o.bikeOnBoard,
+            o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair,
+        ).count { it }
     }
     return when (prefs.mode) {
         TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle.supportsEco && o.eco)
@@ -440,6 +446,13 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
                 modifier = Modifier.testTag("regionalOnly"),
             )
         }
+        FilterChip(
+            selected = prefs.fewerTransfers,
+            onClick = { vm.setFewerTransfers(!prefs.fewerTransfers) },
+            label = { Text(stringResource(R.string.fewerTransfers)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_swap, null, size = 18.dp) },
+            modifier = Modifier.testTag("fewerTransfers"),
+        )
         // one's own bike along (web: TransitOptions)
         FilterChip(
             selected = prefs.routeOptions.bikeOnBoard,
@@ -888,9 +901,11 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
  * each, how long the trip takes that way ("–": no route; web: DirectionsPanel.tsx `modeTimes`).
  */
 @Composable
-private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
+private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, comparing: Boolean, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
     val count = TravelMode.entries.size + 1
     fun timeOf(key: String): String? = if (key !in times) null else times[key]?.let { formatDuration(it, strings) } ?: "–"
+    // Reserve the line as soon as the comparison starts. Keep pending times out of TalkBack.
+    val pending = if (comparing) "" else null
     // the brand's green, as everything chosen in the app (routes, chips, switches)
     val colors = SegmentedButtonDefaults.colors(
         activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -913,7 +928,7 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, strings: AppStri
                 icon = {},
                 // the chosen one is wider: its name is written out
                 modifier = Modifier.weight(if (chosen) 1.8f else 1f).testTag("mode-${mode.name}").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
-            ) { ModeLabel(mode.icon, name, chosen, time) }
+            ) { ModeLabel(mode.icon, name, chosen, time ?: pending) }
         }
         val name = stringResource(R.string.transit)
         val time = timeOf(TRANSIT_TAB)
@@ -924,7 +939,7 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, strings: AppStri
             colors = colors,
             icon = {},
             modifier = Modifier.weight(if (prefs.transit) 1.8f else 1f).testTag("mode-TRANSIT").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
-        ) { ModeLabel(R.drawable.ic_train, stringResource(R.string.transitShort), prefs.transit, time) }
+        ) { ModeLabel(R.drawable.ic_train, stringResource(R.string.transitShort), prefs.transit, time ?: pending) }
     }
 }
 
@@ -991,13 +1006,16 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
     // (dimmed and lit up gently; more or fewer routes, the list grows or shrinks)
     if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(prefs.serverUrl, ui.trafficCountries == null) { vm.loadTrafficCountries() }
     Column(Modifier.routeDim(dim).animateContentSize()) {
-        val fastest = fastestIndex(ui.routes.map { it.timeS })
+        val driving = ui.routes.size > 1 && ui.route?.mode == TravelMode.CAR
+        val fastest = if (driving) ui.routes.fastestRouteIndex() else fastestIndex(ui.routes.map { it.timeS })
+        val shortest = if (driving) ui.routes.shortestRouteIndex() else -1
         ui.routes.forEachIndexed { i, route ->
             val traffic = remember(IdentityKey(route.shape), route.timeS, route.baselineTimeS, ui.trafficCountries) {
                 trafficSummary(route, ui.trafficCountries)
             }
             RouteCard(
-                route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1, fastest = i == fastest, strings = strings,
+                route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1,
+                fastest = i == fastest, shortest = i == shortest, strings = strings,
                 locale = locale, enabled = enabled, traffic = traffic,
                 arrives = !withOuting(ui, prefs),
             ) { vm.selectRoute(i) }
@@ -1132,6 +1150,7 @@ private fun RouteCard(
     selected: Boolean,
     choice: Boolean,
     fastest: Boolean,
+    shortest: Boolean,
     strings: AppStrings,
     locale: Locale,
     enabled: Boolean,
@@ -1174,6 +1193,7 @@ private fun RouteCard(
                 )
                 Text(formatDistance(route.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (fastest) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (shortest) Text(stringResource(R.string.shortest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             val notes = buildList {
                 if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")

@@ -1,4 +1,18 @@
 import { useEffect, useState } from "react";
+import { useStored } from "../lib/storage.ts";
+
+export const voiceModes = [
+  { id: "full", label: "voiceFull", icon: "volume" },
+  { id: "alerts", label: "voiceAlertsOnly", icon: "alert" },
+  { id: "muted", label: "voiceMuted", icon: "volume-off" },
+] as const;
+
+type VoiceMode = (typeof voiceModes)[number];
+
+export function useVoiceMode(): [VoiceMode, (id: string) => void] {
+  const [id, setId] = useStored("voiceMode", "full");
+  return [voiceModes.find((mode) => mode.id === id) ?? voiceModes[0], setId];
+}
 
 type Voice = Pick<SpeechSynthesisVoice, "lang" | "localService" | "default" | "name">;
 

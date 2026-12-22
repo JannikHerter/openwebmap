@@ -1,6 +1,10 @@
 package org.openwebmap.app.core.live
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.Serializable
+import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.lenientJson
 import java.net.URI
@@ -11,8 +15,9 @@ import java.net.URLDecoder
  * relay's latest position, decrypted on the phone. A port of the web app's `LiveViewer`.
  */
 
-/** How often the viewer asks the relay for the latest position. */
-const val LIVE_POLL_MS = 10_000L
+/** Fallback for an older or busy relay. */
+private const val POLL_MS = 10_000L
+private val VERSION = Regex("^[A-Za-z0-9_-]{12}$")
 
 /** A live link: `key` empty when the link was copied without the part after "#". */
 data class LiveLink(val id: String, val key: String)
@@ -63,20 +68,41 @@ sealed interface LiveViewResult {
 }
 
 @Serializable
-private data class Snapshot(val iv: String? = null, val data: String? = null)
+private data class Snapshot(val iv: String? = null, val data: String? = null, val version: String? = null)
 
-/** The latest position of a share. */
-suspend fun fetchLive(http: Http, link: LiveLink): LiveViewResult {
-    val key = importLiveKey(link.key) ?: return LiveViewResult.Invalid
-    val res = try {
-        http.get("/api/places/v1/live/${link.id}")
-    } catch (_: org.openwebmap.app.core.api.ApiException) {
-        return LiveViewResult.Failed
+/** Read once, then let the relay hold one GET until the next change (web: live/viewer.ts). */
+fun liveUpdates(http: Http, link: LiveLink, nowMs: () -> Long = { System.nanoTime() / 1_000_000 }): Flow<LiveViewResult> = flow {
+    val key = importLiveKey(link.key) ?: return@flow emit(LiveViewResult.Invalid)
+    val path = "/api/places/v1/live/${link.id}"
+    val server = http.serverUrl
+    var after: String? = null
+    while (true) {
+        val start = nowMs()
+        val query = after?.let { listOf("after" to it) }.orEmpty()
+        val res = try {
+            http.getFromServer(path, query, server)
+        } catch (_: ApiException) {
+            null
+        }
+        if (res?.status == 404) return@flow emit(LiveViewResult.Ended)
+        val next = if (res?.status == 204) {
+            after // quiet timeout: wait again from the same version
+        } else {
+            val blob = if (res?.ok == true) runCatching { lenientJson.decodeFromString<Snapshot>(res.body) }.getOrNull() else null
+            when {
+                blob == null -> emit(LiveViewResult.Failed)
+                blob.iv == null || blob.data == null -> emit(LiveViewResult.Waiting)
+                else -> {
+                    val position = decryptPosition(key, LiveBlob(blob.iv, blob.data)) ?: return@flow emit(LiveViewResult.Invalid)
+                    emit(LiveViewResult.Position(position))
+                }
+            }
+            blob?.version?.takeIf(VERSION::matches)
+        }
+        // Even if a proxy ignores "after" or fails fast, don't spin. A full wait
+        // needs no extra delay. A failed request starts over with an ordinary GET.
+        val waited = if (after == null) 0L else nowMs() - start
+        if (next == null || next == after) delay(POLL_MS - waited)
+        after = next
     }
-    if (res.status == 404) return LiveViewResult.Ended
-    if (!res.ok) return LiveViewResult.Failed
-    val snapshot = runCatching { lenientJson.decodeFromString<Snapshot>(res.body) }.getOrNull() ?: return LiveViewResult.Failed
-    val iv = snapshot.iv ?: return LiveViewResult.Waiting
-    val data = snapshot.data ?: return LiveViewResult.Waiting
-    return decryptPosition(key, LiveBlob(iv, data))?.let { LiveViewResult.Position(it) } ?: LiveViewResult.Invalid
 }

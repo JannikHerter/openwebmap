@@ -2,6 +2,7 @@
 //!
 //!   zstd -dc a.jsonl.zst b.jsonl.zst | geocoder build --out DIR [--tmp DIR] [--mem-mb 2048]
 //!       [--threads 2] [--languages de,nl,en,fr] [--extra-tags name,opening_hours,...]
+//!       [--names FILE]   (names for churches OSM has none for; names.rs)
 //!   geocoder serve --index DIR [--listen 0.0.0.0:2322] [--workers N] [--deadline-ms 1500] [--log-slow-ms 1000]
 //!       [--venues FILE]   (venue outlines for /inside; default: venues.geojsonl next to the index)
 //!   geocoder health [127.0.0.1:2322]                (exit 0 if /status answers)
@@ -22,6 +23,7 @@ mod e2e_tests;
 mod engine;
 mod extsort;
 mod format;
+mod names;
 mod offline;
 mod rerank;
 mod search;
@@ -81,7 +83,7 @@ fn load_venues(args: &[String], index: &std::path::Path) -> venues::Venues {
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--extra-tags a,b] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N] [--venues FILE]\n  geocoder health [ADDR]\n  geocoder query|reverse|inside|brand --index DIR [--venues FILE] 'QUERYSTRING'\n  geocoder offline --index DIR --bbox W,S,E,N --region ID --out FILE.sqlite\n  geocoder conflate --index DIR [--threads N] < addresses.jsonl > extra.jsonl\n  geocoder stats --index DIR"
+        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--extra-tags a,b] [--names FILE] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N] [--venues FILE]\n  geocoder health [ADDR]\n  geocoder query|reverse|inside|brand --index DIR [--venues FILE] 'QUERYSTRING'\n  geocoder offline --index DIR --bbox W,S,E,N --region ID --out FILE.sqlite\n  geocoder conflate --index DIR [--threads N] < addresses.jsonl > extra.jsonl\n  geocoder stats --index DIR"
     );
     std::process::exit(2)
 }
@@ -100,6 +102,7 @@ fn main() -> io::Result<()> {
                 languages: list(arg(&args, "--languages"), "de,nl,en,fr"),
                 extra_tags: list(arg(&args, "--extra-tags"), ""),
                 max_bad_ratio: arg(&args, "--max-bad-ratio").and_then(|s| s.parse().ok()).unwrap_or(0.001),
+                names: arg(&args, "--names").map(PathBuf::from),
             };
             let stdin = io::stdin();
             build::build(BufReader::with_capacity(1 << 20, stdin.lock()), &opts)?;

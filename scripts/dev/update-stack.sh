@@ -341,7 +341,7 @@ if ((${#missing[@]} == 0 && ${#pull[@]})); then
   say "pulled ${#pull[@]} images in $((SECONDS - started)) s"
 fi
 if ((${#missing[@]})); then
-  say "CI hasn't pushed images for $short yet (${missing[*]}; its images job runs ~10 min after a merge, or ghcr.io denied access: docker login?): building them here"
+  say "CI hasn't pushed images for $short yet (${missing[*]}; its publish-images job runs ~10 min after a merge, or ghcr.io denied access: docker login?): building them here"
   started=$SECONDS
   (cd "$main" && "$here/heavy-lock.sh" -- scripts/ci/build-images.sh "$OWM_IMAGES" "$target") >"$DATA/logs/update-stack-build.log" 2>&1 ||
     fail "building the images failed ($DATA/logs/update-stack-build.log); the old version runs"
@@ -410,6 +410,12 @@ if [[ ! -s $overture ]]; then
   need recommended "the Overture places for search (data/overture/search/places.jsonl)" "scripts/data/build-overture.sh, then scripts/data/import-geocoder.sh"
 elif [[ $overture -nt $DATA/geocoder/index/meta.json ]]; then
   need recommended "the Overture places in the search index (places.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
+fi
+names="$DATA/worship/names/names.jsonl"
+if [[ ! -s $names ]]; then
+  need recommended "the names for churches without one, for the map and search (data/worship/names/names.jsonl)" "scripts/data/build-worship-names.sh, then scripts/data/build-overlays.sh and scripts/data/import-geocoder.sh"
+elif [[ $names -nt $DATA/geocoder/index/meta.json ]]; then
+  need recommended "the church names in the search index (names.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
 fi
 if ((${#required[@]})); then
   say "the new version needs data this machine doesn't have; the stack keeps running what it ran."

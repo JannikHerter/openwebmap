@@ -215,14 +215,18 @@ export interface StreetDeps {
   secret: string;
   publicPrefix: string;
   fetchJson?: (url: string) => Promise<unknown>;
+  /** Starts fetching a picture's file that the viewer asks for next (`ImageCache.warm`). */
+  warm?: (src: string) => void;
 }
 
 export class StreetPictures {
   private readonly cache = new Map<string, { at: number; value: StreetPicture | null }>();
   private readonly fetchJson: (url: string) => Promise<unknown>;
   private readonly imageUrl: (src: string) => string;
+  private readonly warm: ((src: string) => void) | undefined;
 
   constructor(deps: StreetDeps) {
+    this.warm = deps.warm;
     this.imageUrl = (src) => proxyUrl(deps.publicPrefix, deps.secret, src);
     this.fetchJson =
       deps.fetchJson ??
@@ -247,19 +251,28 @@ export class StreetPictures {
     const y = Number(lat.toFixed(4));
     return this.cached(`near:${x},${y}`, async () => {
       const { best: found, panoramas } = await this.panoramaxNear(x, y, [lon, lat]);
-      let best = found;
-      if (!panoramas) {
-        // Commons being down leaves Panoramax' answer
-        const commons = await commonsPanoramas(this.fetchJson, x, y, this.imageUrl).catch(() => []);
-        best = nearestPicture([...(best ? [best] : []), ...commons], [lon, lat]) ?? best;
+      // the item has the neighbours and tiles the search result lacks
+      const item = found && this.byId(found).catch(() => null);
+      if (panoramas) {
+        // this one it is: its file arrives while the item is looked up
+        const src = found && new URL(found.url, "http://x").searchParams.get("src");
+        if (src) this.warm?.(src);
+        return (await item) ?? found ?? null;
       }
-      return best ?? null;
+      // Commons being down leaves Panoramax' answer
+      const [whole, commons] = await Promise.all([
+        item,
+        commonsPanoramas(this.fetchJson, x, y, this.imageUrl).catch(() => []),
+      ]);
+      const best = whole ?? found;
+      return nearestPicture([...(best ? [best] : []), ...commons], [lon, lat]) ?? best ?? null;
     });
   }
 
   /**
-   * The best Panoramax picture, and whether there are 360° ones within 150 m (then Commons
-   * isn't asked). Searched within 30 m, and within 150 m unless the close search had a 360°.
+   * The best Panoramax picture as the search lists it, and whether there are 360° ones within
+   * 150 m (then Commons isn't asked). Searched within 30 m, and within 150 m unless the close
+   * search had a 360°.
    */
   private async panoramaxNear(
     x: number,
@@ -288,10 +301,7 @@ export class StreetPictures {
       if (pictures.some(panorama)) break;
     }
     const best = nearestPicture(pictures, target);
-    const panoramas = pictures.some(panorama);
-    // the item has the neighbours and tiles the search result lacks
-    if (!best) return { panoramas };
-    return { best: (await this.byId(best).catch(() => null)) ?? best, panoramas };
+    return { ...(best ? { best } : {}), panoramas: pictures.some(panorama) };
   }
 
   /** With its neighbours and tiles: search results don't list the other sequences. */
@@ -307,11 +317,28 @@ export class StreetPictures {
   }
 
   private readonly items = new Map<string, { at: number; value: PanoramaxItem | null }>();
+  /**
+   * Lookups under way: a picture asked for again meanwhile (the viewer looks the next one up
+   * ahead, stops when one turns, and then one steps there after all) waits for the same one.
+   */
+  private readonly pending = new Map<string, Promise<PanoramaxItem | null>>();
 
-  private async item({ collection, id }: StreetPictureRef): Promise<PanoramaxItem | null> {
-    const key = `${collection}/${id}`;
+  private async item(ref: StreetPictureRef): Promise<PanoramaxItem | null> {
+    const key = `${ref.collection}/${ref.id}`;
     const hit = this.items.get(key);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
+    let pending = this.pending.get(key);
+    if (!pending) {
+      pending = this.fetchItem(ref, key).finally(() => this.pending.delete(key));
+      this.pending.set(key, pending);
+    }
+    return pending;
+  }
+
+  private async fetchItem(
+    { collection, id }: StreetPictureRef,
+    key: string,
+  ): Promise<PanoramaxItem | null> {
     const value = (await this.fetchJson(
       `${API}/collections/${collection}/items/${id}`,
     )) as PanoramaxItem | null;
