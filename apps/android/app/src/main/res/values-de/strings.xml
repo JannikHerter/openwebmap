@@ -225,7 +225,10 @@
     <string name="routeArea">Gebiet um eine Route</string>
     <string name="routeAreaKept">%1$s · bleibt bis %2$s</string>
     <string name="routeAreaFailed">Unterbrochen. Geht während der Fahrt weiter, sobald die Verbindung zurück ist.</string>
-    <string name="routeAreaDelete">Gebiet um eine Route löschen</string>
+    <string name="offlineRename">%1$s umbenennen</string>
+    <string name="offlineName">Name auf diesem Gerät</string>
+    <string name="offlineNameHint">Leer lassen, um „%1$s“ zu verwenden.</string>
+    <string name="offlineRenameFailed">Name konnte nicht gespeichert werden. Versuche es erneut.</string>
     <string name="openingHours">Öffnungszeiten</string>
     <string name="openNow">Jetzt geöffnet</string>
     <string name="openAt">Geöffnet um…</string>

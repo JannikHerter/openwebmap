@@ -3736,10 +3736,14 @@ details[open] > summary:not(.plain)::after {
 .offline-areas li {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 8px;
   padding: 6px 0;
   border-top: 1px solid var(--border);
+}
+
+.offline-areas li > span {
+  flex: 1;
 }
 
 .offline-notice {

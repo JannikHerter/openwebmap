@@ -130,7 +130,7 @@ class OfflineDownloadService : LifecycleService() {
             // arrived: the list of the phone's regions names it as the download made it (an
             // update of only the search index is of the same build, so the whole region is
             // compared; an index the app can't read is not downloaded, `OfflineStore.commit`)
-            region != null && (if (region.searchReadable) region else region.copy(searchBytes = 0)) in offline.installed.value ->
+            region != null && offline.installed.value.any { it == region.asInstalled(it) } ->
                 region to R.string.offlineDone
             // stopped by the user: nothing to say
             else -> null
