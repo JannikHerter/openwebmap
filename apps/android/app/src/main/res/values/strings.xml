@@ -321,6 +321,14 @@
     <string name="skyThunder">thunderstorms</string>
     <string name="speedLimit">Speed limit %1$s km/h</string>
     <string name="spokenMetres">%1$s metres</string>
+    <string name="distanceUnits">Distance units</string>
+    <string name="kilometres">Kilometres</string>
+    <string name="miles">Miles</string>
+    <string name="spokenFeet">%1$s feet</string>
+    <string name="spokenKilometre">%1$s kilometre</string>
+    <string name="spokenKilometres">%1$s kilometres</string>
+    <string name="spokenMile">%1$s mile</string>
+    <string name="spokenMiles">%1$s miles</string>
     <string name="start">Start</string>
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
@@ -504,7 +512,7 @@
     <string name="optimizeStops">Optimise stop order</string>
     <string name="optimizing">Optimising…</string>
     <string name="optimizeFailed">Couldn\'t optimise the stops.</string>
-    <string name="evRange">Electric car: range (km)</string>
+    <string name="evRange">Electric car: range (%1$s)</string>
     <string name="evStops">Charging stops</string>
     <string name="evNeedsCharging">Longer than the range</string>
     <string name="evStopsN">Charging stops: %1$s</string>
@@ -836,7 +844,7 @@
     <string name="trackNotShared">Shared links contain the start and end only.</string>
     <string name="trackClear">Stop</string>
     <string name="trackInvalid">This file has no usable GPX track.</string>
-    <string name="trackTooLong">Tracks up to 195 km can be followed.</string>
+    <string name="trackTooLong">Tracks up to %1$s can be followed.</string>
     <string name="trackStart">Track start</string>
     <string name="trackEnd">Track end</string>
     <string name="junctionsCycling">Cycle junction numbers</string>
@@ -1087,8 +1095,8 @@
     <string name="offlinePickArea">Select an area</string>
     <string name="offlineBoxName">Area · %1$.3f°, %2$.3f°</string>
     <string name="offlineBoxHint">Drag the map to move the frame. Resize it in whole grid cells.</string>
-    <string name="offlineBoxWidth">Width · %1$d km</string>
-    <string name="offlineBoxHeight">Height · %1$d km</string>
+    <string name="offlineBoxWidth">Width · %1$s</string>
+    <string name="offlineBoxHeight">Height · %1$s</string>
     <string name="offlineBoxIncludes">Map, navigation and routes by car, bike and foot within the area. No offline search, extra POIs, transit or live traffic.</string>
     <string name="offlineBoxCost">Up to %1$s to download\n%2$s on this phone</string>
     <string name="offlineBoxUnavailable">Area unavailable. Check your connection or move the frame.</string>

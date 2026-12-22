@@ -20,7 +20,8 @@ import {
   type ManeuverSign,
   type Route,
 } from "../directions/valhalla.ts";
-import { formatDistance, formatDuration, formatSpokenDistance, formatTime } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import { formatDuration, formatTime } from "../lib/format.ts";
 import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { speechLanguage, speechLocale, t, tSpeech } from "../lib/i18n.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
@@ -60,7 +61,13 @@ import {
   worthSwitching,
 } from "./traffic.ts";
 import { useVoice, useVoiceMode, voiceModes } from "./voice.ts";
-import { LANDMARK_FILTER, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
+import {
+  LANDMARK_FILTER,
+  spokenInstruction,
+  withDistance,
+  withLandmark,
+  withOneLanguage,
+} from "./wording.ts";
 
 const OFF_ROUTE_M = 50;
 /** Moved this far, the direction from where the car was says where it is going (not GPS jitter). */
@@ -520,6 +527,7 @@ function positionSvg(name: keyof typeof positionIcons, label: string) {
 }
 
 export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void }) {
+  const { formatDistance, formatSpokenDistance, units } = useDistances();
   const map = useMap();
   const { routes, selectedRoute, waypoints, routeStatus, options } = useAppState();
   const dispatch = useDispatch();
@@ -838,7 +846,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         next.streetNames,
         speechLanguage,
       );
-      speak(withLandmark(text, landmarkRef.current), speech.current, { interrupt });
+      speak(withLandmark(spokenInstruction(text, units), landmarkRef.current), speech.current, {
+        interrupt,
+      });
     } else if (
       distanceToNext < Math.max(400, speed * 25) &&
       distanceToNext > 150 &&
@@ -849,9 +859,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         next.verbalAlert && withOneLanguage(next.verbalAlert, next.streetNames, speechLanguage);
       // the early prompt says how far: the same words as at the turn could make drivers turn
       // into an earlier street
-      speak(alert && withDistance(alert, distanceToNext), speech.current, { interrupt });
+      speak(alert && withDistance(alert, distanceToNext, units), speech.current, { interrupt });
     }
-  }, [progress, route, fix, routeStatus]);
+  }, [progress, route, fix, routeStatus, units]);
 
   // As on Android, warn when the only route back takes a restricted or closed road.
   useEffect(() => {
@@ -980,7 +990,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       speech.current,
       { alert: true },
     );
-  }, [shown, progress, mode, routeStatus, fix?.accuracyM]);
+  }, [shown, progress, mode, routeStatus, fix?.accuracyM, formatSpokenDistance]);
 
   // Now and then: would the router, with the traffic of now, take another way that is clearly
   // faster? Then switch to it (no tap needed while driving) and say so.
