@@ -143,7 +143,7 @@ class OfflineDownloadService : LifecycleService() {
     }
 
     private fun shown(download: OfflineDownload?): Shown? {
-        if (download == null || download.problem != null) return null
+        if (download == null || !download.showsNotification) return null
         val total = download.region.bytes.coerceAtLeast(1)
         return Shown(download.region, (download.doneBytes * 100 / total).toInt().coerceIn(0, 100))
     }

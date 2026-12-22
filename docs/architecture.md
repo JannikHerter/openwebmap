@@ -189,6 +189,14 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
   connection. A change that disallows the download cancels the save and removes its
   partial cache. Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
+  Automatic updates have their own consent and network rule. With them enabled, a visible
+  tab checks both archives' ETags daily. It skips known mobile, metered and data-saver connections. If the browser can't identify
+  the network, the opt-in warns about mobile data before allowing updates on unknown networks.
+  An update needs estimated browser quota for the changed areas plus 200 MiB. A Web Lock
+  keeps two tabs from refreshing at once. The new caches replace the saved set together
+  because offline reads pin a single version per archive. If the tab closes, becomes hidden
+  or detects a loss of connectivity, it can retry after an hour. Other failures and manual
+  cancellation wait for the next daily check. The next check removes abandoned caches.
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can

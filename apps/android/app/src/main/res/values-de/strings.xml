@@ -210,6 +210,8 @@
     <string name="offlineWifiRequired">Download gestoppt. Ungetaktetes WLAN nutzen oder „Nur über WLAN“ ausschalten.</string>
     <string name="offlineModeOff">Offline-Modus ist aus</string>
     <string name="offlineModeHint">Karten und Routen vom Gerät, auch mit Verbindung. Fahrten außerhalb seiner Regionen fragt die App weiter beim Server an.</string>
+    <string name="regionUpdates">Regionen aktuell halten</string>
+    <string name="regionUpdatesHint">Täglich auf deinem Server nach Updates für heruntergeladene Regionen suchen. Nur beim Laden, bei ausreichend Speicherplatz und über ein ungetaktetes Netz. Im Offline-Modus pausiert. Selbst ausgewählte Gebiete werden nicht aktualisiert.</string>
     <string name="offlineNoMapHere">Offline: Für diesen Kartenausschnitt ist keine Region heruntergeladen.</string>
     <string name="offlineNoneInstalled">Noch keine Region heruntergeladen.</string>
     <string name="offlineNoRegions">Dieser Server bietet keine Regionen für die Offline-Nutzung an.</string>
@@ -282,6 +284,7 @@
     <string name="savedPlaces">Gespeicherte Orte</string>
     <string name="searchError">Die Suche ist gerade nicht verfügbar.</string>
     <string name="searchOfflineHint">Offline: Ergebnisse aus heruntergeladenen Regionen</string>
+    <string name="searchRegionsPending">Ergebnisse aus heruntergeladenen Regionen · Online-Suche läuft…</string>
     <string name="searchPlaceholder">Orte und Adressen suchen</string>
     <string name="searching">Suche…</string>
     <string name="server">Server</string>
