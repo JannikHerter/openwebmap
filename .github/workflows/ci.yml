@@ -92,6 +92,10 @@ jobs:
     runs-on: ubuntu-latest
     # (it takes 5 to 8)
     timeout-minutes: 30
+    # actions: to delete the build that a newer one replaces
+    permissions:
+      contents: read
+      actions: write
     outputs:
       apk-bytes: ${{ steps.apk.outputs.bytes }}
       skipped: ${{ steps.changed.outputs.skip }}
@@ -185,6 +189,17 @@ jobs:
         with:
           path: *android-build
           key: android-build-${{ steps.tree.outputs.app }}
+      # Pull requests only continue the newest one, and on a day with 34 merges into the app the
+      # builds would take a third of the 10 GB that all caches share.
+      - if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEWEST: android-build-${{ steps.tree.outputs.app }}
+        run: |
+          caches=$(gh cache list --ref refs/heads/main --key android-build- --limit 100 --json id,key)
+          jq -e 'any(.key == env.NEWEST)' <<<"$caches" >/dev/null || exit 0 # it was not saved
+          jq '.[] | select(.key != env.NEWEST) | .id' <<<"$caches" | xargs -rn 1 gh cache delete
 
   # Performance budgets: sizes and counts that don't depend on time, so a commit gives the same
   # numbers on every machine (scripts/ci/perf-budgets.json, docs/development.md#performance-budgets).
