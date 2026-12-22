@@ -689,6 +689,17 @@ The app's MapLibre is MapLibre Native's release 13.8.0 with a few patches (ADR 0
 | `0001-vulkan-share-offscreen-render-pass` | the terrain layer doesn't compile its shaders again for each new tile (maplibre/maplibre-native#5191) |
 | `0002-vulkan-no-shader-debug-info-in-release` | release builds leave debug info out of the shaders |
 | `0003-vulkan-keep-compiled-shaders-on-disk` | the map appears sooner from the second start on: compiled shaders stay in the app's code cache directory (`code_cache/maplibre-shaders`) |
+| `0004-symbols-match-only-new-labels` | from zoom 16 on, a frame no longer matches all labels of a tile again because one of them is off the screen |
+| `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
+| `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
+
+`0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
+Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
+second in their first 15 seconds and from 88–100 to 108–113 over the first minute: with fewer labels around,
+the map was fast before too (ADR 0021's drive is measured there). The drives show the same labels at the
+same places. When two labels of equal rank want the same spot, now and then a different one gets it than in
+plain MapLibre: there, labels with the same text close together can swap their ids when a tile is matched
+again, and a tilted map places labels with a new id before the hidden ones. With `0004` labels keep their ids.
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
@@ -711,7 +722,7 @@ Building the app needs none of this: Gradle downloads the finished library from 
 
 **A new MapLibre release:** set `upstream` and `commit` in `build.sh`, and drop the patches the release
 has. If one no longer applies, `build.sh source` stops at it. Then measure again what the patches are
-for: the start, new terrain, zooming (ADR 0021 has the numbers of 13.8.0).
+for: the start, new terrain, zooming, the simulated drive (ADR 0021 has the numbers of 13.8.0).
 
 **Crashes in native code:** the release also has `symbols-<version>.tar.gz`, the same libraries with
 their symbols, for `ndk-stack` and simpleperf.
