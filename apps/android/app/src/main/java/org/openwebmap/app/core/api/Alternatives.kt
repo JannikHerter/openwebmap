@@ -54,6 +54,13 @@ data class ExcludedSpot(val lon: Double, val lat: Double, val heading: Int? = nu
 /** At most this many routes in the list, Valhalla's own and ours (Valhalla: 1 + 2 alternates). */
 const val MAX_ROUTES = 3
 
+/** Compare final estimates without moving the traffic baseline off route zero (web: routeChoices). */
+fun List<Route>.fastestRouteIndex(): Int =
+    indices.minWith(compareBy({ this[it].timeS }, { this[it].lengthM }))
+
+fun List<Route>.shortestRouteIndex(): Int =
+    indices.minWith(compareBy({ this[it].lengthM }, { this[it].timeS }))
+
 /** Two route shapes this close run on the same road (both come from the same edges). */
 private const val SAME_ROAD_M = 20.0
 

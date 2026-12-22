@@ -105,6 +105,7 @@
     <string name="fasterRoute">Itinéraire plus rapide trouvé : %1$s min de moins</string>
     <string name="fasterRouteSpoken">Trafic devant. Nouvel itinéraire, %1$s minutes plus rapide.</string>
     <string name="fastest">Le plus rapide</string>
+    <string name="shortest">Le plus court</string>
     <string name="followingLocation">Suit votre position</string>
     <string name="forecast">Météo</string>
     <string name="forecastSource">Prévisions : Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
@@ -663,6 +664,8 @@
     <string name="travelGuide">Guide de voyage</string>
     <string name="sourceInLanguage">%1$s (en %2$s)</string>
     <string name="reviews">Avis</string>
+    <string name="searchReviews">Rechercher dans les avis (%1$d)</string>
+    <string name="noMatchingReviews">Aucun avis correspondant.</string>
     <string name="writeReview">Écrire un avis</string>
     <string name="reviewThanks">Merci – votre avis est publié.</string>
     <string name="reviewModified">Modifié pour l’affichage</string>
@@ -726,6 +729,14 @@
     <string name="editOsm">Améliorer ce lieu sur OpenStreetMap</string>
     <string name="addPhoto">Ajouter une photo sur MapComplete</string>
     <string name="features">Caractéristiques</string>
+    <string name="accessibility">Accessibilité</string>
+    <string name="wheelchairYes">Accessible en fauteuil roulant</string>
+    <string name="wheelchairLimited">Accès limité en fauteuil roulant</string>
+    <string name="wheelchairNo">Inaccessible en fauteuil roulant</string>
+    <string name="toiletAccessYes">Toilettes accessibles en fauteuil roulant</string>
+    <string name="toiletAccessLimited">Accès limité aux toilettes en fauteuil roulant</string>
+    <string name="toiletAccessNo">Toilettes inaccessibles en fauteuil roulant</string>
+    <string name="accessibleToiletAt">Toilettes accessibles en fauteuil roulant à %1$s</string>
     <string name="reportPlaceholder">p. ex. « Le café a fermé en 2026 » ou « Le chemin continue jusqu\'à la rivière »</string>
     <string name="surfacePaved">Revêtu</string>
     <string name="surfaceCompacted">Gravier / stabilisé</string>

@@ -22,6 +22,8 @@ import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
+import org.openwebmap.app.core.api.SlowSearch
 import org.openwebmap.app.core.offline.AreaRange
 import org.openwebmap.app.core.offline.AreaRanges
 import org.openwebmap.app.map.ArchiveVersions
@@ -216,8 +218,15 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
             Request.Builder().url(url(path, emptyList()))
                 .post(body.toRequestBody("application/json".toMediaType()))
                 .build(),
-            if (path == "/api/route/route" || path == "/api/route/optimized_route") foreground else client,
+            clientFor(path),
         )
+
+    /** The client a POST to `path` goes through: its slots and its deadlines. */
+    internal suspend fun clientFor(path: String): OkHttpClient = when {
+        path == "/api/route/route" && currentCoroutineContext()[SlowSearch] != null -> slowSearches
+        path == "/api/route/route" || path == "/api/route/optimized_route" -> foreground
+        else -> client
+    }
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
         val builder = Request.Builder().url(url(path, emptyList(), server ?: baseUrl())).header("Accept", "application/json")
@@ -507,6 +516,17 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         refusePacked(to, note)
     } catch (_: IOException) {
         false
+    }
+
+    /**
+     * For a far ride or walk ([SlowSearch]): the router sends nothing until it has the whole
+     * answer. The others' 15 s for the call, and OkHttp's 10 s for a read (the wait for the
+     * answer's first byte), would give up on routes the server finds. With slots of their own:
+     * a ride and its alternatives must not keep a search or a place card waiting that long.
+     */
+    private val slowSearches by lazy {
+        client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 })
+            .callTimeout(SLOW_SEARCH_TIMEOUT_MS, TimeUnit.MILLISECONDS).readTimeout(SLOW_SEARCH_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
     }
 
     /**

@@ -60,7 +60,7 @@ const PUBLIC_WRITES = /^\/api\/places\/v1\/(notes|reviews|fuel\/complaints)$/;
 /** Content-hashed files: cached for good, as the gateway does (infra/caddy/Caddyfile). */
 const IMMUTABLE = /^\/(assets|map-sprites)\//;
 /** Headers of an upstream answer the browser gets too (not its encoding: fetch decodes it). */
-const KEEP = ["content-type", "cache-control", "content-range", "accept-ranges"];
+const KEEP = ["content-type", "cache-control", "content-range", "accept-ranges", "etag"];
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
