@@ -941,7 +941,7 @@ class NavigationSession(
         rerouteJob?.cancel()
         rerouteJob = scope.launch {
             try {
-                val route = router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", headingDeg)
+                val route = router.liveRoute(waypoints.map { it.lngLat }, s.route.mode, s.options, "live-${++routeCounter}", headingDeg, reroute = true)
                 retries = 0
                 // a stop reached on the detour while the router worked: not one to go back to
                 if (reachedStops > reachedAsked) {

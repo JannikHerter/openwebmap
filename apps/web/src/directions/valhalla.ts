@@ -816,9 +816,13 @@ async function request(
   }
   const speed = mode === "auto" && routeSpeed(mode, options);
   if (speed) {
+    // Live directions share the work with the comparison without traffic, which a planned trip
+    // doesn't have. Stop previews while driving ask for several routes at once, and the check for
+    // a faster way runs in the background: those match one leg at a time.
+    const parallel = when?.time !== undefined ? 4 : detail === "single" ? 1 : 2;
     await Promise.all(
       [data.trip, ...(data.alternates ?? []).map((a) => a.trip)].map((trip) =>
-        adjustMotorwayTime(trip, speed, live, signal),
+        adjustMotorwayTime(trip, speed, live, signal, parallel),
       ),
     );
   }
@@ -1063,21 +1067,31 @@ async function closuresToAvoid(
   time: number,
   when: TransitTime | undefined,
   signal?: AbortSignal,
-): Promise<{ spots: ExcludedSpot[]; closures: number; incomplete?: boolean; nearby?: number[] }> {
+): Promise<{
+  spots: ExcludedSpot[];
+  closures: number;
+  incomplete?: boolean;
+  nearby?: number[];
+  /** The way round these spots that met no other closure: the route to show. */
+  checked?: ValhallaResponse;
+}> {
   const spots = new Map<string, ExcludedSpot>();
   let incomplete = false;
   let nearby: number[] | undefined;
+  let checked: ValhallaResponse | undefined;
   const closures = new Set<string>();
   for (let round = 0; round < 3 && spots.size < MAX_EXCLUDED; round++) {
+    const exclude = [...spots.values()];
     const data = await request(
       waypoints,
       mode,
       options,
       false,
-      "summary",
+      // a way round closures is the route itself if it meets no other: with its turns
+      exclude.length ? "single" : "summary",
       signal,
       when,
-      [...spots.values()],
+      exclude,
       true,
       true,
       { nearby },
@@ -1106,13 +1120,18 @@ async function closuresToAvoid(
         added += 1;
       }
     }
-    if (!added) break;
+    if (added) continue;
+    signal?.throwIfAborted();
+    // Asking again would bring the same answer. Not when a lookup failed: then it may help.
+    if (exclude.length && events && !data.ignoredTime && !data.trip.speedIncomplete) checked = data;
+    break;
   }
   return {
     spots: [...spots.values()].slice(0, MAX_EXCLUDED),
     closures: closures.size,
     ...(incomplete ? { incomplete } : {}),
     ...(nearby ? { nearby } : {}),
+    ...(checked ? { checked } : {}),
   };
 }
 
@@ -1246,13 +1265,14 @@ export async function fetchRoutes(
   const ready =
     openTab && mode === "bicycle" ? openTabRide(waypoints, options, ask, signal) : undefined;
   const main = exclude.length
-    ? request(waypoints, mode, options, !planned, "single", signal, when, exclude, true, true, {
+    ? (avoid.checked ??
+      request(waypoints, mode, options, !planned, "single", signal, when, exclude, true, true, {
         nearby: avoid.nearby,
       }).catch((err) => {
         if (!(err instanceof RoutingError) || !err.noRoute) throw err;
         avoidFailed = true;
         return ask();
-      })
+      }))
     : (ready ?? ask());
   // the comparison without live traffic is extra: it must not hold up the route itself
   const baselineRequest =
