@@ -1,10 +1,12 @@
 import { existsSync, statSync } from "node:fs";
 import {
   congestionFromRatio,
+  type EdgeLive,
   encodeTrafficSpeed,
   ShortcutIndex,
   type ShortcutIndexStats,
   TrafficArchive,
+  tileKeyOf,
 } from "@openwebmap/valhalla-traffic";
 import type { EdgeSpeed } from "./sources/types.ts";
 import { WriterLock } from "./writer-lock.ts";
@@ -217,7 +219,7 @@ export class LiveTrafficWriter {
   }
 
   /** Writes the given speeds (of regular edges). Returns the number of slots changed. */
-  apply(edgeSpeeds: Map<number, EdgeSpeed>): number {
+  apply(edgeSpeeds: ReadonlyMap<number, EdgeSpeed>): number {
     const archive = this.open();
     if (!archive) return 0;
     // the extract appeared or was replaced while the archive stayed (it was missing at
@@ -226,77 +228,80 @@ export class LiveTrafficWriter {
     if (this.tilesPath && this.extractId() !== this.shortcutsFrom && !this.fileReplaced())
       this.loadShortcuts(archive);
 
-    // the shortcuts over these edges (a source never matches onto a shortcut itself)
-    let speeds = edgeSpeeds;
-    const shortcutIds = new Set<number>();
+    // Keep the two speed maps separate. Duplicating the entire live map for a few
+    // shortcuts used to be the largest temporary allocation of each write.
     const shortcutSpeeds = this.shortcuts?.shortcutSpeeds(edgeSpeeds);
-    if (shortcutSpeeds?.size) {
-      speeds = new Map(edgeSpeeds);
-      for (const [id, s] of shortcutSpeeds) {
-        if (speeds.has(id)) continue;
-        speeds.set(id, { speedKph: s.speedKph, closed: s.closed === true, origin: "shortcut" });
-        shortcutIds.add(id);
-      }
-    }
-
-    const ids = new Float64Array(speeds.size);
+    const ids = new Float64Array(edgeSpeeds.size + (shortcutSpeeds?.size ?? 0));
     let n = 0;
-    for (const edgeId of speeds.keys()) ids[n++] = edgeId;
-    ids.sort();
+    for (const id of edgeSpeeds.keys()) ids[n++] = id;
+    if (shortcutSpeeds) {
+      // As before, a direct measurement wins even for a shortcut id.
+      for (const id of shortcutSpeeds.keys()) if (!edgeSpeeds.has(id)) ids[n++] = id;
+    }
+    ids.subarray(0, n).sort();
     const raws = new BigUint64Array(n);
+    const write = new Uint8Array(n);
+    // One representative edge (id 0) per tile is enough for its header.
+    const pendingTiles = new Set<number>();
+    const previousSpeed = this.written.ascendingLookup();
     for (let k = 0; k < n; k++) {
-      const s = speeds.get(ids[k] as number) as EdgeSpeed;
+      const edgeId = ids[k] as number;
+      const direct = edgeSpeeds.get(edgeId);
+      const s = direct ?? (shortcutSpeeds?.get(edgeId) as EdgeLive);
+      const freeFlow = direct?.freeFlowKph;
       const congestion =
-        s.closed || !s.freeFlowKph ? undefined : congestionFromRatio(s.speedKph / s.freeFlowKph);
+        s.closed || !freeFlow ? undefined : congestionFromRatio(s.speedKph / freeFlow);
       raws[k] = encodeTrafficSpeed({
         speedKph: s.closed ? 0 : s.speedKph,
         ...(congestion !== undefined ? { congestion } : {}),
       });
+      if (previousSpeed(edgeId) !== raws[k]) {
+        write[k] = 1;
+        pendingTiles.add(tileKeyOf(edgeId));
+      }
     }
 
     // the tiles that get a speed for the first time are marked before it is written (see
     // TrafficArchive.markDirty)
-    const fresh: number[] = [];
-    for (let k = 0; k < n; k++)
-      if (this.written.get(ids[k] as number) !== raws[k]) fresh.push(ids[k] as number);
     this.exact = false;
-    archive.markDirty(fresh);
+    archive.markDirty(pendingTiles);
 
     let changed = 0;
-    const touched: number[] = [];
+    const touched = new Set<number>();
     let kept = 0;
     // counted over the edges in the archive
     const count = { edges: 0, closedEdges: 0, shortcuts: 0, closedShortcuts: 0 };
     for (let k = 0; k < n; k++) {
       const edgeId = ids[k] as number;
       const raw = raws[k] as bigint;
-      if (this.written.get(edgeId) !== raw) {
+      if (write[k]) {
         if (archive.writeRaw(edgeId, raw)) {
           changed++;
-          touched.push(edgeId);
+          touched.add(tileKeyOf(edgeId));
         } else continue; // edge not in this graph (e.g. stale cache after a rebuild)
       }
       ids[kept] = edgeId;
       raws[kept] = raw;
       kept++;
-      const closed = (speeds.get(edgeId) as EdgeSpeed).closed === true;
-      if (shortcutIds.has(edgeId)) {
-        count.shortcuts++;
-        if (closed) count.closedShortcuts++;
-      } else {
+      const direct = edgeSpeeds.get(edgeId);
+      if (direct) {
         count.edges++;
-        if (closed) count.closedEdges++;
+        if (direct.closed) count.closedEdges++;
+      } else {
+        count.shortcuts++;
+        if (shortcutSpeeds?.get(edgeId)?.closed) count.closedShortcuts++;
       }
     }
     const next = new EdgeValues(ids.subarray(0, kept), raws.subarray(0, kept));
+    const nextSpeed = next.ascendingLookup();
     for (let k = 0; k < this.written.size; k++) {
       const edgeId = this.written.idAt(k);
-      if (next.get(edgeId) === undefined && archive.clear(edgeId)) {
+      if (nextSpeed(edgeId) === undefined && archive.clear(edgeId)) {
         changed++;
-        touched.push(edgeId);
+        touched.add(tileKeyOf(edgeId));
       }
     }
-    if (touched.length) archive.touch(touched);
+    if (touched.size) archive.touch(touched);
 
     this.written = next;
     this.exact = true;
@@ -331,8 +336,8 @@ export class LiveTrafficWriter {
 
 /**
  * Raw speed values by edge id, as two sorted typed arrays: 16 bytes per edge instead of ~70
- * for a Map of bigints (this is rebuilt whole on every write anyway). Lookups are a binary
- * search.
+ * for a Map of bigints (this is rebuilt whole on every write anyway). Both comparisons walk the sorted
+ * old and new lists in order, once per pass.
  */
 export class EdgeValues {
   static readonly empty = new EdgeValues(new Float64Array(0), new BigUint64Array(0));
@@ -353,17 +358,13 @@ export class EdgeValues {
     return this.ids[k] as number;
   }
 
-  get(edgeId: number): bigint | undefined {
-    let lo = 0;
-    let hi = this.ids.length - 1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >>> 1;
-      const v = this.ids[mid] as number;
-      if (v === edgeId) return this.raws[mid];
-      if (v < edgeId) lo = mid + 1;
-      else hi = mid - 1;
-    }
-    return undefined;
+  /** Make a fresh cursor for one pass. Call it with nondecreasing edge ids only. */
+  ascendingLookup(): (edgeId: number) => bigint | undefined {
+    let k = 0;
+    return (edgeId) => {
+      while (k < this.ids.length && (this.ids[k] as number) < edgeId) k++;
+      return this.ids[k] === edgeId ? this.raws[k] : undefined;
+    };
   }
 }
 

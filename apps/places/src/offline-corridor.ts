@@ -162,7 +162,7 @@ class Builder {
   }
 }
 
-interface PackedIndex {
+export interface PackedIndex {
   tar: { size: number; mtimeMs: number };
   /** name → offset in the packed file, its length there, its length unpacked */
   tiles: Record<string, [number, number, number]>;
@@ -558,13 +558,16 @@ function layout(recipe: CorridorRecipe): number[] | undefined {
   return parts;
 }
 
-/** Bind each response to the layout the phone is using, including across deploys. */
+/** Binds a response to the layout the phone is using, including across deploys. */
+export function partsTag(name: string, parts: number[]): string {
+  return createHash("sha256")
+    .update(`${name}:${parts.join(",")}`)
+    .digest("hex");
+}
+
 export function layoutTag(name: string, recipe: CorridorRecipe): string | undefined {
   const parts = layout(recipe);
-  if (parts)
-    return createHash("sha256")
-      .update(`${name}:${parts.join(",")}`)
-      .digest("hex");
+  return parts && partsTag(name, parts);
 }
 
 export class OfflineCorridors {
@@ -651,8 +654,10 @@ export class OfflineCorridors {
     const cells = parseCells(cellsText);
     const src = cells && (await this.sources());
     if (!cells || !src) return null;
+    // A hand-picked area can lie entirely outside our roads but share a parent tile
+    // with them. Only offer the download if it contains at least one local tile.
+    if (!cells.some((cell) => src.idx.tiles[tileName(2, cell)])) return null;
     const routing = routingRecipe(src.idx, src.packed, cells);
-    if (routing.tiles === 0) return null;
     const map = await this.recipe(src, cellsText, cells, "pmtiles");
     const mapParts = withLayout && layout(map);
     const routingParts = routing.recipe.routingParts;

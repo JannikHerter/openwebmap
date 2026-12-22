@@ -189,6 +189,7 @@ fun PanelContent(
         Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
+        Panel.OFFLINE_AREA -> Unit // its frame and controls share the map in OwmScreen
         Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
         Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it) }
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
@@ -755,7 +756,7 @@ private fun PlacePanel(
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null || it.travel != null }?.let { media ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            PlaceMediaSection(vm, media, place.name, extras.server)
+            PlaceMediaSection(vm, media, place, extras.server, extras.downloaded != null)
         }
         if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)

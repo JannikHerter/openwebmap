@@ -18,6 +18,9 @@
 #   MOTIS_BUILD_MEM   memory limit of the build container (default 6g, + 2g swap)
 #   MOTIS_BUILD_JOBS  parallel compile jobs (default 4; ~1–1.5 GB per job)
 #   MOTIS_SRC         where sources and build output go (default data/transit/motis-src)
+#   MOTIS_RAPTOR_BY_VIA=1  size CPU search buffers by via count (adds -raptor)
+#   MOTIS_COMPACT_IMPORT=1 allocate optional trip fields on demand (adds -compact)
+# Both experiments have separate image tags and default source directories.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,14 +29,26 @@ VERSION=2.11.4
 MOTIS_COMMIT=e020e64d048d66d076078f900bade368a58b3b22
 UPSTREAM_IMAGE="ghcr.io/motis-project/motis:$VERSION@sha256:594eff881d4319549387563a28dffb2ac48650df5422325a44a6c2f69f79e9b9"
 BUILD_IMAGE="ghcr.io/motis-project/docker-cpp-build@sha256:a83d26877020365e3b9c827eb2366c2e11d056b4d5e0b4c9f6075cf75342f17d"
-IMAGE="localhost/openwebmap-motis:$VERSION-mmap"
 PATCHES="$ROOT/scripts/data/transit-motis"
-SRC="${MOTIS_SRC:-$ROOT/data/transit/motis-src}"
 JOBS="${MOTIS_BUILD_JOBS:-4}"
 # the dependency commits the patches were made for (motis v2.11.4's .pkg)
 declare -A DEP_COMMITS=([cista]=f89fd09 [nigiri]=18bf63c [osr]=248b798)
 # Separate patches so a tree with the mmap patches already applied can be reused.
 patches=(cista nigiri nigiri.ticketing osr)
+disabled=()
+suffix=""
+case ${MOTIS_RAPTOR_BY_VIA:-0} in
+  0) disabled+=(nigiri-raptor) ;;
+  1) patches+=(nigiri-raptor); suffix+="-raptor" ;;
+  *) echo "MOTIS_RAPTOR_BY_VIA must be 0 or 1" >&2; exit 1 ;;
+esac
+case ${MOTIS_COMPACT_IMPORT:-0} in
+  0) disabled+=(nigiri-compact) ;;
+  1) patches+=(nigiri-compact); suffix+="-compact" ;;
+  *) echo "MOTIS_COMPACT_IMPORT must be 0 or 1" >&2; exit 1 ;;
+esac
+IMAGE="localhost/openwebmap-motis:$VERSION-mmap$suffix"
+SRC="${MOTIS_SRC:-$ROOT/data/transit/motis-src$suffix}"
 
 to_mib() { # docker memory value (6g, 6G, 6144m, 6442450944) → MiB
   local v=${1,,} n
@@ -63,7 +78,7 @@ in_build_container() { # command, run in the motis source tree
 patch_deps() { # apply before building, verify afterwards
   local patch dep have
   for patch in "${patches[@]}"; do
-    dep=${patch%%.*}
+    dep=${patch%%[.-]*}
     have="$(git -C "$SRC/motis/deps/$dep" rev-parse --short=7 HEAD)"
     [[ $have == "${DEP_COMMITS[$dep]}" ]] ||
       { echo "deps/$dep is at $have, the patches are for ${DEP_COMMITS[$dep]}" >&2; return 1; }
@@ -74,6 +89,14 @@ patch_deps() { # apply before building, verify afterwards
       echo "    $patch: applied"
     else
       echo "deps/$dep: $patch.patch is not applied" >&2
+      return 1
+    fi
+  done
+  # A reused tree can contain even a partial experiment. Require a clean forward
+  # application to rule that out, after checking the pinned dependency revision.
+  for patch in "${disabled[@]}"; do
+    if ! git -C "$SRC/motis/deps/nigiri" apply --check "$PATCHES/$patch.patch"; then
+      echo "Cannot verify $patch is disabled. Use a clean MOTIS_SRC or check the patch against pinned nigiri." >&2
       return 1
     fi
   done
@@ -105,7 +128,7 @@ in_build_container "cmake -G Ninja -S . -B build --preset=linux-amd64-release >/
   cmake --build build --target motis -j$JOBS"
 echo "    $(( (SECONDS - start) / 60 )) min"
 patch_deps verify || { echo "the build did not use the patched sources: not building the image" >&2; exit 1; }
-echo "    patches verified in deps/{cista,nigiri,osr}"
+echo "    patches verified: ${patches[*]}"
 
 echo "==> Image $IMAGE"
 ctx="$(mktemp -d "$SRC/.image-XXXXXX")"

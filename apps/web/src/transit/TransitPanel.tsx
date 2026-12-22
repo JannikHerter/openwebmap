@@ -511,6 +511,9 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
           {leg.headsign ? <span className="headsign">{leg.headsign}</span> : null}
         </div>
         {leg.agency ? <div className="muted small">{leg.agency}</div> : null}
+        {leg.secondClassDepartureForecast ? (
+          <div className="small">{t(leg.secondClassDepartureForecast)}</div>
+        ) : null}
         {leg.stayOn ? <div className="hint">{t("stayOnBoard")}</div> : null}
         {leg.alerts.map((a) => (
           <p key={a} className="leg-alert">

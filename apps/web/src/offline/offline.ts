@@ -160,7 +160,7 @@ async function saveStyleAssets(cache: Cache, signal: AbortSignal): Promise<void>
 }
 
 export async function saveArea(
-  name: string,
+  name: string | Promise<string>,
   bbox: Bbox,
   plan: AreaPlan,
   onProgress: (done: number, total: number) => void,
@@ -200,11 +200,12 @@ export async function saveArea(
       controller,
     );
     await run([...shields.downloads(), ...basemap.downloads()], controller);
+    const resolvedName = await name;
     signal.throwIfAborted();
 
     const area: OfflineArea = {
       id,
-      name: name.slice(0, 80),
+      name: resolvedName.slice(0, 80),
       bbox,
       minZoom: plan.minZoom,
       maxZoom: plan.maxZoom,
@@ -213,6 +214,8 @@ export async function saveArea(
       savedAt: new Date().toISOString(),
     };
     writeStored(AREAS_KEY, [area, ...readAreas()]);
+    // writeStored tolerates full or disabled storage. An unlisted area would leak its cache.
+    if (!readAreas().some((saved) => saved.id === id)) throw new Error("area not stored");
     return area;
   } catch (error) {
     await caches.delete(cacheName(id)); // no half-saved areas

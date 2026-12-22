@@ -11,10 +11,11 @@
 SET preserve_insertion_order = false;
 
 -- folded names: lower case, no accents, umlauts as German writes them without, words only
--- (lower case first: ÖZLEM is Oezlem too)
+-- Lower case first, so ÖZLEM is Oezlem too. Keep letters from every script,
+-- otherwise Пекара 1 and Апотека 1 both become just "1".
 CREATE MACRO norm(s) AS trim(regexp_replace(regexp_replace(strip_accents(
   replace(replace(replace(replace(lower(coalesce(s, '')), 'ß', 'ss'), 'ä', 'ae'), 'ö', 'oe'), 'ü', 'ue')),
-  '[^a-z0-9]+', ' ', 'g'), ' +', ' ', 'g'));
+  '[^\p{L}0-9]+', ' ', 'g'), ' +', ' ', 'g'));
 CREATE MACRO words(s) AS list_filter(string_split(norm(s), ' '), lambda t: length(t) >= 3);
 -- words that say what a place is or its legal form, not which one it is
 CREATE TABLE generic AS SELECT unnest(string_split(
@@ -101,16 +102,24 @@ CREATE MACRO kept_words(tbl) AS TABLE
   SELECT id, list(w) FILTER (WHERE n <= 300) AS rare, list(w) AS plain
   FROM (SELECT id, unnest(name_words) AS w FROM query_table(tbl)) JOIN word_counts USING (w)
   WHERE w NOT IN (SELECT w FROM generic) GROUP BY id;
--- a grid of cells at least 200 m across (0.0033° of longitude is 210 m at 55° N, the region's
--- north end); each Overture place is compared with the OSM places in its cell and the eight
--- around it
+-- Compare each place with its cell and the eight around it. A 0.0033° longitude
+-- cell covers 210 m at 55° N but only 194 m at 58° N. Use the same haversine
+-- bound as below at the most poleward latitude, including an extra row for
+-- OSM neighbours just outside the box. Keep the existing width where it fits.
+SET VARIABLE max_lat = greatest(abs(getvariable('bbox')[2]), abs(getvariable('bbox')[4])) + 0.002;
+SET VARIABLE cell_width = CASE WHEN getvariable('max_lat') >= 90 THEN 360.0 ELSE greatest(
+  0.0033, degrees(2 * asin(least(1.0, sin(100.0 / 6371000) / cos(radians(getvariable('max_lat'))))))
+) END;
 CREATE MACRO cell_y(lat) AS floor(lat / 0.002)::INT;
-CREATE MACRO cell_x(lon) AS floor(lon / 0.0033)::INT;
+CREATE MACRO cell_x(lon) AS floor(lon / getvariable('cell_width'))::INT;
 CREATE TABLE ov_cells AS
 SELECT o.id, o.folded, o.brand_wikidata, o.lon, o.lat, w.rare, w.plain,
-       cell_y(o.lat) + dy AS cy, cell_x(o.lon) + dx AS cx
-FROM ov o LEFT JOIN kept_words('ov') w USING (id),
-     (SELECT unnest([-1, 0, 1]) AS dy), (SELECT unnest([-1, 0, 1]) AS dx);
+       cell_y(o.lat) AS cy, cell_x(o.lon) AS cx
+FROM ov o LEFT JOIN kept_words('ov') w USING (id);
+-- Expand neighbouring cells only while joining. Storing all nine copies
+-- repeats every name and both word lists in the work database.
+CREATE VIEW neighbours AS
+SELECT dy, dx FROM (SELECT unnest([-1, 0, 1]) AS dy), (SELECT unnest([-1, 0, 1]) AS dx);
 CREATE TABLE osm_cells AS
 SELECT m.id, unnest(m.folded_names) AS folded, m.brand_wikidata, m.lon, m.lat, w.rare, w.plain,
        cell_y(m.lat) AS cy, cell_x(m.lon) AS cx
@@ -122,7 +131,8 @@ SELECT id FROM (
          len(list_intersect(o.plain, m.plain)) AS shared,
          6371000 * 2 * asin(sqrt(pow(sin(radians(m.lat - o.lat) / 2), 2)
            + cos(radians(o.lat)) * cos(radians(m.lat)) * pow(sin(radians(m.lon - o.lon) / 2), 2))) AS d
-  FROM ov_cells o JOIN osm_cells m USING (cy, cx)
+  FROM ov_cells o CROSS JOIN neighbours
+  JOIN osm_cells m ON m.cy = o.cy + dy AND m.cx = o.cx + dx
 )
 WHERE d < 200 AND (
      coalesce(same_brand, false)                                    -- the same chain
@@ -148,8 +158,8 @@ WHERE o.folded <> '' AND (list_contains(m.folded_names, o.folded) OR o.folded = 
 CREATE TABLE not_in_osm AS SELECT * FROM ov ANTI JOIN duplicates USING (id);
 CREATE TABLE doubles AS
 SELECT DISTINCT b.id FROM (
-  SELECT n.id, n.folded, n.search_only, n.confidence, n.lon, n.lat, c.cy, c.cx
-  FROM not_in_osm n JOIN ov_cells c USING (id)
+  SELECT id, folded, search_only, confidence, lon, lat, cell_y(lat) + dy AS cy, cell_x(lon) + dx AS cx
+  FROM not_in_osm CROSS JOIN neighbours
 ) a JOIN (
   SELECT id, folded, search_only, confidence, lon, lat, cell_y(lat) AS cy, cell_x(lon) AS cx
   FROM not_in_osm
