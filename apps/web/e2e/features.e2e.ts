@@ -548,6 +548,49 @@ test("the offline save button and its size estimate fit narrow settings panels",
   }
 });
 
+test("offline map names stay with their saved area across edits and reloads", async ({ page }) => {
+  await page.goto("/");
+  // Two views can have the same automatic name. Only the chosen id should change.
+  await page.evaluate(() => {
+    const area = {
+      name: "Köln",
+      bbox: [6.9, 50.9, 7, 51],
+      minZoom: 9,
+      maxZoom: 15,
+      tiles: 20,
+      bytes: 2000000,
+      savedAt: "2026-01-01",
+    };
+    localStorage.setItem(
+      "owm:offline-areas",
+      JSON.stringify([
+        { ...area, id: "one" },
+        { ...area, id: "two" },
+      ]),
+    );
+  });
+  const settings = page.getByRole("button", { name: "Settings" });
+  await settings.click();
+  const rows = page.locator(".offline-areas li");
+  const edit = rows.last().getByRole("button", { name: /^Rename / });
+  const field = page.getByRole("textbox", { name: "Map name on this device" });
+  await edit.click();
+  await expect(field).toHaveValue("Köln");
+  await field.fill("  Family visits  ");
+  await field.press("Enter");
+  await expect(edit).toHaveAccessibleName("Rename Family visits");
+  await page.reload();
+  await settings.click();
+  await expect(rows.first().getByRole("button", { name: "Rename Köln" })).toBeVisible();
+  await expect(rows.last().getByRole("button", { name: "Delete Family visits" })).toBeVisible();
+  await edit.click();
+  await field.fill("");
+  await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+  await expect(edit).toHaveAccessibleName("Rename Köln");
+  await rows.last().getByRole("button", { name: "Delete Köln" }).click();
+  await expect(rows).toHaveCount(1);
+});
+
 test("the settings show the Android app version and link to that exact APK", async ({ page }) => {
   const url = "https://github.com/example/maps/releases/download/android-v1.2.3/maps.apk";
   await page.route("**/api/places/v1/android/release", (route) =>
@@ -3144,16 +3187,19 @@ test("north-up guidance follows new fixes after a reload and re-centre", async (
     context.setGeolocation({ longitude, latitude: 50.943, accuracy: 5 });
   await move(6.958);
   await page.locator(".start-button").click();
-  const follows = (longitude: number) =>
-    page.waitForFunction((lng) => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-      return (
-        map.getZoom() > 16.9 &&
-        Math.abs(map.getCenter().lng - lng) < 0.00001 &&
-        Math.abs(map.getBearing()) < 0.1 &&
-        map.getPitch() < 0.1
-      );
-    }, longitude);
+  const follows = (longitude: number, pitch = 0) =>
+    page.waitForFunction(
+      ({ longitude: lng, pitch }) => {
+        const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+        return (
+          map.getZoom() > 16.9 &&
+          Math.abs(map.getCenter().lng - lng) < 0.00001 &&
+          Math.abs(map.getBearing()) < 0.1 &&
+          Math.abs(map.getPitch() - pitch) < 0.1
+        );
+      },
+      { longitude, pitch },
+    );
   await follows(6.958);
   await page.mouse.move(140, 370);
   await page.mouse.down();
@@ -3166,6 +3212,13 @@ test("north-up guidance follows new fixes after a reload and re-centre", async (
   await follows(6.958);
   await move(6.957);
   await follows(6.957);
+  // 3D is off here at first. Switched on, it stays on for the trip, with north still at the top.
+  const tilt = page.locator(".map-button.tilt");
+  await expect(tilt).toHaveAttribute("aria-pressed", "false");
+  await tilt.click();
+  await follows(6.957, 50);
+  await move(6.956);
+  await follows(6.956, 50);
 });
 
 test("landscape navigation keeps the rotated map controls above the trip bar", async ({ page }) => {

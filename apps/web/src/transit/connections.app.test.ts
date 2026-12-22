@@ -1,0 +1,199 @@
+// @vitest-environment happy-dom
+import { expect, test } from "vitest";
+import { type App, button, click, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
+import { driveRoutes } from "../test/drive.ts";
+import intercity from "./fixtures/plan-amsterdam-utrecht.json" with { type: "json" };
+import connections from "./fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
+import board from "./fixtures/stoptimes-koeln-hbf.json" with { type: "json" };
+
+const PLAN = "/api/transit/v6/plan";
+const KOELN_DUESSELDORF =
+  "/?dir=6.9583,50.9430;6.7942,51.2199&names=Köln Hbf|Düsseldorf Hbf&mode=transit";
+
+/** The three recorded connections: RB 48 + ICE, then two direct trains. */
+async function openPlan(
+  change: (plan: typeof connections) => void = () => {},
+  url = KOELN_DUESSELDORF,
+) {
+  const plan = structuredClone(connections);
+  change(plan);
+  const app = await openApp(url, { routes: { ...driveRoutes, [PLAN]: plan } });
+  const { $$ } = app;
+  const rows = () => $$(".itinerary-option");
+  await waitFor(() => expect(rows()).toHaveLength(3));
+  const row = (n: number) => rows()[n] as HTMLElement;
+  const rides = () => $$(".legs .transit-leg").map((el) => el.textContent);
+  const pressed = () => rows().map((el) => el.getAttribute("aria-pressed") === "true");
+  return { ...app, row, rides, pressed };
+}
+
+/** A leg of a recorded connection, to change it. */
+function leg(legs: object[] | undefined, at: number): object {
+  const found = legs?.at(at);
+  if (!found) throw new Error("not in the Köln fixture");
+  return found;
+}
+
+const text = (app: App, selector: string) => app.$(selector)?.textContent;
+
+test("a connection shows its lines and stops, on the map only while the tab is open", async () => {
+  const app = await openPlan();
+  const { map, $, row } = app;
+  expect($('[data-mode="transit"]')?.getAttribute("aria-selected")).toBe("true");
+  expect(row(0).querySelector(".line-chip")?.textContent).toBe("RB 48");
+  expect(app.rides()).toEqual([
+    expect.stringMatching(/Köln Hbf.*Köln Messe\/Deutz/),
+    expect.stringMatching(/Köln Messe\/Deutz.*Düsseldorf Hbf/),
+  ]);
+  expect(text(app, ".transit-attribution")).toContain("DELFI");
+  const drawn = () => ["owm-transit", "owm-transit-stops"].map((id) => map.data(id).length > 0);
+  await waitFor(() => expect(drawn()).toEqual([true, true]));
+  // The trip and its stop labels disappear together when switching modes.
+  await click($('[data-mode="auto"]'));
+  await waitFor(() => expect(drawn()).toEqual([false, false]));
+});
+
+test("fewer transfers puts direct trains first without losing the earlier arrival", async () => {
+  const { asked, $, row, rides, pressed } = await openPlan();
+  expect(row(0).textContent).toContain("RB 48");
+  const before = asked(PLAN).length;
+  await click($(".options-toggle"));
+  const preference = screen.getByLabelText("Fewer transfers");
+  await click(preference);
+  expect($(".options-toggle .chip-value")?.textContent).toBe("1");
+  expect(row(0).textContent).toContain("direct");
+  expect(pressed()).toEqual([true, false, false]);
+  expect(rides()).toHaveLength(1);
+  expect(row(2).textContent).toContain("RB 48");
+  await click(row(2));
+  expect(rides()).toHaveLength(2);
+  await click(preference);
+  expect(row(0).textContent).toContain("RB 48");
+  expect(pressed()).toEqual([true, false, false]);
+  expect(asked(PLAN)).toHaveLength(before);
+});
+
+test("a seat forecast stays with its departure when switching connections", async () => {
+  // As in the Android UI test, give just the first ride a synthetic forecast.
+  const { row, rides } = await openPlan((plan) => {
+    Object.assign(leg(plan.itineraries[0]?.legs, 1), {
+      secondClassDepartureForecast: "standingRoomOnly",
+    });
+  });
+  expect(rides()[0]).toContain("2nd class · Expect standing room only at departure");
+  expect(rides()[1]).not.toContain("2nd class");
+  await click(row(1));
+  expect(rides()).toHaveLength(1);
+  expect(rides()[0]).not.toContain("2nd class");
+});
+
+test("only the regional connection shows the Deutschlandticket", async () => {
+  // Keep the RB + ICE and the direct ICE, and make the third connection a regional train.
+  const { $$ } = await openPlan((plan) => {
+    Object.assign(leg(plan.itineraries[2]?.legs, 1), {
+      ...{ mode: "REGIONAL_RAIL", displayName: "RE1", routeShortName: "RE1" },
+    });
+  });
+  const covered = $$(".itinerary-option").filter((el) =>
+    el.textContent?.includes("Deutschlandticket"),
+  );
+  expect(covered.map((el) => el.querySelector(".line-chip")?.textContent)).toEqual(["RE 1"]);
+});
+
+test("the nearby station exit belongs to the selected connection’s last walk", async () => {
+  const nearbyExit = "Konrad-Adenauer-Platz, Treppe zur Straßenbahnhaltestelle";
+  const { $$, row } = await openPlan((plan) => {
+    Object.assign(leg(plan.itineraries[0]?.legs, -1), { nearbyExit });
+  });
+  const walks = () => $$(".legs .walk-leg").map((el) => el.textContent);
+  expect(walks().at(-1)).toContain(`Nearby station exit · ${nearbyExit}`);
+  expect(walks().filter((walk) => walk?.includes(nearbyExit))).toHaveLength(1);
+  await click(row(1));
+  expect(walks().join()).not.toContain(nearbyExit);
+});
+
+test("wheelchair walks warn on each connection before selection, even for short walks", async () => {
+  const app = await openPlan((plan) => {
+    Object.assign(leg(plan.itineraries[0]?.legs, -1), { steps: true, duration: 45, distance: 50 });
+    Object.assign(leg(plan.itineraries[1]?.legs, 0), { stepsUnchecked: true });
+  }, `${KOELN_DUESSELDORF}&wc=1`);
+  const { $$, row } = app;
+  const steps = "Steps or escalator from the last stop";
+  const unchecked = "Couldn’t check for steps to the first stop";
+  // in the buttons' names: heard before a connection is chosen
+  expect(button(/line RB 48.*Steps or escalator from the last stop/)).toBe(row(0));
+  expect(button(new RegExp(unchecked))).toBe(row(1));
+  expect(row(2).querySelector(".leg-alert")).toBeNull();
+
+  await click(row(0));
+  const summary = () => text(app, ".transit-results .route-summary");
+  expect(summary()).toContain(steps);
+  expect($$(".legs .walk-leg").at(-1)?.textContent).toMatch(/50 m.*This walk has steps/);
+  await click(row(1));
+  expect(summary()).toContain(unchecked);
+  expect(summary()).not.toContain(steps);
+});
+
+test("switch direct departures from the results and the journey details", async () => {
+  const app = await openApp(
+    "/?dir=4.9003,52.3791;5.1101,52.0894&names=Amsterdam Centraal|Utrecht Centraal&mode=transit",
+    { routes: { ...driveRoutes, [PLAN]: intercity } },
+  );
+  const { $, $$ } = app;
+  const cards = () => $$(".itinerary-option").map((el) => el.textContent);
+  await waitFor(() => expect(cards()).toEqual([expect.stringContaining("Pl. 5")]));
+  const headsign = () => text(app, ".legs .headsign");
+  const picker = () => within(screen.getByRole("dialog", { name: "Departures" }));
+  const results = $(".route-list .journey-departures");
+  expect(results?.textContent).toContain("Departures (3)");
+  await click(results);
+  // one is late: the timetable's time next to the expected one
+  expect($$(".journey-dialog .scheduled")).toHaveLength(1);
+  await click(picker().getByRole("button", { name: /Maastricht/ }));
+  expect(cards()).toEqual([expect.stringContaining("Pl. 4")]);
+  expect(headsign()).toBe("Maastricht");
+  await click($(".route-details .journey-departures"));
+  expect(picker().getByRole("button", { pressed: true }).textContent).toContain("Maastricht");
+  await click(picker().getByRole("button", { name: /Pl\. 5.*Nijmegen/ }));
+  expect(headsign()).toBe("Nijmegen");
+  expect(cards()).toEqual([expect.stringContaining("Pl. 5")]);
+});
+
+test("removing a skipped stop keeps the chosen transit connection", async () => {
+  const { $, $$, asked, row, pressed } = await openPlan(
+    undefined,
+    "/?dir=6.9583,50.9430;6.99,51;6.7942,51.2199&names=Köln|Via|Düsseldorf&mode=transit",
+  );
+  await click(row(1));
+  expect(pressed()).toEqual([false, true, false]);
+  const before = asked(PLAN).length;
+  const skipped = within($(".waypoint.skipped") as HTMLElement);
+  await click(skipped.getByRole("button", { name: "Remove stop" }));
+  await waitFor(() => expect($$(".waypoint")).toHaveLength(2));
+  expect(pressed()).toEqual([false, true, false]);
+  expect(asked(PLAN)).toHaveLength(before);
+});
+
+test("a station's place card shows its departures, other cards don't ask for them", async () => {
+  const routes = { "/api/transit/v6/stoptimes": board };
+  const station = await openApp("/?place=6.9583,50.943&name=Köln Hbf&cat=railway=station", {
+    now: "2026-11-20T17:45:00Z",
+    routes,
+  });
+  await waitFor(() => expect(station.$$(".departure-list li")).toHaveLength(8));
+  const [first] = station.$$(".departure-list li");
+  expect(first?.querySelector(".line-chip")?.textContent).toBe("S 12");
+  // the board has the stops nearby too: which one a train leaves from
+  expect(first?.querySelector(".departure-headsign")?.textContent).toBe("Hennef Bf · Köln Hbf");
+  expect(first?.querySelector(".departure-time")?.textContent).toBe("in 5 min");
+  const asked = station.asked("/api/transit/*").length;
+  await tick(60_000); // refreshed every minute
+  await waitFor(() => expect(station.asked("/api/transit/*").length).toBeGreaterThan(asked));
+
+  const pub = await openApp("/?place=6.9578,50.9405&name=Brauhaus Früh&cat=amenity=restaurant", {
+    routes,
+  });
+  await waitFor(() => expect(pub.$(".place-card h2")?.textContent).toBe("Brauhaus Früh"));
+  expect(pub.$(".departures")).toBeNull();
+  expect(pub.asked("/api/transit/*")).toEqual([]);
+});
