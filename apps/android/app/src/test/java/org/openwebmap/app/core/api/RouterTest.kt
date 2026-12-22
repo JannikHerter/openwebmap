@@ -31,6 +31,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
@@ -134,9 +135,101 @@ class RouterTest {
     }
 
     @Test
+    fun `motorway matches overlap across stops and late answers adjust the right turns`() = runTest {
+        val points = (0..3).map { LngLat(0.0, it.toDouble()) }
+        val legs = points.zipWithNext { a, b ->
+            val shape = encodePolyline(listOf(a, b), 6)
+            """{"shape":"$shape","maneuvers":[{"type":1,"begin_shape_index":0,"length":111,"time":4000}]}"""
+        }
+        http.on("/api/route/route") {
+            ok("""{"trip":{"summary":{"length":333,"time":12000,"has_highway":true},"legs":[${legs.joinToString()}]}}""")
+        }
+        val release = mutableMapOf<Int, CompletableDeferred<Unit>>()
+        http.on("/api/route/trace_attributes") {
+            val lat = decodePolyline(it.json["encoded_polyline"].text!!, 6).first().lat.toInt()
+            if ("date_time" in it.json) release.getOrPut(lat) { CompletableDeferred() }.await()
+            val normal = if (lat == 2) 90 else 100
+            val current = if (lat == 1) 50 else null
+            ok("""{"edges":[{"length":111,"use":"road","road_class":"motorway","speed_limit":"unlimited",
+                "speeds_non_faded":{"no_flow":$normal,"current_flow":$current}}]}""")
+        }
+        val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
+        lateinit var ready: Route
+        lateinit var route: Route
+        val job = launch { route = router.routes(points, TravelMode.CAR, options, onReady = { ready = it.single() }).single() }
+        runCurrent()
+        assertEquals(listOf(0, 1), release.keys.toList())
+        release.getValue(1).complete(Unit)
+        runCurrent()
+        release.getValue(2).complete(Unit)
+        release.getValue(0).complete(Unit)
+        job.join()
+        assertEquals(listOf(2224.0, 4000.0, 1780.0), route.maneuvers.map { it.timeS })
+        assertEquals(8004.0, route.timeS, 0.001)
+        assertEquals(6228.0, route.baselineTimeS)
+        // shown first with the adjusted times, which the labels then keep
+        assertNull(ready.baselineTimeS)
+        assertEquals(route.copy(baselineTimeS = null), ready)
+    }
+
+    @Test
+    fun `a reroute matches four legs at once, a stop preview and the phone's router one`() = runTest {
+        val points = (0..6).map { LngLat(0.0, it.toDouble()) }
+        val legs = points.zipWithNext { a, b ->
+            """{"shape":"${encodePolyline(listOf(a, b), 6)}","maneuvers":[{"type":1,"begin_shape_index":0,"length":111,"time":4000}]}"""
+        }
+        val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
+        for ((reroute, local, atOnce) in listOf(Triple(true, false, 4), Triple(false, false, 1), Triple(true, true, 1))) {
+            http.on("/api/route/route") {
+                val body = """{"trip":{"summary":{"length":666,"time":24000,"has_highway":true},"legs":[${legs.joinToString()}]}}"""
+                HttpResponse(200, body, local = local)
+            }
+            var running = 0
+            var most = 0
+            val asked = mutableListOf<Int>()
+            http.on("/api/route/trace_attributes") {
+                asked += decodePolyline(it.json["encoded_polyline"].text!!, 6).first().lat.toInt()
+                most = maxOf(most, ++running)
+                delay(100)
+                running--
+                ok("""{"edges":[{"length":111}]}""")
+            }
+            router.liveRoute(points, TravelMode.CAR, options, "live-1", reroute = reroute)
+            assertEquals(atOnce, most)
+            assertEquals((0..5).toList(), asked)
+        }
+    }
+
+    @Test
+    fun `native alternatives share five motorway match slots and stay in route order`() = runTest {
+        val points = (0..2).map { LngLat(0.0, it.toDouble()) }
+        val shape = encodePolyline(points, 6)
+        fun trip(time: Int) = """{"summary":{"length":222,"time":$time,"has_highway":true},
+            "legs":[{"shape":"$shape","maneuvers":[{"type":1,"begin_shape_index":0,"length":222,"time":$time}]}]}"""
+        http.on("/api/route/route") {
+            ok("""{"trip":${trip(8000)},"alternates":[{"trip":${trip(8100)}},{"trip":${trip(8200)}}]}""")
+        }
+        val gate = CompletableDeferred<Unit>()
+        http.on("/api/route/trace_attributes") {
+            gate.await()
+            ok("""{"edges":[{"length":111,"use":"road","road_class":"motorway","speed_limit":"unlimited","speeds_non_faded":{"no_flow":100}}]}""")
+        }
+        val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
+        val job = launch {
+            val routes = router.routes(listOf(points.first(), points.last()), TravelMode.CAR, options, PlannedTime(ten))
+            assertEquals(listOf(4448.0, 4548.0, 4648.0), routes.map { it.timeS })
+        }
+        runCurrent()
+        assertEquals(5, traceRequests().size) // two per trip, one still queued
+        gate.complete(Unit)
+        job.join()
+        assertEquals(6, traceRequests().size)
+    }
+
+    @Test
     fun `a partial motorway match keeps later chunks but cannot imply a traffic delay`() = runTest {
         val o = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
-        val shape = org.openwebmap.app.core.geo.encodePolyline(listOf(LngLat(0.0, 0.0), LngLat(0.0, 1.0), LngLat(0.0, 2.0)), 6)
+        val shape = encodePolyline(listOf(LngLat(0.0, 0.0), LngLat(0.0, 1.0), LngLat(0.0, 2.0)), 6)
         http.on("/api/route/route") {
             ok("""{"trip":{"summary":{"length":222,"time":8000,"has_highway":true},
                 "legs":[{"shape":"$shape","maneuvers":[{"type":1,"begin_shape_index":0,"length":111,"time":4000},
@@ -646,7 +739,8 @@ class RouterTest {
         answerMuenster()
         router.placeDuration(muensterHbf, dom, TravelMode.BIKE, RouteOptions())
         router.liveRoute(listOf(muensterHbf, dom), TravelMode.BIKE, RouteOptions(), "live")
-        assertEquals(listOf(false, false), routeRequests().map { it.background })
+        router.liveRoute(listOf(muensterHbf, dom), TravelMode.BIKE, RouteOptions(), "live", reroute = true)
+        assertEquals(listOf(false, false, false), routeRequests().map { it.background })
     }
 
     /** A trip with steps on its second maneuver. */

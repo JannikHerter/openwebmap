@@ -1456,6 +1456,63 @@ describe("personal route speeds", () => {
       expect(unchanged?.timeS).toBe(255);
     }
   });
+  it("overlaps a bounded number of stops and applies late matches to the right turns", async () => {
+    const points: [number, number][] = [0, 1, 2, 3].map((lat) => [0, lat]);
+    const legs = points.slice(1).map((_, i) => ({
+      shape: encodePolyline(points.slice(i, i + 2), 6),
+      maneuvers: [{ length: 111, time: 4000 }],
+    }));
+    const release = new Map<number, () => void>();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/route"))
+        return Response.json({
+          trip: { summary: { has_highway: true, length: 333, time: 12000 }, legs },
+        });
+      const body = JSON.parse(String(init.body));
+      const lat = decodePolyline(body.encoded_polyline, 6)[0]?.[1] ?? -1;
+      if (body.date_time) await new Promise<void>((done) => release.set(lat, done));
+      const speeds = { no_flow: lat === 2 ? 90 : 100, current_flow: lat === 1 ? 50 : undefined };
+      return Response.json({ edges: [{ ...road, length: 111, speeds_non_faded: speeds }] });
+    });
+    const routes = fetchRoutes(points, "auto", options);
+    await vi.waitFor(() => expect([...release.keys()]).toEqual([0, 1]));
+    release.get(1)?.();
+    await vi.waitFor(() => expect(release.has(2)).toBe(true));
+    release.get(2)?.();
+    release.get(0)?.();
+    const [route] = await routes;
+    expect(route?.maneuvers.map((m) => m.timeS)).toEqual([2224, 4000, 1780]);
+    expect(route?.timeS).toBe(8004);
+    expect(route?.baselineTimeS).toBe(6228);
+  });
+
+  it.each([
+    ["a stop preview while driving", undefined, 1],
+    ["a planned trip", { time: Date.UTC(2030, 0, 1), arriveBy: false }, 4],
+  ])("bounds the matches of %s", async (_, when, atOnce) => {
+    const points: [number, number][] = [0, 1, 2, 3, 4, 5, 6].map((lat) => [0, lat]);
+    const legs = points.slice(1).map((_, i) => ({
+      shape: encodePolyline(points.slice(i, i + 2), 6),
+      maneuvers: [{ length: 111, time: 4000 }],
+    }));
+    let running = 0;
+    let most = 0;
+    let asked = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/route"))
+        return Response.json({
+          trip: { summary: { has_highway: true, length: 666, time: 24000 }, legs },
+        });
+      asked++;
+      most = Math.max(most, ++running);
+      await new Promise((done) => setTimeout(done));
+      running--;
+      return Response.json({ edges: [{ ...road, length: 111 }] });
+    });
+    await fetchLiveRoute(points, "auto", options, undefined, when);
+    expect([asked, most]).toEqual([6, atOnce]);
+  });
+
   it.each(["live", "baseline"])(
     "recovers error 443 and skips delay for a partial %s match",
     async (partial) => {
