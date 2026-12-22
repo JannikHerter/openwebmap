@@ -2,6 +2,7 @@ package org.openwebmap.app.ui
 
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.rememberScrollState
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -58,6 +60,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -69,14 +72,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Lane
+import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.Progress
 import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.nav.Side
 import org.openwebmap.app.core.nav.TurnShown
@@ -143,9 +149,10 @@ fun BoxScope.NavigationOverlay(
             layersAndCredits()
         }
     }
-    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, modifier, compact, arrival) }
+    val eta = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(now + (state.remainingS * 1000).toLong()))
+    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
-        Footer(state, following, strings, locale, now, onRecenter, onVoiceMode, onStop, modifier, compact)
+        Footer(state, following, strings, locale, eta, onRecenter, onVoiceMode, onStop, modifier, compact)
     }
     when (layout) {
         PaneLayout.Sheet -> {
@@ -237,7 +244,7 @@ fun BoxScope.NavigationOverlay(
 }
 
 @Composable
-private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, modifier: Modifier, compact: Boolean, arrival: @Composable () -> Unit) {
+private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, arrival: @Composable () -> Unit) {
     val progress = state.progress
     val next = progress?.next
     Surface(modifier.testTag("navBanner"), shape = RoundedCornerShape(20.dp), color = BannerColor, contentColor = Color.White, shadowElevation = 8.dp) {
@@ -310,12 +317,16 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                 next != null && state.turnShown == TurnShown.LIVE -> Row(verticalAlignment = Alignment.CenterVertically) {
                     OwmIcon(maneuverIcon(next.type), null, size = if (compact) 36.dp else 52.dp)
                     Column(Modifier.padding(start = if (compact) 8.dp else 16.dp)) {
-                        Text(
-                            displayDistance(progress.distanceToNextM, locale),
-                            Modifier.testTag("navDistance"),
-                            fontSize = if (compact) 22.sp else 28.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                displayDistance(progress.distanceToNextM, locale),
+                                Modifier.testTag("navDistance"),
+                                fontSize = if (compact) 22.sp else 28.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Box(Modifier.weight(1f))
+                            StepsButton(state.route.maneuvers, progress, strings, locale, eta)
+                        }
                         Text(
                             tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language),
                             // read out when the instruction changes, not the distance every second
@@ -365,6 +376,56 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                             tidyInstruction(withOneLanguage(after.instruction, after.streetNames, strings.language), strings.language),
                             size = 20.dp,
                         )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Only composed with a live turn, so losing GPS, rerouting or arriving also dismisses the list. */
+@Composable
+private fun StepsButton(turns: List<Maneuver>, progress: Progress, strings: AppStrings, locale: Locale, eta: String) {
+    var open by remember { mutableStateOf(false) }
+    val title = stringResource(R.string.steps)
+    Row(
+        Modifier.testTag("navSteps").clip(CircleShape).background(Color.White.copy(alpha = 0.18f))
+            .clickable(role = Role.Button) { open = true }.padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        OwmIcon(R.drawable.ic_chevron_down, null, size = 18.dp)
+    }
+    if (!open) return
+    // NavigationSession falls back to the last maneuver when no shape index is still ahead.
+    val first = if (progress.nextIndex < 0) turns.lastIndex else progress.nextIndex
+    Dialog(onDismissRequest = { open = false }) {
+        Surface(Modifier.testTag("navItinerary"), shape = RoundedCornerShape(20.dp)) {
+            Column {
+                PanelHeader(title, onBack = { open = false }) {
+                    Text(eta, Modifier.padding(end = 8.dp).testTag("navStepsEta"), style = MaterialTheme.typography.titleMedium)
+                }
+                HorizontalDivider()
+                // Keep the row being read as earlier turns drop off, but reset on a new route.
+                key(IdentityKey(turns)) {
+                    LazyColumn(Modifier.testTag("navStepsList")) {
+                        items(turns.size - first, key = { first + it }) { offset ->
+                            val index = first + offset
+                            val turn = turns[index]
+                            // Valhalla lengths run FROM a maneuver to the next one.
+                            val distance = if (offset == 0) progress.distanceToNextM else turns[index - 1].lengthM
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OwmIcon(maneuverIcon(turn.type), null, size = 26.dp)
+                                Column(Modifier.padding(start = 16.dp)) {
+                                    Text(displayDistance(distance, locale), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+                                    Text(tidyInstruction(withOneLanguage(turn.instruction, turn.streetNames, strings.language), strings.language))
+                                }
+                            }
+                            HorizontalDivider(Modifier.padding(start = 58.dp))
+                        }
                     }
                 }
             }
@@ -491,7 +552,7 @@ private fun Footer(
     following: Boolean,
     strings: AppStrings,
     locale: Locale,
-    now: Long,
+    eta: String,
     onRecenter: () -> Unit,
     onVoiceMode: (VoiceMode) -> Unit,
     onStop: () -> Unit,
@@ -507,9 +568,8 @@ private fun Footer(
             Column(Modifier.weight(1f)) {
                 val progress = state.progress
                 if (progress != null && !state.arrived) {
-                    val arrival = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(now + (state.remainingS * 1000).toLong()))
                     // one line each, never broken inside a word (large fonts: cut off at the end)
-                    Text(arrival, Modifier.testTag("navEta"), fontSize = if (compact) 20.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    Text(eta, Modifier.testTag("navEta"), fontSize = if (compact) 20.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     Text(
                         "${formatDuration(state.remainingS, strings)} · ${displayDistance(progress.remainingM, locale)}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

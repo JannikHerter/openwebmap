@@ -104,6 +104,7 @@
   "navigation": "Navigation",
   "navigationNorthUp": "Norden immer oben",
   "simulation": "Simulierte Fahrt",
+  "navSteps": "Schritte",
   "thenLabel": "Dann",
   "rerouting": "Route wird neu berechnet…",
   "routeFromHere": "Route ab Ihrem Standort…",
