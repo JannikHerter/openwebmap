@@ -72,8 +72,8 @@ class ForegroundRequestsTest {
             // both: the router sends nothing until it has the answer, so the read waits as long as the call
             assertEquals(45_000, slow.callTimeoutMillis)
             assertEquals(45_000, slow.readTimeoutMillis)
-            // with the interactive requests' slots, not those of photos and place cards
-            assertTrue(slow.dispatcher === route.dispatcher)
+            // slots of its own: a far ride's alternatives must not hold up a search for that long
+            assertFalse(slow.dispatcher === route.dispatcher)
             val others = withContext(SlowSearch) { listOf("/api/route/optimized_route", "/api/route/trace_attributes").map { api.clientFor(it) } }
             for (usual in others + route) {
                 assertEquals(15_000, usual.callTimeoutMillis)

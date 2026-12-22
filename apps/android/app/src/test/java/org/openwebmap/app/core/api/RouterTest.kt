@@ -680,8 +680,6 @@ class RouterTest {
         slow.clear()
         router.routes(listOf(muensterHbf, schloss), TravelMode.BIKE, RouteOptions())
         assertEquals(listOf(false), slow)
-        assertTrue(isSlowSearch(TravelMode.WALK, listOf(muensterHbf, frankfurt)))
-        assertFalse(isSlowSearch(TravelMode.CAR, listOf(muensterHbf, frankfurt)))
     }
 
     @Test

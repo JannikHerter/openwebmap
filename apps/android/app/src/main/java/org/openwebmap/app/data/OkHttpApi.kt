@@ -22,6 +22,7 @@ import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
 import org.openwebmap.app.core.api.SlowSearch
 import org.openwebmap.app.core.offline.AreaRange
 import org.openwebmap.app.core.offline.AreaRanges
@@ -47,12 +48,6 @@ internal fun contentRange(header: String?): ContentRange? {
     if (end < start) return null
     return ContentRange(start, end, m.groupValues[3].toLongOrNull())
 }
-
-/**
- * How long the search for a far ride or walk may take: the router needs up to 16 s for one
- * alone, and longer while others search (web: valhalla.ts `SLOW_SEARCH_TIMEOUT_MS`).
- */
-private const val SLOW_SEARCH_TIMEOUT_S = 45L
 
 /** How long a public transport plan may take (the server's own budget, and some). */
 private const val TRANSIT_PLAN_TIMEOUT_S = 45L
@@ -526,10 +521,12 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
     /**
      * For a far ride or walk ([SlowSearch]): the router sends nothing until it has the whole
      * answer. The others' 15 s for the call, and OkHttp's 10 s for a read (the wait for the
-     * answer's first byte), would give up on routes the server finds.
+     * answer's first byte), would give up on routes the server finds. With slots of their own:
+     * a ride and its alternatives must not keep a search or a place card waiting that long.
      */
     private val slowSearches by lazy {
-        foreground.newBuilder().callTimeout(SLOW_SEARCH_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(SLOW_SEARCH_TIMEOUT_S, TimeUnit.SECONDS).build()
+        client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 })
+            .callTimeout(SLOW_SEARCH_TIMEOUT_MS, TimeUnit.MILLISECONDS).readTimeout(SLOW_SEARCH_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
     }
 
     /**

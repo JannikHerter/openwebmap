@@ -92,8 +92,15 @@ class ApiException(message: String, cause: Throwable? = null) : Exception(messag
 
 /**
  * In the context of a route request for a far ride or walk (Router.kt `isSlowSearch`): the
- * router may need longer for it than the usual deadline, so the request gets a longer one.
+ * router may need longer for it than the usual deadline, so the request gets
+ * [SLOW_SEARCH_TIMEOUT_MS].
  */
 object SlowSearch : CoroutineContext.Element, CoroutineContext.Key<SlowSearch> {
     override val key get() = this
 }
+
+/**
+ * How long the search for a far ride or walk may take: the router needs up to 16 s for one
+ * alone, and longer while others search (web: valhalla.ts `SLOW_SEARCH_TIMEOUT_MS`).
+ */
+internal const val SLOW_SEARCH_TIMEOUT_MS = 45_000L
