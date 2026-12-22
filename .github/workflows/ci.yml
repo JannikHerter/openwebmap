@@ -152,12 +152,12 @@ jobs:
         with:
           fetch-depth: 50
       # HEAD's first parent is the commit of main this builds on: for a pull request (HEAD is its
-      # merge with main) and for a merge to main. A cache step takes at most 10 keys.
+      # merge with main) and for a merge to main. A cache step takes at most 10 keys, `key` included.
       - id: main
         run: |
           {
             echo "keys<<EOF"
-            git log --first-parent -n 10 --format=perf-budgets-%H HEAD^1
+            git log --first-parent -n 9 --format=perf-budgets-%H HEAD^1
             echo EOF
           } >>"$GITHUB_OUTPUT"
       # Node runs the TypeScript directly; nothing to install (the map style has no dependencies)
