@@ -306,8 +306,15 @@ class AppContainer(
         // a region's download goes on with the app in the background: the service keeps the
         // process running (begun by a tap on the screen, from where Android allows the start)
         scope.launch {
-            offline.download.map { it != null && it.problem == null }.distinctUntilChanged().collect { running ->
+            offline.download.map { it?.showsNotification == true }.distinctUntilChanged().collect { running ->
                 if (running) org.openwebmap.app.offline.OfflineDownloadService.start(context)
+            }
+        }
+        scope.launch {
+            combine(settings.prefs, offline.installed) { prefs, regions ->
+                prefs.autoUpdateRegions && !prefs.offline && regions.isNotEmpty()
+            }.distinctUntilChanged().collect { enabled ->
+                org.openwebmap.app.offline.RegionUpdateJob.schedule(context, enabled)
             }
         }
         // a trip by car starts, or the connection comes back during one: the area around its

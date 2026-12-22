@@ -3447,6 +3447,11 @@ class AppFlowTest {
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.regionWifiOnly }
         assertFalse(org.openwebmap.app.data.Settings(app).prefs.value.regionWifiOnly)
         saveScreen("offline-downloads")
+        tap("regionUpdates")
+        compose.waitUntil(5_000) { app.container.settings.prefs.value.autoUpdateRegions }
+        saveScreen("offline-region-updates")
+        tap("regionUpdates")
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.autoUpdateRegions }
         // offline mode: kept, and said on the map (here: no region is on the phone)
         assertEquals(0, shown("offlineBadge"))
         tap(hasText(app.getString(R.string.offlineMode)))
