@@ -432,6 +432,7 @@
     <string name="walkOnly">Walk all the way: %1$s</string>
     <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>
     <string name="website">Website</string>
+    <string name="reserveTable">Reserve a table · %1$s</string>
     <string name="menuLink">Menu</string>
     <string name="admission">Admission</string>
     <string name="admissionFree">Usually free admission · OpenStreetMap</string>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { menuUrl, placeAttributes, servesFood, webUrl } from "./osmLabels.ts";
+import type { Place } from "../search/photon.ts";
+import { menuUrl, placeAttributes, reservationUrl, servesFood, webUrl } from "./osmLabels.ts";
 
 const keys = (tags: Record<string, string>) => placeAttributes(tags).map((a) => a.key);
 
@@ -28,6 +29,41 @@ describe("placeAttributes", () => {
     for (const where of ["yes", "sidewalk", "terrace", "garden", "pedestrian_zone"])
       expect(keys({ outdoor_seating: where })).toEqual(["outdoor"]);
     expect(keys({ outdoor_seating: "no" })).toEqual([]);
+  });
+});
+
+describe("reservationUrl", () => {
+  const restaurant: Place = {
+    id: "N1",
+    name: "Testlokal",
+    lngLat: [13.4, 52.5],
+    osm: { type: "node", id: 1 },
+    category: "amenity=restaurant",
+    tags: { website: "https://testlokal.example.org" },
+  };
+
+  it("takes any of the three mapped links and keeps the reservation policy", () => {
+    const url = "https://tables.example.org/book?id=123#restaurant";
+    for (const key of ["reservation:website", "website:reservation", "website:booking"]) {
+      const tags = { [key]: url, reservation: "required" };
+      expect(reservationUrl({ ...restaurant, tags })?.href).toBe(url);
+      expect(placeAttributes(tags, true).map((a) => a.key)).toEqual(["reservationRequired"]);
+    }
+    expect(placeAttributes({}, true).map((a) => a.key)).toEqual(["reservation"]);
+  });
+
+  it("never treats a homepage, a restricted booking or a hotel as a table reservation", () => {
+    const cafe = { ...restaurant, category: "amenity=cafe" };
+    const tags = { "website:booking": "https://cafe.example.org/book" };
+    expect(reservationUrl(cafe)).toBeUndefined();
+    expect(
+      reservationUrl({ ...cafe, tags: { ...tags, reservation: "members_only" } }),
+    ).toBeUndefined();
+    expect(
+      reservationUrl({ ...cafe, tags: { "website:booking": "javascript:alert(1)" } }),
+    ).toBeUndefined();
+    expect(reservationUrl({ ...cafe, tags: { ...tags, reservation: "no" } })).toBeUndefined();
+    expect(reservationUrl({ ...cafe, category: "tourism=hotel", tags })).toBeUndefined();
   });
 });
 

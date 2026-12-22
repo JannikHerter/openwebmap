@@ -420,6 +420,7 @@
     <string name="walkOnly">Helemaal lopen: %1$s</string>
     <string name="walkStepsUnchecked">Of deze looproute drempelvrij is, kon niet worden gecontroleerd.</string>
     <string name="website">Website</string>
+    <string name="reserveTable">Tafel reserveren · %1$s</string>
     <string name="menuLink">Menukaart</string>
     <string name="admission">Toegang</string>
     <string name="admissionFree">Meestal gratis toegang · OpenStreetMap</string>

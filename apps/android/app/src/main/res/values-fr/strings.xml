@@ -420,6 +420,7 @@
     <string name="walkOnly">Tout à pied : %1$s</string>
     <string name="walkStepsUnchecked">L\'accessibilité sans marches de ce trajet à pied n\'a pas pu être vérifiée.</string>
     <string name="website">Site web</string>
+    <string name="reserveTable">Réserver une table · %1$s</string>
     <string name="menuLink">Menu</string>
     <string name="admission">Entrée</string>
     <string name="admissionFree">Entrée généralement gratuite · OpenStreetMap</string>
