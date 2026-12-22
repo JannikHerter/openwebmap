@@ -630,6 +630,7 @@ private fun PlacePanel(
         val canAddMenu = place.osmId != null && place.tags.isNotEmpty() && place.tags["website:menu"] == null &&
             servesFood(place.category)
         HorizontalDivider(Modifier.padding(top = 12.dp))
+        PlaceAccessibilitySection(place, extras?.inside) { vm.showPlace(it) }
         hours?.let { value ->
             // "open now" where the hours are simple enough to work out; the value itself always
             openState(value)?.let { (open, text) ->

@@ -726,6 +726,14 @@
     <string name="editOsm">Diesen Ort auf OpenStreetMap verbessern</string>
     <string name="addPhoto">Foto auf MapComplete hinzufügen</string>
     <string name="features">Merkmale</string>
+    <string name="accessibility">Barrierefreiheit</string>
+    <string name="wheelchairYes">Rollstuhlgerecht</string>
+    <string name="wheelchairLimited">Eingeschränkt rollstuhlgerecht</string>
+    <string name="wheelchairNo">Nicht rollstuhlgerecht</string>
+    <string name="toiletAccessYes">Rollstuhlgerechtes WC</string>
+    <string name="toiletAccessLimited">WC eingeschränkt rollstuhlgerecht</string>
+    <string name="toiletAccessNo">Kein rollstuhlgerechtes WC</string>
+    <string name="accessibleToiletAt">Rollstuhlgerechtes WC bei %1$s</string>
     <string name="reportPlaceholder">z. B. „Das Café hat 2026 geschlossen“ oder „Der Weg führt weiter bis zum Fluss“</string>
     <string name="surfacePaved">Asphalt / gepflastert</string>
     <string name="surfaceCompacted">Schotter / wassergebunden</string>

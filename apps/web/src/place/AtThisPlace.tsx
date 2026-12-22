@@ -25,17 +25,9 @@ function floorText(p: Place): string | undefined {
   return t("indoorLevelN", { n: levels.join(" / ") });
 }
 
-/**
- * "At this place": the shops, cafés and services inside a mall, station, museum or airport,
- * with their floor and whether they're open; all of them by floor, each floor on the indoor map.
- */
-export function AtThisPlace({ place }: { place: Place }) {
-  const dispatch = useDispatch();
-  const map = useMap();
-  const [, setLayers] = useMapLayers();
-  const [inside, setInside] = useState<Inside | null>(null);
-  const [all, setAll] = useState(false);
-  const [open, setOpen] = useState<Map<string, OpenState>>(new Map());
+/** One request for the accessibility section and the full directory. */
+export function usePlacesInside(place: Place): Inside | null {
+  const [result, setResult] = useState<{ key: string; inside: Inside }>();
   const venue = isVenue(place);
   // the same place once its details arrive (a new object, same venue): no new request
   const key = venue
@@ -45,37 +37,56 @@ export function AtThisPlace({ place }: { place: Place }) {
   current.current = place;
 
   useEffect(() => {
-    setInside(null);
-    setAll(false);
-    setOpen(new Map());
+    setResult(undefined);
     if (!key) return;
     const controller = new AbortController();
     placesInside(current.current, controller.signal)
-      .then(async (found) => {
-        if (controller.signal.aborted || !found?.places.length) return;
-        setInside(found);
-        const states = await evaluateOpenStates(
-          found.places
-            .filter((p) => p.tags?.opening_hours)
-            .map((p) => ({
-              id: p.id,
-              value: p.tags?.opening_hours ?? "",
-              lngLat: p.lngLat,
-              region: {
-                ...(p.country ? { country: p.country } : {}),
-                ...(p.state ? { state: p.state } : {}),
-              },
-            })),
-        ).catch(() => new Map<string, OpenState>());
-        if (!controller.signal.aborted) setOpen(states);
+      .then((inside) => {
+        if (!controller.signal.aborted && inside?.places.length) setResult({ key, inside });
       })
       // no section when the search can't answer (an older geocoder, offline)
       .catch(() => {});
     return () => controller.abort();
   }, [key]);
 
-  const floors = useMemo(() => (inside ? groupByFloor(inside.places) : []), [inside]);
-  if (!inside) return null;
+  return result?.key === key ? result.inside : null;
+}
+
+/**
+ * "At this place": the shops, cafés and services inside a mall, station, museum or airport,
+ * with their floor and whether they're open; all of them by floor, each floor on the indoor map.
+ */
+export function AtThisPlace({ inside }: { inside: Inside }) {
+  const dispatch = useDispatch();
+  const map = useMap();
+  const [, setLayers] = useMapLayers();
+  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<Map<string, OpenState>>(new Map());
+  const floors = useMemo(() => groupByFloor(inside.places), [inside]);
+
+  useEffect(() => {
+    let cancelled = false;
+    evaluateOpenStates(
+      inside.places
+        .filter((p) => p.tags?.opening_hours)
+        .map((p) => ({
+          id: p.id,
+          value: p.tags?.opening_hours ?? "",
+          lngLat: p.lngLat,
+          region: {
+            ...(p.country ? { country: p.country } : {}),
+            ...(p.state ? { state: p.state } : {}),
+          },
+        })),
+    )
+      .then((states) => {
+        if (!cancelled) setOpen(states);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [inside]);
 
   /** The indoor map at this floor: around the venue, close enough for the floor picker. */
   /**

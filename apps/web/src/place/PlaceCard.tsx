@@ -25,12 +25,13 @@ import { AirQualityInfo } from "../weather/AirQualityInfo.tsx";
 import { Forecast } from "../weather/Forecast.tsx";
 import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx";
-import { AtThisPlace } from "./AtThisPlace.tsx";
+import { AtThisPlace, usePlacesInside } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, telUrl } from "./address.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
+import { PlaceAccessibility } from "./PlaceAccessibility.tsx";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
 import { PlaceTime } from "./PlaceTime.tsx";
@@ -78,21 +79,6 @@ function editUrl(place: Place): string {
 
 function normalizeUrl(url: string): string {
   return /^https?:\/\//i.test(url) ? url : `https://${url}`;
-}
-
-/** OSM wheelchair=yes|limited|no|designated → localized text (unknown values shown as-is). */
-function wheelchairLabel(value: string): string {
-  switch (value) {
-    case "yes":
-    case "designated":
-      return t("yes");
-    case "limited":
-      return t("limited");
-    case "no":
-      return t("no");
-    default:
-      return value;
-  }
 }
 
 /** A small button that copies `text`; "Copied" next to it for a moment (and to screen readers). */
@@ -217,6 +203,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const plusCode = plusCodeOf(place.lngLat);
 
   const media = usePlaceMedia(place);
+  const inside = usePlacesInside(place);
   const addPhoto = addPhotoUrl(place);
   const address = cardAddress(place, media?.contact);
   const phones = cardPhones(place, media?.contact);
@@ -366,6 +353,9 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       ) : null}
 
       {isTransitStop(place) ? <Departures lngLat={place.lngLat} cardName={place.name} /> : null}
+
+      {/* (SavedDetails, its sibling, has the bare id as key) */}
+      <PlaceAccessibility key={`access-${place.id}`} place={place} inside={inside} />
 
       {media?.description ? (
         <p className="place-description">
@@ -529,17 +519,9 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
             </a>
           </li>
         ) : null}
-        {tags.wheelchair ? (
-          <li>
-            <Icon name="wheelchair" />
-            <span>
-              {t("wheelchair")}: {wheelchairLabel(tags.wheelchair)}
-            </span>
-          </li>
-        ) : null}
       </ul>
 
-      <AtThisPlace place={place} />
+      {inside ? <AtThisPlace inside={inside} /> : null}
 
       <PlaceReviews place={place} />
 
