@@ -34,6 +34,7 @@ data class Prefs(
     val deviceColors: Boolean = false,
     val baseLayer: BaseLayer = BaseLayer.MAP,
     val showTraffic: Boolean = true,
+    val alwaysShowScale: Boolean = false,
     /** The rain radar over the map (DWD). */
     val radar: Boolean = false,
     /** Relief, contour lines, routes, indoor maps and the year of the aerial photos. */
@@ -178,6 +179,7 @@ class Settings(context: Context) {
             deviceColors = store.getBoolean("deviceColors", false),
             baseLayer = enumOr(store.getString("baseLayer", null), BaseLayer.MAP),
             showTraffic = store.getBoolean("showTraffic", true),
+            alwaysShowScale = store.getBoolean("alwaysShowScale", false),
             radar = store.getBoolean("radar", false),
             layers = store.getString("mapLayers", null)?.let { runCatching { Json.decodeFromString<MapLayers>(it) }.getOrNull() }?.checked() ?: MapLayers(),
             voiceMuted = store.getBoolean("voiceMuted", false),
@@ -224,6 +226,7 @@ class Settings(context: Context) {
             putBoolean("deviceColors", p.deviceColors)
             putString("baseLayer", p.baseLayer.name)
             putBoolean("showTraffic", p.showTraffic)
+            putBoolean("alwaysShowScale", p.alwaysShowScale)
             putBoolean("radar", p.radar)
             putString("mapLayers", Json.encodeToString(p.layers))
             putBoolean("voiceMuted", p.voiceMuted)

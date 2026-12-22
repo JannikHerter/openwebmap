@@ -156,7 +156,7 @@ jobs:
       # on every run (app/build.gradle.kts). The -D: a download Central refuses with 429 (Too
       # Many Requests) is tried 6 times over ~2.5 min instead of 3 times over 3 s, as in
       # android-ui.yml (Gradle's ErrorHandlingModuleComponentRepository reads them).
-      - run: ./gradlew :app:lintDebug :app:testDebugUnitTest --rerun :app:assembleDebug :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
+      - run: ./gradlew :app:lintDebug :app:testDebugUnitTest --rerun :app:assembleDebug ${{ github.event_name == 'push' && ':app:assembleDebugAndroidTest' || '' }} :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
         if: steps.changed.outputs.skip != 'true'
         working-directory: apps/android
       # the screens as the UI tests on the JVM saw them (docs/android.md#where-a-ui-test-runs)

@@ -17,7 +17,7 @@ scripts/data/download.sh lez     # ~1.5 min; also part of update-region.sh (step
 
 | Country | Source | Licence | Notes |
 |---|---|---|---|
-| DE, BE, LU | OpenStreetMap `boundary=low_emission_zone` (from the merged region extract, osmium in a container) | ODbL | German Umweltzonen: green sticker required (motorcycles exempt). Belgian LEZ (Antwerpen, Gent, Brussel) with `motor_vehicle:conditional` rules, see [below](#euro-classes-for-cars). Zones tagged only with `hgv:conditional` / `low_emission_zone=hgv` count as goods-vehicle zones. LU has no LEZ. |
+| DE, BE, LU | OpenStreetMap `boundary=low_emission_zone` (from the merged region extract, osmium in a container) | ODbL | German Umweltzonen: green sticker required (motorcycles exempt). Belgian LEZ (Antwerpen, Gent, Brussel) with `motor_vehicle:conditional` rules, see [below](#euro-classes-for-cars). Zones that restrict only goods vehicles (`hgv` / `goods`, plain like `hgv=delivery` or `:conditional`, or `low_emission_zone=hgv`) count as goods-vehicle zones. LU has no LEZ. |
 | NL | [NDW emission zones API](https://docs.ndw.nu/en/producten/emissiezones/) `https://data.ndw.nu/api/rest/static-road-data/emission-zones/v1/map` (GeoJSON, no key) | CC0 | Official: environmental zones (milieuzones) and the 2025+ zero-emission zones (vans and trucks), with `validFrom`/`validTo`. OSM's Dutch zones are dropped in favour of NDW. |
 
 Normalisation (shared by the build script and the app): `packages/shared/src/lez.ts`. The app

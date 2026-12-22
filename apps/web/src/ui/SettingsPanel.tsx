@@ -173,6 +173,7 @@ function legalPage(page: "legal-notice" | "privacy"): string {
 export function SettingsPanel() {
   const current = languagePreference();
   const [detail, setDetail] = useMapDetail();
+  const [alwaysShowScale, setAlwaysShowScale] = useStored("always-show-scale", true);
   const [theme, setTheme] = useTheme();
   const [voiceMode, setVoiceMode] = useVoiceMode();
   const [northUp, setNorthUp] = useStored("navigation-north-up", false);
@@ -249,6 +250,20 @@ export function SettingsPanel() {
         {detail === "auto" && usesSoftwareRendering() ? (
           <p className="dialog-note">{t("softwareRendering")}</p>
         ) : null}
+      </fieldset>
+      <fieldset className="settings-group">
+        <legend>{t("mapScale")}</legend>
+        {[true, false].map((always) => (
+          <label key={String(always)} className="settings-option">
+            <input
+              type="radio"
+              name="map-scale"
+              checked={alwaysShowScale === always}
+              onChange={() => setAlwaysShowScale(always)}
+            />
+            <span>{t(always ? "mapScaleAlways" : "mapScaleZoom")}</span>
+          </label>
+        ))}
       </fieldset>
       <fieldset className="settings-group">
         <legend>{t("voiceGuidance")}</legend>

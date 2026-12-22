@@ -136,6 +136,8 @@
     <string name="languageSystem">Change in the system settings</string>
     <string name="lastKnownTurn">At the last position, next: %1$s</string>
     <string name="layerSatellite">Satellite</string>
+    <string name="alwaysShowScale">Always show map scale</string>
+    <string name="alwaysShowScaleHint">When off, the scale appears briefly when you zoom.</string>
     <string name="layerTraffic">Live traffic</string>
     <string name="layers">Map layers</string>
     <string name="leaveNow">Leave now</string>

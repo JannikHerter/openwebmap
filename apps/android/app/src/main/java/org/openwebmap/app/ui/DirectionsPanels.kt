@@ -124,7 +124,6 @@ import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CarFuel
-import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.ElevationProfile
@@ -578,11 +577,16 @@ internal val Vehicle.label: Int
  * `MissedStop`). Say so; on a hike below the highest grade, its limit may be why.
  */
 @Composable
-private fun MissedStopLine(route: Route, stops: List<Place>, hike: Boolean, locale: Locale) {
+private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Locale) {
     if (route.mode == TravelMode.CAR) return
-    // a round trip's stops are points on a circle: any path near them will do
+    // Keep slot zero for "Your location" and each generated round-trip point in its slot.
     val roundTripPoint = stringResource(R.string.roundTripPoint)
-    val missed = missedStop(route, stops.map { if (it.isPin && it.name == roundTripPoint) null else it.lngLat }) ?: return
+    val stops = buildList {
+        add(ui.from?.lngLat ?: ui.routesFrom)
+        for (stop in ui.via) add(if (stop.isPin && stop.name == roundTripPoint) null else stop.lngLat)
+        add(ui.to?.lngLat)
+    }
+    val missed = missedStop(route, stops) ?: return
     val distance = displayDistance(missed.meters, locale)
     val text = when (missed.index) {
         0 -> stringResource(R.string.routeStartsFar, distance)
@@ -1080,7 +1084,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             ui.ev?.takeIf { it.route === route }?.let { EvStops(vm, it, ui.via.size, o.evRangeKm, strings, locale) }
             MissedStopLine(
                 route,
-                listOfNotNull(ui.from) + ui.via + listOfNotNull(ui.to),
+                ui,
                 hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE && o.hikeDifficulty < SAC_LEVELS.last,
                 locale,
             )

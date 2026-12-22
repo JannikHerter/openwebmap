@@ -152,12 +152,18 @@ export function fromOsm(f: InFeature): LezFeature | undefined {
   if (sign.startsWith("NL:") || /^milieuzone\b/i.test(name)) return undefined;
   const german =
     p.access === "green_sticker_germany" || /umweltzone/i.test(name) || sign.startsWith("DE:270");
-  const allVehicles = german || p["motor_vehicle:conditional"] !== undefined || p.access === "yes";
-  const goodsOnly =
-    !allVehicles &&
-    (p.low_emission_zone === "hgv" ||
-      p["hgv:conditional"] !== undefined ||
-      p["goods:conditional"] !== undefined);
+  // a rule for one of these modes: conditional, or a plain value like hgv=delivery or hgv=no
+  const restricts = (...modes: string[]) =>
+    modes.some((mode) => {
+      const value = str(p[mode]);
+      return (
+        p[`${mode}:conditional`] !== undefined ||
+        (value !== undefined && !["yes", "designated", "permissive"].includes(value))
+      );
+    });
+  const allVehicles =
+    german || p.access === "yes" || restricts("access", "vehicle", "motor_vehicle", "motorcar");
+  const goodsOnly = !allVehicles && (p.low_emission_zone === "hgv" || restricts("hgv", "goods"));
   const props: LezProperties = {
     name,
     kind: "environmental",
