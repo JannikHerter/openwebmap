@@ -687,6 +687,8 @@
   "androidAppHint": "Karten, Routen und Navigation, auch offline und mit Android Auto. Für Android 8.0 oder neuer; der Download kommt von GitHub.",
   "androidDownload": "App herunterladen (APK)",
   "yourData": "Ihre Daten",
+  "rememberRecent": "Zuletzt gesuchte Orte merken",
+  "rememberRecentHint": "Orte, die Sie in der Suche auswählen, in diesem Browser speichern. Beim Ausschalten bleiben bisherige Einträge erhalten.",
   "dataHint": "Gespeicherte Orte liegen nur in diesem Browser. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen.",
   "exportGeoJSON": "Gespeicherte Orte exportieren (GeoJSON)",
   "exportGPX": "Gespeicherte Orte exportieren (GPX)",

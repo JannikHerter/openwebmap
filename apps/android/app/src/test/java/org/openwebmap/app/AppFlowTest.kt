@@ -566,6 +566,29 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun pausingRecentPlacesKeepsEarlierEntriesAndStillLetsYouSave() {
+        val dom = Place("node/2", "Kölner Dom", LngLat(6.9583, 50.9413))
+        val places = app.container.places
+        places.update { it.copy(recent = listOf(dom)) }
+        app.container.settings.update { it.copy(simulate = true) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap(hasText(app.getString(R.string.rememberRecent)))
+        assertFalse(Settings(app).prefs.value.rememberRecent)
+        pressBack()
+        waitForTag("searchBar")
+
+        searchAndChoose("Rudolfplatz")
+        tap("saveButton")
+        compose.waitUntil(5_000) { places.places.value.saved.singleOrNull()?.place?.name == "Rudolfplatz" }
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("startButton")
+        waitForTag("navFooter")
+        assertEquals(listOf(dom), places.places.value.recent)
+    }
+
+    @Test
     fun aPlusCodeInSearchIsASpotWhoseCardShowsTheCode() {
         launch()
         // a short code alone needs a spot to be near: the map's, once it has drawn

@@ -652,6 +652,8 @@
     <string name="liveSendLink">Envoyer le lien</string>
     <string name="liveOtherServer">Cette position en direct est partagée via un autre serveur que celui de cette application.</string>
     <string name="yourData">Vos données</string>
+    <string name="rememberRecent">Mémoriser les lieux récents</string>
+    <string name="rememberRecentHint">Conserver sur cet appareil les lieux choisis dans les résultats de recherche et les destinations de navigation. Désactiver cette option conserve les entrées précédentes.</string>
     <string name="dataHint">Les lieux enregistrés ne sont stockés que sur ce téléphone. Exportez-les comme sauvegarde ou pour les déplacer vers un autre appareil ou une autre application.</string>
     <string name="exportGeoJSON">Exporter les lieux enregistrés (GeoJSON)</string>
     <string name="exportGPX">Exporter les lieux enregistrés (GPX)</string>
