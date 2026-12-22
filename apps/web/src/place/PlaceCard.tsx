@@ -8,7 +8,7 @@ import { language, t } from "../lib/i18n.ts";
 import { isBuilding } from "../map/house.ts";
 import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
-import type { Place } from "../search/photon.ts";
+import { cardLocalName, type Place } from "../search/photon.ts";
 import { plusCodeOf } from "../search/plusCode.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { StreetViewer } from "../street/StreetViewer.tsx";
@@ -211,6 +211,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const inside = usePlacesInside(place);
   const addPhoto = addPhotoUrl(place);
   const address = cardAddress(place, media?.contact);
+  const localName = !place.isPin && cardLocalName(place);
   const phones = cardPhones(place, media?.contact);
   const attributes = placeAttributes(tags);
   const email = tags.email ?? tags["contact:email"];
@@ -241,6 +242,11 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
           <h2 ref={heading} tabIndex={-1}>
             {place.isPin ? t("droppedPin") : place.name}
           </h2>
+          {localName ? (
+            <p>
+              <bdi>{localName}</bdi>
+            </p>
+          ) : null}
           {subtitle ? <p className="muted">{subtitle}</p> : null}
           {place.isPin ? (
             <>

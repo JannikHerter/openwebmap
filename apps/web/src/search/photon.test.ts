@@ -3,6 +3,7 @@ import type { LngLat } from "../lib/geo.ts";
 import {
   brandMatch,
   brandWords,
+  cardLocalName,
   chainLeads,
   firstSettlement,
   hasCachedSearch,
@@ -20,6 +21,14 @@ const place = (id: string, name: string, kind: string): Place => ({
   name,
   kind,
   lngLat: [0, 0],
+});
+
+it("compares the local name with the title on the card, including a shared link's title", () => {
+  const zoo = { ...place("W9393789", "Berlin Zoo", "house"), localName: "Zoo Berlin" };
+  expect(cardLocalName(zoo)).toBe("Zoo Berlin");
+  expect(cardLocalName({ ...zoo, name: " ZOO  berlin " })).toBeUndefined();
+  expect(cardLocalName({ ...zoo, name: "Zurich", localName: "Zürich" })).toBeUndefined();
+  expect(cardLocalName({ ...zoo, localName: " " })).toBeUndefined();
 });
 
 describe("mergeResults (search bias)", () => {

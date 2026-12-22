@@ -7,6 +7,8 @@ import { language, t } from "../lib/i18n.ts";
 export interface Place {
   id: string;
   name: string;
+  /** The map's own name alongside a translation or a shared link's title. */
+  localName?: string;
   lngLat: LngLat;
   /** One-line address / context, e.g. "Hauptstraße 5, 10115 Berlin". */
   address?: string;
@@ -45,6 +47,7 @@ interface PhotonProperties {
   osm_value?: string;
   type?: string;
   name?: string;
+  local_name?: string;
   housenumber?: string;
   street?: string;
   postcode?: string;
@@ -124,6 +127,8 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
     name,
     lngLat: f.geometry.coordinates,
   };
+  const localName = p.local_name ?? p.extra?.name;
+  if (localName) place.localName = localName;
   const address = formatAddress(p);
   if (address) place.address = address;
   const addr = {
@@ -164,6 +169,13 @@ const normalize = (s: string) =>
     .toLocaleLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "");
+
+/** A shared link can keep its own title when the geocoder fills in the details. */
+export function cardLocalName(place: Place): string | undefined {
+  const local = tidyName(place.localName ?? "");
+  const key = (name: string) => normalize(name).replace(/\s+/g, " ");
+  return local && key(local) !== key(tidyName(place.name)) ? local : undefined;
+}
 
 /** `q` as whole word(s) in `text` (both normalized): "kolner zoo" has "zoo", "zoobrucke" not. */
 function wholeWord(text: string, q: string): boolean {
