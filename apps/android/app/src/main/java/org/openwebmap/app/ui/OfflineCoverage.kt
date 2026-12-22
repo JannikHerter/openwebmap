@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -27,18 +28,22 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.core.view.doOnLayout
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.openwebmap.app.OwmApp
@@ -57,6 +62,15 @@ import org.openwebmap.app.map.startMapLibre
 internal fun OfflineCoverage(region: OfflineRegion, dark: Boolean, language: String, close: () -> Unit) {
     val title = if (region.isArea) stringResource(R.string.routeArea) else region.displayName(language)
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        SideEffect {
+            // A dialog has a window of its own, with white bar icons unless told otherwise.
+            val window = (view.parent as DialogWindowProvider).window
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
         Surface(Modifier.fillMaxSize().testTag("coverageDialog")) {
             Column(Modifier.safeDrawingPadding()) {
                 PanelHeader(title, onBack = close) { MapCreditsButton(satellite = false) }
@@ -89,7 +103,8 @@ private fun CoverageMap(boxes: List<BBox>, json: String) {
     var coverage by remember { mutableStateOf<Path?>(null) }
     val view = remember {
         startMapLibre(context, (context.applicationContext as OwmApp).container.mapHttp)
-        MapView(context).apply {
+        // The default SurfaceView stays blank here if an accessibility service reads the dialog as it opens.
+        MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(true)).apply {
             onCreate(null)
             contentDescription = label
             getMapAsync { map ->
