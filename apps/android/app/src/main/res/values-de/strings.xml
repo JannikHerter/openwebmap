@@ -124,6 +124,8 @@
     <string name="languageSystem">In den Systemeinstellungen ändern</string>
     <string name="lastKnownTurn">An der letzten Position als Nächstes: %1$s</string>
     <string name="layerSatellite">Satellit</string>
+    <string name="alwaysShowScale">Kartenmaßstab immer anzeigen</string>
+    <string name="alwaysShowScaleHint">Wenn ausgeschaltet, erscheint der Maßstab kurz beim Zoomen.</string>
     <string name="layerTraffic">Live-Verkehr</string>
     <string name="layers">Kartenebenen</string>
     <string name="leaveNow">Jetzt los</string>
@@ -325,6 +327,11 @@
     <string name="fewerTransfers">Weniger Umstiege</string>
     <string name="regionalOnlyNote">Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.</string>
     <string name="steps">Schritte</string>
+    <string name="previewStep">Auf der Karte ansehen</string>
+    <string name="stepNumber">Schritt %1$d von %2$d</string>
+    <string name="previousStep">Vorheriger Schritt</string>
+    <string name="nextStep">Nächster Schritt</string>
+    <string name="stepLength">%1$s weiter</string>
     <string name="stopNavigation">Beenden</string>
     <string name="stopNumber">Zwischenstopp %1$s</string>
     <string name="stopReached">Zwischenziel erreicht: %1$s</string>
@@ -646,6 +653,8 @@
     <string name="liveSendLink">Link senden</string>
     <string name="liveOtherServer">Dieser Live-Standort wird über einen anderen Server geteilt als den dieser App.</string>
     <string name="yourData">Ihre Daten</string>
+    <string name="rememberRecent">Zuletzt gesuchte Orte merken</string>
+    <string name="rememberRecentHint">Orte auf diesem Gerät speichern, die Sie in der Suche auswählen oder zu denen Sie navigieren. Beim Ausschalten bleiben bisherige Einträge erhalten.</string>
     <string name="dataHint">Gespeicherte Orte liegen nur auf diesem Telefon. Exportieren Sie sie als Sicherung oder um sie auf ein anderes Gerät oder in eine andere App zu übertragen.</string>
     <string name="exportGeoJSON">Gespeicherte Orte exportieren (GeoJSON)</string>
     <string name="exportGPX">Gespeicherte Orte exportieren (GPX)</string>
@@ -904,6 +913,8 @@
     <string name="streetPhotosHint">Blaue Linien zeigen, wo es Straßenfotos gibt: Tippen Sie auf eine, um sich umzusehen.</string>
     <string name="layerContours">Höhenlinien</string>
     <string name="noTrafficDelay">Keine Verzögerungen aus Live-Verkehrsdaten bekannt</string>
+    <string name="avoidsAClosure">Umfährt eine Straßensperrung</string>
+    <string name="avoidsClosure">Umfährt eine Sperrung auf %1$s</string>
     <string name="trafficPartlyUnknown">Für einen Teil dieser Route gibt es keine Live-Verkehrsdaten.</string>
     <string name="transitNotInBelgium">Öffentlicher Verkehr in Belgien ist noch nicht verfügbar: die Fahrpläne fehlen in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgische Busse, Straßenbahnen und Züge sind noch nicht enthalten: hier stehen nur grenzüberschreitende Züge.</string>

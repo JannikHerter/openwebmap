@@ -66,6 +66,10 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         SwitchRow(stringResource(R.string.layerSatellite), prefs.baseLayer == BaseLayer.SATELLITE) {
             vm.setBaseLayer(if (it) BaseLayer.SATELLITE else BaseLayer.MAP)
         }
+        SwitchRow(
+            stringResource(R.string.alwaysShowScale), prefs.alwaysShowScale, Modifier.testTag("alwaysShowScale"),
+            hint = stringResource(R.string.alwaysShowScaleHint), onChange = vm::setAlwaysShowScale,
+        )
 
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = vm::openOffline).heightIn(min = 52.dp)
@@ -119,6 +123,10 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         Title(stringResource(R.string.timeline))
         TimelineSettings(vm, prefs, requestLocation)
         Title(stringResource(R.string.yourData))
+        SwitchRow(
+            stringResource(R.string.rememberRecent), prefs.rememberRecent,
+            hint = stringResource(R.string.rememberRecentHint), onChange = vm::setRememberRecent,
+        )
         DataSettings(vm)
 
         Title(stringResource(R.string.theme))

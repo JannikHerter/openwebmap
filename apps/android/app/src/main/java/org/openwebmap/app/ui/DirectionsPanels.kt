@@ -124,7 +124,6 @@ import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CarFuel
-import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.ElevationProfile
@@ -137,6 +136,7 @@ import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.energyEstimate
 import org.openwebmap.app.core.model.trafficSummary
 import org.openwebmap.app.core.text.AppStrings
+import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.data.Prefs
@@ -578,11 +578,16 @@ internal val Vehicle.label: Int
  * `MissedStop`). Say so; on a hike below the highest grade, its limit may be why.
  */
 @Composable
-private fun MissedStopLine(route: Route, stops: List<Place>, hike: Boolean, locale: Locale) {
+private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Locale) {
     if (route.mode == TravelMode.CAR) return
-    // a round trip's stops are points on a circle: any path near them will do
+    // Keep slot zero for "Your location" and each generated round-trip point in its slot.
     val roundTripPoint = stringResource(R.string.roundTripPoint)
-    val missed = missedStop(route, stops.map { if (it.isPin && it.name == roundTripPoint) null else it.lngLat }) ?: return
+    val stops = buildList {
+        add(ui.from?.lngLat ?: ui.routesFrom)
+        for (stop in ui.via) add(if (stop.isPin && stop.name == roundTripPoint) null else stop.lngLat)
+        add(ui.to?.lngLat)
+    }
+    val missed = missedStop(route, stops) ?: return
     val distance = displayDistance(missed.meters, locale)
     val text = when (missed.index) {
         0 -> stringResource(R.string.routeStartsFar, distance)
@@ -1078,7 +1083,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             ui.ev?.takeIf { it.route === route }?.let { EvStops(vm, it, ui.via.size, o.evRangeKm, strings, locale) }
             MissedStopLine(
                 route,
-                listOfNotNull(ui.from) + ui.via + listOfNotNull(ui.to),
+                ui,
                 hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE && o.hikeDifficulty < SAC_LEVELS.last,
                 locale,
             )
@@ -1268,6 +1273,14 @@ private fun RouteCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            route.avoidedClosure?.let {
+                Text(
+                    avoidedClosureText(it),
+                    Modifier.testTag("avoidedClosure"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             // computed on the phone: nothing known of the traffic
             if (!route.onPhone) {
                 when (traffic) {
@@ -1277,7 +1290,7 @@ private fun RouteCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    TrafficSummary.NoDelay -> Text(
+                    TrafficSummary.NoDelay -> if (route.avoidedClosure == null) Text(
                         stringResource(R.string.noTrafficDelay),
                         Modifier.testTag("noTrafficDelay"),
                         style = MaterialTheme.typography.bodyMedium,
@@ -1501,6 +1514,14 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
 internal fun distinctPlanned(planned: List<TrafficEvent>, strings: AppStrings): List<TrafficEvent> =
     planned.distinctBy { "${eventTitle(it, strings)}|${it.direction.orEmpty()}|${it.endsAt.orEmpty()}" }
 
+@Composable
+private fun avoidedClosureText(event: TrafficEvent): String {
+    val road = event.road?.takeIf { it.isNotBlank() }
+    val label = if (road == null) stringResource(R.string.avoidsAClosure) else stringResource(R.string.avoidsClosure, road)
+    val cause = event.cause?.let(::eventCause) ?: return label
+    return "$label · ${stringResource(causeLabel(cause))}"
+}
+
 /** One line of the footer: shown short, said in full. */
 private data class FooterNote(val icon: Int, val text: String, val said: String, val serious: Boolean)
 
@@ -1573,7 +1594,10 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
                 serious = false,
             )
         }
-        null -> null
+        null -> route.avoidedClosure?.let {
+            val text = avoidedClosureText(it)
+            FooterNote(R.drawable.ic_route, text, text, serious = false)
+        }
     }
     // (the zones and reports come a moment after the route: faded in, not jumping in)
     var shown by remember { mutableStateOf(note) }

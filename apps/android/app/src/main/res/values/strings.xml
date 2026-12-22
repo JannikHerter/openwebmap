@@ -136,6 +136,8 @@
     <string name="languageSystem">Change in the system settings</string>
     <string name="lastKnownTurn">At the last position, next: %1$s</string>
     <string name="layerSatellite">Satellite</string>
+    <string name="alwaysShowScale">Always show map scale</string>
+    <string name="alwaysShowScaleHint">When off, the scale appears briefly when you zoom.</string>
     <string name="layerTraffic">Live traffic</string>
     <string name="layers">Map layers</string>
     <string name="leaveNow">Leave now</string>
@@ -337,6 +339,11 @@
     <string name="fewerTransfers">Fewer transfers</string>
     <string name="regionalOnlyNote">No ICE, IC/EC, night trains or long-distance buses, e.g. for the Deutschlandticket. Which trains count comes from the timetables: check your ticket\'s conditions.</string>
     <string name="steps">Steps</string>
+    <string name="previewStep">Preview on map</string>
+    <string name="stepNumber">Step %1$d of %2$d</string>
+    <string name="previousStep">Previous step</string>
+    <string name="nextStep">Next step</string>
+    <string name="stepLength">Continue for %1$s</string>
     <string name="stopNavigation">End</string>
     <string name="stopNumber">Stop %1$s</string>
     <string name="stopReached">Stop reached: %1$s</string>
@@ -658,6 +665,8 @@
     <string name="liveSendLink">Send link</string>
     <string name="liveOtherServer">This live location is shared through another server than this app’s.</string>
     <string name="yourData">Your data</string>
+    <string name="rememberRecent">Remember recent places</string>
+    <string name="rememberRecentHint">Keep a list on this device of places you choose in search or navigate to. Turning this off keeps earlier entries.</string>
     <string name="dataHint">Saved places only live on this phone. Export them as a backup or to move them to another device or app.</string>
     <string name="exportGeoJSON">Export saved places (GeoJSON)</string>
     <string name="exportGPX">Export saved places (GPX)</string>
@@ -917,6 +926,8 @@
     <string name="streetPhotosHint">Blue lines show where there are street photos: tap one to look around.</string>
     <string name="layerContours">Contour lines</string>
     <string name="noTrafficDelay">No delays known from live traffic data</string>
+    <string name="avoidsAClosure">Avoids a road closure</string>
+    <string name="avoidsClosure">Avoids a closure on %1$s</string>
     <string name="trafficPartlyUnknown">No live traffic data for part of this route.</string>
     <string name="transitNotInBelgium">Public transport in Belgium is not available yet: its timetables are not in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgian buses, trams and trains aren\'t included yet: only cross-border trains are shown here.</string>

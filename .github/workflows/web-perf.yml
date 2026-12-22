@@ -87,7 +87,10 @@ jobs:
           mv apps/web/dist "$RUNNER_TEMP/dist-a"
           # A/A: a second build of the same commit
           if [[ -n "$AA" ]]; then pnpm --filter @openwebmap/web build && mv apps/web/dist "$RUNNER_TEMP/dist-b"; fi
-      - run: pnpm --filter @openwebmap/web exec playwright install --with-deps chromium
+      # without Microsoft's apt source, like the e2e job (web-e2e.yml)
+      - run: |
+          grep -rlF packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm
+          pnpm --filter @openwebmap/web exec playwright install --with-deps chromium
       # the same fonts as the e2e job (web-e2e.yml)
       - run: |
           sudo apt-get install -y --no-install-recommends fonts-noto-core

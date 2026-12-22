@@ -223,6 +223,50 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun mapScaleFollowsLatitudeZoomAndUnitsAboveADroppedPinCard() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap("alwaysShowScale")
+        assertTrue(Settings(app).prefs.value.alwaysShowScale)
+        pressBack()
+        waitForTag("mapScale")
+
+        fun move(latitude: Double, zoom: Double) = onMap { map, _ ->
+            val target = org.maplibre.android.geometry.LatLng(latitude, 11.57543)
+            map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(target, zoom))
+        }
+        fun expectMark(label: String) = compose.waitUntil(20_000) {
+            compose.onNodeWithText(label).isDisplayed()
+        }
+        move(0.0, 16.0)
+        expectMark("100 m")
+        move(48.137, 16.0)
+        expectMark("50 m")
+        // One unit at a time, the one chosen for distances.
+        compose.onNodeWithText("200 ft").assertDoesNotExist()
+        fun choose(units: DistanceUnits) = scenario!!.onActivity {
+            ViewModelProvider(it)[AppViewModel::class.java].setDistanceUnits(units)
+        }
+        choose(DistanceUnits.MILES)
+        expectMark("200 ft")
+        compose.onNodeWithText("50 m").assertDoesNotExist()
+        choose(DistanceUnits.KILOMETRES)
+        move(48.137, 17.0)
+        expectMark("20 m")
+        scenario!!.onActivity {
+            ViewModelProvider(it)[AppViewModel::class.java].onMapLongPress(LngLat(11.57543, 48.137))
+        }
+        waitForText(app.getString(R.string.droppedPin))
+        compose.waitUntil(10_000) {
+            val bar = compose.onNodeWithTag("mapScale").fetchSemanticsNode().boundsInRoot
+            val panel = compose.onNodeWithTag("panel").fetchSemanticsNode().boundsInRoot
+            !bar.overlaps(panel)
+        }
+        compose.onNodeWithText("20 m").assertIsDisplayed()
+        saveScreen("map-scale")
+    }
+
+    @Test
     fun settingsChangeTheAccentColour() {
         // the light scheme, whatever the device's: the colours below are its
         app.container.settings.update { it.copy(theme = ThemeChoice.LIGHT) }
@@ -526,6 +570,29 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun pausingRecentPlacesKeepsEarlierEntriesAndStillLetsYouSave() {
+        val dom = Place("node/2", "Kölner Dom", LngLat(6.9583, 50.9413))
+        val places = app.container.places
+        places.update { it.copy(recent = listOf(dom)) }
+        app.container.settings.update { it.copy(simulate = true) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap(hasText(app.getString(R.string.rememberRecent)))
+        assertFalse(Settings(app).prefs.value.rememberRecent)
+        pressBack()
+        waitForTag("searchBar")
+
+        searchAndChoose("Rudolfplatz")
+        tap("saveButton")
+        compose.waitUntil(5_000) { places.places.value.saved.singleOrNull()?.place?.name == "Rudolfplatz" }
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("startButton")
+        waitForTag("navFooter")
+        assertEquals(listOf(dom), places.places.value.recent)
+    }
+
+    @Test
     fun aPlusCodeInSearchIsASpotWhoseCardShowsTheCode() {
         launch()
         // a short code alone needs a spot to be near: the map's, once it has drawn
@@ -701,6 +768,49 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun previewTurnsFromSteps() {
+        val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        tap("stepsButton")
+        waitForTag("steps")
+        val model = vm()
+        val route = model.ui.value.route!!
+        fun checkTurn(index: Int, road: String) {
+            val at = route.shape[route.maneuvers[index].beginShapeIndex]
+            compose.onNodeWithText(road, substring = true).assertIsDisplayed()
+            compose.waitUntil(15_000) {
+                onMap { map, _ ->
+                    val target = map.cameraPosition.target ?: return@onMap false
+                    map.cameraPosition.zoom >= 17 && distanceM(at, LngLat(target.longitude, target.latitude)) < 1
+                }
+            }
+            // (that its marker is drawn there: AppDeviceTest.aTurnPreviewedFromStepsIsMarkedOnTheMap)
+            val turn = onMap { map, _ -> map.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(at.lat, at.lon)) }
+            val panel = compose.onNodeWithTag("stepPreview").fetchSemanticsNode().boundsInWindow
+            assertFalse("the panel covers the turn: $turn in $panel", panel.contains(Offset(turn.x, turn.y)))
+        }
+        tap(hasText("Komödienstraße", substring = true))
+        waitForTag("stepPreview")
+        checkTurn(1, "Komödienstraße")
+        compose.onNodeWithText(app.getString(R.string.stepLength, "20 m")).assertIsDisplayed()
+        saveScreen("turn-preview")
+        tap(hasContentDescription(app.getString(R.string.nextStep)))
+        checkTurn(2, "Tunisstraße")
+        tap("streetChip")
+        waitForTag("streetNone")
+        assertEquals(route.shape[route.maneuvers[2].beginShapeIndex], model.ui.value.street?.at)
+        // Not the back key: the viewer's window may not have the focus yet.
+        compose.onNodeWithContentDescription(app.getString(R.string.close)).performClick()
+        waitForTag("stepPreview")
+        pressBack()
+        waitForTag("steps")
+        compose.onNodeWithText("Komödienstraße", substring = true).assertIsDisplayed()
+        pressBack()
+        waitForTag("startButton")
+        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom <= 16 } }
+    }
+
+    @Test
     fun planFromTheMapBeforeChoosingADestination() {
         launch()
         compose.onNodeWithTag("locate").performClick()
@@ -781,6 +891,27 @@ open class AppFlowTest : AppTest() {
         assertEquals(other, vm.ui.value.selectedRoute)
         scenario!!.onActivity { vm.setCollapsed(true) }
         saveScreen("route-times")
+    }
+
+    @Test
+    @RecordedOnly("compares the recorded drive with a closed road")
+    fun directionsExplainAClosureEvenWhenTheDetourCostsNoTime() {
+        val line = org.openwebmap.app.core.geo.encodePolyline(
+            listOf(COLOGNE, LngLat(6.955, 50.945), LngLat(6.945, 50.945), TRAM_STOP), 6,
+        )
+        fakeHttp().withoutClosures = """{"trip":{"summary":{"length":2,"time":402},"legs":[{"shape":${org.json.JSONObject.quote(line)}}]}}"""
+        fakeHttp().comparisonClosures = """{"features":[{"properties":{"id":"a","kind":"closure","active":true,
+            "blocking":true,"road":"K1","cause":"constructionWork"},
+            "geometry":{"type":"LineString","coordinates":[[6.954,50.945],[6.946,50.945]]}}]}"""
+        launch()
+        val vm = vm()
+        scenario!!.onActivity { vm.directionsTo(Place("test", "Rudolfplatz", TRAM_STOP)) }
+        val text = app.getString(R.string.avoidsClosure, "K1") + " · " + app.getString(R.string.causeConstruction)
+        // The card's top can be visible while the phone sheet clips its last line.
+        waitForTag("avoidedClosure")
+        scrollToInSheet("avoidedClosure").assertTextEquals(text)
+        compose.onNodeWithTag("noTrafficDelay", useUnmergedTree = true).assertDoesNotExist()
+        saveScreen("avoided-closure")
     }
 
     @Test
@@ -1824,6 +1955,28 @@ open class AppFlowTest : AppTest() {
         } finally {
             IntentStubberRegistry.reset()
         }
+    }
+
+    @Test
+    @RecordedOnly("needs the recorded route from the cathedral to Rudolfplatz")
+    fun walkingAndCyclingCheckTheRequestedLocationAgainstTheRouteStart() {
+        val trip = "http://localhost:8080/?dir=;6.940605,50.936596&names=|Rudolfplatz&mode=pedestrian"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        val model = vm()
+        waitForTag("route-0")
+        assertNull(model.ui.value.from)
+        assertEquals(TravelMode.WALK, model.ui.value.route?.mode)
+        compose.onNodeWithTag("routeEndsShort").assertDoesNotExist()
+
+        tap("mode-BIKE")
+        compose.waitUntil(10_000) { model.ui.value.route?.mode == TravelMode.BIKE }
+        compose.onNodeWithTag("routeEndsShort").assertDoesNotExist()
+
+        // The router still starts at the cathedral, but the new request starts well west of it.
+        runBlocking { (app.container.location as FakeLocation).moveTo(LngLat(6.9531, COLOGNE.lat)) }
+        compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute)).performClick()
+        waitForTag("routeEndsShort")
+        compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeStartsFar, "350 m"))
     }
 
     @Test

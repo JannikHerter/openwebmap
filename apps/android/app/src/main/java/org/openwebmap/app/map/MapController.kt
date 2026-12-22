@@ -1496,6 +1496,16 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      */
     private var intent: ((animate: Boolean) -> Unit)? = null
 
+    /** After browsing turns, restore the route fit (including a fit still animating) or the user's own view. */
+    fun saveView(): () -> Unit {
+        val previous = intent
+        val position = map.cameraPosition
+        return {
+            intent = previous
+            if (previous != null) previous(false) else move(CameraPosition.Builder(position), 0)
+        }
+    }
+
     /** The user moved the map by hand: the camera is theirs now. */
     fun onUserMoved() {
         intent = null

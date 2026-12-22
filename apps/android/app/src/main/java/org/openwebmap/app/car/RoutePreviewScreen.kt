@@ -42,7 +42,6 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
-import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.nav.Simulation
 import kotlin.math.min
 
@@ -277,7 +276,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         val to = destination ?: return
         val route = s.routes.getOrNull(selected) ?: return
         val fastest = s.routes.fastestRouteIndex()
-        container.places.update { it.copy(recent = withRecent(it.recent, to)) }
+        container.recordRecent(to)
         val minutes = s.charging.getOrNull(selected)?.minutes.orEmpty()
         val chargers = s.chargers.mapIndexed { i, stop -> stop.waypoint(carContext.getString(R.string.charging), minutes[i]) }
         container.navigation.start(
