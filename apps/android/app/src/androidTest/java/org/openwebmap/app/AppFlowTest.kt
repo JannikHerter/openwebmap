@@ -402,8 +402,8 @@ class AppFlowTest {
     }
 
     /**
-     * The app's window takes a tap the test injects: it has the focus (Android refuses a touch
-     * injected into another app's window, a keyboard's or a system dialog's) and no keyboard
+     * A user could tap the app's window now: it has the focus ([tapScreen] hands it the touch
+     * directly, so a keyboard or a system dialog over it wouldn't stop the tap) and no keyboard
      * shrinks it.
      */
     private fun readyForTap(view: android.view.View): Boolean {
@@ -476,8 +476,8 @@ class AppFlowTest {
     }
 
     /**
-     * A finger's tap at a point of the screen, handed to the activity's window (MapLibre doesn't
-     * get Compose's injected touches). The finger goes down and up in one go on the main thread.
+     * A finger's tap at a point of the screen, handed to the activity's window. The finger goes
+     * down and up in one go on the main thread.
      * `sendPointerSync` first waits until no window is animating, another app's included, and the
      * touch keeps the time from before that wait: once it is older than the long-press timeout,
      * Android takes the tap for a long press.
