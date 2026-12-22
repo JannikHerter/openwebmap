@@ -2472,6 +2472,9 @@ class AppFlowTest {
         tap("itinerary-0")
         waitForTag("transitTripPanel")
         waitForText("Köln Messe/Deutz Bf")
+        // Only the first ride has a forecast in this fixture.
+        compose.onNodeWithTag("seatForecast-1", useUnmergedTree = true).assertTextContains(app.getString(R.string.transitFewSeats))
+        assertEquals(0, shown("seatForecast-3"))
         // The fixture adds an exit description. It mustn't hide the steps warning.
         scrollToInSheet(hasText(app.getString(R.string.nearbyStationExit, "Konrad-Adenauer-Platz")))
         // its last walk has steps (so the transit service says): said at that walk only

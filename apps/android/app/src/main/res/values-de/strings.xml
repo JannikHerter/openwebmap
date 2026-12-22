@@ -306,6 +306,9 @@
     <string name="stopReached">Zwischenziel erreicht: %1$s</string>
     <string name="stopsBetween">%1$s Halte</string>
     <string name="stopsBetweenOne">1 Halt</string>
+    <string name="transitManySeats">2. Klasse bei Abfahrt · Voraussichtlich viele Sitzplätze frei</string>
+    <string name="transitFewSeats">2. Klasse bei Abfahrt · Voraussichtlich wenige Sitzplätze frei</string>
+    <string name="transitStandingOnly">2. Klasse bei Abfahrt · Voraussichtlich nur Stehplätze</string>
     <string name="supermarket">Supermärkte</string>
     <string name="swap">Start und Ziel tauschen</string>
     <string name="refreshRoute">Route aktualisieren</string>
