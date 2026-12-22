@@ -8,6 +8,7 @@ import {
   costingOptions,
   DEFAULT_ROUTE_OPTIONS,
   distinctVia,
+  fetchLiveRoute,
   fetchModeDuration,
   fetchPlaceDuration,
   fetchRoutes,
@@ -498,6 +499,10 @@ describe("long bike and walking searches nobody is waiting for", () => {
     [11.0767, 49.4521],
     [9.99, 48.4],
   ]; // Nürnberg → Ulm, 141 km
+  const between: [[number, number], [number, number]] = [
+    [6.9583, 50.9413],
+    [7.6, 50.36],
+  ]; // Köln → Koblenz, 78 km
 
   /** Answers every route with a short recorded one; says which requests went to the gateway's queue. */
   function answer() {
@@ -529,9 +534,12 @@ describe("long bike and walking searches nobody is waiting for", () => {
     expect((await times(far)).every((s) => s === muenster.trip.summary.time)).toBe(true);
     expect(asked.map((a) => [a.costing, a.lane])).toEqual([
       ["auto", null],
-      ["bicycle", "background"],
-      ["pedestrian", "background"],
+      ["bicycle", "background-far"],
+      ["pedestrian", "background-far"],
     ]);
+    asked.length = 0;
+    await times(between);
+    expect(asked.map((a) => a.lane)).toEqual([null, "background", "background"]);
   });
 
   it("queues nothing on a short trip", async () => {
@@ -546,7 +554,19 @@ describe("long bike and walking searches nobody is waiting for", () => {
     const asked = answer();
     await routes(far, "bicycle");
     expect(asked).toHaveLength(6);
-    expect(asked.every((a) => a.lane === (a.extra ? "background" : null))).toBe(true);
+    expect(asked.every((a) => a.lane === (a.extra ? "background-far" : null))).toBe(true);
+  });
+
+  it("queues no long ride somebody waits for: a place card's time, a new route on the way", async () => {
+    const asked = answer();
+    await fetchPlaceDuration(
+      ...far,
+      "bicycle",
+      DEFAULT_ROUTE_OPTIONS,
+      new AbortController().signal,
+    );
+    await fetchLiveRoute(far, "bicycle", DEFAULT_ROUTE_OPTIONS);
+    expect(asked.map((a) => a.lane)).toEqual([null, null]);
   });
 
   it("queues nothing for a long drive: not its alternatives, not the time without traffic", async () => {
@@ -744,7 +764,7 @@ describe("opening the Bike tab after its time", () => {
           return new Promise<Response>((resolve, reject) => {
             init.signal.addEventListener("abort", () => reject(init.signal.reason));
             if (hidden === "done") resolve(answer());
-            else if (lane === (hidden === "running" ? "background" : null))
+            else if (lane === (hidden === "running" ? "background-far" : null))
               setTimeout(resolve, 0, answer());
             else if (hidden === "failing") resolve(new Response("busy", { status: 503 }));
           });
@@ -771,7 +791,7 @@ describe("opening the Bike tab after its time", () => {
       );
       expect(routes).toHaveLength(2);
       expect(sent.map((s) => s.lane)).toEqual(
-        hidden === "done" ? ["background"] : ["background", null],
+        hidden === "done" ? ["background-far"] : ["background-far", null],
       );
       // whichever is still running is cancelled
       const loser = { queued: 0, running: 1 }[hidden];

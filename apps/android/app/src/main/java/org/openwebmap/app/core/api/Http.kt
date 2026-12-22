@@ -56,11 +56,19 @@ interface Http {
 
 /**
  * In the context of a route request that nobody is waiting for and that can take the router
- * seconds (Router.kt `isLongSearch`). The gateway runs a few of those at once and queues the
+ * seconds (Router.kt `backgroundSearch`). The gateway runs a few of those at once and queues the
  * rest (infra/caddy/Caddyfile), so such an answer may be late without the server being down.
  */
-object BackgroundSearch : CoroutineContext.Element, CoroutineContext.Key<BackgroundSearch> {
-    override val key get() = this
+enum class BackgroundSearch(/** What the request tells the gateway. */ val lane: String) : CoroutineContext.Element {
+    LONG("background"),
+
+    /** Over 100 km, where a search takes the longest: fewer of these run at once. */
+    FAR("background-far"),
+    ;
+
+    override val key get() = Key
+
+    companion object Key : CoroutineContext.Key<BackgroundSearch>
 }
 
 /** Large files of the gateway (the regions for offline use), written to disk as they arrive. */

@@ -328,6 +328,9 @@ services:
       # alternatives) may run at once, the others queue: two fewer than VALHALLA_THREADS, so that
       # everybody else's route finds a free one (docs/hosting.md#router-queue)
       VALHALLA_BACKGROUND_SEARCHES: "${VALHALLA_BACKGROUND_SEARCHES:-4}"
+      # How many of those may be over 100 km, the slowest: one fewer, so that they can't keep
+      # the shorter ones waiting
+      VALHALLA_FAR_SEARCHES: "${VALHALLA_FAR_SEARCHES:-3}"
       # Android App Links (docs/android.md#links): the fingerprint of the key the app is
       # signed with, served in /.well-known/assetlinks.json. Empty: links open in the browser.
       OWM_ANDROID_CERT_SHA256: "${OWM_ANDROID_CERT_SHA256:-}"

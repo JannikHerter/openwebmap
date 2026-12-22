@@ -3,8 +3,9 @@
  * Checks the gateway's queue for long bike and walking searches that nobody is waiting for
  * (`X-Owm-Lane: background`, infra/caddy/Caddyfile) with the real Caddyfile in front of a
  * stand-in for Valhalla that answers when told to: only so many (two here) reach the router at
- * once, everybody else's route passes them, and one whose client hangs up or stops reading
- * makes room for the next.
+ * once, those over 100 km (`background-far`) leave a place to the shorter ones, everybody
+ * else's route passes them, and one whose client hangs up or stops reading makes room for the
+ * next.
  *
  *   node scripts/ci/smoke-route-queue.ts [<Caddy image>]   (smoke-gateway.sh runs it)
  */
@@ -44,6 +45,13 @@ const router = createServer(async (req, res) => {
   changed();
 });
 
+/** Answers a search, once. */
+function answer(id: string, body = "{}") {
+  const res = open.get(id);
+  open.delete(id);
+  res?.end(body);
+}
+
 const failed: string[] = [];
 function check(what: string, ok: boolean) {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
@@ -63,8 +71,8 @@ async function until(what: string, holds: () => boolean) {
 // without the limit on a search: it would free a place that was never given back
 const folder = mkdtempSync(join(tmpdir(), "owm-route-queue-"));
 const config = join(folder, "Caddyfile");
-check("a search may run for 45 s", CADDYFILE.includes("response_header_timeout 45s"));
-writeFileSync(config, CADDYFILE.replace("response_header_timeout 45s", ""));
+check("a search may run for 45 s", CADDYFILE.split("response_header_timeout 45s").length === 3);
+writeFileSync(config, CADDYFILE.replaceAll("response_header_timeout 45s", ""));
 
 router.listen(0, "0.0.0.0");
 await once(router, "listening");
@@ -82,6 +90,8 @@ try {
       "TRAFFIC_UPSTREAM=127.0.0.1:1",
       "-e",
       "VALHALLA_BACKGROUND_SEARCHES=2",
+      "-e",
+      "VALHALLA_FAR_SEARCHES=1",
     ],
     ...["-v", `${config}:/etc/caddy/Caddyfile:ro`, IMAGE],
   );
@@ -94,10 +104,10 @@ try {
     if (up) break;
     await new Promise((r) => setTimeout(r, 500));
   }
-  const ask = (id: string, background: boolean, signal?: AbortSignal) =>
+  const ask = (id: string, lane?: string, signal?: AbortSignal) =>
     fetch(`${gateway}/api/route/route`, {
       method: "POST",
-      headers: background ? { "x-owm-lane": "background" } : {},
+      headers: lane ? { "x-owm-lane": lane } : {},
       body: JSON.stringify({ id }),
       signal: signal ?? null,
     }).then(
@@ -107,18 +117,18 @@ try {
   const longOnes = () => arrived.filter((id) => id.startsWith("long"));
 
   const hangUp = new Map([1, 2, 3, 4, 5, 6].map((n) => [n, new AbortController()]));
-  const answers = [...hangUp].map(([n, { signal }]) => ask(`long${n}`, true, signal));
+  const answers = [...hangUp].map(([n, { signal }]) => ask(`long${n}`, "background", signal));
   await until("two long searches", () => open.size === 2);
-  check("somebody else's route doesn't wait", (await ask("car", false)) === 200);
+  check("somebody else's route doesn't wait", (await ask("car")) === 200);
   // an unmarked bike route is one somebody is looking at
-  const own = ask("long-own", false);
+  const own = ask("long-own");
   await until("the route of somebody who waits", () => open.has("long-own"));
-  open.get("long-own")?.end("{}");
+  answer("long-own");
   check("nor does a long route somebody asked for", (await own) === 200);
   check("two long searches run at once", longOnes().length === 3);
 
   // two answered: the next two, and never more than two (and the one above)
-  for (const id of longOnes().slice(0, 2)) open.get(id)?.end("{}");
+  for (const id of longOnes().slice(0, 2)) answer(id);
   await until("the next two", () => longOnes().length === 5 && open.size === 2);
   check("the next ones follow, two at a time", most <= 3);
 
@@ -128,11 +138,25 @@ try {
   const [waiting, last] = numbers.filter((n) => !arrived.includes(`long${n}`));
   for (const n of [waiting, running]) hangUp.get(n ?? 0)?.abort();
   await until("the last one", () => open.has(`long${last}`));
-  for (const n of [other, last]) open.get(`long${n}`)?.end("{}");
+  for (const n of [other, last]) answer(`long${n}`);
   const codes = await Promise.all(answers);
   check(
     "those that hang up make room for the last one",
     codes.filter((c) => c === 200).length === 4 && codes.filter((c) => c === 0).length === 2,
+  );
+
+  // two far ones: the second waits, although a place is free, and a shorter one gets it
+  const far = ["long-far1", "long-far2"].map((id) => ask(id, "background-far"));
+  await until("a far search", () => open.size === 1);
+  const shorter = ask("long-shorter", "background");
+  await until("the shorter search", () => open.has("long-shorter"));
+  check("far searches leave a place to a shorter one", open.size === 2);
+  for (const id of [...open.keys()]) answer(id);
+  await until("the second far search", () => open.size === 1);
+  for (const id of [...open.keys()]) answer(id);
+  check(
+    "and all are answered",
+    (await Promise.all([...far, shorter])).every((c) => c === 200),
   );
 
   // two phones in a tunnel: one lost its connection before all of its question was sent, the
@@ -143,26 +167,34 @@ try {
     "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
     NAME,
   );
-  const phone = (sent: string, length: number) => {
-    const socket = connect(8080, host).pause();
-    socket.on("error", () => {});
-    socket.write(
-      `POST /api/route/route HTTP/1.1\r\nHost: gateway\r\nX-Owm-Lane: background\r\nContent-Length: ${length}\r\n\r\n${sent}`,
+  for (const lane of ["background", "background-far"]) {
+    const phone = (sent: string, length: number) => {
+      const socket = connect(8080, host).pause();
+      socket.on("error", () => {});
+      socket.write(
+        `POST /api/route/route HTTP/1.1\r\nHost: gateway\r\nX-Owm-Lane: ${lane}\r\nContent-Length: ${length}\r\n\r\n${sent}`,
+      );
+      return socket;
+    };
+    const unread = `long-unread-${lane}`;
+    const question = JSON.stringify({ id: unread });
+    const phones = [phone(question.slice(0, 5), question.length), phone(question, question.length)];
+    await until("the second phone's search", () => open.has(unread));
+    answer(unread, JSON.stringify({ trip: "x".repeat(2_000_000) }));
+    const after = [1, 2].map((n) => ask(`long-after${n}-${lane}`, lane));
+    // (one at a time if they are far)
+    for (let left = 2; left > 0; ) {
+      await until("the searches after it", () => open.size > 0);
+      const ids = [...open.keys()];
+      for (const id of ids) answer(id);
+      left -= ids.length;
+    }
+    check(
+      `so do phones that lose their connection halfway (${lane})`,
+      (await Promise.all(after)).every((c) => c === 200),
     );
-    return socket;
-  };
-  const question = JSON.stringify({ id: "long-unread" });
-  const phones = [phone(question.slice(0, 5), question.length), phone(question, question.length)];
-  await until("the second phone's search", () => open.has("long-unread"));
-  open.get("long-unread")?.end(JSON.stringify({ trip: "x".repeat(2_000_000) }));
-  const after = ["long7", "long8"].map((id) => ask(id, true));
-  await until("two more searches", () => open.has("long7") && open.has("long8"));
-  for (const id of ["long7", "long8"]) open.get(id)?.end("{}");
-  check(
-    "so do phones that lose their connection halfway",
-    (await Promise.all(after)).every((c) => c === 200),
-  );
-  for (const socket of phones) socket.destroy();
+    for (const socket of phones) socket.destroy();
+  }
 } catch (err) {
   failed.push(String(err));
   console.log(`FAIL ${err}`);

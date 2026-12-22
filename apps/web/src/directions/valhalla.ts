@@ -530,6 +530,8 @@ function clamp(value: number, min: number, max: number): number {
  * bike: 0.4 / 1.6 / 5 s on a desktop, about twice that on openwebmap.org.
  */
 const LONG_SEARCH_M = 40_000;
+/** From here on it takes up to 16 s there: the gateway lets fewer of these run at once. */
+const FAR_SEARCH_M = 100_000;
 /**
  * A long search nobody is waiting for may wait for its turn at the gateway, which runs a few at
  * once (infra/caddy/Caddyfile). Near the 300 km limit the search alone takes about 15 s there.
@@ -647,7 +649,9 @@ async function request(
     method: "POST",
     headers: {
       "content-type": "application/json",
-      ...(background && { "x-owm-lane": "background" }),
+      ...(background && {
+        "x-owm-lane": lineLength(waypoints) > FAR_SEARCH_M ? "background-far" : "background",
+      }),
     },
     body: JSON.stringify(body),
     signal: withTimeout(signal, background ? BACKGROUND_TIMEOUT_MS : undefined),

@@ -13,6 +13,29 @@
 	}
 }
 
+# A place in the queue below is for a search, not for a phone's connection: take the question in
+# and the answer off the router whole. Otherwise two phones that went into a tunnel while they
+# were sent 80 kB would keep two places for minutes.
+(wholeSearch) {
+	request_buffers 64KiB
+	response_buffers 4MiB
+}
+
+# The places for all searches nobody is waiting for (@farSearch and @backgroundSearch below).
+# Only the gateway itself can reach this.
+http://:8003 {
+	bind 127.0.0.1
+	reverse_proxy {$VALHALLA_UPSTREAM:valhalla:8002} {
+		header_up -X-Owm-Lane
+		header_down -Access-Control-Allow-Origin
+		import wholeSearch
+		transport http {
+			max_conns_per_host {$VALHALLA_BACKGROUND_SEARCHES:4}
+			response_header_timeout 45s
+		}
+	}
+}
+
 # Plain HTTP on :8080 always (development, a CDN or proxy in front, the data scripts' health
 # checks). With OWM_SITE set to the public host name (infra/compose.tls.yml) the same site
 # is also served on 443 with a Let's Encrypt certificate that Caddy gets and renews itself,
@@ -80,27 +103,33 @@ http://:8080 {$OWM_SITE} {
 	# route waited. So only VALHALLA_BACKGROUND_SEARCHES of them run at once (two fewer than
 	# VALHALLA_THREADS), and the others wait here, in the order they came. One whose client
 	# hangs up leaves the queue, or is stopped. The apps do so after 45 s, queue included; the
-	# limit below only frees the place of a client that never does. Not marked, so never in
+	# time limits here only free the place of a client that never does. Not marked, so never in
 	# this queue: what somebody waits for, every car route, and shorter trips.
+	#
+	# Over 100 km (background-far) a search can take 5 times as long as those up to there. A few
+	# of them would keep all places until the others' 45 s are over, so they get one place fewer
+	# (VALHALLA_FAR_SEARCHES): first one of theirs here, then one of everybody's below.
+	@farSearch {
+		path /api/route/route
+		header X-Owm-Lane background-far
+	}
+	handle @farSearch {
+		uri strip_prefix /api/route
+		reverse_proxy 127.0.0.1:8003 {
+			import wholeSearch
+			transport http {
+				max_conns_per_host {$VALHALLA_FAR_SEARCHES:3}
+				response_header_timeout 45s
+			}
+		}
+	}
 	@backgroundSearch {
 		path /api/route/route
 		header X-Owm-Lane background
 	}
 	handle @backgroundSearch {
 		uri strip_prefix /api/route
-		reverse_proxy {$VALHALLA_UPSTREAM:valhalla:8002} {
-			header_up -X-Owm-Lane
-			header_down -Access-Control-Allow-Origin
-			# A place in the queue is for a search, not for a phone's connection: take the
-			# question in and the answer off Valhalla whole. Otherwise two phones that went into
-			# a tunnel while they were sent 80 kB would keep two places for minutes.
-			request_buffers 64KiB
-			response_buffers 4MiB
-			transport http {
-				max_conns_per_host {$VALHALLA_BACKGROUND_SEARCHES:4}
-				response_header_timeout 45s
-			}
-		}
+		reverse_proxy 127.0.0.1:8003
 	}
 	@route path /api/route/route /api/route/status /api/route/trace_attributes /api/route/trace_route /api/route/optimized_route /api/route/isochrone /api/route/sources_to_targets
 	handle @route {

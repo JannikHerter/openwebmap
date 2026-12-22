@@ -60,7 +60,8 @@ class Request(
     fun params(name: String): List<String> = query.filter { it.first == name }.map { it.second }
 
     /** Sent as a long search nobody is waiting for (`BackgroundSearch`). */
-    var background = false
+    val background get() = lane != null
+    var lane: String? = null
 
     /** The JSON a POST sent. */
     val json: JsonObject get() = Json.parseToJsonElement(checkNotNull(body) { "$method $path has no body" }).jsonObject
@@ -112,7 +113,7 @@ class FakeHttp : Http {
         answer(Request(method, path, emptyList(), body, bearer, server))
 
     private suspend fun answer(request: Request): HttpResponse {
-        request.background = currentCoroutineContext()[BackgroundSearch] != null
+        request.lane = currentCoroutineContext()[BackgroundSearch]?.lane
         requests += request
         onRequest(request)
         for ((path, rule) in rules.asReversed()) {

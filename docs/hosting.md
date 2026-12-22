@@ -369,18 +369,25 @@ The others wait in the gateway, in the order they came. Everything else goes str
 Valhalla: the route of the selected tab, every car route, shorter trips, map matching and the
 transit service. Two of the six threads are always left for it.
 
+The slowest of these searches, over 100 km (`X-Owm-Lane: background-far`), get at most
+`VALHALLA_FAR_SEARCHES` (3) of the four places. One of them can take 7–16 s on openwebmap.org, so
+four people who look up drives of 200–300 km would otherwise keep every place, and somebody's 62
+km trip would wait for its Bike and Walk times until they are through. A far search waits for one
+of the three places first, then in the same queue as the others.
+
 - Keep `VALHALLA_BACKGROUND_SEARCHES` two below `VALHALLA_THREADS`. With as many as there are
   threads, the queue protects nobody. With four threads and two searches, a cyclist who is alone
   waits about 1.5 s longer for the alternatives (9.2 instead of 7.7 s).
 - The two extra threads cost Valhalla 0.2 GB of memory when idle and 0.4 GB under load (0.43
   instead of 0.23, 0.71 instead of 0.31, after about 100 long searches). Where that is too
-  much: `VALHALLA_THREADS=4` and `VALHALLA_BACKGROUND_SEARCHES=2`.
+  much: `VALHALLA_THREADS=4`, `VALHALLA_BACKGROUND_SEARCHES=2` and `VALHALLA_FAR_SEARCHES=1`.
 - The clients wait up to 45 s instead of 15 s, because the time in the queue comes on top. The
   gateway lets a search run just as long: near the 300 km limit one takes about 15 s on
   openwebmap.org with nobody else there (Basel–Frankfurt by bike: 14.6 and 16.4 s on
   2026-12-21), so a limit of 15 s would cut off the times of the longest rides.
 - A search whose client hangs up leaves the queue, or is stopped if it runs.
-- An older app sends no mark and an older gateway ignores it: both work as before.
+- An older app sends no mark and an older gateway ignores it: both work as before
+  ([Deploying](#deploying)).
 
 Measured on 2026-12-20 on a busy development machine (12 cores), four threads without the queue
 (before) and six with it (after) in turns. The cyclist rides Nürnberg–Ulm. Three people (one of
@@ -398,6 +405,20 @@ them by bike) come within three seconds, five (three by bike) within five second
 | Five people: somebody else's 3 km car route, slowest | 5.6 s | 1.1 s |
 | … the cyclists' alternatives | 10.3–12.1 s | 9.3–13.9 s |
 | … the drives' Bike tab (its time) | 5.9–12.2 s, missing in 2 of 3 runs | 7.1–16.5 s, never missing |
+
+The limit for searches over 100 km, measured on 2026-12-22 with every deadline scaled to
+openwebmap.org's slower cores (2 runs each, times in its seconds). Four people look up drives of
+219–294 km within two seconds. Somebody else looks up a drive of 62 km three seconds later:
+
+| | before | four places for all | three for the far ones |
+|---|---|---|---|
+| The 62 km trip's Bike tab (its time) | missing after 15 s | 9.2–12.1 s | 4.8–5.6 s |
+| … its Walk tab | missing once, 14.8 s | 8.8–9.8 s | 1.7–2.0 s |
+| Somebody else's 3 km car route, slowest | 9.3–10.0 s | 0.3–0.5 s | 0.2–0.3 s |
+| The four long drives' Bike times | 6 of 8 missing | 1 of 8 missing | 1 of 8 missing |
+
+A lone cyclist's alternatives (Nürnberg–Ulm, 141 km) don't come later with three places than with
+four.
 
 **What it costs:** the router does the same work, so when several people search long trips at the
 same moment, some of what nobody waits for comes later: a Bike tab's time by 1–4 s. On four
@@ -533,8 +554,14 @@ on the box (which would compile Rust and bundle the app next to the running serv
   page cache).
 - **A box whose `infra/.env` sets `VALHALLA_THREADS`**: since 2026-12-20 the gateway lets
   four long searches run at once, for Valhalla's new default of six threads ([Router
-  queue](#router-queue)). Remove the line, or set `VALHALLA_BACKGROUND_SEARCHES` with it (2 for
-  four threads): otherwise one person's searches can still hold every thread, as before.
+  queue](#router-queue)). Remove the line, or set `VALHALLA_BACKGROUND_SEARCHES` and
+  `VALHALLA_FAR_SEARCHES` with it (2 and 1 for four threads): otherwise one person's searches can
+  still hold every thread, as before.
+- **The gateway and the apps for the router queue** can go out in any order; the box first is
+  better. The web app is in the gateway's image, so both change together. A browser tab or an
+  Android app from before sends no mark: its hidden searches still go straight to the router, as
+  today, and gain only from the two extra threads. A new Android app on a box that isn't updated
+  is not queued either, but it waits for a hidden search for up to 45 s instead of 15 s.
 - **The data a release needs first**: since 2026-12-10 the web app draws the road shields
   from `data/tiles/shields.pmtiles` (built from the basemap, [map-style.md](map-style.md#road-shields));
   without it the map has none. The tiles phase of every data update builds it; a box whose

@@ -221,8 +221,8 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
     override suspend fun postJson(path: String, body: String): HttpResponse {
         val request = Request.Builder().url(url(path, emptyList())).post(body.toRequestBody("application/json".toMediaType()))
         // the gateway's queue for these (infra/caddy/Caddyfile); an older one ignores the header
-        if (currentCoroutineContext()[BackgroundSearch] != null) {
-            return execute(request.header("X-Owm-Lane", "background").build(), backgroundSearches)
+        currentCoroutineContext()[BackgroundSearch]?.let {
+            return execute(request.header("X-Owm-Lane", it.lane).build(), backgroundSearches)
         }
         return execute(request.build(), if (path == "/api/route/route" || path == "/api/route/optimized_route") foreground else client)
     }

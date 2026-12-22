@@ -533,7 +533,7 @@ class OfflineRegionsTest {
             ok(serverRoute)
         }
         // a tab's time, and an extra alternative: when their turn comes, never the phone's
-        val late = async(BackgroundSearch) { listOf(routing.postJson(path, request), routing.postJsonToServer(path, request)) }
+        val late = async(BackgroundSearch.LONG) { listOf(routing.postJson(path, request), routing.postJsonToServer(path, request)) }
         delay(RoutingHttp.PATIENCE_MS + 1)
         // meanwhile the next route is still the server's, with live traffic
         assertFalse(routing.postJson(path, request).local)
@@ -546,7 +546,7 @@ class OfflineRegionsTest {
     fun `in a dead zone a long search goes to the phone as soon as the route finds the server gone`() = runTest {
         val path = "/api/route/route"
         http.on(path) { awaitCancellation() }
-        val tab = async(BackgroundSearch) { routing.postJson(path, request) }
+        val tab = async(BackgroundSearch.LONG) { routing.postJson(path, request) }
         assertTrue(routing.postJson(path, request).local)
         // (a server that never answers: without the look at the route's failure this waits forever)
         assertTrue(tab.await().local)
@@ -576,7 +576,7 @@ class OfflineRegionsTest {
             phoneAskedTwice.await()
             ok(serverRoute)
         }
-        val tab = async(BackgroundSearch) { routing.postJson(path, request) }
+        val tab = async(BackgroundSearch.LONG) { routing.postJson(path, request) }
         // the route somebody waits for takes too long: the server counts as down now
         assertFalse(routing.postJson(path, request).ok)
         assertFalse(tab.await().local)

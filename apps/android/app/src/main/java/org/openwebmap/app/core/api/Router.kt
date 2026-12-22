@@ -674,9 +674,14 @@ fun routeLimitM(mode: TravelMode, options: RouteOptions): Double =
  */
 private const val LONG_SEARCH_M = 40_000.0
 
-/** Whether the router can take seconds for this trip (never by car). */
-internal fun isLongSearch(mode: TravelMode, waypoints: List<LngLat>): Boolean =
-    mode != TravelMode.CAR && lineLength(waypoints) > LONG_SEARCH_M
+/** From here on it takes the longest: the gateway lets fewer of these run at once. */
+private const val FAR_SEARCH_M = 100_000.0
+
+/** How the router's queue sees this trip if nobody waits for it: null, not at all (always by car). */
+private fun backgroundSearch(mode: TravelMode, waypoints: List<LngLat>): BackgroundSearch? {
+    val straight = if (mode == TravelMode.CAR) 0.0 else lineLength(waypoints)
+    return if (straight > FAR_SEARCH_M) BackgroundSearch.FAR else if (straight > LONG_SEARCH_M) BackgroundSearch.LONG else null
+}
 
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine): steps, escalator. */
 private val STEPS = setOf(40, 41)
@@ -854,7 +859,8 @@ class Router(
         suspend fun post() =
             if (purpose.serverOnly) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
         val res = try {
-            if (purpose.speculative && isLongSearch(mode, waypoints)) withContext(BackgroundSearch) { post() } else post()
+            val queue = if (purpose.speculative) backgroundSearch(mode, waypoints) else null
+            if (queue != null) withContext(queue) { post() } else post()
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }

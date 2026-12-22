@@ -84,7 +84,7 @@ class ForegroundRequestsTest {
             val api = OkHttpApi { "http://127.0.0.1:${server.address.port}" }
             runBlocking {
                 val searches = List(5) {
-                    async(BackgroundSearch, CoroutineStart.UNDISPATCHED) { api.postJsonToServer("/api/route/route", "{}") }
+                    async(BackgroundSearch.LONG, CoroutineStart.UNDISPATCHED) { api.postJsonToServer("/api/route/route", "{}") }
                 }
                 try {
                     assertTrue(waiting.await(60, TimeUnit.SECONDS))
