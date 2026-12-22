@@ -32,7 +32,8 @@ beforeEach(() => {
   return () => rmSync(tmp, { recursive: true, force: true });
 });
 
-/** Runs a script; resolves with its exit code and output (never rejects). */
+/** Runs a script on a fast clock (fake-clock.sh); resolves with its exit code and output
+ * (never rejects). */
 function run(
   script: string,
   args: string[],
@@ -42,7 +43,15 @@ function run(
     execFile(
       join(DIR, script),
       args,
-      { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ...env }, timeout: 30_000 },
+      {
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          BASH_ENV: join(import.meta.dirname, "fake-clock.sh"),
+          ...env,
+        },
+        timeout: 30_000,
+      },
       (error, stdout, stderr) => {
         const code = error ? (typeof error.code === "number" ? error.code : -1) : 0;
         done({ code, out: stdout + stderr });
@@ -132,10 +141,14 @@ describe("wait-http.sh", () => {
 
   it("doesn't sleep past the timeout", async () => {
     answers["/down"] = { status: 503, body: "starting" };
-    const started = Date.now();
-    const r = await run("wait-http.sh", [`${base}/down`, "--timeout", "2", "--interval", "30"]);
+    const sleeps = join(tmp, "sleeps");
+    const r = await run("wait-http.sh", [`${base}/down`, "--timeout", "20", "--interval", "30"], {
+      FAKE_SLEEPS: sleeps,
+    });
     expect(r.code).toBe(1);
-    expect(Date.now() - started).toBeLessThan(15_000);
+    // the interval, cut to what is left: 20 s, less if the first check took a second
+    const slept = readFileSync(sleeps, "utf8").trim().split("\n").map(Number);
+    expect(slept.reduce((a, b) => a + b)).toBeLessThanOrEqual(20);
   });
 
   it("cuts a slow request off at the deadline", async () => {
@@ -211,7 +224,7 @@ describe("wait-log.sh", () => {
       "ready",
       "--new",
       "--timeout",
-      "10",
+      "3600",
       "--interval",
       "1",
     ]);
@@ -233,7 +246,7 @@ describe("wait-log.sh", () => {
       "ready",
       "--new",
       "--timeout",
-      "10",
+      "3600",
       "--interval",
       "1",
     ]);
@@ -253,7 +266,7 @@ describe("wait-log.sh", () => {
       "ready",
       "--new",
       "--timeout",
-      "10",
+      "3600",
       "--interval",
       "1",
     ]);
@@ -393,7 +406,11 @@ esac`,
   it("keeps waiting through a restart, when the container is exited for a moment", async () => {
     ps(row("places", "exited", "Exited (0) 1 second ago"));
     answers["/api/places/health"] = { status: 200, body: '{"ok":true}' };
-    const waiting = run("wait-stack.sh", ["places", "--timeout", "10", "--interval", "1"], env());
+    // on the real clock: the 15 s it lets a container be exited have to outlast this test
+    const waiting = run("wait-stack.sh", ["places", "--timeout", "10", "--interval", "1"], {
+      ...env(),
+      BASH_ENV: "",
+    });
     // the first docker ps finds the containers, the second is the first check: it saw "exited"
     const calls = join(tmp, "ps-calls");
     await waitForFile(calls);
