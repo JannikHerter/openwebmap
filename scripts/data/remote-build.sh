@@ -34,8 +34,9 @@
 #           afterwards). Runs alongside the build when build comes later; swap waits for it.
 #   build   update-region.sh on the build host with SWAP=0 (nothing is swapped in or started
 #           there); runs detached, so a dropped ssh connection doesn't stop it
-#   places  transfer only this build's Overture search file. The next search phase in
-#           the same command verifies its checksum before importing it.
+#   places  transfer only this build's Overture places and church names for search (those
+#           in STEPS). The next search phase in the same command verifies their checksums
+#           before importing them.
 #   fetch   the serve host pulls the results from the build host (detached) into
 #           X.next.partial and renames each to X.next once its rsync succeeded. Tiles
 #           go live at the end of their transfer, or wait for swap in serial mode.
@@ -73,21 +74,22 @@
 # /etc/ssh/ssh_host_ed25519_key.pub, read here over your authenticated connection.
 #
 # The build host needs Docker with compose, rsync (with rrsync), python3, curl, unzip and
-# Node >= 24, and should run the build as uid 1000 (the compose file runs containers as
+# Node >= 24.2, and should run the build as uid 1000 (the compose file runs containers as
 # ${UID:-1000}); for DE + NL + BE + LU ~32 GB RAM (peak ~18 GB: Valhalla build + geocoder
 # import in parallel, MOTIS import ~8 GB after them) and ~150 GB disk.
 # hcloud-build-server.sh creates such a machine by the hour. The serve host runs the stack
 # from its own checkout (SERVE_DIR), needs rsync, and must reach the build host over ssh.
 #
 # Environment:
-#   STEPS        update-region.sh steps (default: download tiles terrain overture search
-#                routing overlays transit); only their results are fetched and swapped.
-#                In parallel, search on the serve host starts before this build's
-#                Overture file arrives. Use serial mode or SEARCH_ON=build for an expansion.
+#   STEPS        update-region.sh steps (default: download tiles terrain overture worship
+#                search routing overlays transit); only their results are fetched and swapped.
+#                In parallel, search on the serve host starts before this build's Overture
+#                places and church names (worship) arrive and takes the previous run's.
+#                Use serial mode or SEARCH_ON=build for an expansion.
 #   UPDATE_SERIAL=1  finish each job before starting the next. With the default phases,
-#                finish search before downloading tiles on the serve host. With overture
-#                and search on the serve host the order is push seed build places search
-#                tiles fetch swap. Overture failure stops the expansion.
+#                finish search before downloading tiles on the serve host. With overture or
+#                worship and search on the serve host the order is push seed build places
+#                search tiles fetch swap. A failed overture or worship step stops the update.
 #   TILES_ON     where the tiles and terrain steps run: serve (default: the tiles phase on
 #                the serve host) or build (built with the rest and fetched, as before)
 #   SEARCH_ON    where the search step runs: serve (default: the search phase on the serve
@@ -159,7 +161,7 @@ for p in "${PHASES[@]}"; do
   [[ $p =~ ^(push|seed|tiles|places|search|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
 done
 
-STEPS=" ${STEPS:-download tiles terrain overture search routing overlays transit} "
+STEPS=" ${STEPS:-download tiles terrain overture worship search routing overlays transit} "
 STEPS="${STEPS// photon / search }"
 TILES_ON="${TILES_ON:-serve}"
 [[ $TILES_ON =~ ^(serve|build)$ ]] || { echo "TILES_ON must be serve or build, not $TILES_ON" >&2; exit 1; }
@@ -223,19 +225,21 @@ has() { [[ "$STEPS" == *" $1 "* ]]; }
 built() { [[ "$BUILD_STEPS" == *" $1 "* ]]; }
 # the search phase builds the index on the serve host
 serve_search() { has search && ! built search; }
-# In a serial expansion use this build's extra places in both products. Only
-# the search input crosses before the import, keeping the big fetch last.
-places_sha=""
+# In a serial expansion use this build's extra places and church names in both
+# products. Only they cross before the import, keeping the big fetch last.
+PLACES=() places_sums=""
+if built overture; then PLACES+=(overture/search/places.jsonl); fi
+if built worship; then PLACES+=(worship/names/names.jsonl); fi
 if ((${#PHASES[@]} == 0)); then
   if [[ $serial == 0 ]]; then PHASES=(push seed tiles search build fetch swap)
-  elif built overture && serve_search; then PHASES=(push seed build places search tiles fetch swap)
+  elif ((${#PLACES[@]})) && serve_search; then PHASES=(push seed build places search tiles fetch swap)
   else PHASES=(push seed search tiles build fetch swap); fi
 fi
-if [[ $serial == 1 ]] && built overture && serve_search; then
+if [[ $serial == 1 ]] && ((${#PLACES[@]})) && serve_search; then
   for p in "${PHASES[@]}"; do
     [[ $p == places ]] && break
     if [[ $p == search || $p == swap ]]; then
-      echo "serial update: include places before $p in the same command to verify the Overture input" >&2
+      echo "serial update: include places before $p in the same command to verify the search inputs" >&2
       exit 1
     fi
   done
@@ -467,7 +471,7 @@ tiles_request() {
   { (cd "$ROOT" && cat "${TILE_SCRIPTS[@]}")
     echo "${SERVE_TILES[*]}|${TERRAIN_MAXZOOM:-}|${TERRAIN_URL:-}|$*"; } | sha256sum | cut -c1-16
 }
-upload_request() { tiles_request "${TILE_FILES[*]}|$places_sha|${BUILD_ENV:-}|${TILES_REGION:-}"; }
+upload_request() { tiles_request "${TILE_FILES[*]}|$places_sums|${BUILD_ENV:-}|${TILES_REGION:-}"; }
 tiles_script() {
   local basemap=0 terrain=0 v env=""
   [[ " ${SERVE_TILES[*]} " == *" basemap.pmtiles "* ]] && basemap=1
@@ -517,8 +521,8 @@ if [ \$terrain = 1 ]; then
 fi
 # the live services first (ionice only works with the bfq/cfq I/O schedulers)
 low=(nice -n 19 ionice -c 2 -n 7)
-# the road shields' build (~2.5 GB) not next to the memory-heavy imports (search phase, the
-# daily timetable refresh): their lock
+# Share the import lock so the shield build, search and daily timetable
+# refresh take turns using memory and disk bandwidth.
 mkdir -p "\$D/transit"
 [ \$basemap = 0 ] || SHIELDS_LOCK="\$D/transit/.lock" "\${low[@]}" bash "\$X/download.sh" tiles
 [ \$terrain = 0 ] || FORCE=1 "\${low[@]}" bash "\$X/download-terrain.sh"
@@ -591,7 +595,7 @@ SEARCH_FILES=("${SEARCH_INPUTS[@]}"
 search_request() {
   (cd "$ROOT" && sha256sum "${SEARCH_INPUTS[@]}" &&
    printf '%s\0' "${SEARCH_OSM_ONLY:-0}" "${ADDRESSES_ALLOW_MISSING:-0}" "${SEARCH_BUILD_ENV:-}" \
-     "${SEARCH_IMAGE:-}" "${ADDRESSES_IMAGE:-node:24-bookworm}" "$places_sha") | sha256sum | cut -c1-16
+     "${SEARCH_IMAGE:-}" "${ADDRESSES_IMAGE:-node:24-bookworm}" "$places_sums") | sha256sum | cut -c1-16
 }
 search_script() {
   cat <<EOF
@@ -602,13 +606,13 @@ export OWM_DATA=\$D
 exec 7>>"\$D/.region-search.lock"
 flock -n 7 || { echo 'a search index is already being staged on this host' >&2; exit 1; }
 exec 6>>"\$D/.region-stage.lock"; flock -s 6
-if [[ -n "$places_sha" ]]; then
+if [[ -n "$places_sums" ]]; then
   # Keep a concurrent fetch from replacing the input between this check and
   # the geocoder opening it, potentially hours later.
   exec 5>>"\$D/.region-fetch.lock"
   flock -sn 5 || { echo 'a fetch is still running' >&2; exit 1; }
-  (cd "\$D" && echo '$places_sha  overture/search/places.jsonl' | sha256sum -c --status -) ||
-    { echo 'Overture search input differs from the build. Repeat the places and search phases.' >&2; exit 1; }
+  (cd "\$D" && echo '$places_sums' | sha256sum -c --status -) ||
+    { echo 'search input (places or church names) differs from the build. Repeat the places and search phases.' >&2; exit 1; }
 fi
 G=\$((1024 ** 3))
 # the image the geocoder serves with (the running container's, else infra/.env's as
@@ -832,8 +836,10 @@ transfers() {
   if built search; then echo "dir $SEARCH_DATA $SEARCH_DATA.next"; fi
   # the Overture places for the search import (build-overture.sh; the map's are in
   # overlays.pmtiles)
-  if built places; then echo "file overture/search/places.jsonl overture/search/places.jsonl"; fi
-  if built overture && [[ -z $places_sha ]]; then echo "files overture/search overture/search"; fi
+  if built places; then for src in "${PLACES[@]}"; do echo "file $src $src"; done; fi
+  if built overture && [[ -z $places_sums ]]; then echo "files overture/search overture/search"; fi
+  # the church names, for the same import (build-worship-names.sh)
+  if built worship && [[ -z $places_sums ]]; then echo "files worship/names worship/names"; fi
   if has transit; then
     echo "files transit/feeds transit/feeds"
     echo "dir $TRANSIT_BUILD_DATA $TRANSIT_DATA.next"
@@ -841,23 +847,25 @@ transfers() {
   if built venues; then echo "file geocoder/venues.geojsonl geocoder/venues.geojsonl"; fi
 }
 
-# Transfer only this run's Overture file before search. Reuse fetch's disk
+# Transfer only this run's extra search inputs before search. Reuse fetch's disk
 # checks, transfer locks and remote credentials. The last fetch skips it.
 places() {
-  if ! built overture || ! serve_search; then
-    echo "places requires STEPS with overture and search, and SEARCH_ON=serve" >&2
+  if ! ((${#PLACES[@]})) || ! serve_search; then
+    echo "places requires STEPS with overture or worship and search, and SEARCH_ON=serve" >&2
     return 1
   fi
-  if [[ $DRY_RUN == 1 ]]; then places_sha=from-build
+  if [[ $DRY_RUN == 1 ]]; then places_sums=from-build
   else
-    places_sha="$(peek build "cd $(q "$BUILD_DIR/data") && test -s overture/search/places.jsonl && sha256sum overture/search/places.jsonl")" ||
-      { echo "missing Overture search input on the build host" >&2; return 1; }
-    places_sha=${places_sha%% *}
-    [[ $places_sha =~ ^[0-9a-f]{64}$ ]] || { echo "invalid Overture search input checksum" >&2; return 1; }
+    places_sums="$(peek build "cd $(q "$BUILD_DIR/data") && for f in ${PLACES[*]}; do test -s \$f && sha256sum \$f || exit 1; done")" ||
+      { echo "missing search input on the build host (${PLACES[*]})" >&2; return 1; }
+    local f sums=$places_sums
+    for f in "${PLACES[@]}"; do
+      [[ $sums =~ ^[0-9a-f]{64}"  $f"($'\n'|$) ]] || { echo "invalid search input checksums" >&2; return 1; }
+      sums=${sums#*$'\n'}
+    done
     # A running import holds a shared fetch lock. On reconnect, reach that
     # job without asking for a write lock. The import verifies again under lock.
-    peek serve "cd $(q "$SERVE_DIR/data") && test -s overture/search/places.jsonl &&
-      echo '$places_sha  overture/search/places.jsonl' | sha256sum --status -c -" && return 0
+    peek serve "cd $(q "$SERVE_DIR/data") && echo '$places_sums' | sha256sum --status -c - 2>/dev/null" && return 0
   fi
   local STEPS=" places " BUILD_STEPS=" places "
   local -a TILE_FILES=() SERVE_TILES=()
@@ -878,7 +886,7 @@ reused_bytes() {
         scan='find "$dir" -name valhalla_tiles -prune -o -type f ! -name region.osm.pbf -printf "%s %Ts %P\0"' ;;
       tiles)
         resume=:
-        scan="(cd \"\$dir\" && find $(q "${TILE_FILES[@]}") -maxdepth 0 -type f -printf '%s %Ts %p\\0' 2>/dev/null)" ;;
+        scan="(cd \"\$dir\" && find $(q "${TILE_FILES[@]}") junctions -maxdepth 1 -type f -printf '%s %Ts %p\\0' 2>/dev/null)" ;;
       *) continue ;;
     esac
     while IFS=' ' read -r -d '' size _; do
@@ -893,13 +901,15 @@ reused_bytes() {
 
 # Serve-host disk: everything is staged next to the live data before the swap
 check_disk() {
-  local srcs=() kind src dst need avail staged=0 quiet=""
+  local srcs=() kind src dst need avail staged=0 quiet="" cells=""
   while read -r kind src dst; do srcs+=("$src"); done < <(transfers)
   has_tiles && for f in "${TILE_FILES[@]}"; do srcs+=("tiles/$f"); done
   [[ ${#srcs[@]} -gt 0 ]] || return 0
+  # (without the junction cells the apps load the full files: build-overlays.sh)
+  if built overlays; then cells="\$(if test -d tiles/junctions; then echo tiles/junctions; fi)"; fi
   # A dry run may precede the build. A real transfer needs a complete inventory.
   [[ $DRY_RUN != 1 ]] || quiet="2>/dev/null"
-  if ! need="$(peek build "set -o pipefail; cd $(q "$BUILD_DIR/data") && du -scbl --exclude=region.osm.pbf --exclude=valhalla_tiles $(q "${srcs[@]}") $quiet | tail -1 | cut -f1")"; then
+  if ! need="$(peek build "set -o pipefail; cd $(q "$BUILD_DIR/data") && du -scbl --exclude=region.osm.pbf --exclude=valhalla_tiles $(q "${srcs[@]}") $cells $quiet | tail -1 | cut -f1")"; then
     if [[ $DRY_RUN == 1 ]]; then log "disk: check deferred until all outputs exist"; return 0; fi
     echo "disk: could not size all the selected build outputs" >&2
     return 1
@@ -987,6 +997,7 @@ target 'exec 6>>.region-stage.lock; flock -s 6'"
   if has_tiles; then
     local inc=() f dest=tiles
     for f in "${TILE_FILES[@]}"; do inc+=("--include=$f"); done
+    if built overlays; then inc+=("--include=/junctions/" "--include=/junctions/*.json"); fi
     if [[ $serial == 1 ]]; then
       dest=tiles/.upload
       script+="
@@ -996,6 +1007,12 @@ target 'mkdir -p $dest; rm -f $dest/.done; echo $(upload_request) >$dest/.reques
 echo '==> tiles → data/$dest'
 target 'mkdir -p tiles .incoming-tiles'
 \"\${RS[@]}\" --delay-updates --partial-dir=\$TD/.incoming-tiles $(q "${inc[@]}") --exclude='*' \"\$(from tiles)/\" \"\$(to $dest)/\""
+    # the build writes the junction cells after the full files: older ones are from a build
+    # before (this one's failed, or the region shrank), and the apps would miss its new junctions
+    if built overlays; then
+      script+="
+target 'if [ -d $dest/junctions ]; then find $dest/junctions -name \"*.json\" ! -newer $dest/junctions-hiking.json -delete; fi'"
+    fi
   fi
   while read -r kind src dst; do
     case $kind in
@@ -1022,7 +1039,8 @@ target 'mkdir -p $dst'; \"\${RS[@]}\" --delay-updates \"\$(from $src)/\" \"\$(to
   done < <(transfers)
   if has_tiles && [[ $serial == 1 ]]; then
     script+="
-target '(cd $dest; stat -c \"%n %i %s\" ${TILE_FILES[*]} >.done.tmp; mv .done.tmp .done)'"
+target '(cd $dest; stat -c \"%n %i %s\" ${TILE_FILES[*]} >.done.tmp
+  if [ -d junctions ]; then find junctions -name \"*.json\" -printf \"%p %i %s\\n\" >>.done.tmp; fi; mv .done.tmp .done)'"
   fi
   script+="
 echo exit >&\"\${WRITER[1]}\"
@@ -1042,7 +1060,7 @@ swap() {
   local parts=() script request="" search_failed=0
   # Parallel refreshes can still update the rest after a failed import.
   if ! wait_search; then
-    if [[ $serial == 1 || -n $places_sha ]]; then
+    if [[ $serial == 1 || -n $places_sums ]]; then
       echo "search failed. Stopping before the swap." >&2
       return 1
     fi
@@ -1057,8 +1075,8 @@ swap() {
   fi
   { has_tiles || [[ ${#SERVE_TILES[@]} -gt 0 ]]; } && parts+=(tiles)
   if has_tiles && [[ $serial == 1 ]]; then request+=" STAGED_UPLOAD_REQUEST=$(upload_request)"; fi
-  if has search && [[ $search_failed == 0 && ($SEARCH_SWAP == 1 || $serial == 1 || -n $places_sha) ]]; then
-    if [[ $serial == 1 || -n $places_sha ]]; then
+  if has search && [[ $search_failed == 0 && ($SEARCH_SWAP == 1 || $serial == 1 || -n $places_sums) ]]; then
+    if [[ $serial == 1 || -n $places_sums ]]; then
       # Recheck even a live index once the swap has the locks.
       # The new index must pass its health check before the map goes live.
       parts=(search "${parts[@]}")

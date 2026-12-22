@@ -41,6 +41,8 @@
     <string name="aboutOvertureTitle">Orte, die noch nicht in OpenStreetMap sind</string>
     <string name="aboutOvertureIntro">Wo OpenStreetMap ein Geschäft, eine Praxis oder ein Büro noch nicht hat, zeigt OpenWebMap den Ort aus Overture Maps. Diese Auswahl, ohne die Orte, die OpenStreetMap hat, steht unter der ODbL.</string>
     <string name="aboutOvertureNotice">Hinweis von Foursquare</string>
+    <string name="aboutChurchesTitle">Namen von Kirchen</string>
+    <string name="aboutChurchesIntro">Wo OpenStreetMap eine Kirche oder Kapelle ohne Namen hat, zeigt OpenWebMap den Namen aus Wikidata oder einer amtlichen Denkmalliste, gekürzt auf den Namen des Gebäudes. Die zugeordneten Namen stehen unter der ODbL.</string>
     <string name="addStop">Stopp hinzufügen</string>
     <string name="arriveAtStop">Ankunft am Zwischenziel %1$s</string>
     <string name="arriveBy">Ankunft bis %1$s</string>
@@ -152,7 +154,6 @@
     <string name="moveDown">Nach unten</string>
     <string name="movePoint">%1$s verschieben</string>
     <string name="moveUp">Nach oben</string>
-    <string name="mute">Sprachansagen stummschalten</string>
     <string name="myLocation">Mein Standort</string>
     <string name="plusCode">Plus Code</string>
     <string name="copyPlusCode">Plus Code kopieren</string>
@@ -213,6 +214,11 @@
     <string name="routeAreaDelete">Gebiet um eine Route löschen</string>
     <string name="openingHours">Öffnungszeiten</string>
     <string name="openNow">Jetzt geöffnet</string>
+    <string name="openAt">Geöffnet um…</string>
+    <string name="openAtTime">Geöffnet %1$s %2$s</string>
+    <string name="openAtHint">Wähle Tag und Uhrzeit vor Ort. Nur Orte mit passenden Öffnungszeiten werden angezeigt.</string>
+    <string name="clearHours">Zeitfilter entfernen</string>
+    <string name="noKnownOpen">Für diese Zeit sind keine geöffneten Orte bekannt, die zur Suche passen.</string>
     <string name="opensAt">öffnet um %1$s</string>
     <string name="options">Optionen</string>
     <string name="optionsOn">%1$s aktiv</string>
@@ -286,6 +292,7 @@
     <string name="stayOn">Sitzen bleiben</string>
     <string name="stepFree">Stufenlos</string>
     <string name="regionalOnly">Nur Nahverkehr</string>
+    <string name="fewerTransfers">Weniger Umstiege</string>
     <string name="regionalOnlyNote">Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.</string>
     <string name="steps">Schritte</string>
     <string name="stopNavigation">Beenden</string>
@@ -347,9 +354,11 @@
     <string name="openNextTrip">Navigation beenden und neue Route öffnen?</string>
     <string name="endAndOpen">Beenden und öffnen</string>
     <string name="tryAgain">Erneut versuchen</string>
-    <string name="unmute">Sprachansagen einschalten</string>
     <string name="viaRoads">über</string>
     <string name="voiceGuidance">Sprachansagen</string>
+    <string name="voiceFull">Wegbeschreibung und Warnungen</string>
+    <string name="voiceAlertsOnly">Nur Warnungen</string>
+    <string name="voiceMuted">Stumm</string>
     <string name="walk">Zu Fuß</string>
     <string name="walkFor">%1$s zu Fuß</string>
     <string name="driveTo">%1$s mit dem Auto zu %2$s</string>
@@ -399,6 +408,7 @@
     <string name="search">Suchen</string>
     <string name="lanes">Fahrspuren</string>
     <string name="alongRoute">Entlang der Route</string>
+    <string name="searchAlongDrive">Entlang der Route suchen</string>
     <string name="searchingAlong">Suche entlang der Route …</string>
     <string name="nothingAlong">Nichts in der Nähe dieser Route gefunden.</string>
     <string name="alongAt">nach %1$s</string>
@@ -649,6 +659,7 @@
     <string name="showFewer">Weniger anzeigen</string>
     <string name="floorUnknown">Stockwerk nicht erfasst</string>
     <string name="floorPlan">Etagenplan</string>
+    <string name="placeTime">Reisezeit ab Standort</string>
     <string name="travelGuide">Reiseführer</string>
     <string name="sourceInLanguage">%1$s (auf %2$s)</string>
     <string name="reviews">Bewertungen</string>

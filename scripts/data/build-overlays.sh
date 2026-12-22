@@ -4,12 +4,14 @@
 #   indoor   rooms and corridors with their level (zoom 15+, overzoomed beyond)
 #   junctions  numbered junctions of the cycling and walking node networks (fietsknooppunten,
 #            wandelknooppunten, Knotenpunkte; OSM rcn_ref / rwn_ref), zoom 11–15
-#   pois     the named offices and healthcare places the basemap leaves out (extra-pois.ts),
-#            and the Overture places OSM lacks (data/overture/places.geojsonl, when
-#            build-overture.sh made one), zoom 15, overzoomed beyond (the web app's
-#            `pois_extra` layer)
-# and data/tiles/junctions-{cycling,hiking}.json, the same junctions for planning a trip by
-# their numbers, and data/tiles/boundaries.pmtiles, the outlines of the admin boundaries
+#   pois     the named offices and healthcare places the basemap leaves out, and toilets and
+#            playgrounds mapped as an area without a name, and the places of worship whose name
+#            only another source has (extra-pois.ts; data/worship/names/names.jsonl, when
+#            build-worship-names.sh made one), and the Overture places OSM lacks
+#            (data/overture/places.geojsonl, when build-overture.sh made one), zoom 15,
+#            overzoomed beyond (the web app's `pois_extra` layer)
+# and data/tiles/junctions-{cycling,hiking}.json and junctions/, the same junctions for
+# planning a trip by their numbers, and data/tiles/boundaries.pmtiles, the admin boundaries
 # (countries to districts) that the web app draws around a selected place, and
 # data/tiles/carparks.json, the park-and-ride and hikers' car parks the transit service drives
 # to (docs/data-sources/transit.md#park-and-ride; it reloads the file when it changes), and
@@ -29,6 +31,12 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
 OUT="$DATA/overlays"
 IMAGE="openwebmap/datatools:local"
+# before 24.2 Node has no import.meta.main: hiking-routes.ts, extra-pois.ts and
+# boundary-lines.ts would write nothing and still exit 0
+node --input-type=module -e 'process.exit(import.meta.main ? 0 : 1)' || {
+  echo "build-overlays.sh needs Node >= 24.2 (this is $(node --version || echo "no Node"))" >&2
+  exit 1
+}
 mkdir -p "$OUT" "$DATA/tiles"
 [[ -s "$DATA/osm/admin-boundaries.osm.pbf" ]] || {
   echo "no data/osm/admin-boundaries.osm.pbf — run: scripts/data/download.sh osm" >&2
@@ -46,7 +54,8 @@ run() {
 echo "==> filtering the OSM extract"
 run osmium tags-filter /data/valhalla/region.osm.pbf \
   r/route=hiking,foot,bicycle,mtb nwr/indoor=room,corridor,area,level n/rcn_ref n/rwn_ref \
-  nwr/healthcare nwr/office -o filtered.raw.osm.pbf --overwrite
+  nwr/healthcare nwr/office nwr/amenity=place_of_worship wr/amenity=toilets \
+  wr/leisure=playground -o filtered.raw.osm.pbf --overwrite
 # region.osm.pbf joins four country extracts: objects on the borders are in it twice
 run osmium sort filtered.raw.osm.pbf -o filtered.sorted.osm.pbf --overwrite
 run osmium merge filtered.sorted.osm.pbf -o filtered.osm.pbf --overwrite
@@ -70,12 +79,31 @@ run ogr2ogr -f GeoJSONSeq junctions.raw.geojsonl filtered.osm.pbf points \
   -where "rcn_ref IS NOT NULL OR rwn_ref IS NOT NULL" -select osm_id,rcn_ref,rwn_ref -overwrite
 node "$ROOT/scripts/data/build-junctions.ts" "$OUT/junctions.raw.geojsonl" \
   "$OUT/junctions.geojsonl" "$DATA/tiles"
+source "$ROOT/scripts/data/regions.sh"
+# only a faster way to the files above: without the cells the apps load those. The previous
+# build's cells must go then, their junctions are older.
+cells_warning=""
+if ! node "$ROOT/scripts/data/junction-tiles.ts" "$DATA/tiles" "$TILES_BBOX"; then
+  rm -rf "$DATA/tiles/junctions"
+  cells_warning="WARNING: no junction cells (data/tiles/junctions), junction-tiles.ts failed: planning a trip by junction numbers works, but its first use is slower"
+  echo "$cells_warning" >&2
+fi
 
 echo "==> extra POIs"
-run osmium tags-filter filtered.osm.pbf nwr/healthcare nwr/office -o pois.osm.pbf --overwrite
+run osmium tags-filter filtered.osm.pbf nwr/healthcare nwr/office nwr/amenity=place_of_worship \
+  wr/amenity=toilets wr/leisure=playground -o pois.osm.pbf --overwrite
 run osmium export pois.osm.pbf -a type,id -f geojsonseq --geometry-types=point,polygon \
   -o pois.raw.geojsonseq --overwrite
-node "$ROOT/scripts/data/extra-pois.ts" <"$OUT/pois.raw.geojsonseq" >"$OUT/pois.geojsonl"
+# the names OSM lacks for places of worship: the last build-worship-names.sh's
+worship=()
+if [[ -s $DATA/worship/names/names.jsonl ]]; then
+  worship=("$DATA/worship/names/names.jsonl")
+  echo "with $(wc -l <"${worship[0]}") names for places of worship (${worship[0]})"
+else
+  echo "no names for places of worship (scripts/data/build-worship-names.sh): OSM's only"
+fi
+node "$ROOT/scripts/data/extra-pois.ts" "${worship[@]}" \
+  <"$OUT/pois.raw.geojsonseq" >"$OUT/pois.geojsonl"
 # the Overture places OSM lacks (ADR 0020): the last build-overture.sh's
 if [[ -s $DATA/overture/places.geojsonl ]]; then
   cat "$DATA/overture/places.geojsonl" >>"$OUT/pois.geojsonl"
@@ -124,3 +152,5 @@ mv "$DATA/tiles/boundaries.pmtiles.tmp" "$DATA/tiles/boundaries.pmtiles"
 ls -la "$DATA/tiles/overlays.pmtiles" "$DATA/tiles/pois.pmtiles" "$DATA/tiles/boundaries.pmtiles" "$DATA/tiles"/junctions-*.json
 # intermediates are several GB
 rm -f "$OUT"/*.osm.pbf "$OUT"/*.geojsonl "$OUT"/*.geojsonseq "$OUT"/*.mbtiles
+# again at the end: the one above is far up in the log
+if [[ -n $cells_warning ]]; then echo "$cells_warning" >&2; fi

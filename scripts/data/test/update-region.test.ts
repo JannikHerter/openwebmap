@@ -25,6 +25,7 @@ beforeEach(() => {
     "download-terrain",
     "download-addresses",
     "build-overture",
+    "build-worship-names",
     "import-geocoder",
     "build-overlays",
     "build-transit-lines",
@@ -64,10 +65,13 @@ function run(fail = "", steps = "download search routing tiles terrain overlays 
   });
 }
 
-it("blocks stale extra places before building search or overlays in serial mode", () => {
-  const result = run("build-overture", "overture search overlays");
+it.each([
+  ["build-overture", "build-overture\n"],
+  ["build-worship-names", "build-overture\nbuild-worship-names\n"],
+])("stops a serial update before search or overlays use the last result of %s", (step, ran) => {
+  const result = run(step, "overture worship search overlays");
   expect(result.status).toBe(1);
-  expect(readFileSync(join(root, "ran"), "utf8")).toBe("build-overture\n");
+  expect(readFileSync(join(root, "ran"), "utf8")).toBe(ran);
 });
 
 it("runs all selected build steps in order, including address registers and overlays", () => {

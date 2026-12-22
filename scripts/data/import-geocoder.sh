@@ -26,6 +26,10 @@
 # build-overture.sh; docs/data-sources/overture-places.md) go in too, when there: shops,
 # doctors, offices … without an OSM id (+~1 M documents, +0.6 GB, +~4 min on DE + NL + BE + LU).
 #
+# Names for the churches OSM has none for (data/worship/names/names.jsonl, made by
+# build-worship-names.sh; docs/data-sources/worship-names.md) go in the same way (+~3,000
+# documents, the churches the dumps leave out).
+#
 # Before the swap the new index must hold >= 90 % of the live index's documents and answer a
 # test search and reverse lookup; after it, the recreated geocoder must answer, otherwise the
 # previous index is put back and served by the previous image (a new binary may not read the
@@ -40,7 +44,8 @@
 #      COMPOSE (default: docker compose -f infra/docker-compose.yml),
 #      GEOCODER_ADDRESSES (directory of register *.jsonl, default data/addresses/jsonl; empty:
 #      OSM only), GEOCODER_OVERTURE (the Overture places, default
-#      data/overture/search/places.jsonl; empty: none). For a test build next to the live
+#      data/overture/search/places.jsonl; empty: none), GEOCODER_NAMES (the church names,
+#      default data/worship/names/names.jsonl; empty: none). For a test build next to the live
 #      one: GEOCODER_DIR (default data/geocoder; the running geocoder is left alone then, and
 #      with no index there the registers are compared with an OSM-only base, +~18 min) and
 #      GEOCODER_IMAGE (an image built beforehand; the compose build is skipped then).
@@ -66,6 +71,7 @@ THREADS="${GEOCODER_THREADS:-5}"
 IMAGE="${GEOCODER_IMAGE:-openwebmap/geocoder:local}"
 ADDR="${GEOCODER_ADDRESSES-$DATA/addresses/jsonl}"
 OVERTURE="${GEOCODER_OVERTURE-$DATA/overture/search/places.jsonl}"
+NAMES="${GEOCODER_NAMES-$DATA/worship/names/names.jsonl}"
 STAGE="${GEOCODER_STAGE:-0}"
 # low priority: a CPU weight for the container (nice on this script wouldn't reach it, Docker
 # starts its processes) and the idle I/O class inside (mq-deadline and BFQ serve it last,
@@ -123,9 +129,9 @@ cleanup() {
 trap cleanup EXIT
 
 # build_index <dir below $GEO> [with-registers]: the dumps (and the conflated registers) → index;
-# all but the OSM-only base with the Overture places
+# all but the OSM-only base with the Overture places and the church names
 build_index() {
-  local extra="" overture=()
+  local extra="" overture=() names=() names_arg=""
   # (each with || exit 1: the group's status is only its last command's)
   [[ ${2:-} == with-registers ]] && extra="cat /data/$(basename "$EXTRA") || exit 1;"
   if [[ $1 != base && -n $OVERTURE && -s $OVERTURE ]]; then
@@ -133,16 +139,20 @@ build_index() {
     overture=(-v "$OVERTURE:/overture.jsonl:ro")
     extra+=" cat /overture.jsonl || exit 1;"
   fi
+  if [[ $1 != base && -n $NAMES && -s $NAMES ]]; then
+    log "with $(wc -l <"$NAMES") names for churches ($NAMES)"
+    names=(-v "$NAMES:/names.jsonl:ro") names_arg="--names /names.jsonl"
+  fi
   # zstd -dc of several files concatenates them; repeated header/country lines are fine.
   # The build fails on a truncated or broken dump (more than 0.1 % unparseable lines).
   docker run --rm --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
     --user "$(id -u):$(id -g)" \
-    -v "$DUMPS:/dumps:ro" -v "$GEO:/data" "${overture[@]}" \
+    -v "$DUMPS:/dumps:ro" -v "$GEO:/data" "${overture[@]}" "${names[@]}" \
     --entrypoint bash "$IMAGE" -c "
       set -o pipefail
       { $IDLE zstd -dc ${files[*]} || exit 1; $extra } | $IDLE geocoder build --out /data/$1 --tmp /data/tmp \
         --mem-mb $MEM_MB --threads $THREADS --languages $LANGUAGES --extra-tags '$EXTRA_TAGS' \
-        --max-bad-ratio ${GEOCODER_MAX_BAD_RATIO:-0.001}
+        --max-bad-ratio ${GEOCODER_MAX_BAD_RATIO:-0.001} $names_arg
     " 2>&1 | tee -a "$GEO/import.log"
   rm -rf "$TMP"
 }

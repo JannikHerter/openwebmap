@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cumulative, distanceM, type LngLat, lineLength } from "../lib/geo.ts";
 import {
   chunkShape,
+  fetchRouteDetails,
   laneIcon,
   MISSED_STOP_M,
   missedStop,
+  type SpeedLimitSpan,
   signalPositions,
   speedLimitAt,
   speedLimitSpans,
@@ -98,6 +100,63 @@ describe("speedLimitSpans", () => {
     expect(speedLimitAt(spans, 1200)).toBe(50);
     expect(speedLimitAt(spans, 1550)).toBeUndefined();
     expect(speedLimitAt(spans, 3000)).toBe("none");
+  });
+});
+
+describe("fetchRouteDetails", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Four pieces of about 111 km each.
+  const shape: LngLat[] = [50, 51, 52, 53, 54].map((lat) => [7, lat]);
+  const route = { shape, costing: "truck", maneuvers: [] };
+
+  it("requests everything in parallel but exposes only stable prefixes, even across a failed match", async () => {
+    let release!: (response: Response) => void;
+    const first = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    // The third piece fails only after navigation has received an early limit.
+    let fail!: () => void;
+    const third = new Promise<Response>((resolve) => {
+      fail = () => resolve(new Response(null, { status: 503 }));
+    });
+    const requests: string[] = [];
+    const answers = [
+      first,
+      Response.json({ edges: [{ speed_limit: 50, length: 110 }] }),
+      third,
+      Response.json({ edges: [{ speed_limit: "unlimited", length: 1 }] }),
+    ];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      requests.push(`${url} ${JSON.parse(String(init.body)).costing}`);
+      return url.endsWith("trace_attributes") ? answers.shift() : Response.json({ matchings: [] });
+    });
+    const updates: SpeedLimitSpan[][] = [];
+    const done = fetchRouteDetails(route, undefined, (limits) => {
+      updates.push(limits);
+      fail();
+    });
+    expect(requests).toEqual([
+      ...Array(4).fill("/api/route/trace_attributes truck"),
+      ...Array(4).fill("/api/route/trace_route truck"),
+    ]);
+    // The second piece has answered already. The first one's match extends into it.
+    release(Response.json({ edges: [{ speed_limit: 80, length: 112 }] }));
+    const { speedLimits } = await done;
+    expect(updates).toEqual([speedLimits.slice(0, 1), speedLimits.slice(0, 2), speedLimits]);
+    for (const prefix of updates) expect(speedLimitAt(prefix, 111_500)).toBe(80);
+    expect(speedLimits[1]?.fromM).toBe(cumulative(shape)[1]);
+    expect(speedLimitAt(speedLimits, 112_000)).toBe(50);
+    expect(speedLimitAt(speedLimits, 300_000)).toBeUndefined();
+    expect(speedLimitAt(speedLimits, 334_000)).toBe("none");
+  });
+
+  it("stops publishing when navigation cancels even if the remaining responses still arrive", async () => {
+    const controller = new AbortController();
+    vi.stubGlobal("fetch", async () => Response.json({ edges: [{ speed_limit: 30, length: 1 }] }));
+    const publish = vi.fn(() => controller.abort());
+    await fetchRouteDetails(route, controller.signal, publish);
+    expect(publish).toHaveBeenCalledTimes(1);
   });
 });
 

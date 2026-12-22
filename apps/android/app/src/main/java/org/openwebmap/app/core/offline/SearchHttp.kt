@@ -86,7 +86,11 @@ class SearchHttp(
         val key = serverOf()
         if (isDown(key)) return phone(path, query)
         val ticket = tickets.incrementAndGet()
-        val answer = server(path, query)
+        val response = server(path, query)
+        // Photon can refuse the optional wider radii with a plain 400. Let Nearby retry
+        // the original request before deciding whether the phone needs to take over.
+        if (response?.status == 400 && query.any { it.first == "radius_steps" }) return response
+        val answer = response?.let(::fromGeocoder)
         val h = health.computeIfAbsent(key) { Health() }
         synchronized(h) {
             if (answer != null) {
@@ -122,15 +126,13 @@ class SearchHttp(
         HttpResponse(answer.status, answer.body, local = true)
     }
 
-    /** The server's answer if it gives one in time and it is a geocoder's; null otherwise. */
-    private suspend fun server(path: String, query: List<Pair<String, String>>): HttpResponse? {
-        val answer = try {
+    /** The server's response if it gives one in time. */
+    private suspend fun server(path: String, query: List<Pair<String, String>>): HttpResponse? =
+        try {
             withTimeoutOrNull(PATIENCE_MS) { online.get(path, query) }
         } catch (_: ApiException) {
             null
         }
-        return answer?.let(::fromGeocoder)
-    }
 
     /**
      * The geocoder's word: its FeatureCollection, or its 400 with a message (a

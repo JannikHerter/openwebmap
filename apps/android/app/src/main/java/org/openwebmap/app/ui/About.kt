@@ -58,6 +58,10 @@ internal fun MapCredits(satellite: Boolean) {
     Credits(stringArrayResource(R.array.aboutOvertureSources))
     // Foursquare's Apache-2.0 asks for its NOTICE with the data
     AboutLink(R.string.aboutOvertureNotice, "$REPOSITORY/blob/main/apps/web/public/foursquare-places-notice.txt")
+    // the church names OSM lacks (docs/data-sources/worship-names.md)
+    Topic(R.string.aboutChurchesTitle)
+    Text(licensed(stringResource(R.string.aboutChurchesIntro)))
+    Credits(stringArrayResource(R.array.aboutChurchSources))
     if (satellite) {
         Topic(R.string.aboutImageryTitle)
         Credits(arrayOf(stringResource(R.string.attrAerial), stringResource(R.string.attrImagery, Year.now().value)))

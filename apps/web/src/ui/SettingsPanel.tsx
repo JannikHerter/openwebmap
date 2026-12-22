@@ -16,6 +16,7 @@ import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
+import { useVoiceMode, voiceModes } from "../nav/voice.ts";
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
 import { MAX_SAVED } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
@@ -172,6 +173,7 @@ export function SettingsPanel() {
   const current = languagePreference();
   const [detail, setDetail] = useMapDetail();
   const [theme, setTheme] = useTheme();
+  const [voiceMode, setVoiceMode] = useVoiceMode();
   const options: Array<{ id: LanguageId | "auto"; name: string }> = [
     { id: "auto", name: t("languageAuto") },
     ...LANGUAGES,
@@ -228,6 +230,21 @@ export function SettingsPanel() {
         {detail === "auto" && usesSoftwareRendering() ? (
           <p className="dialog-note">{t("softwareRendering")}</p>
         ) : null}
+      </fieldset>
+      <fieldset className="settings-group">
+        <legend>{t("voiceGuidance")}</legend>
+        {voiceModes.map(({ id, label }) => (
+          <label key={id} className="settings-option">
+            <input
+              type="radio"
+              name="voice-mode"
+              value={id}
+              checked={voiceMode.id === id}
+              onChange={() => setVoiceMode(id)}
+            />
+            <span>{t(label)}</span>
+          </label>
+        ))}
       </fieldset>
       <fieldset className="settings-group settings-live">
         <legend>{t("liveShare")}</legend>

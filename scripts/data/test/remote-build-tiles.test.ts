@@ -4,7 +4,7 @@
 // stub ssh (the "serve host" is a temporary home directory on this machine), a stub pmtiles
 // (writes what it was asked for), a stub docker (the shield builder's container) and a stub
 // curl (the build list).
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -135,7 +135,71 @@ function run(
 const remoteBuild = (env: Record<string, string> = {}, phases: string[] = []) =>
   run("remote-build.sh", ["local", "serve-box", ...phases], { STEPS: "tiles terrain", ...env });
 
+// What the overlays step always writes, next to the optional junction cells.
+const OVERLAYS = [
+  "overlays.pmtiles",
+  "pois.pmtiles",
+  "boundaries.pmtiles",
+  "transit.pmtiles",
+  "junctions-cycling.json",
+  "junctions-hiking.json",
+  "carparks.json",
+  "hiking-routes.json",
+];
+
 describe("remote-build.sh, TILES_ON=serve", () => {
+  it.each(["0", "1"])(
+    "publishes the full junction files and complete, ordered cells (UPDATE_SERIAL=%s)",
+    async (UPDATE_SERIAL) => {
+      const env = { STEPS: "overlays", UPDATE_SERIAL };
+      const dir = join(root, "build/data/tiles");
+      for (const name of OVERLAYS) writeFileSync(join(dir, name), "complete");
+      // Just inside and outside 65 km north of the cell centre, then two equally near 7s.
+      const rows = [
+        [5.25, 52.83455, "12"],
+        [5.25, 52.83457, "23"],
+        [5.375, 52.25, "007"],
+        [5.125, 52.25, "7"],
+      ];
+      writeFileSync(join(dir, "junctions-cycling.json"), JSON.stringify(rows));
+      writeFileSync(join(dir, "junctions-hiking.json"), "[]");
+      execFileSync(process.execPath, [
+        join(SCRIPTS, "junction-tiles.ts"),
+        dir,
+        "5.25,52.25,5.5,52.25",
+      ]);
+      writeFileSync(join(dir, "junctions/unfinished.json.tmp"), "partial");
+      const r = await remoteBuild(env, ["fetch"]);
+      expect(r.code, r.out).toBe(0);
+      if (UPDATE_SERIAL === "1") {
+        expect(tile("overlays.pmtiles")).toBe("old overlays");
+        expect(tile("junctions/cycling-10-104.json")).toBeUndefined();
+        // a retry finds the cells in place
+        const swapped = await remoteBuild(env, ["swap", "swap"]);
+        expect(swapped.code, swapped.out).toBe(0);
+      }
+      expect(tile("junctions-cycling.json")).toBe(JSON.stringify(rows));
+      expect(tile("junctions-hiking.json")).toBe("[]");
+      expect(JSON.parse(tile("junctions/cycling-10-104.json") ?? "null")).toEqual({
+        tile: "cycling-10-104",
+        radiusM: 65_000,
+        junctions: [rows[0], rows[2], rows[3]],
+      });
+      expect(JSON.parse(tile("junctions/hiking-11-104.json") ?? "null")?.junctions).toEqual([]);
+      expect(tile("junctions/unfinished.json.tmp")).toBeUndefined();
+
+      // the next build has no cells: the served ones, now older than the full files, go
+      rmSync(join(dir, "junctions"), { recursive: true });
+      const next = JSON.stringify([...rows, [5.3, 52.3, "31"]]);
+      writeFileSync(join(dir, "junctions-cycling.json"), next);
+      writeFileSync(join(dir, "junctions-hiking.json"), "[]");
+      const without = await remoteBuild(env, ["fetch", "swap"]);
+      expect(without.code, without.out).toBe(0);
+      expect(tile("junctions-cycling.json")).toBe(next);
+      expect(readdirSync(join(serveData(), "tiles/junctions"))).toEqual([]);
+    },
+  );
+
   it("downloads the basemap, world overview and terrain on the serve host and renames them in", async () => {
     daysAgo(join(serveData(), "tiles/terrain.pmtiles"), 100);
     // a request that is being served keeps its file: a rename, not an overwrite
@@ -307,16 +371,8 @@ exit "$CURL_EXIT"`,
     const src = join(root, "build/data/tiles");
     const sent = join(root, "uploaded");
     stub(join(root, "bin/rsync"), `touch "${sent}"`);
-    for (const name of [
-      "overlays.pmtiles",
-      "boundaries.pmtiles",
-      "transit.pmtiles",
-      "junctions-cycling.json",
-      "junctions-hiking.json",
-      "carparks.json",
-      "hiking-routes.json",
-    ]) {
-      writeFileSync(join(src, name), "complete");
+    for (const name of OVERLAYS) {
+      if (name !== "pois.pmtiles") writeFileSync(join(src, name), "complete");
     }
     const upload = () => remoteBuild({ STEPS: "overlays" }, ["fetch"]);
     for (const missing of [true, false]) {

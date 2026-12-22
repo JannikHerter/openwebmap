@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { PlaceMediaResponse } from "@openwebmap/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RateLimiter } from "../src/limits.ts";
 import {
   cachedSearch,
   clearSearchCache,
@@ -481,6 +483,196 @@ describe("image proxy", () => {
 });
 
 describe("getMedia", () => {
+  it.each(["wikidata", "article"])(
+    "serves the credited %s photo and description while the search adds to the gallery",
+    async (via) => {
+      let finish!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const requests: string[] = [];
+      const app = createApp({
+        userAgent: "test",
+        secret: "s",
+        publicPrefix: "/api/places",
+        images: {} as never,
+        fetchJson: async (url) => {
+          requests.push(url);
+          if (url.includes("list=search")) {
+            await gate;
+            return fixture("commons-search-depicts.json");
+          }
+          if (url.includes("prop=imageinfo")) {
+            const titles = new URL(url).searchParams.get("titles")?.split("|");
+            const { query } = fixture("commons-imageinfo.json") as {
+              query: { pages: { title: string }[] };
+            };
+            return { query: { pages: query.pages.filter((p) => titles?.includes(p.title)) } };
+          }
+          if (via === "article" && url.includes("wikidata.org")) {
+            const item = fixture("wikidata-entity.json") as {
+              entities: Record<string, { claims: { P18?: unknown } }>;
+            };
+            for (const entity of Object.values(item.entities)) delete entity.claims.P18;
+            return item;
+          }
+          if (via === "article" && url.includes("wikipedia.org")) {
+            return {
+              extract: "A brewery in Cologne.",
+              originalimage: {
+                source:
+                  "https://upload.wikimedia.org/wikipedia/commons/a/ab/Früh_Brauhaus_Köln_-_Am_Hof_12_und_14_(4626-28).jpg",
+              },
+            };
+          }
+          return answer({
+            "wikidata.org": "wikidata-entity.json",
+            "panoramax.xyz": "panoramax-search.json",
+            "wikipedia.org": "wikipedia-summary.json",
+          })(url);
+        },
+      });
+      const url = `/v1/media?lat=${FRUEH[1]}&lon=${FRUEH[0]}&wikidata=Q153852&lang=nl&name=Früh-${via}`;
+      const options = { headers: { Prefer: "respond-async" } };
+      const early = await app.request(url, options);
+      const card = (await early.json()) as PlaceMediaResponse;
+      const rest = app.request(url);
+      finish();
+      const full = await rest;
+      const media = (await full.json()) as PlaceMediaResponse;
+      expect(early.status).toBe(202);
+      expect(early.headers.get("cache-control")).toBe("no-store");
+      expect(card.description).toMatchObject({ source: "Wikipedia" });
+      expect(card.description).toEqual(media.description);
+      expect(card.photos).toEqual([media.photos[0]]);
+      expect(card.photos[0]).toMatchObject({
+        via,
+        author: expect.any(String),
+        license: expect.any(String),
+        url: expect.stringMatching(/^\/api\/places\/v1\/image\//),
+      });
+      expect(media.photos[1]?.via).toBe("depicts");
+      expect(full.status).toBe(200);
+      expect(full.headers.get("cache-control")).toBe("public, max-age=3600");
+      const cached = await app.request(url, options);
+      expect(cached.status).toBe(200);
+      expect(await cached.json()).toEqual(media);
+      expect(requests.filter((u) => u.includes("list=search"))).toHaveLength(1);
+      expect(
+        requests.flatMap((u) => new URL(u).searchParams.get("titles")?.split("|") ?? []),
+      ).toEqual([
+        "File:Früh Brauhaus Köln - Am Hof 12 und 14 (4626-28).jpg",
+        "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg",
+      ]);
+    },
+  );
+
+  describe("a search that ends while the first photo's credit is on its way", () => {
+    /**
+     * The search answers only once Commons was asked for the first photo; the first photo's
+     * credit only after the search's answer went through.
+     */
+    const service = (found: string) => {
+      const batches: string[][] = [];
+      let creditAsked!: () => void;
+      const asked = new Promise<void>((resolve) => {
+        creditAsked = resolve;
+      });
+      const app = createApp({
+        userAgent: "test",
+        secret: "s",
+        publicPrefix: "/api/places",
+        images: {} as never,
+        limits: {
+          lookups: new RateLimiter(1, 0.001, true),
+          tiles: new RateLimiter(1, 0.001, true),
+          charging: new RateLimiter(1, 0.001, true),
+        },
+        fetchJson: async (url) => {
+          if (url.includes("list=search")) {
+            await asked;
+            return found ? fixture(found) : { query: { search: [] } };
+          }
+          if (url.includes("prop=imageinfo")) {
+            const titles = new URL(url).searchParams.get("titles")?.split("|") ?? [];
+            batches.push(titles);
+            creditAsked();
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            const { query } = fixture("commons-imageinfo.json") as {
+              query: { pages: { title: string }[] };
+            };
+            return { query: { pages: query.pages.filter((p) => titles.includes(p.title)) } };
+          }
+          return answer({
+            "wikidata.org": "wikidata-entity.json",
+            "panoramax.xyz": "panoramax-search.json",
+            "wikipedia.org": "wikipedia-summary.json",
+          })(url);
+        },
+      });
+      return { app, batches };
+    };
+    const url = (name: string) =>
+      `/v1/media?lat=${FRUEH[1]}&lon=${FRUEH[0]}&wikidata=Q153852&lang=nl&name=${name}`;
+    const headers = { "x-client-ip": "203.0.113.5" };
+    const card = { headers: { ...headers, Prefer: "respond-async" } };
+
+    it("answers early when the files it found take a second request", async () => {
+      const { app, batches } = service("commons-search-depicts.json");
+      const early = await app.request(url("late-found"), card);
+      expect(early.status).toBe(202);
+      const first = (await early.json()) as PlaceMediaResponse;
+      const full = await app.request(url("late-found"), { headers });
+      const media = (await full.json()) as PlaceMediaResponse;
+      expect(first.photos).toEqual([media.photos[0]]);
+      expect(media.photos[1]?.via).toBe("depicts");
+      expect(batches).toHaveLength(2);
+    });
+
+    it("sends one full answer when it found nothing more", async () => {
+      const { app, batches } = service("");
+      expect((await app.request(url("late-empty"), card)).status).toBe(200);
+      expect(batches).toHaveLength(1);
+    });
+
+    it("counts the card's two requests as one lookup, once", async () => {
+      // (the client may ask one: the second request would be refused)
+      const { app } = service("commons-search-depicts.json");
+      expect((await app.request(url("late-paid"), card)).status).toBe(202);
+      // another place isn't paid for
+      expect((await app.request(url("late-other"), { headers })).status).toBe(429);
+      expect((await app.request(url("late-paid"), { headers })).status).toBe(200);
+      expect((await app.request(url("late-paid"), { headers })).status).toBe(429);
+    });
+  });
+
+  it("asks for all photos at once for a client that takes no early answer", async () => {
+    const batches: string[] = [];
+    await getMedia(
+      { lat: FRUEH[1], lon: FRUEH[0], wikidata: "Q153852", lang: "nl", name: "at-once" },
+      {
+        userAgent: "test",
+        secret: "s",
+        publicPrefix: "/api/places",
+        fetchJson: async (url) => {
+          if (url.includes("list=search")) {
+            // (after everything else that could be asked meanwhile)
+            for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r));
+            return fixture("commons-search-depicts.json");
+          }
+          if (url.includes("prop=imageinfo")) batches.push(url);
+          return answer({
+            "wikidata.org": "wikidata-entity.json",
+            "panoramax.xyz": "panoramax-search.json",
+            "wikipedia.org": "wikipedia-summary.json",
+            "prop=imageinfo": "commons-imageinfo.json",
+          })(url);
+        },
+      },
+    );
+    expect(batches).toHaveLength(1);
+  });
+
   it("requests image metadata while the place's street photos are still loading", async () => {
     const events: string[] = [];
     const media = await getMedia(

@@ -464,7 +464,7 @@ swap_staged_tiles() {
     return 1
   fi
   while read -r f identity; do
-    [[ $f =~ ^[a-z-]+\.(pmtiles|geojson|json)$ ]] || return 1
+    [[ $f =~ ^([a-z-]+\.(pmtiles|geojson|json)|junctions/[a-z0-9-]+\.json)$ ]] || return 1
     file="$next/$f"
     [[ -f $file ]] || file="$DATA/tiles/$f"
     if [[ ! -s $file || $(stat -c '%i %s' "$file") != "$identity" ]]; then
@@ -472,9 +472,16 @@ swap_staged_tiles() {
       return 1
     fi
     [[ ${3:-} != check && -f $next/$f ]] || continue
-    log "data/tiles/$1/$f → data/tiles/$f ($(du -h "$next/$f" | cut -f1))"
+    # (over a thousand small junction cells: not a line each)
+    if [[ $f == junctions/* ]]; then [[ -d $DATA/tiles/junctions ]] || run mkdir "$DATA/tiles/junctions" || return 1
+    else log "data/tiles/$1/$f → data/tiles/$f ($(du -h "$next/$f" | cut -f1))"; fi
     run mv -fT "$next/$f" "$DATA/tiles/$f" || return 1
   done <"$next/.done"
+  # The build writes the junction cells after the full files. Older ones are from a build
+  # before, without its new junctions. Without a cell the apps load the full file.
+  if [[ ${3:-} != check && -d $DATA/tiles/junctions ]] && grep -q '^junctions-hiking.json ' "$next/.done"; then
+    run find "$DATA/tiles/junctions" -name '*.json' ! -newer "$DATA/tiles/junctions-hiking.json" -delete || return 1
+  fi
   # .done stays: a swap run again (routing failed) has nothing left to move; the next tiles
   # job removes it first
 }

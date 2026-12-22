@@ -30,6 +30,8 @@ they are the live files.
   offline-virtual.py store <tar>                               → <tar>.packed + .packed.idx
   offline-virtual.py packed <tar> <routing recipe> <recipe>    → its .routing.tar.gz
   offline-virtual.py map <pmtiles> <bbox> <maxzoom> <recipe>   → the region's .pmtiles
+  offline-virtual.py pois <pmtiles> <bbox> <maxzoom> <recipe>  → extra POIs, if any in this area
+  offline-virtual.py check-search <file> <id> <bbox>           → check a new search database
   offline-virtual.py write <recipe> <file>                     → the file itself (checks, tests)
   offline-virtual.py size <recipe>                             → its size
 
@@ -39,15 +41,17 @@ Python's standard library only, like the rest of the build scripts.
 import bisect
 import copy
 import gzip
-import hashlib
 import json
 import math
 import os
+import sqlite3
 import struct
 import sys
 import tarfile
 import zlib
+from contextlib import closing
 from multiprocessing import Pool
+from pathlib import Path
 
 FORMAT = 1
 OWN, ZEROS = -1, -2
@@ -83,7 +87,11 @@ class Recipe:
         return len(self.sources) - 1
 
     def add(self, s, offset, length):
-        if length <= 0:
+        if length < 0 or offset < 0:
+            raise ValueError("negative byte range in offline recipe")
+        if s >= 0 and offset + length > self.sources[s]["size"]:
+            raise ValueError(f"{self.sources[s]['path']} ends before {offset + length}")
+        if length == 0:
             return
         last = self.parts[-1] if self.parts else None
         # (one part for what continues the last one)
@@ -178,18 +186,24 @@ def source(path, store_dir, kind):
     path = os.path.realpath(path)
     st = os.stat(path)
     ext = {"routing": ".tar", "map": ".pmtiles", "pois": ".pmtiles"}[kind]
-    name = f"{kind}.{st.st_size:x}{st.st_mtime_ns:x}{ext}"
-    link = os.path.join(store_dir, name)
+    stem = os.path.join(store_dir, f"{kind}.{st.st_size:x}{st.st_mtime_ns:x}")
+    link = stem + ext
     os.makedirs(store_dir, exist_ok=True)
     files = os.environ.get("OFFLINE_FILES", "0") != "0"
+    # A transfer can preserve another archive's length and timestamp. Never
+    # replace the hard link of a published recipe or reuse its packed tiles.
+    # Keep using the distinct link after the older build has been cleaned up.
+    # OfflineCorridors discovers archives by a single hexadecimal component.
+    # Hard links share a filesystem, so the inode alone distinguishes them.
+    distinct = f"{stem}{st.st_ino:016x}{ext}"
+    if os.path.lexists(distinct) or (os.path.exists(link) and not os.path.samefile(link, path)):
+        link = distinct
     if os.path.islink(link) and not files:
         # left by an OFFLINE_FILES=1 build that stopped: a recipe needs the file itself here
         os.unlink(link)
     if os.path.exists(link):
         if not os.path.samefile(link, path):
-            ls = os.stat(link)
-            if (ls.st_size, ls.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
-                sys.exit(f"{link} is another file than {path}")
+            sys.exit(f"{link} is another file than {path}")
     elif files:
         # files, not recipes: read once, right away (a symbolic link is enough)
         os.symlink(os.path.abspath(path), link + ".part")
@@ -256,8 +270,8 @@ def routing(tar, bbox, out):
     count = len(tiles)
     # the tiles in their order, for the packed file
     r.extra["tiles"] = tiles
-    if count == 0:
-        sys.exit(f"no routing tiles for {bbox}: is the region inside the routing graph?")
+    if not any(t.startswith("2/") and members[t].size for t in tiles):
+        sys.exit(f"no local routing tiles for {bbox}: is the region inside the routing graph?")
     # the end: two empty blocks, then up to a whole record (TarFile.close)
     end = r.size + len(pad) + 2 * tarfile.BLOCKSIZE
     r.literal(pad + bytes(2 * tarfile.BLOCKSIZE) + bytes(-end % tarfile.RECORDSIZE))
@@ -342,8 +356,12 @@ def packed(tar, routing_recipe, out):
 HEADER_LEN = 127
 
 
+def zoom_offset(z):
+    return ((1 << (z * 2)) - 1) // 3
+
+
 def zxy_to_id(z, x, y):
-    acc = ((1 << (z * 2)) - 1) // 3
+    acc = zoom_offset(z)
     n = z - 1
     s = 1 << n if z > 0 else 0
     while s > 0:
@@ -357,17 +375,6 @@ def zxy_to_id(z, x, y):
         s >>= 1
         n -= 1
     return acc
-
-
-def parent_id(i):
-    z = ((3 * i + 1).bit_length() - 1) // 2
-    acc = ((1 << (z * 2)) - 1) // 3
-    parent_acc = ((1 << ((z - 1) * 2)) - 1) // 3
-    return parent_acc + (i - acc) // 4
-
-
-def id_zoom(i):
-    return ((3 * i + 1).bit_length() - 1) // 2
 
 
 def read_header(b):
@@ -496,57 +503,72 @@ def lonlat_fraction(lon, lat, z):
     return x, y
 
 
-def relevant_tiles(bbox, maxzoom):
-    """The tiles of the box at maxzoom (its boundary and interior, as bitmapMultiPolygon finds
-    them for a rectangle), with all their parents (generalizeOr to zoom 0): a sorted list."""
+def tile_ranges(bbox, minzoom, maxzoom):
+    """Sorted, disjoint half-open tile id ranges for a box and all its parent tiles.
+
+    At each zoom, PMTiles orders tiles along a Hilbert curve. A square's descendants
+    at a given deeper zoom form a single interval there. Walk only the squares the
+    boundary crosses. This keeps the selection proportional to the perimeter.
+    """
     west, south, east, north = bbox
     x0, y0 = lonlat_fraction(west, north, maxzoom)
     x1, y1 = lonlat_fraction(east, south, maxzoom)
     n = 1 << maxzoom
     clamp = lambda v: min(max(int(v), 0), n - 1)  # noqa: E731
-    tiles = {zxy_to_id(maxzoom, x, y) for x in range(clamp(x0), clamp(x1) + 1) for y in range(clamp(y0), clamp(y1) + 1)}
-    level = tiles
-    for _ in range(maxzoom):
-        level = {parent_id(t) for t in level}
-        tiles |= level
-    return sorted(tiles)
+    x0, y0, x1, y1 = map(clamp, (x0, y0, x1, y1))
+    if x0 > x1 or y0 > y1:
+        return [], []
+    selected = []
+
+    def visit(z, x, y):
+        side = 1 << (maxzoom - z)
+        left, top = x * side, y * side
+        right, bottom = left + side - 1, top + side - 1
+        if left > x1 or right < x0 or top > y1 or bottom < y0:
+            return
+        tid = zxy_to_id(z, x, y)
+        if x0 <= left and right <= x1 and y0 <= top and bottom <= y1:
+            for level in range(max(z, minzoom), maxzoom + 1):
+                count = 1 << (2 * (level - z))
+                first = zoom_offset(level) + (tid - zoom_offset(z)) * count
+                selected.append((first, first + count))
+            return
+        if z >= minzoom:
+            selected.append((tid, tid + 1))
+        for dx in (0, 1):
+            for dy in (0, 1):
+                visit(z + 1, 2 * x + dx, 2 * y + dy)
+
+    visit(0, 0, 0)
+    starts, ends = [], []
+    for first, end in sorted(selected):
+        if ends and first == ends[-1]:
+            ends[-1] = end
+        else:
+            starts.append(first)
+            ends.append(end)
+    return starts, ends
 
 
-def relevant_entries(tiles, maxzoom, directory):
-    last_tile = zxy_to_id(maxzoom + 1, 0, 0)
-    contains = set(tiles)
-
-    def intersects(a, b):
-        i = bisect.bisect_left(tiles, a)
-        return i < len(tiles) and tiles[i] < b
-
+def relevant_entries(ranges, maxzoom, directory):
+    starts, ends = ranges
     found, leaves = [], []
     for i, (tid, off, length, run) in enumerate(directory):
+        j = bisect.bisect_right(ends, tid)
         if run == 0:
-            end = last_tile if i == len(directory) - 1 else directory[i + 1][0]
-            if intersects(tid, end):
+            end = zoom_offset(maxzoom + 1) if i == len(directory) - 1 else directory[i + 1][0]
+            if j < len(starts) and starts[j] < end:
                 leaves.append((tid, off, length, run))
-        elif run == 1:
-            if tid in contains:
-                found.append((tid, off, length, run))
         else:
-            cur, cur_run = tid, 0
-            for y in range(tid, tid + run):
-                if y in contains:
-                    if cur_run == 0:
-                        cur, cur_run = y, 1
-                    else:
-                        cur_run += 1
-                else:
-                    if cur_run > 0:
-                        found.append((cur, off, length, cur_run))
-                    cur_run = 0
-            if cur_run > 0:
-                found.append((cur, off, length, cur_run))
+            # One tile payload can cover a long run, including gaps between ranges.
+            while j < len(starts) and starts[j] < tid + run:
+                first = max(tid, starts[j])
+                found.append((first, off, length, min(tid + run, ends[j]) - first))
+                j += 1
     return found, leaves
 
 
-def map_recipe(pmtiles, bbox_text, maxzoom, out):
+def map_recipe(pmtiles, bbox_text, maxzoom, out, *, optional=False):
     bbox = [float(v) for v in bbox_text.split(",")]
     with open(pmtiles, "rb") as f:
         h = read_header(f.read(HEADER_LEN))
@@ -554,12 +576,11 @@ def map_recipe(pmtiles, bbox_text, maxzoom, out):
             sys.exit("source archive must be clustered for extracts")
         minzoom = h["min_zoom"]
         maxzoom = min(int(maxzoom), h["max_zoom"])
+        if maxzoom < minzoom:
+            sys.exit(f"map starts at z{minzoom}, above the requested z{maxzoom}")
         f.seek(h["root_offset"])
         root = decode_entries(f.read(h["root_length"]), h["internal"])
-        tiles = relevant_tiles(bbox, maxzoom)
-        # (minzoom > 0: generalizeOr stops there; the basemap starts at 0)
-        if minzoom > 0:
-            tiles = [t for t in tiles if id_zoom(t) >= minzoom]
+        tiles = tile_ranges(bbox, minzoom, maxzoom)
         entries, leaves = relevant_entries(tiles, maxzoom, root)
         for _tid, off, length, _run in leaves:
             f.seek(h["leaf_offset"] + off)
@@ -569,7 +590,23 @@ def map_recipe(pmtiles, bbox_text, maxzoom, out):
             entries += more
         f.seek(h["metadata_offset"])
         metadata = f.read(h["metadata_length"])
+    if not entries:
+        # A sparse POI layer can legitimately have no points in a small area.
+        # Omit the download. An empty PMTiles file cannot pass pmtiles verify.
+        if optional and not os.path.exists(out):
+            print(f"    no extra POI tiles for {bbox_text}")
+            return
+        sys.exit(f"no map tiles for {bbox_text} through z{maxzoom}")
     entries.sort(key=lambda e: e[0])
+    # An overview can extend beyond detailed coverage. Check the last
+    # addressed tile, including the end of a run that spans multiple zooms.
+    def zoom(tid):
+        return ((3 * tid + 1).bit_length() - 1) // 2
+
+    last_zoom = zoom(entries[-1][0] + entries[-1][3] - 1)
+    if not optional and last_zoom != maxzoom:
+        sys.exit(f"no map tiles for {bbox_text} at z{maxzoom} (last zoom is {last_zoom})")
+    minzoom, maxzoom = zoom(entries[0][0]), last_zoom
     # reencodeEntries: new offsets in order, a tile's bytes once (runs and repeats point back)
     reencoded, ranges, seen, dst, addressed = [], [], {}, 0, 0
     for tid, off, length, run in entries:
@@ -614,6 +651,40 @@ def map_recipe(pmtiles, bbox_text, maxzoom, out):
     print(f"    {len(entries)} map tiles up to zoom {maxzoom}, {r.size} bytes")
 
 
+def search_format(file, region=None, bbox=None):
+    """Check the tables Android opens, plus the content of newly advertised indexes."""
+    try:
+        uri = Path(file).resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            meta = dict(db.execute("SELECT k, v FROM meta"))
+            # Keep in sync with RegionIndex.kt. Both formats use these columns.
+            for table, columns in [("rec", "i, z"), ("doc", "b, z"), ("hn", "b, z"), ("part", "id, j"), ("pc", "id, s"),
+                                   ("nw", "w, k, n, p"), ("npx", "w, k, p"), ("cw", "w, k, n, p"), ("cpx", "w, k, n, p"),
+                                   ("wl", "b, z"), ("rev", "c, d, s"), ("tri", "t, p")]:
+                db.execute(f"SELECT {columns} FROM {table} LIMIT 0")
+            if region is not None:
+                docs, block = int(meta["docs"]), int(meta["doc_block"])
+                if (meta["region"] != region or json.loads(meta["bbox"]) != bbox or
+                        docs <= 0 or block <= 0 or int(meta["word_block"]) <= 0):
+                    return None
+                # The app opens all 16-byte location records up front. Read one
+                # chunk at a time even for a large region. Documents load by block.
+                records = db.execute("SELECT z FROM rec ORDER BY i")
+                if sum(len(zlib.decompress(z)) for z, in records) != 16 * docs:
+                    return None
+                blocks = (docs + block - 1) // block
+                if db.execute("SELECT count(z), min(b), max(b) FROM doc").fetchone() != (blocks, 0, blocks - 1):
+                    return None
+            return int(meta["format"])
+    except (sqlite3.Error, KeyError, TypeError, ValueError, zlib.error):
+        return None
+
+
+def check_search(file, region, bbox):
+    if search_format(file, region, list(map(float, bbox.split(",")))) != 2:
+        sys.exit(f"{region}: expected a complete format-2 search index for {bbox}, check GEOCODER_IMAGE")
+
+
 def main():
     cmd, args = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ("", [])
     commands = {
@@ -622,6 +693,8 @@ def main():
         "store": (1, store),
         "packed": (3, packed),
         "map": (4, map_recipe),
+        "pois": (4, lambda *args: map_recipe(*args, optional=True)),
+        "check-search": (3, check_search),
         "write": (2, write),
         "size": (1, lambda p: print(load(p)[0]["size"])),
     }

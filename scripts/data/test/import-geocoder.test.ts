@@ -261,6 +261,17 @@ describe("import-geocoder.sh", () => {
     expect(read("state/calls.log")).not.toContain("overture.jsonl");
   });
 
+  it("gives the build the church names when build-worship-names.sh made them", async () => {
+    mkdirSync(join(root, "data/worship/names"), { recursive: true });
+    const names = join(root, "data/worship/names/names.jsonl");
+    writeFileSync(names, '{"osm":"W1","name":"Kapelle","lon":9,"lat":48}\n');
+    const r = await importGeocoder({ GEOCODER_STAGE: "1", GEOCODER_IMAGE: "x" });
+    expect(r.code, r.out).toBe(0);
+    const calls = read("state/calls.log") ?? "";
+    expect(calls).toContain(`-v ${names}:/names.jsonl:ro`);
+    expect(calls).toMatch(/geocoder build [^|]*--names \/names\.jsonl/);
+  });
+
   it("stops before the build when the image can't compare the address registers", async () => {
     mkdirSync(join(root, "data/addresses/jsonl"), { recursive: true });
     writeFileSync(join(root, "data/addresses/jsonl/lu.jsonl"), '{"name":"x"}\n');
