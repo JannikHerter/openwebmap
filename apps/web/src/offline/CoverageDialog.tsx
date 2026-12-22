@@ -11,6 +11,8 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
   const dialog = useRef<HTMLDialogElement>(null);
   const container = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
+  // Any change to the list of saved areas makes new objects: don't start the map over for one.
+  const [saved] = useState(area);
 
   useEffect(() => {
     const el = container.current;
@@ -29,8 +31,8 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
         lite: true,
       });
       const archives = new Map([
-        [BASEMAP_SOURCE, savedArchive(area, "basemap")],
-        [SHIELD_TILES_SOURCE, savedArchive(area, "shields")],
+        [BASEMAP_SOURCE, savedArchive(saved, "basemap")],
+        [SHIELD_TILES_SOURCE, savedArchive(saved, "shields")],
       ]);
       // Use only the two archives saved by saveArea. Keep the basemap's attribution.
       for (const [id, source] of Object.entries(style.sources)) {
@@ -40,16 +42,16 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
         }
         delete source.url;
         source.tiles = [`owm-saved://${id}/{z}/{x}/{y}`];
-        source.bounds = area.bbox;
-        source.minzoom = area.minZoom;
-        source.maxzoom = area.maxZoom;
+        source.bounds = saved.bbox;
+        source.minzoom = saved.minZoom;
+        source.maxzoom = saved.maxZoom;
       }
       style.layers = style.layers.filter(
         (layer) => !("source" in layer) || archives.has(layer.source),
       );
       const map = new gl.Map({
         container: el,
-        bounds: area.bbox,
+        bounds: saved.bbox,
         fitBoundsOptions: { padding: 28 },
         attributionControl: { compact: true },
         locale: {
@@ -78,14 +80,14 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
         }
       });
       map.setStyle(style);
-      map.setMinZoom(Math.min(map.getZoom(), area.minZoom));
+      map.setMinZoom(Math.min(map.getZoom(), saved.minZoom));
       map.touchZoomRotate.disableRotation();
       map.keyboard.disableRotation();
       // The selected rectangle stays the same even though the edge tiles extend past it.
       const outline = document.createElement("div");
       outline.className = "offline-outline";
       map.getCanvasContainer().append(outline);
-      const [west, south, east, north] = area.bbox;
+      const [west, south, east, north] = saved.bbox;
       const project = () => {
         const a = map.project([west, north]);
         const b = map.project([east, south]);
@@ -104,7 +106,7 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
       closed = true;
       cleanup?.();
     };
-  }, [area]);
+  }, [saved]);
 
   return (
     <dialog ref={dialog} className="offline-coverage" aria-label={area.name} onClose={onClose}>
