@@ -508,6 +508,13 @@
     <string name="truckHeight">Height (m)</string>
     <string name="truckWeight">Weight (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
+    <string name="energyLitres">≈ %1$s l</string>
+    <string name="switchToRoute">Switch to the %1$s route</string>
+    <string name="lessLitres">≈ %1$s l less</string>
+    <string name="lessKwh">≈ %1$s kWh less</string>
+    <string name="driveFaster">%1$d min faster</string>
+    <string name="driveSlower">%1$d min slower</string>
+    <string name="sameDriveTime">similar drive time</string>
     <string name="energyPetrol">≈ %1$s l petrol · %2$s kg CO₂</string>
     <string name="energyDiesel">≈ %1$s l diesel · %2$s kg CO₂</string>
     <string name="energyHybrid">≈ %1$s l petrol (hybrid) · %2$s kg CO₂</string>

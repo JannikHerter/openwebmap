@@ -113,11 +113,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EV_USABLE
+import org.openwebmap.app.core.api.EnergySaving
 import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
+import org.openwebmap.app.core.api.routeEnergy
 import org.openwebmap.app.core.api.routeLimitM
 import org.openwebmap.app.core.api.missedStop
 import org.openwebmap.app.core.geo.cumulative
@@ -824,7 +826,7 @@ private fun NumberDialog(title: String, initial: String, parse: (String) -> Doub
     )
 }
 
-/** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19 kWh" for the selected car route (web: EvStops.tsx `EnergyLine`). */
+/** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19.1 kWh" for the selected car route (web: EvStops.tsx `EnergyLine`). */
 @Composable
 private fun EnergyLine(route: Route, electric: Boolean, fuel: CarFuel, locale: Locale) {
     val e = energyEstimate(route.maneuvers, electric, fuel)
@@ -837,7 +839,7 @@ private fun EnergyLine(route: Route, electric: Boolean, fuel: CarFuel, locale: L
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("energyLine"), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(R.drawable.ic_eco, null, size = 16.dp)
         Text(
-            if (electric) stringResource(R.string.energyKwh, Math.round(e.amount).toString())
+            if (electric) stringResource(R.string.energyKwh, String.format(locale, "%.1f", e.amount))
             else stringResource(label, String.format(locale, "%.1f", e.amount), Math.round(e.co2Kg ?: 0.0).toString()),
             Modifier.padding(start = 6.dp),
             style = MaterialTheme.typography.bodyMedium,
@@ -1045,6 +1047,24 @@ private fun Modifier.routeDim(dim: State<Float>) = graphicsLayer {
 }
 
 @Composable
+private fun EnergySwitch(saving: EnergySaving, route: Route, electric: Boolean, locale: Locale, onClick: () -> Unit) {
+    val amount = String.format(locale, "%.1f", saving.tenthsLess / 10.0)
+    val less = stringResource(if (electric) R.string.lessKwh else R.string.lessLitres, amount)
+    val time = when {
+        saving.minutesExtra < 0 -> stringResource(R.string.driveFaster, -saving.minutesExtra)
+        saving.minutesExtra > 0 -> stringResource(R.string.driveSlower, saving.minutesExtra)
+        else -> stringResource(R.string.sameDriveTime)
+    }
+    OutlinedButton(onClick, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("energySwitch")) {
+        OwmIcon(R.drawable.ic_eco, null, size = 20.dp)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(stringResource(R.string.switchToRoute, displayDistance(route.lengthM, locale)))
+            Text("$less · $time", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
 private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: AppStrings, locale: Locale, enabled: Boolean) {
     // dimmed while they are being replaced: still there to read, not there to start
     val dim = animateFloatAsState(if (enabled) 1f else 0.5f, label = "routesDim")
@@ -1054,6 +1074,10 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         val driving = ui.routes.size > 1 && ui.route?.mode == TravelMode.CAR
         val fastest = if (driving) ui.routes.fastestRouteIndex() else fastestIndex(ui.routes.map { it.timeS })
         val shortest = if (driving) ui.routes.shortestRouteIndex() else -1
+        val options = prefs.routing
+        val energy = remember(IdentityKey(ui.routes), ui.selectedRoute, options, prefs.carFuel, enabled) {
+            if (enabled) routeEnergy(ui.routes, ui.selectedRoute, options, prefs.carFuel) else null
+        }
         ui.routes.forEachIndexed { i, route ->
             val traffic = remember(IdentityKey(route.shape), route.timeS, route.baselineTimeS, ui.trafficCountries) {
                 trafficSummary(route, ui.trafficCountries)
@@ -1062,8 +1086,14 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1,
                 fastest = i == fastest, shortest = i == shortest, strings = strings,
                 locale = locale, enabled = enabled, traffic = traffic,
+                estimate = energy?.tenths?.get(i)?.let {
+                    stringResource(if (options.electric) R.string.energyKwh else R.string.energyLitres, String.format(locale, "%.1f", it / 10.0))
+                },
                 arrives = !withOuting(ui, prefs),
             ) { vm.selectRoute(i) }
+        }
+        energy?.saving?.let { saving ->
+            EnergySwitch(saving, ui.routes[saving.index], options.electric, locale) { vm.selectRoute(saving.index) }
         }
         if (withOuting(ui, prefs)) OutingCard(vm, ui)
         if (ui.route?.mode == TravelMode.CAR && !ui.offline) RouteZones(vm)
@@ -1202,6 +1232,7 @@ private fun RouteCard(
     locale: Locale,
     enabled: Boolean,
     traffic: TrafficSummary?,
+    estimate: String?,
     arrives: Boolean,
     onClick: () -> Unit,
 ) {
@@ -1243,6 +1274,7 @@ private fun RouteCard(
                 if (shortest) Text(stringResource(R.string.shortest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             val notes = buildList {
+                if (estimate != null) add(estimate)
                 if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")
                 if (route.hasToll) add(stringResource(R.string.routeHasToll))
                 if (route.hasFerry) add(stringResource(R.string.routeHasFerry))
