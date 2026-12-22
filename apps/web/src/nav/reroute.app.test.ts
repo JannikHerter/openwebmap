@@ -119,10 +119,10 @@ test("north-up guidance follows new fixes after a reload and re-centre", async (
   );
   await waitFor(() => expect($(".start-button")).not.toBeNull());
   await click($(".start-button"));
-  const follows = (lon: number) =>
+  const follows = (lon: number, pitch = 0) =>
     waitFor(() => {
       expect(map.getCenter().lng).toBeCloseTo(lon, 5);
-      expect([map.getZoom(), map.getBearing(), map.getPitch()]).toEqual([17, 0, 0]);
+      expect([map.getZoom(), map.getBearing(), map.getPitch()]).toEqual([17, 0, pitch]);
     });
   await follows(6.958);
   // looking around pauses the camera
@@ -136,4 +136,11 @@ test("north-up guidance follows new fixes after a reload and re-centre", async (
   await follows(6.9575);
   await device.move(at(6.957));
   await follows(6.957);
+  // 3D is off here at first. Switched on, it stays on for the trip, with north still at the top.
+  const tilt = $(".map-button.tilt");
+  expect(tilt?.getAttribute("aria-pressed")).toBe("false");
+  await click(tilt);
+  await follows(6.957, 50);
+  await device.move(at(6.956));
+  await follows(6.956, 50);
 });
