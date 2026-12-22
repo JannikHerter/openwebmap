@@ -63,7 +63,7 @@ function run(
   });
 }
 
-/** Runs a script that can't get ready until its progress line, printed after every check here,
+/** Runs a script that can't get ready, on the fast clock too, until its progress line, printed after every check here,
  * says `state`, then stops it. Resolves with that line; rejects if the script ends without one
  * (a "ready" or "failed" line can name the same state).
  * Not for a run that times out: its last check comes at the deadline and gives each command
@@ -78,9 +78,15 @@ function runUntilWaiting(
     let out = "";
     const child = execFile(
       join(DIR, script),
-      [...args, "--interval", "1"],
+      [...args, "--timeout", "3600"],
       {
-        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, OWM_WAIT_PROGRESS: "0", ...env },
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          BASH_ENV: join(import.meta.dirname, "fake-clock.sh"),
+          OWM_WAIT_PROGRESS: "0",
+          ...env,
+        },
         timeout: RUN_LIMIT_MS,
       },
       () => {
