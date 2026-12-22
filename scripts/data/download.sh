@@ -17,6 +17,8 @@
 # of this script on the serve host), TILES_OUT (where the basemap and the world overview go,
 # default data/tiles; remote-build.sh stages them in data/tiles/.next), EXTRACT_RESERVE_GB
 # (check each extract's size first and keep that much disk free: extract_fits in regions.sh).
+# OSM_BOUNDARY_OVERPASS: complete the local country outlines with one historical query
+# for missing members only. Set to a suitable HTTPS endpoint, or "offline" to forbid it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -38,19 +40,26 @@ fresh() {
 }
 
 download_osm() {
-  for extract in "${GEOFABRIK_EXTRACTS[@]}"; do
-    name="$(basename "$extract")"
-    if fresh "$DATA/osm/$name-latest.osm.pbf"; then echo "==> OSM extract $extract (fresh, kept)"; continue; fi
-    echo "==> OSM extract $extract"
-    # Geofabrik first; the openstreetmap.fr mirror (same layout) if Geofabrik fails
-    curl -fL --retry 3 --max-redirs 5 -o "$DATA/osm/$name-latest.osm.pbf.part" \
-      "https://download.geofabrik.de/$extract-latest.osm.pbf" ||
-      curl -fL --retry 3 --max-redirs 5 -o "$DATA/osm/$name-latest.osm.pbf.part" \
-        "https://download.openstreetmap.fr/extracts/$extract-latest.osm.pbf"
-    mv "$DATA/osm/$name-latest.osm.pbf.part" "$DATA/osm/$name-latest.osm.pbf"
+  local i cached=()
+  for i in "${!GEOFABRIK_EXTRACTS[@]}"; do
+    if fresh "$DATA/osm/${OSM_INPUTS[i]}"; then
+      echo "==> OSM extract ${GEOFABRIK_EXTRACTS[i]} (fresh, kept)"
+      cached+=("$i")
+    else
+      download_extract "$i"
+    fi
   done
-  merge_osm
+  merge_osm "${cached[@]}"
   download_boundaries
+}
+
+download_extract() {
+  local extract=${GEOFABRIK_EXTRACTS[$1]} file="$DATA/osm/${OSM_INPUTS[$1]}"
+  echo "==> OSM extract $extract"
+  # Geofabrik first; the openstreetmap.fr mirror (same layout) if Geofabrik fails
+  curl -fL --retry 3 --max-redirs 5 -o "$file.part" "https://download.geofabrik.de/$extract-latest.osm.pbf" ||
+    curl -fL --retry 3 --max-redirs 5 -o "$file.part" "https://download.openstreetmap.fr/extracts/$extract-latest.osm.pbf"
+  mv "$file.part" "$file"
 }
 
 # osmium-tool in a container (the host doesn't need it): osmium_run <docker args...> -- <osmium args...>
@@ -65,29 +74,69 @@ DOCKERFILE
 )" "$@"
 }
 
+# An expansion or resumed download can mix yesterday's cached neighbours with
+# today's roads. osmium merge would keep both versions of a changed border
+# object. Read just the PBF headers, refreshing only older cached inputs once.
+# The explicit merge command supplies no cache indices and never downloads.
+check_snapshots() {
+  local times newest i dates=() refresh=()
+  times=$(osmium_run -v "$DATA/osm:/osm:ro" -- sh -ec '
+    for file do
+      t=$(osmium fileinfo -g header.option.osmosis_replication_timestamp "$file")
+      echo "${t:-unknown}"
+    done' sh "${OSM_INPUTS[@]/#//osm/}")
+  mapfile -t dates <<<"$times"
+  [[ ${#dates[@]} == "${#OSM_INPUTS[@]}" ]] || { echo "missing OSM headers" >&2; return 1; }
+  newest=$(sed '/^unknown$/d' <<<"$times" | LC_ALL=C sort | tail -1)
+  for i in "${!dates[@]}"; do
+    if [[ ${dates[i]} == unknown ]]; then
+      echo "WARNING: ${OSM_INPUTS[i]} has no replication time, check its date before publishing" >&2
+    elif [[ ${dates[i]} != "$newest" ]]; then
+      if [[ " $* " != *" $i "* ]]; then
+        echo "mixed OSM snapshots: ${OSM_INPUTS[i]} is at ${dates[i]}, newest $newest. Retry 'osm' when the extracts agree" >&2
+        return 1
+      fi
+      refresh+=("$i")
+    fi
+  done
+  if ((${#refresh[@]})); then
+    echo "==> refreshing ${#refresh[@]} cached OSM extracts older than $newest"
+    for i in "${refresh[@]}"; do download_extract "$i"; done
+    check_snapshots
+  elif [[ -n $newest && $times != *unknown* ]]; then
+    # osmium merge drops this header. Only carry it over if all inputs agree.
+    merge_options+=("--output-header=osmosis_replication_timestamp=$newest")
+  fi
+}
+
 # Valhalla should be built from a single extract (separate extracts break routing across
 # their borders), so the region's extracts are merged with osmium (run in a container).
 merge_osm() {
-  local out="$DATA/valhalla/region.osm.pbf" stamp="$DATA/valhalla/region.inputs"
-  inputs=()
-  for extract in "${GEOFABRIK_EXTRACTS[@]}"; do inputs+=("$(basename "$extract")-latest.osm.pbf"); done
+  local out="$DATA/valhalla/region.osm.pbf" stamp="$DATA/valhalla/region.inputs" merge_options=()
+  # Older merges have the same input stamp even if they mixed two snapshots.
+  # Check first so a refreshed neighbour also participates in the mtime test.
+  if ((${#OSM_INPUTS[@]} > 1)); then check_snapshots "$@"; fi
   # Skip when the same extracts were merged and none of them is newer than the result
-  if [[ "${FORCE:-0}" != 1 && -s "$out" && -f "$stamp" && "$(cat "$stamp")" == "${inputs[*]}" ]]; then
+  if [[ "${FORCE:-0}" != 1 && -s "$out" && -f "$stamp" && "$(<"$stamp")" == "${OSM_INPUTS[*]}" ]]; then
     local newer=0
-    for f in "${inputs[@]}"; do [[ "$DATA/osm/$f" -nt "$out" ]] && newer=1; done
+    for f in "${OSM_INPUTS[@]}"; do [[ "$DATA/osm/$f" -nt "$out" ]] && newer=1; done
     if [[ $newer == 0 ]]; then echo "==> region.osm.pbf is up to date (kept)"; return; fi
   fi
   echo "==> Merging OSM extracts into data/valhalla/region.osm.pbf"
   rm -f "$out.part"
-  if [[ ${#inputs[@]} -eq 1 ]]; then
-    ln -f "$DATA/osm/${inputs[0]}" "$out"
+  if [[ ${#OSM_INPUTS[@]} -eq 1 ]]; then
+    ln "$DATA/osm/${OSM_INPUTS[0]}" "$out.part"
   else
     osmium_run -v "$DATA/osm:/osm:ro" -v "$DATA/valhalla:/out" -- \
-      osmium merge "${inputs[@]/#//osm/}" -o /out/region.osm.pbf.part -f pbf --overwrite
-    # replace, don't overwrite in place: a running graph build may hold a hard link to it
-    mv "$out.part" "$out"
+      osmium merge "${merge_options[@]}" "${OSM_INPUTS[@]/#//osm/}" -o /out/region.osm.pbf.part -f pbf --overwrite
   fi
-  echo "${inputs[*]}" >"$stamp"
+  [[ -s $out.part ]] || { echo "no merged OSM extract" >&2; return 1; }
+  echo "${OSM_INPUTS[*]}" >"$stamp.part"
+  # A running graph build may hold a hard link to the previous PBF. A cut
+  # between renames must force a re-merge, never accept the old input list.
+  rm -f "$stamp"
+  if [[ $out.part -ef $out ]]; then rm "$out.part"; else mv "$out.part" "$out"; fi
+  mv "$stamp.part" "$stamp"
 }
 
 # Input for Valhalla's admins.sqlite (country/state polygons → driving side, country access
@@ -100,6 +149,10 @@ download_boundaries() {
   local dir="$DATA/osm/boundaries" out="$DATA/osm/admin-boundaries.osm.pbf"
   local region="$DATA/valhalla/region.osm.pbf"
   [[ -s "$region" ]] || { echo "no $region — run: $0 osm" >&2; exit 1; }
+  if [[ -n ${OSM_BOUNDARY_OVERPASS:-} ]]; then
+    complete_boundaries "$region" "$out"
+    return
+  fi
   mkdir -p "$dir"
   local rebuild=0 files=() id f
   for id in "${COUNTRY_RELATIONS[@]}"; do
@@ -120,7 +173,7 @@ download_boundaries() {
       return 1
     fi
   done
-  if [[ "${FORCE:-0}" != 1 && -s "$out" && "$out" -nt "$region" ]]; then
+  if [[ "${FORCE:-0}" != 1 && -s "$out" && ! -e $out.local && "$out" -nt "$region" ]]; then
     for f in "${files[@]}"; do [[ "$DATA/osm$f" -nt "$out" ]] && rebuild=1; done
     [[ $rebuild == 0 ]] && { echo "==> admin-boundaries.osm.pbf is up to date (kept)"; return; }
   fi
@@ -134,7 +187,45 @@ download_boundaries() {
       -f pbf --overwrite
     rm /osm/.admin-extract.osm.pbf' sh "${files[@]}"
   mv "$out.part" "$out"
+  rm -f "$out.local"
 }
+
+# Start with the small administrative extract we need anyway. Selecting just
+# direct ways and nodes avoids following subarea relations into whole provinces.
+complete_boundaries() (
+  local region=$1 out=$2 stamp="$2.local" helper="$ROOT/scripts/data/complete-boundaries.py"
+  local tmp i countries=()
+  for i in "${!COUNTRY_RELATIONS[@]}"; do countries+=("${OVERTURE_COUNTRIES[i]}:${COUNTRY_RELATIONS[i]}"); done
+  inputs() { echo "v2 ${countries[*]}"; stat -Lc '%d %i %s %y' "$region"; }
+  local before
+  before=$(inputs)
+  if [[ ${FORCE:-0} != 1 && -s $out && -f $stamp && $(<"$stamp") == "$before"$'\n'"$(stat -Lc '%d %i %s %y' "$out")" ]]; then
+    echo "==> Local admin boundaries are up to date (kept)"
+    return
+  fi
+  tmp=$(mktemp -d "$DATA/osm/.admin.XXXXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  echo "==> Checking ${#countries[@]} country outlines in region.osm.pbf"
+  osmium_run -v "$DATA/valhalla:/in:ro" -v "$tmp:/osm" -- sh -ec '
+    osmium fileinfo -g header.option.osmosis_replication_timestamp /in/region.osm.pbf >/osm/date
+    osmium tags-filter /in/region.osm.pbf r/boundary=administrative,political -o /osm/local.osm.pbf
+    osmium getid /osm/local.osm.pbf "$@" -o /osm/roots.osm' sh "${COUNTRY_RELATIONS[@]/#/r}"
+  python3 -I "$helper" members "$tmp" "${countries[@]}"
+  # With --with-history getid succeeds for a subset. The checker below accounts
+  # for every missing ID, including any missing nodes of the ways we do have.
+  osmium_run -v "$tmp:/osm" -- osmium getid -H -r --id-file /osm/members.ids \
+    /osm/local.osm.pbf -o /osm/geometry.osm
+  python3 -I "$helper" complete "$tmp" "${countries[@]}"
+  if [[ -s $tmp/patch.osm ]]; then
+    osmium_run -v "$tmp:/osm" -- osmium apply-changes /osm/local.osm.pbf /osm/patch.osm -o /osm/complete.osm.pbf
+  else
+    mv "$tmp/local.osm.pbf" "$tmp/complete.osm.pbf"
+  fi
+  [[ -s $tmp/complete.osm.pbf && $before == "$(inputs)" ]] || { echo "missing or changed boundary inputs" >&2; return 1; }
+  mv "$tmp/complete.osm.pbf" "$out"
+  { echo "$before"; stat -Lc '%d %i %s %y' "$out"; } >"$tmp/stamp"
+  mv "$tmp/stamp" "$stamp"
+)
 
 download_photon() {
   for country in "${PHOTON_COUNTRIES[@]}"; do
@@ -216,6 +307,9 @@ download_assets() {
     git clone -q --depth 1 https://github.com/protomaps/basemaps-assets.git "$DATA/assets"
   fi
 }
+
+OSM_INPUTS=()
+for extract in "${GEOFABRIK_EXTRACTS[@]}"; do OSM_INPUTS+=("${extract##*/}-latest.osm.pbf"); done
 
 case "$what" in
   osm) download_osm ;;
