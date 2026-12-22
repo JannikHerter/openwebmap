@@ -609,7 +609,7 @@ export function App() {
           <Markers />
           <MapInteractions />
           <MapKeyboard />
-          <MapControls />
+          {view !== "navigating" ? <MapControls /> : null}
           <ErrorBoundary>
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}

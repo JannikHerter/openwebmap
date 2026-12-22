@@ -48,6 +48,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Settings → Navigation → "Keep north at the top" switches the phone and Android Auto
   to a flat map centred on the position. The vehicle still points along the road.
   Moving the map pauses following. Recentring resumes it with the saved orientation.
+  3D in the Layers menu changes the phone's tilt for the rest of the trip.
 - **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
   screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
   app shows nothing but the navigation, and ending the trip brings the lock back), and the
