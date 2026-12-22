@@ -34,7 +34,7 @@ function setup(intercept?: (url: string, range: string, response: Response) => R
   const progress = vi.fn();
   const reads: string[] = [];
   vi.stubGlobal("window", { location: { origin: "https://map.test" } });
-  vi.stubGlobal("localStorage", { setItem: publish });
+  vi.stubGlobal("localStorage", { setItem: publish, getItem: () => publish.mock.lastCall?.[1] });
   vi.stubGlobal("caches", {
     open: async () => ({
       add: async () => {},

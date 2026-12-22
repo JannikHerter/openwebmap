@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Position } from "@openwebmap/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Matcher } from "../src/matcher.ts";
+import { Matcher, PreparedMatch } from "../src/matcher.ts";
+import { CoordPool } from "../src/polyline.ts";
 import type { MatchResult, ValhallaClient } from "../src/valhalla.ts";
 
 // ~1.1 km along a meridian
@@ -41,6 +42,36 @@ describe("Matcher", () => {
     expect((await matcher.match({ coords }))?.lengthM).toBe(1112);
     expect(calls).toBe(1);
     expect(matcher.stats).toMatchObject({ matched: 1, cacheHits: 1 });
+  });
+
+  it("uses the same key and only unpacks a prepared site for a cold lookup or a miss", async () => {
+    const pool = new CoordPool();
+    const options = Object.freeze({ searchRadiusM: 30, breakageDistanceM: 8000 });
+    const raw = { coords, options, expectedLengthM: 1100 };
+    const site = new PreparedMatch(raw, pool);
+    expect(site.key).toBe(Matcher.keyFor(raw));
+    expect(site.coords).toStrictEqual(coords);
+    expect(site.expectedLengthM).toBe(1100);
+    expect(await matcher.match(raw)).toStrictEqual(result(1112));
+    const get = vi.spyOn(site, "coords", "get");
+    expect(matcher.cached(site)).toStrictEqual(result(1112));
+    expect(get).not.toHaveBeenCalled();
+    const again = new Matcher({} as ValhallaClient, join(dir, "cache.sqlite"));
+    try {
+      expect(again.cached(site)).toStrictEqual(result(1112));
+      expect(get).toHaveBeenCalledTimes(1); // check the saved shape against the input
+      expect(again.cached(site)).toStrictEqual(result(1112));
+      expect(get).toHaveBeenCalledTimes(1);
+    } finally {
+      again.close();
+      get.mockRestore();
+    }
+    // Graph changes invalidate both forms, including the result of a prepared request.
+    matcher.setGraphVersion("next");
+    expect(matcher.cached(site)).toBeNull();
+    expect(await matcher.match(site)).toStrictEqual(result(1112));
+    expect(matcher.cached(raw)).toStrictEqual(result(1112));
+    expect(calls).toBe(2);
   });
 
   it("rejects a match much longer or shorter than the stretch, and remembers that", async () => {

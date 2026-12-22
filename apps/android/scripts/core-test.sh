@@ -44,6 +44,7 @@ here="$PWD"
 original=("$@")
 cd "$android"
 cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
+[[ $cache == /* ]] || cache="$android/$cache"
 main_src=app/src/main/java/org/openwebmap/app
 test_src=app/src/test/java/org/openwebmap/app
 out=build/core-test
@@ -130,14 +131,16 @@ classpath() { # <group:artifact:version> …: the jars with their dependencies; 
     [[ $g == org.jetbrains.kotlin && $a =~ ^kotlin-stdlib-(jdk7|jdk8|common)$ ]] && continue
     if [[ $v == *'$'* || -z $v ]]; then # a version from a property: any version in the cache
       v="$(newest "$g" "$a")"
-    elif [[ -n $transitive ]] && ! has_jar "$g" "$a" "$v"; then
+    fi
+    if [[ -z $transitive ]] || has_jar "$g" "$a" "$v"; then
+      jars+=("$(file_of "$g" "$a" "$v" jar)")
+    # A multiplatform root (okio) has no jar. Follow its requested POM to the JVM part
+    # even when an older release of the root has a jar in the cache.
+    elif [[ -z $(newest "$g" "$a-jvm") ]]; then
       # a dependency's dependency that Gradle resolved to another version (the highest asked
       # for): it downloaded only that one's jar
       found="$(newest "$g" "$a")"
       [[ -n $found ]] && v="$found"
-    fi
-    # a multiplatform library's root (okio) has no jar: its POM names the JVM part
-    if ! [[ -n $transitive ]] || has_jar "$g" "$a" "$v" || [[ -z $(newest "$g" "$a-jvm") ]]; then
       jars+=("$(file_of "$g" "$a" "$v" jar)")
     fi
     pom="$(find "$cache/$g/$a/$v" -name "$a-$v.pom" -print -quit 2>/dev/null)"
@@ -227,13 +230,14 @@ done
 
 # --- compile -----------------------------------------------------------------------------
 args=(-nowarn -no-stdlib -no-reflect -jvm-target 17 -module-name app -Xplugin="$plugin" -cp "$libs_cp")
+sources=("${main_files[@]}" "${test_files[@]}")
 # Gradle's artifact paths include the jar content hashes. Include the compiler itself,
 # JVM version and each source path and hash, even for an uncommitted edit.
 input_key() {
   {
     printf '%s\n' "$compiler_cp" "${args[@]}"
     java -version 2>&1
-    sha256sum scripts/core-test.sh "${main_files[@]}" "${test_files[@]}"
+    sha256sum scripts/core-test.sh "${sources[@]}"
   } | sha256sum | cut -d' ' -f1
 }
 store="$shared/core-test"
@@ -258,6 +262,10 @@ else
   echo "core-test: compiling ${#main_files[@]} files of core/ and ${#test_files[@]} test files (Kotlin $kotlin)"
   tmp="$(mktemp -d "$store/.building-XXXXXXXX")"
   trap 'rm -rf "$tmp"' EXIT
+  # A rebase can change and restore files between the two checkout hashes.
+  # Compile a private copy and verify that the copy itself matches the locked key.
+  cp --parents scripts/core-test.sh "${sources[@]}" "$tmp"
+  [[ $(cd "$tmp" && input_key) == "$key" ]] || die "sources changed while copying, run again"
   # C1 only: for one short compile it is faster than C2 and takes a quarter of the CPU
   # Compiling the full suite can exhaust the 48 MiB code cache that JDK 21 gives C1.
   jvm=(-XX:TieredStopAtLevel=1 -XX:+UseParallelGC -XX:ReservedCodeCacheSize=96m)
@@ -265,12 +273,12 @@ else
   if java --sun-misc-unsafe-memory-access=allow -version >/dev/null 2>&1; then
     jvm+=(--sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED)
   fi
-  java "${jvm[@]}" -cp "$compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-    "${args[@]}" -d "$tmp/classes.jar" "${main_files[@]}" "${test_files[@]}" ||
+  (cd "$tmp" && java "${jvm[@]}" -cp "$compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+    "${args[@]}" -d classes.jar "${sources[@]}") ||
     die "compile failed"
   [[ $(input_key) == "$key" ]] || die "sources changed while compiling, run again"
   mv "$tmp/classes.jar" "$jar"
-  rmdir "$tmp"
+  rm -rf "$tmp"
   trap - EXIT
   find "$store" -maxdepth 1 -name '*.jar' -mtime +7 -delete
 fi

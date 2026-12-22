@@ -41,9 +41,74 @@ pages that were never touched show the new file contents). That rule already app
 every other MOTIS file (they're all `mmap`ed). `import-transit.sh` writes into
 `data/transit/build` and swaps in a copy, so the files the server maps are never touched.
 
-When an upstream release includes both fixes, switch the import workflow and server
-back to the upstream image and remove the image cache, this directory and
+When an upstream release includes the memory and ticketing fixes, switch the import
+workflow and server back to the upstream image and remove the image cache, this directory and
 `build-transit-motis.sh`.
+
+## Optional builds for comparison
+
+The daily import and server keep the regular `-mmap` image. Both options below default
+to off. All four combinations include the ticketing fix and use the same timetable
+format. The suffix is appended to both the image tag and `data/transit/motis-src`.
+When overriding `MOTIS_SRC`, use a separate directory per combination.
+
+| Build setting | Suffix | Effect |
+|---|---|---|
+| `MOTIS_RAPTOR_BY_VIA=1` | `-raptor` | Size CPU labels for 0, 1 or 2 via stops. Allocate bounds only for the rounds PONG needs. |
+| `MOTIS_COMPACT_IMPORT=1` | `-compact` | Allocate GTFS Flex, frequency, stay-seated and ticketing fields on demand. Release intermediate times and trip lookups after their last use. |
+| Both | `-raptor-compact` | Apply both patches. |
+
+### Germany and Luxembourg trial, 16 December 2026
+
+The trial used MOTIS 2.11.4, DELFI and ATP, 60 days, shapes and transfers, with
+realtime off. It predates the ticketing backport. The two comparisons were separate.
+
+- **Import.** With three CPUs, 6,400 MiB and no swap, peak anonymous memory sampled
+  every 200 ms fell from 4,520–4,561 to 3,660–3,679 MiB in two runs each. All runs
+  filled the cgroup including page cache. At 4 GiB the compact import finished and the
+  kernel killed the control. Both loaders used the same experimental routing code,
+  which does no searches during import. The imports matched on 104 logical fields,
+  feed metrics and ten shape files. Even control imports can differ in binary layout.
+- **Queries.** With the same timetable, a 2 GiB limit and four clients making 32 PONG
+  requests without vias, peak process RSS fell from 1,569–1,571 to 1,227–1,235 MiB
+  in two runs each. The 440 serial answers matched both when changing the query
+  buffers and when serving the compact import with the regular server. This covered
+  788 itineraries and excluded `debugOutput` after checking the chosen algorithm.
+  Another 16 three-hour one-to-all queries matched on all 859,605 results. Median
+  serial plan time went from 788 to 991 ms in one run each on a shared host.
+
+**Mixed traffic remains unproven.** With four clients and the usual 20-second limit,
+the original differed from its serial reference on 4, 1 and 2 of 56 answers across
+three runs. The via-count build differed on 3, 1 and 1. A search can time out between
+interval extensions and still return HTTP 200 with fewer journeys. At a diagnostic
+180 seconds both matched all 56. Keep the options off until the actual feed mix,
+including optional fields and realtime, passes at the normal limits.
+
+### Repeating the checks
+
+On a build host, run `scripts/data/build-transit-motis.sh` with the chosen settings.
+Use isolated imports with identical feed paths, first day and options. For query tests
+serve the same import. For loader tests serve both imports with the regular server.
+Use one private server at a time, with realtime off and a fresh output directory per run.
+Set `API` to its URL ending in `/api`, `DATA` to the directory containing
+`timetable_metrics.json` and `DE` and `LU` to the GTFS zips or unpacked feeds.
+
+```bash
+bench=scripts/data/bench-transit.py
+"$bench" direct --raptor "$API" "$OUT/serial" "$DATA" "de=$DE" "lu=$LU"
+for clients in 1 4; do
+  "$bench" load --clients "$clients" --profile mixed --details "$OUT/details-$clients.json" \
+    "$API" "$OUT/mixed-$clients.json" "$DATA" "de=$DE"
+done
+cmp "$OUT/mixed-1.json" "$OUT/mixed-4.json"
+```
+
+Check each build against its own single-client reference as above. Then run
+`"$bench" compare "$A/serial" "$B/serial"` and `cmp "$A/mixed-4.json" "$B/mixed-4.json"`
+on the two output directories. Check interval extensions, cursors and itinerary hashes
+in the details files for differences. Repeat with `--profile pong` on fresh servers
+for the no-via comparison. The patches add `raptor_state.requested_vias` and
+`gtfs.optional_ticketing_keeps_stop_positions` to Nigiri's `nigiri-test` target.
 
 ## Upstream PR draft
 

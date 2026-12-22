@@ -42,6 +42,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.core.api.quickestS
+import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
+import org.openwebmap.app.core.api.isSlowSearch
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.imageryNote
 import org.openwebmap.app.core.api.AlongPlace
@@ -54,6 +56,7 @@ import org.openwebmap.app.core.api.DepartureBoard
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.Found
 import org.openwebmap.app.core.api.Inside
+import org.openwebmap.app.core.api.PlaceDescription
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.isVenue
@@ -66,8 +69,10 @@ import org.openwebmap.app.core.api.StreetPictureRef
 import org.openwebmap.app.core.api.StreetResult
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
+import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
+import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
 import org.openwebmap.app.core.api.namedStopsAhead
@@ -87,6 +92,7 @@ import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.mediaQuery
 import org.openwebmap.app.core.model.movedAway
 import org.openwebmap.app.core.model.Cuisine
+import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.Filter
 import org.openwebmap.app.core.model.Note
 import org.openwebmap.app.core.model.QueryIntent
@@ -113,9 +119,13 @@ import org.openwebmap.app.core.api.maxPricesAt
 import org.openwebmap.app.core.api.placeFromStation
 import org.openwebmap.app.core.api.ParkingSite
 import org.openwebmap.app.core.api.ParkingTypical
+import org.openwebmap.app.core.api.PoolOccupancy
+import org.openwebmap.app.core.api.fetchPool
+import org.openwebmap.app.core.api.zurichPoolId
 import org.openwebmap.app.core.api.assignSites
 import org.openwebmap.app.core.api.availability
 import org.openwebmap.app.core.api.boxAround
+import org.openwebmap.app.core.api.feedBoxes
 import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.api.freshStatus
 import org.openwebmap.app.core.api.locationFor
@@ -161,6 +171,7 @@ import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.StopPreview
 import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.data.RequestServer
+import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.regionsFor
@@ -257,7 +268,7 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
 
 /**
  * "Add a missing place" (web: ui/AddPlacePanel.tsx `AddPlace`): its pin (taps on the map move it
@@ -399,6 +410,8 @@ data class UiState(
     val categoryPlaces: List<Place> = emptyList(),
     val categoryLoad: Load = Load.IDLE,
     val categoryFromPhone: Boolean = false,
+    /** A wide parking search also uses stored counts on refresh, even if its rows cluster together. */
+    val categoryParkingCachedOnly: Boolean = false,
     /** Live counts of the list's charging stations and car parks, by place id. */
     val categoryLive: Map<String, LiveCount> = emptyMap(),
     /** Open-review summaries of the list's places, by id (only those with reviews). */
@@ -520,6 +533,8 @@ data class UiState(
     val offlineCovered: Boolean = false,
     /** The regions the server offers for download (null: not asked yet, or no answer). */
     val offlineAvailable: List<OfflineRegion>? = null,
+    /** The last settled frame in the offline area picker, also across rotation. */
+    val offlineBox: OfflineBox? = null,
     val offlineLoad: Load = Load.IDLE,
     /** A region the server offers for where the map is, not on the phone yet: offered on the map. */
     val offlineOffer: OfflineRegion? = null,
@@ -541,6 +556,8 @@ data class UiState(
     val timeline: TimelineDay? = null,
 ) {
     val panel: Panel get() = stack.last()
+    val arrivalDeadline get() = tripTime.takeIf { arriveBy }
+    val defaultTrip get() = transit?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: transit?.walk
     val route: Route? get() = routes.getOrNull(selectedRoute)
     val transit get() = transitSearch?.results
 
@@ -626,6 +643,7 @@ data class PlaceLive(
     val parking: ParkingSite? = null,
     /** How full the car park usually is (learnt from the operator's counts). */
     val parkingTypical: ParkingTypical? = null,
+    val pool: PoolOccupancy? = null,
     val fuel: FuelStation? = null,
     val fuelMax: FuelMaxPrices? = null,
 )
@@ -726,7 +744,9 @@ data class PlaceExtras(
     val id: String? = null,
     /** The server that supplied this card's signed image paths. */
     val server: String = "",
-    val media: PlaceMedia? = null,
+    val onlineMedia: PlaceMedia? = null,
+    /** A downloaded excerpt, kept separate from the places service's answer. */
+    val downloaded: PlaceDescription? = null,
     val forecast: Forecast? = null,
     /** Official weather warnings at the place. */
     val warnings: List<WeatherWarning> = emptyList(),
@@ -741,7 +761,9 @@ data class PlaceExtras(
     val departuresStale: Boolean = false,
     /** The shops and services inside a venue ("At this place"); null: none, or not a venue. */
     val inside: Inside? = null,
-)
+) {
+    val media = if (downloaded == null) onlineMedia else (onlineMedia ?: PlaceMedia()).copy(description = downloaded)
+}
 
 /** Where "floor plan" shows a venue: past the indoor maps' first zoom (MapController's INDOOR_MIN_ZOOM). */
 private const val INDOOR_FLOOR_ZOOM = 17.5
@@ -755,6 +777,9 @@ private const val OFFER_MIN_ZOOM = 9.0
 
 /** How long a card without tags waits for them before it asks for photos (web: PlaceMedia.tsx). */
 private const val PROVISIONAL_WAIT_MS = 400L
+
+/** Give fast answers (including a first photo) a chance to avoid a disk read. */
+private const val DESCRIPTION_WAIT_MS = 280L
 
 /** A saved place removed, or the recent places cleared: what "Undo" puts back. */
 data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
@@ -850,6 +875,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var suggestions = phoneSuggestions()
     private var placeJob: Job? = null
     private var routeJob: Job? = null
+    private var modeComparison: ModeComparison? = null
     private var modeTimesJob: Job? = null
     private var incidentsJob: Job? = null
     private var categoryJob: Job? = null
@@ -992,7 +1018,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             c.location.hasPrecisePermission && c.location.isEnabled
 
     suspend fun placeDuration(from: Fix, to: LngLat, settings: Prefs): Double? =
-        withTimeoutOrNull(10_000) {
+        withTimeoutOrNull(if (isSlowSearch(settings.mode, listOf(from.lngLat, to))) SLOW_SEARCH_TIMEOUT_MS else 10_000L) {
             c.computeForServer(settings.serverUrl) {
                 if (canTimeTrip(from)) c.router.placeDuration(from.lngLat, to, settings.mode, settings.routing) else null
             }
@@ -1000,6 +1026,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The newest position, however old: to centre the map. Routes start from `recentFix()`. */
     fun currentFix(): Fix? = c.location.anyFix()
+
+    /** Freeze the phone's fix at the tap, before any address lookup or further movement. */
+    fun locationSnapshot(): Place? {
+        val here = if (c.location.hasPermission && c.location.isEnabled) c.location.recentFix() else null
+        if (here == null) _notices.trySend(Notice.NO_LOCATION)
+        return here?.let { pin(it.lngLat) }
+    }
+
+    /** Only an explicit lookup supplies a server. Never replace the pin with the result. */
+    suspend fun locationAddress(at: LngLat, server: String? = null): String? = try {
+        val found = if (server == null) c.phoneGeocoder.reverse(at)
+        else c.computeForServer(server) { c.serverGeocoder.reverse(at) }
+        // formatAddress omits the result's own name. Restore a street, never a business.
+        val street = found?.name?.takeIf { found.kind == "street" && it != "?" && found.address?.contains(it) != true }
+        listOfNotNull(street, found?.address).joinToString(", ").ifEmpty { null }
+    } catch (_: ApiException) {
+        null
+    }
 
     private fun push(panel: Panel) = _ui.update {
         it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
@@ -1087,6 +1131,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun stopPreview() {
+        modeComparison = null
         routeJob?.cancel()
         modeTimesJob?.cancel()
         incidentsJob?.cancel()
@@ -1530,11 +1575,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    /** A place card's description from the downloaded regions (no photos offline). */
-    private suspend fun offlineMedia(place: Place): PlaceMedia? = withContext(Dispatchers.IO) {
-        runCatching { c.offlineSearch.description(place, c.strings.language) }.getOrNull()?.let { PlaceMedia(description = it) }
-    }
-
     /** Search failed and no downloaded region can search: the way to one is Offline maps. */
     private fun searchNeedsRegion(): Boolean = c.offlineSearch.available().isEmpty()
 
@@ -1631,25 +1671,71 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         placePoint = null
     }
 
+    private data class CardReply(val media: PlaceMedia?, val partial: Boolean = false)
+
     // A resolved label can start this on the index worker before Main has opened
     // its card. If both answers arrive in the meantime, only show the full one.
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private fun CoroutineScope.placeMedia(place: Place, server: String): ReceiveChannel<PlaceMedia> =
+    private fun CoroutineScope.placeMedia(place: Place, server: String): ReceiveChannel<CardReply> =
         produce(capacity = Channel.CONFLATED) {
+            var first: PlaceMedia? = null
             val media = c.computeForServer(server) {
                 // A search answered on the phone uses the region's Wikipedia text directly.
-                if (c.offlineActive || c.searchHttp.answersOnPhone()) offlineMedia(place)
-                else c.placeInfo.media(place, server) { trySend(it) } ?: offlineMedia(place)
+                if (c.offlineActive || c.searchHttp.answersOnPhone()) null
+                else c.placeInfo.media(place, server) {
+                    first = it
+                    trySend(CardReply(it, partial = true))
+                }
             }
-            if (media != null) send(media)
+            // When the follow-up and its retry fail, media() returns the partial answer
+            // itself. That isn't a full answer, and the card already shows it.
+            if (media == null || media !== first) send(CardReply(media))
         }
+
+    // Both writers resume on Main. A reply can cancel even a slow SQLite read
+    // without waiting for it, and that read can never replace a server answer.
+    private suspend fun CoroutineScope.showCardMedia(
+        place: Place, server: String, replies: ReceiveChannel<CardReply>, put: ((PlaceExtras) -> PlaceExtras) -> Unit,
+    ) {
+        val language = strings.language
+        val canPreview = place.osmId != null && ("wikipedia" in place.tags || "wikidata" in place.tags) &&
+            offlineRegions.value.any { it.searchReadable && it.contains(place.lngLat) }
+        val preview = if (canPreview) launch {
+            delay(DESCRIPTION_WAIT_MS)
+            val (region, text) = withContext(Dispatchers.IO) { c.offlineSearch.preview(place, language) } ?: return@launch
+            if (server != c.settings.serverUrl || language != strings.language) return@launch
+            put { it.copy(downloaded = text) }
+            // Deleting the region takes its text away. An update of it, or of another, doesn't.
+            offlineRegions.first { all -> all.none { it.id == region.id } }
+            put { it.copy(downloaded = null) }
+        } else null
+        replies.consumeEach { (media, partial) ->
+            if (!isActive || server != c.settings.serverUrl) return@consumeEach
+            val sameLanguage = language == strings.language
+            if (media != null) {
+                // Only a full answer says that there is no article. Until then (a first photo,
+                // a source that didn't answer) the text someone may be reading stays.
+                val open = sameLanguage && media.description == null && (partial || media.incomplete)
+                if (!open) preview?.cancel()
+                put { it.copy(onlineMedia = media, downloaded = it.downloaded.takeIf { open }) }
+            } else if (!sameLanguage || _ui.value.placeExtras.downloaded == null) {
+                // Offline, a phone search or a failed request: allow the usual wider
+                // lookup and another language if there's no text in the UI language.
+                preview?.cancel()
+                val text = withContext(Dispatchers.IO) {
+                    runCatching { c.offlineSearch.description(place, strings.language) }.getOrNull()
+                }
+                if (server == c.settings.serverUrl) put { it.copy(downloaded = text) }
+            }
+        }
+    }
 
     /**
      * Photos, a description and the weather of a place card, each when it arrives. When a
      * label resolves, keep answers and in-flight requests whose coordinates still match.
      * Forecasts and warnings share a precision, air quality uses a finer one.
      */
-    private fun loadPlaceExtras(place: Place, resolvedFrom: Place? = null, pendingMedia: ReceiveChannel<PlaceMedia>? = null) {
+    private fun loadPlaceExtras(place: Place, resolvedFrom: Place? = null, pendingMedia: ReceiveChannel<CardReply>? = null) {
         val previous = _ui.value.placeExtras
         val server = c.settings.serverUrl
         // Label ids round to five decimals. Two taps with the same id can
@@ -1701,9 +1787,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // The first one would cost the service a search that is thrown away (web:
                     // PlaceMedia.tsx); this job is cancelled when they come
                     if (place.tags.isEmpty() && (place.id.startsWith("poi:") || place.id.startsWith("label:"))) delay(PROVISIONAL_WAIT_MS)
-                    (pendingMedia ?: placeMedia(place, server)).consumeEach { media ->
-                        if (isActive && server == c.settings.serverUrl) put { it.copy(media = media) }
-                    }
+                    showCardMedia(place, server, pendingMedia ?: placeMedia(place, server), ::put)
                 }
             }
             if (reviewable(place) && !c.offlineActive) launch {
@@ -2186,7 +2270,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         open = at?.let { time -> { p: Place -> p.isOpenAt(time) } },
                     )
                 }
-                val found = if (feedRadiusKm == null) answer.places else coroutineScope {
+                val (found, cachedParking) = if (feedRadiusKm == null) answer.places to false else coroutineScope {
                     // Let people use the geocoder's results while the feeds look
                     // for additional stations. Fit only the finished list.
                     val feed = CategoryFeed(answer.places, gesturesBefore.takeIf { fit }, coroutineContext.job)
@@ -2200,7 +2284,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         if (pendingFeed === feed) pendingFeed = null
                     }
                 }
-                _ui.update { it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE, categoryAt = center) }
+                _ui.update {
+                    it.copy(categoryPlaces = found, categoryFromPhone = answer.fromPhone, categoryLoad = Load.DONE,
+                        categoryAt = center, categoryParkingCachedOnly = cachedParking)
+                }
                 // (not after the user moved the map meanwhile: their view stays, as the web app)
                 val fitTo = _ui.value.categoryFiltered
                 if (fit && fitTo.isNotEmpty() && userGestures == gesturesBefore && _ui.value.panel == Panel.CATEGORY) {
@@ -2208,7 +2295,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (!answer.fromPhone) {
                     launch { loadCategoryRatings(found) }
-                    loadCategoryLive(categories, found)
+                    loadCategoryLive(categories, found, cachedParking)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -2250,8 +2337,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * The charging stations (NL, LU), car parks with live counts and gas stations with prices
      * (MTS-K) that the search index doesn't have, within `radiusKm` of `center`, in the list by distance (web: CategoryPanel.tsx).
+     * Also whether parking refreshes should keep using only counts stored by the server.
      */
-    private suspend fun withFeedPlaces(categories: List<Category>, places: List<Place>, center: LngLat, radiusKm: Double): List<Place> = coroutineScope {
+    private suspend fun withFeedPlaces(categories: List<Category>, places: List<Place>, center: LngLat, radiusKm: Double): Pair<List<Place>, Boolean> = coroutineScope {
         // a little more than the radius: the availability lookup for the list then lies inside this answer
         val box = boxAround(center, radiusKm * 1000 + 330)
         // These lookups are independent. Join in the same order as the list's tie-breaks.
@@ -2273,9 +2361,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 added += placeFromLocation(loc, getApplication<Application>().getString(org.openwebmap.app.R.string.charging))
             }
         }
-        if (parking != null) {
+        val sites = parking?.await().orEmpty()
+        if (sites.isNotEmpty()) {
             val known = places.filter { parkingRow(it, categories) }
-            for (site in parking.await()) {
+            for (site in sites) {
                 if (distanceM(center, site.at) > radiusKm * 1000) continue
                 // the same car park as an OSM one: close by, or a bit further under its name
                 if (known.any { p -> distanceM(p.lngLat, site.at).let { d -> d < 120 || (d < 300 && sameCarPark(p.name, site.name)) } }) continue
@@ -2291,8 +2380,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 added += placeFromStation(station)
             }
         }
-        if (added.isEmpty()) return@coroutineScope places
-        (places + added).sortedBy { distanceM(center, it.lngLat) }
+        val found = if (added.isEmpty()) places else (places + added).sortedBy { distanceM(center, it.lngLat) }
+        // An older server may know only ordinary boxes. With no feed sites, keep
+        // looking up the original geocoder rows as before.
+        found to (sites.isNotEmpty() && box.feedBoxes().size > 1)
     }
 
     /** The list's open-review summaries ("★ 4.2 (3)"), one request for the list (web: CategoryPanel). */
@@ -2313,7 +2404,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Live "2 of 4 free" for the list's charging stations and car parks, prices for its gas
      * stations (web: `useChargingAvailability`, `useParkingAvailability`, `useFuelPrices`).
      */
-    private suspend fun loadCategoryLive(categories: List<Category>, places: List<Place>) {
+    private suspend fun loadCategoryLive(categories: List<Category>, places: List<Place>, cachedParking: Boolean) {
         categoryLiveAt = System.currentTimeMillis()
         val chargers = places.filter { chargingRow(it, categories) }
         val parks = places.filter { parkingRow(it, categories) }
@@ -2328,18 +2419,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         val live = HashMap<String, LiveCount>()
         if (chargers.isNotEmpty()) {
-            val locations = try {
-                c.charging.inBox(boxOf(chargers)).locations.also { categoryChargingOkAt = System.currentTimeMillis() }
+            val response = try {
+                c.charging.inBox(boxOf(chargers))
             } catch (_: ApiException) {
-                // the last counts stay until they are CHARGING_LIST_MAX_AGE_MS old
-                if (System.currentTimeMillis() - categoryChargingOkAt < CHARGING_LIST_MAX_AGE_MS) {
-                    val ids = chargers.mapTo(HashSet()) { it.id }
-                    for ((id, count) in _ui.value.categoryLive) if (!count.parking && id in ids) live[id] = count
-                }
-                emptyList()
+                null
             }
+            val now = System.currentTimeMillis()
+            val complete = response != null && !response.partial
+            if (complete) categoryChargingOkAt = now
+            val keepLast = !complete && now - categoryChargingOkAt < CHARGING_LIST_MAX_AGE_MS
+            val locations = response?.locations.orEmpty()
             for (p in chargers) {
-                val loc = locationFor(locations, p) ?: continue
+                val loc = locationFor(locations, p)
+                if (loc == null) {
+                    if (keepLast) _ui.value.categoryLive[p.id]?.takeUnless { it.parking }?.let { live[p.id] = it }
+                    continue
+                }
                 // a status not reported for a day isn't shown as live (the card says how old it is)
                 val a = if (freshStatus(loc)) availability(loc) else null
                 if (a != null) live[p.id] = LiveCount(a.free, a.total, parking = false, source = loc.source)
@@ -2349,7 +2444,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // each feed on its own: a failed one doesn't blank the other's counts. The car parks'
             // go with a failed lookup (the charging counts above stay a while)
             val sites = try {
-                c.parking.inBox(boxOf(parks))
+                c.parking.inBox(boxOf(parks), cachedOnly = cachedParking)
             } catch (_: ApiException) {
                 emptyList()
             }
@@ -2403,7 +2498,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         categoryLiveAt = System.currentTimeMillis()
         if (s.categoryPlaces.isEmpty() || s.categoryFromPhone) return
         try {
-            loadCategoryLive(s.categories, s.categoryPlaces)
+            loadCategoryLive(s.categories, s.categoryPlaces, s.categoryParkingCachedOnly)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -2452,7 +2547,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     fuelMax = maxPricesAt(place, res.max),
                 )
             }
-            else -> return
+            else -> PlaceLive(pool = fetchPool(c.http, zurichPoolId(place) ?: return))
         }
         publish(live)
     }
@@ -2773,18 +2868,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setMode(mode: TravelMode) {
+        // Tapping the current tab again is a fresh request, just like Refresh.
+        if (!prefs.value.transit && prefs.value.mode == mode) modeComparison = null
         c.settings.update { it.copy(mode = mode, transit = false) }
         // an Outing's Tour is a walk or a ride
         _ui.update { it.copy(transitSearch = null, itinerary = null, outing = it.outing.takeIf { mode != TravelMode.CAR }) }
         // the routes on the screen stay until the new ones are there: no empty panel in between
-        loadRoutes(keepShown = true)
+        requestRoutes(keepShown = true)
     }
 
     /** Directions by public transport. */
     fun setTransit() {
         c.settings.update { it.copy(transit = true) }
         _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), outing = null) }
-        loadRoutes()
+        requestRoutes()
     }
 
     /** The route options of the trip: a link's, or the settings' own. */
@@ -2801,6 +2898,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.settings.update { it.copy(routeOptions = options, wheelchair = link?.wheelchair ?: it.wheelchair) }
         _ui.update { it.copy(linkOptions = null) }
         loadRoutes(keepShown = true)
+    }
+
+    /** Changing fuel alone keeps the selected route. Leaving electric also clears charging plans. */
+    fun setCarFuel(fuel: CarFuel) {
+        c.settings.update { it.copy(carFuel = fuel) }
+        val options = _ui.value.linkOptions ?: prefs.value.routeOptions
+        if (options.electric) setOptions(options.copy(evRangeKm = 0))
     }
 
     fun setWheelchair(on: Boolean) {
@@ -3093,7 +3197,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The link of the trip on the screen, for the web app and this app (web: RouteActions' share). */
-    fun tripLink(): String? {
+    fun tripLink(forShortcut: Boolean = false): String? {
         val s = _ui.value
         val to = s.to ?: return null
         // a link leaves "my location" empty for whoever opens it: as the destination (a swapped
@@ -3101,7 +3205,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (to.isMyLocation) return null
         val p = prefs.value
         if (p.serverUrl.isEmpty()) return null
-        return directionsLink(p.serverUrl, listOf(s.from) + s.via + to, p.mode, p.transit, routing, s.tripTime, s.arriveBy, s.outing)
+        // A reusable shortcut always leaves now, even when pinned from a scheduled journey.
+        return directionsLink(
+            p.serverUrl, listOf(s.from) + s.via + to, p.mode, p.transit, routing,
+            if (forShortcut) null else s.tripTime, !forShortcut && s.arriveBy, s.outing,
+        )
     }
 
     /** The route on the screen as a GPX file's text (web: RouteActions' "Export GPX"). */
@@ -3129,7 +3237,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val outingDeps = object : OutingDeps {
-        override suspend fun plan(q: TransitQuery) = c.transit.plan(q)
+        override suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit) = c.transit.plan(q, beforeLongWalk)
         // one route, no alternatives or labels: only the first is used
         override suspend fun route(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime?) =
             listOf(c.router.liveRoute(waypoints, mode, options, id = "outing", planned = planned))
@@ -3358,6 +3466,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             c.offline.installed.collect {
+                modeComparison = null
                 refreshOffline()
                 refreshOffer()
                 // a region arrived: the timeline's visits without a name may have one now
@@ -3366,7 +3475,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch { c.offline.download.collect { refreshOffer() } }
         // an area around a route arrived or went: the map follows as for a region
-        viewModelScope.launch { c.routeAreas.areas.collect { refreshOffline() } }
+        viewModelScope.launch {
+            c.routeAreas.areas.collect {
+                modeComparison = null
+                refreshOffline()
+            }
+        }
         viewModelScope.launch { c.settings.prefs.collect { refreshOffline() } }
     }
 
@@ -3407,6 +3521,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Which downloaded region the map is drawn from: the one under the middle of the view. */
     private fun refreshOffline() {
         val active = c.offlineActive
+        if (active) modeComparison = null
         val at = viewCenter ?: c.location.anyFix()?.lngLat
         // the region under the middle of the view, or the nearest one: looking just past a
         // region's edge must not take its map away
@@ -3427,6 +3542,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openOffline() {
         push(Panel.OFFLINE)
         loadOfflineRegions()
+    }
+
+    fun pickOfflineArea(box: OfflineBox? = null) {
+        val at = viewCenter ?: prefs.value.camera?.let { LngLat(it.first, it.second) } ?: currentFix()?.lngLat ?: LngLat(10.0, 51.0)
+        onMapMovedByUser()
+        _ui.update { it.copy(offlineBox = box ?: OfflineBox.around(at)) }
+        push(Panel.OFFLINE_AREA)
+    }
+
+    fun selectOfflineBox(box: OfflineBox) = _ui.update { it.copy(offlineBox = box) }
+
+    suspend fun estimateOfflineBox(box: OfflineBox, name: String, server: String) = c.offline.estimate(box, name, server)
+
+    fun downloadBox(region: OfflineRegion, server: String) {
+        if (server != c.settings.serverUrl || _ui.value.offlineBox?.id != region.id) return
+        // Download only the build whose costs were shown. A new build needs a new estimate.
+        c.offline.start(region, server)
+        back()
     }
 
     // ---- the timeline (docs/research/2026-12-timeline.md) -------------------------------------
@@ -3640,6 +3773,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setOfflineMode(on: Boolean) = c.settings.update { it.copy(offline = on) }
+    fun setRegionWifiOnly(on: Boolean) = c.settings.update { it.copy(regionWifiOnly = on) }
 
     /**
      * Downloads a region: the build the server has now, whatever the list on the screen says
@@ -3652,6 +3786,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelDownload() = c.offline.cancel()
+    suspend fun renameOfflineMap(region: OfflineRegion, name: String): Boolean =
+        if (region.isArea) c.routeAreas.rename(region, name) else c.offline.rename(region.id, name)
+
     fun deleteRegion(id: String) {
         c.offline.delete(id)
     }
@@ -3728,8 +3865,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun fitTransit() {
         // what the map shows: the first connection, or the walk when there is none
-        val plan = _ui.value.transit ?: return
-        val shape = (plan.itineraries.firstOrNull() ?: plan.walk)?.legs?.flatMap { it.shape } ?: return
+        val shape = _ui.value.defaultTrip?.legs?.flatMap { it.shape } ?: return
         if (shape.size >= 2) _camera.trySend(CameraCommand.Fit(bboxOf(shape)))
     }
 
@@ -3975,11 +4111,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun showSteps() = push(Panel.STEPS)
 
     /**
+     * One open comparison on the main thread. Keep at most the walk and the ride,
+     * including the bounds already computed on the worker. Switching never renews them.
+     */
+    private class ModeComparison(val points: List<LngLat>, val options: RouteOptions, val locale: String, val server: String) {
+        class Plan(val routes: List<Route>, val bounds: BBox, val requestedAt: Long)
+        val plans = mutableMapOf<TravelMode, Plan>()
+
+        fun recent(mode: TravelMode, now: Long): Plan? {
+            plans.values.removeAll { now - it.requestedAt !in 0L until 30_000L }
+            return plans[mode]
+        }
+    }
+
+    /**
      * Looks for routes (or, in the public transport tab, connections) for what the directions
      * panel holds. `keepShown`: the routes on the screen stay there, dimmed, until the new
      * ones arrive (a changed option must not empty the panel for a moment).
      */
     fun loadRoutes(keepShown: Boolean = false, refreshLocation: Boolean = false) {
+        // Only switching tabs continues the comparison. A retry, an edit or a refresh
+        // starts over even if the resulting coordinates and options are identical.
+        modeComparison = null
+        requestRoutes(keepShown, refreshLocation)
+    }
+
+    private fun requestRoutes(keepShown: Boolean = false, refreshLocation: Boolean = false) {
         val s = _ui.value
         val destination = s.to ?: return
         val server = c.settings.serverUrl
@@ -4032,6 +4189,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             if (start != null) _ui.update { it.copy(routeLoad = RouteLoad.LOADING) }
             if (start == null) {
+                modeComparison = null
                 _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), routeLoad = RouteLoad.NO_LOCATION) }
                 clearModeTimes()
                 if (!c.location.hasPermission) _locationRequests.trySend(Unit)
@@ -4039,6 +4197,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             // the router has no roads beyond the region: say so rather than "too far"
             if (!REGION_BOUNDS.contains(start) || !REGION_BOUNDS.contains(to.lngLat)) {
+                modeComparison = null
                 _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), routeLoad = RouteLoad.OUTSIDE_REGION) }
                 clearModeTimes()
                 return@launch
@@ -4046,17 +4205,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val currentMode = if (transit) TRANSIT_TAB else mode.name
             val waypoints = listOf(start) + s.via.map { it.lngLat } + to.lngLat
             c.ensureServer(server)
+            val comparison = if (waypoints.size != 2 || s.track != null || s.tripTime != null ||
+                nav.value != null || c.routingHttp.prefersPhone()
+            ) null else {
+                val locale = c.strings.locale
+                modeComparison?.takeIf {
+                    it.points == waypoints && it.options == options && it.locale == locale && it.server == server
+                } ?: ModeComparison(waypoints, options, locale, server)
+            }
+            modeComparison = comparison
             loadModeTimes(waypoints, s, currentMode, options, server)
             if (transit) {
                 loadTransit(start, to, s, server)
                 return@launch
             }
             val generation = trafficServerGeneration
-            fun showRoutes(routes: List<Route>, bounds: BBox) {
+            fun showRoutes(routes: List<Route>, bounds: BBox, selected: Int = 0) {
                 // Don't start follow-up requests for an old route on the new server.
                 if (generation != trafficServerGeneration) throw RoutingException("Server changed while routing")
                 routesFrom = start
-                _ui.update { it.copy(routes = routes, routeServer = server, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList(), modeTimes = it.modeTimes + (currentMode to routes.first().timeS)) }
+                _ui.update {
+                    it.copy(
+                        routes = routes, routeServer = server, selectedRoute = selected, routeLoad = RouteLoad.READY,
+                        incidents = emptyList(), modeTimes = it.modeTimes + (currentMode to routes[selected].timeS),
+                    )
+                }
                 _camera.trySend(CameraCommand.Fit(bounds))
                 loadIncidents()
                 planEv()
@@ -4070,8 +4243,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     showRoutes(listOf(route), bboxOf(route.shape))
                     return@launch
                 }
+                val requestedAt = android.os.SystemClock.elapsedRealtime()
+                val kept = comparison?.recent(mode, requestedAt)
+                if (kept != null) {
+                    showRoutes(kept.routes, kept.bounds)
+                    return@launch
+                }
                 fun updateRoutes(routes: List<Route>) {
                     if (generation != trafficServerGeneration) return
+                    val lone = _ui.value.routes.size == 1
                     _ui.update {
                         if (it.routes === routes || it.routes.firstOrNull()?.shape !== routes.first().shape) return@update it
                         // Auto can start a different trip over this preview. Finish the labels
@@ -4081,9 +4261,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         // when the user chose an alternative before the primary labels arrived.
                         it.copy(routes = shown, ev = it.ev?.copy(route = shown[it.selectedRoute]))
                     }
+                    // Alternatives only follow a lone route, so nobody has chosen between them yet.
+                    // Keep a trip already being inspected in Steps or a search along that route.
+                    if (mode != TravelMode.CAR || !lone || routes.size < 2 || nav.value != null || _ui.value.routes !== routes) return
+                    val fastest = routes.fastestRouteIndex()
+                    _ui.update { it.copy(modeTimes = it.modeTimes + (currentMode to routes[fastest].timeS)) }
+                    if (fastest != 0 && _ui.value.panel == Panel.DIRECTIONS && _ui.value.along == null) selectRoute(fastest)
                 }
-                val routes = c.computeForServer(server) {
-                    c.router.routes(waypoints, mode, options, planned, findMore = { primary ->
+                lateinit var bounds: BBox
+                val preview = c.computeForServer(server) {
+                    c.router.preview(waypoints, mode, options, planned, findMore = { primary ->
                         c.ensureServer(server)
                         nav.value == null && _ui.value.routes.firstOrNull()?.shape === primary.shape
                     }, awaitShown = ::awaitDrawn, onProgress = { choices ->
@@ -4092,16 +4279,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             updateRoutes(choices)
                         }
                     }, onReady = { ready ->
-                        val bounds = bboxOf(ready.first().shape)
+                        val selected = if (mode == TravelMode.CAR) ready.fastestRouteIndex() else 0
+                        bounds = bboxOf(ready[selected].shape)
                         withContext(Dispatchers.Main.immediate) {
                             c.ensureServer(server)
-                            showRoutes(ready, bounds)
+                            showRoutes(ready, bounds, selected)
                         }
                         c.ensureServer(server)
                     })
                 }
-                updateRoutes(routes)
+                updateRoutes(preview.routes)
+                // Keep only a finished choice that is still the one on the screen: every route
+                // with its road names, nothing left to look for, no guidance started meanwhile.
+                if (preview.reusable && comparison != null && comparison === modeComparison &&
+                    generation == trafficServerGeneration && nav.value == null &&
+                    _ui.value.routes.firstOrNull()?.shape === preview.routes.first().shape &&
+                    comparison.locale == c.strings.locale && !c.routingHttp.prefersPhone()
+                ) comparison.plans[mode] = ModeComparison.Plan(preview.routes, bounds, requestedAt)
             } catch (e: RoutingException) {
+                modeComparison = null
                 _ui.update {
                     it.copy(
                         routes = emptyList(),
@@ -4188,6 +4384,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // can stop now, and ending guidance from the car or notification won't
         // bring back a panel waiting for those cancelled requests.
         val options = routing
+        val fastest = if (route.mode == TravelMode.CAR) s.routes.fastestRouteIndex() else 0
         home()
         c.places.update { it.copy(recent = withRecent(it.recent, to)) }
         c.navigation.start(
@@ -4195,7 +4392,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             waypoints = listOf(start) + s.via + to,
             options = options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
-            fastestTimeS = s.routes.firstOrNull()?.timeS?.takeIf { s.selectedRoute > 0 },
+            fastestTimeS = s.routes[fastest].timeS.takeIf { s.selectedRoute != fastest },
             simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null,
         )
     }
@@ -4243,6 +4440,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
 
+    fun setNavigationNorthUp(on: Boolean) = c.settings.update { it.copy(navigationNorthUp = on) }
+
     /** Saves the server address if it is one (and says so); false for one that is not. */
     fun setServerUrl(text: String): Boolean {
         // a refused address is shown at the field (ServerField)
@@ -4250,6 +4449,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val sameServer = url == c.settings.serverUrl
         c.settings.update { it.copy(serverUrl = url) }
         if (sameServer) {
+            modeComparison = null
             rowMediaCache.clear()
             trafficFeed.reset(serverChanged = false)
         }
@@ -4261,11 +4461,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Android 17: the user refused access to devices in the network, where the server is. */
     fun onLocalNetworkRefused() {
+        modeComparison = null
         _notices.trySend(Notice.LOCAL_NETWORK_REFUSED)
     }
 
     /** Access to the local network was just granted: what failed before can load now. */
     fun onServerReachable() {
+        modeComparison = null
         trafficFeed.reset(serverChanged = false)
         resumeLiveViewer()
         if (_ui.value.panel == Panel.DIRECTIONS && _ui.value.routes.isEmpty()) loadRoutes()
@@ -4276,8 +4478,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         // The car screen can end navigation while the phone is asking.
         viewModelScope.launch {
-            nav.map { it?.arrived == true }.distinctUntilChanged().collect { arrived ->
-                if (!arrived) dismissNextTrip()
+            nav.map { it?.arrived }.distinctUntilChanged().collect { arrived ->
+                // Android Auto can start guidance while the phone still has its planner.
+                if (arrived != null) modeComparison = null
+                if (arrived != true) dismissNextTrip()
             }
         }
     }

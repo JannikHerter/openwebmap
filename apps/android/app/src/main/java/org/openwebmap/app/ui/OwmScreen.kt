@@ -174,8 +174,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var controller by remember { mutableStateOf<MapController?>(null) }
     var bearing by remember { mutableStateOf(0.0) }
     var tilted by remember { mutableStateOf(false) }
-    val canExplore = !ui.offline && nav == null && prefs.serverUrl.isNotEmpty()
-    var exploring by remember(nav == null, prefs.serverUrl, ui.panel) { mutableStateOf(false) }
+    // Each trip starts tilted, or flat with north at the top. Keep the driver's choice across fixes and reroutes.
+    var nav3d by rememberSaveable(navigating) { mutableStateOf(!prefs.navigationNorthUp) }
+    val canExplore = !ui.offline && !navigating && prefs.serverUrl.isNotEmpty()
+    var exploring by remember(navigating, prefs.serverUrl, ui.panel) { mutableStateOf(false) }
     var terrainFailed by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(0.0) }
     // Offer help only when the user turns the layer on. A saved layer can stay on across launches.
@@ -197,6 +199,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val air by vm.air.collectAsStateWithLifecycle()
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
+    var snapshot by remember { mutableStateOf<org.openwebmap.app.core.model.Place?>(null) }
+    snapshot?.let { pin ->
+        LocationDialog(vm, pin, prefs.serverUrl, !ui.offline && ui.liveView == null) { snapshot = null }
+    }
     // the indoor maps' levels in view, and the one picked (web: IndoorLevels)
     var indoorLevels by remember { mutableStateOf(emptyList<String>()) }
     // (the same list until its rooms change: compared by reference, not polygon by polygon)
@@ -274,6 +280,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             }
 
             override fun onTap(tap: MapTap, at: LngLat) {
+                if (vm.ui.value.panel == Panel.OFFLINE_AREA) return
                 // measuring: every tap is a point, also on a label or a marker (web: MapInteractions)
                 if (vm.ui.value.measure != null) return vm.measureAdd(at)
                 // navigating: a tap anywhere else on the map (a place, a label too) closes a closure's card
@@ -281,6 +288,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 // "Add a missing place": a tap puts its pin there, also on a label (web: MapInteractions)
                 if (vm.ui.value.panel == Panel.ADD_PLACE) return vm.moveAddPlace(at)
                 when (tap) {
+                    MapTap.MyLocation -> if (!navigating) snapshot = vm.locationSnapshot()
                     is MapTap.Event -> vm.openEvent(tap.id)
                     // not while the routes are being replaced (their cards can't be chosen either)
                     is MapTap.AlternativeRoute -> if (!keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)) vm.selectRoute(tap.index)
@@ -304,7 +312,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 }
             }
 
-            override fun onLongPress(at: LngLat) = vm.onMapLongPress(at)
+            override fun onLongPress(at: LngLat) {
+                if (vm.ui.value.panel != Panel.OFFLINE_AREA) vm.onMapLongPress(at)
+            }
             override fun canDragWaypoints() = vm.canDragWaypoints()
             override fun onWaypointDropped(hit: WaypointHit, at: LngLat) = vm.moveWaypoint(hit.id, hit.role, at)
             override fun onMovedByUser() = vm.onMapMovedByUser()
@@ -319,7 +329,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().testTag("root")) {
-        val layout = chooseLayout(maxWidth.value, maxHeight.value, fold, navigating = navigating)
+        val picking = ui.panel == Panel.OFFLINE_AREA && !navigating
+        val layout = chooseLayout(maxWidth.value, maxHeight.value, fold, navigating = navigating || picking)
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         val windowHeight = maxHeight
         val windowWidthPx = constraints.maxWidth
@@ -355,9 +366,20 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
-        MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
+        val mapPrefs = if (picking) prefs.copy(baseLayer = BaseLayer.MAP, showTraffic = false, radar = false, layers = org.openwebmap.app.core.model.MapLayers()) else prefs
+        MapEffects(controller, ui, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
         // the map no panel covers: the floors in view are those drawn there (web: freeBoxes)
         val freeMap = freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, navigating, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx)
+        if (!navigating && !mapCovered && ui.panel == Panel.DIRECTIONS && !prefs.transit && ui.routes.size > 1 && ui.measure == null) {
+            controller?.let { c ->
+                val area = RectF(freeMap)
+                area.top = maxOf(area.top, insetTopPx.toFloat())
+                area.bottom = minOf(area.bottom, windowHeightPx - insetBottomPx.toFloat())
+                // Leave the same column for the map controls as the camera padding below.
+                if (rtl) area.left += 64 * density.density else area.right -= 64 * density.density
+                RouteTimeLabels(c.map, ui, area, vm.strings, vm::selectRoute)
+            }
+        }
         // the levels come with the tiles, which go on loading after the map stopped moving (and
         // anew at once when a panel changes what is free)
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM, freeMap) {
@@ -386,19 +408,21 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // the part of the map the panels leave free: the camera keeps its target in it
         LaunchedEffect(
             controller, layout, windowWidthPx, windowHeightPx, density.density, rtl,
-            sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx, navigating, ui.panel, insetTopPx, insetBottomPx,
+            sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx, navigating, prefs.navigationNorthUp, ui.panel, insetTopPx, insetBottomPx,
         ) {
             val c = controller ?: return@LaunchedEffect
+            if (picking) return@LaunchedEffect // the picker fits the selection in its own viewport
             val dp = density.density
             var left = 0
             var top = insetTopPx
             var right = 0
             var bottom = insetBottomPx
+            // Only bias the position down when the road ahead is always at the top.
+            val lookAhead = if (prefs.navigationNorthUp) 0.0 else 0.3
             when (layout) {
                 PaneLayout.Sheet -> {
                     if (navigating) {
-                        // the position sits in the lower part of what the banner leaves free
-                        top = navTopPx + ((windowHeightPx - navTopPx - navBottomPx) * 0.3).roundToInt()
+                        top = navTopPx + ((windowHeightPx - navTopPx - navBottomPx) * lookAhead).roundToInt()
                         bottom = navBottomPx
                     } else if (ui.panel == Panel.HOME) {
                         top = maxOf(insetTopPx, topBarHeightPx)
@@ -413,7 +437,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 is PaneLayout.Side -> {
                     val start = (layout.mapStartDp * dp).roundToInt()
                     if (rtl) right = start else left = start
-                    if (navigating) top = insetTopPx + ((windowHeightPx - insetTopPx - insetBottomPx) * 0.3).roundToInt()
+                    if (navigating) top = insetTopPx + ((windowHeightPx - insetTopPx - insetBottomPx) * lookAhead).roundToInt()
                 }
                 is PaneLayout.Tabletop -> {
                     bottom = windowHeightPx - (layout.mapBottomDp * dp).roundToInt()
@@ -440,9 +464,27 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         if (navigating) {
             DismissSearchKeyboard()
             TripOverlay(
-                nav, vm, ui, layout, server = prefs.serverUrl, satellite = prefs.baseLayer == BaseLayer.SATELLITE,
+                nav, vm, ui, layout, server = prefs.serverUrl,
+                layersAndCredits = {
+                    val following = ui.navFollowing && nav.value?.arrived == false
+                    val raised = if (following) nav3d else tilted
+                    NavigationMapButtons(
+                        prefs, ui.offline, raised, imagery,
+                        vm::setShowTraffic, vm::setBaseLayer, vm::setMapLayers,
+                        on3d = {
+                            nav3d = !raised
+                            // While panned or after arrival, a resize mustn't replay the last follow.
+                            if (!following) controller?.apply {
+                                onUserMoved()
+                                toggle3d()
+                            }
+                        },
+                    )
+                },
                 onTopHeight = { navTopPx = it }, onBottomHeight = { navBottomPx = it },
             )
+        } else if (picking) {
+            OfflineAreaPicker(vm, ui, prefs.serverUrl, controller, layout)
         } else {
             val panel: @Composable () -> Unit = {
                 // each panel comes in: fades in and rises a little (not all at once in a frame)
@@ -673,7 +715,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             }
         }
 
-        if (prefs.serverUrl.isEmpty() && !navigating && ui.panel != Panel.SETTINGS) {
+        if (prefs.serverUrl.isEmpty() && !navigating && ui.panel != Panel.SETTINGS && !picking) {
             // over the map's part of the window (the map has nothing to show yet), which also
             // keeps it clear of a hinge
             val area = when (layout) {
@@ -693,7 +735,7 @@ private fun BoxScope.TripOverlay(
     ui: UiState,
     layout: PaneLayout,
     server: String,
-    satellite: Boolean,
+    layersAndCredits: @Composable () -> Unit,
     onTopHeight: (Int) -> Unit,
     onBottomHeight: (Int) -> Unit,
 ) {
@@ -737,7 +779,7 @@ private fun BoxScope.TripOverlay(
         state = currentNav,
         following = ui.navFollowing,
         voiceUnavailable = voiceUnavailable,
-        satellite = satellite,
+        layersAndCredits = layersAndCredits,
         layout = layout,
         strings = vm.strings,
         onRecenter = vm::recenter,
@@ -807,6 +849,7 @@ private fun MapEffects(
     ui: UiState,
     prefs: Prefs,
     nav: State<NavState?>,
+    nav3d: Boolean,
     shownFix: State<Fix?>,
     // where the phone points (magnetic north)
     headingState: State<Double?>,
@@ -861,7 +904,7 @@ private fun MapEffects(
         navigating -> emptyList()
         // an Outing's ways there and back, drawn as the legs of a connection (web: OutingCard's lines)
         ui.outingPlan != null && !prefs.transit -> remember(ui.outingPlan) { ui.outingPlan?.let(::outingLegs).orEmpty() }
-        else -> (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
+        else -> (ui.itinerary ?: ui.defaultTrip)?.legs.orEmpty()
     }
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
     LaunchedEffect(c, sketch) { c.setSketch(sketch.values.flatten()) }
@@ -920,7 +963,7 @@ private fun MapEffects(
         }
         c.setMarkers(markers)
     }
-    MotionEffects(c, nav, shownFix, headingState, ui.navFollowing, ui.following)
+    MotionEffects(c, nav, shownFix, headingState, ui.navFollowing, nav3d, ui.following, prefs.navigationNorthUp)
 }
 
 @Composable
@@ -930,7 +973,9 @@ private fun MotionEffects(
     shownFix: State<Fix?>,
     headingState: State<Double?>,
     navFollowing: Boolean,
+    nav3d: Boolean,
     following: Boolean,
+    northUp: Boolean,
 ) {
     val nav = trip.value
     val navigating = nav != null
@@ -939,14 +984,15 @@ private fun MotionEffects(
     LaunchedEffect(c, nav?.route, nav?.progress) {
         c.setTraveled(nav?.route?.shape, nav?.progress?.takeIf { it.onRoute }?.snap)
     }
-    // camera: behind the position while navigating, on it while "following"
+    // The camera can face north independently of the direction shown by the puck.
     val navPosition = nav?.position
-    LaunchedEffect(c, navPosition, navFollowing, navigating) {
+    LaunchedEffect(c, navPosition, navFollowing, navigating, nav3d, northUp) {
         if (nav == null || !navFollowing) return@LaunchedEffect
         val at = navPosition ?: return@LaunchedEffect
         if (nav.arrived) return@LaunchedEffect
         val fast = (nav.fix?.speedMps ?: 0.0) > 22
-        c.follow(at, nav.progress?.bearingDeg, if (fast) 15.5 else 17.0, 50.0)
+        val bearing = if (northUp) 0.0 else nav.progress?.bearingDeg
+        c.follow(at, bearing, if (fast) 15.5 else 17.0, if (nav3d) 50.0 else 0.0)
     }
     LaunchedEffect(c, navigating) {
         // back from navigation: flat and north up again
@@ -987,7 +1033,10 @@ private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
             when (command) {
                 is CameraCommand.FlyTo -> c.flyTo(command.at, command.zoom)
                 is CameraCommand.JumpTo -> c.jumpTo(command.at, command.zoom)
-                is CameraCommand.Fit -> c.fit(command.box, margin, command.animate)
+                is CameraCommand.Fit -> {
+                    val ui = vm.ui.value
+                    c.fit(command.box, margin, command.animate, routePreview = ui.panel == Panel.DIRECTIONS && ui.routes.isNotEmpty())
+                }
                 CameraCommand.ResetNorth -> c.resetNorth()
                 is CameraCommand.ZoomBy -> c.zoomBy(command.delta)
                 is CameraCommand.Reveal -> c.reveal(command.at)

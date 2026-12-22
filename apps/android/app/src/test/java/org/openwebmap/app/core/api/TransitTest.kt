@@ -43,6 +43,20 @@ class TransitTest {
     }
 
     @Test
+    fun `only known second class forecasts on running rides`() {
+        val ride = lenientJson.decodeFromString<MotisLeg>(
+            """{"mode":"LONG_DISTANCE","secondClassDepartureForecast":"manySeatsAvailable"}""",
+        )
+        assertEquals(SeatForecast.MANY_SEATS, parseLeg(ride).secondClassDepartureForecast)
+        assertEquals(SeatForecast.FEW_SEATS, parseLeg(ride.copy(secondClassDepartureForecast = "fewSeatsAvailable")).secondClassDepartureForecast)
+        assertEquals(SeatForecast.STANDING_ONLY, parseLeg(ride.copy(secondClassDepartureForecast = "standingRoomOnly")).secondClassDepartureForecast)
+        assertNull(parseLeg(ride.copy(secondClassDepartureForecast = "unknown")).secondClassDepartureForecast)
+        assertNull(parseLeg(ride.copy(cancelled = true)).secondClassDepartureForecast)
+        assertNull(parseLeg(ride.copy(from = MotisPlace(cancelled = true))).secondClassDepartureForecast)
+        assertNull(parseLeg(ride.copy(mode = "WALK")).secondClassDepartureForecast)
+    }
+
+    @Test
     fun `Köln Hbf to Düsseldorf Hbf, lines, colours, platforms, walks`() {
         val plan = plan("plan-koeln-duesseldorf")
         assertEquals(3, plan.itineraries.size)
@@ -376,6 +390,19 @@ class TransitTest {
             ),
         )
         assertNull(plain.rentalUrl)
+    }
+
+    @Test
+    fun `the exit is a hint on the walk, separate from the platform and any steps warning`() {
+        val walk = parseLeg(
+            lenientJson.decodeFromString<MotisLeg>(
+                """{"mode":"WALK","from":{"description":"S-Bahnsteig Gleis 3"},"nearbyExit":"Alexanderplatz · U5/U8","steps":true}""",
+            ),
+        )
+        assertEquals("3", walk.from.track)
+        assertEquals("Alexanderplatz · U5/U8", walk.nearbyExit)
+        assertTrue(walk.steps)
+        assertNull(parseLeg(MotisLeg(mode = "WALK")).nearbyExit)
     }
 
     @Test

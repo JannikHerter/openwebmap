@@ -1,5 +1,6 @@
 package org.openwebmap.app.data
 
+import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,12 +23,18 @@ import org.junit.runner.RunWith
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetwork
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.io.File
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
 /** The regions on the phone: what a download leaves behind, and what a broken one does not. */
@@ -95,12 +102,100 @@ class OfflineStoreTest {
     /** What was still there of the region's routing files each time the store said "files removed". */
     private val removals = ArrayList<List<String>>()
 
-    private fun TestScope.store() = OfflineStore(
+    private fun TestScope.store(downloadContext: () -> CoroutineContext? = { EmptyCoroutineContext }) = OfflineStore(
         context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir,
         // on the test's clock, like everything else
         io = EmptyCoroutineContext,
         onRemoved = { removals += dir.list().orEmpty().filter { it.endsWith(".routing.tar") }.sorted() },
+        downloadContext = downloadContext,
     )
+
+    @Test
+    fun `Wi-Fi only excludes metered hotspots and even unmetered mobile data`() {
+        val caps = ShadowNetworkCapabilities.newInstance()
+        shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        assertFalse(caps.unmeteredWifi())
+        shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        assertTrue(caps.unmeteredWifi())
+        shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+        assertFalse(caps.unmeteredWifi()) // a VPN with both transports
+        shadowOf(caps).removeTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        assertFalse(caps.unmeteredWifi())
+    }
+
+    @Test
+    fun `blocked taps ask for nothing and losing Wi-Fi keeps the map for retry`() = runTest {
+        var wifi = false
+        val store = store { if (wifi) EmptyCoroutineContext else null }
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.WIFI_REQUIRED, store.download.value?.problem)
+        assertTrue(http.requests.isEmpty() && files.asked.isEmpty())
+
+        wifi = true
+        files.onArrived = { wifi = false }
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.WIFI_REQUIRED, store.download.value?.problem)
+        assertEquals(1, files.asked.size)
+        assertEquals(koeln.mapBytes, store.begun.value[koeln.id])
+
+        wifi = true
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals(2, files.asked.size)
+    }
+
+    @Test
+    fun `enabling Wi-Fi only after joining Wi-Fi stops a file still on the old connection`() = runTest {
+        var network: CoroutineContext = EmptyCoroutineContext
+        val store = store { network }
+        val closing = CompletableDeferred<Unit>()
+        files.closing = closing
+        store.start(koeln)
+        runCurrent()
+        assertEquals(1, files.asked.size)
+        network = DownloadNetwork(ShadowNetwork.newInstance(42))
+        store.checkDownloadNetwork()
+        closing.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.FAILED, store.download.value?.problem)
+        assertTrue(store.installed.value.isEmpty())
+    }
+
+    @Test
+    fun `picked area resumes from corridor files even after the catalogue is refreshed and stays until deleted`() = runTest {
+        val box = OfflineBox.around(LngLat(11.57, 48.14))
+        http.on("/tiles/offline/corridor/h1xa.json") {
+            ok("""{"built":"b1","bbox":[11.5,48,11.75,48.25],"mapBytes":5,"routingBytes":7,"routingGzBytes":4}""")
+        }
+        http.on("/tiles/offline/regions.json") { ok("""{"regions":[]}""") }
+        val base = "/tiles/offline/corridor/b1/h1xa"
+        files.served["$base.pmtiles"] = "map!!".toByteArray()
+        files.served["$base.routing.tar.gz"] = "routing".toByteArray()
+        val store = store()
+        val region = store.estimate(box, "Munich", "")!!
+        files.cutAfter = 2
+        store.start(region)
+        advanceUntilIdle()
+        store.available()
+        advanceUntilIdle()
+        assertEquals(2L, store.begun.value[region.id])
+        files.cutAfter = null
+        store.start(region)
+        advanceUntilIdle()
+        assertEquals(listOf("$base.pmtiles" to 0L, "$base.pmtiles" to 2L, "$base.routing.tar.gz" to 0L), files.asked)
+        val restarted = store()
+        assertEquals(listOf(region), restarted.installed.value)
+        assertEquals("routing", restarted.routingFile(region).readText())
+        assertTrue(restarted.rename(region.id, "Weekend"))
+        assertEquals(listOf(region.copy(localName = "Weekend")), store().installed.value)
+        restarted.delete(region.id)
+        advanceUntilIdle()
+        assertFalse(restarted.mapFile(region).exists())
+        assertFalse(restarted.routingFile(region).exists())
+    }
 
     @Test
     fun `lists what the server offers`() = runTest {
@@ -134,6 +229,26 @@ class OfflineStoreTest {
         assertEquals(emptyList<OfflineRegion>(), restarted.installed.value)
         advanceUntilIdle()
         assertFalse(store.mapFile(koeln).exists())
+    }
+
+    @Test
+    fun `the latest local name survives an update and restart but not deletion`() = runTest {
+        val store = store()
+        store.start(koeln)
+        advanceUntilIdle()
+        serveRebuilt()
+        files.closing = CompletableDeferred()
+        store.start(rebuilt)
+        runCurrent()
+        assertTrue(store.rename(koeln.id, "  Family / Köln  "))
+        files.closing!!.complete(Unit)
+        advanceUntilIdle()
+        val again = store()
+        assertEquals(rebuilt.copy(localName = "Family / Köln"), again.installed.value.single())
+        again.delete(koeln.id)?.join()
+        again.start(rebuilt)
+        advanceUntilIdle()
+        assertEquals(rebuilt, again.installed.value.single())
     }
 
     @Test

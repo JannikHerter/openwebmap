@@ -1,6 +1,11 @@
 package org.openwebmap.app.ui
 
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
@@ -48,9 +53,11 @@ import androidx.core.graphics.toColorInt
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.Fare
+import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.frequencies
 import org.openwebmap.app.core.api.itineraryFare
 import org.openwebmap.app.core.api.LegKind
+import org.openwebmap.app.core.api.SeatForecast
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.TransitStop
@@ -135,8 +142,9 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
         }
         val every = remember(plan.itineraries) { frequencies(plan.itineraries) }
         val locale = Locale.forLanguageTag(strings.locale)
-        plan.itineraries.forEachIndexed { i, itinerary ->
-            ItineraryCard(itinerary, i, every[itinerary.id], locale, strings.let { { s: Double -> formatDuration(s, it) } }) { vm.showItinerary(itinerary) }
+        plan.groups.forEachIndexed { i, group ->
+            val everyMin = group.singleOrNull()?.let { every[it.id] }
+            ItineraryCard(group, ui.arrivalDeadline, i, everyMin, locale, { formatDuration(it, strings) }, vm::showItinerary)
         }
         Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (plan.laterCursor != null && plan.itineraries.isNotEmpty()) {
@@ -174,18 +182,20 @@ internal fun TransitAttribution(sharing: Boolean = false) {
 
 @Composable
 private fun ItineraryCard(
-    itinerary: TransitItinerary,
+    group: List<TransitItinerary>,
+    deadline: Long?,
     index: Int,
     everyMin: Int?,
     locale: Locale,
     duration: (Double) -> String,
-    onClick: () -> Unit,
+    onClick: (TransitItinerary) -> Unit,
 ) {
+    val itinerary = group.preferredTrip(deadline)
     val context = LocalContext.current
     val first = itinerary.legs.firstOrNull { it.kind == LegKind.TRANSIT }
     val fare = remember(itinerary) { itineraryFare(itinerary) }
     Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("itinerary-$index").clickable(role = Role.Button, onClick = onClick),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("itinerary-$index").clickable(role = Role.Button) { onClick(itinerary) },
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
@@ -229,8 +239,82 @@ private fun ItineraryCard(
                     Text(stringResource(R.string.liveTimes), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
+            if (group.size > 1) {
+                HorizontalDivider(Modifier.padding(top = 8.dp))
+                DeparturePicker(group, itinerary, deadline, onClick)
+            }
         }
     }
+}
+
+/** Times here are for boarding, not for starting the walk. Keep the selected trip in view
+ * when switching again, even after paging through several hours of connections. */
+@Composable
+private fun DeparturePicker(group: List<TransitItinerary>, selected: TransitItinerary, deadline: Long?, choose: (TransitItinerary) -> Unit) {
+    val context = LocalContext.current
+    var open by remember(group, selected) { mutableStateOf(false) }
+    val departures = remember(group) {
+        group.map { trip -> trip to trip.legs.single { it.kind == LegKind.TRANSIT } }.sortedBy { it.second.start }
+    }
+    val index = departures.indexOfFirst { it.first == selected }
+    val ride = departures[index].second
+    val arriveBy = deadline?.takeIf { selected.end <= it }
+    val options = if (arriveBy != null) departures.take(index + 1).filter { it.first.end <= arriveBy } else departures.drop(index)
+    val preview = (if (arriveBy != null) options.takeLast(3) else options.take(3)).map { it.second }
+    Column(Modifier.fillMaxWidth().testTag("journeyDepartures").clickable(role = Role.Button) { open = true }.padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${stringResource(R.string.departures)} (${group.size})", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            OwmIcon(R.drawable.ic_chevron_right, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
+            for (leg in preview) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
+                    Text(clockSpan(context, leg.start, now = selected.start), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            for ((_, leg) in options.distinctBy { it.second.line }) {
+                if (preview.none { it.line == leg.line }) LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
+            }
+        }
+    }
+    if (!open) return
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = {
+            Text("${ride.from.name.forDisplay(50)} → ${ride.to.name.forDisplay(50)}", style = MaterialTheme.typography.titleMedium)
+        },
+        text = {
+            LazyColumn(state = rememberLazyListState(index)) {
+                itemsIndexed(departures) { i, (trip, leg) ->
+                    val current = i == index
+                    Surface(color = if (current) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent) {
+                        Column(
+                            Modifier.fillMaxWidth().testTag("journeyDeparture-$i").selectable(current, role = Role.RadioButton) {
+                                open = false
+                                choose(trip)
+                            }.padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
+                                Text(clockSpan(context, leg.start), fontWeight = FontWeight.SemiBold)
+                                delayText(leg.departureDelayMin)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                if (leg.realTime && leg.departureDelayMin == 0) Text(stringResource(R.string.liveTimes), color = MaterialTheme.colorScheme.primary)
+                            }
+                            leg.headsign?.let { Text(stringResource(R.string.towards, it.forDisplay(60))) }
+                            leg.from.track?.let {
+                                Text(platformText(leg.vehicle, it, leg.from.trackChanged), color = if (leg.from.trackChanged) MaterialTheme.colorScheme.error else Color.Unspecified)
+                            }
+                            Text(stringResource(R.string.journeyTimes, clockSpan(context, trip.start, trip.end)), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    HorizontalDivider()
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text(stringResource(R.string.close)) } },
+    )
 }
 
 /** A connection's legs in a row: the lines' badges, the walks' minutes (also an Outing's ways there and back). */
@@ -260,7 +344,7 @@ internal fun LegChips(itinerary: TransitItinerary, modifier: Modifier = Modifier
 
 /** One connection, leg by leg: where to get on, which platform, where to get off. */
 @Composable
-internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary) {
+internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary, ui: UiState) {
     val context = LocalContext.current
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
@@ -282,6 +366,10 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        val group = ui.transit?.groups?.find { itinerary in it }
+        if (group != null && group.size > 1) {
+            Box(Modifier.padding(horizontal = 16.dp)) { DeparturePicker(group, itinerary, ui.arrivalDeadline, vm::showItinerary) }
         }
         itinerary.legs.forEachIndexed { i, leg ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
@@ -334,6 +422,14 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
                     Text(stringResource(R.string.rentOpen))
                 }
             }
+            leg.nearbyExit?.let {
+                Text(
+                    stringResource(R.string.nearbyStationExit, it.forDisplay(180)),
+                    Modifier.padding(top = 2.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             // where it leads; not MOTIS' names of the trip's ends ("START", "END")
             leg.to.name.takeUnless { it == "START" || it == "END" }?.let {
                 Text(it.forDisplay(60), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -367,6 +463,18 @@ private fun RideLeg(leg: TransitLeg, index: Int) {
         if (leg.stayOn) Text(stringResource(R.string.stayOn), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         if (leg.cancelled) Text(stringResource(R.string.cancelled), Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
         StopLine(leg.start, leg.from, leg.departureDelayMin, strong = true, vehicle = leg.vehicle)
+        leg.secondClassDepartureForecast?.let { forecast ->
+            val label = when (forecast) {
+                SeatForecast.MANY_SEATS -> R.string.transitManySeats
+                SeatForecast.FEW_SEATS -> R.string.transitFewSeats
+                SeatForecast.STANDING_ONLY -> R.string.transitStandingOnly
+            }
+            Text(
+                stringResource(label),
+                Modifier.padding(start = 64.dp, top = 4.dp).testTag("seatForecast-$index"),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         if (leg.intermediateStops.isNotEmpty()) {
             Text(
                 if (leg.intermediateStops.size == 1) stringResource(R.string.stopsBetweenOne)

@@ -32,6 +32,12 @@ const workers = workersEnv
     ? undefined
     : 3;
 
+// Without a GPU the phone's sharp screen (2.625 pixels per CSS pixel) costs ~40 % of its tests'
+// time: 7 times the pixels, drawn on the CPU. OWM_E2E_PHONE_DPR=1 draws the same layout with
+// one; CI sets it on pull requests, main tests the real screen (web-e2e.yml). Tests tagged
+// `@sharp` always have the real one (e2e/fixtures.ts).
+const phoneDpr = Number(process.env.OWM_E2E_PHONE_DPR) || devices["Pixel 7"].deviceScaleFactor;
+
 export default defineConfig({
   testDir: "e2e",
   testMatch: "**/*.e2e.ts",
@@ -52,7 +58,11 @@ export default defineConfig({
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
     // Without the tests tagged `@desktop`: what they check (requests, the URL, saved data, map
     // layers, texts) is the same code in both layouts (docs/development.md#tests).
-    { name: "mobile", grepInvert: /@desktop/, use: { ...devices["Pixel 7"] } },
+    {
+      name: "mobile",
+      grepInvert: /@desktop/,
+      use: { ...devices["Pixel 7"], deviceScaleFactor: phoneDpr },
+    },
   ],
   // after webServer has started (or found) the server: is it this checkout's? And does the
   // Docker stack run old code (a notice)?

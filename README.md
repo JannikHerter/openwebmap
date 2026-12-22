@@ -44,7 +44,8 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   plug type and fast charging, and charging stops planned on long drives.
 - **Outdoors and indoors**: hiking and cycling route networks, indoor floor plans with a
   floor picker, historic aerial photos (NL), where street photos exist, and a globe view.
-- **Sharing**: bikes and scooters from 62 sharing systems as part of public transport trips.
+- **Sharing**: combine public transport with
+  [shared bikes and scooters](docs/data-sources/transit.md#bike-and-scooter-sharing-gbfs).
 - **Offline maps**: save an area; the map opens and draws without a connection.
 - **Live location sharing**: end-to-end encrypted link that expires; the relay can't read
   the positions it passes on (map tiles still show the area being looked at, like any map;

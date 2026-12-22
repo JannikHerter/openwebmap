@@ -1,5 +1,6 @@
 import type { EventsResponse, SourcesResponse, TrafficSummaryResponse } from "@openwebmap/shared";
 import { encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
+import { cumulative, densify, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { freshUntil, type TrafficReply } from "./recentViews.ts";
 
@@ -37,8 +38,28 @@ export function fetchFlowSpeeds(
   bbox: [number, number, number, number],
   zoom: number,
   signal?: AbortSignal,
+  fresh = false,
 ): Promise<TrafficReply> {
-  return trafficReply(`/flow/speeds?${flowQuery(bbox, zoom)}`, signal);
+  return trafficReply(`/flow/speeds?${flowQuery(bbox, zoom)}`, signal, fresh);
+}
+
+/**
+ * New shapes for speeds whose ids the known shapes don't have. The speeds themselves can be
+ * the older, cached half: the service may have reassigned ids between the two answers.
+ */
+export async function refreshFlow(
+  bbox: [number, number, number, number],
+  zoom: number,
+  speeds: TrafficReply,
+  signal?: AbortSignal,
+): Promise<{ shapes: TrafficReply; speeds: TrafficReply }> {
+  const shapes = await fetchFlowShapes(bbox, zoom, signal, true);
+  const epochOf = (reply: TrafficReply): string => JSON.parse(reply.text).epoch;
+  const epoch = epochOf(shapes);
+  if (epochOf(speeds) === epoch) return { shapes, speeds };
+  const fresh = await fetchFlowSpeeds(bbox, zoom, signal, true);
+  if (epochOf(fresh) !== epoch) throw new Error("traffic flow: inconsistent segment ids");
+  return { shapes, speeds: fresh };
 }
 
 export function fetchEvents(
@@ -74,6 +95,26 @@ export async function fetchEvent(
 
 /** Up to this many points per request (the service takes 20,000 characters of polyline). */
 const ALONG_POINTS = 1500;
+/** Leave room below the 1,500 km limit for rounding each point to polyline5. */
+const ALONG_METRES = 1_450_000;
+
+function alongPieces(shape: LngLat[]): LngLat[][] {
+  // Split long straights well below the limit. Equal steps in degrees have different
+  // lengths, and the server indexes every grid cell in each segment's bounding box.
+  const line = densify(simplifyLine(shape, 20), 10_000);
+  const metres = cumulative(line);
+  const pieces: LngLat[][] = [];
+  let start = 0;
+  while (start < line.length - 1) {
+    const limit = (metres[start] as number) + ALONG_METRES;
+    const stop = Math.min(line.length, start + ALONG_POINTS);
+    let end = start + 1;
+    while (end + 1 < stop && (metres[end + 1] as number) <= limit) end++;
+    pieces.push(line.slice(start, end + 1));
+    start = end; // share the boundary point so no part of the road goes unchecked
+  }
+  return pieces;
+}
 
 /**
  * Traffic events near a route, in full (the service checks each event against the line):
@@ -84,12 +125,8 @@ export async function fetchEventsAlong(
   shape: Array<[number, number]>,
   opts: { signal?: AbortSignal; activeOnly?: boolean; at?: number; withinM?: number } = {},
 ): Promise<EventsResponse> {
-  const line = simplifyLine(shape, 20);
-  const pieces: Array<Array<[number, number]>> = [];
-  for (let i = 0; i < line.length - 1; i += ALONG_POINTS - 1)
-    pieces.push(line.slice(i, i + ALONG_POINTS));
   const parts = await Promise.all(
-    pieces.map(async (piece) => {
+    alongPieces(shape).map(async (piece) => {
       const params = new URLSearchParams({
         line: encodePolyline(piece, 5),
         within: String(opts.withinM ?? 100),

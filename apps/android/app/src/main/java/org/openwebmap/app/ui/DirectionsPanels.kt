@@ -114,6 +114,8 @@ import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.chargingMinutes
+import org.openwebmap.app.core.api.fastestRouteIndex
+import org.openwebmap.app.core.api.shortestRouteIndex
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.api.routeLimitM
@@ -121,6 +123,7 @@ import org.openwebmap.app.core.api.missedStop
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
+import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.WalkType
@@ -147,8 +150,8 @@ internal fun clockTime(context: Context, at: Long): String = DateFormat.getTimeF
  * "17:50 – 18:26", with the day in front when it is not today's ("Mon 05:57 – 08:42"): the
  * next connection from a village may be the day after tomorrow's.
  */
-internal fun clockSpan(context: Context, start: Long, end: Long, now: Long = System.currentTimeMillis()): String {
-    val span = "${clockTime(context, start)} – ${clockTime(context, end)}"
+internal fun clockSpan(context: Context, start: Long, end: Long? = null, now: Long = System.currentTimeMillis()): String {
+    val span = clockTime(context, start) + (end?.let { " – ${clockTime(context, it)}" } ?: "")
     val day = Calendar.getInstance().apply { timeInMillis = start }
     val today = Calendar.getInstance().apply { timeInMillis = now }
     val sameDay = day.get(Calendar.YEAR) == today.get(Calendar.YEAR) && day.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
@@ -268,6 +271,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     )
                 }
                 TransitResults(vm, ui)
+                PinRouteButton(vm.tripLink(forShortcut = true), ui.to, R.drawable.ic_train, Modifier.padding(start = 8.dp))
             }
             // Keep the previous route's chart and requests in composition while it is dimmed.
             reloading || ui.routeLoad == RouteLoad.READY -> RouteResults(vm, ui, prefs, strings, locale, enabled = !reloading)
@@ -341,7 +345,11 @@ private fun activeOptions(prefs: Prefs): Int {
         ).count { it }
     }
     return when (prefs.mode) {
-        TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle.supportsEco && o.eco)
+        TravelMode.CAR -> listOf(
+            o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways,
+            o.vehicle == Vehicle.CAR && (o.electric || prefs.carFuel != CarFuel.PETROL),
+            o.vehicle.supportsEco && o.eco,
+        )
         TravelMode.BIKE -> listOf(o.bikeType != BikeType.CITY)
         TravelMode.WALK -> listOf(prefs.wheelchair, !prefs.wheelchair && o.walkType == WalkType.HIKE)
     }.count { it } + listOf(o.avoidFerries, prefs.routing.routeSpeed(prefs.mode) != null).count { it }
@@ -600,6 +608,13 @@ internal val BikeType.label: Int
         BikeType.EBIKE -> R.string.bikeEbike
     }
 
+private val CarFuel.label: Int
+    get() = when (this) {
+        CarFuel.PETROL -> R.string.enginePetrol
+        CarFuel.DIESEL -> R.string.engineDiesel
+        CarFuel.HYBRID -> R.string.engineHybrid
+    }
+
 /** A number of the options being typed in: a truck's height or weight, an electric car's range. */
 private enum class OptionField { HEIGHT, WEIGHT, EV_RANGE, SPEED }
 
@@ -637,10 +652,19 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
                 FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
                 if (o.vehicle == Vehicle.CAR) {
-                    FilterChip(
-                        o.electric,
+                    val engine = stringResource(if (o.electric) R.string.engineElectric else prefs.carFuel.label)
+                    ChoiceChip<CarFuel?>(
+                        stringResource(R.string.carEngine, engine),
+                        o.electric || prefs.carFuel != CarFuel.PETROL,
+                        CarFuel.entries.map { it to stringResource(it.label) } + (null to stringResource(R.string.engineElectric)),
+                        "carEngine",
+                    ) { fuel ->
+                        if (fuel == null) editing = OptionField.EV_RANGE else vm.setCarFuel(fuel)
+                    }
+                    if (o.electric) FilterChip(
+                        true,
                         { editing = OptionField.EV_RANGE },
-                        { Text(if (o.electric) "${stringResource(R.string.evRange)}: ${o.evRangeKm}" else "${stringResource(R.string.evRange)}: ${stringResource(R.string.evRangeNone)}") },
+                        { Text("${stringResource(R.string.evRange)}: ${o.evRangeKm}") },
                         Modifier.testTag("evRange"),
                         leadingIcon = { OwmIcon(R.drawable.ic_charging, null, size = 16.dp) },
                     )
@@ -709,11 +733,14 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
         OptionField.EV_RANGE -> NumberDialog(
             title = stringResource(R.string.evRange),
             initial = if (o.electric) o.evRangeKm.toString() else "",
-            placeholder = stringResource(R.string.evRangeNone),
-            // empty or under 50 km: not electric (as the web app's field)
-            parse = { t -> if (t.isBlank()) 0.0 else t.trim().toIntOrNull()?.takeIf { it >= 0 }?.toDouble() },
+            hint = "50–1000",
+            // Clearing an existing range restores the last fuel. A new EV needs a range.
+            parse = { t ->
+                if (o.electric && t.isBlank()) 0.0
+                else t.trim().toIntOrNull()?.takeIf { it in 50..1000 }?.toDouble()
+            },
             onDismiss = { editing = null },
-        ) { v -> vm.setOptions(o.copy(evRangeKm = if (v >= 50) v.toInt().coerceAtMost(1000) else 0)) }
+        ) { v -> vm.setOptions(o.copy(evRangeKm = v.toInt())) }
         else -> {
             val height = editing == OptionField.HEIGHT
             NumberDialog(
@@ -784,14 +811,19 @@ private fun NumberDialog(title: String, initial: String, parse: (String) -> Doub
 
 /** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19 kWh" for the selected car route (web: EvStops.tsx `EnergyLine`). */
 @Composable
-private fun EnergyLine(route: Route, electric: Boolean, locale: Locale) {
-    val e = energyEstimate(route.maneuvers, electric)
+private fun EnergyLine(route: Route, electric: Boolean, fuel: CarFuel, locale: Locale) {
+    val e = energyEstimate(route.maneuvers, electric, fuel)
     if (e.amount <= 0) return
+    val label = when (fuel) {
+        CarFuel.PETROL -> R.string.energyPetrol
+        CarFuel.DIESEL -> R.string.energyDiesel
+        CarFuel.HYBRID -> R.string.energyHybrid
+    }
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("energyLine"), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(R.drawable.ic_eco, null, size = 16.dp)
         Text(
             if (electric) stringResource(R.string.energyKwh, Math.round(e.amount).toString())
-            else stringResource(R.string.energyPetrol, String.format(locale, "%.1f", e.amount), Math.round(e.co2Kg ?: 0.0).toString()),
+            else stringResource(label, String.format(locale, "%.1f", e.amount), Math.round(e.co2Kg ?: 0.0).toString()),
             Modifier.padding(start = 6.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1004,13 +1036,16 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
     // (dimmed and lit up gently; more or fewer routes, the list grows or shrinks)
     if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(prefs.serverUrl, ui.trafficCountries == null) { vm.loadTrafficCountries() }
     Column(Modifier.routeDim(dim).animateContentSize()) {
-        val fastest = fastestIndex(ui.routes.map { it.timeS })
+        val driving = ui.routes.size > 1 && ui.route?.mode == TravelMode.CAR
+        val fastest = if (driving) ui.routes.fastestRouteIndex() else fastestIndex(ui.routes.map { it.timeS })
+        val shortest = if (driving) ui.routes.shortestRouteIndex() else -1
         ui.routes.forEachIndexed { i, route ->
             val traffic = remember(IdentityKey(route.shape), route.timeS, route.baselineTimeS, ui.trafficCountries) {
                 trafficSummary(route, ui.trafficCountries)
             }
             RouteCard(
-                route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1, fastest = i == fastest, strings = strings,
+                route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1,
+                fastest = i == fastest, shortest = i == shortest, strings = strings,
                 locale = locale, enabled = enabled, traffic = traffic,
                 arrives = !withOuting(ui, prefs),
             ) { vm.selectRoute(i) }
@@ -1027,7 +1062,9 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         }
         ui.route?.let { route ->
             val o = prefs.routing
-            if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) EnergyLine(route, o.electric, locale)
+            if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) {
+                EnergyLine(route, o.electric, if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL, locale)
+            }
             ui.ev?.takeIf { it.route === route }?.let { EvStops(vm, it, ui.via.size, o.evRangeKm, strings, locale) }
             MissedStopLine(
                 route,
@@ -1069,7 +1106,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             }
         }
         // (Start and Steps are in the footer pinned below the panel)
-        if (ui.route != null) RouteActions(vm, enabled)
+        if (ui.route != null) RouteActions(vm, ui, prefs.mode, enabled)
         if (enabled && ui.route != null) AlongRoute(vm, ui, prefs.mode, locale)
     }
 }
@@ -1145,6 +1182,7 @@ private fun RouteCard(
     selected: Boolean,
     choice: Boolean,
     fastest: Boolean,
+    shortest: Boolean,
     strings: AppStrings,
     locale: Locale,
     enabled: Boolean,
@@ -1187,6 +1225,7 @@ private fun RouteCard(
                 )
                 Text(formatDistance(route.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (fastest) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (shortest) Text(stringResource(R.string.shortest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             val notes = buildList {
                 if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")
@@ -1551,7 +1590,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
  * GPX file (web: RouteActions.tsx; its QR code and printout are the browser's: the phone shares).
  */
 @Composable
-private fun RouteActions(vm: AppViewModel, enabled: Boolean) {
+private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enabled: Boolean) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -1566,7 +1605,7 @@ private fun RouteActions(vm: AppViewModel, enabled: Boolean) {
         }
     }
     val link = vm.tripLink()
-    Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.padding(horizontal = 8.dp)) {
         if (link != null) {
             TextButton(
                 onClick = {
@@ -1588,6 +1627,8 @@ private fun RouteActions(vm: AppViewModel, enabled: Boolean) {
             OwmIcon(R.drawable.ic_download, null, size = 16.dp)
             Text(stringResource(R.string.exportRouteGpx), Modifier.padding(start = 6.dp))
         }
+        // A trip link carries the stops, but not a track's geometry.
+        if (ui.activeTrack == null) PinRouteButton(vm.tripLink(forShortcut = true), ui.to, mode.icon, enabled = enabled)
     }
     if (failed) Text(resources.getString(R.string.exportFailed), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
 }

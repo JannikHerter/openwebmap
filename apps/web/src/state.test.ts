@@ -457,9 +457,13 @@ describe("reducer", () => {
     };
     const driving = reducer(directions, { type: "startNavigation" });
     const stopped = reducer(driving, { type: "stopNavigation" });
-    const electric = reducer(stopped, { type: "setOptions", options: { evRangeKm: 300 } });
+    const electric = reducer(stopped, {
+      type: "setOptions",
+      options: { evRangeKm: 300, carFuel: "diesel" },
+    });
     const back = reducer(electric, { type: "restore", snapshot: snapshotOf(driving) });
     expect(back.options.evRangeKm).toBe(directions.options.evRangeKm);
+    expect(back.options.carFuel).toBe("diesel");
     expect(routeRequestKey(back)).toBe(routeRequestKey(electric));
     expect(back.routes).toBe(directions.routes);
     expect(back.routeStatus).toBe("ready");
@@ -616,8 +620,24 @@ describe("isLoop", () => {
 });
 
 describe("routes and their extras", () => {
-  const route = (id: string, timeS: number) =>
-    ({ id, timeS, lengthM: 1000, shape: [], maneuvers: [], via: [] }) as never;
+  const route = (id: string, timeS: number, lengthM = 1000) =>
+    ({ id, timeS, lengthM, shape: [], maneuvers: [], via: [] }) as never;
+
+  it("selects the quickest car route even when it arrives later, until the driver chooses", () => {
+    const state = { ...initialState, view: "directions", mode: "auto" } as const;
+    const first = route("r0", 660, 12000);
+    const routes = [first, route("r1", 600, 11000), route("r2", 600, 10000)];
+    const loaded = reducer(state, { type: "routesLoaded", routes });
+    expect(loaded.selectedRoute).toBe(2);
+    const single = reducer(state, { type: "routesLoaded", routes: [first] });
+    const more = reducer(single, { type: "routesEnriched", routes });
+    expect(more.selectedRoute).toBe(2);
+    const picked = reducer(more, { type: "selectRoute", index: 0 });
+    expect(reducer(picked, { type: "routesEnriched", routes }).selectedRoute).toBe(0);
+    expect(
+      reducer({ ...state, mode: "bicycle" }, { type: "routesLoaded", routes }).selectedRoute,
+    ).toBe(0);
+  });
 
   it("keeps the selected route until the travel mode actually changes", () => {
     const loaded = reducer(
@@ -690,6 +710,13 @@ describe("driving a trip planned for later", () => {
     const driving = reducer(planned, { type: "startNavigation" });
     expect(driving.transitTime.time).toBeUndefined();
     expect(reducer(driving, { type: "stopNavigation" }).transitTime).toEqual(later);
+    // Browser Back can leave navigation without Stop. A pin opened next still leaves now.
+    const home = reducer(driving, { type: "restore", snapshot: snapshotOf(initialState) });
+    const pin = reducer(home, {
+      type: "openPinnedRoute",
+      snapshot: snapshotOf({ ...planned, transitTime: initialState.transitTime }),
+    });
+    expect(snapshotOf(pin).transitTime?.time).toBeUndefined();
   });
 });
 

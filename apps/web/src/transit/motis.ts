@@ -76,10 +76,14 @@ export interface MotisAlert {
 }
 
 export interface MotisLeg {
+  /** Ours (apps/transit): second class on the section leaving the boarding stop. */
+  secondClassDepartureForecast?: string;
   /** Ours (apps/transit): a step-free walk was asked for, and there is none. */
   steps?: boolean;
   /** Ours: a step-free walk was asked for, and this one couldn't be checked. */
   stepsUnchecked?: boolean;
+  /** Ours: a station exit near the final walk, in the timetable's language. */
+  nearbyExit?: string;
   mode: MotisMode;
   from: MotisPlace;
   to: MotisPlace;
@@ -164,6 +168,7 @@ export interface TransitStop {
   name: string;
   lngLat: LngLat;
   stopId?: string;
+  parentId?: string;
   /** Platform / track (realtime if known, else from the timetable). */
   track?: string;
   /** The track changed compared with the timetable. */
@@ -207,10 +212,12 @@ export interface TransitLeg {
   textColor?: string;
   /** Stay seated: the vehicle continues as another line. */
   stayOn: boolean;
+  secondClassDepartureForecast?: "manySeatsAvailable" | "fewSeatsAvailable" | "standingRoomOnly";
   /** A walk with steps or an escalator: no step-free way (wheelchair) was found. */
   steps?: boolean;
   /** A walk that couldn't be checked for steps (wheelchair). */
   stepsUnchecked?: boolean;
+  nearbyExit?: string;
   intermediateStops: TransitStop[];
   shape: LngLat[];
   cancelled: boolean;
@@ -414,6 +421,7 @@ function stopOf(p: MotisPlace): TransitStop {
     cancelled: p.cancelled === true,
   };
   if (p.stopId) stop.stopId = p.stopId;
+  if (p.parentId?.trim()) stop.parentId = p.parentId;
   const time = Date.parse(p.departure ?? p.arrival ?? "");
   if (Number.isFinite(time)) stop.time = time;
   const track = platformOf(p);
@@ -455,6 +463,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
   if (leg.distance !== undefined) out.distanceM = leg.distance;
   if (leg.steps === true) out.steps = true;
   else if (leg.stepsUnchecked === true) out.stepsUnchecked = true;
+  if (street === "walk" && leg.nearbyExit?.trim()) out.nearbyExit = leg.nearbyExit.trim();
   if (leg.mode === "RENTAL") {
     const r = leg.rental ?? {};
     const url = [r.rentalUriWeb, r.url].find((u) => u?.startsWith("https://"));
@@ -474,6 +483,15 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     const headsign = headsignOf(leg.headsign, leg.tripTo?.name);
     if (headsign) out.headsign = headsign;
     if (leg.agencyName) out.agency = leg.agencyName;
+    const forecast = leg.secondClassDepartureForecast;
+    if (
+      !out.cancelled &&
+      !out.from.cancelled &&
+      (forecast === "manySeatsAvailable" ||
+        forecast === "fewSeatsAvailable" ||
+        forecast === "standingRoomOnly")
+    )
+      out.secondClassDepartureForecast = forecast;
     const color = cssColor(leg.routeColor) ?? DEFAULT_LINE_COLORS[vehicle];
     out.color = color;
     out.textColor = lineTextColor(color, cssColor(leg.routeTextColor));
@@ -762,7 +780,12 @@ export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<T
  * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
  * walk to the train beats "no route".
  */
-export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
+export async function planTransit(
+  q: TransitQuery,
+  signal?: AbortSignal,
+  /** An Outing can hold the expensive retry until it knows the day and destination. */
+  beforeLongWalk?: () => Promise<void> | void,
+): Promise<TransitPlan> {
   const ask = (query: TransitQuery) => planOnce(query, signal);
   const plan = await ask(q);
   const mark = (cursor: string | undefined) => (cursor ? `${LONG_WALK}${cursor}` : undefined);
@@ -777,6 +800,10 @@ export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promis
     };
   }
   if (plan.itineraries.length || q.cursor || q.longWalk) return plan;
+  if (beforeLongWalk) {
+    await beforeLongWalk();
+    signal?.throwIfAborted();
+  }
   let far: TransitPlan;
   try {
     far = await ask({ ...q, longWalk: true });

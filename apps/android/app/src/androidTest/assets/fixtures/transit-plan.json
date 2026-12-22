@@ -40,6 +40,7 @@
         },
         {
           "mode": "REGIONAL_RAIL",
+          "secondClassDepartureForecast": "fewSeatsAvailable",
           "from": {
             "name": "Köln Hbf",
             "stopId": "de_de:05315:11201",
@@ -251,6 +252,7 @@
             "precision": 6,
             "length": 28
           },
+          "nearbyExit": "Konrad-Adenauer-Platz",
           "steps": true
         }
       ]

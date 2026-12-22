@@ -11,7 +11,7 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 | `route/koeln-car-via-innenstadt.json` | the same trip from 30 m along the route through the city centre (a `through` point at 6.9620, 50.9360): another way to the same destination |
 | `route/koeln-car-stop.json` | the same trip with a stop at the main station (6.9573, 50.9430): two legs |
 | `route/koeln-duesseldorf-alternatives.json` | car, Köln-Ehrenfeld → Düsseldorf (6.7735, 51.2277), `alternates: 2`, **without** `date_time`: with `date_time: {type: 0}`, as the apps send it, this Valhalla answers one route and no alternatives |
-| `route/koeln-bike.json`, `route/koeln-walk-de.json` | bicycle (English) and pedestrian (German, with alternatives), Kölner Dom → Rheinpark |
+| `route/koeln-bike.json`, `route/koeln-walk-de.json` | bicycle (English) and pedestrian (German, with alternatives), Kölner Dom → Rheinpark. Walking elevation samples recorded on 2026-12-20 at 30 m intervals on the same three shapes. |
 | `route/geisingen-reutlingen-alternatives.json` | the web app's fixture (`apps/web/src/directions/fixtures`, recorded on 2026-12-04): car, Geisingen (9.402225, 48.234986) → Reutlingen (9.211414, 48.491951), live traffic, English. `trip`: the one route Valhalla gives (`alternates: 2`); `holzelfingen`, `loop`, `trochtelfingen`: the same request with one spot of it in `exclude_locations` (no `alternates`), as `exclusionSpots` picks them |
 | `route/error-154.json` | walking Köln → Amsterdam |
 | `route/error-171.json` | car to a point in the North Sea |
@@ -30,9 +30,17 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 | `traffic/flow-shapes-utrecht.json`, `flow-speeds-utrecht.json` | `GET /api/traffic/v1/flow/shapes?…&format=polyline` and `/flow/speeds` for `bbox=4.9219,52.0313,5.2734,52.2070&zoom=11`, seven segments |
 | `transit/plan-*.json`, `transit/stoptimes-*.json` | the web app's fixtures (`apps/web/src/transit/fixtures`): MOTIS answers for Köln Hbf → Düsseldorf Hbf, Amsterdam Centraal → Utrecht Centraal, and the departure boards of Köln Hbf and Amsterdam Centraal, recorded on 2026-11-20 |
 
-`androidTest/assets/fixtures/transit-plan.json` is the Köln → Düsseldorf plan with one change by
-hand: the last walk of its first connection carries `"steps": true`, as our transit service
-marks a walk of a step-free plan that has steps (`apps/transit/src/plan.ts`).
+`androidTest/assets/fixtures/transit-plan.json` adds both `"steps": true` and an example
+`nearbyExit` to the last walk of the first Köln → Düsseldorf connection to check that the
+exit hint leaves the warning visible. The service omits exit hints on step-free plans.
+The connection's first train has a synthetic second-class forecast to test its placement
+(real forecasts are available in Switzerland only).
+
+`androidTest/assets/fixtures/transit-berlin.json` contains the first two journeys from
+OpenWebMap’s `/api/transit/v6/plan` for Berlin Hauptbahnhof to Alexanderplatz on 2026-12-20
+at 09:38 UTC, trimmed to the times, walks, lines and stops. Timetables from
+[DELFI e.V.](https://www.opendata-oepnv.de) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)),
+walks from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 `offline/tuebingen-mitte.search.sqlite` is a region search index (ADR 0014), cut on 2026-12-02
 by `geocoder offline --bbox 9.045,48.515,9.065,48.525 --region tuebingen-mitte` from the search

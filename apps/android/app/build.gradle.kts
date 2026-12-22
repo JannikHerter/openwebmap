@@ -172,6 +172,17 @@ android {
             isReturnDefaultValues = true
             // Robolectric (the Android Auto screens) reads the merged resources
             isIncludeAndroidResources = true
+            all {
+                // Three processes at a time: a fourth only adds another start of Robolectric
+                // (~4 s of CPU each) on the 4 cores CI has. They live for seconds, so compiling
+                // code quickly pays off more than compiling it well (C1 only), and a collector
+                // without threads of its own leaves the cores to the tests.
+                it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
+                // Not for the hour-long offline search eval (OfflineEvalServer), which measures speed.
+                if (providers.environmentVariable("OWM_EVAL_SERVER").orNull != "1") {
+                    it.jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
+                }
+            }
         }
         // Emulators that Gradle creates, starts and shuts down itself for the UI tests, in CI
         // and locally: `./gradlew :app:phoneDebugAndroidTest`, `:app:tabletDebugAndroidTest`,
@@ -291,6 +302,8 @@ dependencies {
     implementation(libs.maplibre)
     terrainRenderer(libs.maplibreGlJs)
     implementation(libs.okhttp)
+    // the zones' Brotli copy is half their gzip size (OkHttpApi)
+    implementation(libs.okhttp.brotli)
     // routes computed on the phone, from a downloaded region (offline): Valhalla itself
     implementation(libs.valhalla.mobile)
     implementation(libs.kotlinx.serialization.json)

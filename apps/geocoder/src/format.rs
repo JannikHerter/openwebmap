@@ -1,5 +1,5 @@
 //! Photon's GeoJSON output (GeoJsonFormatter): a FeatureCollection whose features carry
-//! osm_type, osm_id, osm_key, osm_value, type, housenumber, name, street, locality, district,
+//! osm_type, osm_id, osm_key, osm_value, type, housenumber, name, local_name, street, locality, district,
 //! city, county, state, country, postcode, countrycode, extra, extent.
 
 use serde_json::{Map, Value, json};
@@ -56,7 +56,13 @@ pub fn feature(e: &Engine, h: &Hit, lang: &str) -> Value {
             m.insert("osm_value".into(), json!(info.v));
             m.insert("type".into(), json!(store::kind_name(d.kind)));
             put(&mut m, "housenumber", info.hn.as_ref());
-            put(&mut m, "name", localized(&info.n, lang, true));
+            let name = localized(&info.n, lang, true);
+            put(&mut m, "name", name);
+            // Only the default name on the same object. The display fallback can include old names.
+            let local = info.n.get("default");
+            if local != name {
+                put(&mut m, "local_name", local);
+            }
             address(e, &mut m, &info, info.s.as_ref(), lang, (None, None));
             put(&mut m, "postcode", info.pc.as_ref());
             m.insert("countrycode".into(), json!(info.cc));

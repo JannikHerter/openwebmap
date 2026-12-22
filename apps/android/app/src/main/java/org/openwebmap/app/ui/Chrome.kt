@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -92,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.IMAGERY_YEARS
 import org.openwebmap.app.core.model.MapLayers
@@ -119,39 +121,48 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
         modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         Surface(
-            Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth().testTag("searchBar"),
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
             shadowElevation = MAP_ELEVATION,
             color = MaterialTheme.colorScheme.surface,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f).clickable(role = Role.Button, onClick = { vm.openSearch(near = near) }).heightIn(min = 52.dp)
-                        .padding(start = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OwmIcon(R.drawable.ic_search, null)
-                    Text(
-                        when {
-                            near == null -> stringResource(R.string.searchPlaceholder)
-                            near.isPin -> stringResource(R.string.searchNearPin)
-                            else -> stringResource(R.string.searchNear, near.name)
-                        },
-                        Modifier.padding(start = 12.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
-                IconButton(onClick = vm::openSettings, Modifier.padding(end = 4.dp)) {
-                    OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings))
-                }
-            }
+            HomeSearchRow(vm, near)
         }
         ShortcutChips(vm, saved, Modifier.padding(top = 8.dp), near = near)
         OfflineOffer(offer.takeIf { near == null }, onShown = vm::offerShown, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
         LiveBanners(vm)
+    }
+}
+
+/** Shared by the floating bar and the wide home panel. A place card has its own Directions button. */
+@Composable
+internal fun HomeSearchRow(vm: AppViewModel, near: Place? = null) {
+    Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).testTag("searchBar").clickable(role = Role.Button, onClick = { vm.openSearch(near = near) })
+                .heightIn(min = 52.dp).padding(start = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OwmIcon(R.drawable.ic_search, null)
+            Text(
+                when {
+                    near == null -> stringResource(R.string.search)
+                    near.isPin -> stringResource(R.string.searchNearPin)
+                    else -> stringResource(R.string.searchNear, near.name)
+                },
+                Modifier.padding(start = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
+        IconButton(onClick = vm::openSettings) { OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings)) }
+        if (near == null) {
+            FilledIconButton(onClick = { vm.openDirections() }) {
+                OwmIcon(R.drawable.ic_directions, stringResource(R.string.directions))
+            }
+        }
     }
 }
 
@@ -218,8 +229,7 @@ private class Shortcut(
 )
 
 /**
- * Directions, home, work and nearby categories. With a place card open (`near`), only
- * the categories around that place: the card has its own directions button.
+ * Home, work and nearby categories. With a place card open (`near`), only the categories around it.
  */
 @Composable
 fun ShortcutChips(
@@ -243,7 +253,6 @@ fun ShortcutChips(
     val chips = remember(vm, context, resources, parked, homePlaces, atHome, withSearch) {
         buildList {
             if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = currentNear) })
-            if (atHome) add(Shortcut(R.drawable.ic_directions, R.string.directions) { vm.openDirections() })
             if (parked != null) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") {
                 val since = resources.getString(R.string.parkedSince, clockTime(context, parked.atMs))
                 vm.showPlace(parkedPlace(parked, resources.getString(R.string.parkedCar), since))
@@ -262,8 +271,8 @@ fun ShortcutChips(
     }
     if (scroll) {
         // A phone shows only a few of the shortcuts. Compose their icons and labels
-        // as they come into view. Keep the scroll position by index so inserting
-        // Directions before the categories on Back keeps the start of the row visible.
+        // as they come into view. Keep the scroll position by index so Back can
+        // put Parked car, Home or Work before the categories without hiding them.
         LazyRow(
             modifier.testTag("shortcutRow"),
             contentPadding = PaddingValues(horizontal = 12.dp),
@@ -507,6 +516,55 @@ internal fun StreetPhotoHint(zoomedOut: Boolean, onDismiss: () -> Unit) {
     }
 }
 
+/** Keep guidance on the native map. No links to other panels or the terrain viewer here. */
+@Composable
+internal fun NavigationMapButtons(
+    prefs: Prefs,
+    offline: Boolean,
+    tilted: Boolean,
+    imageryNote: ImageryNote?,
+    onTraffic: (Boolean) -> Unit,
+    onBaseLayer: (BaseLayer) -> Unit,
+    onLayers: (MapLayers) -> Unit,
+    on3d: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val satellite = prefs.baseLayer == BaseLayer.SATELLITE && !offline
+    val note = imageryText(imageryNote)
+    Box {
+        MapButton(R.drawable.ic_layers, stringResource(R.string.layers), { open = true }, Modifier.testTag("navLayers"))
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.widthIn(min = 260.dp)) {
+            if (!offline) {
+                TrafficSwitch(prefs.showTraffic, onTraffic)
+                SatelliteSwitch(satellite, onBaseLayer)
+                StreetPhotosSwitch(prefs.layers, onLayers)
+            }
+            LayerSwitch(R.string.layer3d, R.drawable.ic_cube, tilted, "layer3d", on3d)
+            if (satellite && note != null) {
+                Text(licensed(note), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+    MapCreditsButton(satellite, radar = prefs.radar, air = prefs.layers.air, imagery = note.takeIf { imageryNote is ImageryNote.Credit })
+}
+
+@Composable
+private fun TrafficSwitch(show: Boolean, onTraffic: (Boolean) -> Unit) {
+    LayerSwitch(R.string.layerTraffic, R.drawable.ic_traffic, show, "layerTraffic") { onTraffic(!show) }
+}
+
+@Composable
+private fun SatelliteSwitch(satellite: Boolean, onBaseLayer: (BaseLayer) -> Unit) {
+    LayerSwitch(R.string.layerSatellite, R.drawable.ic_satellite, satellite, "layerSatellite") {
+        onBaseLayer(if (satellite) BaseLayer.MAP else BaseLayer.SATELLITE)
+    }
+}
+
+@Composable
+private fun StreetPhotosSwitch(layers: MapLayers, onLayers: (MapLayers) -> Unit) {
+    LayerSwitch(R.string.layerStreetPhotos, R.drawable.ic_camera, layers.streetPhotos, "layerStreetPhotos") { onLayers(layers.copy(streetPhotos = !layers.streetPhotos)) }
+}
+
 /** The map's layers: a title, then a switch row each (and the traffic sources, the aerial photos' year). */
 @Composable
 private fun LayerList(
@@ -526,7 +584,7 @@ private fun LayerList(
         Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.titleLarge,
     )
-    LayerSwitch(R.string.layerTraffic, R.drawable.ic_traffic, prefs.showTraffic, "layerTraffic") { onTraffic(!prefs.showTraffic) }
+    TrafficSwitch(prefs.showTraffic, onTraffic)
     DropdownMenuItem(
         text = { Text(stringResource(R.string.trafficSources)) },
         onClick = {
@@ -537,9 +595,7 @@ private fun LayerList(
         modifier = Modifier.testTag("trafficSources"),
     )
     val satellite = prefs.baseLayer == BaseLayer.SATELLITE
-    LayerSwitch(R.string.layerSatellite, R.drawable.ic_satellite, satellite, "layerSatellite") {
-        onBaseLayer(if (satellite) BaseLayer.MAP else BaseLayer.SATELLITE)
-    }
+    SatelliteSwitch(satellite, onBaseLayer)
     LayerSwitch(R.string.layerRadar, R.drawable.ic_rain, prefs.radar, "layerRadar") { onRadar(!prefs.radar) }
     LayerSwitch(R.string.airQuality, R.drawable.ic_wind, layers.air, "layerAir") { onLayers(layers.copy(air = !layers.air)) }
     if (satellite) {
@@ -568,7 +624,7 @@ private fun LayerList(
     LayerSwitch(R.string.layerHiking, R.drawable.ic_walk, layers.hiking, "layerHiking") { onLayers(layers.copy(hiking = !layers.hiking)) }
     LayerSwitch(R.string.layerCycling, R.drawable.ic_bike, layers.cycling, "layerCycling") { onLayers(layers.copy(cycling = !layers.cycling)) }
     LayerSwitch(R.string.layerIndoor, R.drawable.ic_indoor, layers.indoor, "layerIndoor") { onLayers(layers.copy(indoor = !layers.indoor)) }
-    LayerSwitch(R.string.layerStreetPhotos, R.drawable.ic_camera, layers.streetPhotos, "layerStreetPhotos") { onLayers(layers.copy(streetPhotos = !layers.streetPhotos)) }
+    StreetPhotosSwitch(layers, onLayers)
     LayerSwitch(R.string.layer3d, R.drawable.ic_cube, tilted, "layer3d") {
         close()
         on3d()

@@ -21,12 +21,12 @@ export interface Turn {
 /**
  * Turns to ask one publisher, first come, first served: at most `concurrency` at a time and
  * `ratePerSecond` on average (token bucket, bursts up to `burst`). Only a granted turn uses a
- * slot and a token: one that leaves before costs the others nothing.
+ * slot and a token: one that leaves before costs the others nothing. `T`: what is waited for.
  */
-export class PublisherQueue {
+export class PublisherQueue<T> {
   private readonly opts: PublisherQueueOptions;
   /** In the order they came, so the first deadline is first too. */
-  private readonly waiting: Array<{ deadline: number; answer: (granted: boolean) => void }> = [];
+  private waiting: Array<{ item: T; deadline: number; answer: (granted: boolean) => void }> = [];
   private tokens: number;
   private updatedAt: number;
   private active = 0;
@@ -45,14 +45,14 @@ export class PublisherQueue {
     return this.opts.now() < this.pausedUntil;
   }
 
-  wait(): Turn {
+  wait(item: T): Turn {
     let leave = () => false;
     const granted = new Promise<boolean>((answer) => {
       if (this.waiting.length >= this.opts.maxQueue) {
         answer(false);
         return;
       }
-      const place = { deadline: this.opts.now() + this.opts.maxWaitMs, answer };
+      const place = { item, deadline: this.opts.now() + this.opts.maxWaitMs, answer };
       this.waiting.push(place);
       leave = () => {
         const at = this.waiting.indexOf(place);
@@ -64,6 +64,20 @@ export class PublisherQueue {
       this.advance();
     });
     return { granted, leave };
+  }
+
+  /**
+   * Who has a turn may serve others that wait with the same request: `pick` chooses them. They
+   * leave the queue without its answer, so whoever took them owes them one. `most` is how many
+   * the request should serve in all: one while there are slots and tokens for everyone, which
+   * is quickest; with more waiting twice its share of them, as slots don't all get free at once.
+   */
+  take(pick: (waiting: T[], most: number) => T[]): void {
+    const requests = Math.min(this.opts.concurrency, 1 + Math.floor(this.tokens));
+    const items = this.waiting.map((place) => place.item);
+    const all = items.length + 1;
+    const taken = new Set(pick(items, all > requests ? Math.ceil((2 * all) / requests) : 1));
+    this.waiting = this.waiting.filter((place) => !taken.has(place.item));
   }
 
   /** Ends a granted turn; `ok` is false when the publisher failed. */

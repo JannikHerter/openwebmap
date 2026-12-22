@@ -236,9 +236,9 @@ async function reportSoftwareRenderer(page: Page) {
   });
 }
 
-test("the map detects software rendering on its own canvas and still permits full detail", async ({
-  page,
-}) => {
+test("the map detects software rendering on its own canvas and still permits full detail", {
+  tag: "@sharp",
+}, async ({ page }) => {
   await reportSoftwareRenderer(page);
   await page.goto("/#map=12/50.9413/6.9583");
   await mapReady(page);
@@ -670,6 +670,8 @@ test("returning to a traffic grid restores both layers only while every reply is
   await page.clock.setFixedTime(start);
   const requests: number[] = [];
   let changed = false;
+  // The first speeds after the change are still the ones for the old ids.
+  let staleSpeeds = 1;
   const line: [number, number][] = [
     [4.88, 52.373],
     [4.9, 52.373],
@@ -687,13 +689,17 @@ test("returning to a traffic grid restores both layers only while every reply is
       const headers = { date: date.toUTCString(), "cache-control": "public, max-age=30" };
       const json = pathname.endsWith("shapes")
         ? {
-            epoch: "e",
+            epoch: changed ? "new ids" : "e",
             precision: 5,
             sources: ["ndw-speed"],
             features: [[1, 0, encodePolyline(line, 5)]],
           }
         : speeds
-          ? { epoch: "e", speeds: [[1, n, 50, 2]], measuredAt: {} }
+          ? {
+              epoch: changed && staleSpeeds-- <= 0 ? "new ids" : "e",
+              speeds: [[1, n, 50, 2]],
+              measuredAt: {},
+            }
           : {
               type: "FeatureCollection",
               features: [
@@ -745,7 +751,8 @@ test("returning to a traffic grid restores both layers only while every reply is
   await page.clock.setFixedTime(start + 5_000);
   await jumpTo(page, { zoom: 11 });
   await drawn(32);
-  expect(requests.filter((zoom) => zoom === 11)).toHaveLength(6);
+  // both halves of the flow once more, to get matching ids
+  expect(requests.filter((zoom) => zoom === 11)).toHaveLength(8);
 });
 
 test("a flow line's popup shows its speeds in the UI's language (Dutch)", async ({ page }) => {

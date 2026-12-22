@@ -93,6 +93,7 @@
     <string name="departAt">Abfahrt %1$s</string>
     <string name="departLabel">Abfahrt um…</string>
     <string name="departures">Abfahrten</string>
+    <string name="journeyTimes">Gesamte Fahrt · %1$s</string>
     <string name="departuresStale">Konnte nicht aktualisiert werden: Zeiten können sich geändert haben.</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
@@ -105,6 +106,7 @@
     <string name="fasterRoute">Schnellere Route gefunden: %1$s Min. schneller</string>
     <string name="fasterRouteSpoken">Verkehr voraus. Neue Route, %1$s Minuten schneller.</string>
     <string name="fastest">Schnellste</string>
+    <string name="shortest">Kürzeste</string>
     <string name="followingLocation">Folgt Ihrem Standort</string>
     <string name="forecast">Wetter</string>
     <string name="forecastSource">Vorhersage: Deutscher Wetterdienst (CC BY 4.0), Station %1$s</string>
@@ -155,6 +157,10 @@
     <string name="movePoint">%1$s verschieben</string>
     <string name="moveUp">Nach oben</string>
     <string name="myLocation">Mein Standort</string>
+    <string name="shareLocationOnce">Diesen Standort einmal teilen</string>
+    <string name="lookupLocationAddress">Adresse auf dem Server suchen</string>
+    <string name="nearbyAddress">Adresse in der Nähe\n%1$s</string>
+    <string name="noNearbyAddress">Keine Adresse in der Nähe verfügbar.</string>
     <string name="plusCode">Plus Code</string>
     <string name="copyPlusCode">Plus Code kopieren</string>
     <string name="plusCodeCopied">Plus Code kopiert</string>
@@ -163,6 +169,11 @@
     <string name="navigationRunning">Navigation läuft</string>
     <string name="noLocalVoice">Keine Sprachansagen: Auf diesem Gerät fehlt eine Stimme für diese Sprache, die ohne Internet funktioniert. Installieren Sie eine in den Einstellungen für Sprachausgabe.</string>
     <string name="noLocalVoiceShort">Keine Stimme für diese Sprache auf dem Handy</string>
+    <string name="placePronunciation">Aussprache · %1$s</string>
+    <string name="playPlaceName">Name vorlesen</string>
+    <string name="playPlaceAddress">Adresse vorlesen</string>
+    <string name="stopPronunciation">Stoppen</string>
+    <string name="placeVoiceError">Wiedergabe fehlgeschlagen. Prüfen Sie in den Einstellungen für die Sprachausgabe, ob eine Offline-Stimme für diese Sprache installiert ist.</string>
     <string name="noResults">Keine Ergebnisse</string>
     <string name="noRoute">Keine Route gefunden.</string>
     <string name="noSavedPlaces">Noch keine gespeicherten Orte.</string>
@@ -194,6 +205,9 @@
     <string name="offlineMaps">Offline-Karten</string>
     <string name="offlineMapsHint">Regionen auf diesem Gerät, für unterwegs ohne Verbindung</string>
     <string name="offlineMode">Offline-Modus</string>
+    <string name="offlineWifiOnly">Regionen nur über WLAN laden</string>
+    <string name="offlineWifiHint">Nur WLAN ohne Datenlimit nutzen. Ausschalten, um auch mobile Daten und getaktetes WLAN zu erlauben.</string>
+    <string name="offlineWifiRequired">Download gestoppt. Ungetaktetes WLAN nutzen oder „Nur über WLAN“ ausschalten.</string>
     <string name="offlineModeOff">Offline-Modus ist aus</string>
     <string name="offlineModeHint">Karten und Routen vom Gerät, auch mit Verbindung. Fahrten außerhalb seiner Regionen fragt die App weiter beim Server an.</string>
     <string name="offlineNoMapHere">Offline: Für diesen Kartenausschnitt ist keine Region heruntergeladen.</string>
@@ -211,7 +225,10 @@
     <string name="routeArea">Gebiet um eine Route</string>
     <string name="routeAreaKept">%1$s · bleibt bis %2$s</string>
     <string name="routeAreaFailed">Unterbrochen. Geht während der Fahrt weiter, sobald die Verbindung zurück ist.</string>
-    <string name="routeAreaDelete">Gebiet um eine Route löschen</string>
+    <string name="offlineRename">%1$s umbenennen</string>
+    <string name="offlineName">Name auf diesem Gerät</string>
+    <string name="offlineNameHint">Leer lassen, um „%1$s“ zu verwenden.</string>
+    <string name="offlineRenameFailed">Name konnte nicht gespeichert werden. Versuche es erneut.</string>
     <string name="openingHours">Öffnungszeiten</string>
     <string name="openNow">Jetzt geöffnet</string>
     <string name="openAt">Geöffnet um…</string>
@@ -235,6 +252,7 @@
     <string name="busBay">Steig %1$s</string>
     <string name="busBayChanged">Steig %1$s (geändert)</string>
     <string name="readMoreAt">Mehr bei %1$s</string>
+    <string name="downloadedCopy">Offline-Kopie</string>
     <string name="recent">Zuletzt gesucht</string>
     <string name="recentCleared">Zuletzt gesuchte Orte gelöscht</string>
     <string name="recenter">Zentrieren</string>
@@ -273,6 +291,7 @@
     <string name="serverSaved">Server gespeichert.</string>
     <string name="settings">Einstellungen</string>
     <string name="share">Teilen</string>
+    <string name="navigationNorthUp">Norden immer oben</string>
     <string name="simulation">Simulierte Fahrt</string>
     <string name="simulationHint">Die Navigation fährt die Route von selbst ab, ohne GPS: zum Ausprobieren am Schreibtisch.</string>
     <string name="skyClear">klar</string>
@@ -300,6 +319,9 @@
     <string name="stopReached">Zwischenziel erreicht: %1$s</string>
     <string name="stopsBetween">%1$s Halte</string>
     <string name="stopsBetweenOne">1 Halt</string>
+    <string name="transitManySeats">2. Klasse bei Abfahrt · Voraussichtlich viele Sitzplätze frei</string>
+    <string name="transitFewSeats">2. Klasse bei Abfahrt · Voraussichtlich wenige Sitzplätze frei</string>
+    <string name="transitStandingOnly">2. Klasse bei Abfahrt · Voraussichtlich nur Stehplätze</string>
     <string name="supermarket">Supermärkte</string>
     <string name="swap">Start und Ziel tauschen</string>
     <string name="refreshRoute">Route aktualisieren</string>
@@ -362,6 +384,7 @@
     <string name="walk">Zu Fuß</string>
     <string name="walkFor">%1$s zu Fuß</string>
     <string name="driveTo">%1$s mit dem Auto zu %2$s</string>
+    <string name="nearbyStationExit">Ausgang in der Nähe · %1$s</string>
     <string name="walkHasSteps">Dieser Weg hat Stufen oder eine Rolltreppe.</string>
     <string name="walkOnly">Ganz zu Fuß: %1$s</string>
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
@@ -456,11 +479,17 @@
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyPetrol">≈ %1$s l Benzin · %2$s kg CO₂</string>
+    <string name="energyDiesel">≈ %1$s l Diesel · %2$s kg CO₂</string>
+    <string name="energyHybrid">≈ %1$s l Benzin (Hybrid) · %2$s kg CO₂</string>
+    <string name="carEngine">Antrieb: %1$s</string>
+    <string name="enginePetrol">Benzin</string>
+    <string name="engineDiesel">Diesel</string>
+    <string name="engineHybrid">Benzin-Hybrid</string>
+    <string name="engineElectric">Elektro</string>
     <string name="optimizeStops">Stopps optimieren</string>
     <string name="optimizing">Wird optimiert …</string>
     <string name="optimizeFailed">Die Stopps konnten nicht optimiert werden.</string>
     <string name="evRange">Elektroauto: Reichweite (km)</string>
-    <string name="evRangeNone">kein E-Auto</string>
     <string name="evStops">Ladestopps</string>
     <string name="evNeedsCharging">Länger als die Reichweite</string>
     <string name="evStopsN">Ladestopps: %1$s</string>
@@ -548,6 +577,10 @@
     <string name="chargingAdHoc">Ohne Vertrag</string>
     <string name="chargingPerSession">%1$s pro Ladevorgang</string>
     <string name="chargingChecked">abgerufen %1$s</string>
+    <string name="poolBusyness">Auslastung des Bads</string>
+    <string name="poolLevel">Stufe %1$d von 4 · Sensorzählung %2$d</string>
+    <string name="poolUsual">Übliche Anzahl pro Stunde</string>
+    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Sensoren können Personen mehrfach zählen, auch außerhalb der öffentlichen Badezeiten.</string>
     <string name="parkingLive">Freie Plätze jetzt</string>
     <string name="parkingFreeOneOf">1 von %1$s Plätzen frei</string>
     <string name="parkingFreeOf">%1$s von %2$s Plätzen frei</string>
@@ -663,6 +696,8 @@
     <string name="travelGuide">Reiseführer</string>
     <string name="sourceInLanguage">%1$s (auf %2$s)</string>
     <string name="reviews">Bewertungen</string>
+    <string name="searchReviews">Bewertungen durchsuchen (%1$d)</string>
+    <string name="noMatchingReviews">Keine passenden Bewertungen.</string>
     <string name="writeReview">Bewertung schreiben</string>
     <string name="reviewThanks">Danke – Ihre Bewertung ist veröffentlicht.</string>
     <string name="reviewModified">Für die Anzeige bearbeitet</string>
@@ -725,6 +760,14 @@
     <string name="editOsm">Diesen Ort auf OpenStreetMap verbessern</string>
     <string name="addPhoto">Foto auf MapComplete hinzufügen</string>
     <string name="features">Merkmale</string>
+    <string name="accessibility">Barrierefreiheit</string>
+    <string name="wheelchairYes">Rollstuhlgerecht</string>
+    <string name="wheelchairLimited">Eingeschränkt rollstuhlgerecht</string>
+    <string name="wheelchairNo">Nicht rollstuhlgerecht</string>
+    <string name="toiletAccessYes">Rollstuhlgerechtes WC</string>
+    <string name="toiletAccessLimited">WC eingeschränkt rollstuhlgerecht</string>
+    <string name="toiletAccessNo">Kein rollstuhlgerechtes WC</string>
+    <string name="accessibleToiletAt">Rollstuhlgerechtes WC bei %1$s</string>
     <string name="reportPlaceholder">z. B. „Das Café hat 2026 geschlossen“ oder „Der Weg führt weiter bis zum Fluss“</string>
     <string name="surfacePaved">Asphalt / gepflastert</string>
     <string name="surfaceCompacted">Schotter / wassergebunden</string>
@@ -748,6 +791,8 @@
     <string name="lezCheckVehicle">prüfen Sie, ob Ihr Fahrzeug einfahren darf</string>
     <string name="lezInfo">Regeln</string>
     <string name="exportRouteGpx">GPX-Datei</string>
+    <string name="pinRoute">Route zum Startbildschirm hinzufügen</string>
+    <string name="pinRouteFailed">Die Verknüpfung ist nicht verfügbar.</string>
     <string name="tripTools">Routen-Werkzeuge</string>
     <string name="roundTrip">Rundtour</string>
     <string name="roundTripLength">Länge der Rundtour</string>
@@ -1015,4 +1060,14 @@
     <string name="updateCheckHint">Fragt %1$s etwa einmal am Tag, ob es eine neuere Version gibt</string>
     <string name="updateInstall">Auf %1$s aktualisieren</string>
     <string name="updateInstallReady">%1$s installieren</string>
+    <string name="offlinePickArea">Gebiet auswählen</string>
+    <string name="offlineBoxName">Gebiet · %1$.3f°, %2$.3f°</string>
+    <string name="offlineBoxHint">Verschiebe die Karte unter dem Rahmen. Die Größe ändert sich in ganzen Rasterzellen.</string>
+    <string name="offlineBoxWidth">Breite · %1$d km</string>
+    <string name="offlineBoxHeight">Höhe · %1$d km</string>
+    <string name="offlineBoxIncludes">Karte, Navigation und Routen mit Auto, Rad und zu Fuß im Gebiet. Keine Offline-Suche, zusätzlichen Orte, ÖPNV- oder Live-Verkehrsdaten.</string>
+    <string name="offlineBoxCost">Bis zu %1$s Download\n%2$s auf dem Gerät</string>
+    <string name="offlineBoxUnavailable">Gebiet nicht verfügbar. Prüfe die Verbindung oder verschiebe den Rahmen.</string>
+    <string name="offlineBoxSaved">Dieses Gebiet ist bereits auf dem Gerät.</string>
+    <string name="offlineBoxStored">%1$s · Karte und Routen, ohne Suche</string>
 </resources>
