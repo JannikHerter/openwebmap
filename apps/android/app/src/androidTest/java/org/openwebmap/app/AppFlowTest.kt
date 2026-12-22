@@ -955,6 +955,29 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("recorded routes from Köln to Düsseldorf")
+    fun mapTimesShowBothChoicesAndSelectTheOtherRoute() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        launch()
+        val vm = vm()
+        scenario!!.onActivity { vm.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        fun label(i: Int) = compose.onNodeWithTag("routeTime-$i")
+        waitForTag("route-1")
+        saveScreen("route-times-preview")
+        compose.waitUntil("route times above the directions panel", 20_000) { label(0).isDisplayed() && label(1).isDisplayed() }
+        val preview = vm.ui.value
+        for (i in 0..1) label(i).assertTextEquals(formatDuration(preview.routes[i].timeS, vm.strings))
+        val chosen = preview.selectedRoute
+        val other = if (chosen == 0) 1 else 0
+        label(chosen).assertIsSelected()
+        label(other).assertIsNotSelected().performClick()
+        label(other).assertIsSelected()
+        assertEquals(other, vm.ui.value.selectedRoute)
+        scenario!!.onActivity { vm.setCollapsed(true) }
+        saveScreen("route-times")
+    }
+
+    @Test
     fun directionsCanStartWhileLabelsLoadAndTheComparisonKeepsTheSelectedEvRoute() {
         org.junit.Assume.assumeFalse("holds optional router responses", live)
         app.container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }

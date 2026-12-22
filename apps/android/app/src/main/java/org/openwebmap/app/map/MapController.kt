@@ -1634,7 +1634,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     }
 
     /** Fits a box into the part of the map the panels leave free, with a margin. */
-    fun fit(box: BBox, marginPx: Int, animate: Boolean = true, maxZoom: Double = 16.0) {
+    fun fit(box: BBox, marginPx: Int, animate: Boolean = true, maxZoom: Double = 16.0, routePreview: Boolean = false) {
         // a point (or nearly): fitting it would zoom all the way in
         if (box.east - box.west < 1e-5 && box.north - box.south < 1e-5) {
             flyTo(LngLat(box.west, box.south), maxZoom)
@@ -1642,10 +1642,13 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         }
         val go = { animated: Boolean ->
             val bounds = LatLngBounds.from(box.north, box.east, box.south, box.west)
-            val (l, t, r, b) = padding.map { it.toInt() + marginPx }
+            val (l, t, r, b) = padding.map { it.toInt() }
+            // Above a tall directions sheet, two 56 dp margins can leave less than a
+            // label's height between the pins. Keep at least 3/4 of that view for the trip.
+            val vertical = if (routePreview) minOf(marginPx, (map.height.toInt() - t - b).coerceAtLeast(0) / 8) else marginPx
             // the zoom at which the box fits what the panels leave free; the camera's own
             // padding then puts the box's middle in the middle of that
-            val fitted = map.getCameraForLatLngBounds(bounds, intArrayOf(l, t, r, b), 0.0, 0.0)
+            val fitted = map.getCameraForLatLngBounds(bounds, intArrayOf(l + marginPx, t + vertical, r + marginPx, b + vertical), 0.0, 0.0)
             val centred = map.getCameraForLatLngBounds(bounds, intArrayOf(0, 0, 0, 0), 0.0, 0.0)
             val middle = centred?.target
             if (fitted != null && middle != null) {
