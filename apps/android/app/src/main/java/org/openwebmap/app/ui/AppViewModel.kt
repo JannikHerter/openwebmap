@@ -4152,7 +4152,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (fastest != 0 && _ui.value.panel == Panel.DIRECTIONS && _ui.value.along == null) selectRoute(fastest)
                 }
                 val routes = c.computeForServer(server) {
-                    c.router.routes(waypoints, mode, options, planned, findMore = { primary ->
+                    c.router.routes(waypoints, mode, options, planned, previewScope = this@launch, findMore = { primary ->
                         c.ensureServer(server)
                         nav.value == null && _ui.value.routes.firstOrNull()?.shape === primary.shape
                     }, awaitShown = ::awaitDrawn, onProgress = { choices ->

@@ -25,8 +25,10 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -156,10 +158,11 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val limit = min(3, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_ROUTE_LIST))
             val waypoints = listOf(here) + chargers.map { it.location.at } + to.lngLat
             val stops = chargers.map { it.place }
+            val previewScope = CoroutineScope(currentCoroutineContext())
             val preview = container.computeForServer(server) {
                 // Draw the route while its labels are on the way. Only send the host a single
                 // completed list, as adding rows later costs another step of the driver's task.
-                val routes = container.router.routes(waypoints, TravelMode.CAR, options, findMore = {
+                val routes = container.router.routes(waypoints, TravelMode.CAR, options, previewScope = previewScope, findMore = {
                     container.ensureServer(server)
                     limit > 1
                 }, awaitShown = if (limit > 1) ::awaitDrawn else null, withinMs = MORE_ALTERNATIVES_WAIT_MS, onReady = { ready ->
