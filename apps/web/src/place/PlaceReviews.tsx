@@ -63,6 +63,7 @@ export function PlaceReviews({ place }: { place: Place }) {
         });
         if (place.osm) params.set("osm", `${place.osm.type}/${place.osm.id}`);
         if (native) params.set("alt", place.name);
+        if (place.tags?.wikipedia) params.set("wikipedia", place.tags.wikipedia);
         if (place.city) params.set("city", place.city);
         return fetch(`/api/places/v1/reviews?${params}`, {
           signal: withTimeout(controller.signal),

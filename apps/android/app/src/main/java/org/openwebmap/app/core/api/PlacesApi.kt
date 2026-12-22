@@ -483,6 +483,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             osmRef(place)?.let { add("osm" to it) }
             // the shown name too, when it is a translation
             if (name != place.name) add("alt" to place.name)
+            place.tags["wikipedia"]?.let { add("wikipedia" to it) }
             place.city?.let { add("city" to it) }
         }
         return get<ReviewsResponse>("/api/places/v1/reviews", query)
