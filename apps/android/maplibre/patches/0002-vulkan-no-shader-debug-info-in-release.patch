@@ -1,0 +1,18 @@
+Vulkan: leave debug info out of the shaders in release builds
+
+The check asked for `_NDEBUG`, which nothing defines: release builds compiled their shaders with
+debug info and validated them.
+
+diff --git a/src/mln/shaders/vulkan/shader_program.cpp b/src/mln/shaders/vulkan/shader_program.cpp
+index 49ba5cf..d14aa95 100644
+--- a/src/mln/shaders/vulkan/shader_program.cpp
++++ b/src/mln/shaders/vulkan/shader_program.cpp
+@@ -93,7 +93,7 @@ ShaderProgram::ShaderProgram(shaders::BuiltIn shaderID,
+         options.disableOptimizer = false;
+         options.optimizeSize = true;
+ 
+-#ifndef _NDEBUG
++#ifndef NDEBUG
+         options.generateDebugInfo = true;
+         options.validate = true;
+ #else
