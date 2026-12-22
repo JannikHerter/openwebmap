@@ -1,222 +1,149 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, jumpTo, mapIdle, type Page, test } from "./fixtures.ts";
 
-/** Map layers: aerial imagery (places service proxy), terrain, contours, persistence. */
+/**
+ * The map layers in the real MapLibre and from our real servers: each kind of tile once, and
+ * what depends on the drawn map (popups, clicks on a line, labels behind buildings). What the
+ * app adds to the map and asks for is tested in src (layers.app.test.ts and its neighbours).
+ */
 
 test.skip(({ devBuild }) => !devBuild, "needs window.__owmMap of the dev build");
 
-type DevMap = {
-  loaded: () => boolean;
-  getLayer: (id: string) => unknown;
-  getLayoutProperty: (id: string, p: string) => unknown;
-  getTerrain: () => { source: string } | null;
-  getPitch: () => number;
-  isMoving: () => boolean;
-  isSourceLoaded: (id: string) => boolean;
-  querySourceFeatures: (id: string, o: { sourceLayer: string }) => unknown[];
-};
+type DevMap = { __owmMap: import("maplibre-gl").Map };
 
 async function mapReady(page: Page) {
-  await page.waitForFunction(() => (window as unknown as { __owmMap?: DevMap }).__owmMap?.loaded());
+  await page.waitForFunction(() => (window as unknown as Partial<DevMap>).__owmMap?.loaded());
 }
 
-/**
- * How many features the app has given a GeoJSON source. For `expect.poll`, not
- * `page.waitForFunction`: that one doesn't await an async predicate, its promise counts as a
- * truthy answer at once.
- */
-function sourceDataCount(page: Page, id: string) {
-  return page.evaluate(async (sourceId) => {
-    const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
-    const source = map?.getSource(sourceId) as import("maplibre-gl").GeoJSONSource | undefined;
-    const data = (await source?.getData()) as { features?: unknown[] } | undefined;
-    return data?.features?.length ?? 0;
-  }, id);
+/** Waits until more than `count` features of a layer are drawn in the view. */
+async function drawn(page: Page, layer: string, count = 0) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate((id) => {
+          const map = (window as unknown as DevMap).__owmMap;
+          return map.getLayer(id) ? map.queryRenderedFeatures({ layers: [id] }).length : 0;
+        }, layer),
+      { message: `${layer} is drawn`, timeout: 20_000 },
+    )
+    .toBeGreaterThan(count);
 }
 
-function hasLayer(page: Page, id: string) {
-  return page.evaluate(
-    (layer) => Boolean((window as unknown as { __owmMap?: DevMap }).__owmMap?.getLayer(layer)),
-    id,
-  );
-}
-
-/**
- * Waits until the camera has stopped, bounded only by the test's timeout: a button's camera
- * animation (MapLibre's easeTo) is moving from the click on, until its last frame.
- */
-function cameraAtRest(page: Page) {
-  return page.waitForFunction(
-    () => !(window as unknown as { __owmMap: DevMap }).__owmMap.isMoving(),
-  );
-}
-
-function pitch(page: Page) {
-  return page.evaluate(() => (window as unknown as { __owmMap: DevMap }).__owmMap.getPitch());
-}
+const picker = (page: Page) => page.getByRole("dialog", { name: "Map layers" });
 
 async function openLayers(page: Page) {
   await page.getByRole("button", { name: "Map layers" }).click();
-  await expect(page.getByRole("dialog", { name: "Map layers" })).toBeVisible();
+  await expect(picker(page)).toBeVisible();
 }
 
-const imageryTile = /\/api\/places\/v1\/imagery\/\d+\/\d+\/\d+(\?v=\d+)?$/;
+const closeLayers = (page: Page) =>
+  picker(page).getByRole("button", { name: "Close", exact: true }).click();
 
-test("satellite layer loads aerial imagery tiles for Amsterdam and Köln", async ({ page }) => {
-  await page.goto("/#map=15/52.373/4.893");
-  await mapReady(page);
-  await openLayers(page);
-  const amsterdam = page.waitForResponse((r) => imageryTile.test(r.url()) && r.status() === 200);
-  await page.getByRole("button", { name: "Satellite", exact: true }).click();
-  const res = await amsterdam;
-  expect(res.headers()["content-type"]).toMatch(/^image\//);
-  expect(res.headers()["x-imagery-source"]).toBe("nl");
-  await expect(page.getByRole("button", { name: "Satellite", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  // (on phones the picker's sheet covers the credit)
-  await page.getByRole("button", { name: "Close" }).click();
-  const credit = page.locator(".imagery-credit");
-  await expect(credit).toContainText("PDOK");
-  // CC BY and Datenlizenz Deutschland ask for a link to the licence the credit names
-  await expect(credit.getByRole("link", { name: "CC BY 4.0" })).toHaveAttribute(
-    "href",
-    "https://creativecommons.org/licenses/by/4.0/",
-  );
-
-  const koeln = page.waitForResponse(
-    (r) => imageryTile.test(r.url()) && r.headers()["x-imagery-source"] === "de-nw",
-  );
-  await jumpTo(page, { center: [6.9583, 50.9413], zoom: 16 });
-  const tile = await koeln;
-  expect(tile.status()).toBe(200);
-  expect(tile.headers()["content-type"]).toMatch(/^image\//);
-  await expect(credit).toContainText("Land NRW");
-  const licence = credit.getByRole("link", { name: "dl-de/zero-2-0" });
-  await expect(licence).toHaveAttribute("href", "https://www.govdata.de/dl-de/zero-2-0");
-  // a link on the box the map can be dragged through
-  await licence.click({ trial: true });
-});
-
-test("zoomed out past the imagery, the credit doesn't ask about the area", {
+test("aerial photos load from their publishers, today's and a past year's", {
   tag: "@desktop",
 }, async ({ page }) => {
-  const asked: string[] = [];
-  page.on("request", (r) => {
-    if (r.url().includes("/api/places/v1/imagery/sources")) asked.push(r.url());
-  });
-  // on the globe: the only way out that far
-  await page.addInitScript(() =>
-    localStorage.setItem("owm:map-layers", JSON.stringify({ base: "satellite", globe: true })),
-  );
-  await page.goto("/#map=4/51/10");
-  await mapReady(page);
-  await expect(page.locator(".imagery-credit")).toHaveText("Zoom in to see satellite images");
-  expect(asked).toEqual([]);
-});
+  const tileOf = (path: RegExp, source?: string) =>
+    page.waitForResponse(
+      (r) =>
+        path.test(r.url()) &&
+        r.status() === 200 &&
+        (!source || r.headers()["x-imagery-source"] === source),
+    );
+  const today = /\/api\/places\/v1\/imagery\/\d+\/\d+\/\d+(\?v=\d+)?$/;
+  const in2018 = /\/api\/places\/v1\/imagery\/history\/2018\/\d+\/\d+\/\d+(\?v=\d+)?$/;
+  const isPhoto = async (tile: ReturnType<typeof tileOf>) =>
+    expect((await tile).headers()["content-type"]).toMatch(/^image\//);
 
-test("the imagery credit comes back after a failed request", { tag: "@desktop" }, async ({
-  page,
-}) => {
-  // seen while other worktrees ran Docker containers: the request for the view's publishers
-  // failed, and the credit stayed away until the map moved
-  let requests = 0;
-  await page.route(/\/api\/places\/v1\/imagery\/sources\?/, (route) =>
-    requests++ === 0 ? route.abort("aborted") : route.continue(),
-  );
-  await page.goto("/#map=15/52.373/4.893");
+  await page.goto("/#map=16/50.9413/6.9583");
   await mapReady(page);
   await openLayers(page);
+  const koeln = tileOf(today, "de-nw");
   await page.getByRole("button", { name: "Satellite", exact: true }).click();
-  await expect(page.locator(".imagery-credit")).toContainText("PDOK", { timeout: 10_000 });
-  expect(requests).toBeGreaterThanOrEqual(2);
+  await isPhoto(koeln);
+  await closeLayers(page);
+  const credit = page.locator(".imagery-credit");
+  await expect(credit).toContainText("Land NRW");
+  // a link on the box the map can be dragged through
+  await credit.getByRole("link", { name: "dl-de/zero-2-0" }).click({ trial: true });
+
+  const amsterdam = tileOf(today, "nl");
+  await jumpTo(page, { center: [4.893, 52.373], zoom: 16 });
+  await isPhoto(amsterdam);
+  await expect(credit).toContainText("PDOK");
+  await openLayers(page);
+  const past = tileOf(in2018);
+  await page.getByLabel("Year (Netherlands)").selectOption("2018");
+  await isPhoto(past);
 });
 
-test("an aerial tile the publisher was too busy for is loaded again", { tag: "@desktop" }, async ({
-  page,
-}) => {
-  const errors: string[] = [];
-  page.on("pageerror", (err) => errors.push(err.message));
-  const refused = new Set<string>();
-  const retried: string[] = [];
-  await page.route(imageryTile, async (route) => {
-    const url = route.request().url();
-    // every tile once: a single one might already be out of the view when its retry is due
-    if (!refused.has(url)) {
-      refused.add(url);
-      await route.fulfill({ status: 503, headers: { "retry-after": "5" }, body: "busy" });
-    } else {
-      retried.push(url);
-      // the map draws frames while the retry is on its way: a retried tile without an image
-      // must not count as drawable (it threw "reading 'bind'" in every frame, MapLibre #8612)
-      await new Promise((resolve) => setTimeout(resolve, 1_000));
-      await route.continue();
-    }
-  });
-  await page.goto("/#map=15/52.373/4.893");
-  await mapReady(page);
-  await openLayers(page);
-  await page.getByRole("button", { name: "Satellite", exact: true }).click();
-  await expect.poll(() => refused.size, { timeout: 15_000 }).toBeGreaterThan(0);
-  await expect.poll(() => retried.length, { timeout: 15_000 }).toBeGreaterThan(0);
-  await mapIdle(page);
-  expect(errors).toEqual([]);
-});
+test("the layers of our own servers are drawn", { tag: "@desktop" }, async ({ page }) => {
+  const toggle = (name: string) => picker(page).getByRole("button", { name, exact: true }).click();
 
-test("the map stays usable while aerial tiles are still loading", { tag: "@desktop" }, async ({
-  page,
-}) => {
-  await page.goto("/#map=15/52.373/4.893");
-  await mapReady(page);
-  await openLayers(page);
-  await page.getByRole("button", { name: "Satellite", exact: true }).click();
-  await expect.poll(() => hasLayer(page, "owm-imagery")).toBe(true);
-  // a publisher that doesn't answer at all during the next page load
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
+  await page.addInitScript(() => {
+    localStorage.setItem("owm:always-show-scale", "false");
+    localStorage.setItem("owm:distanceUnits", '"miles"');
   });
-  await page.route(imageryTile, async (route) => {
-    await held;
-    await route.abort().catch(() => {});
+
+  await test.step("Amsterdam: the town's name and the measured traffic", async () => {
+    const shapes = page.waitForResponse((r) => r.url().includes("/api/traffic/v1/flow/shapes"));
+    await page.goto("/#map=12/52.3730/4.8900");
+    await mapReady(page);
+    expect((await shapes).url()).toContain("format=polyline");
+    await drawn(page, "owm-flow-line", 10);
+    await expect(page.locator(".area-name")).toContainText("Amsterdam");
   });
-  try {
-    await page.reload();
-    await expect(page.locator(".imagery-credit")).toContainText("PDOK", { timeout: 10_000 });
+
+  await test.step("a scale limited to zooming is drawn only then, in miles", async () => {
+    const scale = page.locator(".maplibregl-ctrl-scale");
+    await expect(scale).toBeHidden();
+    // longer than any check takes on a busy machine
+    await page.evaluate(() =>
+      (window as unknown as DevMap).__owmMap.easeTo({ zoom: 13, duration: 60_000 }),
+    );
+    await expect(scale).toBeVisible();
+    await expect(scale).toHaveText(/^\d+\s(mi|ft)$/);
+    await page.evaluate(() => (window as unknown as DevMap).__owmMap.stop());
+    await expect(scale).toBeHidden();
+  });
+
+  await test.step("Siebengebirge: marked routes and public transport lines", async () => {
+    await jumpTo(page, { center: [7.2, 50.73], zoom: 12 });
     await openLayers(page);
-    await page.getByRole("button", { name: "Map", exact: true }).click();
-    await expect.poll(() => hasLayer(page, "owm-imagery")).toBe(false);
-  } finally {
-    release();
-  }
-});
+    await toggle("Hiking routes");
+    await drawn(page, "owm-routes-hiking");
+    await toggle("Cycle routes");
+    await drawn(page, "owm-routes-cycling");
+    await toggle("Public transport");
+    await drawn(page, "owm-pt-rail");
+  });
 
-test("phones start with the attribution collapsed, the (i) button opens it", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "mobile layout only");
-  // the relief credits too: the opened attribution runs over several lines
-  await page.addInitScript(() =>
-    localStorage.setItem("owm:map-layers", JSON.stringify({ terrain: true })),
-  );
-  await page.goto("/#map=12/47.47/11.06");
-  await mapReady(page);
-  const attribution = page.locator(".maplibregl-ctrl-attrib");
-  await expect(attribution).toContainText("Mapterhorn");
-  await expect(attribution).toHaveClass(/maplibregl-compact/);
-  await expect(attribution).not.toHaveClass(/maplibregl-compact-show/);
-  await attribution.locator("summary").click();
-  await expect(attribution).toHaveClass(/maplibregl-compact-show/);
-  // the opened attribution is several lines long: the map buttons move up above it
-  const top = async () => (await attribution.boundingBox())?.y ?? 0;
-  const buttonsBottom = async () => {
-    const box = await page.locator(".map-controls").boundingBox();
-    return box ? box.y + box.height : Number.POSITIVE_INFINITY;
-  };
-  await expect.poll(async () => (await top()) - (await buttonsBottom())).toBeGreaterThan(0);
-  await expect(page.locator(".maplibregl-ctrl-scale")).toBeHidden();
+  await test.step("the relief: shading, contour lines and the tilted map on it", async () => {
+    const heights = page.waitForResponse(
+      (r) => r.url().includes("/tiles/terrain.pmtiles") && r.status() < 300,
+    );
+    await toggle("Terrain");
+    await heights;
+    await toggle("Contour lines");
+    await drawn(page, "owm-contour-lines");
+    // drawn by our workers: a worker that fails is ended, and the page does its work instead
+    expect(page.workers().some((worker) => worker.url().includes("contourTiles"))).toBe(true);
+    await closeLayers(page);
+    await page.getByRole("button", { name: "3D view" }).click();
+    await page.waitForFunction(() => {
+      const map = (window as unknown as DevMap).__owmMap;
+      return !map.isMoving() && map.getPitch() > 60 && map.getTerrain()?.source === "owm-terrain";
+    });
+  });
+
+  await test.step("Berlin Hauptbahnhof: the floors of the building", async () => {
+    await jumpTo(page, { center: [13.3694, 52.525], zoom: 17, pitch: 0 });
+    await openLayers(page);
+    await toggle("Indoor maps");
+    await closeLayers(page);
+    await drawn(page, "owm-indoor-fill");
+    const floors = page.getByRole("group", { name: "Floor" }).getByRole("button");
+    await expect.poll(() => floors.count()).toBeGreaterThan(1);
+  });
 });
 
 /** The app's automatic choice on a browser that draws WebGL on the CPU. */
@@ -236,27 +163,6 @@ async function reportSoftwareRenderer(page: Page) {
   });
 }
 
-test("the map detects software rendering on its own canvas and still permits full detail", {
-  tag: "@sharp",
-}, async ({ page }) => {
-  await reportSoftwareRenderer(page);
-  await page.goto("/#map=12/50.9413/6.9583");
-  await mapReady(page);
-  const detail = () =>
-    page.evaluate(() => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-      return {
-        lite: map.getPaintProperty("water", "fill-antialias") === false,
-        ratio: map.getPixelRatio(),
-      };
-    });
-  const ratio = await page.evaluate(() => window.devicePixelRatio);
-  await expect.poll(detail).toEqual({ lite: true, ratio });
-  await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("radio", { name: /^Full/ }).check();
-  await expect.poll(detail).toEqual({ lite: false, ratio });
-});
-
 test("the light map is drawn coarsely while it moves and sharply at rest", {
   tag: "@desktop",
 }, async ({ page }) => {
@@ -267,12 +173,12 @@ test("the light map is drawn coarsely while it moves and sharply at rest", {
   await mapReady(page);
   const canvas = () =>
     page.evaluate(() => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const map = (window as unknown as DevMap).__owmMap;
       return map.getCanvas().width / map.getContainer().clientWidth;
     });
   await expect.poll(canvas).toBeGreaterThanOrEqual(1);
   await page.evaluate(async () => {
-    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const map = (window as unknown as DevMap).__owmMap;
     const events: string[] = [];
     Object.assign(window, { __events: events });
     for (const type of ["movestart", "moveend", "resize"] as const)
@@ -292,324 +198,6 @@ test("the light map is drawn coarsely while it moves and sharply at rest", {
   expect(events).toEqual(["movestart", "moveend"]);
 });
 
-test("the light map detail applies at once and is remembered", { tag: "@desktop" }, async ({
-  page,
-}) => {
-  const antialias = () =>
-    page.evaluate(() =>
-      (
-        window as unknown as { __owmMap: { getPaintProperty(id: string, p: string): unknown } }
-      ).__owmMap.getPaintProperty("water", "fill-antialias"),
-    );
-  await page.goto("/#map=12/50.9413/6.9583");
-  await mapReady(page);
-  expect(await antialias()).not.toBe(false);
-  await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("radio", { name: /^Light \(/ }).check();
-  await expect.poll(antialias).toBe(false);
-  await page.reload();
-  await mapReady(page);
-  expect(await antialias()).toBe(false);
-});
-
-test("rain radar shows one DWD image per frame with a time slider", async ({ page }) => {
-  // DWD renders images in seconds and is not ours to load-test: frames and images are canned
-  const base = Date.parse("2026-11-24T15:00:00Z");
-  const frames = Array.from({ length: 13 }, (_, i) => {
-    const time = new Date(base + (i - 4) * 15 * 60_000).toISOString();
-    return { id: time.slice(0, 16).replace(/[-:T]/g, ""), time, forecast: i > 4 };
-  });
-  await page.route("**/api/places/v1/radar/frames", (route) =>
-    route.fulfill({
-      json: { frames, now: frames[4]?.id, minZoom: 4, maxZoom: 10, bounds: [1.5, 45.5, 18.5, 56] },
-    }),
-  );
-  // 1×1 transparent PNG
-  const png = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
-    "base64",
-  );
-  await page.route(/\/api\/places\/v1\/radar\/\d{12}\//, (route) =>
-    route.fulfill({ status: 200, contentType: "image/png", body: png }),
-  );
-  await page.goto("/#map=8/51.0/7.0");
-  await mapReady(page);
-  await openLayers(page);
-  const image = page.waitForResponse(
-    // (naming the national products it credits: they're drawn in only then)
-    (r) =>
-      /\/api\/places\/v1\/radar\/\d{12}\/image\?sources=meteoswiss,geosphere$/.test(r.url()) &&
-      r.status() === 200,
-    { timeout: 40_000 },
-  );
-  await page.getByRole("button", { name: "Rain radar", exact: true }).click();
-  expect((await image).headers()["content-type"]).toBe("image/png");
-  await expect.poll(() => hasLayer(page, "owm-radar")).toBe(true);
-  // Switzerland's and Austria's products are drawn into the frames: credited with DWD
-  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText(
-    "Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0)",
-  );
-  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("Deutscher Wetterdienst");
-  const slider = page.getByRole("slider", { name: "Radar time" });
-  await expect(slider).toBeVisible();
-  const last = await slider.getAttribute("max");
-  await slider.fill(String(last));
-  await expect(page.locator(".radar-time")).toContainText("forecast");
-  await slider.fill("4");
-  await expect(page.locator(".radar-time")).toContainText("Now");
-  await page.getByRole("button", { name: "Rain radar", exact: true }).click();
-  await expect.poll(() => hasLayer(page, "owm-radar")).toBe(false);
-  await expect(slider).toBeHidden();
-});
-
-test("rain radar asks again for a frame that loaded slowly", { tag: "@desktop" }, async ({
-  page,
-}) => {
-  // the server gives the Swiss and Austrian data 6 s, then answers with DWD's image alone and
-  // draws them in afterwards: a slow first answer is asked for again after 15 and 60 s (any
-  // frame in the radar's first minute is too; radar-again.test.ts tells the two rules apart)
-  await page.clock.install();
-  const time = "2026-11-24T15:00:00.000Z";
-  const frames = [{ id: "202611241500", time, forecast: false }];
-  await page.route("**/api/places/v1/radar/frames", (route) =>
-    route.fulfill({
-      json: { frames, now: "202611241500", minZoom: 4, maxZoom: 10, bounds: [1.5, 45.5, 18.5, 56] },
-    }),
-  );
-  const png = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
-    "base64",
-  );
-  const asked: string[] = [];
-  let answer = () => {};
-  const slow = new Promise<void>((resolve) => {
-    answer = resolve;
-  });
-  await page.route(/\/api\/places\/v1\/radar\/\d{12}\//, async (route) => {
-    asked.push(new URL(route.request().url()).search);
-    await slow;
-    await route.fulfill({ status: 200, contentType: "image/png", body: png });
-  });
-  await page.goto("/#map=8/51.0/7.0");
-  await mapReady(page);
-  await openLayers(page);
-  await page.getByRole("button", { name: "Rain radar", exact: true }).click();
-  const first = "?sources=meteoswiss,geosphere";
-  await expect.poll(() => asked).toEqual([first]);
-  await page.clock.fastForward(6_000);
-  answer();
-  // the frame is drawn: the two waits start
-  await mapIdle(page);
-  await page.clock.fastForward(15_000);
-  await expect.poll(() => asked).toEqual([first, `${first}&again=1`]);
-  await page.clock.fastForward(45_000);
-  await expect.poll(() => asked).toEqual([first, `${first}&again=1`, `${first}&again=2`]);
-});
-
-test("air quality layer: a dot per station, a legend, and what was measured on click", async ({
-  page,
-}) => {
-  const station = (id: string, name: string, lon: number, lat: number, index: number) => ({
-    id,
-    name,
-    lon,
-    lat,
-    index,
-    measuredAt: new Date(Date.now() - 3600_000).toISOString(),
-    components: [{ code: "NO2", value: 61, unit: "µg/m³" }],
-    source: "Umweltbundesamt",
-    license: "dl-de/by-2-0",
-  });
-  await page.route("**/api/places/v1/air/stations", (route) =>
-    route.fulfill({
-      json: {
-        stations: [
-          station("uba:1", "Köln Turiner Straße", 6.9583, 50.9413, 2),
-          station("uba:2", "Köln-Chorweiler", 6.8869, 51.0193, 0),
-        ],
-      },
-    }),
-  );
-  await page.goto("/#map=12/50.9413/6.9583");
-  await mapReady(page);
-  await openLayers(page);
-  await page.getByRole("button", { name: "Air quality", exact: true }).click();
-  await expect.poll(() => hasLayer(page, "owm-air-stations")).toBe(true);
-  const legend = page.getByRole("region", { name: "Air quality" });
-  await expect(legend).toContainText("Very good");
-  await expect(legend).toContainText("Very poor");
-  await expect(legend).toContainText("Nothing is estimated between them");
-  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("IRCEL-CELINE");
-  // on phones the credits are folded away: the link, not its role
-  await expect(
-    page.locator(".maplibregl-ctrl-attrib a", { hasText: "dl-de/by-2-0" }),
-  ).toHaveAttribute("href", "https://www.govdata.de/dl-de/by-2-0");
-  await page.keyboard.press("Escape"); // close the layer picker
-  // the station in the middle of the map
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          (
-            window as unknown as {
-              __owmMap: { queryRenderedFeatures: (o: { layers: string[] }) => unknown[] };
-            }
-          ).__owmMap.queryRenderedFeatures({ layers: ["owm-air-stations"] }).length,
-      ),
-    )
-    .toBeGreaterThan(0);
-  const box = await page.locator(".maplibregl-canvas").boundingBox();
-  if (!box) throw new Error("no map");
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-  const popup = page.locator(".air-popup");
-  await expect(popup).toContainText("Air quality: Moderate");
-  await expect(popup).toContainText("Köln Turiner Straße");
-  await expect(popup).toContainText("NO2 61 µg/m³");
-  await expect(popup).toContainText("Umweltbundesamt");
-  // the licence's name links to its text, as CC BY and Datenlizenz Deutschland ask
-  await expect(popup.getByRole("link", { name: "dl-de/by-2-0" })).toHaveAttribute(
-    "href",
-    "https://www.govdata.de/dl-de/by-2-0",
-  );
-  // the click is the station's, not a dropped pin
-  await expect(page).not.toHaveURL(/[?&]place=/);
-  await openLayers(page);
-  await page.getByRole("button", { name: "Air quality", exact: true }).click();
-  await expect.poll(() => hasLayer(page, "owm-air-stations")).toBe(false);
-  await expect(legend).toBeHidden();
-});
-
-test("terrain hillshade and contour lines appear", { tag: "@desktop" }, async ({ page }) => {
-  await page.goto("/#map=12/47.47/11.06"); // Garmisch-Partenkirchen
-  await mapReady(page);
-  await openLayers(page);
-  const dem = page.waitForResponse(
-    (r) => r.url().includes("/tiles/terrain.pmtiles") && r.status() < 300,
-  );
-  await page.getByRole("button", { name: "Terrain", exact: true }).click();
-  await dem;
-  await expect.poll(() => hasLayer(page, "owm-hillshade")).toBe(true);
-  await page.getByRole("button", { name: "Contour lines", exact: true }).click();
-  await expect.poll(() => hasLayer(page, "owm-contour-lines"), { timeout: 15_000 }).toBe(true);
-  // contours are generated in the browser from the terrain tiles: there once they are loaded
-  await mapIdle(page);
-  expect(
-    await page.evaluate(
-      () =>
-        (window as unknown as { __owmMap: DevMap }).__owmMap.querySourceFeatures("owm-contours", {
-          sourceLayer: "contours",
-        }).length,
-    ),
-  ).toBeGreaterThan(0);
-});
-
-test("contour workers draw the same tiles as the page fallback", { tag: "@desktop" }, async ({
-  page,
-}) => {
-  // Only contours read terrain here. Catch a worker script that silently falls back
-  // to the page even in a browser with all the worker APIs.
-  await page.addInitScript(() => {
-    window.createImageBitmap = new Proxy(window.createImageBitmap, {
-      apply(decode, receiver, args) {
-        if (args[0] instanceof Blob && args[0].type === "image/webp") performance.mark("page-dem");
-        return Reflect.apply(decode, receiver, args);
-      },
-    });
-  });
-  async function tiles(fallback: boolean) {
-    if (fallback) await page.reload();
-    else await page.goto("/#map=13/47.425/11.03");
-    await mapReady(page);
-    if (fallback) {
-      // MapLibre has already started its own workers.
-      await page.evaluate(() => {
-        Object.defineProperty(window, "Worker", { value: undefined });
-      });
-    }
-    await openLayers(page);
-    const contours = page.getByRole("button", { name: "Contour lines", exact: true });
-    await contours.click();
-    await expect.poll(() => hasLayer(page, "owm-contour-labels"), { timeout: 15_000 }).toBe(true);
-    await mapIdle(page);
-    const result = await page.evaluate(async () => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-      const manager = map.style.tileManagers["owm-contours"];
-      if (!manager) throw new Error("Missing contour source");
-      const ids = manager.getRenderableIds().sort();
-      const hashes = await Promise.all(
-        ids.map(async (id) => {
-          const bytes = manager.getTileByID(id)?.latestRawTileData;
-          if (!bytes?.byteLength) throw new Error(`Missing contour data for ${id}`);
-          return [id, Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))];
-        }),
-      );
-      return { hashes, decodedOnPage: performance.getEntriesByName("page-dem").length > 0 };
-    });
-    expect(result.decodedOnPage).toBe(fallback);
-    expect(result.hashes.length).toBeGreaterThan(0);
-    await contours.click();
-    await expect.poll(() => hasLayer(page, "owm-contour-lines")).toBe(false);
-    return result.hashes;
-  }
-  const generated = await tiles(false);
-  expect(await tiles(true)).toEqual(generated);
-});
-
-test("layer choice is remembered after a reload", { tag: "@desktop" }, async ({ page }) => {
-  await page.goto("/#map=14/52.373/4.893");
-  await mapReady(page);
-  await openLayers(page);
-  await page.getByRole("button", { name: "Satellite", exact: true }).click();
-  await page.getByRole("button", { name: "Terrain", exact: true }).click();
-  await expect.poll(() => hasLayer(page, "owm-imagery")).toBe(true);
-  await page.reload();
-  await mapReady(page);
-  expect(await hasLayer(page, "owm-imagery")).toBe(true);
-  expect(await hasLayer(page, "owm-hillshade")).toBe(true);
-  await openLayers(page);
-  await expect(page.getByRole("button", { name: "Satellite", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  // back to the map
-  await page.getByRole("button", { name: "Map", exact: true }).click();
-  await expect.poll(() => hasLayer(page, "owm-imagery")).toBe(false);
-  expect(await hasLayer(page, "owm-hillshade")).toBe(true);
-});
-
-test("3D view with terrain tilts the map onto the relief", async ({ page }) => {
-  await page.goto("/#map=12/47.47/11.06");
-  await mapReady(page);
-  await openLayers(page);
-  await page.getByRole("button", { name: "Terrain", exact: true }).click();
-  await expect.poll(() => hasLayer(page, "owm-hillshade")).toBe(true);
-  await page.getByRole("button", { name: "Close" }).click();
-  const button3d = page.getByRole("button", { name: "3D view" });
-  // The button only shows the tilt once the camera got there, and the 3D terrain comes after
-  // that (src/map/MapView.tsx). The animation's frames alone could outlast an assertion's 5 s
-  // on a busy machine, so wait for the camera and then for the terrain, not for a time.
-  await button3d.click();
-  await cameraAtRest(page);
-  expect(await pitch(page)).toBeGreaterThan(60);
-  await page.waitForFunction(
-    () =>
-      (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain()?.source === "owm-terrain",
-  );
-  await expect(button3d).toHaveAttribute("aria-pressed", "true");
-  // without terrain the 3D button zooms to street level for the buildings; with it, not
-  const zoom = await page.evaluate(() =>
-    Number(window.location.hash.match(/map=([\d.]+)/)?.[1] ?? 0),
-  );
-  expect(zoom).toBeLessThan(14);
-  await button3d.click();
-  await cameraAtRest(page);
-  expect(await pitch(page)).toBe(0);
-  await page.waitForFunction(
-    () => (window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain() === null,
-  );
-  await expect(button3d).toHaveAttribute("aria-pressed", "false");
-});
-
 test("tilted, the POIs behind 3D buildings hide; on their own building they stay", {
   tag: "@desktop",
 }, async ({ page }) => {
@@ -618,7 +206,7 @@ test("tilted, the POIs behind 3D buildings hide; on their own building they stay
   await mapReady(page);
   const pois = () =>
     page.evaluate(() => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const map = (window as unknown as DevMap).__owmMap;
       const seen = new Map<unknown, { name: string; hidden: boolean }>();
       for (const f of map.queryRenderedFeatures({ layers: ["pois"] }))
         seen.set(f.id, {
@@ -642,120 +230,9 @@ test("tilted, the POIs behind 3D buildings hide; on their own building they stay
   await expect.poll(async () => (await pois()).hidden, { timeout: 15_000 }).toBe(0);
 });
 
-test("traffic flow lines are drawn from the compact road shapes (NDW, Amsterdam)", {
+test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
   tag: "@desktop",
 }, async ({ page }) => {
-  const shapes = page.waitForResponse((r) => r.url().includes("/api/traffic/v1/flow/shapes"));
-  await page.goto("/#map=12/52.3730/4.8900");
-  await mapReady(page);
-  expect((await shapes).url()).toContain("format=polyline");
-  // the lines are set once shapes and speeds are in, and drawn from the map's next idle on
-  await expect
-    .poll(() => sourceDataCount(page, "owm-flow"), { timeout: 15_000 })
-    .toBeGreaterThan(0);
-  await mapIdle(page);
-  expect(
-    await page.evaluate(() => {
-      const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
-      return (map.querySourceFeatures as (id: string) => unknown[])("owm-flow").length;
-    }),
-  ).toBeGreaterThan(50);
-});
-
-test("returning to a traffic grid restores both layers only while every reply is fresh", {
-  tag: "@desktop",
-}, async ({ page }) => {
-  const start = Date.parse("2026-03-01T10:00:00Z");
-  await page.clock.install({ time: start });
-  await page.clock.setFixedTime(start);
-  const requests: number[] = [];
-  let changed = false;
-  // The first speeds after the change are still the ones for the old ids.
-  let staleSpeeds = 1;
-  const line: [number, number][] = [
-    [4.88, 52.373],
-    [4.9, 52.373],
-  ];
-  await page.route(
-    (url) => /^\/api\/traffic\/v1\/(flow\/(shapes|speeds)|events)$/.test(url.pathname),
-    (route) => {
-      const { pathname, searchParams } = new URL(route.request().url());
-      const zoom = Number(searchParams.get("zoom"));
-      requests.push(zoom);
-      const n = changed ? 32 : zoom;
-      const speeds = pathname.endsWith("speeds");
-      // The speeds have spent 26 of their 30 seconds in the HTTP cache already.
-      const date = new Date(start - (speeds && zoom === 11 && !changed ? 26_000 : 0));
-      const headers = { date: date.toUTCString(), "cache-control": "public, max-age=30" };
-      const json = pathname.endsWith("shapes")
-        ? {
-            epoch: changed ? "new ids" : "e",
-            precision: 5,
-            sources: ["ndw-speed"],
-            features: [[1, 0, encodePolyline(line, 5)]],
-          }
-        : speeds
-          ? {
-              epoch: changed && staleSpeeds-- <= 0 ? "new ids" : "e",
-              speeds: [[1, n, 50, 2]],
-              measuredAt: {},
-            }
-          : {
-              type: "FeatureCollection",
-              features: [
-                {
-                  type: "Feature",
-                  geometry: { type: "Point", coordinates: [4.89, 52.373] },
-                  properties: { id: `jam-${n}`, kind: "jam", active: true, source: "autobahn" },
-                },
-              ],
-            };
-      return route.fulfill({ json, headers });
-    },
-  );
-  const drawn = (n: number) =>
-    expect
-      .poll(
-        () =>
-          page.evaluate(() => {
-            const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-            const first = (layer: string) =>
-              map.queryRenderedFeatures({ layers: [layer] })[0]?.properties;
-            return [first("owm-flow-line")?.speedKph, first("owm-events-icon")?.id];
-          }),
-        { timeout: 15_000 },
-      )
-      .toEqual([n, `jam-${n}`]);
-  await page.goto("/#map=11/52.3730/4.8900");
-  await mapReady(page);
-  await drawn(11);
-  await jumpTo(page, { zoom: 12 });
-  await drawn(12);
-  await jumpTo(page, { zoom: 11 });
-  await drawn(11);
-
-  // Start the next gesture while a hit's debounce is still pending. Its timer
-  // fires mid-zoom at 10.5, a grid that should never be requested.
-  await page.clock.pauseAt(start + 1000);
-  await page.evaluate(() => {
-    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-    map.jumpTo({ zoom: 12 });
-    map.easeTo({ zoom: 9, duration: 600, easing: (t) => t });
-  });
-  await page.clock.runFor(700);
-  await page.clock.resume();
-  await drawn(9);
-  expect(requests).toEqual([11, 11, 11, 12, 12, 12, 9, 9, 9]);
-
-  changed = true;
-  await page.clock.setFixedTime(start + 5_000);
-  await jumpTo(page, { zoom: 11 });
-  await drawn(32);
-  // both halves of the flow once more, to get matching ids
-  expect(requests.filter((zoom) => zoom === 11)).toHaveLength(8);
-});
-
-test("a flow line's popup shows its speeds in the UI's language (Dutch)", async ({ page }) => {
   // one NDW segment in central Amsterdam, 32 km/h of 50 at free flow: the test is about the
   // popup, not about what the live feed measures right now
   await page.addInitScript(() => localStorage.setItem("owm:language", '"nl"'));
@@ -794,13 +271,11 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", async 
     (route) => route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
   );
   await page.goto("/#map=15/52.3730/4.8900");
-  await expect
-    .poll(() => sourceDataCount(page, "owm-flow"), { timeout: 15_000 })
-    .toBeGreaterThan(0);
-  await mapIdle(page);
+  await mapReady(page);
+  await drawn(page, "owm-flow-line");
   const drawnSpeed = () =>
     page.evaluate(() => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const map = (window as unknown as DevMap).__owmMap;
       return map.queryRenderedFeatures({ layers: ["owm-flow-line"] })[0]?.properties.speedKph;
     });
   await expect.poll(drawnSpeed).toBe(46);
@@ -815,7 +290,7 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", async 
   // on screen and not under a panel: the middle of the line's width, in whole pixels (the
   // line is drawn a few pixels beside its geometry, line-offset: the side of the road)
   const at = await page.evaluate(() => {
-    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const map = (window as unknown as DevMap).__owmMap;
     const canvas = map.getCanvas();
     const rect = canvas.getBoundingClientRect();
     for (let i = 1; i < 20; i++) {
@@ -858,38 +333,27 @@ type TrafficEventMock = {
 };
 
 /**
- * One traffic event on the map, no live flow: the tests are about the popup, not about what the
- * live feeds have right now. Returns the URLs the map asked the event list from.
+ * One traffic event on the map, no live flow: the test is about the popup, not about what the
+ * live feeds have right now.
  */
-async function mockTrafficEvent(
-  page: Page,
-  { id, geometry, brief, details }: TrafficEventMock,
-  { flowDown = false } = {},
-) {
-  // no live flow either (or, with `flowDown`, a traffic service that can't give the flow lines)
+async function mockTrafficEvent(page: Page, { id, geometry, brief, details }: TrafficEventMock) {
   await page.route(
     (url) => url.pathname === "/api/traffic/v1/flow/shapes",
     (route) => route.fulfill({ json: { epoch: "e2e", precision: 5, sources: [], features: [] } }),
   );
   await page.route(
     (url) => url.pathname === "/api/traffic/v1/flow/speeds",
-    (route) =>
-      flowDown
-        ? route.fulfill({ status: 503, json: { error: "e2e: no flow" } })
-        : route.fulfill({ json: { epoch: "e2e", speeds: [], measuredAt: {} } }),
+    (route) => route.fulfill({ json: { epoch: "e2e", speeds: [], measuredAt: {} } }),
   );
-  const asked: URL[] = [];
   await page.route(
     (url) => url.pathname === "/api/traffic/v1/events",
-    (route) => {
-      asked.push(new URL(route.request().url()));
-      return route.fulfill({
+    (route) =>
+      route.fulfill({
         json: {
           type: "FeatureCollection",
           features: [{ type: "Feature", geometry, properties: { id, ...brief } }],
         },
-      });
-    },
+      }),
   );
   await page.route(
     (url) => url.pathname === `/api/traffic/v1/events/${encodeURIComponent(id)}`,
@@ -898,130 +362,7 @@ async function mockTrafficEvent(
         json: { type: "Feature", id, geometry, properties: { id, ...brief, ...details } },
       }),
   );
-  return asked;
 }
-
-/** Waits until the mocked event is drawn on the map and the map stands still. */
-async function eventDrawn(page: Page) {
-  await expect
-    .poll(() => sourceDataCount(page, "owm-events"), { timeout: 15_000 })
-    .toBeGreaterThan(0);
-  await mapIdle(page);
-}
-
-test("a traffic event's popup loads its details (the map has brief events)", async ({ page }) => {
-  // one closure in central Amsterdam (an NDW one, shortened)
-  const id = "ndw-closures:NDW18_9b08e727-6275-41ee-8106-8a23faae3ee6";
-  const asked = await mockTrafficEvent(page, {
-    id,
-    geometry: {
-      type: "LineString",
-      coordinates: [
-        [4.8895, 52.3765],
-        [4.8905, 52.3755],
-      ],
-    },
-    brief: {
-      source: "ndw-closures",
-      kind: "closure",
-      active: true,
-      blocking: false,
-      measure: "carriagewayClosures",
-    },
-    details: {
-      title: "Carriageway closed – Gemeente Amsterdam",
-      description: ["Gemeente Amsterdam"],
-      cause: "roadMaintenance",
-      startsAt: "2026-11-13T12:43:16Z",
-      endsAt: "2099-12-18T06:00:00Z",
-    },
-  });
-  await page.goto("/#map=13/52.3730/4.8900");
-  // the event is on the map (its data set, then drawn), and still where it is for the click
-  await eventDrawn(page);
-  // the map asked for the brief events (no texts): the popup loads the one clicked
-  expect(asked.some((u) => u.searchParams.get("brief") === "1")).toBe(true);
-  const icon = await page.evaluate(() => {
-    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-    const f = map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0];
-    if (f?.geometry.type !== "Point") return null;
-    const p = map.project(f.geometry.coordinates as [number, number]);
-    return { x: p.x, y: p.y, hasText: "description" in f.properties };
-  });
-  expect(icon).not.toBeNull();
-  expect(icon?.hasText).toBe(false);
-  const box = await page.locator(".maplibregl-canvas").boundingBox();
-  await page.mouse.click((box?.x ?? 0) + (icon?.x ?? 0), (box?.y ?? 0) + (icon?.y ?? 0));
-  await expect(page.locator(".traffic-popup strong")).toHaveText(
-    "Carriageway closed – Gemeente Amsterdam",
-  );
-  await expect(page.locator(".traffic-popup .source")).toContainText("NDW");
-  // each feed line sits in a <bdi>: in an Arabic popup a German "gültig:" keeps its colon
-  await expect(page.locator(".traffic-popup .description p > bdi")).toHaveText(
-    "Gemeente Amsterdam",
-  );
-});
-
-test("a traffic report shows before flow lines arrive and stays if they fail", {
-  tag: "@desktop",
-}, async ({ page }) => {
-  // a closure is worth showing on its own: the flow lines failing took it off the map with them
-  await mockTrafficEvent(
-    page,
-    {
-      id: "autobahn:e2e-flow-down",
-      geometry: {
-        type: "LineString",
-        coordinates: [
-          [4.8895, 52.3765],
-          [4.8905, 52.3755],
-        ],
-      },
-      brief: { source: "autobahn", kind: "closure", active: true, blocking: true },
-      details: { title: "E2E closure", description: [] },
-    },
-    { flowDown: true },
-  );
-  // Hold the failing response until we can see the closure. The reports used to wait
-  // for both requests for flow data, even when the reports had arrived long before.
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route(
-    (url) => url.pathname === "/api/traffic/v1/flow/speeds",
-    async (route) => {
-      await held;
-      await route.fallback();
-    },
-  );
-  try {
-    await page.goto("/#map=13/52.3730/4.8900");
-    await eventDrawn(page);
-  } finally {
-    release();
-  }
-  await expect(
-    page.getByRole("status").filter({ hasText: "Live traffic can't be loaded" }),
-  ).toBeVisible();
-  const drawn = () =>
-    page.evaluate(() => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-      return {
-        marker: map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0]?.geometry.type,
-        line: map.queryRenderedFeatures({ layers: ["owm-events-line"] })[0]?.geometry.type,
-        flow: map.getLayoutProperty("owm-flow-line", "visibility"),
-      };
-    });
-  await expect.poll(drawn).toEqual({ marker: "Point", line: "LineString", flow: "none" });
-  // A later successful, empty response must retire both features.
-  await page.route(
-    (url) => url.pathname === "/api/traffic/v1/events",
-    (route) => route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
-  );
-  await page.locator(".traffic-alert button").click();
-  await expect.poll(drawn).toEqual({ marker: undefined, line: undefined, flow: "none" });
-});
 
 test("on a phone, popups stay on the screen and above the map buttons", async ({
   page,
@@ -1070,7 +411,9 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
     },
   );
   await page.goto("/#map=11/50.94/6.96");
-  await eventDrawn(page);
+  await mapReady(page);
+  await drawn(page, "owm-events-icon");
+  await mapIdle(page);
   // the icon at these points of the map: the popup ran off the right edge, off the left edge,
   // and under the map buttons
   for (const [fx, fy, overButtons] of [
@@ -1080,7 +423,7 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
   ] as const) {
     const icon = await page.evaluate(
       async ([fx, fy]: [number, number]) => {
-        const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+        const map = (window as unknown as DevMap).__owmMap;
         const f = map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0];
         if (f?.geometry.type !== "Point") return null;
         const { width, height } = map.getCanvas().getBoundingClientRect();
@@ -1146,62 +489,48 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
   }
 });
 
-test("light/dark switch keeps satellite, terrain and traffic layers", { tag: "@desktop" }, async ({
+test("on a phone, a long press on the map opens its menu, and lifting the finger keeps it", async ({
   page,
+  isMobile,
 }) => {
-  await page.goto("/#map=13/50.9413/6.9583");
-  await mapReady(page);
-  await expect.poll(() => hasLayer(page, "owm-flow-line"), { timeout: 15_000 }).toBe(true);
-  await openLayers(page);
-  await page.getByRole("button", { name: "Satellite", exact: true }).click();
-  await page.getByRole("button", { name: "Terrain", exact: true }).click();
-  await expect.poll(() => hasLayer(page, "owm-hillshade")).toBe(true);
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
-  await mapReady(page);
-  for (const id of ["owm-imagery", "owm-hillshade", "owm-flow-line"]) {
-    expect(await hasLayer(page, id), id).toBe(true);
-  }
+  test.skip(!isMobile, "touch only");
+  await page.goto("/#map=17/50.9413/6.9583");
+  // MapKeyboard sets this role once the map's interaction handlers are attached.
+  const box = await page.getByRole("application", { name: "Map" }).boundingBox();
+  if (!box) throw new Error("no map");
+  const finger = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const here = page.locator(".context-menu").getByRole("button", { name: "What's here?" });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [finger] });
+  await expect(here).toBeVisible();
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await here.tap();
+  await expect(page.locator(".place-details")).toBeVisible();
 });
 
-test("an open category hides the basemap's own POIs of its kind on every map look", {
-  tag: "@desktop",
-}, async ({ page }) => {
-  const poiFilter = (layer = "pois") =>
-    page.evaluate(
-      (layer) =>
-        JSON.stringify(
-          (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap?.getFilter(
-            layer,
-          ),
-        ),
-      layer,
-    );
-  // the extra POI layer (offices, practices) hides the category's kinds too
-  const extraFilter = () => poiFilter("pois_extra");
-  const restaurants = page.getByRole("button", { name: "Restaurants", exact: true });
-  await page.goto("/#map=17/50.9375/6.9603");
+test("phones start with the attribution collapsed, the (i) button opens it", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "mobile layout only");
+  // the relief credits too: the opened attribution runs over several lines
+  await page.addInitScript(() =>
+    localStorage.setItem("owm:map-layers", JSON.stringify({ terrain: true })),
+  );
+  await page.goto("/#map=12/47.47/11.06");
   await mapReady(page);
-  await restaurants.click();
-  await expect(page.locator(".category .list-item").first()).toBeVisible({ timeout: 15_000 });
-  // the category's part of the filter: leave out the POIs of its kinds; the transit map's stops
-  const category = '["!",["in",["get","kind"],["literal",';
-  const transit = '["station","halt","bus_station"';
-  await expect.poll(poiFilter).toContain(category);
-  await expect.poll(extraFilter).toContain(category);
-
-  // the transit map's style has its own POI filter: the category's goes in again
-  await openLayers(page);
-  await page.getByRole("button", { name: "Public transport", exact: true }).click();
-  await expect.poll(poiFilter).toContain(transit);
-  await expect.poll(poiFilter).toContain(category);
-  await expect.poll(extraFilter).toContain(category);
-  const layers = page.getByRole("dialog", { name: "Map layers" });
-  await layers.getByRole("button", { name: "Close", exact: true }).click();
-
-  // closed, the category leaves the transit map's filter, not the one from before
-  await restaurants.click();
-  await expect.poll(poiFilter).not.toContain(category);
-  await expect.poll(extraFilter).not.toContain(category);
-  expect(await poiFilter()).toContain(transit);
+  const attribution = page.locator(".maplibregl-ctrl-attrib");
+  await expect(attribution).toContainText("Mapterhorn");
+  await expect(attribution).toHaveClass(/maplibregl-compact/);
+  await expect(attribution).not.toHaveClass(/maplibregl-compact-show/);
+  await attribution.locator("summary").click();
+  await expect(attribution).toHaveClass(/maplibregl-compact-show/);
+  // the opened attribution is several lines long: the map buttons move up above it
+  const top = async () => (await attribution.boundingBox())?.y ?? 0;
+  const buttonsBottom = async () => {
+    const box = await page.locator(".map-controls").boundingBox();
+    return box ? box.y + box.height : Number.POSITIVE_INFINITY;
+  };
+  await expect.poll(async () => (await top()) - (await buttonsBottom())).toBeGreaterThan(0);
+  await expect(page.locator(".maplibregl-ctrl-scale")).toBeHidden();
 });

@@ -57,8 +57,8 @@ async function changed(area: OfflineArea, versions: Map<string, string>) {
   return false;
 }
 
-/** Offline reads pin one archive version across all areas. Stage the changed set
- * together so a failed update doesn't leave the other areas on an unusable version. */
+/** Offline reads prefer one archive version across all areas (sw.js, savedTiles.ts). Stage the
+ * changed set together so a failed update doesn't leave neighbouring areas on different ones. */
 export async function refresh(signal: AbortSignal) {
   await cleanUp();
   const areas = readAreas();

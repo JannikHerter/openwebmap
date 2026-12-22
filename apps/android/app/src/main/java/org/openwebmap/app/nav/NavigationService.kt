@@ -159,14 +159,14 @@ class NavigationService : LifecycleService() {
             state.gps == GpsProblem.WAITING -> getString(R.string.gpsWaiting)
             state.status != RouteStatus.READY ->
                 getString(routeStatusText(state))
-            turn == TurnShown.LIVE && progress != null -> "${formatDistance(progress.distanceToNextM, locale)} · $instruction"
+            turn == TurnShown.LIVE && progress != null -> "${formatDistance(progress.distanceToNextM, locale, strings.distanceUnits)} · $instruction"
             turn == TurnShown.TO_ROUTE -> getString(R.string.toRoute)
             else -> getString(R.string.navigationRunning)
         }
         val text = when {
             // the turn of the last position, said to be that
             turn == TurnShown.LAST_KNOWN -> getString(R.string.lastKnownTurn, instruction)
-            progress != null -> "${formatDuration(state.remainingS, strings)} · ${formatDistance(progress.remainingM, locale)}"
+            progress != null -> "${formatDuration(state.remainingS, strings)} · ${formatDistance(progress.remainingM, locale, strings.distanceUnits)}"
             else -> state.destination?.name
         }
         val icon = if (next != null && turn == TurnShown.LIVE) maneuverIcon(next.type) else R.drawable.ic_navigation

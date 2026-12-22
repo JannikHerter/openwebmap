@@ -3,9 +3,10 @@ import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
-import { tripKey, useAppState, useDispatch } from "../state.tsx";
+import { activeTrack, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { moveItem } from "./order.ts";
+import { RideButton } from "./RideButton.tsx";
 
 interface Drag {
   from: number;
@@ -206,6 +207,12 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
     else focusAfterMove.current = index;
   };
 
+  const [from, to] = waypoints;
+  const ride =
+    waypoints.length === 2 && from && to && !state.outing && !activeTrack(state) ? (
+      <RideButton from={from} to={to} />
+    ) : null;
+
   const swap = (
     <button
       type="button"
@@ -356,7 +363,7 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
       {/* two stops: beside the fields, between them; more: in the row below (the × column
           is taken), where it reverses the whole trip */}
       {waypoints.length === 2 ? swap : null}
-      {mode !== "transit" || waypoints.length > 2 ? (
+      {mode !== "transit" || waypoints.length > 2 || ride ? (
         <div className="waypoint-tools">
           {mode !== "transit" ? (
             <button
@@ -367,6 +374,7 @@ export function Waypoints({ optimize }: { optimize: React.ReactNode }) {
               <Icon name="plus" size={16} /> {t("addStop")}
             </button>
           ) : null}
+          {ride}
           {optimize}
           {waypoints.length > 2 ? swap : null}
         </div>

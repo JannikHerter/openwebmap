@@ -3,6 +3,9 @@ package org.openwebmap.app.data
 import android.content.Context
 import org.openwebmap.app.R
 import org.openwebmap.app.core.text.AppStrings
+import org.openwebmap.app.core.text.DistanceReading
+import org.openwebmap.app.core.text.DistanceUnit
+import java.util.Locale
 
 /** Languages the app is translated into (res/values, values-de, values-nl, values-fr). */
 private val LANGUAGES = setOf("en", "de", "nl", "fr")
@@ -28,7 +31,9 @@ private val MEASURES = mapOf(
  * Reads the resources on every call, so a
  * language change (per-app language, system language) applies without rebuilding anything.
  */
-class AndroidStrings(private val context: Context) : AppStrings {
+class AndroidStrings(private val context: Context, private val settings: Settings) : AppStrings {
+    override val distanceUnits get() = settings.prefs.value.distanceUnits
+
     // the language the resources actually resolve to, not the system's first choice
     override val language: String
         get() = context.getString(R.string.languageCode).takeIf { it in LANGUAGES } ?: "en"
@@ -55,8 +60,17 @@ class AndroidStrings(private val context: Context) : AppStrings {
 
     override fun arriveAtStop(n: Int): String = context.getString(R.string.arriveAtStop, n.toString())
 
-    override fun inDistance(metres: Int, text: String): String =
-        context.getString(R.string.inDistance, context.getString(R.string.spokenMetres, metres.toString()), text)
+    override fun inDistance(distance: String, text: String): String = context.getString(R.string.inDistance, distance, text)
+
+    override fun spokenDistance(distance: DistanceReading): String {
+        val label = when (distance.unit) {
+            DistanceUnit.METRE -> R.string.spokenMetres
+            DistanceUnit.FOOT -> R.string.spokenFeet
+            DistanceUnit.KILOMETRE -> if (distance.value == 1.0) R.string.spokenKilometre else R.string.spokenKilometres
+            DistanceUnit.MILE -> if (distance.value == 1.0) R.string.spokenMile else R.string.spokenMiles
+        }
+        return context.getString(label, distance.number(Locale.forLanguageTag(locale)))
+    }
 
     override fun stopReached(name: String): String = context.getString(R.string.stopReached, name)
 

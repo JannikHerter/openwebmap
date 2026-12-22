@@ -17,6 +17,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.openwebmap.app.OwmApp
@@ -148,6 +149,11 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         if (env.drive != null) screens += NavigationScreen(env)
         target(intent)?.let { screens += RoutePreviewScreen(env, it) }
         val manager = carContext.getCarService(ScreenManager::class.java)
+        lifecycleScope.launch {
+            container.settings.prefs.map { it.distanceUnits }.distinctUntilChanged().drop(1).collect {
+                manager.top.invalidate()
+            }
+        }
         screens.dropLast(1).forEach(manager::push)
         rooted = true
         return screens.last()

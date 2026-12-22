@@ -1,6 +1,6 @@
 import type { GeoJSONSource, Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useState } from "react";
-import { formatDistance } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { cumulative, pointAlong } from "../lib/geo.ts";
 import { type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -49,6 +49,7 @@ function SegmentedBar({
   /** Parts smaller than this share are left out (a few metres of a kind say nothing). */
   minShare?: number;
 }) {
+  const { formatDistance } = useDistances();
   const total = parts.reduce((sum, p) => sum + p.meters, 0);
   if (total <= 0) return null;
   const shown = parts.filter((p) => p.meters > 0 && p.meters / total >= minShare);

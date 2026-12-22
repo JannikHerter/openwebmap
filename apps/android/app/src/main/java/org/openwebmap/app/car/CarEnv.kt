@@ -29,6 +29,9 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.text.DistanceUnit
+import org.openwebmap.app.core.text.DistanceUnits
+import org.openwebmap.app.core.text.distanceReading
 import org.openwebmap.app.location.anyFix
 import java.util.Locale
 import kotlin.math.max
@@ -52,6 +55,7 @@ class CarEnv(val carContext: CarContext, val container: AppContainer, val map: C
     val drive get() = driveOnly(container.navigation.state.value)
 
     val locale: Locale get() = Locale.forLanguageTag(container.strings.locale)
+    val distanceUnits get() = container.strings.distanceUnits
 
     /** The newest position we have, however old: for search near it. Routes wait for a recent one. */
     fun currentFix(): Fix? = container.location.anyFix()
@@ -103,22 +107,22 @@ fun CarContext.contentLimit(type: Int): Int {
 }
 
 /** A distance for the host to write in its own way, rounded like `formatDistance` rounds. */
-fun carDistance(meters: Double): Distance {
-    val m = max(0.0, meters)
-    if (m < 975) {
-        val rounded = if (m < 100) (m / 10).roundToInt() * 10 else (m / 50).roundToInt() * 50
-        return Distance.create(rounded.toDouble(), Distance.UNIT_METERS)
+fun carDistance(meters: Double, units: DistanceUnits = DistanceUnits.KILOMETRES): Distance {
+    val reading = distanceReading(meters, units)
+    val unit = when (reading.unit) {
+        DistanceUnit.METRE -> Distance.UNIT_METERS
+        DistanceUnit.FOOT -> Distance.UNIT_FEET
+        DistanceUnit.KILOMETRE -> if (reading.tenths) Distance.UNIT_KILOMETERS_P1 else Distance.UNIT_KILOMETERS
+        DistanceUnit.MILE -> if (reading.tenths) Distance.UNIT_MILES_P1 else Distance.UNIT_MILES
     }
-    val km = m / 1000
-    return if (km < 10) Distance.create((km * 10).roundToInt() / 10.0, Distance.UNIT_KILOMETERS_P1)
-    else Distance.create(km.roundToInt().toDouble(), Distance.UNIT_KILOMETERS)
+    return Distance.create(reading.value, unit)
 }
 
 /** "25 min · 31 km", both written by the host (route rows must carry such spans). */
-fun durationAndDistance(seconds: Double, meters: Double): CharSequence {
+fun durationAndDistance(seconds: Double, meters: Double, units: DistanceUnits): CharSequence {
     val text = SpannableString("  ·  ")
     text.setSpan(DurationSpan.create(max(60, seconds.roundToInt()).toLong()), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-    text.setSpan(DistanceSpan.create(carDistance(meters)), 4, 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    text.setSpan(DistanceSpan.create(carDistance(meters, units)), 4, 5, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     return text
 }
 

@@ -116,7 +116,7 @@ class AppContainer(
     private val unexpected = CoroutineExceptionHandler { _, e -> Log.e("OpenWebMap", "unexpected error", e) }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + unexpected)
     val settings = Settings(context)
-    val strings = AndroidStrings(context)
+    val strings = AndroidStrings(context, settings)
     val http: Http = httpOverride ?: OkHttpApi { settings.serverUrl }
 
     /** The builds of the server's tile archives the maps read (see `ArchiveVersions`). */
@@ -233,6 +233,7 @@ class AppContainer(
     )
     val charging = ChargingApi(http)
     val parking = ParkingApi(http)
+    val occupancy = org.openwebmap.app.core.api.OccupancyApi(http)
     val fuel = org.openwebmap.app.core.api.FuelApi(http)
     val lez = org.openwebmap.app.core.api.LezZones(http) { settings.serverUrl }
     val junctions = org.openwebmap.app.core.trip.JunctionNetworks(http) { settings.serverUrl }

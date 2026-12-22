@@ -11,6 +11,8 @@
 # OWM_MAPLIBRE_PATCHES  another folder of patches, e.g. to compare without one of them
 # OWM_MAPLIBRE_ABIS     fewer processors, e.g. "arm64-v8a" for one phone
 # OWM_MAPLIBRE_WORK     where the source and its build go (~10 GB; default: build/)
+# OWM_MAPLIBRE_SOURCE   the source folder's name there, always fetched anew (default: source-<version>;
+#                       CI's compiler cache needs the same path for every version)
 # Needs git, JDK 17 (CI's) or 21, the Android SDK (ANDROID_HOME; Gradle fetches the NDK), CMake
 # and Ninja. A full build takes about half an hour on 4 cores.
 set -euo pipefail
@@ -35,8 +37,8 @@ version="$upstream-owm.$({
 
 # A new tree for each version: patches never meet the leftovers of others
 fetch_source() {
-  source="$work/source-$version"
-  if [[ -e "$source/.owm-patched" ]]; then return; fi
+  source="$work/${OWM_MAPLIBRE_SOURCE:-source-$version}"
+  if [[ -z "${OWM_MAPLIBRE_SOURCE:-}" && -e "$source/.owm-patched" ]]; then return; fi
   rm -rf "$source"
   mkdir -p "$source"
   git -C "$source" init -q
