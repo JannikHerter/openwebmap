@@ -16,7 +16,8 @@ test("guidance keeps the chosen layers and a flat map at the next turn", async (
   await waitFor(() => expect(turn()).toBeTruthy());
   const first = turn();
   await waitFor(() => expect(map.getLayer("owm-street-sequences")).toBeDefined());
-  expect(map.getPitch()).toBe(50);
+  // The driving view is steeper close to a turn (drive3d.ts).
+  await waitFor(() => expect(map.getPitch()).toBeGreaterThan(60));
 
   await click(screen.getByRole("button", { name: "Map layers" }));
   const panel = within(await screen.findByRole("dialog", { name: "Map layers" }));
