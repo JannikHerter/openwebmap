@@ -144,7 +144,8 @@ fun parseRegionList(json: String): List<OfflineRegion>? {
     val list = runCatching { lenient.decodeFromString<RegionList>(json) }.getOrNull() ?: return null
     // … and so is one entry that is no usable region (`{}`): the whole list or nothing; an id
     // listed twice is the first entry of it
-    return usable(list).takeIf { it.size == list.regions.size }?.distinctBy { it.id }
+    // A selected box is local. No entry of the catalogue may replace it or choose its download paths.
+    return usable(list).takeIf { it.size == list.regions.size && it.none { r -> OfflineBox.fromId(r.id) != null } }?.distinctBy { it.id }
 }
 
 /** As `parseRegionList`, with nothing for what can't be read (the phone's own list). */
@@ -164,10 +165,10 @@ private fun area(r: OfflineRegion): Double = if (r.isArea) r.cells.size * CELL_D
 else r.bounds?.let { (it.east - it.west) * (it.north - it.south) } ?: Double.MAX_VALUE
 
 /**
- * Regions before the areas around routes (a region has all its roads and its extra POIs, an area
- * only a strip; and a map that changes at every cell's edge would reload), each the smallest first.
+ * Catalogue regions with their extra POIs before picked rectangles, then the strips around
+ * routes (a map that changes at every cell's edge would reload), each the smallest first.
  */
-private val preferred = compareBy<OfflineRegion>({ it.isArea }, ::area)
+private val preferred = compareBy<OfflineRegion>({ it.isArea }, { OfflineBox.fromId(it.id) != null }, ::area)
 
 /** The region to draw the map from at a point: the smallest downloaded one that contains it. */
 fun regionAt(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regions.filter { it.contains(at) }.minWithOrNull(preferred)

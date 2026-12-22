@@ -1212,6 +1212,22 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
   -Pandroid.testInstrumentationRunnerArguments.owmOffline=true
 ```
 
+### Selected areas
+
+In Settings → Offline maps → Select an area, pan the map and change the width and height in
+0.25° steps. The frame shows the whole cells to download (up to 256). The phone asks the
+configured server for [the corridor](#the-area-around-a-route) of those cells. Only their
+ids travel in the estimate request. The download size includes the packed routing tiles,
+the storage figure the unpacked ones. Each selection has its own files, even where it
+overlaps another download. The places service skips estimates for selections with no
+local routing tiles. Along a border only the supported side may have local roads.
+The “Download regions over Wi-Fi only” setting applies to selected areas too.
+
+A rectangle has no holes. It works as a regular region for the map and routing, without a
+search index or extra POIs. Its local id records the first cell, width and height so a
+stopped download can ask for its estimate again. The phone keeps it until deletion, separate
+from the temporary areas below.
+
 ### Areas around routes
 
 A trip by car that no downloaded region covers would be lost once the connection goes: no

@@ -170,6 +170,7 @@ import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.StopPreview
 import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.data.RequestServer
+import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.regionsFor
@@ -266,7 +267,7 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
 
 /**
  * "Add a missing place" (web: ui/AddPlacePanel.tsx `AddPlace`): its pin (taps on the map move it
@@ -531,6 +532,8 @@ data class UiState(
     val offlineCovered: Boolean = false,
     /** The regions the server offers for download (null: not asked yet, or no answer). */
     val offlineAvailable: List<OfflineRegion>? = null,
+    /** The last settled frame in the offline area picker, also across rotation. */
+    val offlineBox: OfflineBox? = null,
     val offlineLoad: Load = Load.IDLE,
     /** A region the server offers for where the map is, not on the phone yet: offered on the map. */
     val offlineOffer: OfflineRegion? = null,
@@ -3463,6 +3466,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun openOffline() {
         push(Panel.OFFLINE)
         loadOfflineRegions()
+    }
+
+    fun pickOfflineArea(box: OfflineBox? = null) {
+        val at = viewCenter ?: prefs.value.camera?.let { LngLat(it.first, it.second) } ?: currentFix()?.lngLat ?: LngLat(10.0, 51.0)
+        onMapMovedByUser()
+        _ui.update { it.copy(offlineBox = box ?: OfflineBox.around(at)) }
+        push(Panel.OFFLINE_AREA)
+    }
+
+    fun selectOfflineBox(box: OfflineBox) = _ui.update { it.copy(offlineBox = box) }
+
+    suspend fun estimateOfflineBox(box: OfflineBox, name: String, server: String) = c.offline.estimate(box, name, server)
+
+    fun downloadBox(region: OfflineRegion, server: String) {
+        if (server != c.settings.serverUrl || _ui.value.offlineBox?.id != region.id) return
+        // Download only the build whose costs were shown. A new build needs a new estimate.
+        c.offline.start(region, server)
+        back()
     }
 
     // ---- the timeline (docs/research/2026-12-timeline.md) -------------------------------------
