@@ -326,7 +326,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Gradle packs the web app's MapLibre GL JS version and its worker from Maven Central into
   the APK. `ui/TerrainViewer.kt` runs them in a WebView with network and file access turned
   off. `map/TerrainClient.kt` serves the app's styles, sprites and fonts and answers tile
-  requests via the app's map HTTP client and PMTiles reader. The viewer uses the same
+  requests via the app's map HTTP client and PMTiles reader. Hillshade and elevation
+  can request the same tile, as can successive zoom levels. `map/TerrainTiles.kt` shares
+  those reads within one viewer. It keeps up to 4 MiB (64 tiles at most) and reuses
+  fresh, public tiles for up to a minute. Closing the viewer drops the tiles. A change of server
+  or archive version invalidates them even before the view closes. The viewer uses the same
   Terrarium elevations and 1.3× height scale as the web map. On devices without usable
   WebGL the app falls back to native tilt.
 - **Contour lines** (layers menu; `core/contours/`, `core/geo/PmTiles.kt`, `map/ContourSource.kt`):
