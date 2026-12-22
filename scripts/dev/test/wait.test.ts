@@ -64,7 +64,8 @@ function run(
 }
 
 /** Runs a script that can't get ready until its progress line, printed after every check here,
- * says `state`, then stops it. Resolves with that line, or with all it printed if none came.
+ * says `state`, then stops it. Resolves with that line; rejects if the script ends without one
+ * (a "ready" or "failed" line can name the same state).
  * Not for a run that times out: its last check comes at the deadline and gives each command
  * only 1 s, which a stub can miss on a busy machine, whatever the --timeout. */
 function runUntilWaiting(
@@ -73,7 +74,7 @@ function runUntilWaiting(
   state: string,
   env: Record<string, string> = {},
 ): Promise<string> {
-  return new Promise((done) => {
+  return new Promise((done, fail) => {
     let out = "";
     const child = execFile(
       join(DIR, script),
@@ -82,7 +83,11 @@ function runUntilWaiting(
         env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, OWM_WAIT_PROGRESS: "0", ...env },
         timeout: RUN_LIMIT_MS,
       },
-      () => done(progress() ?? out),
+      () => {
+        const line = progress();
+        if (line) done(line);
+        else fail(new Error(`no progress line says "${state}":\n${out}`));
+      },
     );
     const progress = () =>
       out.split("\n").find((l) => l.startsWith("still waiting (") && l.includes(state));
