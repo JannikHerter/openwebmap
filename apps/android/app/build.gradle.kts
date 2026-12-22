@@ -178,7 +178,10 @@ android {
                 // code quickly pays off more than compiling it well (C1 only), and a collector
                 // without threads of its own leaves the cores to the tests.
                 it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
-                it.jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
+                // Not for the hour-long offline search eval (OfflineEvalServer), which measures speed.
+                if (providers.environmentVariable("OWM_EVAL_SERVER").orNull != "1") {
+                    it.jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
+                }
             }
         }
         // Emulators that Gradle creates, starts and shuts down itself for the UI tests, in CI
