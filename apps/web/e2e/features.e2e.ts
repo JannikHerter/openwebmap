@@ -414,12 +414,13 @@ test("reachable within: switches minutes and plans from the place in the shown m
   });
   await page.goto("/?reach=6.958300,50.941300&name=K%C3%B6lner%20Dom&mode=bicycle&min=15");
   await expect(page.getByRole("heading", { name: "Reachable in 15 min" })).toBeVisible();
-  await expect.poll(() => isochrones).toContain(200);
+  // Both calculations can outlast Playwright's 5 s default. The app allows 15 s per request.
+  await expect.poll(() => isochrones, { timeout: 20_000 }).toContain(200);
   await expect(page.locator(".reach .status")).toBeHidden({ timeout: 20_000 });
   await page.getByRole("button", { name: "30 min" }).click();
   await expect(page.getByRole("heading", { name: "Reachable in 30 min" })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("min")).toBe("30");
-  await expect.poll(() => isochrones.length).toBeGreaterThan(1);
+  await expect.poll(() => isochrones.length, { timeout: 20_000 }).toBeGreaterThan(1);
   expect(isochrones.every((s) => s === 200)).toBe(true);
 
   await page.getByRole("button", { name: "Directions from here" }).click();
