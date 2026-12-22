@@ -395,7 +395,11 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}
       {venue ? (
-        <VenueBusyness key={`${venue.type}${venue.id}`} osm={venue} hours={tags.opening_hours} />
+        <VenueBusyness
+          key={`busyness-${venue.type}${venue.id}`}
+          osm={venue}
+          hours={tags.opening_hours}
+        />
       ) : null}
       {isFuelStation(place) ? <FuelInfo place={place} /> : null}
       {isAirport(place) ? (
