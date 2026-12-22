@@ -294,6 +294,7 @@
     <string name="routeError">Routing is not available right now.</string>
     <string name="routeHasFerry">Ferry</string>
     <string name="routeHasToll">Toll</string>
+    <string name="routeCrossesBorder">Crosses a national border</string>
     <string name="routeNeedsLocation">Your position is needed as the start. Allow location access or choose a start.</string>
     <string name="routeOnPhone">Calculated on the phone: without live traffic and closures.</string>
     <string name="routeTimeRestricted">Part of this route is closed to cars at this time (e.g. a pedestrian zone with delivery hours): this is the route outside those hours.</string>

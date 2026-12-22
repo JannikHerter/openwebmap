@@ -282,6 +282,7 @@
     <string name="routeError">Routeplanning is nu niet beschikbaar.</string>
     <string name="routeHasFerry">Veerboot</string>
     <string name="routeHasToll">Tol</string>
+    <string name="routeCrossesBorder">Gaat over een landsgrens</string>
     <string name="routeNeedsLocation">Uw locatie is nodig als vertrekpunt. Sta locatietoegang toe of kies een vertrekpunt.</string>
     <string name="routeOnPhone">Op de telefoon berekend: zonder actueel verkeer en afsluitingen.</string>
     <string name="routeTimeRestricted">Een deel van deze route is op dit moment afgesloten voor auto\'s (bijv. een voetgangersgebied met laadtijden): dit is de route buiten die tijden.</string>

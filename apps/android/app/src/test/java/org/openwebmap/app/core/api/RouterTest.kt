@@ -525,6 +525,8 @@ class RouterTest {
         assertEquals(450.0, route.baselineTimeS)
         assertEquals(2, routeRequests().size)
         val (live, baseline) = routeRequests()
+        assertEquals("true", live.json["admin_crossings"].text)
+        assertNull(baseline.json["admin_crossings"])
         assertNull(live.json["directions_type"])
         assertEquals("none", baseline.json["directions_type"].text)
         assertEquals(listOf("freeflow", "constrained", "predicted", "current"), live.speedTypes())
@@ -545,6 +547,31 @@ class RouterTest {
             assertEquals("0.5", json.at("costing_options", "auto", "use_highways").text)
             assertEquals("0.5", json.at("costing_options", "auto", "use_ferry").text)
         }
+    }
+
+    @Test
+    fun `a border can be between stops or partway through a leg but a canton change is domestic`() {
+        fun leg(vararg codes: String) = VLeg(shape = "??okhB?", summary = VSummary(admins = codes.map(::VAdmin)))
+        fun crosses(vararg legs: VLeg) = toRoute(VTrip(legs.toList()), "r", TravelMode.CAR) { "" }.crossesBorder
+        assertFalse(crosses(leg("CH", "CH")))
+        assertFalse(crosses(leg("CH", "")))
+        assertTrue(crosses(leg("CH"), leg("DE")))
+        assertTrue(crosses(leg("AT", "DE", "AT")))
+    }
+
+    @Test
+    fun `only the unnamed stretch can confirm a crossing near the border`() {
+        // Simbach to Braunau am Inn. The whole drive stays within a kilometre of the border.
+        val simbach = LngLat(13.022896, 48.265955)
+        val braunau = LngLat(13.03513, 48.256019)
+        fun crosses(start: LngLat, end: LngLat): Boolean {
+            val summary = VSummary(admins = listOf(VAdmin("DE"), VAdmin("")), admin_crossings = listOf(VCrossing(0, 1, 0, 1)))
+            val leg = VLeg(shape = org.openwebmap.app.core.geo.encodePolyline(listOf(start, end), 6), summary = summary)
+            return toRoute(VTrip(listOf(leg)), "r", TravelMode.CAR) { "" }.crossesBorder
+        }
+        assertTrue(crosses(simbach, braunau))
+        // A point on the wrong side of the simplified outline in a named stretch isn't evidence.
+        assertFalse(crosses(braunau, simbach))
     }
 
     @Test

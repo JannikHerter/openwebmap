@@ -282,6 +282,7 @@
     <string name="routeError">Routenplanung ist gerade nicht verfügbar.</string>
     <string name="routeHasFerry">Fähre</string>
     <string name="routeHasToll">Maut</string>
+    <string name="routeCrossesBorder">Überquert eine Landesgrenze</string>
     <string name="routeNeedsLocation">Als Start wird Ihr Standort gebraucht. Erlauben Sie den Standortzugriff oder wählen Sie einen Start.</string>
     <string name="routeOnPhone">Auf dem Handy berechnet: ohne Verkehrslage und Sperrungen.</string>
     <string name="routeTimeRestricted">Ein Teil der Strecke ist zu dieser Zeit für Autos gesperrt (z. B. eine Fußgängerzone mit Lieferzeiten): Dies ist die Route außerhalb dieser Zeiten.</string>

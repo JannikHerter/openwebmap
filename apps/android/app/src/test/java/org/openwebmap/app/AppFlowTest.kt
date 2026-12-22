@@ -858,6 +858,20 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun internationalRouteShowsTheBorderBesideStartAndWithTheToll() {
+        fakeHttp().routeFixture = "route/zuerich-bregenz.json"
+        app.container.settings.update { it.copy(simulate = true) }
+        val link = "https://openwebmap.org/?dir=8.5402,47.3782;9.7394332,47.5020688&names=Zürich%20HB%7CBregenz%20Bahnhof&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("footerWarning")
+        val border = app.getString(R.string.routeCrossesBorder)
+        compose.onNodeWithTag("footerWarning").assert(hasContentDescription(border)).assertIsDisplayed()
+        compose.onNodeWithTag("startButton").assertIsEnabled()
+        scrollToInSheet(hasText(border, substring = true)).assert(hasText(app.getString(R.string.routeHasToll), substring = true))
+        saveScreen("route-border")
+    }
+
+    @Test
     fun planFromTheMapBeforeChoosingADestination() {
         launch()
         compose.onNodeWithTag("locate").performClick()

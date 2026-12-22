@@ -689,6 +689,7 @@
   "optimizing": "Optimising…",
   "optimizeFailed": "Couldn't optimise the stops.",
   "routeHasToll": "Toll",
+  "routeCrossesBorder": "Crosses a national border",
   "routeHasFerry": "Ferry",
   "reachable": "Reachable within",
   "reachTitle": "Reachable in {min} min",

@@ -5669,11 +5669,11 @@ body:has(.measure-bar) .offline-notice {
   font-weight: 600;
 }
 .itinerary-option .leg-chips,
-.itinerary-option .leg-alert,
+.route-option .leg-alert,
 .itinerary-option .itinerary-meta {
   grid-column: 1 / -1;
 }
-.itinerary-option .leg-alert,
+.route-option .leg-alert,
 .route-summary .leg-alert {
   display: flex;
   align-items: center;

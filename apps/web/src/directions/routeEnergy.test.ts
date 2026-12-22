@@ -15,6 +15,7 @@ function drive(km: number, minutes: number): Route {
     hasToll: false,
     hasFerry: false,
     hasHighway: false,
+    crossesBorder: false,
     maneuvers: [
       {
         type: 1,

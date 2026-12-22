@@ -40,6 +40,7 @@ import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.densify
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.insideOtherCountry
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
@@ -117,12 +118,20 @@ internal data class VLeg(
 }
 
 @Serializable
+internal data class VAdmin(val country_code: String = "")
+
+@Serializable
+internal data class VCrossing(val from_admin_index: Int, val to_admin_index: Int, val begin_shape_index: Int, val end_shape_index: Int)
+
+@Serializable
 internal data class VSummary(
     val length: Double = 0.0,
     val time: Double = 0.0,
     val has_toll: Boolean = false,
     val has_highway: Boolean = false,
     val has_ferry: Boolean = false,
+    val admins: List<VAdmin> = emptyList(),
+    val admin_crossings: List<VCrossing> = emptyList(),
 )
 
 @Serializable
@@ -238,6 +247,31 @@ internal fun validatedRoute(response: HttpResponse, summaryOnly: Boolean = false
     ValidatedRouteResponse(response, decoded)
 }.getOrNull()
 
+/** Valhalla lists all areas visited on each leg, including a trip out of a country and back. */
+private fun VTrip.crossesBorder(): Boolean {
+    val codes = legs.flatMap { it.summary?.admins.orEmpty() }.map { it.country_code.lowercase() }
+    val first = codes.firstOrNull { it.isNotBlank() } ?: return false
+    if (codes.any { it.isNotBlank() && it != first }) return true
+
+    // Some graphs leave a country blank (Austria on Zürich–Bregenz). Only check
+    // the unnamed stretches against the outlines, never override a known country.
+    return legs.any { leg ->
+        val summary = leg.summary ?: return@any false
+        if (summary.admins.none { it.country_code.isBlank() }) return@any false
+        val crossings = summary.admin_crossings
+        (0..crossings.size).any { i ->
+            val entry = crossings.getOrNull(i - 1)
+            val exit = crossings.getOrNull(i)
+            val admin = entry?.to_admin_index ?: exit?.from_admin_index ?: 0
+            val start = entry?.end_shape_index ?: 0
+            val end = exit?.begin_shape_index ?: leg.points.lastIndex
+            summary.admins.getOrNull(admin)?.country_code?.isBlank() == true &&
+                start in leg.points.indices && end in leg.points.indices &&
+                (start..end).any { insideOtherCountry(leg.points[it], first) }
+        }
+    }
+}
+
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String = mode.costing, arriveAtStop: (Int) -> String): Route {
     val shape = ArrayList<LngLat>()
     val maneuvers = ArrayList<Maneuver>()
@@ -286,6 +320,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         hasToll = trip.summary.has_toll,
         hasHighway = trip.summary.has_highway,
         hasFerry = trip.summary.has_ferry,
+        crossesBorder = trip.crossesBorder(),
         via = via,
         roads = roads,
         elevation = toElevation(trip),
@@ -979,6 +1014,8 @@ class Router(
                 put("language", locale())
             }
             if (summaryOnly && bikeTab == null) put("directions_type", "none")
+            // For the border notice. A ride kept for the tap has to be the same request.
+            if (!purpose.estimate || bikeTab != null) put("admin_crossings", true)
             if (exclude.isNotEmpty()) {
                 putJsonArray("exclude_locations") {
                     for (spot in exclude) {
@@ -1970,6 +2007,7 @@ class Router(
                     put("costing", costing)
                     put("costing_options", costingOptions(mode, options, false))
                     put("shape_match", "map_snap")
+                    put("admin_crossings", true)
                     putJsonObject("directions_options") {
                         put("units", "kilometers")
                         put("language", locale())
