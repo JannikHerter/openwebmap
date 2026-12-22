@@ -410,9 +410,13 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   changes nothing they check: they are required, so they always start. Each lists its paths in
   `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a file outside them, add
   it there. On main all of them do their work, so a path missing from a list shows up there.
-- **The web e2e suite and the Android UI tests on main** run one at a time, and the next run
-  is for the newest merge. The ones in between show as cancelled, which is no failure. If a run
-  fails and the last green one is several merges back, look at all of them.
+- **On main, `ci.yml`, the web e2e suite and the Android UI tests** run one at a time each, and
+  the next run is for the newest merge. The ones in between show as cancelled, which is no
+  failure. If a run fails and the last green one is several merges back, look at all of them.
+  A commit whose `ci.yml` run was cancelled has no images: `update-stack.sh` goes on with the
+  newer main, a deploy takes the newest commit that has them
+  ([hosting.md](hosting.md#deploying)). (On 2026-12-22 every merge still had a run of its own:
+  42 of the day's 44 were unfinished at 11:00.)
 
 Before adding a job, look at what it takes per push and how often it finds something the
 others don't.
@@ -744,7 +748,8 @@ same numbers on every machine, so it doesn't flake on a busy runner. Each metric
 in `scripts/ci/perf-budgets.json`, and the job fails when one is more than its budget plus the
 tolerance (2 % of the budget unless the metric sets its own; 0 for counts that should only
 change on purpose). Its log and the run's summary list every metric with its value, its
-budget and the change against main's commit the PR builds on.
+budget and the change against main's commit the PR builds on (or the nearest one before it
+that has numbers).
 
 | metric | what |
 |---|---|
@@ -761,7 +766,7 @@ language's dictionary (about 15 kB more), which grows in step with the English t
 
 The job builds nothing itself: it measures the web build of the `check` job and the APK size
 of the `android` job, so it ends shortly after `android`. Main's numbers come from the cache,
-saved by every push to main; without them the column shows –.
+saved by each CI run on main; without them the column shows –.
 
 To see the web metrics here (seconds, no browser):
 
