@@ -168,7 +168,7 @@ export function createApp(
     /** Per-client limits on the endpoints that can make us call other services. */
     limits?: { lookups: RateLimiter; tiles: RateLimiter; charging: RateLimiter };
     /** The Android app's offline region files that are recipes (offline-files.ts). */
-    offline?: Pick<OfflineFiles, "serve" | "head" | "serveRecipe">;
+    offline?: Pick<OfflineFiles, "regions" | "serve" | "head" | "serveRecipe">;
     /** The area around a route for the Android app (offline-corridor.ts); needs `offline`. */
     corridors?: Pick<OfflineCorridors, "info" | "file">;
     /** Shared place links' previews in messengers; without it /v1/preview/* answers 404. */
@@ -328,6 +328,11 @@ export function createApp(
    */
   if (deps.offline) {
     const offline = deps.offline;
+    app.get("/v1/offline/regions.json", async (c) => {
+      const list = await offline.regions(c.req.query("layout") ?? "").catch(() => null);
+      if (!list) return c.text("Not found", 404);
+      return c.json(list, 200, { "cache-control": "no-cache" });
+    });
     app.get("/v1/offline/:name", async (c) => {
       const env = c.env as { incoming?: IncomingMessage; outgoing?: ServerResponse } | undefined;
       if (!env?.incoming || !env.outgoing) return c.text("Not found", 404);
@@ -338,7 +343,8 @@ export function createApp(
         const { status, headers } = await offline.head(c.req.param("name"), env.incoming);
         return new Response(null, { status, headers });
       }
-      await offline.serve(c.req.param("name"), env.incoming, env.outgoing);
+      const withLayout = c.req.query("layout") === "1";
+      await offline.serve(c.req.param("name"), env.incoming, env.outgoing, withLayout);
       return RESPONSE_ALREADY_SENT;
     });
 

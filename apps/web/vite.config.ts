@@ -9,6 +9,7 @@ import react from "@vitejs/plugin-react";
 import { Features } from "lightningcss";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
+import { compactDictionaries } from "./dictionaries.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
 import { thirdPartyLicenses } from "./third-party-licenses.ts";
 
@@ -214,6 +215,7 @@ export default defineConfig({
   test: { setupFiles: "./scripts/vitest-setup.ts" },
   plugins: [
     react(),
+    compactDictionaries(),
     parallelDownloads(),
     listAppFiles(),
     thirdPartyLicenses(),
