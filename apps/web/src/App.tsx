@@ -30,7 +30,7 @@ import { groupByList, useSaved } from "./place/saved.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import { type AppState, initialState, labelPending, useAppState, useDispatch } from "./state.tsx";
-import { StreetPhotosLayer } from "./street/StreetPhotosLayer.tsx";
+import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
@@ -66,9 +66,9 @@ const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation")
 
 /**
  * Fetches the views most visits open soon: a category's places, whose chips are on the first
- * screen, once MapLibre is there; a place's card and directions once the map has drawn and the
- * browser is idle. If someone reaches for a chip or starts searching sooner, SearchChips and
- * SearchBar get a head start.
+ * screen, once MapLibre is there; a place's card, street photos and directions once the map has
+ * drawn and the browser is idle. If someone reaches for a chip or starts searching sooner,
+ * SearchChips and SearchBar get a head start.
  */
 function PreloadViews() {
   const map = useMap();
@@ -80,6 +80,7 @@ function PreloadViews() {
       const whenIdle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 200));
       idleId = whenIdle(() => {
         void PlaceCard.preload();
+        void StreetViewer.preload();
         void DirectionsPanel.preload();
       });
     };
@@ -618,7 +619,9 @@ export function App() {
           <OfflineNotice />
           <RadarLayer />
           <AirQualityLayer />
-          <StreetPhotosLayer />
+          <ErrorBoundary>
+            <StreetPhotosLayer />
+          </ErrorBoundary>
           <IndoorLevels />
           <RoutePopups />
           <LiveViewer />

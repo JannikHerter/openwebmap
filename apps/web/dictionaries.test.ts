@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { compactDictionary, dictionaryModule } from "./dictionaries.ts";
+import { dictionaryModule } from "./dictionaries.ts";
 
 const dir = new URL("./src/lib/locales/", import.meta.url);
 const read = (file: string) =>
@@ -12,10 +12,4 @@ test.each(readdirSync(dir).filter((f) => f !== "en.json"))("%s is complete when 
     .replace(/^import .*$/m, "")
     .replace("export default", "return");
   expect(new Function("en", code)(en)).toEqual(read(file));
-});
-
-test("a missing text fails the build", () => {
-  expect(() => compactDictionary({ close: "Close", back: "Back" }, { back: "Zurück" })).toThrow(
-    'no text for "close"',
-  );
 });

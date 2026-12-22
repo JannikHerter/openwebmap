@@ -10,8 +10,8 @@ import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { onOpenStreetPhotos } from "./open.ts";
 
-// Its code comes along with the place card's, which App fetches once the map has drawn.
-const StreetViewer = lazyNamed(() => import("./StreetViewer.tsx"), "StreetViewer");
+/** The place card has the viewer's code too: App fetches both once the map has drawn. */
+export const StreetViewer = lazyNamed(() => import("./StreetViewer.tsx"), "StreetViewer");
 
 const SOURCE = "owm-street-photos";
 const LAYERS = ["owm-street-sequences", "owm-street-pictures", "owm-street-hit"];

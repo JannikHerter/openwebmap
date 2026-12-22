@@ -8,7 +8,7 @@ type Texts = Record<string, string>;
  * A language's texts in the order of English's keys, and apart from them the texts under keys
  * English doesn't have (plural forms such as `_few`).
  */
-export function compactDictionary(en: Texts, texts: Texts): { values: string[]; more: Texts } {
+function compactDictionary(en: Texts, texts: Texts): { values: string[]; more: Texts } {
   const values = Object.keys(en).map((key) => {
     const text = texts[key];
     if (text === undefined) throw new Error(`no text for "${key}"`);
