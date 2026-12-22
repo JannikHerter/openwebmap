@@ -327,6 +327,13 @@ export default defineConfig({
               test: /src[\\/](map[\\/](style|gl|software)|embed[\\/]params)\.ts$|maplibre-gl[\\/]dist[\\/]maplibre-gl\.css$/,
             },
             { name: "shell", test: /src[\\/]App\.tsx$/ },
+            // The area card, nearby results and traffic list load after the map. They share a
+            // file with their helpers (outlines, opening hours, weather): ten small files
+            // compress 5 kB worse.
+            {
+              name: "panels",
+              test: /src[\\/](ui[\\/](AreaCard|CategoryPanel)|traffic[\\/]TrafficPanel)\.tsx$/,
+            },
           ],
         },
       },
