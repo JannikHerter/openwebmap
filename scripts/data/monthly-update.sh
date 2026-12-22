@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The monthly data update of a serving box, run from your own machine
 # (docs/hosting.md#the-monthly-update):
-#   1. remote-build.sh local <serve-host>: overlays (with the Overture places OSM lacks) and
-#      the routing graph are built here and pushed to the box (~8 GB); meanwhile the box
+#   1. remote-build.sh local <serve-host>: overlays (with the Overture places and the church
+#      names OSM lacks) and the routing graph are built here and pushed to the box (~8 GB);
+#      meanwhile the box
 #      downloads the basemap, the world overview and the terrain itself (its tiles phase) and
 #      builds the search index from the Photon dumps (and the last run's Overture places) at
 #      low priority (its search phase, ~30 min, ≤ 6 GB). Then all are swapped in
@@ -23,7 +24,7 @@
 #
 # Env: MIN_FREE_GB (the build's peak: 12, 18 with SEARCH_ON=build; stop the local stack if
 #      short, docker compose -f infra/docker-compose.yml stop), STEPS (default: download tiles
-#      terrain overture search routing overlays), TILES_ON and SEARCH_ON (serve, the default, or
+#      terrain overture worship search routing overlays), TILES_ON and SEARCH_ON (serve, the default, or
 #      build), FORCE=1 (everything downloaded again here, and the box's terrain, otherwise
 #      kept for 90 days; the box keeps what it downloaded in the last 7 days),
 #      SERVE_DIR (the box's checkout, default openwebmap), WIKI_USER_AGENT (how Wikimedia
@@ -51,7 +52,7 @@ if [[ $ONLY != offline ]]; then
     exit 1
   fi
   log "step 1: build here, upload to $SERVE and swap in"
-  STEPS="${STEPS:-download tiles terrain overture search routing overlays}" \
+  STEPS="${STEPS:-download tiles terrain overture worship search routing overlays}" \
     "$ROOT/scripts/data/remote-build.sh" local "$SERVE"
 fi
 

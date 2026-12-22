@@ -27,7 +27,11 @@ function parallelDownloads(): Plugin {
       handler(_html, ctx) {
         const tags: HtmlTagDescriptor[] = [];
         for (const file of Object.keys(ctx.bundle ?? {})) {
-          if (file.startsWith("assets/language-") && file.endsWith(".js"))
+          if (
+            (file.startsWith("assets/language-") ||
+              (ctx.path.endsWith("/index.html") && file.startsWith("assets/tiles-"))) &&
+            file.endsWith(".js")
+          )
             tags.push({
               tag: "script",
               attrs: { type: "module", async: true, crossorigin: true, src: `/${file}` },
@@ -106,12 +110,15 @@ function localTiles(dir: string | undefined): Plugin {
       if (!dir) return;
       // added before Vite's own middlewares, so before the proxy to the gateway
       server.middlewares.use((req, res, next) => {
-        const match = /^\/tiles\/([^/?]+)/.exec(req.url ?? "");
-        if (!match?.[1]) return next();
-        const file = join(dir, basename(decodeURIComponent(match[1])));
+        // The junction planner also has one directory of smaller files.
+        const match = /^\/tiles\/(junctions\/)?([^/?]+)(?:\?|$)/.exec(req.url ?? "");
+        if (!match?.[2]) return next();
+        const file = join(dir, match[1] ?? "", basename(decodeURIComponent(match[2])));
         let size: number;
         try {
-          size = statSync(file).size;
+          const stat = statSync(file);
+          if (!stat.isFile()) return next();
+          size = stat.size;
         } catch {
           return next();
         }
@@ -308,13 +315,16 @@ export default defineConfig({
             // app's first chunk depend on the library's (loaded later, see src/map/gl.ts)
             { name: "maplibre", test: /node_modules[\\/].*maplibre-gl[\\/].*\.m?js$/ },
             { name: "react", test: /node_modules[\\/].*[\\/](react|react-dom|scheduler)[\\/]/ },
-            { name: "language", test: /src[\\/]lib[\\/]i18n\.ts$/ },
+            // The tiles module also runs in a short-lived worker. Keep the
+            // polyfill (which needs document) in the page's language module.
+            { name: "language", test: /src[\\/]lib[\\/]i18n\.ts$|modulepreload-polyfill/ },
+            { name: "tiles", test: /src[\\/](map[\\/](pmtiles|startup)|lib[\\/]http)\.ts$/ },
             // Group the static imports of App together. Otherwise every different set of
             // lazy views that shares a helper with App makes another file at startup.
             // The map and its helpers come first so the embed never pulls in the React UI.
             {
               name: "base",
-              test: /src[\\/](map[\\/](style|pmtiles|gl|software)|embed[\\/]params)\.ts$|maplibre-gl[\\/]dist[\\/]maplibre-gl\.css$/,
+              test: /src[\\/](map[\\/](style|gl|software)|embed[\\/]params)\.ts$|maplibre-gl[\\/]dist[\\/]maplibre-gl\.css$/,
             },
             { name: "shell", test: /src[\\/]App\.tsx$/ },
           ],

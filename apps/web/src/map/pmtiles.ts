@@ -11,6 +11,7 @@ import {
   type Source,
   zxyToTileId,
 } from "pmtiles";
+import { savesData } from "../lib/http.ts";
 
 /**
  * How the map reads its PMTiles archives (basemap, terrain, overlays …): one protocol for
@@ -46,6 +47,49 @@ export function rangeUrl(url: string, offset: number, length: number): string {
   return `${url}${separator}r=${offset}-${offset + length - 1}`;
 }
 
+/** One archive's first view. Either side can arrive first, including a tile request
+ * while the worker is still decoding the directory that gives it the byte range. */
+export class InitialRanges {
+  private readonly ranges = new Map<
+    string,
+    { promise: Promise<RangeResponse | undefined>; resolve: (result?: RangeResponse) => void }
+  >();
+  private done = false;
+
+  private range(key: string) {
+    const queued = this.ranges.get(key);
+    if (queued || this.done) return queued;
+    let resolve!: (result?: RangeResponse) => void;
+    const promise = new Promise<RangeResponse | undefined>((finish) => {
+      resolve = finish;
+    });
+    const range = { promise, resolve };
+    this.ranges.set(key, range);
+    return range;
+  }
+
+  put(key: string, result?: RangeResponse) {
+    this.range(key)?.resolve(result);
+  }
+
+  take(key: string) {
+    return this.range(key)?.promise;
+  }
+
+  /** No more lookups (all done, or the view moved): only wait for downloads already started. */
+  finish(inFlight?: Set<string>) {
+    if (inFlight) for (const key of inFlight) this.range(key);
+    this.done = true;
+    for (const [key, range] of this.ranges) if (!inFlight?.has(key)) range.resolve();
+  }
+}
+
+export const initialRanges = new Map<string, InitialRanges>();
+
+export function canPrepare() {
+  return navigator.onLine !== false && !savesData();
+}
+
 /** Reads byte ranges of an archive over HTTP, one URL per range. */
 export class RangeSource implements Source {
   private readonly url: string;
@@ -75,8 +119,18 @@ export class RangeSource implements Source {
       signal?.throwIfAborted();
       return { ...prefix, data: prefix.data.slice(offset, offset + length) };
     }
+    const key = rangeUrl(this.url, offset, length);
+    const early = initialRanges.get(this.url);
+    if (early && !this.mustReload) {
+      const result = await early.take(key);
+      signal?.throwIfAborted();
+      if (result && !this.mustReload && (offset === 0 || (etag && result.etag === etag))) {
+        if (offset === 0) this.prefix = result;
+        return result;
+      }
+    }
     const range = `bytes=${offset}-${offset + length - 1}`;
-    const response = await fetch(rangeUrl(this.url, offset, length), {
+    const response = await fetch(key, {
       headers: { range },
       cache: this.mustReload ? "reload" : noStore ? "no-store" : "default",
       ...(signal ? { signal } : {}),
@@ -192,15 +246,14 @@ export function pmtilesArchive(url: string): PMTiles {
 }
 
 /**
- * Read the basemap's index for the centre of a view before MapLibre asks for its tiles.
+ * Read the archive's index for the centre of a view before MapLibre asks for its tiles.
  * The header contains the root directory. A city at the next zoom usually needs just
  * one more directory (~9 kB), otherwise a round trip in front of every tile in the view.
  * Use the archive's own cache so a request in flight is shared with the tiles too.
  */
 export async function prepareDirectory(url: string, [lon, lat]: [number, number], zoom: number) {
   if (
-    navigator.onLine === false ||
-    (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData ||
+    !canPrepare() ||
     ![lon, lat, zoom].every(Number.isFinite) ||
     Math.abs(lon) >= 180 ||
     Math.abs(lat) > 85.05112878 ||

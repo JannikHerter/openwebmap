@@ -790,6 +790,13 @@ details[open] > summary:not(.plain)::after {
   align-items: center;
 }
 
+/* Dense charging lists can have 500 stations. Lay out offscreen rows as they approach
+   the viewport, keeping every result in the document for Find and keyboard navigation. */
+.category .place-list > li:nth-child(n + 51):not(:focus-within) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 74px;
+}
+
 .list-item {
   flex: 1;
   display: flex;
@@ -962,6 +969,23 @@ details[open] > summary:not(.plain)::after {
 
 .place-header p {
   margin: 4px 0 0;
+}
+
+.place-time {
+  font-size: 0.9em;
+  margin-block-start: 4px;
+}
+
+.place-time .link-button {
+  display: flex;
+  min-block-size: 36px;
+  padding-inline: 0;
+  text-align: start;
+}
+
+.place-time .link-button[aria-disabled="true"] {
+  color: inherit;
+  cursor: default;
 }
 
 .place-icon {
@@ -1515,6 +1539,7 @@ details[open] > summary:not(.plain)::after {
 .route-option .route-badges {
   grid-column: 3;
   grid-row: 1;
+  min-width: 0;
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
@@ -2772,6 +2797,88 @@ details[open] > summary:not(.plain)::after {
 .nav-eta strong {
   font-size: 1.3em;
   color: var(--ok);
+}
+
+/* Keep the trip bar compact. The native picker supplies the labels and keyboard controls. */
+.nav-voice {
+  position: relative;
+}
+
+.nav-voice select {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  opacity: 0;
+}
+
+.nav-voice:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+
+.nav-footer:has(.drive-search) .nav-eta {
+  min-inline-size: 0;
+}
+
+.nav-footer:has(.drive-search) .nav-eta > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.drive-search {
+  inline-size: min(440px, 94vw);
+  max-block-size: 90dvh;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 16px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.drive-search::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.drive-search :is(header, form, footer) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.drive-search h2 {
+  font-size: 1.15em;
+  margin: 0;
+}
+
+.drive-search form {
+  margin-block: 12px;
+}
+
+.drive-search input {
+  flex: 1;
+  min-inline-size: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 16px;
+}
+
+.drive-search article {
+  border-block-start: 1px solid var(--border);
+  padding-block: 12px;
+}
+
+.drive-search footer {
+  flex-wrap: wrap;
+  margin-block-start: 6px;
+  color: var(--ok);
+  font-weight: 600;
 }
 
 /* narrow phones (and the narrow footer of a landscape phone): "Re-centre" as an icon only, so

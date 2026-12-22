@@ -3,10 +3,13 @@
 # target Android. They answer the server from recorded files, so no stack is needed
 # (docs/android.md#tests).
 #
-# A workflow of its own so it runs only when the app changes: the jobs take 8 and 11 minutes,
+# A workflow of its own so it runs only when the app changes: the jobs take 16 and 21 minutes,
 # and nothing outside apps/android goes into the UI tests (the map styles are copied in with
-# `export-native-style`). The app's lint, JVM tests and build run in ci.yml on every change.
-# To run it anyway: Actions → Android UI tests → Run workflow.
+# `export-native-style`). The app's lint, JVM tests and build run in ci.yml.
+#
+# A pull request runs the phone only, main both: the account runs 20 jobs at once, and the
+# required checks wait in the same queue (docs/development.md#ci-runners). For both on a
+# branch: Actions → Android UI tests → Run workflow.
 name: Android UI tests
 
 on:
@@ -29,13 +32,21 @@ on:
 permissions:
   contents: read
 
+# A PR's newer push cancels its older run. On main a run that has started finishes, and of those
+# waiting for it GitHub keeps only the newest: it tests the merges in between too
+# (docs/development.md#ci-runners). Runs by hand have groups of their own: two on one commit can
+# ask for different tests.
+concurrency:
+  group: android-ui-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   android-ui:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        device: [phone, tablet]
+        device: ${{ fromJSON(github.event_name == 'pull_request' && '["phone"]' || '["phone","tablet"]') }}
     steps:
       - uses: actions/checkout@v7
       # the emulator needs hardware virtualisation, which the runner has but doesn't hand out
@@ -66,7 +77,10 @@ jobs:
       # of 3 times over 3 s. The cache above has the UI tests' jars, except after a change of
       # its key: until ci.yml's android job has saved the new entry (on main, minutes after
       # this job restored the old one; on a PR that changes it, never), they come from Central.
+      # A run takes 15 to 25 minutes. The limit is the step's, not the job's: the job then goes on
+      # and uploads what the tests left, which says where they hung.
       - name: Run UI tests
+        timeout-minutes: 45
         working-directory: apps/android
         env:
           TEST: ${{ inputs.test }}
