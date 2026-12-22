@@ -47,6 +47,7 @@ if (internals?.recentlyCreatedOwnerStacks === undefined)
 Object.defineProperty(internals, "recentlyCreatedOwnerStacks", {
   get: () => Number.POSITIVE_INFINITY,
   set() {},
+  configurable: true, // a worker that runs several files loads this file for each
 });
 
 /**

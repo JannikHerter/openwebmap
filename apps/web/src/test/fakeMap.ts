@@ -57,9 +57,10 @@ function check(style: Any) {
 }
 /** What passed the check in this file: the app sets the same few layers in every test. */
 const allowed = new Set<string>();
-/** Keeps apart what JSON alone writes the same: no value, undefined, NaN, null. */
+/** Keeps apart what JSON alone writes the same: no value, undefined, a function; NaN, null. */
 const exact = (_: string, value: unknown) =>
-  value === undefined || (typeof value === "number" && !Number.isFinite(value))
+  ["undefined", "function"].includes(typeof value) ||
+  (typeof value === "number" && !Number.isFinite(value))
     ? `not JSON: ${value}`
     : value;
 
