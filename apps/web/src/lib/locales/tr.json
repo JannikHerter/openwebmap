@@ -80,6 +80,8 @@
   "voiceFull": "Yol tarifi ve uyarılar",
   "voiceAlertsOnly": "Yalnızca uyarılar",
   "voiceMuted": "Sessiz",
+  "navigation": "Navigasyon",
+  "navigationNorthUp": "Kuzey her zaman üstte olsun",
   "simulation": "Simüle edilmiş sürüş",
   "thenLabel": "Sonra",
   "rerouting": "Yeniden hesaplanıyor…",

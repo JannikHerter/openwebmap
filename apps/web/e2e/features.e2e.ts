@@ -3070,6 +3070,70 @@ test("short windows keep the map buttons clear of the categories", async ({ page
   await checkMapButtons(page, 7);
 });
 
+test("north-up guidance follows new fixes after a reload and re-centre", async ({
+  page,
+  context,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const choice = page.getByRole("checkbox", { name: "Keep north at the top" });
+  await expect(choice).not.toBeChecked();
+  await choice.check();
+
+  // A westbound street so the normal follow camera would turn away from north.
+  const shape = encodePolyline(
+    [
+      [6.958, 50.943],
+      [6.946, 50.943],
+    ],
+    6,
+  );
+  const summary = { length: 0.84, time: 90 };
+  const maneuvers = [
+    { type: 1, instruction: "Head west.", begin_shape_index: 0, end_shape_index: 1, ...summary },
+    {
+      type: 4,
+      instruction: "Arrive.",
+      begin_shape_index: 1,
+      end_shape_index: 1,
+      length: 0,
+      time: 0,
+    },
+  ];
+  const trip = { summary, legs: [{ shape, maneuvers }] };
+  await page.route("**/api/route/route", (route) => route.fulfill({ json: { trip } }));
+  await page.goto("/?dir=6.958,50.943;6.946,50.943&names=Start|End&mode=auto");
+  await expect(page.locator(".start-button")).toBeVisible({ timeout: 20_000 });
+  const move = (longitude: number) =>
+    context.setGeolocation({ longitude, latitude: 50.943, accuracy: 5 });
+  await move(6.958);
+  await page.locator(".start-button").click();
+  const follows = (longitude: number) =>
+    page.waitForFunction((lng) => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      return (
+        map.getZoom() > 16.9 &&
+        Math.abs(map.getCenter().lng - lng) < 0.00001 &&
+        Math.abs(map.getBearing()) < 0.1 &&
+        map.getPitch() < 0.1
+      );
+    }, longitude);
+  await follows(6.958);
+  await page.mouse.move(140, 370);
+  await page.mouse.down();
+  await page.mouse.move(230, 370, { steps: 5 });
+  await page.mouse.up();
+  const recenter = page.getByRole("button", { name: "Re-centre" });
+  await expect(recenter).toBeVisible();
+  await jumpTo(page, { bearing: 70, pitch: 30 });
+  await recenter.click();
+  await follows(6.958);
+  await move(6.957);
+  await follows(6.957);
+});
+
 test("landscape navigation keeps the rotated map controls above the trip bar", async ({ page }) => {
   // Start on a phone so the map credits are collapsed, leaving room for both zoom buttons.
   await page.setViewportSize({ width: 684, height: 384 });

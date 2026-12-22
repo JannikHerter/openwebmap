@@ -80,6 +80,8 @@
   "voiceFull": "Aanwijzingen en meldingen",
   "voiceAlertsOnly": "Alleen meldingen",
   "voiceMuted": "Gedempt",
+  "navigation": "Navigatie",
+  "navigationNorthUp": "Noorden altijd boven",
   "simulation": "Gesimuleerde rit",
   "thenLabel": "Daarna",
   "rerouting": "Route wordt opnieuw berekend…",

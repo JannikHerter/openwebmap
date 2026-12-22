@@ -278,6 +278,7 @@
     <string name="serverSaved">Server gespeichert.</string>
     <string name="settings">Einstellungen</string>
     <string name="share">Teilen</string>
+    <string name="navigationNorthUp">Norden immer oben</string>
     <string name="simulation">Simulierte Fahrt</string>
     <string name="simulationHint">Die Navigation fährt die Route von selbst ab, ohne GPS: zum Ausprobieren am Schreibtisch.</string>
     <string name="skyClear">klar</string>

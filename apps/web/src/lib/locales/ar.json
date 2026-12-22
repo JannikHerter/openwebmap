@@ -88,6 +88,8 @@
   "voiceFull": "الاتجاهات والتنبيهات",
   "voiceAlertsOnly": "التنبيهات فقط",
   "voiceMuted": "كتم الصوت",
+  "navigation": "الملاحة",
+  "navigationNorthUp": "إبقاء الشمال في الأعلى",
   "simulation": "قيادة محاكاة",
   "thenLabel": "ثم",
   "rerouting": "جارٍ إعادة الحساب…",

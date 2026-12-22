@@ -80,6 +80,8 @@
   "voiceFull": "Wegbeschreibung und Warnungen",
   "voiceAlertsOnly": "Nur Warnungen",
   "voiceMuted": "Stumm",
+  "navigation": "Navigation",
+  "navigationNorthUp": "Norden immer oben",
   "simulation": "Simulierte Fahrt",
   "thenLabel": "Dann",
   "rerouting": "Route wird neu berechnet…",

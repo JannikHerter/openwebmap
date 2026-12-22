@@ -80,6 +80,8 @@
   "voiceFull": "Instructions et alertes",
   "voiceAlertsOnly": "Alertes uniquement",
   "voiceMuted": "Son coupé",
+  "navigation": "Navigation",
+  "navigationNorthUp": "Garder le nord en haut",
   "simulation": "Trajet simulé",
   "thenLabel": "Puis",
   "rerouting": "Nouveau calcul…",

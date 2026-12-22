@@ -80,6 +80,8 @@
   "voiceFull": "Directions and alerts",
   "voiceAlertsOnly": "Alerts only",
   "voiceMuted": "Muted",
+  "navigation": "Navigation",
+  "navigationNorthUp": "Keep north at the top",
   "simulation": "Simulated drive",
   "thenLabel": "Then",
   "rerouting": "Recalculating…",

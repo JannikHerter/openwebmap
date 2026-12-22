@@ -50,6 +50,8 @@ data class Prefs(
     val routeOptions: RouteOptions = RouteOptions(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
+    /** Follow the position from above with north at the top during guidance. */
+    val navigationNorthUp: Boolean = false,
     /** Maps and routes from the regions on the phone, also while there is a connection. */
     val offline: Boolean = false,
     /** Manual region downloads only. Areas around routes have their own consent prompt. */
@@ -178,6 +180,7 @@ class Settings(context: Context) {
             fewerTransfers = store.getBoolean("fewerTransfers", false),
             routeOptions = options ?: RouteOptions(),
             simulate = store.getBoolean("simulate", false),
+            navigationNorthUp = store.getBoolean("navigationNorthUp", false),
             offline = store.getBoolean("offline", false),
             regionWifiOnly = store.getBoolean("regionWifiOnly", true),
             camera = camera,
@@ -218,6 +221,7 @@ class Settings(context: Context) {
             putBoolean("fewerTransfers", p.fewerTransfers)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putBoolean("simulate", p.simulate)
+            putBoolean("navigationNorthUp", p.navigationNorthUp)
             putBoolean("offline", p.offline)
             putBoolean("regionWifiOnly", p.regionWifiOnly)
             putString("camera", p.cameraText())
