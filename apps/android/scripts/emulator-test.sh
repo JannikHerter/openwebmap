@@ -2,6 +2,7 @@
 # The app's device tests on an emulator made for them, on CI (android-ui.yml) and here:
 #
 #   apps/android/scripts/emulator-test.sh phone|tablet [<Class>[#<method>]]
+#   apps/android/scripts/emulator-test.sh phone|tablet --install    # only download what is missing
 #
 # The class is one of org.openwebmap.app's, for example CarMapSurfaceTest. The emulator is
 # created, started and thrown away by each run, and boots while Gradle builds the APKs (one of
@@ -11,7 +12,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: emulator-test.sh phone|tablet [<Class>[#<method>]]" >&2
+  echo "usage: emulator-test.sh phone|tablet [<Class>[#<method>] | --install]" >&2
   exit 64
 }
 (($# == 1 || $# == 2)) || usage
@@ -28,7 +29,7 @@ case $device in
   *) usage ;;
 esac
 tests=()
-if [[ -n ${2:-} ]]; then
+if [[ -n ${2:-} && $2 != --install ]]; then
   [[ $2 =~ ^[a-zA-Z0-9_.]+(#[a-zA-Z0-9_]+)?$ ]] || usage
   tests=("-Pandroid.testInstrumentationRunnerArguments.class=org.openwebmap.app.$2")
 fi
@@ -36,6 +37,20 @@ fi
 cd "$(dirname "$0")/.."
 sdk="${ANDROID_HOME:?set ANDROID_HOME to the Android SDK}"
 PATH="$sdk/platform-tools:$PATH"
+
+install() {
+  local packages=("$image")
+  [[ -x $sdk/emulator/emulator ]] || packages+=(emulator)
+  if [[ ! -d $sdk/${image//;//} || ${#packages[@]} -gt 1 ]]; then
+    # the licences are accepted on CI's runners and wherever the app has been built
+    "$sdk/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}" </dev/null
+  fi
+}
+if [[ ${2:-} == --install ]]; then
+  install
+  exit
+fi
+
 gpu=host
 if [[ ${CI:-} == true ]]; then
   gpu=swiftshader_indirect # no GPU on the runner
@@ -56,12 +71,7 @@ name="owm-$device-$$"
 
 # In a process group of its own, so that all of it can be stopped.
 emulator() {
-  local packages=("$image")
-  [[ -x $sdk/emulator/emulator ]] || packages+=(emulator)
-  if [[ ! -d $sdk/${image//;//} || ${#packages[@]} -gt 1 ]]; then
-    # the licences are accepted on CI's runners and wherever the app has been built
-    "$sdk/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}" </dev/null
-  fi
+  install
   # The Pixel 5's buttons and sensors for both. The tablet has the same but for its screen, and
   # the SDK tools on CI's runners don't know it.
   "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k "$image" -d pixel_5 <<<no

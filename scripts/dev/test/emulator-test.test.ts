@@ -137,6 +137,23 @@ it("waits for the download of a missing image", () => {
   );
 }, 60_000);
 
+it("downloads only what is missing, without testing", () => {
+  stub(
+    "cmdline-tools/latest/bin/sdkmanager",
+    `echo "$*" >> "$ANDROID_HOME/installed"; mkdir -p "$ANDROID_HOME/${image}"`,
+  );
+  expect(run("phone", "--install").status).toBe(0);
+  expect(existsSync(join(root, "installed"))).toBe(false);
+  rmSync(join(root, image), { recursive: true });
+  expect(run("phone", "--install").status).toBe(0);
+  expect(run("phone", "--install").status).toBe(0);
+  expect(readFileSync(join(root, "installed"), "utf8")).toBe(
+    "system-images;android-30;google_apis;x86_64\n",
+  );
+  expect(existsSync(join(root, "gradle"))).toBe(false);
+  expect(existsSync(join(root, "started"))).toBe(false);
+}, 60_000);
+
 it("leaves no emulator behind, even one that ignores being stopped, however often it is told", async () => {
   stub(
     "emulator/emulator",
