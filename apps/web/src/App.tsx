@@ -65,19 +65,20 @@ const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlac
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
- * Fetches the views most visits open soon (a category's places, a place's card, directions)
- * once the map has drawn and the browser is idle. If someone reaches for a chip or starts
- * searching sooner, SearchChips and SearchBar get a head start.
+ * Fetches the views most visits open soon: a category's places, whose chips are on the first
+ * screen, once MapLibre is there; a place's card and directions once the map has drawn and the
+ * browser is idle. If someone reaches for a chip or starts searching sooner, SearchChips and
+ * SearchBar get a head start.
  */
 function PreloadViews() {
   const map = useMap();
   useEffect(() => {
     if (!map) return;
+    void CategoryPanel.preload();
     let idleId: number | undefined;
     const preload = () => {
       const whenIdle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 200));
       idleId = whenIdle(() => {
-        void CategoryPanel.preload();
         void PlaceCard.preload();
         void DirectionsPanel.preload();
       });
