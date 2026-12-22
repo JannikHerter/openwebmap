@@ -27,7 +27,7 @@ import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx";
 import { AtThisPlace, usePlacesInside } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
-import { type CardAddress, cardAddress, cardPhones, telUrl } from "./address.ts";
+import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
@@ -36,6 +36,7 @@ import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
 import { PlaceTime } from "./PlaceTime.tsx";
 import { PoolInfo } from "./PoolInfo.tsx";
+import { Pronunciation } from "./Pronunciation.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
 import { useSaved, withSaved } from "./saved.ts";
@@ -213,6 +214,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const address = cardAddress(place, media?.contact);
   const localName = !place.isPin && cardLocalName(place);
   const phones = cardPhones(place, media?.contact);
+  const words = pronunciation(place, media?.contact);
   const attributes = placeAttributes(tags);
   const email = tags.email ?? tags["contact:email"];
   const menu = menuUrl(tags);
@@ -266,6 +268,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
             <PlaceTime key={`${place.id}:${place.lngLat}`} to={place.lngLat} />
           )}
         </div>
+        {words ? <Pronunciation key={place.id} {...words} /> : null}
       </header>
 
       <ScrollRow className="place-actions">

@@ -60,7 +60,8 @@ import org.openwebmap.app.map.startMapLibre
 /** A separate camera so inspecting a download leaves the trip, location follow and map settings alone. */
 @Composable
 internal fun OfflineCoverage(region: OfflineRegion, dark: Boolean, language: String, close: () -> Unit) {
-    val title = if (region.isArea) stringResource(R.string.routeArea) else region.displayName(language)
+    val defaultName = if (region.isArea) stringResource(R.string.routeArea) else region.displayName(language)
+    val title = region.localName.ifEmpty { defaultName }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
         SideEffect {

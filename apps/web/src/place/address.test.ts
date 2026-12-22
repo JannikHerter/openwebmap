@@ -1,7 +1,7 @@
 import type { PlaceContact } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
 import { type Place, placeFromPhoton } from "../search/photon.ts";
-import { cardAddress, cardPhones, telUrl } from "./address.ts";
+import { cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
 
 // the geocoder's answers (Photon API) for two places, trimmed
 const rijksmuseum = placeFromPhoton({
@@ -60,6 +60,30 @@ describe("the geocoder's address", () => {
       properties: { type: "street", name: "Museumstraat", city: "Amsterdam", countrycode: "NL" },
     });
     expect(street.address).toBe("Amsterdam, Netherlands");
+  });
+});
+
+describe("pronunciation", () => {
+  it("uses the local name and street address without translated context or guesses", () => {
+    expect(pronunciation(rijksmuseum)?.address).toBeUndefined();
+    expect(pronunciation(rijksmuseum, contact({ address: "Museumstraat 1" }))).toEqual({
+      locale: "nl-NL",
+      name: "Rijksmuseum",
+      address: "Museumstraat 1",
+    });
+    const translated = { ...curry36, name: "Translated title", localName: "Curry 36" };
+    expect(pronunciation(translated, contact({ address: "Mehringdamm 37" }))).toEqual({
+      locale: "de-DE",
+      name: "Curry 36",
+      address: "Mehringdamm 36",
+    });
+  });
+
+  it("skips pins and countries without a clear supported language", () => {
+    expect(pronunciation({ ...rijksmuseum, isPin: true })).toBeUndefined();
+    for (const country of ["be", "ch", "lu", "xx"]) {
+      expect(pronunciation({ ...rijksmuseum, country })).toBeUndefined();
+    }
   });
 });
 

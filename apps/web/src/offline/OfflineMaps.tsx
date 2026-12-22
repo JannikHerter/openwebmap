@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatDistance } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
 import { lazyNamed } from "../lib/lazy.ts";
@@ -24,6 +24,7 @@ import {
   estimateBytes,
   type OfflineArea,
   planArea,
+  renameArea,
 } from "./offline.ts";
 
 const CoverageDialog = lazyNamed(() => import("./CoverageDialog.tsx"), "CoverageDialog");
@@ -147,13 +148,16 @@ export function OfflineMaps() {
                 onClick={() => setPreview(area)}
               >
                 <span>
-                  <span className="result-name">{area.name}</span>
+                  <span className="result-name">
+                    <bdi>{area.name}</bdi>
+                  </span>
                   <span className="result-address">
                     {formatDistance(widthOf(area.bbox))} · {formatBytes(area.bytes)}
                   </span>
                 </span>
                 <Icon name="chevron-right" size={18} />
               </button>
+              <RenameArea area={area} />
               <button
                 type="button"
                 className="icon-button small"
@@ -169,6 +173,64 @@ export function OfflineMaps() {
       ) : null}
       {preview ? <CoverageDialog area={preview} onClose={() => setPreview(undefined)} /> : null}
     </fieldset>
+  );
+}
+
+function RenameArea({ area }: { area: OfflineArea }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [failed, setFailed] = useState(false);
+  const title = t("offlineRename", { name: area.name });
+  return (
+    <>
+      <button
+        type="button"
+        className="icon-button small"
+        aria-label={title}
+        title={title}
+        onClick={() => {
+          if (!input.current) return;
+          input.current.value = area.name;
+          setFailed(false);
+          dialog.current?.showModal();
+          input.current.select();
+        }}
+      >
+        <Icon name="edit" size={16} />
+      </button>
+      <dialog ref={dialog} className="report-dialog" aria-label={title}>
+        <form
+          method="dialog"
+          onSubmit={(event) => {
+            if (!renameArea(area.id, input.current?.value ?? "")) {
+              event.preventDefault();
+              setFailed(true);
+            }
+          }}
+        >
+          <label className="report-text">
+            {t("offlineName")}
+            <input ref={input} type="text" dir="auto" maxLength={80} autoComplete="off" />
+          </label>
+          <p className="dialog-note">
+            {t("offlineNameHint", { name: area.originalName ?? area.name })}
+          </p>
+          {failed ? (
+            <p role="alert" className="status error">
+              {t("offlineFailed")}
+            </p>
+          ) : null}
+          <div className="report-actions">
+            <button type="button" className="link-button" onClick={() => dialog.current?.close()}>
+              {t("cancel")}
+            </button>
+            <button type="submit" className="action primary">
+              {t("save")}
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </>
   );
 }
 

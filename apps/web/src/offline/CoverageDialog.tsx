@@ -109,7 +109,9 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
   return (
     <dialog ref={dialog} className="offline-coverage" aria-label={area.name} onClose={onClose}>
       <header>
-        <h2>{area.name}</h2>
+        <h2>
+          <bdi>{area.name}</bdi>
+        </h2>
         <button
           type="button"
           className="icon-button"

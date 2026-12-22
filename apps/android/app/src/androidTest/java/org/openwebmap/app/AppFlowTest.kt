@@ -139,6 +139,8 @@ import org.openwebmap.app.ui.chooseLayout
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -3454,6 +3456,47 @@ class AppFlowTest {
             compose.waitUntil(5_000) { shown("offlineCoverage") == 0 }
             compose.onNodeWithTag(row).assertIsDisplayed()
         }
+    }
+
+    @Test
+    @RecordedOnly("uses local map and route area fixtures")
+    fun offlineMapsCanBeNamedAndTheirDefaultNamesRestored() {
+        val region = OfflineRegion("belgie", "België / Belgique", listOf(2.5, 49.4, 6.5, 51.6), 5, 7, "old")
+        val area = region.copy(id = areaId(listOf(1)), name = "", cells = listOf(1))
+        fun seed(folder: String, map: OfflineRegion) = File(app.cacheDir, folder).apply {
+            mkdirs()
+            File(this, "${map.files}.pmtiles").writeText("map!!")
+            File(this, "${map.files}.routing.tar").writeText("routing")
+        }
+        val dir = seed("offline-names", region)
+        File(dir, "installed.json").writeText(encodeRegions(listOf(region)))
+        val areas = seed("offline-names-areas", area)
+        File(areas, "areas.json").writeText(Json.encodeToString(listOf(RouteArea(area, System.currentTimeMillis()))))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app, FakeHttp(InstrumentationRegistry.getInstrumentation().context), FakeLocation(COLOGNE),
+                onlineOverride = true, offlineDirOverride = dir,
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap("openOffline")
+        fun rename(id: String, name: String) {
+            tap("rename-$id")
+            enterText("offlineName", name, replace = true)
+            tap(hasText(app.getString(R.string.save)))
+            compose.waitUntil(10_000) { shown("offlineName") == 0 }
+        }
+        rename(region.id, "Family visits")
+        rename(area.id, "Airport run")
+        waitForText("Family visits")
+        val original = region.displayName(app.container.strings.language)
+        compose.onNode(hasText(original) and hasTestTag("installed-belgie")).assertExists()
+        waitForText("Airport run")
+        saveScreen("offline-names")
+        rename(area.id, "")
+        waitForText(app.getString(R.string.routeArea))
+        compose.onNodeWithText("Airport run").assertDoesNotExist()
     }
 
     @Test

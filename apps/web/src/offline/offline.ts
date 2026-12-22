@@ -16,6 +16,8 @@ export type Bbox = [west: number, south: number, east: number, north: number];
 export interface OfflineArea {
   id: string;
   name: string;
+  /** The automatic name, retained while the user has given the map another one. */
+  originalName?: string;
   bbox: Bbox;
   minZoom: number;
   maxZoom: number;
@@ -239,6 +241,20 @@ export async function saveArea(
   } finally {
     signal.removeEventListener("abort", abort);
   }
+}
+
+/** Only the local label changes. Keep the latest download metadata and cache identity. */
+export function renameArea(id: string, label: string): boolean {
+  const areas = readAreas();
+  const area = areas.find((a) => a.id === id);
+  if (!area) return false;
+  const original = area.originalName ?? area.name;
+  area.name = label.trim() || original;
+  if (area.name === original) delete area.originalName;
+  else area.originalName = original;
+  writeStored(AREAS_KEY, areas);
+  // Storage may be full or disabled. Leave the editor open if the name didn't stick.
+  return readAreas().some((a) => a.id === id && a.name === area.name);
 }
 
 export async function deleteArea(id: string): Promise<void> {

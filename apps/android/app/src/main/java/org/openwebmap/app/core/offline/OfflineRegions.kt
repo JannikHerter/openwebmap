@@ -65,7 +65,15 @@ data class OfflineRegion(
      * ascending (`bbox` is the box around them). Empty for a region of the server's list.
      */
     val cells: List<Int> = emptyList(),
+    /** User label in the phone's manifest only. Empty keeps the region or route area's default. */
+    val localName: String = "",
 ) {
+    /** The download as stored on the phone, including the latest name even if edited mid-update. */
+    fun asInstalled(previous: OfflineRegion?) = copy(
+        localName = previous?.localName.orEmpty(),
+        searchBytes = if (searchReadable) searchBytes else 0,
+    )
+
     /** The area around a route, not a region of the server's list. */
     val isArea: Boolean get() = cells.isNotEmpty()
 
@@ -151,7 +159,7 @@ internal fun regionOffer(json: String): RegionOffer? {
     // listed twice is the first entry of it
     // A selected box is local. No entry of the catalogue may replace it or choose its download paths.
     val regions = usable(list).takeIf { it.size == list.regions.size && it.none { r -> OfflineBox.fromId(r.id) != null } } ?: return null
-    return RegionOffer(regions.distinctBy { it.id }, root["layouts"] as? JsonArray)
+    return RegionOffer(regions.distinctBy { it.id }.map { it.copy(localName = "") }, root["layouts"] as? JsonArray)
 }
 
 /** As `parseRegionList`, with nothing for what can't be read (the phone's own list). */
