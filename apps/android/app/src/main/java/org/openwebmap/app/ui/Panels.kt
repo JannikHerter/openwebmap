@@ -189,6 +189,7 @@ fun PanelContent(
         Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
         Panel.OFFLINE -> OfflinePanel(vm, ui, prefs)
+        Panel.OFFLINE_AREA -> Unit // its frame and controls share the map in OwmScreen
         Panel.REACH -> ui.reach?.let { ReachPanel(vm, it) }
         Panel.MEASURE -> ui.measure?.let { MeasurePanel(vm, it) }
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)

@@ -72,6 +72,21 @@ describe("parsePlan", () => {
     expect(ic?.intermediateStops.length).toBeGreaterThan(0);
   });
 
+  it("accepts only known seat forecasts for running departures", () => {
+    const train = (koeln as unknown as MotisPlanResponse).itineraries[0]?.legs[1];
+    if (!train) throw new Error("Missing regional train in the Köln fixture");
+    const ride = { ...train, secondClassDepartureForecast: "fewSeatsAvailable" };
+    expect(parseLeg(ride).secondClassDepartureForecast).toBe("fewSeatsAvailable");
+    for (const change of [
+      { secondClassDepartureForecast: "unknown" },
+      { cancelled: true },
+      { from: { ...train.from, cancelled: true } },
+      { mode: "WALK" as const },
+    ]) {
+      expect(parseLeg({ ...ride, ...change }).secondClassDepartureForecast).toBeUndefined();
+    }
+  });
+
   it("drops 0-minute walks between two legs at the same stop", () => {
     const res = koeln as unknown as MotisPlanResponse;
     const legs = res.itineraries[0]?.legs ?? [];

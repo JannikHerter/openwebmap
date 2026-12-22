@@ -359,6 +359,9 @@ swap_routing() {
     run rm -rf "$DATA/valhalla-old"
     return 0
   fi
+  # A rejected stage never moved. Rolling back here could replace a healthy
+  # live graph with an unrelated previous build and delete the rejected stage.
+  if [[ -d $DATA/valhalla && -d $DATA/valhalla-next ]]; then return 1; fi
   log "rolling back the routing graph (the new one stays in data/valhalla-next)"
   run "${routing_rollback[@]}" || true
   return 1

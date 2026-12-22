@@ -192,8 +192,8 @@ page cache for the routing tiles).
 | gateway | 128 MB | `GATEWAY_MEMORY` |
 
 Together 15.45 GB, ~0.55 GB for the OS. Transit needs the 768 MB for the hiking routes of
-hikes by public transport: ~100 MB of them (~70 MB outside the heap), 344 MB at start, and three
-discoveries at once took it to 430 MB. Why hard limits: a container's limit covers its
+hikes by public transport: with the earlier, larger route index it took 344 MB at start and
+430 MB with three discoveries at once ([memory](data-sources/transit.md#hikes)). Why hard limits: a container's limit covers its
 process memory and the page cache **it brought in**, so a service that reads a lot can only
 evict its own cached pages, not the other services'. They don't reserve a share of the
 cache for anyone, though. The kernel charges a cached page to the cgroup that read it first,
@@ -1146,16 +1146,15 @@ there): 68 min of import, 4.3 GB of its own memory (RSS 5.3 GB). The
 home machine then neither downloads the dumps nor builds the index, and its peak drops from
 ~18 GB to the routing graph's ~12 GB.
 
-- **Same scripts, served binary:** this checkout's `import-geocoder.sh`, `download.sh`,
-  `download-addresses.sh` (with the register parsers) and `regions.sh` go to
+- **Same scripts, served binary.** This checkout's `import-geocoder.sh`, `check-search-index.py`,
+  `download.sh`, `download-addresses.sh` (with the register parsers) and `regions.sh` go to
   `data/jobs/search-scripts`; the index is built with the image the box's geocoder runs (the
   running container's image, else `OWM_IMAGES`/`OWM_VERSION` from its `infra/.env`;
   `SEARCH_IMAGE` overrides), so the restarted geocoder reads its format. A served geocoder
   from before the register house numbers (no `geocoder conflate`, e.g. ec4292f) can't add
   the registers: the phase then refuses to start, before any download, since the swap would
-  quietly replace a live index that has them (its check counts documents, not house
-  numbers). Deploy a newer version first, or set `SEARCH_OSM_ONLY=1` for OSM's house
-  numbers only.
+  quietly replace a live index that has them. Deploy a newer version first,
+  or set `SEARCH_OSM_ONLY=1` for OSM's house numbers only.
 - **No Node on the box:** `download-addresses.sh` runs in a `node:24-bookworm` container
   (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
   with a 2.5 GB Node heap. The converter keeps duplicate keys in a temporary SQLite
@@ -1185,10 +1184,30 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   check comes after that wait). `refresh-transit.sh` skips its run while that is
   held, so when the timer fired meanwhile the phase starts `owm-transit-refresh.service`
   right after the import.
-- **Not served until the swap:** `import-geocoder.sh` with `GEOCODER_STAGE=1` checks the new
-  index as always (≥ 90 % of the live index's documents, a test search and reverse lookup)
-  and only then renames it to `data/geocoder/index.next`; the live index and the running
-  geocoder are left alone. The swap is `swap-staged.sh search` as for a fetched index: a
+- **Coverage before staging.** `import-geocoder.sh` requires documents for every country
+  in `regions.sh` and at least 90 % of the live document total. New builds record
+  `country_docs` and `country_housenumbers` alongside `country_codes` in `meta.json`.
+  Once the live index has these counts, the new one must supply them too and keep
+  at least 90 % of each count per configured country. `GEOCODER_ALLOW_SHRINK=1` waives
+  the percentages for an intentional reduction. For example, `SEARCH_OSM_ONLY=1`
+  or `ADDRESSES_ALLOW_MISSING=1` may drop enough house numbers to trip this check.
+  With `SEARCH_ON=serve`, pass the override via `SEARCH_BUILD_ENV="GEOCODER_ALLOW_SHRINK=1"`.
+  The counts cover all input sources together. Check
+  [search recall](development.md#search-geocoder) separately.
+
+  With `SEARCH_ON=build`, the comparison uses the build host's index. The swap
+  doesn't yet repeat it on the serve host. To check a transferred index there
+  between `fetch` and `swap`, use the region configuration for that build.
+
+  ```bash
+  source scripts/data/regions.sh
+  python3 -I scripts/data/check-search-index.py data/geocoder/index.next/meta.json \
+    data/geocoder/index/meta.json "${OVERTURE_COUNTRIES[@],,}"
+  ```
+
+- **Staging.** With `GEOCODER_STAGE=1` the importer also checks a search and reverse
+  lookup before renaming the index to `data/geocoder/index.next`. It leaves the live
+  index and the running geocoder alone. The swap is `swap-staged.sh search` as for a fetched index: a
   `restart` of the geocoder (its image and limits stay), a real search as the check, the
   previous index back if that fails. A failed import keeps the live index; the swap of the
   other parts goes ahead, and the update stops before the offline regions.

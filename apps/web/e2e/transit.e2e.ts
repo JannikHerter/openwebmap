@@ -81,6 +81,29 @@ test("fewer transfers puts direct trains first without losing the earlier arriva
   expect(plans).toHaveLength(asked);
 });
 
+test("a seat forecast stays with its departure when switching connections", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+  // As in the Android UI test, give just the first ride a synthetic forecast.
+  const plan = structuredClone(connections);
+  const train = plan.itineraries[0]?.legs.find((leg) => leg.mode === "REGIONAL_RAIL");
+  if (!train) throw new Error("Missing regional train in the Köln fixture");
+  Object.assign(train, { secondClassDepartureForecast: "standingRoomOnly" });
+  await page.route("**/api/transit/v6/plan?*", (route) => route.fulfill({ json: plan }));
+  await page.goto(KOELN_DUESSELDORF);
+  const rides = page.locator(".legs .transit-leg");
+  const forecast = "2nd class · Expect standing room only at departure";
+  await expect(rides.first().getByText(forecast)).toBeVisible();
+  await expect(rides.nth(1)).not.toContainText("2nd class");
+  expect(await rides.first().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  await page.locator(".itinerary-option").nth(1).click();
+  await expect(rides).toHaveCount(1);
+  await expect(rides.first()).not.toContainText("2nd class");
+});
+
 test("only the regional connection shows the Deutschlandticket", async ({ page }) => {
   // Live results can all include an ICE. Keep the RB + ICE and direct ICE, and make
   // the fixture's third connection a regional train.

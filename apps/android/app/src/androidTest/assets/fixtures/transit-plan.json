@@ -40,6 +40,7 @@
         },
         {
           "mode": "REGIONAL_RAIL",
+          "secondClassDepartureForecast": "fewSeatsAvailable",
           "from": {
             "name": "Köln Hbf",
             "stopId": "de_de:05315:11201",

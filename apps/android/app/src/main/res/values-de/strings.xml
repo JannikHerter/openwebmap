@@ -157,6 +157,10 @@
     <string name="movePoint">%1$s verschieben</string>
     <string name="moveUp">Nach oben</string>
     <string name="myLocation">Mein Standort</string>
+    <string name="shareLocationOnce">Diesen Standort einmal teilen</string>
+    <string name="lookupLocationAddress">Adresse auf dem Server suchen</string>
+    <string name="nearbyAddress">Adresse in der Nähe\n%1$s</string>
+    <string name="noNearbyAddress">Keine Adresse in der Nähe verfügbar.</string>
     <string name="plusCode">Plus Code</string>
     <string name="copyPlusCode">Plus Code kopieren</string>
     <string name="plusCodeCopied">Plus Code kopiert</string>
@@ -306,6 +310,9 @@
     <string name="stopReached">Zwischenziel erreicht: %1$s</string>
     <string name="stopsBetween">%1$s Halte</string>
     <string name="stopsBetweenOne">1 Halt</string>
+    <string name="transitManySeats">2. Klasse bei Abfahrt · Voraussichtlich viele Sitzplätze frei</string>
+    <string name="transitFewSeats">2. Klasse bei Abfahrt · Voraussichtlich wenige Sitzplätze frei</string>
+    <string name="transitStandingOnly">2. Klasse bei Abfahrt · Voraussichtlich nur Stehplätze</string>
     <string name="supermarket">Supermärkte</string>
     <string name="swap">Start und Ziel tauschen</string>
     <string name="refreshRoute">Route aktualisieren</string>
@@ -1046,4 +1053,14 @@
     <string name="updateCheckHint">Fragt %1$s etwa einmal am Tag, ob es eine neuere Version gibt</string>
     <string name="updateInstall">Auf %1$s aktualisieren</string>
     <string name="updateInstallReady">%1$s installieren</string>
+    <string name="offlinePickArea">Gebiet auswählen</string>
+    <string name="offlineBoxName">Gebiet · %1$.3f°, %2$.3f°</string>
+    <string name="offlineBoxHint">Verschiebe die Karte unter dem Rahmen. Die Größe ändert sich in ganzen Rasterzellen.</string>
+    <string name="offlineBoxWidth">Breite · %1$d km</string>
+    <string name="offlineBoxHeight">Höhe · %1$d km</string>
+    <string name="offlineBoxIncludes">Karte, Navigation und Routen mit Auto, Rad und zu Fuß im Gebiet. Keine Offline-Suche, zusätzlichen Orte, ÖPNV- oder Live-Verkehrsdaten.</string>
+    <string name="offlineBoxCost">Bis zu %1$s Download\n%2$s auf dem Gerät</string>
+    <string name="offlineBoxUnavailable">Gebiet nicht verfügbar. Prüfe die Verbindung oder verschiebe den Rahmen.</string>
+    <string name="offlineBoxSaved">Dieses Gebiet ist bereits auf dem Gerät.</string>
+    <string name="offlineBoxStored">%1$s · Karte und Routen, ohne Suche</string>
 </resources>
