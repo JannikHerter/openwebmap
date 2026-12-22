@@ -163,7 +163,7 @@ class OfflineDownloadService : LifecycleService() {
         fun size(bytes: Long) = Formatter.formatShortFileSize(this, bytes)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_download)
-            .setContentTitle(shown.region.name.ifEmpty { getString(R.string.offlineMaps) })
+            .setContentTitle(shown.region.displayName(container.strings.language).ifEmpty { getString(R.string.offlineMaps) })
             .setContentText(if (total > 0) getString(R.string.offlineDownloading, size(total * shown.percent / 100), size(total)) else null)
             .setProgress(100, shown.percent, total <= 0)
             .setContentIntent(openApp())
@@ -178,7 +178,7 @@ class OfflineDownloadService : LifecycleService() {
 
     private fun ended(region: OfflineRegion, text: Int): Notification = NotificationCompat.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_download)
-        .setContentTitle(region.name.ifEmpty { getString(R.string.offlineMaps) })
+        .setContentTitle(region.displayName(container.strings.language).ifEmpty { getString(R.string.offlineMaps) })
         .setContentText(getString(text))
         .setStyle(NotificationCompat.BigTextStyle().bigText(getString(text)))
         .setContentIntent(openApp())

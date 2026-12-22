@@ -289,26 +289,30 @@ export class ChargingStore {
     const ky = 110_540;
     const padLon = withinM / kx;
     const padLat = withinM / ky;
-    const cells = new Set<string>();
+    // Only segments whose padded box touches a charger's cell can be within range.
+    // Keep occupied cells in first-visit order for distance ties, even on a loop.
+    const cells = new Map<FeedLocation[], number[]>();
     for (let i = 0; i < line.length; i++) {
       const a = line[i] as [number, number];
       const b = line[i + 1] ?? a;
-      for (
-        let x = Math.floor((Math.min(a[0], b[0]) - padLon) / CELL);
-        x <= Math.floor((Math.max(a[0], b[0]) + padLon) / CELL);
-        x++
-      )
-        for (
-          let y = Math.floor((Math.min(a[1], b[1]) - padLat) / CELL);
-          y <= Math.floor((Math.max(a[1], b[1]) + padLat) / CELL);
-          y++
-        )
-          cells.add(`${x}:${y}`);
+      // Longitude padding can span the whole world near the poles.
+      const west = Math.floor(Math.max(-180, Math.min(a[0], b[0]) - padLon) / CELL);
+      const east = Math.floor(Math.min(180, Math.max(a[0], b[0]) + padLon) / CELL);
+      const south = Math.floor((Math.min(a[1], b[1]) - padLat) / CELL);
+      const north = Math.floor((Math.max(a[1], b[1]) + padLat) / CELL);
+      for (let x = west; x <= east; x++)
+        for (let y = south; y <= north; y++) {
+          const cell = this.grid.get(`${x}:${y}`);
+          if (!cell) continue;
+          const segments = cells.get(cell);
+          if (segments) segments.push(i);
+          else cells.set(cell, [i]);
+        }
     }
     // distance to the line in a local plane (metres), good enough for a few km
-    const toLine = ([lon, lat]: [number, number]) => {
+    const toLine = ([lon, lat]: [number, number], segments: number[]) => {
       let best = Number.POSITIVE_INFINITY;
-      for (let i = 0; i < line.length; i++) {
+      for (const i of segments) {
         const a = line[i] as [number, number];
         const b = line[i + 1] ?? a;
         const ax = (a[0] - lon) * kx;
@@ -322,11 +326,11 @@ export class ChargingStore {
       return best;
     };
     const found: Array<{ loc: FeedLocation; d: number }> = [];
-    for (const cell of cells)
-      for (const loc of this.grid.get(cell) ?? []) {
+    for (const [cell, segments] of cells)
+      for (const loc of cell) {
         if (sources && !sources.has(loc.source)) continue;
         if (minKw > 0 && !loc.connectors.some((c) => c.powerKw >= minKw)) continue;
-        const d = toLine(loc.lngLat);
+        const d = toLine(loc.lngLat, segments);
         if (d <= withinM) found.push({ loc, d });
       }
     found.sort((a, b) => a.d - b.d);

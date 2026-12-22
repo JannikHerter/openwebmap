@@ -10,6 +10,19 @@ import {
   test,
 } from "./fixtures.ts";
 
+test.describe("homepage without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("explains the map in the initial HTML", async ({ page }) => {
+    await page.goto("/");
+    const overview = page.getByRole("main");
+    await expect(overview.getByRole("heading", { name: "OpenWebMap" })).toBeVisible();
+    await expect(overview).toContainText("OpenStreetMap", { useInnerText: true });
+    await expect(overview).toContainText("live traffic", { useInnerText: true });
+    await expect(overview.getByRole("link", { name: "Source code" })).toBeVisible();
+  });
+});
+
 test("map loads and shows the search box", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (err) => errors.push(err.message));
@@ -374,7 +387,9 @@ test("search is biased to the visible map area", async ({ page }) => {
   await expect(first).toContainText(/Düsseldorf|Neuss|Ratingen|Meerbusch|Erkrath|Hilden/);
 });
 
-test("navigation does not poll traffic on every camera move", async ({ page }) => {
+test("navigation does not poll traffic on every camera move", { tag: "@desktop" }, async ({
+  page,
+}) => {
   // camera moves, in both builds: MapLibre writes each one to the URL (#map=…)
   await page.addInitScript(() => {
     const w = window as unknown as { __moves: number };
@@ -450,7 +465,10 @@ test("back/forward move between views inside the app", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Nearby", exact: true })).toBeVisible();
 });
 
-test("a #map= link opened right after a move goes there", async ({ page, devBuild }) => {
+test("a #map= link opened right after a move goes there", { tag: "@desktop" }, async ({
+  page,
+  devBuild,
+}) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   type DevMap = import("maplibre-gl").Map;
   await page.goto("/#map=12/53.5503/9.9937");
@@ -478,10 +496,9 @@ test("a #map= link opened right after a move goes there", async ({ page, devBuil
   expect(await page.evaluate(() => window.location.hash)).toContain("map=12/50.7753/6.0839");
 });
 
-test("the navigation marker shows the selected travel mode and turns with the map", async ({
-  page,
-  devBuild,
-}) => {
+test("the navigation marker shows the selected travel mode and turns with the map", {
+  tag: "@desktop",
+}, async ({ page, devBuild }) => {
   for (const [mode, label] of [
     ["auto", "Car"],
     ["bicycle", "Bike"],
@@ -559,15 +576,21 @@ test("the way driven is drawn in grey up to the car, and goes when navigation en
       .toBeGreaterThan(3);
     const { traveled, start } = await lines();
     expect(traveled?.[0]).toEqual(start);
-    // drawn above the route and its traffic colours
+    // Both grey fills cover both casings at the join, above the route and its traffic.
     const order = await page.evaluate(() => {
       const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
       const ids = map?.getStyle().layers.map((l) => l.id) ?? [];
-      return ["owm-route", "owm-route-traffic", "owm-route-traveled"].map((id) => ids.indexOf(id));
+      return [
+        "owm-route",
+        "owm-route-traffic",
+        "owm-route-traveled-prefix-casing",
+        "owm-route-traveled-casing",
+        "owm-route-traveled-prefix",
+        "owm-route-traveled",
+      ].map((id) => ids.indexOf(id));
     });
-    expect(order[0]).toBeGreaterThanOrEqual(0);
-    expect(order[0]).toBeLessThan(order[1] ?? -1);
-    expect(order[1]).toBeLessThan(order[2] ?? -1);
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
   } else {
     // Production has no window.__owmMap. The distance to the next turn changes as the car moves.
     const distance = page.locator(".nav-distance");
@@ -582,7 +605,9 @@ test("the way driven is drawn in grey up to the car, and goes when navigation en
   if (devBuild) await expect.poll(async () => (await lines()).traveled).toBeUndefined();
 });
 
-test("navigation reroutes after leaving the route (?simulate=offroute)", async ({ page }) => {
+test("navigation reroutes after leaving the route (?simulate=offroute)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto(
     "/?simulate=offroute&dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto",
@@ -988,13 +1013,13 @@ test("a failing basemap says so instead of a blank map", async ({ page, devBuild
 });
 
 test("a basemap that never answers says so after a while", async ({ page }) => {
-  test.setTimeout(60_000);
+  await page.clock.install();
   // the tile server hangs: no error event ever comes
   await page.route(BASEMAP, () => new Promise(() => {}));
   await page.goto("/#map=12/50.94/6.96");
-  await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now", {
-    timeout: 30_000,
-  });
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  await page.clock.fastForward(20_000);
+  await expect(page.getByRole("alert")).toContainText("The map can't be loaded right now");
 });
 
 /**

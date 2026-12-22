@@ -9,6 +9,7 @@
  *   --baseline <file>    main's metrics (an --out of main's run): the change against main
  *   --out <file>         write the metrics, as a baseline for others
  *   --all                every budget must be measured (CI)
+ *   --without <metric>   leave this budget out (CI: the APK's, when the android job skipped)
  *
  * Fails (exit 1) when a metric is over its budget plus the tolerance, or has no budget.
  */
@@ -170,9 +171,11 @@ async function main() {
       baseline: { type: "string" },
       out: { type: "string" },
       all: { type: "boolean", default: false },
+      without: { type: "string" },
     },
   });
   const budgets = JSON.parse(readFileSync(BUDGETS_FILE, "utf8")) as Budgets;
+  if (values.without) delete budgets.metrics[values.without];
   // imported here: the tests of this file don't need the web app's style
   const { styleMetrics, webMetrics } = await import("../../apps/web/scripts/size-metrics.ts");
   if (!existsSync(`${values.dist}/index.html`))

@@ -1,52 +1,47 @@
-import type {
-  EventsResponse,
-  FlowShapesResponse,
-  FlowSpeedsResponse,
-  SourcesResponse,
-  TrafficSummaryResponse,
-} from "@openwebmap/shared";
-import {
-  encodePolyline,
-  type PackedFlowShapes,
-  simplifyLine,
-  unpackFlowShapes,
-} from "@openwebmap/shared/polyline";
+import type { EventsResponse, SourcesResponse, TrafficSummaryResponse } from "@openwebmap/shared";
+import { encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
 import { withTimeout } from "../lib/http.ts";
+import { freshUntil, type TrafficReply } from "./recentViews.ts";
 
 const BASE = "/api/traffic/v1";
 
 const flowQuery = (bbox: [number, number, number, number], zoom: number) =>
   `bbox=${bbox.map((n) => n.toFixed(4)).join(",")}&zoom=${Math.floor(zoom)}`;
 
+async function trafficReply(
+  path: string,
+  signal?: AbortSignal,
+  fresh = false,
+): Promise<TrafficReply> {
+  const started = Date.now();
+  const res = await fetch(BASE + path, {
+    signal: withTimeout(signal),
+    ...(fresh ? { cache: "no-cache" as const } : {}),
+  });
+  if (!res.ok) throw new Error(`traffic ${path.split("?")[0]}: HTTP ${res.status}`);
+  return { until: freshUntil(res.headers, started), text: await res.text() };
+}
+
 /** Road shapes of the measured segments; `fresh` revalidates instead of using the HTTP cache. */
-export async function fetchFlowShapes(
+export function fetchFlowShapes(
   bbox: [number, number, number, number],
   zoom: number,
   signal?: AbortSignal,
   fresh = false,
-): Promise<FlowShapesResponse> {
+): Promise<TrafficReply> {
   // as polylines: a third of the bytes and an eighth of the JSON of GeoJSON
-  const res = await fetch(`${BASE}/flow/shapes?${flowQuery(bbox, zoom)}&format=polyline`, {
-    signal: withTimeout(signal),
-    ...(fresh ? { cache: "no-cache" as const } : {}),
-  });
-  if (!res.ok) throw new Error(`traffic flow shapes: HTTP ${res.status}`);
-  return unpackFlowShapes((await res.json()) as PackedFlowShapes);
+  return trafficReply(`/flow/shapes?${flowQuery(bbox, zoom)}&format=polyline`, signal, fresh);
 }
 
-export async function fetchFlowSpeeds(
+export function fetchFlowSpeeds(
   bbox: [number, number, number, number],
   zoom: number,
   signal?: AbortSignal,
-): Promise<FlowSpeedsResponse> {
-  const res = await fetch(`${BASE}/flow/speeds?${flowQuery(bbox, zoom)}`, {
-    signal: withTimeout(signal),
-  });
-  if (!res.ok) throw new Error(`traffic flow speeds: HTTP ${res.status}`);
-  return (await res.json()) as FlowSpeedsResponse;
+): Promise<TrafficReply> {
+  return trafficReply(`/flow/speeds?${flowQuery(bbox, zoom)}`, signal);
 }
 
-export async function fetchEvents(
+export function fetchEvents(
   bbox?: [number, number, number, number],
   signal?: AbortSignal,
   zoom?: number,
@@ -54,7 +49,7 @@ export async function fetchEvents(
   at?: number,
   /** Only what the map draws (no texts, thinned lines): see `fetchEvent` for the rest. */
   brief = false,
-): Promise<EventsResponse> {
+): Promise<TrafficReply> {
   const params = new URLSearchParams();
   if (bbox) params.set("bbox", bbox.map((n) => n.toFixed(4)).join(","));
   if (zoom !== undefined) params.set("zoom", String(Math.floor(zoom)));
@@ -62,9 +57,7 @@ export async function fetchEvents(
   // to the minute, so that trips planned for the same time share the HTTP cache
   if (at !== undefined) params.set("at", new Date(Math.floor(at / 60_000) * 60_000).toISOString());
   const query = params.size ? `?${params}` : "";
-  const res = await fetch(`${BASE}/events${query}`, { signal: withTimeout(signal) });
-  if (!res.ok) throw new Error(`traffic events: HTTP ${res.status}`);
-  return (await res.json()) as EventsResponse;
+  return trafficReply(`/events${query}`, signal);
 }
 
 /** One event in full (title, texts, times), e.g. for the popup of a brief one. */

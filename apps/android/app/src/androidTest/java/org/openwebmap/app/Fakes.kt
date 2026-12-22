@@ -31,6 +31,31 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var searchHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** A card can show its first photo and description while the rest are held. */
+    @Volatile
+    var galleryHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean): HttpResponse {
+        val held = galleryHeld
+        if (held == null || path != "/api/places/v1/media" || query.any { it.first == "brief" }) return get(path, query)
+        val media = org.json.JSONObject(fixture("place-media.json"))
+        if (preferAsync) return HttpResponse(202, media.put("pending", true).toString())
+        held.await()
+        media.getJSONArray("photos").put(org.json.JSONObject(
+            """{"url":"/api/places/v1/image/more","sourceUrl":"https://commons.wikimedia.org/wiki/File:More.jpg",
+                "source":"Wikimedia Commons","author":"B. Author","license":"CC BY-SA 4.0"}""",
+        ))
+        return HttpResponse(200, media.toString())
+    }
+
+    override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? {
+        if (galleryHeld == null || pathAndQuery != "/api/places/v1/image/def?src=y") return null
+        val image = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.RGB_565)
+        val bytes = java.io.ByteArrayOutputStream()
+        image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
+        return bytes.toByteArray()
+    }
+
     val weatherRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
@@ -65,10 +90,27 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
             // the tram stop of that name alone
             path == "/api/search/api" && q.startsWith("tram") -> fixture("search-tramstop.json")
+            // the second of Rudolfplatz's results alone
+            path == "/api/search/api" && q.startsWith("marie") -> org.json.JSONObject(fixture("search-rudolfplatz.json")).let {
+                it.put("features", org.json.JSONArray().put(it.getJSONArray("features").getJSONObject(1))).toString()
+            }
+            // The stop in route/koeln-car-stop.json.
+            path == "/api/search/api" && q == "köln hauptbahnhof" ->
+                """{"features":[{"geometry":{"type":"Point","coordinates":[6.9573,50.9430]},"properties":{"name":"Köln Hbf","osm_type":"N","osm_id":1,"osm_key":"railway","osm_value":"station"}}]}"""
             path == "/api/search/api" -> """{"features":[]}"""
             // car parks: the same places as car parks (a card opened from the list is one)
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:parking") } ->
                 fixture("nearby-fuel.json").replace(Regex("\"osm_value\": *\"fuel\""), "\"osm_value\":\"parking\"")
+            // A full restaurant answer hides a takeaway that opens late on Saturdays.
+            path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:food_court") } -> {
+                fun food(id: Int, kind: String, name: String, hours: String) =
+                    """{"type":"Feature","geometry":{"type":"Point","coordinates":[${6.959 + id / 10000.0},50.9413]},"properties":{"osm_type":"N","osm_id":$id,"osm_key":"amenity","osm_value":"$kind","name":"$name","extra":{"opening_hours":"$hours"}}}"""
+                val places = if (query.any { it == ("osm_tag" to "amenity:restaurant") }) {
+                    // The client drops the name starting with a number after the server's limit.
+                    (1..50).map { food(it, "restaurant", if (it == 1) "1 Lunch" else "Lunch $it", "11:00-14:00") }
+                } else listOf(food(51, "fast_food", "Night Kitchen", "Sa 18:00-04:00"))
+                """{"type":"FeatureCollection","features":[${places.joinToString(",")}]}"""
+            }
             // supermarkets: three without opening hours (never "open now") nearby, a 24/7 one
             // only in the widest answer (25 km)
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "shop:supermarket") } -> {
@@ -107,6 +149,9 @@ class FakeHttp(private val context: Context) : Http {
                 """{"stages":[{"route":{"id":"r1","name":"Rheinsteig","network":"rwn"},"from":{"stopId":"a","name":"Köln West","lat":50.94,"lon":6.93,"travelS":1800},"to":{"stopId":"b","name":"Köln Süd","lat":50.92,"lon":6.94},"lengthM":3500,"ascentM":120,"descentM":80,"hikeS":11000,"shape":"_f|uHoohi@n}@g^n}@g^"},""" +
                     """{"route":{"id":"r2","name":"Eifelsteig","network":"rwn"},"from":{"stopId":"c","name":"Kall","lat":50.55,"lon":6.56,"travelS":3600},"to":{"stopId":"d","name":"Gemünd","lat":50.58,"lon":6.5},"lengthM":12000,"hikeS":10800,"shape":"_f|uHoohi@n}@g^n}@g^"}]}"""
             path == "/api/places/v1/media" -> fixture("place-media.json")
+            path == "/api/places/v1/reviews" && query.contains("osm" to "node/5245035979") ->
+                """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},
+                   {"rating":75,"license":"CC BY 4.0"}],"count":2,"average":75,"source":"Mangrove Reviews","license":"CC BY-SA 3.0, CC BY 4.0"}"""
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
@@ -123,7 +168,10 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/fuel" ->
                 """{"stations":[{"id":"mtsk:0e2a1c3b-0000-4000-8000-000000000009","name":"TotalEnergies Köln","brand":"TotalEnergies","address":"Luxemburger Str. 1, 50674 Köln","lngLat":[6.96215,50.93139],"prices":{"e5":1.789,"e10":1.729,"diesel":1.659},"source":"example"}],"max":[]}"""
             path == "/tiles/offline/regions.json" ->
-                """{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"}]}"""
+                """{"regions":[
+                    {"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"},
+                    {"id":"belgie","name":"België / Belgique","bbox":[2.5,49.4,6.5,51.6],"mapBytes":12000000,"routingBytes":250000000,"built":"20261128T130623Z"}
+                ]}"""
             else -> return HttpResponse(404, "Not found")
         }
         return HttpResponse(200, body)
@@ -160,7 +208,12 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var routesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile
+    var bikeEstimateHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    @Volatile
     var routeFixture = "route-car.json"
+
+    @Volatile
+    var limitsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     /** Optional road labels can be much slower than the actual directions. */
     @Volatile
@@ -182,6 +235,8 @@ class FakeHttp(private val context: Context) : Http {
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
         delay(30)
         return when {
+            path == "/tiles/junctions/cycling-13-101.json" ->
+                HttpResponse(200, """{"tile":"cycling-13-101","radiusM":65000,"junctions":[[6.9583,50.9413,"031"],[6.95,50.94,"28"],[6.940605,50.936596,"16"]]}""")
             method == "POST" && path == "/api/places/v1/live" -> {
                 if (liveCreateFails) return HttpResponse(503, "")
                 liveCreated += body.orEmpty()
@@ -210,7 +265,14 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/places/v1/notes") notes += body
         // long enough to see the screen while routes load
         delay(if (path == "/api/route/route") 300 else 30)
-        if (path == "/api/route/route") routesHeld?.await()
+        if (path == "/api/route/route") {
+            routesHeld?.await()
+            if ("\"costing\":\"bicycle\"" in body && "\"directions_type\":\"none\"" in body) bikeEstimateHeld?.await()
+        }
+        if (path == "/api/route/trace_attributes" && "\"edge.speed_limit\"" in body) limitsHeld?.let {
+            it.await()
+            return HttpResponse(200, fixture("trace/duesseldorf-speed-limits.json"))
+        }
         if (path == "/api/route/trace_attributes" && "\"edge.names\"" in body) labelsHeld?.let { gate ->
             labelsRequested.complete(Unit)
             try {
@@ -224,7 +286,8 @@ class FakeHttp(private val context: Context) : Http {
         return when (path) {
             "/api/route/route" -> HttpResponse(200, fixture(routeFixture))
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
-            "/api/route/trace_route" -> HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
+            "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
+                else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
             "/api/route/isochrone" -> HttpResponse(200, fixture("isochrone.json"))
             "/api/places/v1/fuel/complaints" -> if (fuelReportFails) HttpResponse(503, "") else HttpResponse(200, """{"ok":true}""")
             "/api/places/v1/notes" -> HttpResponse(201, """{"id":7,"url":"https://www.openstreetmap.org/note/7"}""")
@@ -243,7 +306,7 @@ class FakeLocation(at: LngLat?) : LocationProvider {
     override fun onPermissionChanged() = Unit
     override fun lastKnown(): Fix? = flow.replayCache.lastOrNull()
 
-    suspend fun moveTo(at: LngLat, elapsedMs: Long? = null) {
-        flow.emit(Fix(at, speedMps = 0.0, accuracyM = 5.0, elapsedMs = elapsedMs))
+    suspend fun moveTo(at: LngLat, elapsedMs: Long? = null, speedMps: Double = 0.0) {
+        flow.emit(Fix(at, speedMps = speedMps, accuracyM = 5.0, elapsedMs = elapsedMs))
     }
 }

@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
-import type { LngLat } from "../lib/geo.ts";
+import { describe, expect, it, vi } from "vitest";
+import { type LngLat, snapToLine } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
-import { alongTheLine, insertIndex, samplePoints } from "./alongRoute.ts";
+import * as photon from "../search/photon.ts";
+import { alongTheLine, insertIndex, namedStopsAhead, samplePoints } from "./alongRoute.ts";
 
 // a 22 km straight line north (0.2° latitude)
 const line: LngLat[] = Array.from({ length: 21 }, (_, i) => [7, 50 + i * 0.01]);
@@ -26,6 +27,37 @@ describe("search along the route", () => {
     ]);
     expect(result.map((p) => p.id)).toEqual(["early", "late"]);
     expect(result[0]?.offRouteM).toBeLessThan(100);
+  });
+
+  it("keeps a top name match ahead of the car even with four earlier, lower-ranked matches", async () => {
+    const planned = place("via", [7, 50.14]);
+    const lookup = vi.spyOn(photon, "search").mockResolvedValue({
+      places: [
+        place("behind", [7, 50.09]),
+        place("far", [7.2, 50.14]),
+        planned,
+        place("store", [7.04, 50.17]),
+        place("a", [7, 50.11]),
+        place("b", [7, 50.12]),
+        place("c", [7, 50.13]),
+        place("d", [7, 50.15]),
+      ],
+    });
+    try {
+      const snap = snapToLine(line, [7, 50.1]);
+      if (!snap) throw new Error("Missing start");
+      const found = await namedStopsAhead(
+        "store",
+        line,
+        snap,
+        [planned],
+        new AbortController().signal,
+      );
+      expect(found.map((p) => p.id)).toEqual(["a", "b", "c", "store"]);
+      expect(found.at(-1)?.alongM).toBeGreaterThan(18_000);
+    } finally {
+      lookup.mockRestore();
+    }
   });
 
   it("inserts a stop before the first later waypoint", () => {

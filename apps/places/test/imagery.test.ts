@@ -1,7 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { serve } from "@hono/node-server";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   type Coverage,
   HISTORIC_SOURCES,
@@ -22,7 +24,7 @@ import { TileCache } from "../src/imagery-cache.ts";
 import { RateLimiter } from "../src/limits.ts";
 import { decodePng, encodePng } from "../src/png.ts";
 import { ImageCache } from "../src/proxy.ts";
-import { createApp } from "../src/server.ts";
+import { createApp, type ImageryDeps } from "../src/server.ts";
 
 const coverage = JSON.parse(
   readFileSync(join(import.meta.dirname, "../src/imagery-coverage.json"), "utf8"),
@@ -525,6 +527,55 @@ describe("imagery HTTP API", () => {
     const answer = await busy.request(`/v1/imagery/${z}/${x}/${y + 3}`);
     expect(answer.status).toBe(503);
     expect(await answer.text()).toBe("busy");
+  });
+
+  it("hears that the client has dropped a tile", { timeout: 60_000 }, async () => {
+    // a tile that only ends when its signal aborts
+    const started: Array<() => void> = [];
+    const aborted: string[] = [];
+    const until = (kind: string, signal?: AbortSignal) =>
+      new Promise<{ status: "busy" }>((resolve) => {
+        signal?.addEventListener("abort", () => {
+          aborted.push(kind);
+          resolve({ status: "busy" });
+        });
+        started.shift()?.();
+      });
+    const tiles: ImageryDeps["tiles"] = {
+      get: (source, _z, _x, _y, _transparent, signal) => until(source.id, signal),
+      getStacked: (layers, _z, _x, _y, signal) =>
+        until(layers.map((l) => l.source.id).join("+"), signal),
+    };
+    const server = serve({
+      fetch: createApp({
+        userAgent: "test",
+        images: new ImageCache(dir, 1024, "test"),
+        imagery: { sources, history: new Map(), tiles },
+      } as never).fetch,
+      hostname: "127.0.0.1",
+      port: 0,
+    });
+    await new Promise((resolve) => server.once("listening", resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const drop = async (path: string, tile: [number, number, number]) => {
+        const client = new AbortController();
+        const asked = new Promise<void>((resolve) => started.push(resolve));
+        const answer = fetch(`http://127.0.0.1:${port}/v1/imagery/${path}${tile.join("/")}`, {
+          signal: client.signal,
+        }).catch(() => undefined);
+        await asked;
+        client.abort();
+        await answer;
+      };
+      await drop("", tileAt(4.9, 52.37, 16));
+      await drop("", tileAt(9.99, 48.395, 16)); // Ulm: two publishers
+      await drop("history/2018/", tileAt(4.9, 52.37, 8));
+      await vi.waitFor(() => expect(aborted).toHaveLength(3), { timeout: 30_000 });
+      expect(aborted.sort()).toEqual(["de-by+de-bw", "eu-s2", "nl"]);
+    } finally {
+      server.close();
+    }
   });
 
   it("lists sources, all or in view", async () => {

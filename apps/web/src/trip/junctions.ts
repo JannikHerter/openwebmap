@@ -1,4 +1,5 @@
 import { distanceM, type LngLat } from "../lib/geo.ts";
+import { inCountries } from "../lib/region.ts";
 
 /**
  * Planning a bike or walking trip by the numbers of a node network (fietsknooppunten,
@@ -9,25 +10,6 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 
 export type JunctionNetwork = "cycling" | "hiking";
 export type Junction = [lon: number, lat: number, ref: string];
-
-const loading = new Map<JunctionNetwork, Promise<Junction[]>>();
-
-/**
- * The region's junctions of one network (built by scripts/data/build-overlays.sh from OSM
- * `rcn_ref` / `rwn_ref`; 300–500 kB compressed), loaded the first time they're needed.
- */
-export function loadJunctions(network: JunctionNetwork): Promise<Junction[]> {
-  let v = loading.get(network);
-  if (!v) {
-    v = fetch(`/tiles/junctions-${network}.json`).then(async (res) => {
-      if (!res.ok) throw new Error(`junctions: HTTP ${res.status}`);
-      return (await res.json()) as Junction[];
-    });
-    v.catch(() => loading.delete(network)); // try again next time
-    loading.set(network, v);
-  }
-  return v;
-}
 
 /** At most this many junctions in one trip (a long day's ride). */
 export const MAX_JUNCTIONS = 40;
@@ -56,12 +38,7 @@ export type ResolveResult =
   | { ok: true; points: LngLat[] }
   | { ok: false; missing: string; after?: string };
 
-/** Each number's junction, nearest to the one before (the first nearest to `near`). */
-export function resolveJunctions(
-  junctions: Junction[],
-  numbers: string[],
-  near: LngLat,
-): ResolveResult {
+export function indexJunctions(junctions: Junction[]) {
   const byRef = new Map<string, LngLat[]>();
   for (const [lon, lat, ref] of junctions) {
     const key = normalizeRef(ref);
@@ -69,10 +46,28 @@ export function resolveJunctions(
     list.push([lon, lat]);
     byRef.set(key, list);
   }
+  return byRef;
+}
+
+interface Coverage {
+  center: LngLat;
+  radiusM: number;
+}
+
+/** Each number's nearest junction. undefined means this file cannot decide, even a miss. */
+export function resolveJunctions(
+  byRef: Map<string, LngLat[]>,
+  numbers: string[],
+  near: LngLat,
+  coverage?: Coverage,
+): ResolveResult | undefined {
   const points: LngLat[] = [];
   let from = near;
   for (const [i, n] of numbers.entries()) {
     const max = i === 0 ? FIRST_MAX_M : HOP_MAX_M;
+    // Triangle inequality: every candidate is within this distance of the file's center.
+    // Leave a metre for rounding, without changing either inclusive search radius.
+    if (coverage && distanceM(coverage.center, from) + max + 1 > coverage.radiusM) return undefined;
     let best: { p: LngLat; d: number } | undefined;
     for (const p of byRef.get(n) ?? []) {
       const d = distanceM(from, p);
@@ -88,4 +83,106 @@ export function resolveJunctions(
     from = best.p;
   }
   return { ok: true, points };
+}
+
+interface NetworkFile {
+  byRef: Map<string, LngLat[]>;
+  coverage?: Coverage;
+}
+
+interface Tile {
+  id: string;
+  center: LngLat;
+}
+
+// Keep the last cell of each network, or its full file once needed. Edits share the
+// download and the index, but choose the nearest junctions anew from the current start.
+interface Download {
+  id?: string;
+  file: Promise<NetworkFile>;
+  ready?: NetworkFile;
+}
+
+const loading = new Map<JunctionNetwork, Download>();
+
+function isJunction(p: Junction) {
+  return (
+    Array.isArray(p) &&
+    Number.isFinite(p[0]) &&
+    Math.abs(p[0]) <= 180 &&
+    Number.isFinite(p[1]) &&
+    Math.abs(p[1]) <= 90 &&
+    typeof p[2] === "string" &&
+    /^[0-9A-Za-z]{1,4}$/.test(p[2])
+  );
+}
+
+async function readFile(network: JunctionNetwork, tile?: Tile): Promise<NetworkFile> {
+  const path = tile ? `/tiles/junctions/${tile.id}.json` : `/tiles/junctions-${network}.json`;
+  const res = await fetch(path, { referrerPolicy: "no-referrer" });
+  if (!res.ok) throw new Error(`junctions: HTTP ${res.status}`);
+  const data = await res.json();
+  if (!tile) return { byRef: indexJunctions(data) };
+  // An old gateway can answer even a missing file with 200. Never use a partial index.
+  if (
+    res.status !== 200 ||
+    data?.tile !== tile.id ||
+    !Number.isFinite(data.radiusM) ||
+    !Array.isArray(data.junctions) ||
+    !data.junctions.every(isJunction)
+  )
+    throw new Error("invalid junction tile");
+  return {
+    byRef: indexJunctions(data.junctions),
+    coverage: { center: tile.center, radiusM: data.radiusM },
+  };
+}
+
+function load(network: JunctionNetwork, tile?: Tile) {
+  const cached = loading.get(network);
+  if (cached && cached.id === tile?.id) return cached.file;
+  const entry: Download = { id: tile?.id, file: readFile(network, tile) };
+  loading.set(network, entry);
+  entry.file.then(
+    (file) => {
+      entry.ready = file;
+    },
+    () => {
+      if (loading.get(network) === entry) loading.delete(network);
+    },
+  );
+  return entry.file;
+}
+
+/** Only the half-degree cell of the start goes in the URL (scripts/data/junction-tiles.ts). */
+export async function planJunctions(
+  network: JunctionNetwork,
+  numbers: string[],
+  near: LngLat,
+  stale: () => boolean,
+): Promise<ResolveResult | undefined> {
+  const cached = loading.get(network);
+  if ((!cached || cached.id) && inCountries(near)) {
+    const x = Math.floor(near[0] * 2);
+    const y = Math.floor(near[1] * 2);
+    const id = `${network}-${x}-${y}`;
+    // The first junction can become the new start, just across a cell boundary.
+    if (cached?.ready && cached.id !== id) {
+      const result = resolveJunctions(cached.ready.byRef, numbers, near, cached.ready.coverage);
+      if (result) return result;
+    }
+    const local = await load(network, {
+      id,
+      center: [(x + 0.5) / 2, (y + 0.5) / 2],
+    }).catch(() => undefined);
+    if (stale()) return undefined;
+    if (local) {
+      const result = resolveJunctions(local.byRef, numbers, near, local.coverage);
+      if (result) return result;
+    }
+  }
+  // Missing file (old server) or too far from the start. Recompute the whole trip
+  // from one snapshot, since the two files can be from different builds.
+  const full = await load(network);
+  return resolveJunctions(full.byRef, numbers, near);
 }

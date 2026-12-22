@@ -46,6 +46,14 @@
         <item>Foursquare (Apache-2.0)</item>
         <item>All the Places (CC0)</item>
     </string-array>
+    <string name="aboutChurchesTitle">Names of churches</string>
+    <string name="aboutChurchesIntro">Where OpenStreetMap has a church or chapel without a name, OpenWebMap shows its name from Wikidata or an official list of monuments, shortened to the building\'s name. The matched names are under the ODbL.</string>
+    <string-array name="aboutChurchSources" translatable="false" tools:ignore="TypographyDashes">
+        <item>Wikidata (CC0)</item>
+        <item>Landesamt für Denkmalpflege im Regierungspräsidium Stuttgart, www.denkmalpflege-bw.de, dl-de/by-2-0</item>
+        <item>Landesamt für Denkmalpflege Schleswig-Holstein (CC BY 4.0)</item>
+        <item>Agentschap Onroerend Erfgoed (Modellicentie Gratis Hergebruik v1.0)</item>
+    </string-array>
     <string name="addStop">Add stop</string>
     <string name="appName" translatable="false">OpenWebMap</string>
     <string name="arriveAtStop">Arrive at stop %1$s</string>
@@ -158,7 +166,6 @@
     <string name="moveDown">Move down</string>
     <string name="movePoint">Move %1$s</string>
     <string name="moveUp">Move up</string>
-    <string name="mute">Mute voice guidance</string>
     <string name="myLocation">Your location</string>
     <string name="plusCode">Plus code</string>
     <string name="copyPlusCode">Copy plus code</string>
@@ -219,6 +226,11 @@
     <string name="routeAreaDelete">Delete the area around a route</string>
     <string name="openingHours">Opening hours</string>
     <string name="openNow">Open now</string>
+    <string name="openAt">Open at…</string>
+    <string name="openAtTime">Open %1$s %2$s</string>
+    <string name="openAtHint">Choose a day and time at the place. Only places with matching published hours are shown.</string>
+    <string name="clearHours">Clear hours filter</string>
+    <string name="noKnownOpen">No matching places are known to be open at this time.</string>
     <string name="opensAt">opens %1$s</string>
     <string name="options">Options</string>
     <string name="optionsOn">%1$s on</string>
@@ -292,6 +304,7 @@
     <string name="stayOn">Stay on board</string>
     <string name="stepFree">Step-free</string>
     <string name="regionalOnly">Regional only</string>
+    <string name="fewerTransfers">Fewer transfers</string>
     <string name="regionalOnlyNote">No ICE, IC/EC, night trains or long-distance buses, e.g. for the Deutschlandticket. Which trains count comes from the timetables: check your ticket\'s conditions.</string>
     <string name="steps">Steps</string>
     <string name="stopNavigation">End</string>
@@ -353,9 +366,11 @@
     <string name="openNextTrip">End this trip and open the new route?</string>
     <string name="endAndOpen">End and open</string>
     <string name="tryAgain">Try again</string>
-    <string name="unmute">Unmute voice guidance</string>
     <string name="viaRoads">via</string>
     <string name="voiceGuidance">Spoken directions</string>
+    <string name="voiceFull">Directions and alerts</string>
+    <string name="voiceAlertsOnly">Alerts only</string>
+    <string name="voiceMuted">Muted</string>
     <string name="walk">Walk</string>
     <string name="walkFor">Walk %1$s</string>
     <string name="driveTo">Drive %1$s to %2$s</string>
@@ -405,6 +420,7 @@
     <string name="search">Search</string>
     <string name="lanes">Lanes</string>
     <string name="alongRoute">Along the route</string>
+    <string name="searchAlongDrive">Search along route</string>
     <string name="searchingAlong">Searching along the route…</string>
     <string name="nothingAlong">Nothing found close to this route.</string>
     <string name="alongAt">after %1$s</string>
@@ -655,12 +671,14 @@
     <string name="showFewer">Show fewer</string>
     <string name="floorUnknown">Floor not mapped</string>
     <string name="floorPlan">Floor plan</string>
+    <string name="placeTime">Time from my location</string>
     <string name="travelGuide">Travel guide</string>
     <!-- The source of a place's text in another language than the UI's: "Wikipedia (in German)" -->
     <string name="sourceInLanguage">%1$s (in %2$s)</string>
     <string name="reviews">Reviews</string>
     <string name="writeReview">Write a review</string>
     <string name="reviewThanks">Thanks – your review is published.</string>
+    <string name="reviewModified">Edited for display</string>
     <string name="reviewAverage">%1$s of 5 stars</string>
     <string name="reviewStar1">1 star</string>
     <string name="reviewStarsN">%1$s stars</string>

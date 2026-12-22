@@ -28,6 +28,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +62,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
@@ -76,6 +80,7 @@ import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.nav.Side
 import org.openwebmap.app.core.nav.TurnShown
+import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
@@ -103,10 +108,11 @@ fun BoxScope.NavigationOverlay(
     layout: PaneLayout,
     strings: AppStrings,
     onRecenter: () -> Unit,
-    onMute: (Boolean) -> Unit,
+    onVoiceMode: (VoiceMode) -> Unit,
     onStop: () -> Unit,
     onTopHeight: (Int) -> Unit,
     onBottomHeight: (Int) -> Unit,
+    onSearch: () -> Unit = {},
     /** Over the map above the controls: a closure tapped on the map (NavEventCard), if any. */
     card: @Composable (Modifier) -> Unit = {},
     /** Under "You have arrived": the question how it was (ArrivalRating), if any. */
@@ -128,9 +134,19 @@ fun BoxScope.NavigationOverlay(
     }
     val locale = Locale.forLanguageTag(strings.locale)
     val compact = layout is PaneLayout.Side && layout.compactNavigation
+    val mapButtons: @Composable (Modifier) -> Unit = { modifier ->
+        Row(modifier) {
+            if (state.route.mode.motorised && !state.arrived) {
+                FilledTonalIconButton(onClick = onSearch, enabled = state.canSearchStops, modifier = Modifier.testTag("navSearch")) {
+                    OwmIcon(R.drawable.ic_search, stringResource(R.string.searchAlongDrive))
+                }
+            }
+            MapCreditsButton(satellite = satellite)
+        }
+    }
     val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, modifier, compact, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
-        Footer(state, following, strings, locale, now, onRecenter, onMute, onStop, modifier, compact)
+        Footer(state, following, strings, locale, now, onRecenter, onVoiceMode, onStop, modifier, compact)
     }
     when (layout) {
         PaneLayout.Sheet -> {
@@ -148,7 +164,7 @@ fun BoxScope.NavigationOverlay(
                         Speed(state, Modifier.padding(12.dp))
                         Box(Modifier.weight(1f))
                         // the map's credits stay reachable while navigating
-                        MapCreditsButton(satellite = satellite, Modifier.padding(4.dp))
+                        mapButtons(Modifier.padding(4.dp))
                     }
                     footer(Modifier.fillMaxWidth())
                 }
@@ -167,7 +183,7 @@ fun BoxScope.NavigationOverlay(
                     if (!compact) {
                         Column {
                             card(Modifier.weight(1f, fill = false).fillMaxWidth().padding(bottom = gap))
-                            MapCreditsButton(satellite = satellite)
+                            mapButtons(Modifier)
                             Speed(state, Modifier)
                         }
                     }
@@ -191,7 +207,7 @@ fun BoxScope.NavigationOverlay(
                     }
                     Row {
                         if (!following && !state.arrived) Recenter(onRecenter)
-                        MapCreditsButton(satellite = satellite)
+                        mapButtons(Modifier)
                     }
                 }
             }
@@ -206,7 +222,7 @@ fun BoxScope.NavigationOverlay(
                             .padding(8.dp),
                     )
                     Speed(state, Modifier.align(Alignment.BottomStart).padding(12.dp))
-                    MapCreditsButton(satellite = satellite, Modifier.align(Alignment.BottomEnd).padding(4.dp))
+                    mapButtons(Modifier.align(Alignment.BottomEnd).padding(4.dp))
                 }
                 // the fold itself stays empty
                 Box(Modifier.height((layout.panelTopDp - layout.mapBottomDp).dp))
@@ -439,6 +455,37 @@ private fun Recenter(onRecenter: () -> Unit) {
     }
 }
 
+internal fun voiceIcon(mode: VoiceMode): Int = when (mode) {
+    VoiceMode.FULL -> R.drawable.ic_volume
+    VoiceMode.ALERTS_ONLY -> R.drawable.ic_bell
+    VoiceMode.MUTED -> R.drawable.ic_volume_off
+}
+
+private fun voiceLabel(mode: VoiceMode): Int = when (mode) {
+    VoiceMode.FULL -> R.string.voiceFull
+    VoiceMode.ALERTS_ONLY -> R.string.voiceAlertsOnly
+    VoiceMode.MUTED -> R.string.voiceMuted
+}
+
+@Composable
+internal fun VoiceMenu(mode: VoiceMode, onSelect: (VoiceMode) -> Unit, anchor: @Composable (String, () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        anchor(stringResource(voiceLabel(mode))) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            for (choice in VoiceMode.entries) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(voiceLabel(choice))) },
+                    leadingIcon = { OwmIcon(voiceIcon(choice), null) },
+                    trailingIcon = { if (mode == choice) OwmIcon(R.drawable.ic_check, null) },
+                    modifier = Modifier.testTag("voice:${choice.name}").semantics { selected = mode == choice },
+                    onClick = { open = false; onSelect(choice) },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun Footer(
     state: NavState,
@@ -447,7 +494,7 @@ private fun Footer(
     locale: Locale,
     now: Long,
     onRecenter: () -> Unit,
-    onMute: (Boolean) -> Unit,
+    onVoiceMode: (VoiceMode) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier,
     compact: Boolean,
@@ -479,11 +526,10 @@ private fun Footer(
                 }
             }
             if (!compact && !following && !state.arrived) Recenter(onRecenter)
-            IconButton(onClick = { onMute(!state.muted) }, Modifier.testTag("navMute")) {
-                OwmIcon(
-                    if (state.muted) R.drawable.ic_volume_off else R.drawable.ic_volume,
-                    stringResource(if (state.muted) R.string.unmute else R.string.mute),
-                )
+            VoiceMenu(state.voiceMode, onVoiceMode) { label, open ->
+                IconButton(onClick = open, Modifier.testTag("navVoice").semantics { stateDescription = label }) {
+                    OwmIcon(voiceIcon(state.voiceMode), stringResource(R.string.voiceGuidance))
+                }
             }
             Button(
                 onClick = onStop,

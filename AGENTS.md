@@ -84,8 +84,8 @@ pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests 
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
 pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
-(cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR)
-apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ unit tests in ~30 s without Gradle (inner loop only)
+(cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR that changes it)
+apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ tests without Gradle, queues automatically on a cache miss
 apps/android/scripts/light-avd.sh                  # prepare the small OWM_Light_API_30 phone for the Device panel
 apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
 apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head unit for a real phone
@@ -185,7 +185,9 @@ then every thread pays for reruns and a fix of its own.
   against main's on one runner and fails when it is clearly slower. Its summary has the table
   (docs/development.md#measuring-speed). CI's `android-perf` job ("Android speed",
   `android-perf.yml`, advisory) does the same for the Android app's host benchmarks of
-  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). In dev builds the map
+  `core/` (docs/android-performance.md#on-ci-the-android-perf-job). Both run only on PRs with
+  the `perf` label: add it when the change could affect speed, not by default (CI runs 20 jobs
+  at once, docs/development.md#ci-runners). In dev builds the map
   instance is available as `window.__owmMap` for debugging.
 - Transit service: compare plans with the old setup on the same data before changing how
   walks or rides are computed (`docs/data-sources/transit.md#streets`): per-stop walking
@@ -196,14 +198,15 @@ then every thread pays for reruns and a fix of its own.
   traffic write stats).
 - Live traffic in routing: compare `/route` with and without `speed_types: [... "current"]`
   on a road with an active closure (see `docs/data-sources/traffic.md#verifying`).
-- Android app: the three Gradle tasks above are CI's `android` job, which runs on every PR.
+- Android app: the three Gradle tasks above are CI's `android` job, on every PR that changes the app.
   Don't queue them on this machine: push to your PR (a draft PR if it isn't ready) and read
   CI's result; use `core-test.sh` for `core/` while you work. Run Gradle here only to debug
   a failure CI reported, and then only that task or test class. Then the UI tests on a
   phone-sized and a wide device. Check CI screenshots and the paired debug APKs first.
   Use the Android UI workflow's `test` input for a class or method (docs/android.md).
-  CI runs them on two managed emulators (`ciGroupDebugAndroidTest`) when
-  `apps/android` changes; on a device of your own use `connected-test.sh`, always with a
+  CI runs them on a managed phone emulator when `apps/android` changes, and on main on a
+  tablet too. For a wide layout run both on your branch before merging
+  (`gh workflow run android-ui.yml --ref <branch>`); on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
 - Performance budgets: CI's `budgets` job compares sizes and counts (web bundle, map style,
@@ -262,8 +265,9 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
   tests main's build, not yours**.
 - **The machine is shared** with other agent threads (docs/development.md#shared-machine).
   Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
-  `scripts/dev/heavy-lock.sh --`, never a `flock` of your own; `test:e2e` and
-  `connected-test.sh` take a slot by themselves. A job is stopped after 90 min in its slot
+  `scripts/dev/heavy-lock.sh --`, never a `flock` of your own. Run `test:e2e`,
+  `connected-test.sh` and `core-test.sh` directly. They take a slot themselves
+  (`core-test.sh` only when it needs to compile). A job is stopped after 90 min in its slot
   (30 focused, 60 web; web tests also after 20 idle): ask for more with `--max-hold MIN`
   (docs/development.md).
   Run focused web tests directly with

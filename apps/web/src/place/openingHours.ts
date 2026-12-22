@@ -35,7 +35,7 @@ export interface OpeningInfo {
 }
 
 /** All our countries keep Central European time (with the same summer time). */
-const PLACE_ZONE = "Europe/Brussels";
+export const PLACE_ZONE = "Europe/Brussels";
 const zoneParts = new Intl.DateTimeFormat("en-US", {
   timeZone: PLACE_ZONE,
   hourCycle: "h23",
@@ -47,13 +47,34 @@ const zoneParts = new Intl.DateTimeFormat("en-US", {
   second: "numeric",
 });
 
+function placeParts(at: Date | number) {
+  return Object.fromEntries(zoneParts.formatToParts(at).map((x) => [x.type, Number(x.value)]));
+}
+
+/** Seven local days, each mapping its wall-clock hours to instants for evaluateOpenStates.
+ * Walk real hours to skip the spring gap and offer the repeated autumn hour just once. */
+export function placeHours(now = Date.now()) {
+  const hour = 3_600_000;
+  const today = placeParts(now).day;
+  const days: Map<number, number>[] = [];
+  for (let at = Math.floor(now / hour) * hour - 24 * hour; ; at += hour) {
+    const p = placeParts(at);
+    if (!days.length && p.day !== today) continue;
+    if (p.hour === 0) {
+      if (days.length === 7) return days;
+      days.push(new Map());
+    }
+    days.at(-1)?.set(p.hour ?? 0, at);
+  }
+}
+
 /**
  * "Now" on the place's clock, as a Date whose local fields show that time: opening hours
  * are wall-clock times of the place, also for someone planning from another time zone.
  * Times derived from it (the next change, the week) are shown as the place's local time.
  */
 export function placeNow(now = new Date()): Date {
-  const p = Object.fromEntries(zoneParts.formatToParts(now).map((x) => [x.type, Number(x.value)]));
+  const p = placeParts(now);
   return new Date(
     p.year ?? 0,
     (p.month ?? 1) - 1,

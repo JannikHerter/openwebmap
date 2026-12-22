@@ -47,6 +47,12 @@ export class FakeValhalla extends Valhalla {
     super({ baseUrl: "http://fake", walkSpeed: 1.2, bikeSpeed: 4.2 });
     this.points = points;
   }
+  override async status(): Promise<{ tileset_last_modified?: number; version?: string }> {
+    return { tileset_last_modified: 1, version: "fake" };
+  }
+  override async placements() {
+    return [false];
+  }
   override async expansion(origin: LatLon, costing: Costing, maxSeconds: number, reverse = false) {
     this.calls.push(`expansion ${costing} ${reverse ? "rev" : "fwd"}`);
     const speed = SPEED[costing];
