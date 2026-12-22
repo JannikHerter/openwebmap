@@ -632,10 +632,15 @@ echo "==> search: the index is built with \$image"
 # the registers' house numbers need \`geocoder conflate\` (the usage text lists the
 # commands; --help exits with 2). Without it the index would silently lose them on the swap
 osm_only=$(q1 "${SEARCH_OSM_ONLY:-0}")
-if [ "\$osm_only" != 1 ] && [[ "\$(docker run --rm --entrypoint geocoder "\$image" --help 2>&1 || true)" != *conflate* ]]; then
+usage=\$(docker run --rm --entrypoint geocoder "\$image" --help 2>&1 || true)
+if [ "\$osm_only" != 1 ] && [[ \$usage != *conflate* ]]; then
   echo "the served geocoder (\$image) can't add the address registers (no geocoder conflate):" >&2
   echo 'deploy a newer version first, or set SEARCH_OSM_ONLY=1 for OSM house numbers only' >&2
   exit 1
+fi
+# an older one ignores the option without an error
+if [ -s "\$D/worship/names/names.jsonl" ] && [[ \$usage != *--names* ]]; then
+  echo "WARNING: the served geocoder (\$image) can't add the church names (no geocoder build --names): deploy a newer version first to find them" >&2
 fi
 # disk: temporary files, the new index, an OSM-only one to compare the registers with when the
 # live one can't be read, the dumps and the registers. An index of format 3 (2026-12) is built
@@ -877,7 +882,7 @@ places() {
 # skips (same relative path, length and mtime to the second). Keep paths
 # zero-terminated. Only do this extra work on a tight disk.
 reused_bytes() {
-  local LC_ALL=C kind src dst size scan resume bytes=0
+  local LC_ALL=C kind src dst size scan resume cells bytes=0
   export LC_ALL
   while read -r kind src dst; do
     case $kind in
@@ -885,8 +890,9 @@ reused_bytes() {
         resume='[ ! -d "$dir.partial" ] || dir=$dir.partial'
         scan='find "$dir" -name valhalla_tiles -prune -o -type f ! -name region.osm.pbf -printf "%s %Ts %P\0"' ;;
       tiles)
-        resume=:
-        scan="(cd \"\$dir\" && find $(q "${TILE_FILES[@]}") junctions -maxdepth 1 -type f -printf '%s %Ts %p\\0' 2>/dev/null)" ;;
+        resume=: cells=""
+        if built overlays; then cells=junctions; fi
+        scan="(cd \"\$dir\" && find $(q "${TILE_FILES[@]}") $cells -maxdepth 1 -type f -printf '%s %Ts %p\\0' 2>/dev/null)" ;;
       *) continue ;;
     esac
     while IFS=' ' read -r -d '' size _; do
@@ -1038,9 +1044,12 @@ target 'mkdir -p $dst'; \"\${RS[@]}\" --delay-updates \"\$(from $src)/\" \"\$(to
     esac
   done < <(transfers)
   if has_tiles && [[ $serial == 1 ]]; then
+    # (cells left by an abandoned upload are not this one's)
+    local cells=:
+    if built overlays; then cells='if [ -d junctions ]; then find junctions -name "*.json" -printf "%p %i %s\n" >>.done.tmp; fi'; fi
     script+="
 target '(cd $dest; stat -c \"%n %i %s\" ${TILE_FILES[*]} >.done.tmp
-  if [ -d junctions ]; then find junctions -name \"*.json\" -printf \"%p %i %s\\n\" >>.done.tmp; fi; mv .done.tmp .done)'"
+  $cells; mv .done.tmp .done)'"
   fi
   script+="
 echo exit >&\"\${WRITER[1]}\"
