@@ -6,6 +6,7 @@ import { createContext, type ReactNode, useContext, useEffect, useRef, useState 
 import { CAMERA_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
 import { t } from "../lib/i18n.ts";
 import { isDark, useDark } from "../lib/theme.ts";
+import { trackSavedMap } from "../offline/savedMap.ts";
 import { desktopQuery, isMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
@@ -467,6 +468,7 @@ export function MapView({ children }: { children?: ReactNode }) {
     instance.once("style.load", () => setMap(instance));
     collapseAttributionOnPhones(instance);
     retryBusyImagery(instance);
+    trackSavedMap(instance);
     // the basemap style names a few icons its sprite doesn't have: a similar one, or nothing
     instance.setMissingStyleImageResolver((id) => {
       if (instance.hasImage(id)) return;

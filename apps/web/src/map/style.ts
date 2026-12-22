@@ -868,6 +868,10 @@ export function carryOverOverlays(
   const sources = { ...next.sources };
   for (const [id, source] of Object.entries(previous.sources)) {
     if (!STYLE_SOURCES.has(id)) sources[id] = source;
+    const own = next.sources[id];
+    // a newer version that replaced a saved map (src/offline/savedMap.ts)
+    if (own && "url" in own && "url" in source && source.url?.startsWith(`${own.url}?v=`))
+      sources[id] = { ...own, url: source.url };
   }
   const overlays = previous.layers.filter(
     (l) => "source" in l && typeof l.source === "string" && !STYLE_SOURCES.has(l.source),

@@ -296,6 +296,17 @@ describe("the sprite (public/map-sprites, build-sprites)", () => {
     expect(hash.digest("hex").slice(0, 10)).toBe(SPRITE_VERSION);
   });
 
+  it("matches the offline sprite bundled with the Android app", () => {
+    const android = new URL(
+      "../../../../android/app/src/main/assets/offline/sprites/",
+      import.meta.url,
+    );
+    for (const name of names) {
+      const web = readFileSync(new URL(`${SPRITE_VERSION}/${name}`, SPRITES));
+      expect(readFileSync(new URL(name, android)).equals(web), name).toBe(true);
+    }
+  });
+
   it("has every image the style uses, and no others", () => {
     const expected = [
       ...poiSprites().map((s) => s.id),
@@ -1080,5 +1091,5 @@ describe("road shields", () => {
       "roads_shields_1",
       "roads_shields",
     ]);
-  }, 20_000);
+  });
 });
