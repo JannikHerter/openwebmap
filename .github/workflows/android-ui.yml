@@ -3,11 +3,12 @@
 # target Android. They answer the server from recorded files, so no stack is needed
 # (docs/android.md#tests).
 #
-# A workflow of its own so it runs only when the app changes: the jobs take 16 and 21 minutes,
-# and nothing outside apps/android goes into the UI tests (the map styles are copied in with
+# A workflow of its own so it runs only when the app changes: the phone's job takes about 9 minutes
+# (4 of them tests), and nothing outside apps/android goes into the UI tests (the map styles are copied in with
 # `export-native-style`). The app's lint, JVM tests and build run in ci.yml.
 #
-# A pull request runs the phone only, main both: the account runs 20 jobs at once, and the
+# A pull request runs them once it has the `ready-to-merge` label, not on every push before that
+# (AGENTS.md#merging), and the phone only, main both: the account runs 20 jobs at once, and the
 # required checks wait in the same queue (docs/development.md#ci-runners). For both on a
 # branch: Actions → Android UI tests → Run workflow.
 name: Android UI tests
@@ -19,13 +20,14 @@ on:
       - apps/android/**
       - .github/workflows/android-ui.yml
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - apps/android/**
       - .github/workflows/android-ui.yml
   workflow_dispatch:
     inputs:
       test:
-        description: "Optional class or class#method in org.openwebmap.app (e.g. AppFlowTest#planFromTheMapBeforeChoosingADestination)"
+        description: "Optional class or class#method in org.openwebmap.app (e.g. AppDeviceTest#tappingTheBlueDotSharesOnlyTheFixAtTheTap)"
         type: string
         default: ""
 
@@ -37,11 +39,20 @@ permissions:
 # (docs/development.md#ci-runners). Runs by hand have groups of their own: two on one commit can
 # ask for different tests.
 concurrency:
-  group: android-ui-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: >-
+    android-ui-${{ (github.event_name == 'workflow_dispatch'
+    || (github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge'))
+    && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   android-ui:
+    # On a pull request only with the `ready-to-merge` label: when it is set, and on every push
+    # after that. (Another label starts a run too, in a group of its own above, and skips.)
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge'))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -77,7 +88,7 @@ jobs:
       # of 3 times over 3 s. The cache above has the UI tests' jars, except after a change of
       # its key: until ci.yml's android job has saved the new entry (on main, minutes after
       # this job restored the old one; on a PR that changes it, never), they come from Central.
-      # A run takes 15 to 25 minutes. The limit is the step's, not the job's: the job then goes on
+      # The phone's run takes about 8 minutes. The limit is the step's, not the job's: the job then goes on
       # and uploads what the tests left, which says where they hung.
       - name: Run UI tests
         timeout-minutes: 45
@@ -109,11 +120,11 @@ jobs:
                      and case.find("skipped") is None for case in cases):
               raise SystemExit("No matching test ran")
           PYTHON
-      - name: Check that Gradle collected phone or tablet layouts and car maps
+      - name: Check that Gradle collected the pictures of the app and the car map
         if: inputs.test == ''
         working-directory: apps/android/app/build/outputs/managed_device_android_test_additional_output/debug/${{ matrix.device }}
         run: |
-          for screen in map-directions empty-directions place-320x560 place-600x960 car-map-light car-map-dark; do
+          for screen in map-directions car-map-light car-map-dark; do
             test -s "$screen.png"
           done
       # Keep the pair from one runner so the debug signing keys match.

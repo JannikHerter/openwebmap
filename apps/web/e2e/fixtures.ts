@@ -1,10 +1,16 @@
 import { existsSync } from "node:fs";
-import { type APIResponse, test as base, type Page, type Route } from "@playwright/test";
+import {
+  type APIResponse,
+  type BrowserContext,
+  test as base,
+  type Page,
+  type Route,
+} from "@playwright/test";
 
 export { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 /**
- * The test runner the e2e suites use: Playwright's, with five additions.
+ * The test runner the e2e suites use: Playwright's, with six additions.
  *
  * 1. Every `page.goto()` and `page.reload()` returns only once the app's lazily loaded code is
  *    in (dev build). The dev build serves the app as hundreds of single modules; the views
@@ -34,6 +40,7 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  *    stops: only where `test:e2e` couldn't run in a network of its own, own-network.sh), or
  *    one of our services refused a request with 429 (its per-client rate limit: all tests are
  *    one client).
+ * 6. The map isn't drawn, except in a test tagged `@draws`: `undrawn` below.
  *
  * And the `devBuild` fixture: whether the server under test serves the dev build (which has
  * `window.__owmMap` and `__owmLoadAll`), asked from the server, not from OWM_BASE_URL. That
@@ -57,12 +64,17 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
   ],
   settled: [
     async ({ page }, use, testInfo) => {
+      drawn =
+        testInfo.tags.includes("@draws") ||
+        process.env.OWM_E2E_DRAW === "1" ||
+        Boolean(process.env.OWM_SHOTS); // some tests save pictures there
       // on the prototype: also the pages a test opens itself (browser.newPage(), a context)
       const proto = Object.getPrototypeOf(page) as Page & { [PATCHED]?: true };
       if (!proto[PATCHED]) {
         proto[PATCHED] = true;
         const { goto, reload } = proto;
         proto.goto = async function (this: Page, ...args: Parameters<Page["goto"]>) {
+          if (!drawn) await undrawn(this.context());
           const response = await goto.apply(this, args);
           await codeLoaded(this);
           return response;
@@ -111,6 +123,42 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
 });
 
 const PATCHED = Symbol("owm:settles-navigations");
+
+/** Whether the running test draws the map (a worker runs one test at a time). */
+let drawn = false;
+const UNDRAWN = new WeakSet<BrowserContext>();
+
+/**
+ * Lets MapLibre do all its work except the drawing: its WebGL calls do nothing. Without a GPU,
+ * as on CI, Chrome draws on the CPU, and that took over half of the suite's time, for pictures
+ * no test there looked at (docs/development.md#the-map-in-the-e2e-tests). MapLibre never reads
+ * anything back from WebGL: what `queryRenderedFeatures`, `project`, events, tiles and `idle` say
+ * is the same. The canvas stays empty, in screenshots and traces too: a test that looks at it
+ * (a screenshot, `toDataURL`) needs `@draws`. OWM_E2E_DRAW=1 draws in every test.
+ *
+ * Only WebGL 2, which MapLibre uses. The 360° street photos (WebGL 1) are always drawn: they
+ * are cheap, and fall back to a flat picture when their shaders don't compile.
+ */
+async function undrawn(context: BrowserContext): Promise<void> {
+  if (UNDRAWN.has(context)) return;
+  UNDRAWN.add(context);
+  await context.addInitScript(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    // what MapLibre asks about its shaders (src/webgl/program.ts): fine, and without inputs
+    const answers: Record<string, (program: unknown, key: number) => unknown> = {
+      getProgramParameter: (_, key) => (key === gl.LINK_STATUS ? true : 0),
+      getAttribLocation: () => -1,
+      getUniformLocation: () => null,
+      getUniformBlockIndex: () => gl.INVALID_INDEX,
+    };
+    for (const [name, { value }] of Object.entries(Object.getOwnPropertyDescriptors(gl))) {
+      if (typeof value !== "function" || name === "constructor") continue;
+      // still real: its limits, its renderer's name, whether it is lost, its objects' handles
+      if (!(name in answers) && /^(get|is|create|delete)/.test(name)) continue;
+      Object.defineProperty(gl, name, { value: answers[name] ?? (() => {}), writable: true });
+    }
+  });
+}
 
 /**
  * swap-staged.sh marks the swap before restarting MOTIS and transit. A plan already in

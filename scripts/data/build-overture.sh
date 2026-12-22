@@ -34,6 +34,9 @@ IMAGE="openwebmap/datatools:local"
 RELEASE="2026-11-18.0"
 DUCKDB_VERSION="2.0.1"
 DUCKDB_SHA256="b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca"
+# the arm64 build of the same version, only for CI (scripts/ci/install-test-tools.sh)
+# shellcheck disable=SC2034
+DUCKDB_SHA256_ARM64="84e37891fcc45c887e30220f51a4914995cd8174139e87f8efd311ac83c956a7"
 DUCKDB="$DATA/bin/duckdb"
 BUCKET="https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com"
 log() { echo "==> $(date +%H:%M:%S) $*"; }

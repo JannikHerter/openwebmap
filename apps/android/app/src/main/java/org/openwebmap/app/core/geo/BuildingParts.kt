@@ -1,99 +1,205 @@
 package org.openwebmap.app.core.geo
 
 import org.openwebmap.app.core.api.inPolygon
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.tan
 
 /*
  * OSM convention for 3D buildings: when a building has `building:part`s, only the parts are
  * drawn; the outline usually carries the height of the tallest part (Kölner Dom: a 157 m block
  * over the whole cathedral). The tiles don't say which outlines have parts, so they are found
- * geometrically in the loaded tiles. A port of the web app's map/buildings3d.ts; the web app
- * marks them with feature-state, which MapLibre Native has no API for: the map draws the
- * outlines with these ids flat instead (`MapController`).
+ * geometrically: an outline has parts if the middle of one lies inside it. The web app
+ * (map/buildings3d.ts) compares all parts and outlines of the loaded tiles. Here every feature
+ * MapLibre hands over costs time on the main thread, so only the few outlines around the parts
+ * are asked for, group by group (`map/BuildingParts3d.kt`). The result is the same.
  */
 
-/** A building of the tiles: its id, whether it is a part, and its polygons (rings: outline, then holes). */
-class TileBuilding<P>(val id: Long?, val part: Boolean, val polygons: List<List<List<P>>>)
+/** An outline of the tiles: its id and its polygons (rings: the outer one, then holes). */
+class TileOutline<P>(val id: Long, val polygons: List<List<List<P>>>)
 
 /** About 150–220 m here: most buildings touch one or two cells. */
 private const val CELL_DEG = 0.002
 
-internal fun cellOf(v: Double) = floor(v / CELL_DEG).toLong()
+/** The parts asked about together lie in one cell of this size: 110 m from south to north. */
+private const val GROUP_DEG = 0.001
 
-internal fun cellKey(x: Long, y: Long) = x * 1_000_000 + y
+/** Outlines with more vertices (z14 merges a tile's buildings into a few) aren't read twice. */
+private const val BIG_OUTLINE = 40
 
-/** Points by grid cell: tens of thousands of outlines meet thousands of parts, so compare only what is close. */
-class PointGrid internal constructor(internal val cells: Map<Long, List<LngLat>>)
+private fun cellOf(v: Double) = floor(v / CELL_DEG).toLong()
 
-fun indexPoints(points: List<LngLat>): PointGrid {
-    val cells = HashMap<Long, MutableList<LngLat>>()
-    for (p in points) cells.getOrPut(cellKey(cellOf(p.lon), cellOf(p.lat))) { ArrayList() }.add(p)
-    return PointGrid(cells)
-}
+private fun cellKey(x: Long, y: Long) = x * 1_000_000 + y
 
-/** Whether any indexed point lies inside the (multi)polygon. */
-internal inline fun <P> containsAny(
-    polygons: List<List<List<P>>>,
-    grid: PointGrid,
-    lon: (P) -> Double,
-    lat: (P) -> Double,
-): Boolean {
-    var w = Double.POSITIVE_INFINITY
-    var s = Double.POSITIVE_INFINITY
-    var e = Double.NEGATIVE_INFINITY
-    var n = Double.NEGATIVE_INFINITY
-    for (rings in polygons) {
-        val outer = rings.firstOrNull() ?: continue
-        for (i in outer.indices) {
-            val p = outer[i]
-            val x = lon(p)
-            val y = lat(p)
-            w = minOf(w, x)
-            s = minOf(s, y)
-            e = maxOf(e, x)
-            n = maxOf(n, y)
-        }
+/** Points by grid cell: an outline is only compared with the points close to it. */
+class PointGrid(points: Collection<LngLat>) {
+    private val cells = HashMap<Long, MutableList<LngLat>>()
+
+    init {
+        for (p in points) cells.getOrPut(cellKey(cellOf(p.lon), cellOf(p.lat))) { ArrayList() }.add(p)
     }
-    if (!w.isFinite()) return false
-    for (x in cellOf(w)..cellOf(e)) {
-        for (y in cellOf(s)..cellOf(n)) {
-            val points = grid.cells[cellKey(x, y)] ?: continue
-            for (p in points) {
-                if (p.lon in w..e && p.lat in s..n && polygons.any { inPolygon(p, it, lon, lat) }) return true
+
+    /**
+     * Calls `each` for the points inside the (multi)polygon. Reads the tile's vertices in
+     * place, and one polygon at a time: a merged outline is hundreds of houses in one tile.
+     */
+    fun <P> forEachIn(polygons: List<List<List<P>>>, lon: (P) -> Double, lat: (P) -> Double, each: (LngLat) -> Unit) {
+        for (rings in polygons) {
+            val outer = rings.firstOrNull() ?: continue
+            var w = Double.POSITIVE_INFINITY
+            var s = Double.POSITIVE_INFINITY
+            var e = Double.NEGATIVE_INFINITY
+            var n = Double.NEGATIVE_INFINITY
+            for (i in outer.indices) {
+                val x = lon(outer[i])
+                val y = lat(outer[i])
+                w = minOf(w, x)
+                s = minOf(s, y)
+                e = maxOf(e, x)
+                n = maxOf(n, y)
+            }
+            if (!w.isFinite()) continue
+            for (x in cellOf(w)..cellOf(e)) for (y in cellOf(s)..cellOf(n)) {
+                for (p in cells[cellKey(x, y)] ?: continue) {
+                    if (p.lon in w..e && p.lat in s..n && inPolygon(p, rings, lon, lat)) each(p)
+                }
             }
         }
     }
-    return false
+}
+
+/** A building part of the tiles: where it is, and whether it may be from a tile of zoom 14 or less ([isFar]). */
+data class TilePart(val at: LngLat, val far: Boolean = false)
+
+/** A tile's coordinates at zoom 14, for the whole world: 4096 steps a tile. */
+private const val ZOOM_14_STEPS = 4096.0 * (1 shl 14)
+
+/**
+ * Where a building part is: the average of its first outer ring's vertices, the closing one
+ * included (web: `representativePoint`). Inside it for the compact shapes parts usually are.
+ */
+fun <P> tilePart(polygons: List<List<List<P>>>, lon: (P) -> Double, lat: (P) -> Double): TilePart? {
+    val ring = polygons.firstOrNull()?.firstOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+    var x = 0.0
+    var y = 0.0
+    for (p in ring) {
+        x += lon(p)
+        y += lat(p)
+    }
+    return TilePart(LngLat(x / ring.size, y / ring.size), isFar(polygons, lon, lat))
 }
 
 /**
- * The ids of the outlines that have parts inside them (web: `hideOutlinesWithParts`).
- * Read the tile's vertices in place. Only the representative point of each building
- * part needs new coordinates, even in a city with tens of thousands of vertices.
+ * Whether a feature may be from a tile of zoom 14 or less (MapLibre doesn't say). The tiles of
+ * zoom 15 have a grid twice as fine: a vertex between two steps of the coarser one is from there.
  */
-internal inline fun <P> outlinesWithParts(
-    buildings: List<TileBuilding<P>>,
-    lon: (P) -> Double,
-    lat: (P) -> Double,
-): Set<Long> {
-    val parts = ArrayList<LngLat>()
-    for (b in buildings) {
-        if (!b.part) continue
-        // Average the first outer ring's vertices, including its closing point.
-        val ring = b.polygons.firstOrNull()?.firstOrNull()?.takeIf { it.isNotEmpty() } ?: continue
-        var x = 0.0
-        var y = 0.0
-        for (p in ring) {
-            x += lon(p)
-            y += lat(p)
+private fun <P> isFar(polygons: List<List<List<P>>>, lon: (P) -> Double, lat: (P) -> Double): Boolean =
+    polygons.first().first().all { p ->
+        val r = Math.toRadians(lat(p))
+        onStep((lon(p) + 180) / 360) && onStep((1 - ln(tan(r) + 1 / cos(r)) / PI) / 2)
+    }
+
+private fun onStep(world: Double) = abs(world * ZOOM_14_STEPS - Math.rint(world * ZOOM_14_STEPS)) < 0.02
+
+/** Building parts close to each other: the outlines around them are asked for together. */
+class PartGroup(val parts: List<LngLat>) {
+    val box = BBox(parts.minOf { it.lon }, parts.minOf { it.lat }, parts.maxOf { it.lon }, parts.maxOf { it.lat })
+}
+
+/**
+ * Which outlines have parts, among the tiles loaded. What was found around a part in a tile of
+ * zoom 15 holds as long as such a tile is loaded: moving the map on costs only the new parts.
+ * It says nothing about the tiles of zoom 14, where the part can be at the very same place, in
+ * an outline with another id: those are looked up each time. Until a part's turn comes, the
+ * outlines found around it before count.
+ */
+class PartOutlines {
+    /** The outlines around each part, by its last lookup. */
+    private val around = HashMap<LngLat, Set<Long>>()
+    /** The outlines found so far around the parts whose own lookup is still to come. */
+    private val early = HashMap<LngLat, MutableSet<Long>>()
+    /** The parts loaded that are in tiles of zoom 15 only. */
+    private var near: Set<LngLat> = emptySet()
+    /** Those of them whose lookup holds. */
+    private val known = HashSet<LngLat>()
+    /** The parts inside an outline of zoom 14 (at the edge between the tiles of two zooms). */
+    private val inFar = HashSet<LngLat>()
+    private var grid = PointGrid(emptyList())
+    private val big = HashSet<Long>()
+
+    private val queue = LinkedHashSet<PartGroup>()
+    private val unsure = ArrayList<PartGroup>()
+
+    /** The groups whose outlines are still to be looked up. */
+    val waiting: Collection<PartGroup> get() = queue
+
+    /** The outlines with parts, as far as they are looked up. */
+    val outlines: Set<Long> get() = HashSet<Long>().apply {
+        around.values.forEach(::addAll)
+        early.values.forEach(::addAll)
+    }
+
+    /** The parts of the tiles loaded now. What belonged to the others is forgotten. */
+    fun load(parts: List<TilePart>) {
+        val loaded = parts.mapTo(HashSet()) { it.at }
+        around.keys.retainAll(loaded)
+        early.clear()
+        inFar.clear()
+        big.clear()
+        near = loaded - parts.filter { it.far }.mapTo(HashSet()) { it.at }
+        known.retainAll(near)
+        val new = loaded - known
+        grid = PointGrid(new)
+        unsure.clear()
+        queue.clear()
+        new.groupBy { floor(it.lon / GROUP_DEG) to floor(it.lat / GROUP_DEG) }.values.mapTo(queue, ::PartGroup)
+    }
+
+    /**
+     * The big outlines already read that hold every part of the group: they have nothing to add
+     * to it. Another copy of one, cut at a tile's edge, is still asked for if a part of the
+     * group isn't inside this one.
+     */
+    fun read(group: PartGroup): List<Long> = big.filter { id -> group.parts.all { early[it]?.contains(id) == true } }
+
+    /**
+     * The outlines that touch the group's box, without the ones [read] named: the lookup is done.
+     * Unless `sure`, some may be missing (the map was moving): what was found is right, but a
+     * part without an outline has to be asked about again ([retry]).
+     */
+    fun <P> found(group: PartGroup, outlines: List<TileOutline<P>>, sure: Boolean, lon: (P) -> Double, lat: (P) -> Double) {
+        for (o in outlines) {
+            if (o.polygons.sumOf { rings -> rings.sumOf { it.size } } > BIG_OUTLINE) big.add(o.id)
+            val far by lazy(LazyThreadSafetyMode.NONE) { isFar(o.polygons, lon, lat) }
+            grid.forEachIn(o.polygons, lon, lat) { part ->
+                early.getOrPut(part) { HashSet() }.add(o.id)
+                if (far) inFar.add(part)
+            }
         }
-        parts.add(LngLat(x / ring.size, y / ring.size))
+        var open = false
+        for (part in group.parts) {
+            val found = early.remove(part).orEmpty()
+            if (sure || found.isNotEmpty()) around[part] = found
+            // (without an outline it is looked up again: its outline may be in a tile to come)
+            if (sure && part in near && part !in inFar && found.isNotEmpty()) known.add(part)
+            open = open || !sure && found.isEmpty()
+        }
+        queue.remove(group)
+        if (open) unsure.add(group)
     }
-    if (parts.isEmpty()) return emptySet()
-    val grid = indexPoints(parts)
-    val ids = LinkedHashSet<Long>()
-    for (b in buildings) {
-        if (!b.part && b.id != null && containsAny(b.polygons, grid, lon, lat)) ids.add(b.id)
+
+    /** The map stands still: the groups [found] wasn't sure about wait for their lookup again. */
+    fun retry() {
+        queue.addAll(unsure)
+        unsure.clear()
     }
-    return ids
+
+    /** Other tiles than before (another style, another archive): start over. */
+    fun clear() {
+        around.clear()
+        load(emptyList())
+    }
 }

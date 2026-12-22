@@ -8,8 +8,9 @@
  * Run it after changing map/style.ts or map/basemap/. The app replaces
  * `https://owm.invalid` with its server and `name:xx` with the label language at runtime.
  *
- * Leave out the web app's feature-state rules (the app handles building parts itself)
- * and the HTML of the attributions (the app shows credits in its own "About").
+ * Leave out the web app's feature-state rule for the labels behind 3D buildings (the app
+ * doesn't look for them) and the HTML of the attributions (the app shows credits in its own
+ * "About").
  *
  * The layers the user switches on and off (relief, hiking and cycle routes, indoor maps, public
  * transport) are in every file, each tagged with its group in `metadata["owm:layer"]`: the app
@@ -81,14 +82,10 @@ function forNative(style: StyleSpecification): StyleSpecification {
       return [id, rest];
     }),
   ) as StyleSpecification["sources"];
-  const layers = style.layers.map((layer): LayerSpecification => {
-    if (layer.type !== "fill-extrusion") return withoutFeatureState(layer);
-    // The app flattens buildings with parts by id (MapController.scanBuildingParts).
-    return {
-      ...layer,
-      paint: { ...layer.paint, "fill-extrusion-height": ["coalesce", ["get", "height"], 8] },
-    };
-  });
+  const layers = style.layers.map((layer) =>
+    // The app marks the outlines with building parts itself (BuildingParts3d.kt).
+    layer.type === "fill-extrusion" ? layer : withoutFeatureState(layer),
+  );
   // The app ships every glyph range of these fonts for offline use. The same files also
   // let the map place its labels without a network round trip when online.
   return {

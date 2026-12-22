@@ -11,6 +11,10 @@ export function foreignLanguageName(
   if (!textLang) return undefined;
   const base = (tag: string) => tag.toLowerCase().split("-")[0];
   if (base(textLang) === base(uiLang)) return undefined;
+  return languageName(textLang, uiLang);
+}
+
+export function languageName(textLang: string, uiLang: string): string {
   try {
     const name = new Intl.DisplayNames([uiLang], { type: "language", fallback: "none" }).of(
       textLang,

@@ -63,9 +63,9 @@ export class OccupancyHistory {
   private dirty = false;
   private log: (msg: string) => void = () => {};
 
-  private readonly kind: "parking" | "pool";
+  private readonly kind: "parking" | "venue";
 
-  constructor(file?: string, kind: "parking" | "pool" = "parking") {
+  constructor(file?: string, kind: "parking" | "venue" = "parking") {
     this.file = file;
     this.kind = kind;
   }
@@ -79,9 +79,10 @@ export class OccupancyHistory {
     }
   }
 
-  recordCount(id: string, count: number, timestamp: number): void {
+  /** A count of people, in the hour it was taken on the venue's own clock. */
+  recordCount(id: string, count: number, timestamp: number, timeZone?: string): void {
     if ((this.sites.get(id)?.lastReading ?? 0) >= timestamp) return;
-    this.recordValue(id, count, weekHour(timestamp), timestamp);
+    this.recordValue(id, count, weekHour(timestamp, timeZone), timestamp);
   }
 
   private recordValue(
@@ -118,10 +119,10 @@ export class OccupancyHistory {
     this.dirty = true;
   }
 
-  typical(id: string, now = Date.now()): WeeklyOccupancy | undefined {
+  typical(id: string, now = Date.now(), timeZone?: string): WeeklyOccupancy | undefined {
     const entry = this.sites.get(id);
     if (!entry) return undefined;
-    const today = weekHour(now).date;
+    const today = weekHour(now, timeZone).date;
     let any = false;
     const week = Array.from({ length: 7 }, (_, d) =>
       Array.from({ length: 24 }, (_, hr) => {

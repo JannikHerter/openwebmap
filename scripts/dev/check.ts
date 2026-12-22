@@ -22,7 +22,11 @@ if (
   const common = ["packages", "scripts", "infra"];
   const checks = join(cacheDir(), "checks");
   const extra: Record<string, string[]> = {
-    "apps/web": ["apps/android/app/src/main/assets/style", "apps/places/src"],
+    "apps/web": [
+      "apps/android/app/src/main/assets/style",
+      "apps/android/app/src/main/assets/offline/sprites",
+      "apps/places/src",
+    ],
     "apps/places": ["apps/web/src/map/basemap/palette.ts"],
   };
   for (const dir of ["packages", "apps"]) {
@@ -51,6 +55,7 @@ if (
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
     "apps/android/scripts/compare-performance.ts",
+    "apps/android/scripts/core-test.sh",
     "apps/android/scripts/light-avd.sh",
     // android-perf's verdict, on the web job's
     "apps/android/scripts/host-bench-verdict.ts",

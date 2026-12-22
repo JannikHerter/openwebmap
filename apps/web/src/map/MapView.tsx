@@ -6,6 +6,7 @@ import { createContext, type ReactNode, useContext, useEffect, useRef, useState 
 import { CAMERA_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
 import { t } from "../lib/i18n.ts";
 import { isDark, useDark } from "../lib/theme.ts";
+import { trackSavedMap } from "../offline/savedMap.ts";
 import { desktopQuery, isMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
@@ -93,7 +94,7 @@ function initialStyleOptions(canvas: HTMLCanvasElement): StyleOptions {
 }
 
 /** Rebuilds the style when the colour scheme, the chosen layers or the tilt change. */
-function MapStyle({ map }: { map: MapLibreMap }) {
+function MapStyle({ map, driving3d }: { map: MapLibreMap; driving3d: boolean }) {
   // the world backdrop only while the view reaches beyond the region (see style.ts)
   useEffect(() => {
     const update = () => syncBackdrop(map);
@@ -138,6 +139,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     const options: StyleOptions = {
       dark,
       base: layers.base,
+      ...(driving3d && { driving3d }),
       terrain: layers.terrain,
       terrain3d: layers.terrain && tilted,
       lite,
@@ -155,10 +157,11 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     // diffed by MapLibre: toggling a layer doesn't reload the whole map
     map.setStyle(buildStyle(options), {
       transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
-        carryOverOverlays(previous, next),
+        carryOverOverlays(previous, next, driving3d),
     });
   }, [
     map,
+    driving3d,
     dark,
     layers.base,
     layers.terrain,
@@ -302,7 +305,7 @@ function collapseAttributionOnPhones(map: MapLibreMap) {
  * for each of them (~90 ms on a desktop with ours, several times that on a phone). The
  * overlays add dozens while the map starts, and a `setStyle` diff adds each new layer the same
  * way (the shields, 14 large layers, once the map has drawn). Ours are known: the base style is
- * validated by the unit tests, and the e2e tests draw the overlays. `validateStyle: false`
+ * validated by the unit tests, the overlays by the app tests (test/fakeMap.ts). `validateStyle: false`
  * covers only `setStyle`'s check of the whole style. Patched on the class, as a full
  * `setStyle` makes a new `Style`.
  */
@@ -345,7 +348,7 @@ export function MapFailure() {
   );
 }
 
-export function MapView({ children }: { children?: ReactNode }) {
+export function MapView({ children, driving3d }: { children?: ReactNode; driving3d: boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
   const [failed, setFailed] = useState(false);
@@ -467,6 +470,7 @@ export function MapView({ children }: { children?: ReactNode }) {
     instance.once("style.load", () => setMap(instance));
     collapseAttributionOnPhones(instance);
     retryBusyImagery(instance);
+    trackSavedMap(instance);
     // the basemap style names a few icons its sprite doesn't have: a similar one, or nothing
     instance.setMissingStyleImageResolver((id) => {
       if (instance.hasImage(id)) return;
@@ -488,7 +492,11 @@ export function MapView({ children }: { children?: ReactNode }) {
         });
       else instance.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
     });
-    const onPitch = () => syncBuildings3d(instance);
+    const onPitch = () => {
+      syncBuildings3d(instance);
+      const haze = Math.max(0, Math.min(1, (instance.getPitch() - 57) / 10));
+      instance.getContainer().style.setProperty("--haze", String(haze));
+    };
     instance.on("pitch", onPitch);
     // First load and switching from lite to full detail create the layer hidden.
     instance.on("styledata", onPitch);
@@ -512,7 +520,7 @@ export function MapView({ children }: { children?: ReactNode }) {
           {t("mapLoading")}
         </p>
       ) : null}
-      {map ? <MapStyle map={map} /> : null}
+      {map ? <MapStyle map={map} driving3d={driving3d} /> : null}
       {/* Children render immediately (search works before the style has loaded); map-dependent
           components get null from useMap() until then and must handle it. */}
       <FailureContext.Provider value={failure}>{children}</FailureContext.Provider>

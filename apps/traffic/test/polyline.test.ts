@@ -1,9 +1,13 @@
 import { bboxOfCoordinates, type Position } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
 import {
+  CoordPool,
   coordsBBox,
   coordsLengthM,
   lineLengthM,
+  pointAt,
+  pointCount,
+  type StoredCoords,
   sameCoords,
   thinCoords,
   thinLine,
@@ -45,6 +49,50 @@ describe("lineLengthM", () => {
 });
 
 describe("compact lines", () => {
+  it("shares buffers only within a pool and keeps old lines across block boundaries", () => {
+    const pool = new CoordPool();
+    const line: Position[] = [
+      [-5.123456, 43.1],
+      [4.1, 53.123456],
+    ];
+    const first = pool.add(line);
+    const precise: Position[] = [
+      [6.1234567, 51],
+      [7, 52],
+    ];
+    const second = pool.add(precise);
+    expect(first).toBeInstanceOf(Int32Array);
+    expect(second).toBeInstanceOf(Float64Array);
+    expect(pool.add([[7, 54]]).buffer).toBe(first.buffer);
+    expect(new CoordPool().add(line).buffer).not.toBe(first.buffer);
+    // Both lines need more than a block.
+    const long = Array.from({ length: 10_000 }, (_, i): Position => [i / 1e6, -45]);
+    const packed = pool.add(long);
+    const full = pool.add([...long, [7, 52.1111111]]);
+    expect(pointAt(packed, pointCount(packed) - 1)).toEqual(long.at(-1));
+    expect(pointAt(full, pointCount(full) - 1)).toEqual([7, 52.1111111]);
+    expect(toPositions(first)).toStrictEqual(line);
+    expect(toPositions(second)).toStrictEqual(precise);
+    const exact = toCoords(line);
+    expect(sameCoords(exact, first)).toBe(true);
+    expect(sameCoords(first, exact)).toBe(true);
+    exact[0] = (exact[0] as number) + 1e-8;
+    expect(sameCoords(first, exact)).toBe(false);
+  });
+
+  it("keeps every value the integer representation cannot reproduce", () => {
+    const pool = new CoordPool();
+    for (const x of [-0, 0.0000001, 2 ** 31 / 1e6, Number.NaN, Infinity]) {
+      const line: Position[] = [
+        [0, 0],
+        [1, x],
+      ];
+      const stored = pool.add(line);
+      expect(stored).toBeInstanceOf(Float64Array);
+      expect(toPositions(stored)).toStrictEqual(line);
+    }
+  });
+
   it("keep the exact doubles", () => {
     const line = randomLine(50, 3);
     expect(toPositions(toCoords(line))).toEqual(line);
@@ -52,16 +100,24 @@ describe("compact lines", () => {
     expect(sameCoords(toCoords(line), toCoords(line.slice(1)))).toBe(false);
   });
 
-  it("give the same results as the Position[] helpers, to the last bit", () => {
-    for (let seed = 1; seed < 40; seed++) {
-      const line = randomLine(1 + (seed % 30), seed);
-      const c = toCoords(line);
+  it("matches the Position[] helpers to the last bit in either format", () => {
+    const pool = new CoordPool();
+    const check = (line: Position[], c: StoredCoords) => {
+      expect(toPositions(c)).toStrictEqual(line);
       expect(coordsBBox(c)).toEqual(bboxOfCoordinates(line));
       expect(coordsLengthM(c)).toBe(lineLengthM(line));
       for (const minM of [0, 10, 40, 150, 300])
         expect(thinCoords(c, minM, round4)).toEqual(
           (minM > 0 ? thinLine(line, minM) : line).map(([x, y]) => round4(x, y)),
         );
+    };
+    for (let seed = 1; seed < 40; seed++) {
+      const precise = randomLine(1 + (seed % 30), seed);
+      const rounded = precise.map(
+        ([x, y]): Position => [Math.round(-x * 1e6) / 1e6, Math.round(y * 1e6) / 1e6],
+      );
+      check(precise, toCoords(precise));
+      check(rounded, pool.add(rounded));
     }
   });
 

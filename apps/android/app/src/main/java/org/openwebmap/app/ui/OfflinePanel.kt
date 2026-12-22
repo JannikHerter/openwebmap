@@ -10,26 +10,36 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.offline.AREA_KEEP_MS
+import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.offlineRegionName
 import org.openwebmap.app.data.OfflineDownload
@@ -45,6 +55,13 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val begun by vm.offlineBegun.collectAsStateWithLifecycle()
     val begunElsewhere by vm.offlineBegunElsewhere.collectAsStateWithLifecycle()
     fun size(bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
+    val canStart = download == null || download?.problem != null
+    @Composable
+    fun downloadName(id: String, offered: String? = null): String {
+        val saved = installed.firstOrNull { it.id == id }
+        val default = OfflineBox.fromId(id)?.let { boxName(it) } ?: offlineRegionName(id, language, offered ?: saved?.name ?: id)
+        return saved?.localName.orEmpty().ifEmpty { default }
+    }
 
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("offlinePanel")) {
         PanelHeader(stringResource(R.string.offlineMaps), onBack = { vm.back() })
@@ -55,6 +72,11 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         SwitchRow(stringResource(R.string.offlineMode), prefs.offline, hint = stringResource(R.string.offlineModeHint)) { vm.setOfflineMode(it) }
+
+        SwitchRow(
+            stringResource(R.string.regionUpdates), prefs.autoUpdateRegions, Modifier.testTag("regionUpdates"),
+            hint = stringResource(R.string.regionUpdatesHint), onChange = vm::setRegionUpdates,
+        )
 
         // A download can be tapped far down the list. Show the reason it stopped beside the switch.
         val controls = remember { BringIntoViewRequester() }
@@ -75,27 +97,41 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 if (it.problem == OfflineDownload.Problem.WIFI_REQUIRED) {
                     LaunchedEffect(it.region) { controls.bringIntoView() }
                 }
-                DownloadRow(it, ::size, onCancel = vm::cancelDownload, onRetry = { vm.downloadRegion(it.region) })
+                DownloadRow(it, downloadName(it.region.id, it.region.name), ::size, onCancel = vm::cancelDownload, onRetry = {
+                    val box = OfflineBox.fromId(it.region.id)
+                    if (box != null) vm.pickOfflineArea(box) else vm.downloadRegion(it.region)
+                })
             }
+        }
+
+        TextButton(onClick = { vm.pickOfflineArea() }, Modifier.padding(horizontal = 8.dp).testTag("pickOfflineArea"), enabled = canStart && !ui.offline && prefs.serverUrl.isNotEmpty()) {
+            OwmIcon(R.drawable.ic_download, null)
+            Text(stringResource(R.string.offlinePickArea), Modifier.padding(start = 8.dp))
         }
 
         Title(stringResource(R.string.offlineInstalled))
         if (installed.isEmpty()) {
             Text(stringResource(R.string.offlineNoneInstalled), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        for (region in installed) {
+        for (region in installed) key(region.id) {
             // the server has a newer build of it (or one with a search index or extra POIs this one lacks)
             val newer = ui.offlineAvailable?.firstOrNull { region.updatedBy(it) }
             // its search index needs a newer app (the map and routes work)
             val stored = if (region.searchNeedsApp(ui.offlineAvailable)) stringResource(R.string.offlineSearchNeedsApp, size(region.bytes)) else size(region.bytes)
             // what "Update" downloads (of the same build only the search index and extra POIs it lacks: not the whole region again)
-            val detail = if (newer != null) stringResource(R.string.offlineUpdateSize, stored, size(region.updateBytes(newer))) else stored
-            val name = region.displayName(language)
-            RegionRow(name, detail, "installed-${region.id}") {
+            val detail = when {
+                OfflineBox.fromId(region.id) != null -> stringResource(R.string.offlineBoxStored, stored)
+                newer != null -> stringResource(R.string.offlineUpdateSize, stored, size(region.updateBytes(newer)))
+                else -> stored
+            }
+            val defaultName = region.displayName(language)
+            val name = region.localName.ifEmpty { defaultName }
+            RegionRow(name, detail, "installed-${region.id}", original = defaultName) {
                 // one download at a time (a failed one that still shows is none)
                 if (newer != null && (download == null || download?.problem != null)) {
                     TextButton(onClick = { start(newer) }) { Text(stringResource(R.string.offlineUpdate)) }
                 }
+                RenameButton(vm, region, defaultName)
                 IconButton(onClick = { vm.deleteRegion(region.id) }, Modifier.testTag("delete-${region.id}")) {
                     OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDelete, name))
                 }
@@ -113,7 +149,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             Title(stringResource(R.string.offlineBegunTitle))
             // begun from another server: taking room, not to be continued from this one
             for ((id, bytes) in begunElsewhere) {
-                val name = offlineRegionName(id, language, installed.firstOrNull { it.id == id }?.name ?: id)
+                val name = downloadName(id)
                 RegionRow(name, stringResource(R.string.offlineBegunElsewhere, size(bytes)), "begunElsewhere-$id") {
                     IconButton(onClick = { vm.discardDownload(id, elsewhere = true) }, Modifier.testTag("discardElsewhere-$id")) {
                         OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDiscard, name))
@@ -122,17 +158,18 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             }
             for ((id, bytes) in stopped) {
                 val offered = available?.firstOrNull { it.id == id }
-                val name = offlineRegionName(id, language, offered?.name ?: installed.firstOrNull { it.id == id }?.name ?: id)
+                val box = OfflineBox.fromId(id)
+                val name = downloadName(id, offered?.name)
                 val detail = if (offered != null) stringResource(R.string.offlineBegun, size(bytes), size(offered.bytes)) else stringResource(R.string.offlineBegunOnly, size(bytes))
                 RegionRow(name, detail, "begun-$id") {
                     IconButton(onClick = { vm.discardDownload(id) }, Modifier.testTag("discard-$id")) {
                         OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDiscard, name))
                     }
-                    if (offered != null) {
+                    if (box != null || offered != null) {
                         TextButton(
-                            onClick = { start(offered) },
+                            onClick = { if (box != null) vm.pickOfflineArea(box) else if (offered != null) start(offered) },
                             Modifier.testTag("continue-$id"),
-                            enabled = download == null || download?.problem != null,
+                            enabled = canStart && (box == null || !ui.offline),
                         ) { Text(stringResource(R.string.offlineContinue)) }
                     }
                 }
@@ -205,21 +242,74 @@ private fun RouteAreasSection(vm: AppViewModel, size: (Long) -> String) {
         }
     }
     val dates = remember { java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM) }
-    for (area in areas) {
+    val defaultName = stringResource(R.string.routeArea)
+    for (area in areas) key(area.region.files) {
         val until = dates.format(java.util.Date(area.usedAtMs + AREA_KEEP_MS))
-        RegionRow(stringResource(R.string.routeArea), stringResource(R.string.routeAreaKept, size(area.region.bytes), until), "area-${area.region.id}") {
+        val name = area.region.localName.ifEmpty { defaultName }
+        RegionRow(name, stringResource(R.string.routeAreaKept, size(area.region.bytes), until), "area-${area.region.id}") {
+            RenameButton(vm, area.region, defaultName)
             IconButton(onClick = { vm.deleteRouteArea(area.region) }, Modifier.testTag("deleteArea-${area.region.id}")) {
-                OwmIcon(R.drawable.ic_trash, stringResource(R.string.routeAreaDelete))
+                OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDelete, name))
             }
         }
     }
 }
 
 @Composable
-private fun RegionRow(name: String, size: String, tag: String, actions: @Composable () -> Unit) {
+private fun RenameButton(vm: AppViewModel, region: OfflineRegion, defaultName: String) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    val title = stringResource(R.string.offlineRename, region.localName.ifEmpty { defaultName })
+    IconButton(onClick = { editing = true }, Modifier.testTag("rename-${region.id}")) {
+        OwmIcon(R.drawable.ic_edit, title)
+    }
+    if (!editing) return
+    var name by rememberSaveable { mutableStateOf(region.localName) }
+    var failed by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = { if (!saving) editing = false },
+        title = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { if (it.length <= 80) name = it.replace('\n', ' ').replace('\r', ' ') },
+                modifier = Modifier.focusRequester(focus).testTag("offlineName"),
+                label = { Text(stringResource(R.string.offlineName)) },
+                supportingText = {
+                    Text(if (failed) stringResource(R.string.offlineRenameFailed) else stringResource(R.string.offlineNameHint, defaultName))
+                },
+                isError = failed,
+                enabled = !saving,
+                singleLine = true,
+            )
+            LaunchedEffect(Unit) { focus.requestFocus() }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !saving && name.trim() != region.localName,
+                onClick = {
+                    saving = true
+                    scope.launch {
+                        if (vm.renameOfflineMap(region, name)) editing = false else failed = true
+                        saving = false
+                    }
+                },
+            ) { Text(stringResource(R.string.save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { editing = false }, enabled = !saving) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}
+
+@Composable
+private fun RegionRow(name: String, size: String, tag: String, original: String = name, actions: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(name)
+            if (original != name) Text(original, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(size, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         actions()
@@ -227,12 +317,12 @@ private fun RegionRow(name: String, size: String, tag: String, actions: @Composa
 }
 
 @Composable
-private fun DownloadRow(download: OfflineDownload, size: (Long) -> String, onCancel: () -> Unit, onRetry: () -> Unit) {
+private fun DownloadRow(download: OfflineDownload, name: String, size: (Long) -> String, onCancel: () -> Unit, onRetry: () -> Unit) {
     val total = download.region.bytes.coerceAtLeast(1)
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("offlineDownload")) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(download.region.displayName(stringResource(R.string.languageCode)))
+                Text(name)
                 Text(
                     when (download.problem) {
                         OfflineDownload.Problem.FAILED -> stringResource(R.string.offlineFailed)
