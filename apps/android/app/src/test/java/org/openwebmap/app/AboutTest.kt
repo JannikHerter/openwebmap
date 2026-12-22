@@ -1,18 +1,15 @@
 package org.openwebmap.app
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -21,7 +18,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -30,7 +26,7 @@ import org.junit.runner.RunWith
 import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.ui.About
 import org.openwebmap.app.ui.OwmTheme
-import java.io.File
+import org.openwebmap.app.uitest.keepPicture
 
 @RunWith(AndroidJUnit4::class)
 class AboutTest {
@@ -91,13 +87,9 @@ class AboutTest {
     }
 
     private fun savePages(language: String, scroll: ScrollState) {
-        // Keep the pages with the managed device's test report for visual review.
-        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        File(dir).mkdirs()
         var page = 0
         do {
-            val image = compose.onNode(hasScrollAction()).captureToImage().asAndroidBitmap()
-            File(dir, "about-$language-${page++}.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            compose.onNode(hasScrollAction()).keepPicture("AboutTest/about-$language-${page++}")
         } while (compose.runOnIdle { scroll.dispatchRawDelta(scroll.viewportSize * 0.9f) > 0f })
     }
 }

@@ -89,9 +89,9 @@ pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style
 apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ tests without Gradle, queues automatically on a cache miss
 apps/android/maplibre/build.sh [version|source|archive]   # our MapLibre: its release with maplibre/patches (docs/android.md#our-maplibre)
 apps/android/scripts/light-avd.sh                  # prepare the small OWM_Light_API_30 phone for the Device panel
-apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
+apps/android/scripts/connected-test.sh <serial>     # its device tests on one device or emulator
 apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head unit for a real phone
-(cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the UI tests on CI's two emulators
+(cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the device tests on CI's two emulators
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
 scripts/dev/heavy-lock.sh -- <command>   # shared queue, bounded web jobs may overlap (docs/development.md)
@@ -184,10 +184,12 @@ then every thread pays for reruns and a fix of its own.
 - Web e2e tests don't draw the map: they ask MapLibre (`queryRenderedFeatures`). Tag one that
   looks at its pixels (a screenshot, `toDataURL`) `@draws`, and let it check them
   (docs/development.md#the-map-in-the-e2e-tests).
-- Android UI tests: a keyboard resizes the form under the tap (#351, #377), so `AppFlowTest`
-  runs with one that never opens (`KeyboardRule`) and types with `enterText`. Don't assume a
-  control is on screen: the phone and tablet emulators lay out the sheet differently (#115);
-  tap panel controls with `tap`, which scrolls and opens the sheet first (docs/android.md#writing-a-device-test).
+- Android UI tests go into `AppFlowTest`, which runs on the JVM at a phone's and a tablet's
+  width (a third of a second per test). Only what needs the drawn map, a real keyboard or
+  Android itself goes into `AppDeviceTest` on the emulator, where a test costs 6 to 10 s
+  (docs/android.md#where-a-ui-test-runs). Type with `enterText`. Don't assume a control is on
+  screen: phone and tablet lay out the sheet differently (#115); tap panel controls with `tap`,
+  which scrolls and opens the sheet first.
 
 ## Verifying changes
 
@@ -222,11 +224,13 @@ then every thread pays for reruns and a fix of its own.
 - Android app: the three Gradle tasks above are CI's `android` job, on every PR that changes the app.
   Don't queue them on this machine: push to your PR (a draft PR if it isn't ready) and read
   CI's result; use `core-test.sh` for `core/` while you work. Run Gradle here only to debug
-  a failure CI reported, and then only that task or test class. Then the UI tests on a
-  phone-sized and a wide device. Check CI screenshots and the paired debug APKs first.
-  Use the Android UI workflow's `test` input for a class or method (docs/android.md).
-  CI runs them on a managed phone emulator when `apps/android` changes, once the PR has the
-  `ready-to-merge` label ([Merging](#merging)), and on main on a tablet too. For a wide layout run both on your branch before merging
+  a failure CI reported or a UI test you are writing, and then only that task or test class.
+  The UI tests on the JVM are part of that job, at a phone's and a tablet's width; its
+  `android-ui-screens` artifact has the layouts: look there first. The few that need a device
+  (docs/android.md#where-a-ui-test-runs) run on a managed phone emulator when `apps/android`
+  changes, once the PR has the `ready-to-merge` label ([Merging](#merging)), and on main on a
+  tablet too; use the Android UI workflow's `test` input for a class or method. For the map on
+  a wide screen run both on your branch before merging
   (`gh workflow run android-ui.yml --ref <branch>`); on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.

@@ -1,6 +1,7 @@
 package org.openwebmap.app
 
 import android.content.Context
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -22,8 +23,11 @@ val TRAM_STOP = LngLat(6.9399481, 50.9361799)
  * from the cathedral to Rudolfplatz.
  */
 class FakeHttp(private val context: Context) : Http {
+    // (on the JVM the tests' assets are files, not in the app's)
     private fun fixture(name: String) =
-        context.assets.open("fixtures/$name").bufferedReader().use { it.readText() }
+        listOf("src/androidTest/assets", "src/test/resources").map { java.io.File("$it/fixtures/$name") }
+            .firstOrNull(java.io.File::isFile)?.readText()
+            ?: context.assets.open("fixtures/$name").bufferedReader().use { it.readText() }
 
     private val empty = """{"type":"FeatureCollection","features":[]}"""
 
@@ -328,7 +332,8 @@ class FakeHttp(private val context: Context) : Http {
 /** A phone with location access; `null`: one without a fix. */
 class FakeLocation(at: LngLat?) : LocationProvider {
     private val fix = at?.let { Fix(it, speedMps = 0.0, accuracyM = 5.0) }
-    private val flow = MutableSharedFlow<Fix>(replay = 1).apply { fix?.let { tryEmit(it) } }
+    // (a test never waits for the app to take a position, as a satellite wouldn't)
+    private val flow = MutableSharedFlow<Fix>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST).apply { fix?.let { tryEmit(it) } }
     override val fixes: SharedFlow<Fix> = flow
     override val hasPermission = true
     override val isEnabled = true

@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.view.ViewGroup
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
@@ -57,8 +56,6 @@ import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
-import org.openwebmap.app.map.LAYER_EVENT_LINES
-import org.openwebmap.app.map.LAYER_EVENT_POINTS
 import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
@@ -66,6 +63,7 @@ import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.ui.Panel
 import org.openwebmap.app.ui.RouteLoad
 import android.net.Uri
+import android.util.Log
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -75,16 +73,16 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
@@ -92,24 +90,19 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
 import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.intent.IntentStubberRegistry
-import androidx.window.layout.FoldingFeature
-import androidx.window.layout.WindowInfoTracker
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -120,12 +113,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TestRule
 import org.junit.runner.RunWith
-import org.junit.runners.model.Statement
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
@@ -142,8 +132,9 @@ import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.data.ThemeChoice
-import org.openwebmap.app.ui.PaneLayout
-import org.openwebmap.app.ui.chooseLayout
+import org.openwebmap.app.uitest.JvmComposeRule
+import org.openwebmap.app.uitest.PICTURES
+import org.robolectric.shadows.ShadowLog
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -154,84 +145,28 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * The app's main journeys on a real device or emulator, with the server's answers from
- * recorded files (see `FakeHttp`), so they run anywhere: phones, tablets, foldables.
- *
- * Against a running stack instead (maps, live traffic and all):
- *   adb reverse tcp:8080 tcp:8080
- *   ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.owmLive=true
+ * The app's main journeys, on the JVM (Robolectric): its real screens, view models and services,
+ * with the server's answers from recorded files (see `FakeHttp`) and a map that has a camera but
+ * draws nothing (uitest/FakeMapLibre.kt). A test that needs what the map draws, a keyboard or
+ * Android itself belongs in `AppDeviceTest` (docs/android.md#where-a-ui-test-runs).
  */
 @RunWith(AndroidJUnit4::class)
-class AppFlowTest {
-    // the v2 rule: the screens' coroutines run on the main thread, as in the app (docs/android.md)
+open class AppFlowTest : AppTest() {
     @get:Rule(order = 2)
-    val compose = createEmptyComposeRule()
+    override val compose = JvmComposeRule(createEmptyComposeRule())
 
-    // no keyboard opens and moves the screen under a tap, except in the keyboard's own tests
-    @get:Rule(order = 1)
-    val keyboard = KeyboardRule()
+    // on the app's clock, like everything else: a test sees the same on a busy computer
+    override val compute = Dispatchers.Main
 
-    private val app: OwmApp get() = ApplicationProvider.getApplicationContext()
-    private val live = InstrumentationRegistry.getArguments().getString("owmLive") == "true"
-    private var scenario: ActivityScenario<MainActivity>? = null
+    // (the map is blank)
+    override val screens = File(PICTURES, javaClass.simpleName)
 
-    @Target(AnnotationTarget.FUNCTION)
-    private annotation class RecordedOnly(val reason: String)
-
-    // Skip before setUp clears app data and creates a client that can reach the live server.
-    @get:Rule(order = 0)
-    val serverMode = TestRule { test, description ->
-        object : Statement() {
-            override fun evaluate() {
-                val recorded = description.getAnnotation(RecordedOnly::class.java)
-                if (recorded != null) org.junit.Assume.assumeFalse(recorded.reason, live)
-                test.evaluate()
-            }
-        }
-    }
-
-    /** The system's back key or gesture, as the activity receives it. */
-    private fun pressBack() {
-        scenario!!.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.waitForIdle()
-    }
-
-    @Before
-    fun setUp() {
-        // An emulator (CI's) may show "System UI isn't responding", mostly when freshly booted. That
-        // dialog keeps the window focus, and Android refuses a tap injected into it: closed with its
-        // own button, as a user would, which also restarts System UI. Not with `am broadcast` and
-        // CLOSE_SYSTEM_DIALOGS: Android 11's dialog doesn't listen to it, and the command waits for
-        // every receiver, so a System UI that hangs held up each test for three minutes.
-        InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow
-            ?.findAccessibilityNodeInfosByViewId("android:id/aerr_close")
-            ?.firstOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        // every test starts as a fresh install
-        app.getSharedPreferences("settings", 0).edit().clear().commit()
-        File(app.filesDir, "places.json").delete()
-        // … with a connection and no region on the phone, whatever the device has of either
-        val regions = File(app.cacheDir, "offline-test").apply { deleteRecursively() }
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            app.containerOverride = AppContainer(
-                app,
-                httpOverride = if (live) null else FakeHttp(InstrumentationRegistry.getInstrumentation().context),
-                locationOverride = FakeLocation(COLOGNE),
-                onlineOverride = true,
-                offlineDirOverride = regions,
-            ).also {
-                it.simulationSpeedup = 40.0
-                it.askForNotifications = false
-                // the recorded departure board is of that evening (17:50 to 17:54 UTC)
-                if (!live) it.clock = { java.time.Instant.parse("2026-11-20T17:45:00Z").toEpochMilli() }
-            }
-        }
-    }
-
+    /** What the app's coroutines throw is only logged (OwmApp's `unexpected`): it fails the test. */
     @After
-    fun tearDown() {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync { app.container.navigation.stop() }
-        scenario?.close()
-        app.containerOverride = null
+    fun nothingUnexpected() {
+        val errors = ShadowLog.getLogsForTag("OpenWebMap").filter { it.type == Log.ERROR }
+        errors.firstNotNullOfOrNull { it.throwable }?.let { throw AssertionError(errors.first().msg, it) }
+        assertEquals(emptyList<String>(), errors.map { it.msg })
     }
 
     @Test
@@ -289,11 +224,12 @@ class AppFlowTest {
 
     @Test
     fun settingsChangeTheAccentColour() {
+        // the light scheme, whatever the device's: the colours below are its
+        app.container.settings.update { it.copy(theme = ThemeChoice.LIGHT) }
         launch()
         compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
         waitForTag("settingsPanel")
-        // the light scheme, whatever the device's: the colours below are its
-        scrollToInSheet("theme:LIGHT").performClick()
+        // (not clicked: on the JVM a click's ripple stays and tints the colours)
         val radio = "theme:LIGHT"
         scrollToInSheet(radio).assertShows(Color(0xFF15803D))
 
@@ -357,107 +293,6 @@ class AppFlowTest {
         assertEquals("#%06X among $top".format(want and 0xFFFFFF), !not, found(seen))
     }
 
-    private fun launch(intent: Intent? = null) {
-        scenario = if (intent == null) ActivityScenario.launch(MainActivity::class.java) else ActivityScenario.launch(intent)
-        compose.waitUntil(15_000) { compose.onAllNodesWithTag("root").fetchSemanticsNodes().isNotEmpty() }
-    }
-
-    /*
-     * How the tests act on the screen. Three causes made them fail now and then, each on one
-     * test after another, so every test goes through these helpers rather than doing it by hand:
-     *
-     * - The keyboard: another app, which opened late and moved the screen under a tap. The tests
-     *   run with [NoKeyboard] (see [KeyboardRule]), except those marked [RealKeyboard].
-     * - The screen's size: on a phone the sheet clips what lies below its edge, so a control that
-     *   CI's phone shows can be out of reach on a taller one (#115). [tap] and [enterText] bring
-     *   the control into view first, wherever it is ([scrollToInSheet]).
-     * - Time: Compose's clock moves only while the test waits through Compose, so a
-     *   `Thread.sleep` stops the app's frames and effects (#277); MapLibre draws and moves its
-     *   camera in its own time. [settle] and [dotOnScreen] wait with Compose running.
-     */
-
-    /**
-     * Scrolls to a node in the panel and, when the phone's sheet at its middle stop cuts it off,
-     * opens the sheet all the way with its grip, as a user would. The sheet lays its content out
-     * at its own height and clips it, so `performScrollTo` alone can leave the node below the
-     * sheet's edge, where a click misses it (Sheet.kt).
-     */
-    private fun scrollToInSheet(tag: String): SemanticsNodeInteraction = scrollToInSheet(hasTestTag(tag), tag)
-
-    private fun scrollToInSheet(matcher: SemanticsMatcher, name: String = matcher.description): SemanticsNodeInteraction {
-        val node = compose.onNode(matcher).scrollIntoView()
-        if (!node.isDisplayed()) {
-            // (if the sheet is already fully open, its grip would fold it)
-            val expand = compose.onNodeWithContentDescription(app.getString(R.string.expandPanel))
-            if (expand.isDisplayed()) expand.performClick()
-            compose.waitUntil("$name visible in the panel", 5_000) { node.scrollIntoView().isDisplayed() }
-        }
-        return node.assertIsDisplayed()
-    }
-
-    /** `performScrollTo` where the node is in something that scrolls (it throws elsewhere). */
-    private fun SemanticsNodeInteraction.scrollIntoView(): SemanticsNodeInteraction {
-        var parent = fetchSemanticsNode().parent
-        while (parent != null) {
-            if (SemanticsActions.ScrollBy in parent.config) return performScrollTo()
-            parent = parent.parent
-        }
-        return this
-    }
-
-    /** Waits for a control, brings it into view ([scrollToInSheet]) and clicks it. */
-    private fun tap(tag: String) {
-        waitForTag(tag)
-        scrollToInSheet(tag).performClick()
-    }
-
-    private fun tap(matcher: SemanticsMatcher) {
-        compose.waitUntil("${matcher.description} shown", 20_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
-        scrollToInSheet(matcher).performClick()
-    }
-
-    /** Types into a text field, brought into view first; [replace] its text instead of adding to it. */
-    private fun enterText(tag: String, text: String, replace: Boolean = false) {
-        waitForTag(tag)
-        val field = scrollToInSheet(tag)
-        if (replace) field.performTextReplacement(text) else field.performTextInput(text)
-    }
-
-    /** Lets [ms] of real time pass with the app running (Compose's frames and effects too). */
-    private fun settle(ms: Long) {
-        val until = android.os.SystemClock.uptimeMillis() + ms
-        compose.waitUntil(ms + 10_000) { android.os.SystemClock.uptimeMillis() >= until }
-    }
-
-    private fun waitForTag(tag: String, timeoutMs: Long = 20_000) =
-        compose.waitUntil(timeoutMs) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
-
-    private fun waitForText(text: String, timeoutMs: Long = 20_000) =
-        compose.waitUntil(timeoutMs) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
-
-    /** Types into the search box and opens the first result named like the query. */
-    private fun searchAndChoose(query: String, result: Int = 1, fromHome: Boolean = true) {
-        if (fromHome) compose.onNodeWithTag("searchBar").performClick()
-        enterText("searchField", query)
-        waitForText(query)
-        compose.waitUntil(20_000) {
-            compose.onAllNodesWithText(query, substring = true).fetchSemanticsNodes().size > result
-        }
-        // the matches below the text field (which holds the same text)
-        compose.onAllNodesWithText(query, substring = true)[result].performClick()
-    }
-
-    /**
-     * A user could tap the app's window now: it has the focus ([tapScreen] hands it the touch
-     * directly, so a keyboard or a system dialog over it wouldn't stop the tap) and no keyboard
-     * shrinks it.
-     */
-    private fun readyForTap(view: android.view.View): Boolean {
-        val insets = ViewCompat.getRootWindowInsets(view) ?: return false
-        val ime = WindowInsetsCompat.Type.ime()
-        return view.hasWindowFocus() && !insets.isVisible(ime) && insets.getInsets(ime).bottom == 0
-    }
-
     // Text input through Compose alone also works when Android would reject the soft keyboard.
     private fun assertKeyboardAllowed() {
         scenario!!.onActivity {
@@ -466,88 +301,7 @@ class AppFlowTest {
         }
     }
 
-    /**
-     * Where the map draws a feature of [layer] at [spot] on the screen, once it is drawn and
-     * the map has stopped moving there (the camera's target sits in the middle of what the panels
-     * and buttons leave of the map, not in the middle of the screen). A feature can be found
-     * during a camera animation too, and a tap at that point can land on bare map by the time
-     * Android delivers it: the point must stay put for a quarter of a second. Compose runs
-     * meanwhile, so the app's map effects keep going.
-     */
-    private fun dotOnScreen(
-        spot: org.maplibre.android.geometry.LatLng,
-        layer: String = "owm-air-stations",
-        clearOf: androidx.compose.ui.geometry.Rect? = null,
-    ): android.graphics.PointF {
-        var previous: android.graphics.PointF? = null
-        var since = 0L
-        var status = ""
-        try {
-            compose.waitUntil(15_000) {
-                val point = onMap { map, view ->
-                    if (!readyForTap(view)) {
-                        val ime = WindowInsetsCompat.Type.ime()
-                        val insets = ViewCompat.getRootWindowInsets(view)
-                        status = "focus=${view.hasWindowFocus()}, keyboard=${insets?.isVisible(ime)}, inset=${insets?.getInsets(ime)?.bottom}"
-                        return@onMap null
-                    }
-                    val p = map.projection.toScreenLocation(spot)
-                    status = "no feature at $p"
-                    if (map.queryRenderedFeatures(p, layer).isEmpty()) return@onMap null
-                    val onScreen = IntArray(2).also(view::getLocationOnScreen)
-                    val at = android.graphics.PointF(p.x + onScreen[0], p.y + onScreen[1])
-                    if (clearOf != null && clearOf.contains(Offset(at.x, at.y))) {
-                        // Move a covered dot out from under the banner.
-                        status = "covered at $at"
-                        map.scrollBy(view.width / 3f - p.x, view.height / 3f - p.y)
-                        return@onMap null
-                    }
-                    status = "still moving at $at"
-                    at
-                }
-                val now = android.os.SystemClock.uptimeMillis()
-                val last = previous
-                if (point == null || last == null || abs(point.x - last.x) >= 1 || abs(point.y - last.y) >= 1) {
-                    previous = point
-                    since = now
-                    false
-                } else {
-                    now - since >= 250
-                }
-            }
-        } catch (e: ComposeTimeoutException) {
-            throw IllegalStateException("the dot of $layer never settled on the map ($status)", e)
-        }
-        return previous!!
-    }
-
-    /**
-     * A finger's tap at a point of the screen, handed to the activity's window. The finger goes
-     * down and up in one go on the main thread.
-     * `sendPointerSync` first waits until no window is animating, another app's included, and the
-     * touch keeps the time from before that wait: once it is older than the long-press timeout,
-     * Android takes the tap for a long press.
-     */
-    private fun tapScreen(p: android.graphics.PointF) {
-        scenario!!.onActivity { activity ->
-            val window = IntArray(2).also(activity.window.decorView::getLocationOnScreen)
-            val t = android.os.SystemClock.uptimeMillis()
-            for ((action, time) in listOf(android.view.MotionEvent.ACTION_DOWN to t, android.view.MotionEvent.ACTION_UP to t + 50)) {
-                val e = android.view.MotionEvent.obtain(t, time, action, p.x - window[0], p.y - window[1], 0)
-                e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-                activity.dispatchTouchEvent(e)
-                e.recycle()
-            }
-        }
-    }
-
-    /** How many nodes carry the tag, also inside buttons (which read as one node otherwise). */
-    private fun shown(tag: String) = compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
-
-    private fun fakeHttp() = app.container.http as FakeHttp
-
     @Test
-    @RecordedOnly("uses a place with a match beyond the three-review preview")
     fun searchReviewsBySubject() {
         fakeHttp().reviews = """
             {"count":4,"average":75,"source":"Mangrove Reviews","license":"CC BY 4.0","reviews":[
@@ -586,7 +340,6 @@ class AppFlowTest {
 
     @Test
     fun searchKeepsFocusWhenResultsArriveAndLetsYouClearTheField() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()
         compose.onNodeWithTag("searchBar").performClick()
         enterText("searchField", "tram")
@@ -603,7 +356,6 @@ class AppFlowTest {
 
     @Test
     fun aBetterResultArrivingAboveTheOnesShownIsInSight() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()
         compose.onNodeWithTag("searchBar").performClick()
         enterText("searchField", "Marie")
@@ -617,7 +369,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("the recorded car trip takes 402 seconds")
     fun placeTimeUsesOneRequestedRouteAndExpiresWhenThePhoneMoves() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -639,7 +390,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("the recorded names")
     fun translatedPlaceCardShowsTheLocalNameWithTheTitle() {
         launch()
         searchAndChoose("Berlin Zoo")
@@ -656,9 +406,7 @@ class AppFlowTest {
         val dir = File(app.cacheDir, "region-search").apply { mkdirs() }
         val region = OfflineRegion("tuebingen", "Tübingen", listOf(9.0, 48.5, 9.1, 48.6), 5, 7, "1")
         val index = File(dir, "${region.files}.search.sqlite")
-        instrumentation.context.assets.open("fixtures/offline/tuebingen-mitte.search.sqlite").use { input ->
-            index.outputStream().use { input.copyTo(it) }
-        }
+        File("src/test/resources/fixtures/offline/tuebingen-mitte.search.sqlite").copyTo(index)
         File(dir, "${region.files}.pmtiles").writeText("map!!")
         File(dir, "${region.files}.routing.tar").writeText("routing")
         File(dir, "installed.json").writeText(encodeRegions(listOf(region.copy(searchBytes = index.length(), searchFormat = 2))))
@@ -730,7 +478,6 @@ class AppFlowTest {
 
     @Test
     fun seasonalHoursShowTheStatusAndOpenTheWeekOnThePlaceCard() {
-        org.junit.Assume.assumeFalse("recorded Berlin Zoo hours", live)
         launch()
         val model = vm()
         val hours = "Oct 28-Feb 25 Mo-Su,PH 09:00-16:30; Feb 26-Mar 24 Mo-Su,PH 09:00-18:00; " +
@@ -745,67 +492,6 @@ class AppFlowTest {
         saveScreen("seasonal-hours")
         tap(hasText("Oct 28-Feb 25", substring = true))
         waitForTag("weekHours")
-    }
-
-    /** Failed 9 of 10 times on the Android 11 phone before `closeStrayKeyboard` (MainActivity). */
-    @Test
-    @RealKeyboard("a keyboard that comes up after the search field has gone")
-    fun aKeyboardSlowerThanThePickDoesNotStayOverThePlaceCard() {
-        val dom = Place("node/2", "Kölner Dom", LngLat(6.9583, 50.9413))
-        app.container.places.update { it.copy(recent = listOf(dom)) }
-        launch()
-        compose.onNodeWithTag("searchBar").performClick()
-        waitForText(dom.name)
-        compose.onNodeWithText(dom.name).performClick()
-        waitForTag("directionsButton")
-        // the keyboard, asked for by the search field that has gone, comes up about now, if at all
-        settle(3_000)
-        compose.waitUntil("no keyboard over the place card", 5_000) {
-            var up = true
-            scenario!!.onActivity {
-                up = ViewCompat.getRootWindowInsets(it.window.decorView)!!.isVisible(WindowInsetsCompat.Type.ime())
-            }
-            !up
-        }
-    }
-
-    /**
-     * The search field's keyboard, slow to come and go (Gboard on CI's Android 11 phone), can open
-     * again when guidance starts (the window shows over the lock screen then): the app closes it,
-     * the map stays free. The taps go through semantics: a keyboard's window over Start would take
-     * a touch, and where it is isn't what this test is about.
-     */
-    @Test
-    @RealKeyboard("a keyboard left over from search when guidance starts")
-    fun aKeyboardLeftFromSearchIsGoneOnceGuidanceStarts() {
-        app.container.settings.update { it.copy(simulate = true) }
-        launch()
-        searchAndChoose("Rudolfplatz")
-        waitForTag("directionsButton")
-        compose.onNodeWithTag("directionsButton").performSemanticsAction(SemanticsActions.OnClick)
-        waitForTag("route-0")
-        // the route's preview has no text field: no keyboard over it
-        waitForNoKeyboard("the route", 20_000)
-        compose.onNodeWithTag("startButton").performSemanticsAction(SemanticsActions.OnClick)
-        waitForTag("navFooter")
-        assertNotNull(app.container.navigation.state.value)
-        waitForNoKeyboard("the guidance", 5_000)
-    }
-
-    /**
-     * Waits until the window has the input and no keyboard, for half a second (a hide and a late
-     * show can leave a single frame between them).
-     */
-    private fun waitForNoKeyboard(over: String, timeoutMs: Long) {
-        lateinit var root: android.view.View
-        scenario!!.onActivity { root = it.window.decorView }
-        var freeSince: Long? = null
-        compose.waitUntil("no keyboard over $over", timeoutMs) {
-            val now = android.os.SystemClock.uptimeMillis()
-            if (!compose.runOnUiThread { readyForTap(root) }) freeSince = null
-            else if (freeSince == null) freeSince = now
-            freeSince?.let { now - it >= 500 } == true
-        }
     }
 
     @Test
@@ -844,42 +530,8 @@ class AppFlowTest {
         compose.waitUntil(5_000) { app.container.places.places.value.recent == listOf(dom) }
     }
 
-    /** Keep the phone and tablet layouts in the managed devices' test reports. */
-    private fun saveScreen(name: String) {
-        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        val screen = settledScreen(name) { compose.onNodeWithTag("root").captureToImage().asAndroidBitmap() }
-        File(dir).mkdirs()
-        File(dir, "$name.png").outputStream().use { screen.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
-    /**
-     * With the map's SurfaceView on it, captureToImage takes a screenshot of the display. Right
-     * after a launch that can still be the starting window, only the window's background colour,
-     * or its fade into the app, while the activity's semantics are all there and its clicks work.
-     * Capture until two in a row are the same and more than one colour.
-     */
-    private fun settledScreen(name: String, capture: () -> Bitmap): Bitmap {
-        var last: Bitmap? = null
-        lateinit var screen: Bitmap
-        compose.waitUntil("$name: the app settled on the display", 10_000) {
-            screen = capture().copy(Bitmap.Config.ARGB_8888, false)
-            val settled = !isBlank(screen) && last?.sameAs(screen) == true
-            last = screen
-            settled
-        }
-        return screen
-    }
-
-    /** One colour between the system bars (the 10 % at the top and bottom), as a starting window. */
-    private fun isBlank(screen: Bitmap): Boolean {
-        val top = screen.height / 10
-        val pixels = IntArray(screen.width * (screen.height - 2 * top))
-        screen.getPixels(pixels, 0, screen.width, 0, top, screen.width, screen.height - 2 * top)
-        return pixels.all { it == pixels[0] }
-    }
-
     /** Resize just this activity's map, with a status bar and three-button navigation. */
-    private fun resizeMap(width: Int, height: Int, fontScale: Float = 1f) {
+    private fun resizeMap(width: Int, height: Int, fontScale: Float = 1f, fold: Fold? = null) {
         val vm = vm()
         scenario!!.onActivity { activity ->
             activity.setContent {
@@ -898,7 +550,7 @@ class AppFlowTest {
                         // The inset override creates a new Android view with its own density.
                         CompositionLocalProvider(LocalDensity provides density) {
                             Box(Modifier.requiredSize(width.dp, height.dp)) {
-                                OwmTheme(ThemeChoice.LIGHT) { OwmScreen(vm, fold = null, requestLocation = {}) }
+                                OwmTheme(ThemeChoice.LIGHT) { OwmScreen(vm, fold = fold, requestLocation = {}) }
                             }
                         }
                     }
@@ -1051,7 +703,6 @@ class AppFlowTest {
 
     @Test
     fun theStartButtonHasItsFullHeightWhenTheRouteAppears() {
-        org.junit.Assume.assumeFalse("holds the router response", live)
         val held = kotlinx.coroutines.CompletableDeferred<Unit>()
         fakeHttp().routesHeld = held
         try {
@@ -1080,7 +731,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("recorded routes from Köln to Düsseldorf")
     fun mapTimesShowBothChoicesAndSelectTheOtherRoute() {
         fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
         launch()
@@ -1154,7 +804,6 @@ class AppFlowTest {
 
     @Test
     fun directionsCanStartWhileLabelsLoadAndTheComparisonKeepsTheSelectedEvRoute() {
-        org.junit.Assume.assumeFalse("holds optional router responses", live)
         app.container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }
         val labels = kotlinx.coroutines.CompletableDeferred<Unit>()
         fakeHttp().labelsHeld = labels
@@ -1187,7 +836,6 @@ class AppFlowTest {
 
     @Test
     fun aPhonePreviewKeepsItsDetailsWhenAndroidAutoStartsAndEndsAnotherTrip() {
-        org.junit.Assume.assumeFalse("holds optional router responses", live)
         val options = RouteOptions()
         val stops = listOf(
             Place("start", "Köln", COLOGNE, isMyLocation = true),
@@ -1230,7 +878,6 @@ class AppFlowTest {
 
     @Test
     fun startingNavigationCancelsTheOutstandingRoadLabels() {
-        org.junit.Assume.assumeFalse("holds optional router responses", live)
         app.container.settings.update { it.copy(simulate = true) }
         val http = fakeHttp()
         val labels = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -1259,7 +906,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("holds the speed limits of the recorded drive to Düsseldorf")
     fun theSignAppearsAfterStartWithoutWaitingForAnotherPosition() {
         val limits = kotlinx.coroutines.CompletableDeferred<Unit>()
         fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
@@ -1280,18 +926,7 @@ class AppFlowTest {
         assertEquals(at, app.container.navigation.state.value?.fix?.lngLat)
     }
 
-    private fun startGuidanceFromSearch() {
-        searchAndChoose("Rudolfplatz")
-        tap("directionsButton")
-        waitForTag("route-0")
-        // (a keyboard left over from search: aKeyboardLeftFromSearchIsGoneOnceGuidanceStarts)
-        scrollToInSheet("startButton").assertIsEnabled().performClick()
-        compose.runOnIdle { assertNotNull("Start should begin guidance", app.container.navigation.state.value) }
-        waitForTag("navFooter")
-    }
-
     @Test
-    @RecordedOnly("uses the recorded drive via Köln Hbf")
     fun searchingDuringGuidanceKeepsTheDriveUntilAddStopAndClosesWhenMoving() {
         launch()
         val navigation = app.container.navigation
@@ -1350,7 +985,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("moves the GPS fix along the recorded route")
     fun northUpFollowsTheDriveAgainAfterRecentring() {
         launch()
         compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
@@ -1435,7 +1069,6 @@ class AppFlowTest {
     fun resizingDuringGuidanceUpdatesTheCameraEvenWhenTheSidePanelStaysTheSame() {
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605")).setClass(app, MainActivity::class.java))
         val dp = compose.onNodeWithTag("root").fetchSemanticsNode().layoutInfo.density.density
-        org.junit.Assume.assumeFalse("a hinge sets its own panel size", currentFold(dp)?.separating == true)
         waitForTag("route-0")
         compose.onNodeWithTag("startButton").performClick()
         waitForTag("navFooter")
@@ -1458,72 +1091,6 @@ class AppFlowTest {
 
         // Top padding takes 30% of the free height, so a 200 dp shorter window needs 60 dp less.
         assertEquals(60.0 * dp, topPadding(460) - topPadding(260), 1.0)
-    }
-
-    @Test
-    @RecordedOnly("injects a closure on the recorded route")
-    fun aClosureTappedWhileNavigatingShowsItsCardOverTheMap() {
-        // a closure on the road ahead: 80 m along the recorded route (the answer to any route)
-        val route = runBlocking {
-            app.container.router.routes(listOf(COLOGNE, TRAM_STOP), TravelMode.CAR, RouteOptions()).first()
-        }
-        var along = 0.0
-        val ahead = route.shape.zipWithNext().first { (a, b) -> along += distanceM(a, b); along >= 80.0 }.second
-        fakeHttp().trafficEvents =
-            """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[${ahead.lon},${ahead.lat}]},""" +
-            """"properties":{"id":"test-closure","source":"autobahn","kind":"closure","title":"Road closed","road":"Trankgasse",""" +
-            """"description":["Bridge inspection, both directions"]}}]}"""
-        launch()
-        startGuidanceFromSearch()
-        val vm = vm()
-        compose.waitUntil(20_000) { vm.events.value.any { it.id == "test-closure" } }
-        // The same closure was already drawn on the flat route preview. Wait
-        // for the navigation camera at the stationary fake GPS fix.
-        compose.waitUntil(15_000) {
-            onMap { map, _ -> map.cameraPosition.let { it.tilt >= 49.9 && it.zoom >= 16.9 } }
-        }
-
-        // its dot on the map (moved out from under the turn's banner if it is there)
-        val spot = org.maplibre.android.geometry.LatLng(ahead.lat, ahead.lon)
-        val banner = compose.onNodeWithTag("navBanner").fetchSemanticsNode().boundsInWindow
-        val firstTap = dotOnScreen(spot, "owm-event-points", clearOf = banner)
-        scenario!!.onActivity {
-            assertEquals(false, ViewCompat.getRootWindowInsets(it.window.decorView)?.isVisible(WindowInsetsCompat.Type.ime()))
-        }
-        tapScreen(firstTap)
-        waitForTag("navEventCard", 5_000)
-        // the report in full, loaded for the card
-        waitForText("Bridge inspection, both directions", 5_000)
-        // a card over the map: not a panel, which navigating doesn't show
-        assertFalse(Panel.EVENT in vm.ui.value.stack)
-        assertEquals(0, shown("eventPanel"))
-        assertNotNull(app.container.navigation.state.value)
-
-        // its × closes it
-        compose.onNodeWithTag("navEventClose").performClick()
-        compose.waitUntil(5_000) { shown("navEventCard") == 0 }
-
-        // and so does a tap on the map beside the dot
-        val dot = dotOnScreen(spot, "owm-event-points", clearOf = banner)
-        tapScreen(dot)
-        waitForTag("navEventCard", 5_000)
-        // The brief card grows up over the map as the details arrive. Measure the
-        // actual gap after that update and after the double-tap window has closed.
-        compose.waitUntil(5_000) { vm.ui.value.navEventLoad == org.openwebmap.app.ui.Load.DONE }
-        settle(android.view.ViewConfiguration.getDoubleTapTimeout() + 200L)
-        val card = compose.onNodeWithTag("navEventCard").fetchSemanticsNode().boundsInWindow
-        val turn = compose.onNodeWithTag("navBanner").fetchSemanticsNode().boundsInWindow
-        // Toward the middle so the tap stays on even a narrow phone. On a side
-        // layout the dot can be beside both panels already.
-        val metrics = app.resources.displayMetrics
-        val step = 120 * metrics.density * (if (dot.x < metrics.widthPixels / 2f) 1 else -1)
-        val y = if (turn.bottom < card.top) (turn.bottom + card.top) / 2f else dot.y
-        val beside = android.graphics.PointF(dot.x + step, y)
-        assertFalse(card.contains(Offset(beside.x, beside.y)))
-        assertFalse(turn.contains(Offset(beside.x, beside.y)))
-        tapScreen(beside)
-        compose.waitUntil(5_000) { shown("navEventCard") == 0 }
-        assertNotNull(app.container.navigation.state.value)
     }
 
     @Test
@@ -1567,24 +1134,6 @@ class AppFlowTest {
     }
 
     @Test
-    fun turningTheDeviceAndRecreatingTheActivityKeepTheRoute() {
-        launch()
-        searchAndChoose("Rudolfplatz")
-        tap("directionsButton")
-        waitForTag("route-0")
-        // large screens may ignore the request (Android 16+); the route must be there either way
-        scenario!!.onActivity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-        compose.waitForIdle()
-        waitForTag("route-0")
-        scenario!!.onActivity { it.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
-        compose.waitForIdle()
-        waitForTag("route-0")
-        // and when Android recreates the activity (language, dark mode)
-        scenario!!.recreate()
-        waitForTag("route-0")
-    }
-
-    @Test
     fun backLeavesOnePanelAtATime() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -1615,17 +1164,6 @@ class AppFlowTest {
     }
 
     @Test
-    fun aCategoryListsPlacesNearby() {
-        launch()
-        // the map tells the app where it looks once it has drawn
-        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
-        tapShortcut(hasText(app.getString(R.string.fuel)))
-        waitForTag("categoryResults")
-        compose.waitUntil(20_000) { compose.onAllNodesWithTag("categoryResults").fetchSemanticsNodes().first().children.isNotEmpty() }
-    }
-
-    @Test
-    @RecordedOnly("holds the fake car park's occupancy chart")
     fun carParksShowTheirFreeSpacesInTheListAndOnTheCard() {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
@@ -1663,7 +1201,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("the fuel report must only go to the fake server")
     fun gasStationsShowTheirPricesAndTakeAReport() {
         launch()
         compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
@@ -1695,7 +1232,6 @@ class AppFlowTest {
 
     @Test
     fun fuelReportKeepsThePriceInView() {
-        org.junit.Assume.assumeFalse("the recorded station", live)
         launch()
         val station = Place("way/196328598", "Total", LngLat(6.96215, 50.93139), category = "amenity=fuel")
         val model = vm()
@@ -1760,7 +1296,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("the fake supermarkets and their opening hours")
     fun openNowLooksFurtherWhenTheNearbyPlacesAreAllClosed() {
         launch()
         // around a place: 3 km first (around the view it depends on the zoom)
@@ -1780,7 +1315,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("the lunch restaurants and overnight takeaway")
     fun nearbyAtThreeOnSundayFindsAnOvernightPlaceAndClearsBackToAll() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -1841,57 +1375,7 @@ class AppFlowTest {
     }
 
     @Test
-    fun tappingTheBlueDotSharesOnlyTheFixAtTheTap() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
-        app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 15.0)) }
-        launch()
-        val dot = dotOnScreen(org.maplibre.android.geometry.LatLng(COLOGNE.lat, COLOGNE.lon), "owm-me-dot")
-        val phone = app.container.location as FakeLocation
-        // A small movement within the dot's accuracy: share the raw fix, not the steadied dot.
-        runBlocking { phone.moveTo(LngLat(6.958321, 50.941312)) }
-        tapScreen(dot)
-        waitForText("50.941312, 6.958321")
-        val lookup = app.getString(R.string.lookupLocationAddress)
-        waitForText(lookup)
-        assertTrue(fakeHttp().reverseAsked.isEmpty())
-        compose.onNodeWithTag("placePanel").assertDoesNotExist()
-
-        runBlocking { phone.moveTo(TRAM_STOP) }
-        compose.onNodeWithText(lookup).performScrollTo().performClick()
-        waitForText("Domkloster 4")
-        val query = fakeHttp().reverseAsked.single()
-        assertEquals("6.958321", query["lon"])
-        assertEquals("50.941312", query["lat"])
-        saveScreen("location-snapshot")
-
-        // Intercept the chooser without handing the position to another app.
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val monitor = object : Instrumentation.ActivityMonitor() {
-            var send: Intent? = null
-            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
-                if (intent.action != Intent.ACTION_CHOOSER) return null
-                send = androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
-                return Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null)
-            }
-        }
-        instrumentation.addMonitor(monitor)
-        try {
-            compose.onNodeWithText(app.getString(R.string.shareLocationOnce)).performScrollTo().performClick()
-            compose.waitForIdle()
-            assertEquals(Intent.ACTION_SEND, monitor.send?.action)
-            assertEquals("${app.container.settings.serverUrl}/?place=6.958321,50.941312", monitor.send?.getStringExtra(Intent.EXTRA_TEXT))
-        } finally {
-            instrumentation.removeMonitor(monitor)
-        }
-        assertNull(app.container.live.state.value)
-        compose.onNodeWithText(app.getString(R.string.liveShare)).performScrollTo().performClick()
-        waitForTag("liveStart")
-        assertNull(app.container.live.state.value)
-    }
-
-    @Test
     fun anEndedLiveShareCanBeSharedAgain() {
-        org.junit.Assume.assumeFalse("the fake relay", live)
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -1928,7 +1412,6 @@ class AppFlowTest {
 
     @Test
     fun aWatchedLiveShareIsNotWhereTheNearbyListLooks() {
-        org.junit.Assume.assumeFalse("the fake relay", live)
         launch()
         restaurantsWhileWatchingBerlin(vm())
         // around the phone (in Cologne), not the sharer: the server isn't told where they are
@@ -1941,7 +1424,6 @@ class AppFlowTest {
 
     @Test
     fun withoutAPositionAWatchedLiveShareGetsNoNearbyList() {
-        org.junit.Assume.assumeFalse("the fake relay", live)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             app.containerOverride = AppContainer(
                 app,
@@ -1983,7 +1465,6 @@ class AppFlowTest {
 
     @Test
     fun aLiveLinkThatStartedTheAppLeavesTheSharersAreaOnClosing() {
-        org.junit.Assume.assumeFalse("the fake relay", live)
         // the map was last in Cologne; the sharer is in Munich
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
         val munich = LngLat(11.5755, 48.1374)
@@ -2022,7 +1503,6 @@ class AppFlowTest {
 
     @Test
     fun navigateToWordsWhileWatchingALiveShareDoesNotSearchAroundTheSharer() {
-        org.junit.Assume.assumeFalse("the fake relay", live)
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -2262,7 +1742,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("reads the fake router's requests")
     fun routeShortcutUsesTheCurrentLocationAndThePinnedMode() {
         val here = Place("here", "Your location", COLOGNE, isMyLocation = true)
         val to = Place("to", "Rudolfplatz", LngLat(6.9399, 50.9362))
@@ -2339,7 +1818,6 @@ class AppFlowTest {
 
     @Test
     fun refreshUsesANewPositionAndKeepsTheRestOfTheTrip() {
-        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         val trip = "http://localhost:8080/?dir=;6.95,50.94;6.9399,50.9362&names=|Neumarkt|Rudolfplatz" +
             "&mode=auto&avoid=tolls&at=2030-07-12T08:30:00Z&arrive=1"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
@@ -2349,11 +1827,7 @@ class AppFlowTest {
         assertTrue("6.9583" in original && "\"use_tolls\":0.0" in original && "\"type\":2" in original)
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
         refresh.assertIsDisplayed()
-        InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { dir ->
-            File(dir).mkdirs()
-            val panel = compose.onNodeWithTag("directionsPanel").captureToImage().asAndroidBitmap()
-            File(dir, "refresh-route.png").outputStream().use { panel.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        }
+        saveScreen("refresh-route")
 
         // Even a fix young enough to start a trip predates the tap. Wait for the next one.
         val phone = app.container.location as FakeLocation
@@ -2381,7 +1855,6 @@ class AppFlowTest {
 
     @Test
     fun changingARouteOptionKeepsTheRoutesOnTheScreenUntilTheNewOnesAreThere() {
-        org.junit.Assume.assumeFalse("needs the slow fake router", live)
         launch()
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
@@ -2406,7 +1879,6 @@ class AppFlowTest {
 
     @Test
     fun aPersonalWalkingSpeedIsSavedAndSentToTheRouter() {
-        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
@@ -2423,7 +1895,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("uses the recorded Cologne to Düsseldorf drive")
     fun carEngineChangesTheEstimateAndOnlyElectricShowsChargingStops() {
         fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
         launch()
@@ -2457,7 +1928,6 @@ class AppFlowTest {
 
     @Test
     fun switchingFromAFuelSavingCarToAMopedKeepsTheMopedSpeed() {
-        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
@@ -2477,7 +1947,6 @@ class AppFlowTest {
 
     @Test
     fun aHikeAsksForMountainPathsUpToItsLimit() {
-        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
@@ -2497,7 +1966,6 @@ class AppFlowTest {
 
     @Test
     fun aBikeTripByJunctionNumbers() {
-        org.junit.Assume.assumeFalse("uses the fake junction network", live)
         val trip = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&names=Dom%7CRudolfplatz&mode=bicycle"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
         waitForTag("route-0")
@@ -2516,7 +1984,6 @@ class AppFlowTest {
 
     @Test
     fun anOutingPlansTheWayThereAndBackByPublicTransportOrByCar() {
-        org.junit.Assume.assumeFalse("reads the fake server's requests", live)
         launch()
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
@@ -2538,7 +2005,6 @@ class AppFlowTest {
 
     @Test
     fun aSummitsCardDesignsATourThatBecomesAHikeWithAnOuting() {
-        org.junit.Assume.assumeFalse("reads the fake server's answers", live)
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -2558,7 +2024,6 @@ class AppFlowTest {
 
     @Test
     fun theHikesChipListsStagesAndOneBecomesAHikeAlongTheRouteWithAnOuting() {
-        org.junit.Assume.assumeFalse("reads the fake server's answers", live)
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -2583,7 +2048,6 @@ class AppFlowTest {
 
     @Test
     fun aStopOnTheWayIsAskedOfTheRouterAndCanBeTakenOutAgain() {
-        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
@@ -2607,7 +2071,6 @@ class AppFlowTest {
 
     @Test
     fun aDestinationPinMovedOnTheMapIsWhereTheRouteGoes() {
-        org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -2635,7 +2098,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("holds the bike estimate while comparing the other modes")
     fun drivingTimeAppearsWhileTheBikeIsPendingWithoutMovingTheTabs() {
         val routes = kotlinx.coroutines.CompletableDeferred<Unit>()
         val bike = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -2672,7 +2134,6 @@ class AppFlowTest {
 
     @Test
     fun theOtherModesTimesComeBackForTheSameTripAfterHome() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -2689,7 +2150,6 @@ class AppFlowTest {
 
     @Test
     fun theDestinationMovesUpByItsHandlesMenuAndByDragging() {
-        org.junit.Assume.assumeFalse("the recorded places", live)
         launch()
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
@@ -2719,15 +2179,8 @@ class AppFlowTest {
         compose.waitUntil(5_000) { vm().ui.value.from?.id == destination && vm().ui.value.via.singleOrNull()?.id == stop }
     }
 
-    private fun vm(): AppViewModel {
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
-        return vm
-    }
-
     @Test
     fun switchingDeparturesReplacesTheWalkAndRideTogether() {
-        org.junit.Assume.assumeFalse("the recorded connections", live)
         fakeHttp().transitPlan = "transit-berlin.json"
         launch()
         searchAndChoose("Rudolfplatz")
@@ -2758,7 +2211,6 @@ class AppFlowTest {
 
     @Test
     fun publicTransportListsConnectionsAndOpensOne() {
-        org.junit.Assume.assumeFalse("the recorded connections", live)
         launch()
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
@@ -2827,7 +2279,6 @@ class AppFlowTest {
     }
 
     @Test
-    @RecordedOnly("the zoo and its mapped facilities")
     fun zooCardOpensAnAccessibleToiletWithoutPromisingFullAccessToTheZoo() {
         launch()
         val zoo = Place(
@@ -2849,7 +2300,6 @@ class AppFlowTest {
 
     @Test
     fun aStopsCardShowsItsDeparturesAndAPlacesCardWhatIsKnownAboutIt() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()
         // "tram" finds the tram stop Rudolfplatz (and nothing else)
         compose.onNodeWithTag("searchBar").performClick()
@@ -2889,9 +2339,8 @@ class AppFlowTest {
     @Test
     @RecordedOnly("holds the places response while a downloaded article is on screen")
     fun aDownloadedExcerptIsLabelledAndStaysAboveTheIncomingPhoto() {
-        val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val dir = File(app.cacheDir, "offline-card-test").apply { mkdirs() }
-        val index = assets.open("fixtures/offline/tuebingen-mitte.search.sqlite").use { it.readBytes() }
+        val index = File("src/test/resources/fixtures/offline/tuebingen-mitte.search.sqlite").readBytes()
         val region = OfflineRegion(
             "tuebingen", "Tübingen", listOf(9.045, 48.515, 9.065, 48.525), 5, 7, "20261202T095029Zee59f09b",
             searchBytes = index.size.toLong(), searchFormat = org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT,
@@ -2935,7 +2384,7 @@ class AppFlowTest {
         assertTrue(text.contains("Tübingen"))
         tap(hasText(text))
         val expandedHeight = compose.onNodeWithText(text).fetchSemanticsNode().size.height
-        val answer = org.json.JSONObject(assets.open("fixtures/place-media.json").bufferedReader().use { it.readText() })
+        val answer = org.json.JSONObject(File("src/androidTest/assets/fixtures/place-media.json").readText())
         answer.getJSONObject("description").put("text", "Updated article. $text").put("url", "https://en.wikipedia.org/wiki/Stiftskirche")
         replies.trySend(HttpResponse(200, answer.toString())).getOrThrow()
         waitForText("Updated article.")
@@ -2962,7 +2411,6 @@ class AppFlowTest {
 
     @Test
     fun aStopTappedOnTheMapGetsItsDeparturesOnceItIsKnownToBeOne() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
         val gallery = kotlinx.coroutines.CompletableDeferred<Unit>()
         fakeHttp().galleryHeld = gallery
         launch()
@@ -2992,7 +2440,6 @@ class AppFlowTest {
 
     @Test
     fun streetPhotoHintsLeaveTheReachableAreaClear() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
         launch()
         lateinit var vm: AppViewModel
@@ -3042,7 +2489,6 @@ class AppFlowTest {
 
     @Test
     fun aPlacesReachableAreaAndADistanceMeasuredFromAPin() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -3081,67 +2527,7 @@ class AppFlowTest {
     }
 
     @Test
-    fun terrainAnd3dOpenTheViewerWhileBrowsing() {
-        launch()
-        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
-        tap("layerTerrain")
-        tap("layer3d")
-        waitForTag("terrainViewer")
-    }
-
-    @Test
-    fun satelliteTerrainOpensWithLiveElevationAndImageryCredits() {
-        org.junit.Assume.assumeTrue(live)
-        app.container.settings.update { it.copy(camera = Triple(11.10, 47.482, 13.0), showTraffic = false) }
-        launch()
-        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
-        for (tag in listOf("layerSatellite", "layerTerrain", "layer3d")) {
-            tap(tag)
-        }
-        waitForTag("terrainViewer")
-        waitForTag("terrainCredit", 25_000)
-        compose.onNodeWithTag("closeTerrain").performClick()
-        compose.onNodeWithTag("terrainViewer").assertDoesNotExist()
-    }
-
-    @Test
-    fun changingLayersWhileContoursLoadKeepsTheMapOpen() {
-        org.junit.Assume.assumeFalse("holds terrain requests", live)
-        app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 15.0)) }
-        launch()
-        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
-        tap("layerTerrain")
-
-        // Keep the contour tiles loading while the next switch replaces the style, then check
-        // the new style has contours too, and that turning them off ends every read.
-        val reads = java.util.concurrent.atomic.AtomicInteger()
-        fakeHttp().onTerrainRequest = {
-            reads.incrementAndGet()
-            try {
-                kotlinx.coroutines.awaitCancellation()
-            } finally {
-                reads.decrementAndGet()
-            }
-        }
-        var previous: org.maplibre.android.maps.Style? = null
-        for (tag in listOf("layerContours", "layerTransit", "layerHiking")) {
-            tap(tag)
-            compose.waitUntil(15_000) {
-                reads.get() > 0 && onMap { map, _ ->
-                    val style = map.style?.takeIf { it.isFullyLoaded && it !== previous }
-                    (style?.getSource("owm-contours") != null).also { if (it) previous = style }
-                }
-            }
-        }
-        tap("layerContours")
-        compose.waitUntil(15_000) { reads.get() == 0 }
-        Espresso.pressBack()
-        compose.onNodeWithContentDescription(app.getString(R.string.layers)).assertIsDisplayed()
-    }
-
-    @Test
     fun aMissingPlaceAddedAtAPinBecomesANoteWithSuggestedTags() {
-        org.junit.Assume.assumeFalse("the recorded answers: no note may reach OpenStreetMap", live)
         launch()
         val vm = vm()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onMapLongPress(LngLat(6.94, 50.94)) }
@@ -3197,109 +2583,7 @@ class AppFlowTest {
     }
 
     @Test
-    fun theAirQualityLayerShowsTheStationsAndWhatWasMeasuredAtOne() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
-        // About 20 dp from the blue dot: inside its tap tolerance but clear of the dot itself.
-        // Settings has already read the preferences in setUp. Update the running container.
-        app.container.settings.update { it.copy(camera = Triple(6.9576, 50.9473, 10.5)) }
-        launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
-        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
-        tap("layerAir")
-        // (the sheet is a window of its own: the key goes to it)
-        Espresso.pressBack()
-        waitForTag("airLegend")
-        waitForText(app.getString(R.string.airLayerNote))
-        // the Belgian reading is almost three hours old: faded, and the legend says what that means
-        waitForText(app.getString(R.string.airOld))
-        compose.waitUntil(10_000) { vm.air.value.stations?.size == 3 }
-        // (on a phone the legend sits over the middle of the map, as the radar's bar does: the
-        // dot is moved clear of it first)
-        val legend = compose.onNodeWithTag("airLegend").fetchSemanticsNode().boundsInWindow
-        tapScreen(dotOnScreen(org.maplibre.android.geometry.LatLng(50.9473, 6.9576), clearOf = legend))
-        waitForTag("airStation", 5_000)
-        waitForText("Köln Turiner Straße")
-        waitForText("NO2 32 µg/m³")
-        waitForText("(dl-de/by-2-0)")
-        // not a pin dropped as well
-        assertNull(vm.ui.value.place)
-        compose.onNodeWithText(app.getString(R.string.close)).performClick()
-        // off: no legend
-        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
-        tap("layerAir")
-        Espresso.pressBack()
-        compose.waitUntil(5_000) { shown("airLegend") == 0 }
-        assertNull(vm.air.value.stations)
-    }
-
-    /** Runs [block] with the phone's map on the main thread, and returns what it gives. */
-    private fun <T> onMap(block: (org.maplibre.android.maps.MapLibreMap, org.maplibre.android.maps.MapView) -> T): T {
-        val result = java.util.concurrent.CompletableFuture<T>()
-        scenario!!.onActivity { activity ->
-            fun find(v: android.view.View): org.maplibre.android.maps.MapView? =
-                v as? org.maplibre.android.maps.MapView
-                    ?: (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
-            val view = find(activity.window.decorView)!!
-            view.getMapAsync { map -> result.complete(block(map, view)) }
-        }
-        return result.get(5, java.util.concurrent.TimeUnit.SECONDS)
-    }
-
-    @Test
-    fun aClosureNotInForceYetDrawsNoLineButADimmedDotThatOpensIt() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
-        // two closures of a street in Köln, one in force now, one only from tomorrow
-        fun closure(id: String, lat: Double, active: Boolean) =
-            """{"type":"Feature","geometry":{"type":"LineString","coordinates":[[6.950,$lat],[6.956,$lat]]},""" +
-                """"properties":{"id":"$id","source":"bw-roadworks","kind":"closure","active":$active,"blocking":false,"measure":"roadClosed"}}"""
-        fakeHttp().trafficEvents =
-            """{"type":"FeatureCollection","features":[${closure("now", 50.9445, true)},${closure("tomorrow", 50.9405, false)}]}"""
-        // the map opens between the two
-        app.container.settings.update { it.copy(camera = Triple(6.953, 50.9425, 14.0)) }
-        launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
-        compose.waitUntil(20_000) { vm.events.value.size == 2 }
-
-        fun near(map: org.maplibre.android.maps.MapLibreMap, lon: Double, lat: Double, vararg layers: String) =
-            map.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(lat, lon)).let { p ->
-                map.queryRenderedFeatures(android.graphics.RectF(p.x - 4, p.y - 4, p.x + 4, p.y + 4), *layers)
-            }
-        // the closure in force: its line, once the map has drawn the reports
-        compose.waitUntil(15_000) { onMap { map, _ -> near(map, 6.953, 50.9445, LAYER_EVENT_LINES).isNotEmpty() } }
-        // the scheduled one: no line (the road is open today), its dot at its start
-        onMap { map, _ ->
-            assertEquals(emptyList<String>(), near(map, 6.953, 50.9405, LAYER_EVENT_LINES).map { it.getStringProperty("id") })
-            assertEquals(listOf("tomorrow"), near(map, 6.950, 50.9405, LAYER_EVENT_POINTS).map { it.getStringProperty("id") })
-        }
-        // … dimmed: the middle of the dot in force is the closures' red, of the other one not
-        val snapshot = java.util.concurrent.CompletableFuture<android.graphics.Bitmap>()
-        val (now, tomorrow) = onMap { map, _ ->
-            map.snapshot { snapshot.complete(it) }
-            listOf(50.9445, 50.9405).map { map.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(it, 6.950)) }
-        }
-        val bitmap = snapshot.get(5, java.util.concurrent.TimeUnit.SECONDS)
-        fun red(p: android.graphics.PointF) = bitmap.getPixel(p.x.toInt(), p.y.toInt()).let {
-            abs(android.graphics.Color.red(it) - 0xB9) <= 3 && abs(android.graphics.Color.green(it) - 0x1C) <= 3 &&
-                abs(android.graphics.Color.blue(it) - 0x1C) <= 3
-        }
-        assertTrue("the dot in force is red", red(now))
-        assertFalse("the scheduled dot is dimmed", red(tomorrow))
-        // (but there: a paler red over the map)
-        val pale = bitmap.getPixel(tomorrow.x.toInt(), tomorrow.y.toInt())
-        assertTrue("#%06X".format(pale and 0xFFFFFF), android.graphics.Color.red(pale) - android.graphics.Color.green(pale) > 40)
-
-        // and a tap on it still opens its report, which says it is scheduled
-        tapScreen(dotOnScreen(org.maplibre.android.geometry.LatLng(50.9405, 6.950), LAYER_EVENT_POINTS))
-        waitForTag("eventPanel", 5_000)
-        assertEquals("tomorrow", vm.ui.value.event?.id)
-        waitForText(app.getString(R.string.scheduled), 5_000)
-    }
-
-    @Test
     fun theTrafficPanelSaysWhereTheDataComesFrom() {
-        org.junit.Assume.assumeFalse("the recorded answer", live)
         launch()
         compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
         compose.onNodeWithTag("trafficSources").performClick()
@@ -3313,94 +2597,7 @@ class AppFlowTest {
     }
 
     @Test
-    fun aClosedRoadIsALineWithOneDotWhereItStartsAndCanBeTappedAlongIt() {
-        org.junit.Assume.assumeFalse("the fake traffic report", live)
-        // a closure along a road east of the cathedral: 20 points, 650 m, as the feeds' lines are
-        val line = (0 until 20).map { LngLat(6.950 + it * 0.0005, 50.9413) }
-        val coordinates = line.joinToString(",") { "[${it.lon},${it.lat}]" }
-        fakeHttp().trafficEvents = """{"type":"FeatureCollection","features":[{"type":"Feature",""" +
-            """"geometry":{"type":"LineString","coordinates":[$coordinates]},""" +
-            """"properties":{"id":"test:closure","source":"bw-roadworks","kind":"closure","blocking":true}}]}"""
-        // the map opens on the line's middle, between two of its points, at a town's zoom
-        val middle = LngLat(6.95475, 50.9413)
-        app.container.settings.update { it.copy(camera = Triple(middle.lon, middle.lat, 14.0)) }
-        launch()
-        // The traffic report can arrive after launch. Keep Compose's clock advancing so
-        // MapEffects can pass it to MapLibre while we wait for the line and its dot to be drawn.
-        // (Both: a frame drawn before the map reached the line's middle can show the line without
-        // its start, as one CI run on the phone did.)
-        lateinit var dots: List<org.maplibre.geojson.Feature>
-        compose.waitUntil("the closure's line and its dot are drawn", 20_000) {
-            onMap { map, view ->
-                val all = android.graphics.RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
-                dots = map.queryRenderedFeatures(all, org.openwebmap.app.map.LAYER_EVENT_POINTS, org.openwebmap.app.map.LAYER_EVENT_POINTS_MINOR)
-                dots.isNotEmpty() && map.queryRenderedFeatures(all, LAYER_EVENT_LINES).isNotEmpty()
-            }
-        }
-        // one dot, where it starts: none at the line's other points (a circle layer draws one at each)
-        assertTrue(dots.map { it.geometry()?.type() }.toString(), dots.isNotEmpty() && dots.all { it.geometry() is org.maplibre.geojson.Point })
-        // (a rendered feature's coordinates are its tile's, rounded)
-        val atStart = { it: org.maplibre.geojson.Feature ->
-            val p = it.geometry() as org.maplibre.geojson.Point
-            abs(p.longitude() - line.first().lon) < 1e-4 && abs(p.latitude() - line.first().lat) < 1e-4
-        }
-        assertTrue(dots.map { it.geometry()?.toJson() }.toString(), dots.all(atStart))
-        // and tapped away from that dot, on the line, it opens the closure's card
-        tapScreen(dotOnScreen(org.maplibre.android.geometry.LatLng(middle.lat, middle.lon), LAYER_EVENT_LINES))
-        waitForTag("eventPanel")
-    }
-
-    @Test
-    fun theMapsOwnPoisNameALandmarkAtATurn() {
-        // a fuel station of the basemap in Köln: the map tiles come from the gateway, which the
-        // recorded answers don't stand in for (CI has no gateway)
-        org.junit.Assume.assumeTrue("needs the gateway's map tiles (live)", live)
-        launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
-        val aral = LngLat(6.9223048, 50.9364255)
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            vm.showPlace(org.openwebmap.app.core.model.Place(id = "aral", name = "Aral", lngLat = aral))
-        }
-        // a turn 14 m from it: the station is one of the landmarks there (a supermarket next door may be nearer)
-        val turn = LngLat(aral.lon + 0.0002, aral.lat)
-        var pois = emptyList<org.openwebmap.app.core.nav.MapPoi>()
-        compose.waitUntil(30_000) {
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                pois = app.container.mapPois.poisNear(turn, org.openwebmap.app.core.nav.LANDMARK_M)
-            }
-            pois.any { it.name == "Aral" && it.kind == "fuel" }
-        }
-        assertNotNull(org.openwebmap.app.core.nav.nearestLandmark(pois, turn))
-    }
-
-    @Test
-    fun ourOwnPoisNameALandmarkAtATurnToo() {
-        // a clinic tagged only healthcare=hospital in Hürth: not in the basemap, in our overlays
-        // (scripts/data/extra-pois.ts); live, like the test above
-        org.junit.Assume.assumeTrue("needs the gateway's map tiles (live)", live)
-        launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
-        val clinic = LngLat(6.8680965, 50.8856937)
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            // a point's box: the map zooms to 16, where our POI layer starts (a place alone stops at 15)
-            val box = listOf(clinic.lon, clinic.lat, clinic.lon, clinic.lat)
-            vm.showPlace(org.openwebmap.app.core.model.Place(id = "clinic", name = "Fachklinik", lngLat = clinic, bbox = box))
-        }
-        val turn = LngLat(clinic.lon + 0.0002, clinic.lat)
-        var pois = emptyList<org.openwebmap.app.core.nav.MapPoi>()
-        compose.waitUntil(30_000) {
-            InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                pois = app.container.mapPois.poisNear(turn, org.openwebmap.app.core.nav.LANDMARK_M)
-            }
-            pois.any { it.name == "Fachklinik für Suchterkrankungen" && it.kind == "hospital" }
-        }
-    }
-
-    @Test
     fun aStationTheSearchIndexDoesNotKnowStillGetsItsDepartures() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()
         // the search index has nothing of that name (the fake answers "nothing" to it): what
         // the basemap says it is makes it a station's card all the same
@@ -3421,7 +2618,6 @@ class AppFlowTest {
 
     @Test
     fun choosingAnOfflineAreaShowsTheCostOfTheSelectedCellsBeforeDownloading() {
-        org.junit.Assume.assumeFalse("the recorded Munich estimates", live)
         app.container.settings.update { it.copy(camera = Triple(11.57, 48.14, 13.0)) }
         launch()
         compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
@@ -3440,7 +2636,6 @@ class AppFlowTest {
 
     @Test
     fun aDownloadThatWasBegunIsShownAndCanBeThrownAway() {
-        org.junit.Assume.assumeFalse("the recorded list", live)
         // left on the phone by a download that was stopped (of the build the server lists)
         val regions = File(app.cacheDir, "offline-test").apply { mkdirs() }
         val part = File(regions, "koeln.20261128T130623Z.pmtiles.part").apply { writeBytes(ByteArray(2_000_000)) }
@@ -3471,7 +2666,6 @@ class AppFlowTest {
 
     @Test
     fun aPlaceTappedOnTheMapAndSavedBeforeItIsKnownStaysSaved() {
-        org.junit.Assume.assumeFalse("holds the fake search", live)
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -3503,7 +2697,6 @@ class AppFlowTest {
 
     @Test
     fun aSavedTownLabelStillGetsAnAddressWhenOpenedFromSaved() {
-        org.junit.Assume.assumeFalse("holds the fake search", live)
         launch()
         val vm = vm()
         val held = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -3523,7 +2716,6 @@ class AppFlowTest {
 
     @Test
     fun aPlaceSavedOfflineAsItsLabelBecomesThePlaceOnceSearchAnswers() {
-        org.junit.Assume.assumeFalse("holds the fake search", live)
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -3547,7 +2739,6 @@ class AppFlowTest {
 
     @Test
     fun aStopTappedOnTheMapAndSavedBeforeItIsKnownStaysSavedUnderItsName() {
-        org.junit.Assume.assumeFalse("holds the fake search", live)
         launch()
         lateinit var vm: AppViewModel
         scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
@@ -3577,7 +2768,6 @@ class AppFlowTest {
 
     @Test
     fun clearingThePanelsLeavesTheMapOffline() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
         app.container.settings.update { it.copy(offline = true) }
         launch()
         compose.waitUntil(10_000) { shown("offlineBadge") == 1 }
@@ -3593,7 +2783,6 @@ class AppFlowTest {
 
     @Test
     fun theOfflineScreenListsTheServersRegionsAndOfflineModeIsSaidOnTheMap() {
-        org.junit.Assume.assumeFalse("the recorded list", live)
         launch()
         compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
         waitForTag("settingsPanel")
@@ -3683,7 +2872,6 @@ class AppFlowTest {
 
     @Test
     fun losingDownloadedCoverageWithoutAConnectionExplainsTheGapBriefly() {
-        org.junit.Assume.assumeFalse("the recorded answers", live)
         // As in OfflineMapChangesTest, only the downloaded files' sizes matter for coverage.
         val region = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 5, 7, "20261128T130623Z")
         val dir = File(app.cacheDir, "offline-coverage-test").apply { mkdirs() }
@@ -3713,56 +2901,50 @@ class AppFlowTest {
         compose.onNodeWithText(app.getString(R.string.offlineNoMapHere)).assertDoesNotExist()
     }
 
-    /** The fold the window has right now, as the activity reads it. */
-    private fun currentFold(density: Float): Fold? {
-        lateinit var activity: MainActivity
-        scenario!!.onActivity { activity = it }
-        // from the test's thread: the answer arrives on the main one
-        val info = runBlocking {
-            withTimeout(10_000) { WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).first() }
-        }
-        return info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()?.let {
-            Fold(
-                it.bounds.left / density, it.bounds.top / density, it.bounds.right / density, it.bounds.bottom / density,
-                vertical = it.orientation == FoldingFeature.Orientation.VERTICAL,
-                halfOpened = it.state == FoldingFeature.State.HALF_OPENED,
-                separating = it.isSeparating,
-            )
-        }
+    /** A window in dp with its fold, if any, as the activity reads it from Android. */
+    private class FoldedWindow(val name: String, val width: Int, val height: Int, val fold: Fold? = null)
+
+    private val book = FoldedWindow("a book with a gap", 840, 900, Fold(408f, 0f, 432f, 900f, vertical = true, halfOpened = false, separating = true))
+    private val laptop = FoldedWindow("half opened like a laptop", 700, 840, Fold(0f, 408f, 700f, 432f, vertical = false, halfOpened = true, separating = true))
+
+    /** Bounds in the app's window, in dp. */
+    private fun boundsOf(tag: String): DpRect {
+        val window = compose.onNodeWithTag("root").fetchSemanticsNode()
+        val node = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.translate(-window.boundsInRoot.topLeft)
+        val density = window.layoutInfo.density.density
+        return DpRect((node.left / density).dp, (node.top / density).dp, (node.right / density).dp, (node.bottom / density).dp)
     }
 
+    /** Which layout a window gets: `LayoutTest`. Here: that the screen is laid out so. */
     @Test
     fun thePanelSitsWhereTheWindowAndItsFoldPutIt() {
         launch()
         searchAndChoose("Rudolfplatz")
         waitForTag("placePanel")
-        val root = compose.onNodeWithTag("root").fetchSemanticsNode()
-        val panel = compose.onNodeWithTag("panel").fetchSemanticsNode()
-        val density = root.layoutInfo.density.density
-        val bounds = panel.boundsInRoot
-        // what the layout rules say for this window and its fold (posture included): the
-        // screen must show exactly that, on a phone, a tablet and a foldable in any posture
-        val fold = currentFold(density)
-        // whatever the rules say: nothing of the panel may lie on or across a separating hinge
-        if (fold != null && fold.separating) {
-            if (fold.vertical) assertTrue("panel ends before the hinge", bounds.right <= fold.left * density + 2f)
-            else assertTrue("panel starts below the hinge", bounds.top >= fold.bottom * density - 2f)
-        }
-        val expected = chooseLayout(root.size.width / density, root.size.height / density, fold)
-        when (expected) {
-            PaneLayout.Sheet -> {
-                assertEquals("sheet spans the window", root.size.width, panel.size.width)
-                assertEquals("sheet ends at the window's bottom", root.size.height.toFloat(), bounds.bottom, 1f)
-                assertTrue("sheet leaves map above it", bounds.top > root.size.height * 0.2f)
-            }
-            is PaneLayout.Side -> {
-                assertEquals("panel starts at the window's edge", 0f, bounds.left, 1f)
-                assertEquals("panel ends where the layout says (the hinge, on a book)", expected.widthDp * density, bounds.right, 2f)
-                assertEquals("panel is as high as the window", root.size.height, panel.size.height)
-            }
-            is PaneLayout.Tabletop -> {
-                assertEquals("panel starts below the fold", expected.panelTopDp * density, bounds.top, 2f)
-                assertEquals("panel ends at the window's bottom", root.size.height.toFloat(), bounds.bottom, 1f)
+        for (window in listOf(FoldedWindow("a phone", 360, 800), FoldedWindow("a tablet", 960, 600), book, laptop)) {
+            resizeMap(window.width, window.height, fold = window.fold)
+            val panel = boundsOf("panel")
+            fun check(what: String, expected: Int, actual: Dp) = assertEquals("${window.name}: $what", expected.toFloat(), actual.value, 1f)
+            check("the panel's left edge", 0, panel.left)
+            check("the panel's bottom", window.height, panel.bottom)
+            when (window.name) {
+                "a phone" -> {
+                    check("the sheet's width", window.width, panel.right)
+                    assertTrue("the sheet leaves map above it: $panel", panel.top.value > window.height * 0.2f)
+                }
+                "a tablet" -> {
+                    check("the panel's width", 400, panel.right)
+                    check("the panel's top", 0, panel.top)
+                }
+                // nothing of the panel lies on or across the hinge
+                book.name -> {
+                    check("the panel's width", 408, panel.right)
+                    check("the panel's top", 0, panel.top)
+                }
+                laptop.name -> {
+                    check("the panel's width", window.width, panel.right)
+                    check("the panel's top", 432, panel.top)
+                }
             }
         }
     }
@@ -3770,24 +2952,19 @@ class AppFlowTest {
     @Test
     fun theFirstStartsCardStaysClearOfAHinge() {
         // a release build starts without a server: the card that says so lies over the map
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            app.container.settings.update { it.copy(serverUrl = "") }
-        }
+        app.container.settings.update { it.copy(serverUrl = "") }
         launch()
-        waitForTag("noServerCard")
-        val root = compose.onNodeWithTag("root").fetchSemanticsNode()
-        val card = compose.onNodeWithTag("noServerCard").fetchSemanticsNode().boundsInRoot
-        val density = root.layoutInfo.density.density
-        assertTrue("card is inside the window", card.left >= 0f && card.top >= 0f && card.right <= root.size.width && card.bottom <= root.size.height)
-        val fold = currentFold(density)
-        if (fold != null && fold.separating) {
+        for (window in listOf(FoldedWindow("a phone", 360, 800), book, laptop)) {
+            resizeMap(window.width, window.height, fold = window.fold)
+            waitForTag("noServerCard")
+            val card = boundsOf("noServerCard")
+            val inside = card.left.value >= 0 && card.top.value >= 0 && card.right.value <= window.width && card.bottom.value <= window.height
+            assertTrue("${window.name}: the card $card is inside the window", inside)
+            val fold = window.fold ?: continue
             // on one side of the hinge, whichever: never across it
-            val clear = if (fold.vertical) {
-                card.right <= fold.left * density + 2f || card.left >= fold.right * density - 2f
-            } else {
-                card.bottom <= fold.top * density + 2f || card.top >= fold.bottom * density - 2f
-            }
-            assertTrue("card does not lie across the hinge: $card, fold $fold", clear)
+            val clear = if (fold.vertical) card.right.value <= fold.left + 1 || card.left.value >= fold.right - 1
+            else card.bottom.value <= fold.top + 1 || card.top.value >= fold.bottom - 1
+            assertTrue("${window.name}: the card $card is clear of the hinge", clear)
         }
         // and it leads to where the server is entered
         compose.onNodeWithText(app.getString(R.string.settings)).performClick()

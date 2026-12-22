@@ -11,8 +11,9 @@ how long a live server or a mobile network will take.
 Both builds need the same benchmark code and fixtures. If the original revision
 predates the harness, apply only the test changes to a clean copy of that revision.
 Copy `PerformanceBenchmark.kt`, `NavigationBenchmark.kt`, `OfflineSearchBenchmark.kt`,
-`RouteReplay.kt` and `Fakes.kt` from the candidate's `androidTest` sources. Include the
-`androidTest` asset registration in `app/build.gradle.kts` and the three scripts
+and `RouteReplay.kt` from the candidate's `androidTest` sources, and `Fakes.kt` from its
+`uiTest` sources. Include the `androidTest` asset registration and the `uiTest` source folder
+in `app/build.gradle.kts` and the three scripts
 `light-avd.sh`, `connected-test.sh` and `compare-performance.ts`. Check that the
 recorded responses in `app/src/test/resources` match in both builds. Verify that
 `git diff --exit-code HEAD -- apps/android/app/src/main` is clean on the original.
