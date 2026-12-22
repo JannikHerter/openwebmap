@@ -123,6 +123,7 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.RouteArea
+import org.openwebmap.app.core.offline.areaId
 import org.openwebmap.app.core.offline.cellAt
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.text.formatDuration
@@ -3161,7 +3162,7 @@ class AppFlowTest {
         // Only the metadata and file lengths are needed to draw the outlines on a blank map.
         val region = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), 5, 7, "b1")
         val cells = listOf(LngLat(11.1, 48.1), LngLat(11.35, 48.1), LngLat(11.35, 48.35)).map(::cellAt)
-        val area = region.copy(id = "area-trip", name = "", bbox = listOf(11.0, 48.0, 11.5, 48.5), cells = cells)
+        val area = region.copy(id = areaId(cells), name = "", bbox = listOf(11.0, 48.0, 11.5, 48.5), cells = cells)
         fun stored(dir: File, item: OfflineRegion) {
             dir.mkdirs()
             File(dir, "${item.files}.pmtiles").writeText("map!!")
