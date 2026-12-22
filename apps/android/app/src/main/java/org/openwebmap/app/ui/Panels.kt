@@ -140,6 +140,8 @@ import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.rowMediaWanted
+import org.openwebmap.app.core.place.AdmissionFee
+import org.openwebmap.app.core.place.admission
 import org.openwebmap.app.core.place.cardAddress
 import org.openwebmap.app.core.place.cardPhones
 import org.openwebmap.app.core.place.dialDigits
@@ -670,6 +672,24 @@ private fun PlacePanel(
             servesFood(place.category)
         HorizontalDivider(Modifier.padding(top = 12.dp))
         PlaceAccessibilitySection(place, extras?.inside) { vm.showPlace(it) }
+        remember(place) { admission(place) }?.let { details ->
+            val fee = when (details.fee) {
+                AdmissionFee.FREE -> stringResource(R.string.admissionFree)
+                AdmissionFee.VARIABLE -> stringResource(R.string.admissionVariable)
+                AdmissionFee.PAID -> details.charge?.let { stringResource(R.string.admissionPrice, it) }
+                    ?: stringResource(R.string.admissionPaid)
+                null -> null
+            }
+            val to = details.link
+            val toLabel = to?.let { stringResource(if (it.tickets) R.string.ticketsAt else R.string.checkPrices, it.site) }
+            DetailRow(
+                R.drawable.ic_info,
+                stringResource(R.string.admission),
+                listOfNotNull(fee, toLabel).joinToString("\n"),
+                actionLabel = toLabel ?: stringResource(R.string.admission),
+                onClick = if (to == null) null else ({ runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, to.url.toUri())) } }),
+            )
+        }
         hours?.let { value ->
             // "open now" where the hours are simple enough to work out; the value itself always
             openState(value)?.let { (open, text) ->

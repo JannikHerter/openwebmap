@@ -521,6 +521,22 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun anAttractionShowsItsAdmissionAndLinksToThePrices() {
+        launch()
+        val model = vm()
+        val zoo = Place(
+            "W9393789", "Berlin Zoo", LngLat(13.3392306, 52.5084494), address = "Hardenbergplatz 8, 10787 Berlin",
+            category = "tourism=zoo", osmType = "way", osmId = 9393789,
+            tags = mapOf("fee" to "yes", "website" to "https://www.zoo-berlin.de/"),
+        )
+        compose.runOnIdle { model.showPlace(zoo) }
+        waitForTag("placePanel")
+        scrollToInSheet(hasText(app.getString(R.string.checkPrices, "zoo-berlin.de"), substring = true))
+            .assert(hasText(app.getString(R.string.admissionPaid), substring = true)).assertHasClickAction()
+        saveScreen("admission")
+    }
+
+    @Test
     fun seasonalHoursShowTheStatusAndOpenTheWeekOnThePlaceCard() {
         launch()
         val model = vm()

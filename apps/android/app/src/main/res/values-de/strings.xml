@@ -408,6 +408,13 @@
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
     <string name="website">Webseite</string>
     <string name="menuLink">Speisekarte</string>
+    <string name="admission">Eintritt</string>
+    <string name="admissionFree">Eintritt meist frei · OpenStreetMap</string>
+    <string name="admissionPaid">Eintritt kostenpflichtig · OpenStreetMap</string>
+    <string name="admissionVariable">Eintritt variiert · OpenStreetMap</string>
+    <string name="admissionPrice">Eintritt · %1$s (OpenStreetMap)\nPreise und Ermäßigungen können abweichen.</string>
+    <string name="ticketsAt">Tickets und Buchung · %1$s</string>
+    <string name="checkPrices">Preise auf %1$s prüfen</string>
     <string name="menuAdd">Speisekarte ergänzen</string>
     <string name="menuAddTitle">Link zur Speisekarte ergänzen</string>
     <string name="menuAddLabel">Link zur Speisekarte (auf der eigenen Website des Lokals)</string>

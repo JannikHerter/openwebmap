@@ -408,6 +408,13 @@
     <string name="walkStepsUnchecked">Of deze looproute drempelvrij is, kon niet worden gecontroleerd.</string>
     <string name="website">Website</string>
     <string name="menuLink">Menukaart</string>
+    <string name="admission">Toegang</string>
+    <string name="admissionFree">Meestal gratis toegang · OpenStreetMap</string>
+    <string name="admissionPaid">Betaalde toegang · OpenStreetMap</string>
+    <string name="admissionVariable">Toegangsprijs varieert · OpenStreetMap</string>
+    <string name="admissionPrice">Toegang · %1$s (OpenStreetMap)\nPrijzen en kortingen kunnen afwijken.</string>
+    <string name="ticketsAt">Tickets en reserveren · %1$s</string>
+    <string name="checkPrices">Bekijk de prijzen op %1$s</string>
     <string name="menuAdd">Menukaart toevoegen</string>
     <string name="menuAddTitle">Link naar de menukaart toevoegen</string>
     <string name="menuAddLabel">Link naar de menukaart (op de eigen website van de zaak)</string>

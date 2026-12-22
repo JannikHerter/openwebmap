@@ -314,6 +314,14 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (`ui/AddPlaceUi.kt`, `core/text/MissingPlace.kt`, the web app's `ui/AddPlacePanel.tsx`); a
   tap on the map moves its pin. Directions show the warnings
   along the route (60 points of it, as the web app's `samplesAlong`).
+- **Admission** on attraction cards comes from OpenStreetMap (ODbL) via Photon
+  (`core/place/Admission.kt`, web: `place/admission.ts`, change both). A single mapped EUR or CHF
+  amount is a guide. Conditional fees show as variable. The row links to the mapped tickets
+  (`website:booking`, `reservation:website`), or else to the venue's own website for its prices.
+  Mappers add both links, so the text names the site instead of calling it official. Existing
+  indexes have `fee` and `website`. The next search import and offline export also keep `charge`,
+  the `:conditional` tags and the ticket links. Saved and recent places keep the tags they had
+  when stored, so their prices can be older than a fresh search result.
 - **Rain radar** (layers menu): DWD's frames of the last hour and two hours of forecast, one
   image over the radar's area (an `ImageSource` under the labels), with a time bar to pick or
   play the frames; asked again every five minutes (web: `weather/RadarLayer.tsx`).
