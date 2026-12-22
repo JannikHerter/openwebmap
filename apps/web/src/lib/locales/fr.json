@@ -332,6 +332,7 @@
   "arriveAtStop": "Arrivée à l'étape {n}",
   "wheelchairSteps": "Aucun chemin sans marches trouvé : cet itinéraire comporte des marches ou un escalator.",
   "recenter": "Recentrer",
+  "routeOverview": "Afficher le reste de l’itinéraire",
   "tryAgain": "Réessayer",
   "refreshRoute": "Actualiser l'itinéraire",
   "mapLoading": "Chargement de la carte…",
