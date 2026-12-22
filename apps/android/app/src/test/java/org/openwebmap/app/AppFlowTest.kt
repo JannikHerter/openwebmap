@@ -555,6 +555,33 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the museum directory")
+    fun searchInsideAVenueKeepsItsFiltersWhenReturningFromAResult() {
+        launch()
+        val vm = vm()
+        val museum = Place("W101", "City Museum", COLOGNE, category = "tourism=museum", osmType = "way", osmId = 101)
+        compose.runOnIdle { vm.showPlace(museum) }
+        tap("atThisPlaceAll")
+        tap(hasText(app.getString(R.string.addPlaceFood)))
+        waitForText("Garden Café")
+        compose.onNodeWithText("Garden 1").assertDoesNotExist()
+        enterText("directorySearch", "garden")
+        compose.onNodeWithText("The Terrace").assertDoesNotExist()
+        saveScreen("venue-directory")
+        tap(hasText("Garden Café"))
+        waitForTag("placePanel")
+        assertEquals("Garden Café", vm.ui.value.place?.name)
+        pressBack()
+        compose.onNodeWithTag("directorySearch").assertTextContains("garden")
+        compose.onNodeWithText("Garden 1").assertDoesNotExist()
+        compose.onNodeWithText("Garden Café").assertIsDisplayed()
+        assertTrue(fakeHttp().searchAsked.isEmpty())
+        pressBack()
+        waitForTag("atThisPlaceAll")
+        assertEquals(museum.id, vm.ui.value.place?.id)
+    }
+
+    @Test
     fun pausingRecentPlacesKeepsEarlierEntriesAndStillLetsYouSave() {
         val dom = Place("node/2", "Kölner Dom", LngLat(6.9583, 50.9413))
         val places = app.container.places
@@ -926,6 +953,31 @@ open class AppFlowTest : AppTest() {
         tap("startButton")
         waitForTag("navBanner")
         assertEquals(walks[1], model.nav.value?.route)
+    }
+
+    @Test
+    fun compareDrivingEnergyAndSwitchToTheLowerEstimate() {
+        app.container.settings.update {
+            it.copy(routeOptions = RouteOptions(eco = true, avoidTolls = true, evRangeKm = 200), distanceUnits = DistanceUnits.MILES)
+        }
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        launch()
+        val vm = vm()
+        scenario!!.onActivity { vm.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        waitForTag("energySwitch")
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        fun amount(value: Double) = String.format(locale, "%.1f", value)
+        val lower = formatDistance(vm.ui.value.routes[1].lengthM, locale, DistanceUnits.MILES)
+        scrollToInSheet("energySwitch")
+            .assertTextContains(app.getString(R.string.switchToRoute, lower))
+            .assertTextContains(app.getString(R.string.lessKwh, amount(0.4)), substring = true)
+            .assertTextContains(app.getString(R.string.driveSlower, 7), substring = true)
+        compose.onNodeWithTag("route-0").assertIsSelected().assertTextContains(app.getString(R.string.energyKwh, amount(6.2)), substring = true)
+        saveScreen("route-energy")
+        tap("energySwitch")
+        compose.onNodeWithTag("route-1").assertIsSelected().assertTextContains(app.getString(R.string.energyKwh, amount(5.8)), substring = true)
+        compose.onNodeWithTag("energySwitch").assertDoesNotExist()
+        assertTrue(vm.ui.value.ev?.route === vm.ui.value.route)
     }
 
     @Test
@@ -2061,7 +2113,10 @@ open class AppFlowTest : AppTest() {
         enterText("numberField", "200")
         tap("numberOk")
         waitForTag("evNote")
-        waitForText(app.getString(R.string.energyKwh, "6"))
+        val kwh = app.getString(R.string.energyKwh, String.format(locale, "%.1f", 6.2))
+        waitForText(kwh)
+        // (the route's card has the same text)
+        compose.onNode(hasText(kwh) and hasAnyAncestor(hasTestTag("energyLine"))).assertExists()
 
         tap("carEngine")
         tap("carEngine-HYBRID")

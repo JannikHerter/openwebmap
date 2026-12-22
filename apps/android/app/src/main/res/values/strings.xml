@@ -524,6 +524,13 @@
     <string name="truckHeight">Height (m)</string>
     <string name="truckWeight">Weight (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
+    <string name="energyLitres">≈ %1$s l</string>
+    <string name="switchToRoute">Switch to the %1$s route</string>
+    <string name="lessLitres">≈ %1$s l less</string>
+    <string name="lessKwh">≈ %1$s kWh less</string>
+    <string name="driveFaster">%1$d min faster</string>
+    <string name="driveSlower">%1$d min slower</string>
+    <string name="sameDriveTime">similar drive time</string>
     <string name="energyPetrol">≈ %1$s l petrol · %2$s kg CO₂</string>
     <string name="energyDiesel">≈ %1$s l diesel · %2$s kg CO₂</string>
     <string name="energyHybrid">≈ %1$s l petrol (hybrid) · %2$s kg CO₂</string>
@@ -739,6 +746,11 @@
     <string name="atThisPlace">At this place</string>
     <string name="viewAllN">View all (%1$s)</string>
     <string name="showFewer">Show fewer</string>
+    <string name="searchInside">Search by name here</string>
+    <string name="insideLimit">Search and filters cover the first %1$s places only.</string>
+    <string name="insideAll">All</string>
+    <string name="insideShops">Shops</string>
+    <string name="insideArt">Art and memorials</string>
     <string name="floorUnknown">Floor not mapped</string>
     <string name="floorPlan">Floor plan</string>
     <string name="placeTime">Time from my location</string>

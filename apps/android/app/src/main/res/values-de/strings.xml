@@ -512,6 +512,13 @@
     <string name="truckHeight">Höhe (m)</string>
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
+    <string name="energyLitres">≈ %1$s l</string>
+    <string name="switchToRoute">Zur Route mit %1$s wechseln</string>
+    <string name="lessLitres">≈ %1$s l weniger</string>
+    <string name="lessKwh">≈ %1$s kWh weniger</string>
+    <string name="driveFaster">%1$d Min. schneller</string>
+    <string name="driveSlower">%1$d Min. langsamer</string>
+    <string name="sameDriveTime">ähnliche Fahrzeit</string>
     <string name="energyPetrol">≈ %1$s l Benzin · %2$s kg CO₂</string>
     <string name="energyDiesel">≈ %1$s l Diesel · %2$s kg CO₂</string>
     <string name="energyHybrid">≈ %1$s l Benzin (Hybrid) · %2$s kg CO₂</string>
@@ -727,6 +734,11 @@
     <string name="atThisPlace">An diesem Ort</string>
     <string name="viewAllN">Alle anzeigen (%1$s)</string>
     <string name="showFewer">Weniger anzeigen</string>
+    <string name="searchInside">Hier nach Namen suchen</string>
+    <string name="insideLimit">Suche und Filter gelten nur für die ersten %1$s Orte.</string>
+    <string name="insideAll">Alle</string>
+    <string name="insideShops">Geschäfte</string>
+    <string name="insideArt">Kunst und Denkmäler</string>
     <string name="floorUnknown">Stockwerk nicht erfasst</string>
     <string name="floorPlan">Etagenplan</string>
     <string name="placeTime">Reisezeit ab Standort</string>
