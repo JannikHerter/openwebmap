@@ -1075,15 +1075,18 @@ The phone keeps the layout and checksums from installation in optional `.parts` 
 It sends no list of installed regions. It looks locally for matching offsets and lengths
 from the same archive and server, checking each copied block or tile against its checksum.
 The route-area downloader's range planner picks up to ten runs of at least 1 MiB per file.
-Each gap comes from the requested region, with `X-Offline-Layout` binding the response to
-that file, archive and layout. The map header, tar end, extra POIs and search index always
-come from the requested build.
+Each gap comes from the requested region, with `X-Corridor-Layout` (as for a route's
+area) binding the response to that file, archive and layout. The map header, tar end, extra
+POIs and search index always come from the requested build. An archive lasts until the next
+monthly update: a region from before it and one from after share nothing, but updating both
+regions does.
 
 The tap allows the whole region. A missing or damaged source can be replaced from the last
 checked position. A restart can still reuse whole chunks after the ordinary resume point,
 but a file resumed without checksums for its prefix cannot supply another download. Old
 servers, static files and installations without indexes work as before. Room and progress
-still count the full installed files. Deleting either region leaves the other usable.
+still count the full installed files. If the ranges bring nothing (a proxy that drops the
+header), the same tap downloads the file whole. Deleting either region leaves the other usable.
 
 A download goes on with the app in the background: `offline/OfflineDownloadService`, a
 foreground service of type `dataSync`, runs while it does (started by the tap on the app's

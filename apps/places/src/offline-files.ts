@@ -351,7 +351,8 @@ export class OfflineFiles {
       "Last-Modified": lastModified,
       // (Cache-Control: the gateway's, as for the files beside them)
     };
-    if (tag) headers["X-Offline-Layout"] = tag;
+    // (the same header as for a route's area: server.ts)
+    if (tag) headers["X-Corridor-Layout"] = tag;
     const inm = req.headers["if-none-match"];
     if (inm?.split(",").some((t) => t.trim() === etag || t.trim() === "*")) {
       res.writeHead(304, headers).end();

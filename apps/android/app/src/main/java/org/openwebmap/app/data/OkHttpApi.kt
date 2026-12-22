@@ -387,8 +387,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         return transferring(request) { call ->
             try {
                 call.execute().use { response ->
-                    val header = if (path.startsWith("/tiles/offline/corridor/")) "X-Corridor-Layout" else "X-Offline-Layout"
-                    if (response.header(header) != range.tag || server != baseUrl()) return@use false
+                    if (response.header("X-Corridor-Layout") != range.tag || server != baseUrl()) return@use false
                     if (partial) {
                         val expected = ContentRange(range.start, range.end - 1, range.total)
                         if (response.code != 206 || contentRange(response.header("Content-Range")) != expected) return@use false

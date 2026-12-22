@@ -1,5 +1,7 @@
 package org.openwebmap.app.data
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -79,7 +81,8 @@ private fun OfflineRegion.overlaps(other: OfflineRegion): Boolean {
 
 /** A tap authorises the full region. If an installed file disappears or fails its
  * checksum, AreaFile drops it and can fetch the rest from the last checked byte.
- * Null leaves an existing partial file to the ordinary downloader. */
+ * Null leaves the file, and what is there of it, to the ordinary downloader: also when
+ * ranges bring nothing (a proxy that drops a header must not cost anyone the region). */
 internal suspend fun OfflineStore.downloadWithLayout(
     layout: RegionLayout,
     region: OfflineRegion,
@@ -111,19 +114,20 @@ internal suspend fun OfflineStore.downloadWithLayout(
     }
     if (at != null && !plan.resume(at.bytes, at.packed)) return null
     suspend fun receive() = plan.download(service, "/tiles/offline/${layout.name}", server, part, allowed, progress)
-    return try {
-        if (at == null && note.exists() && !note.delete()) return false
-        val ok = try {
+    if (at == null && note.exists() && !note.delete()) return false
+    val before = plan.done
+    val ok = try {
+        try {
             receive()
         } catch (_: LocalBytesLost) {
-            // Still require a tagged response for the exact gap. Don't restart
-            // from scratch if the server ignores a Range request.
+            // on from the last checked byte, without the copies
             receive()
         }
-        // A prefix that survived a restart has no installation checksums.
-        if (ok && at == null) complete(RegionIndex(layout, plan.checksums.toList()))
-        ok
     } catch (_: IOException) {
         false
     }
+    currentCoroutineContext().ensureActive()
+    // A prefix that survived a restart has no installation checksums.
+    if (ok && at == null) complete(RegionIndex(layout, plan.checksums.toList()))
+    return if (!ok && plan.done == before && allowed()) null else ok
 }

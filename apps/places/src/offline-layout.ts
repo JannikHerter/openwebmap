@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
+import { type PackedIndex, partsTag } from "./offline-corridor.ts";
 import type { Recipe } from "./offline-files.ts";
 
 export interface RegionLayout {
@@ -12,8 +13,6 @@ export interface RegionLayout {
   /** As for a corridor: source offset, wire length, length on disk. */
   parts: number[];
 }
-
-const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** Split at the same offsets in the basemap even when extracts begin at different
  * tiles. One block fits in AreaFile's copy buffer, so it is checked before any of
@@ -51,9 +50,7 @@ async function routingParts({ parts, own }: Recipe, index: string): Promise<numb
   )
     return null;
   if ((await stat(index)).size > 4 << 20) return null;
-  const { tiles } = JSON.parse(await readFile(index, "utf8")) as {
-    tiles: Record<string, [number, number, number]>;
-  };
+  const { tiles } = JSON.parse(await readFile(index, "utf8")) as PackedIndex;
   const byOffset = new Map(Object.values(tiles).map((t) => [t[0], t]));
   const result: number[] = [];
   for (let i = 0; i < parts.length - 3; i += 3) {
@@ -91,8 +88,10 @@ export async function regionLayout(dir: string, name: string, recipe: Recipe) {
   if (!pattern.test(s.path)) return null;
   const parts = map ? mapParts(recipe) : await routingParts(recipe, resolve(dir, `${s.path}.idx`));
   if (!parts) return null;
-  const source = sha(JSON.stringify([s.path, s.size, s.mtimeMs]));
-  const tag = sha(`${name}:${source}:${parts.join(",")}`);
+  const source = createHash("sha256")
+    .update(JSON.stringify([s.path, s.size, s.mtimeMs]))
+    .digest("hex");
+  const tag = partsTag(`${name}:${source}`, parts);
   const bytes = map ? recipe.size : parts.reduce((n, v, i) => (i % 3 === 2 ? n + v : n), 0);
   return { layout: { name, source, parts }, tag, archive: s, bytes };
 }

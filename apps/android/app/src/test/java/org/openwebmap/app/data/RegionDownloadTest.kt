@@ -123,7 +123,7 @@ class RegionDownloadTest {
                 if (uri.query == "layout=1") {
                     val layout = layouts(r).single { l -> l.name == name }
                     val tag = sha256("$name:${layout.source}:${layout.parts.joinToString(",")}")
-                    it.responseHeaders.add("X-Offline-Layout", if (fault == "tag") "wrong" else tag)
+                    if (fault != "no tag") it.responseHeaders.add("X-Corridor-Layout", if (fault == "tag") "wrong" else tag)
                 }
                 val start = range?.substringAfter('=')?.substringBefore('-')?.toInt() ?: 0
                 val last = range?.substringAfter('-')?.toIntOrNull() ?: data.lastIndex
@@ -336,17 +336,34 @@ class RegionDownloadTest {
     }
 
     @Test
-    fun `reject a wrong tag and still reuse data when the failed attempt has no checked prefix`() = runBlocking {
+    fun `ranges with another layout or none are not used, and the files come whole in the same tap`() = runBlocking {
         install(old)
-        fault = "tag"
+        for (error in listOf("tag", "no tag")) {
+            fault = error
+            install(next)
+            assertEquals(listOf(
+                "regions.json?layout=second all",
+                "second.b02.pmtiles?layout=1 bytes=0-2",
+                "second.b02.pmtiles all",
+                "second.b02.pois.pmtiles all",
+                "second.b02.routing.tar.gz?layout=1 bytes=0-${member.lastIndex}",
+                "second.b02.routing.tar.gz all",
+                "second.b02.search.sqlite all",
+            ), requests.toList())
+            val store = store()
+            verify(store)
+            store.delete(next.id)!!.join()
+        }
+    }
+
+    @Test
+    fun `still reuse data when an earlier try left no checked prefix`() = runBlocking {
+        install(old)
         val store = store()
-        store.startNewest(next)
-        assertEquals(OfflineDownload.Problem.FAILED, store.download.first { it == null || it.problem != null }?.problem)
-        assertEquals(listOf(old), store.installed.value)
-        assertEquals(0L, File(store.mapFile(next).path + ".part").length())
-        // Also a packed file cut off inside its very first member, with no resume note.
+        File(store.mapFile(next).path + ".part").writeText("")
+        // a packed file cut off inside its very first member, with no resume note
         File(store.routingFile(next).path + ".part").writeText("unchecked")
-        fault = ""
+        File(folder.root, "${next.files}.server").writeText(base)
         install(next)
         assertTrue(requests.contains("second.b02.pmtiles?layout=1 bytes=0-2"))
         assertTrue(requests.contains("second.b02.routing.tar.gz?layout=1 bytes=$afterCopy-${graph.lastIndex}"))
