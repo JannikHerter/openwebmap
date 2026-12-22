@@ -772,6 +772,8 @@
     <string name="lezCheckVehicle">check whether your vehicle may enter</string>
     <string name="lezInfo">Rules</string>
     <string name="exportRouteGpx">GPX file</string>
+    <string name="pinRoute">Add route to home screen</string>
+    <string name="pinRouteFailed">Home screen shortcut unavailable.</string>
     <string name="tripTools">Trip tools</string>
     <string name="roundTrip">Round trip</string>
     <string name="roundTripLength">Length of the round trip</string>

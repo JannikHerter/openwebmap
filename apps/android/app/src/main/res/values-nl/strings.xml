@@ -759,6 +759,8 @@
     <string name="lezCheckVehicle">controleer of je voertuig erin mag</string>
     <string name="lezInfo">Regels</string>
     <string name="exportRouteGpx">GPX-bestand</string>
+    <string name="pinRoute">Route toevoegen aan startscherm</string>
+    <string name="pinRouteFailed">Snelkoppeling niet beschikbaar.</string>
     <string name="tripTools">Routehulpmiddelen</string>
     <string name="roundTrip">Rondrit</string>
     <string name="roundTripLength">Lengte van de rondrit</string>

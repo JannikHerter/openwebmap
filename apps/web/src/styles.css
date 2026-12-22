@@ -2981,6 +2981,7 @@ details[open] > summary:not(.plain)::after {
 
   .panel.home-panel .place-list.parked-car,
   .panel.home-panel .place-list.shortcuts,
+  .panel.home-panel .place-list.pinned-routes,
   .panel.home-panel .place-list.shared-list,
   .panel.home-panel .place-list.live-share.active {
     display: block;
@@ -2998,6 +2999,7 @@ details[open] > summary:not(.plain)::after {
 
   /* only the places scroll, not the card: a scrolling card (background, shadow) left a box of
      its background over the map in Chromium */
+  .panel.home-panel .place-list.pinned-routes ul,
   .panel.home-panel .place-list.shared-list ul {
     max-height: 24vh;
     overflow-y: auto;

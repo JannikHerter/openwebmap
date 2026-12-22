@@ -67,7 +67,7 @@ function transitTimeFrom(params: URLSearchParams): TransitTime {
 /** Start URLs from the app's manifest and other apps, removed once the app has read them. */
 const INCOMING_KEYS = ["geo", "share_title", "share_text", "share_url", "q", "view"];
 
-export function stateFromUrl(search: string): AppState {
+export function stateFromUrl(search: string, options = initialState.options): AppState {
   const params = new URLSearchParams(search);
   const incoming = incomingFromSearch(search);
   if (incoming && "lngLat" in incoming) {
@@ -168,7 +168,7 @@ export function stateFromUrl(search: string): AppState {
         view: "directions",
         waypoints,
         mode,
-        options: { ...initialState.options, ...routeOptionsFrom(params, mode) },
+        options: { ...options, ...routeOptionsFrom(params, mode) },
         transitTime: transitTimeFrom(params),
         ...outingFrom(params, mode),
       };
@@ -313,6 +313,12 @@ export function urlFromState(state: AppState): string {
     ...INCOMING_KEYS,
   ])
     params.delete(key);
+  const query = queryFromState(state, params);
+  return `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+}
+
+/** A pinned trip starts with empty parameters so it never copies a live share or map position. */
+export function queryFromState(state: AppState, params = new URLSearchParams()): string {
   if ((state.view === "place" || state.view === "reach") && state.place) {
     const key = state.view === "reach" ? "reach" : "place";
     params.set(key, `${state.place.lngLat[0].toFixed(6)},${state.place.lngLat[1].toFixed(6)}`);
@@ -366,8 +372,7 @@ export function urlFromState(state: AppState): string {
       if (arriveBy) params.set("arrive", "1");
     }
   }
-  const query = params.toString();
-  return `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+  return params.toString();
 }
 
 /** What we keep in history.state so back/forward can restore a view exactly. */
