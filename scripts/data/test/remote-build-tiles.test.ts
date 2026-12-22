@@ -22,6 +22,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { NODE_BUNDLES_ONCE } from "./bundle-once.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
 /** The region's box, as regions.sh has it. */
@@ -92,6 +93,7 @@ esac
   );
   stub(join(bin, "curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
   stub(join(bin, "docker"), `echo "docker $*" >>"${join(root, "docker.log")}"`);
+  stub(join(bin, "node"), NODE_BUNDLES_ONCE);
   // The serve host gives live services priority. At nice 19 even the stub downloads can
   // starve on a busy test machine. Keep the command and its exit status at normal priority.
   stub(join(bin, "nice"), '[[ $1 == -n && $2 == 19 ]] || exit 1; shift 2; exec "$@"');
@@ -122,7 +124,7 @@ function run(
           SSH: "fake-ssh",
           BUILD_DIR: join(root, "build"),
           DISK_MARGIN_GB: "0",
-          POLL_S: "0.1",
+          POLL_S: "0.02",
           ...env,
         },
         timeout: 60_000,
