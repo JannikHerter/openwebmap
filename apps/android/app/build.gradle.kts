@@ -191,44 +191,6 @@ android {
                 }
             }
         }
-        // Emulators that Gradle creates, starts and shuts down itself for the UI tests, in CI
-        // and locally: `./gradlew :app:phoneDebugAndroidTest`, `:app:tabletDebugAndroidTest`,
-        // or both with `:app:ciGroupDebugAndroidTest`. They never touch a connected phone.
-        // Google APIs images, as the emulators of docs/android.md: on the slimmer ATD images (for
-        // automated tests) the car map never reaches its surface. x86_64, as the APK has no
-        // 32-bit x86 code and the images can't run ARM code.
-        managedDevices {
-            // AGP 9.5 registers one additional test output per variant. With both devices the
-            // phone's screenshots end up under tablet/ and the tablet's are lost. Each CI job
-            // registers just its own device. Locally both tasks and the group stay available.
-            val ciDevice = providers.gradleProperty("owm.ciDevice").orNull
-            localDevices {
-                // a small phone on an older Android, like OWM_Phone_API_30 (docs/android.md)
-                if (ciDevice == null || ciDevice == "phone") create("phone") {
-                    device = "Pixel 5"
-                    apiLevel = 30
-                    systemImageSource = "google"
-                    require64Bit = true
-                    testedAbi = "x86_64"
-                }
-                // a wide screen on the Android the app targets: the panel at the side. Android
-                // Studio's small tablet (960 x 600 dp), not the Pixel Tablet: drawn in software,
-                // the time the tests take grows with the pixels, and the Pixel Tablet has 1.8 times
-                // as many (its run took twice as long as the phone's)
-                if (ciDevice == null || ciDevice == "tablet") create("tablet") {
-                    device = "Small Tablet"
-                    apiLevel = 37
-                    systemImageSource = "google"
-                    require64Bit = true
-                    testedAbi = "x86_64"
-                }
-            }
-            groups {
-                create("ci") {
-                    targetDevices.addAll(localDevices)
-                }
-            }
-        }
     }
 }
 
@@ -257,7 +219,7 @@ aboutLibraries {
 
 /**
  * What the UI tests download beyond the build itself: the test APK's libraries and UTP, the
- * runner Gradle starts for the managed devices. CI's android job resolves them (ci.yml), so
+ * runner Gradle starts for them. CI's android job resolves them (ci.yml), so
  * they are in the Gradle cache entry it saves, which android-ui.yml only reads: fetched from
  * Maven Central on every run of both devices, they failed the UI tests with 429 (Too Many
  * Requests) when several PRs pushed at once. Only the files: no transforms, which would grow

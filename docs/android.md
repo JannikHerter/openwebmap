@@ -806,8 +806,8 @@ New UI tests go into `AppFlowTest`, on the JVM ([why, and which don't](#where-a-
 | Timeline: visits, trips, gaps and modes from synthetic days, the recording policy, GPX/GeoJSON export, visit names; the store (positions, names asked for) | `app/src/test/…/core/timeline`, `…/data/TimelineStoreTest` | JVM (Robolectric for the store) |
 | Main journeys: search, save, directions (stops, public transport, a changed option), place cards, the offline screen, simulated drive to arrival, links from other apps, back, panel placement (phone, tablet, folded), the first start's card | `app/src/test/…/AppFlowTest`, again at a tablet's width in `AppFlowTabletTest` | JVM (Robolectric) |
 | The navigation banner in each state (turn, no position, new route on its way, the question after arrival), and other single parts of a screen | `app/src/test/…/NavigationBannerTest`, `SheetTest`, `WeatherLegendTest`, … | JVM (Robolectric) |
-| What only a device shows: taps on what the map draws, its layers, a real keyboard, turning the phone, one trip to its arrival | `app/src/androidTest/…/AppDeviceTest`, `MapOverlaysTest` | a device or emulator (CI: managed emulators) |
-| The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator (CI: managed emulators) |
+| What only a device shows: taps on what the map draws, its layers, a real keyboard, turning the phone, one trip to its arrival | `app/src/androidTest/…/AppDeviceTest`, `MapOverlaysTest` | a device or emulator (CI: emulators) |
+| The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator (CI: emulators) |
 
 Fixtures are real answers of a local stack, trimmed (`app/src/test/resources/fixtures` with
 a README, `app/src/androidTest/assets/fixtures`, which the UI tests on the JVM read too).
@@ -895,20 +895,22 @@ The device tests answer the server from recorded files, so they need no stack. T
 the landmarks at a turn (the basemap's and ours), need the gateway's map tiles and run only
 with `live`.
 
-CI runs them on two emulators that Gradle creates, starts and shuts down itself (managed
-devices in `app/build.gradle.kts`): a small phone on Android 11 and a small tablet
-(960 × 600 dp) on the target Android, with Google APIs images and software rendering. The
+CI runs them with `apps/android/scripts/emulator-test.sh` on two emulators: a small phone on
+Android 11 and a small tablet (960 × 600 dp) on the target Android, with Google APIs images and
+software rendering. The script creates the emulator, boots it while Gradle builds the APKs, and
+throws it away afterwards. The
 workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
 phone on a pull request with the `ready-to-merge` label, both on main ([why](development.md#ci-runners)). To run both on a
 branch, for a change to the map on a wide screen or outside `apps/android`, start it under Actions →
 Android UI tests. The same works locally, and can't reach a connected phone:
 
 ```bash
-cd apps/android && ./gradlew :app:phoneDebugAndroidTest    # or tabletDebugAndroidTest; ciGroupDebugAndroidTest runs both emulators at once
+apps/android/scripts/emulator-test.sh phone                          # or tablet
+apps/android/scripts/emulator-test.sh tablet CarMapSurfaceTest       # one class, or Class#method
 ```
 
 The first run downloads the system image into the SDK (3 GB for the phone, 5 GB for the tablet, unpacked). The report is in
-`app/build/reports/androidTests/managedDevice/`; in CI it is the run's `android-ui-<device>`
+`app/build/reports/androidTests/connected/`; in CI it is the run's `android-ui-<device>`
 artifact, with car map screenshots. Look there before queueing a local emulator.
 The phone job also publishes `android-debug-apks` for three days. Its app and test APKs
 share a debug signing key for that run. Use a disposable emulator for installation, since
@@ -985,6 +987,7 @@ Things that cost runs before:
   installed, e.g. "device is still booting". Check `tests="N"` in
   `app/build/outputs/androidTest-results/connected/**/*.xml`, not only the exit code, and wait
   until a freshly started emulator has booted: `scripts/dev/wait-device.sh <serial>`.
+  `emulator-test.sh` does both itself.
 - **"UiAutomationService … already registered"**: Compose tests and agent-device's `snapshot`
   helper both use UiAutomation. After a `snapshot` on that device, run
   `adb shell am force-stop com.callstack.agentdevice.snapshothelper` first. For the same reason,
