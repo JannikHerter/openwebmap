@@ -824,6 +824,41 @@ private const val ROUTE_DETAIL_WAIT_MS = 5_000L
 /** Only the phone's mode tabs may keep a complete, untimed preview. */
 internal class RoutePreview(val routes: List<Route>, val reusable: Boolean)
 
+/**
+ * One Bike tab in the phone planner. Read only the time until the tab is opened.
+ * The estimate and the selected route run on different workers. Never wait for an
+ * estimate here: a foreground request must be free to pass a queued one.
+ */
+internal class BikeTab(val requestedAt: Long) {
+    @Volatile private var reply: Pair<JsonObject, String>? = null
+    val ready: Boolean get() = reply != null
+
+    fun remember(body: JsonObject, response: HttpResponse) {
+        if (!response.local && response.ok) reply = body to response.body
+    }
+
+    fun directions(body: JsonObject): VResponse? {
+        val (sent, response) = reply ?: return null
+        if (body != sent) return null
+        // The estimate already verified the summary. Decode directly, as for a fresh ride.
+        val data = runCatching { lenientJson.decodeFromString<VResponse>(response) }.getOrNull() ?: return null
+        // A time can be valid even when the directions are incomplete. Give the
+        // normal request its chance, including when just an alternative is broken.
+        fun complete(trip: VTrip?): Boolean {
+            val leg = trip?.legs?.singleOrNull() ?: return false
+            val heights = leg.elevation ?: return false
+            return trip.summary.length > 0 && trip.summary.time > 0 && leg.points.size >= 2 &&
+                leg.maneuvers.size >= 2 && leg.maneuvers.last().type in 4..6 &&
+                leg.maneuvers.all {
+                    it.type > 0 && it.instruction.isNotBlank() && it.begin_shape_index in leg.points.indices &&
+                        it.end_shape_index in it.begin_shape_index..leg.points.lastIndex
+                } && heights.size >= 2 && heights.all { it > -400 }
+        }
+        if (!complete(data.trip) || data.alternates.orEmpty().any { !complete(it.trip) }) return null
+        return data
+    }
+}
+
 class Router(
     private val http: Http,
     /** BCP-47 tag for Valhalla's instructions ("de-DE"). */
@@ -881,12 +916,14 @@ class Router(
         maxBusyRoads: Int? = null,
         /** On "no path now" (closures, opening hours, a stop no car gets to), ask in other ways. */
         retries: Boolean = purpose != Purpose.ALTERNATIVE,
+        bikeTab: BikeTab? = null,
     ): VResponse {
         currentCoroutineContext().ensureActive()
         val costing = costingFor(mode, options)
         val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
         // As on the web, keep the line and travel time but don't generate spoken directions
         // for estimates. The motorway speed adjustment still uses individual maneuver times.
+        // A ride kept for the tap has them too: only its summary is decoded for the tab.
         val checkSteps = purpose == Purpose.PLACE_TIME && mode == TravelMode.WALK && options.wheelchair
         val summaryOnly = purpose.estimate && speed == null && !checkSteps
         val body = buildJsonObject {
@@ -935,7 +972,7 @@ class Router(
                 put("units", "kilometers")
                 put("language", locale())
             }
-            if (summaryOnly) put("directions_type", "none")
+            if (summaryOnly && bikeTab == null) put("directions_type", "none")
             if (exclude.isNotEmpty()) {
                 putJsonArray("exclude_locations") {
                     for (spot in exclude) {
@@ -966,6 +1003,7 @@ class Router(
                 }
             }
         }
+        if (purpose == Purpose.DIRECTIONS) bikeTab?.directions(body)?.let { return it }
         suspend fun post() =
             if (purpose.serverOnly) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
         val res = try {
@@ -1047,6 +1085,7 @@ class Router(
                 tooFar = data.error_code == 154,
             )
         }
+        if (purpose == Purpose.MODE_TIME) bikeTab?.remember(body, res)
         val onPhone = res as? PhoneRouteResponse
         val result = if (res.local) data.copy(local = true, phoneRoads = onPhone?.roads) else data
         // (not for estimates of the time, nor a long walk: a second search takes seconds there,
@@ -1257,6 +1296,7 @@ class Router(
         withinMs: Long? = null,
         onProgress: (suspend (List<Route>) -> Unit)? = null,
         onReady: (suspend (List<Route>) -> Unit)? = null,
+        bikeTab: BikeTab? = null,
     ): RoutePreview = coroutineScope {
         // today's jams and closures say nothing about a later trip
         val plannedCar = planned?.takeIf { mode == TravelMode.CAR }
@@ -1282,7 +1322,7 @@ class Router(
         // closures that can't be avoided (the only way in): the normal route, and say so
         var avoidFailed = false
         var live = primary?.await() ?: if (avoid.spots.isEmpty()) {
-            request(waypoints, mode, options, live = plannedCar == null, alternates = 2, planned = plannedCar)
+            request(waypoints, mode, options, live = plannedCar == null, alternates = 2, planned = plannedCar, bikeTab = bikeTab)
         } else {
             try {
                 currentCoroutineContext().ensureActive()
@@ -1461,11 +1501,12 @@ class Router(
      * (the mode whose routes are asked for anyway) left out. Each request calls [onTime]
      * as it finishes, so the tabs needn't wait for the slowest one.
      */
-    suspend fun modeDurations(
+    internal suspend fun modeDurations(
         waypoints: List<LngLat>,
         options: RouteOptions,
         skip: TravelMode?,
         planned: PlannedTime? = null,
+        bikeTab: BikeTab? = null,
         onTime: suspend (TravelMode, Double?) -> Unit = { _, _ -> },
     ): Map<TravelMode, Double?> = coroutineScope {
         val straight = waypoints.zipWithNext { a, b -> distanceM(a, b) }.sum()
@@ -1476,7 +1517,11 @@ class Router(
                 else try {
                     // a trip planned ahead: as its car route is asked (no live traffic then)
                     val carPlanned = planned?.takeIf { m == TravelMode.CAR }
-                    request(waypoints, m, options, live = carPlanned == null, alternates = 0, purpose = Purpose.MODE_TIME, planned = carPlanned).trip?.summary?.time
+                    val ride = bikeTab?.takeIf { m == TravelMode.BIKE }
+                    request(
+                        waypoints, m, options, live = carPlanned == null, alternates = if (ride == null) 0 else 2,
+                        purpose = Purpose.MODE_TIME, planned = carPlanned, bikeTab = ride,
+                    ).trip?.summary?.time
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
