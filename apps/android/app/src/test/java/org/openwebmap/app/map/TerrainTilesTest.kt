@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import okhttp3.Protocol
 import okhttp3.Response
@@ -90,26 +89,13 @@ class TerrainTilesTest {
     }
 
     @Test
-    fun `hillshade and elevation share a read even if another waiter leaves`() = runBlocking {
+    fun `hillshade and elevation share a read`() = runBlocking {
         val tiles = viewer()
         val (first, other) = whileReading(tiles) { first ->
-            async(start = CoroutineStart.UNDISPATCHED) { tiles.tile(terrain, 1, 0, 0) }.cancelAndJoin()
             first to async(start = CoroutineStart.UNDISPATCHED) { tiles.tile(terrain, 1, 0, 0) }
         }
         assertSame(first.await(), other.await())
         assertEquals(1, reads.get())
-    }
-
-    @Test
-    fun `a cancelled first request leaves its waiter a fresh read`() = runBlocking {
-        val tiles = viewer()
-        val other = whileReading(tiles) { first ->
-            val waiting = async(start = CoroutineStart.UNDISPATCHED) { tiles.tile(terrain, 1, 0, 0) }
-            first.cancel()
-            waiting
-        }
-        assertArrayEquals("hill".toByteArray(), other.await())
-        assertEquals(2, reads.get())
     }
 
     @Test

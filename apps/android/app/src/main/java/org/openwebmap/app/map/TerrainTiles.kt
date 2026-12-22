@@ -1,8 +1,6 @@
 package org.openwebmap.app.map
 
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import okhttp3.Call
 import okhttp3.Request
 import okhttp3.Response
@@ -12,6 +10,7 @@ import org.openwebmap.app.core.geo.PmTilesReader
 import org.openwebmap.app.data.ARCHIVE_TOKEN
 import org.openwebmap.app.data.contentRange
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 /**
  * One terrain viewer. Hillshade and elevation ask for the same DEM, and zooming can
@@ -28,7 +27,10 @@ internal class TerrainTiles(
     private val generation = versions.generation
     private val archives = ConcurrentHashMap<String, Archive>()
     private data class Key(val archive: Archive, val tile: PmTile)
-    private class Body(val bytes: ByteArray, val expires: Long)
+    // expires is a System.nanoTime()
+    private class Body(val bytes: ByteArray, val expires: Long) {
+        fun fresh() = expires - System.nanoTime() > 0
+    }
     private val reading = ConcurrentHashMap<Key, CompletableDeferred<Unit>>()
     private val recent = LinkedHashMap<Key, Body>(16, 0.75f, true)
     private var size = 0
@@ -52,19 +54,16 @@ internal class TerrainTiles(
 
         fun read(offset: Long, length: Int): Body? {
             if (!active() || length !in 1..16 * 1024 * 1024) return null
-            val last = offset + length - 1
-            val request = Request.Builder().url(url).header("Range", "bytes=$offset-$last").build()
+            val request = Request.Builder().url(url)
+                .header("Range", "bytes=$offset-${offset + length - 1}").build()
             http.newCall(request).execute().use { response ->
-                val range = contentRange(response.header("Content-Range"))
-                if (response.code != 206 || range == null || range.start != offset) return null
-                val body = response.body ?: return null
-                val bytes = body.source().readByteArray(length.toLong())
-                val exact = range.end == last && range.total != null && range.total > last && body.contentLength() == length.toLong()
-                val expires = if (exact) response.expiry() else 0
+                if (response.code != 206 || contentRange(response.header("Content-Range"))?.start != offset) return null
+                val bytes = response.body?.source()?.readByteArray(length.toLong()) ?: return null
+                val body = Body(bytes, System.nanoTime() + TimeUnit.SECONDS.toNanos(response.reusableS()))
                 // A server or proxy that forbids reuse on the archive header likely
                 // does so on its tiles too. Don't serialize those requests.
-                if (offset == 0L) shareReads = expires > System.currentTimeMillis()
-                return Body(bytes, expires)
+                if (offset == 0L) shareReads = body.fresh()
+                return body
             }
         }
     }
@@ -79,8 +78,8 @@ internal class TerrainTiles(
         val archive = archives.computeIfAbsent(name, ::Archive)
         val tile = archive.reader.locate(z, x, y) ?: return null
         val key = Key(archive, tile)
-        // Share only through recent. If the first read fails, is cancelled or isn't
-        // cacheable, the waiter can still make its own request.
+        // Share only through recent. If the first read fails or isn't cacheable,
+        // the waiter can still make its own request.
         val done = if (archive.shareReads) CompletableDeferred<Unit>() else null
         val other = done?.let { reading.putIfAbsent(key, it) }
         try {
@@ -94,18 +93,14 @@ internal class TerrainTiles(
         }
     }
 
-    private suspend fun bytes(key: Key): ByteArray? {
-        currentCoroutineContext().ensureActive()
+    private fun bytes(key: Key): ByteArray? {
         val cached = synchronized(recent) { recent[key] }
-        if (cached != null && cached.expires > System.currentTimeMillis()) return cached.bytes
+        if (cached != null && cached.fresh()) return cached.bytes
         val tile = key.tile
         val body = key.archive.read(tile.offset, tile.length) ?: return null
-        currentCoroutineContext().ensureActive()
         if (!active()) return null
         val bytes = tile.decode(body.bytes)
-        if (bytes.size in 1..maxBytes && body.expires > System.currentTimeMillis()) {
-            remember(key, Body(bytes, body.expires))
-        }
+        if (bytes.size <= maxBytes && body.fresh()) remember(key, Body(bytes, body.expires))
         return bytes
     }
 
@@ -120,23 +115,12 @@ internal class TerrainTiles(
         }
     }
 
-    // Only public, versioned data from the gateway. Even on a long look around,
-    // a repeat read after a minute goes back through the map client's ETag check.
-    private fun Response.expiry(): Long {
-        if (!PUBLIC.matches(headers("Cache-Control").singleOrNull().orEmpty()) ||
-            !STRONG.matches(headers("ETag").singleOrNull().orEmpty()) ||
-            headers("Content-Encoding").any { !it.equals("identity", true) } ||
-            headers("Vary").any { !it.equals("Accept-Encoding", true) } ||
-            header("Pragma") != null || header("Age") != null || header("Set-Cookie") != null
-        ) return 0
-        val now = System.currentTimeMillis()
-        val received = receivedResponseAtMillis.takeIf { it > 0 } ?: now
-        val start = minOf(received, headers.getDate("Date")?.time ?: received)
-        return minOf(now + 60_000, start + cacheControl.maxAgeSeconds * 1000L)
-    }
-
-    private companion object {
-        val PUBLIC = Regex("public,\\s*max-age=\\d+", RegexOption.IGNORE_CASE)
-        val STRONG = Regex("\"[^\" ]+\"")
+    // Only public data with a version. Even on a long look around, a repeat read
+    // after a minute goes back through the map client's ETag check.
+    private fun Response.reusableS(): Long {
+        val policy = cacheControl
+        if (!policy.isPublic || policy.noStore || policy.noCache || header("ETag") == null) return 0
+        val age = header("Age")?.toLongOrNull() ?: 0
+        return (policy.maxAgeSeconds - age).coerceIn(0, 60)
     }
 }
