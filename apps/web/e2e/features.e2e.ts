@@ -928,10 +928,9 @@ test("natural-language search: a name with a category word stays a name search",
   await expect(page.getByRole("option", { name: /Nearby/ })).toHaveCount(0);
 });
 
-test("route: send to phone (QR), GPX export and print", { tag: "@desktop" }, async ({
-  page,
-  devBuild,
-}) => {
+test("route: send to phone (QR), GPX export and print", {
+  tag: ["@desktop", "@draws"],
+}, async ({ page, devBuild }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.addInitScript(() => {
     (window as unknown as { printed: number }).printed = 0;
@@ -963,7 +962,16 @@ test("route: send to phone (QR), GPX export and print", { tag: "@desktop" }, asy
   await page.waitForFunction(() => (window as unknown as { printed: number }).printed === 1);
   // the printout has a picture of the map and the turn list, no map controls
   await page.emulateMedia({ media: "print" });
-  await expect(page.locator("img.print-map")).toBeVisible();
+  const picture = page.locator("img.print-map");
+  await expect(picture).toBeVisible();
+  // a map, not an empty canvas: many colours
+  const colours = await picture.evaluate((img: HTMLImageElement) => {
+    const ctx = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
+    ctx?.drawImage(img, 0, 0);
+    const pixels = ctx?.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data.buffer;
+    return new Set(new Uint32Array(pixels ?? new ArrayBuffer(0))).size;
+  });
+  expect(colours).toBeGreaterThan(100);
   await expect(page.locator(".map-controls")).toBeHidden();
   await expect(page.locator(".maneuvers")).toBeVisible();
   if (process.env.OWM_SHOTS)
@@ -1977,9 +1985,9 @@ test("street photos: says so when there are none", async ({ page }) => {
   );
 });
 
-test("street photos: a sharp tile the server is too busy for is asked for again, the next picture isn't fetched ahead", {
-  tag: "@sharp",
-}, async ({ page }) => {
+test("street photos: a sharp tile the server is too busy for is asked for again, the next picture isn't fetched ahead", async ({
+  page,
+}) => {
   const asked = new Map<string, number>();
   const collection = "c0000000-0000-4000-8000-000000000000";
   const next = {
@@ -2231,9 +2239,9 @@ test("place card shows open reviews, the description and travel guide as plain t
   await expect(first).toContainText("<b>Lovely</b> beer");
 });
 
-test("place card asks for photos by the place's name and shows where they come from", {
-  tag: "@sharp",
-}, async ({ page }) => {
+test("place card asks for photos by the place's name and shows where they come from", async ({
+  page,
+}, testInfo) => {
   // a 1×1 PNG in both sizes, so the test needs no image service (not as data: URLs, which
   // Chromium's srcset choice treats as already loaded)
   await page.route("**/test-photo/*", (route) =>
@@ -2285,7 +2293,7 @@ test("place card asks for photos by the place's name and shows where they come f
   // the size the service fetches ahead is the one the card shows: the small one in the
   // desktop panel, the full one across a phone's screen (2.6 device pixels per pixel)
   const hero = asked?.searchParams.get("hero");
-  expect(hero).toBe(test.info().project.name === "mobile" ? "full" : "small");
+  expect(hero).toBe(testInfo.project.name === "mobile" ? "full" : "small");
   await expect
     .poll(() => page.locator(".photo-hero img").evaluate((img: HTMLImageElement) => img.currentSrc))
     .toMatch(new RegExp(`/test-photo/${hero}\\.png$`));
