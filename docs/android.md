@@ -780,9 +780,28 @@ Building the app needs none of this: Gradle downloads the finished library from 
    `maplibre/build/repository`. Delete that folder afterwards: it wins over the published one.
    To compare without one of the patches, copy the others into a folder and set
    `OWM_MAPLIBRE_PATCHES` to it.
-3. Push. The job "MapLibre for Android" builds all processors (about half an hour), publishes the release and
+3. Push. The job "MapLibre for Android" builds all processors, publishes the release and
    shows the checksum in its summary: that line goes into `maplibre/archive.sha256`. Until then the
    other Android jobs fail, because the library they need isn't there yet.
+
+**How long CI's build takes:** about 10 minutes for a small patch, about 20 for one that changes the headers of
+the labels, 30 to 55 if everything has to be compiled (GitHub's machines differ in speed). Each release also has
+`ccache.tar`, the compiled files of its build ([ccache](https://ccache.dev)). The next build takes over those
+whose source, headers and compiler flags are the same, from the last version in the history of the branch's
+`libs.versions.toml` (its own or main's), or else from the newest release. The job's summary says from which one,
+and how many files it could take over.
+
+The files only save time: if they are missing or damaged, everything is compiled again, and the same library
+comes out. The one gap ccache documents: it doesn't notice a new header that hides another one of the same name.
+So check the library without the cache after an upgrade of MapLibre, or whenever you suspect the cache: started
+by hand, the job builds a published version again too, and fails if the result differs from the published
+library. If it does, delete that release and its tag, start the job again with `cache=false` and update
+`archive.sha256`.
+
+```bash
+gh workflow run maplibre.yml --ref <branch> -f cache=false   # compiles everything, and renews the version's ccache.tar
+gh workflow run maplibre.yml --ref <branch>                  # with the compiled files of an earlier build
+```
 
 **A new MapLibre release:** set `upstream` and `commit` in `build.sh`, and drop the patches the release
 has. If one no longer applies, `build.sh source` stops at it. Then measure again what the patches are
