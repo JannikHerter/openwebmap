@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { evaluateOpenStates, placeHours } from "./openingHours.ts";
+import { describe, expect, it, vi } from "vitest";
+import { evaluateOpenStates, type OpenState, placeHours } from "./openingHours.ts";
 
 const hours = "Mo-Su 09:00-18:00; PH off";
 const amsterdam: [number, number] = [4.9041, 52.3676];
@@ -13,6 +13,36 @@ async function state(lngLat: [number, number], at: string, region = {}) {
   );
   return states.get("x")?.state;
 }
+
+it("hands out final answers only while the parser loads, never a guess for seasonal hours", async () => {
+  vi.resetModules();
+  const { evaluateOpenStates: evaluate } = await import("./openingHours.ts");
+  const snapshots: Map<string, OpenState>[] = [];
+  const at = new Date("2027-04-27T15:59:59Z"); // 17:59:59 in Cologne
+  const items = [
+    { id: "cafe", value: "Mo-Su 09:00-18:00", lngLat: cologne },
+    { id: "shop", value: hours, lngLat: cologne },
+    { id: "closed", value: "off", lngLat: amsterdam },
+    { id: "winter", value: "Nov-Mar 09:00-18:00", lngLat: cologne },
+    { id: "season", value: "Mo-Su 09:00-18:00; Apr-Oct Mo-Su 09:00-20:00", lngLat: cologne },
+    { id: "christmas", value: "Mo-Su 09:00-18:00; Dec 24 off", lngLat: cologne },
+  ];
+  const pending = evaluate(items, at, (known) => snapshots.push(known));
+  expect(snapshots.map((s) => [...s.keys()])).toEqual([["cafe", "closed"]]);
+  const complete = await pending;
+  // the parser is there now: straight to the complete answer
+  expect(await evaluate(items, at, (known) => snapshots.push(known))).toEqual(complete);
+  expect(snapshots).toEqual([
+    new Map([
+      ["cafe", complete.get("cafe")],
+      ["closed", { state: "closed" }],
+    ]),
+  ]);
+  expect(complete.get("cafe")).toEqual({ state: "open", nextChange: new Date(2027, 3, 27, 18) });
+  expect(complete.get("shop")).toEqual(complete.get("cafe"));
+  expect(complete.get("winter")?.state).toBe("closed");
+  expect(complete.get("season")).toEqual({ state: "open", nextChange: new Date(2027, 3, 27, 20) });
+}, 60_000);
 
 describe("opening hours on public holidays", () => {
   it("uses the holidays of the country the place is in", async () => {
@@ -85,7 +115,6 @@ describe("the week the clocks change", () => {
   });
 
   it("lists seven different days", async () => {
-    const { vi } = await import("vitest");
     const { evaluateOpeningHours } = await import("./openingHours.ts");
     const tz = process.env.TZ;
     process.env.TZ = "Europe/Berlin";
