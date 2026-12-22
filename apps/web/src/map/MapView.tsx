@@ -302,7 +302,7 @@ function collapseAttributionOnPhones(map: MapLibreMap) {
  * for each of them (~90 ms on a desktop with ours, several times that on a phone). The
  * overlays add dozens while the map starts, and a `setStyle` diff adds each new layer the same
  * way (the shields, 14 large layers, once the map has drawn). Ours are known: the base style is
- * validated by the unit tests, and the e2e tests draw the overlays. `validateStyle: false`
+ * validated by the unit tests, the overlays by the app tests (test/fakeMap.ts). `validateStyle: false`
  * covers only `setStyle`'s check of the whole style. Patched on the class, as a full
  * `setStyle` makes a new `Style`.
  */

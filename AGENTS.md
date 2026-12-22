@@ -61,6 +61,7 @@ pnpm check              # lint + typecheck + unit tests — run before every com
 pnpm lint / pnpm fix    # Biome (lint + format)
 pnpm typecheck
 pnpm test               # Vitest (all workspaces)
+pnpm exec vitest run --project @openwebmap/web <file>   # web tests, the whole app included (*.app.test.ts)
 pnpm dev:web:agent      # interactive agent work only, closes after 10 idle minutes
 pnpm dev:web            # web app on http://localhost:5173, in a git worktree on its own port
                         # (needs the gateway on :8080)
@@ -153,6 +154,15 @@ Tests run on a shared machine that is often overloaded (load averages of 50–10
 next to other worktrees' runs. A test that depends on how fast the machine is fails there, and
 then every thread pays for reruns and a fix of its own.
 
+- **Web tests go into Vitest, not into a browser.** `openApp()` (`apps/web/src/test/app.tsx`)
+  renders the whole app in a light DOM with a stub map and stubbed services, in ~0.1 s:
+  requests, answers, texts, URL and Back, saved data, focus, GPS, speech, and what the map is
+  given. Write `src/<folder>/<topic>.app.test.ts`. A new test in `apps/web/e2e` (2–10 s of a CI
+  runner, on every run) needs a sentence in the PR on what only a browser can show: layout,
+  what the map draws or a real tap hits, a worker, the service worker, the production build, or a
+  service of ours that no other e2e test asks. Add it to a journey that opens that view already
+  if there is one, and tag it `@desktop` unless the phone's layout is the point
+  (docs/development.md#web-tests).
 - No wall-clock limits (`expect(ms).toBeLessThan(…)`) in unit or e2e tests. To guard against
   slow code, count the work instead: property reads, requests, candidates looked at
   (`apps/web/src/map/basemap/basemap.test.ts`, `apps/transit/test/gbfs-store.test.ts`).
@@ -178,7 +188,7 @@ then every thread pays for reruns and a fix of its own.
 - Linux worktrees share successful package checks and test bundles. Keep cross-package test
   inputs in `scripts/dev/check.ts` current when adding one. Use `OWM_CACHE=0 pnpm check` to
   diagnose a cache issue. CI and standalone `pnpm test` always run the tests.
-- Web app changes: run only the e2e specs your change touches here
+- Web app changes: `pnpm check` runs the app tests. Run only the e2e specs your change touches here
   (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`).
   The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against
   openwebmap.org's backend. It runs once the PR has the `ready-to-merge` label (see
