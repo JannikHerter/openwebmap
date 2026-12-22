@@ -496,6 +496,10 @@ async function openBikeTrip(page: Page, held = false) {
     // a request cancelled while it was held back can't be answered any more
     await route.fulfill({ json: { trip, alternates: [{ trip }] } }).catch(() => {});
   });
+  // the walk is a car's trip here: its roads say nothing about walking, and would hold it back
+  await page.route("**/api/route/trace_attributes", (route) =>
+    route.fulfill({ json: { edges: [{ use: "footway", length: trip.summary.length }] } }),
+  );
   const tab = (mode: string) => page.locator(`[data-mode=${mode}]`);
   const opened = async (mode: string) => {
     await expect(tab(mode)).toHaveAttribute("aria-selected", "true");

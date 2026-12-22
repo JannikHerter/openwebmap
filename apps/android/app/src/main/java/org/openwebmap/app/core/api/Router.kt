@@ -973,8 +973,8 @@ class Router(
             fun upTo(most: Int) = data.alternates?.filterIndexed { i, _ -> checks[i + 1].size <= most }
             val original = data.copy(local = res.local, busyRoads = spots.size, alternates = upTo(maxBusyRoads ?: spots.size))
             if (maxBusyRoads != null && spots.size > maxBusyRoads) return original.copy(trip = null)
-            // one attempt
-            if (maxBusyRoads == null && spots.isNotEmpty()) {
+            // One attempt. With more than this none ever came out clean: only MAX_EXCLUDED can be left out.
+            if (maxBusyRoads == null && spots.size in 1..3 * MAX_EXCLUDED) {
                 val limit = maxAlternativeTimeS(data.trip.summary.time)
                 val next = routeDetail(res.local) {
                     request(waypoints, mode, options, live, alternates, headingDeg = headingDeg,

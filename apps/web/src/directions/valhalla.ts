@@ -778,8 +778,8 @@ async function request(
     data.alternates = upTo(allowed ?? spots.length);
     if (allowed !== undefined && spots.length > allowed)
       return { alternates: data.alternates, unchecked: data.unchecked };
-    // one attempt
-    if (allowed === undefined && spots.length) {
+    // One attempt. With more than this none ever came out clean: only MAX_EXCLUDED can be left out.
+    if (allowed === undefined && spots.length && spots.length <= 3 * MAX_EXCLUDED) {
       const limit = maxAlternativeTimeS(data.trip.summary.time);
       const next = await request(
         waypoints,

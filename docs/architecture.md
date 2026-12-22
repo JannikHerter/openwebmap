@@ -77,7 +77,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   stretches of at least 40 m along a trunk, primary or secondary road without a mapped
   sidewalk. They then ask once more with the middle of up to 20 of them excluded, and show that
   way if it has none left and fits the usual alternative time limit, otherwise an alternative
-  that does, otherwise the original: there may be no other way to a stop. Alternatives take no
+  that does, otherwise the original: there may be no other way to a stop. With more than 60 stretches they
+  don't ask (0 of 11 such walks of 8 to 25 km got a way round). Alternatives take no
   more such stretches than the route shown. A check without an answer costs no route, but the
   web doesn't keep that walk for a return to its tab. Not checked: time estimates (mode tabs,
   place cards), walks over 40 km in straight lines between their stops, and a wheelchair's way round steps.
