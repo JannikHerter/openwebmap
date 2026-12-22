@@ -44,7 +44,7 @@ import org.openwebmap.app.ui.Panel
 /**
  * The app's tests that need a device or an emulator: what the map draws and taps on it, a real
  * keyboard, and Android's own part (turning the device, touches through the system). Everything
- * else belongs in [AppFlowTest], which runs on the JVM and takes a tenth of the time
+ * else belongs in [AppFlowTest], which runs on the JVM in a fraction of the time
  * (docs/android.md#where-a-ui-test-runs).
  *
  * Against a running stack instead of the recorded answers (maps, live traffic and all):
