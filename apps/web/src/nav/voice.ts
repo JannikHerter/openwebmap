@@ -16,6 +16,13 @@ export function useVoiceMode(): [VoiceMode, (id: string) => void] {
 }
 
 /**
+ * Firefox on Linux marks the system's voices (Speech Dispatcher, a service on the device) as
+ * not local: it passes "is its name 'default'" where the flag belongs. Chrome calls them local.
+ */
+const onDevice = (v: SpeechSynthesisVoice) =>
+  v.localService || v.voiceURI.startsWith("urn:moz-tts:speechd:");
+
+/**
  * The first voice is the automatic choice. Never leave speech to an unknown browser
  * default, even while the list loads: an online voice could send street names away.
  */
@@ -27,7 +34,7 @@ export function localVoices(voices: SpeechSynthesisVoice[], locale: string) {
     return (l === lang ? 4 : l.split("-")[0] === base ? 2 : 0) + (v.default ? 1 : 0);
   };
   return voices
-    .filter((v) => v.localService && score(v) >= 2)
+    .filter((v) => onDevice(v) && score(v) >= 2)
     .sort((a, b) => score(b) - score(a) || a.name.localeCompare(b.name));
 }
 
