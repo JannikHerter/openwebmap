@@ -1,4 +1,4 @@
-# The whole web e2e suite (desktop + mobile), split over 4 runners, against this
+# The whole web e2e suite (desktop + mobile), split over 3 runners, against this
 # commit's app with openwebmap.org as its backend: the stack's ~100 GB of data don't fit a
 # hosted runner. So a test that needs a backend change of the same PR fails here until that
 # change is deployed. Writes are intercepted by the tests; the proxy refuses the ones that
@@ -57,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     env:
       OWM_GATEWAY: https://openwebmap.org
     steps:

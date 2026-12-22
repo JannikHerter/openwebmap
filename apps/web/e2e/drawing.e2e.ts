@@ -12,7 +12,9 @@ test.describe(() => {
   test.skip(({ devBuild }) => !devBuild, "needs window.__owmMap of the dev build");
 
   let errors: string[] = [];
-  test.beforeEach(({ page }) => {
+  test.beforeEach(async ({ page, isMobile }) => {
+    // CI draws on the CPU: every pixel costs. Still the desktop's layout (768 px and up).
+    if (!isMobile) await page.setViewportSize({ width: 800, height: 500 });
     errors = [];
     // a shader that doesn't compile throws in the frame that needs it first
     page.on("pageerror", (err) => errors.push(err.message));
@@ -65,7 +67,7 @@ test.describe(() => {
     expect(await pixelsOf(page, /^owm-imagery$/)).toBeGreaterThan(100_000);
   });
 
-  test("the relief shows its shading and contour lines, flat and in 3D", {
+  test("the relief shows its shading and contour lines", {
     tag: ["@desktop", "@draws"],
   }, async ({ page }) => {
     await layersOn(page, { terrain: true, contours: true });
@@ -73,9 +75,15 @@ test.describe(() => {
     await layerThere(page, "owm-contour-lines");
     expect(await pixelsOf(page, /^owm-hillshade$/)).toBeGreaterThan(10_000);
     expect(await pixelsOf(page, /^owm-contour-lines$/)).toBeGreaterThan(5_000);
-    await page.getByRole("button", { name: "3D view" }).click();
+  });
+
+  test("the relief in 3D shows its shading", { tag: ["@desktop", "@draws"] }, async ({ page }) => {
+    // the most expensive picture by far without a GPU, so a small and only slightly tilted one
+    await page.setViewportSize({ width: 400, height: 300 });
+    await layersOn(page, { terrain: true });
+    await page.goto("/#map=12/47.47/11.06/0/40");
     await page.waitForFunction(() =>
-      Boolean((window as unknown as { __owmMap: DevMap }).__owmMap.getTerrain()),
+      Boolean((window as unknown as { __owmMap?: DevMap }).__owmMap?.getTerrain()),
     );
     expect(await pixelsOf(page, /^owm-hillshade$/)).toBeGreaterThan(10_000);
   });
@@ -135,6 +143,8 @@ test.describe(() => {
         return route.fulfill({ json });
       },
     );
+    // room for the route beside the panel, or the map zooms out until the reports hide
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto("/?dir=6.9411,50.9367;6.9800,50.9400&mode=auto");
     await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
     for (const id of ["owm-route", "owm-flow-line", "owm-events-icon"])
