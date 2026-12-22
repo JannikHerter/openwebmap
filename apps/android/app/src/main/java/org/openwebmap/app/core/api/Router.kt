@@ -670,6 +670,19 @@ fun routeLimitM(mode: TravelMode, options: RouteOptions): Double =
     // every costing is listed; an unknown one gets the car's limit
     COSTING_LIMIT_M[costingFor(mode, options)] ?: 1_500_000.0
 
+/**
+ * From this far on (straight line) a bike or walking search can take the router seconds (web:
+ * valhalla.ts, with the measurements).
+ */
+private const val LONG_SEARCH_M = 40_000.0
+
+/** How the router's queue sees this trip if nobody waits for it: null, not at all (always by car). */
+private fun backgroundSearch(mode: TravelMode, waypoints: List<LngLat>): BackgroundSearch? = when {
+    isSlowSearch(mode, waypoints) -> BackgroundSearch.FAR
+    mode != TravelMode.CAR && lineLength(waypoints) > LONG_SEARCH_M -> BackgroundSearch.LONG
+    else -> null
+}
+
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine): steps, escalator. */
 private val STEPS = setOf(40, 41)
 
@@ -725,13 +738,19 @@ class Router(
     /** "Arrive at stop 2" in the UI language. */
     private val arriveAtStop: (Int) -> String,
 ) {
-    /** A mode tab can use the phone's estimate. A comparison or an extra alternative cannot. */
-    private enum class Purpose(val serverOnly: Boolean = false, val estimate: Boolean = false) {
+    /**
+     * A mode tab can use the phone's estimate. A comparison or an extra alternative cannot.
+     * `speculative`: nobody is waiting for the answer, so a long search leaves the router to
+     * those who are ([BackgroundSearch]).
+     */
+    private enum class Purpose(val serverOnly: Boolean = false, val estimate: Boolean = false, val speculative: Boolean = false) {
         DIRECTIONS,
-        MODE_TIME(estimate = true),
+        MODE_TIME(estimate = true, speculative = true),
+
+        /** Only looked up when somebody taps for it on a place card, who then waits. */
         PLACE_TIME(estimate = true),
         COMPARISON(serverOnly = true, estimate = true),
-        ALTERNATIVE(serverOnly = true),
+        ALTERNATIVE(serverOnly = true, speculative = true),
     }
 
     private suspend fun <T> routeDetail(onPhone: Boolean = false, lookup: suspend () -> T?): T? = try {
@@ -851,8 +870,13 @@ class Router(
         suspend fun post() =
             if (purpose.serverOnly) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
         val res = try {
-            // a far ride or walk: with the time the router needs for it (OkHttpApi `slowSearches`)
-            if (isSlowSearch(mode, waypoints)) withContext(SlowSearch) { post() } else post()
+            val queue = if (purpose.speculative) backgroundSearch(mode, waypoints) else null
+            when {
+                queue != null -> withContext(queue) { post() }
+                // a far ride or walk: with the time the router needs for it (OkHttpApi `slowSearches`)
+                isSlowSearch(mode, waypoints) -> withContext(SlowSearch) { post() }
+                else -> post()
+            }
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }

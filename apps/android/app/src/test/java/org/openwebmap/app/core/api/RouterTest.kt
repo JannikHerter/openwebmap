@@ -585,6 +585,36 @@ class RouterTest {
         assertEquals("0.5", mainRoads.json.at("costing_options", "bicycle", "use_ferry").text)
     }
 
+    /** The searches of a bike trip with its alternatives. */
+    private suspend fun bikeTrip(to: LngLat): List<Request> {
+        http.requests.clear()
+        answerMuenster()
+        val waypoints = listOf(muensterHbf, to)
+        // as the app asks: the alternatives start while the road names are still looked up
+        assertEquals(3, router.routes(waypoints, TravelMode.BIKE, RouteOptions(), findMore = { true }).size)
+        assertEquals(6, routeRequests().size)
+        assertTrue(traceRequests().isNotEmpty())
+        assertTrue(traceRequests().none { it.background })
+        return routeRequests()
+    }
+
+    @Test
+    fun `a long ride's extra searches leave the router to others, not the ride itself`() = runTest {
+        // Münster → Köln, 130 km (answered with the short ride: only the distance asked counts)
+        val asked = bikeTrip(dom)
+        assertFalse(asked.first().background)
+        assertEquals(List(5) { "background-far" }, asked.drop(1).map { it.lane })
+        assertTrue(bikeTrip(schloss).none { it.background })
+    }
+
+    @Test
+    fun `a long ride somebody waits for never queues - a place card's time, a new route while riding`() = runTest {
+        answerMuenster()
+        router.placeDuration(muensterHbf, dom, TravelMode.BIKE, RouteOptions())
+        router.liveRoute(listOf(muensterHbf, dom), TravelMode.BIKE, RouteOptions(), "live")
+        assertEquals(listOf(false, false), routeRequests().map { it.background })
+    }
+
     /** A trip with steps on its second maneuver. */
     private fun stepped(trip: JsonObject): JsonObject {
         val legs = trip["legs"]!!.jsonArray
@@ -651,11 +681,14 @@ class RouterTest {
     // 150 km from Cologne and 215 km from Münster in a straight line
     private val frankfurt = LngLat(8.6821, 50.1109)
 
+    /** Whether the request may take 45 s: the opened route, or one nobody waits for (OkHttpApi `clientFor`). */
+    private suspend fun longerDeadline() = currentCoroutineContext().let { it[SlowSearch] != null || it[BackgroundSearch] != null }
+
     @Test
     fun `the tabs' times of a far trip get the longer deadline by bike and on foot, not by car or nearby`() = runTest {
         val slow = ArrayList<Pair<String, Boolean>>()
         http.on("/api/route/route") { request ->
-            slow += request.json["costing"].text!! to (currentCoroutineContext()[SlowSearch] != null)
+            slow += request.json["costing"].text!! to longerDeadline()
             ok(summary)
         }
         router.modeDurations(listOf(dom, frankfurt), RouteOptions(), skip = null)
@@ -671,7 +704,7 @@ class RouterTest {
         answerMuenster()
         val slow = ArrayList<Boolean>()
         http.on("/api/route/route") {
-            slow += currentCoroutineContext()[SlowSearch] != null
+            slow += longerDeadline()
             null
         }
         val routes = router.routes(listOf(muensterHbf, frankfurt), TravelMode.BIKE, RouteOptions())
@@ -1090,10 +1123,19 @@ class RouterTest {
         assertEquals(fixtureJson("route/koeln-walk-de.json").at("trip", "summary", "time").text!!.toDouble(), times[TravelMode.WALK]!!, 0.0)
         assertEquals(2, routeRequests().size)
         assertTrue(routeRequests().all { it.json["directions_type"].text == "none" })
-        // 140 km: a walk is asked too
+        assertTrue(routeRequests().none { it.background })
+        // 140 km: a walk is asked too. It and the ride leave the router to others, the car's time
+        // takes no time to find
         http.requests.clear()
         router.modeDurations(listOf(dom, LngLat(8.9, 50.9)), RouteOptions(), skip = null)
-        assertEquals(3, routeRequests().size)
+        assertEquals(
+            mapOf("auto" to null, "bicycle" to "background-far", "pedestrian" to "background-far"),
+            routeRequests().associate { it.json["costing"].text to it.lane },
+        )
+        // 78 km (Koblenz): a search of a few seconds, with the shorter ones
+        http.requests.clear()
+        router.modeDurations(listOf(dom, LngLat(7.6, 50.36)), RouteOptions(), skip = TravelMode.CAR)
+        assertEquals(listOf("background", "background"), routeRequests().map { it.lane })
         // 480 km (Berlin): too far to walk or cycle, not asked
         http.requests.clear()
         val far = router.modeDurations(listOf(dom, LngLat(13.4, 52.52)), RouteOptions(), skip = null)
