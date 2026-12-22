@@ -426,7 +426,8 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   file outside them, add it there. On main all of them do their work, so a path missing from a list shows up there.
 - **`android`** continues main's newest build on a pull request (`app/build` from the cache,
   ~95 MB) and redoes only what the change needs. The unit tests always all run. Main doesn't
-  continue an older build and saves its own, so a mistake in Gradle's reuse shows up there.
+  continue an older build and saves its own (only the newest is kept), so a mistake in Gradle's
+  reuse shows up there.
   In a pull request the UI tests on an emulator continue the same build, while the emulator boots
   next to it (`apps/android/scripts/emulator-test.sh`). On main their build continues none either.
 - **On main, `ci.yml`, the web e2e suite and the Android UI tests** run one at a time each, and
