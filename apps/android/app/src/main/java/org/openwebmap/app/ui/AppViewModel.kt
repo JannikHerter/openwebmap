@@ -117,6 +117,9 @@ import org.openwebmap.app.core.api.maxPricesAt
 import org.openwebmap.app.core.api.placeFromStation
 import org.openwebmap.app.core.api.ParkingSite
 import org.openwebmap.app.core.api.ParkingTypical
+import org.openwebmap.app.core.api.PoolOccupancy
+import org.openwebmap.app.core.api.fetchPool
+import org.openwebmap.app.core.api.zurichPoolId
 import org.openwebmap.app.core.api.assignSites
 import org.openwebmap.app.core.api.availability
 import org.openwebmap.app.core.api.boxAround
@@ -635,6 +638,7 @@ data class PlaceLive(
     val parking: ParkingSite? = null,
     /** How full the car park usually is (learnt from the operator's counts). */
     val parkingTypical: ParkingTypical? = null,
+    val pool: PoolOccupancy? = null,
     val fuel: FuelStation? = null,
     val fuelMax: FuelMaxPrices? = null,
 )
@@ -2472,7 +2476,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     fuelMax = maxPricesAt(place, res.max),
                 )
             }
-            else -> return
+            else -> PlaceLive(pool = fetchPool(c.http, zurichPoolId(place) ?: return))
         }
         publish(live)
     }

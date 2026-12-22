@@ -105,6 +105,8 @@ import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.feedSourceOf
 import org.openwebmap.app.core.api.freeLabel
+import org.openwebmap.app.core.api.forCard
+import org.openwebmap.app.core.api.zurichPoolId
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.upcoming
@@ -713,10 +715,10 @@ private fun PlacePanel(
             DepartureRows(departures, place.name)
             TransitAttribution()
         }
-        // a charging station's live state, a car park's free spaces, asked for again while the card is looked at
-        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place))) {
+        // Refresh live readings only while their card is visible.
+        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || zurichPoolId(place) != null)) {
             val owner = LocalLifecycleOwner.current
-            LaunchedEffect(place.id, owner) {
+            LaunchedEffect(place.id, owner, zurichPoolId(place)) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
                         vm.refreshLive(place)
@@ -725,6 +727,11 @@ private fun PlacePanel(
                     }
                 }
             }
+        }
+        val pool = extras?.live?.pool
+        remember(pool, place, boardNow) { pool?.forCard(place, boardNow) }?.let {
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+            PoolInfo(it, boardNow)
         }
         extras?.live?.charger?.let { loc ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
