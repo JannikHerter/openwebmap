@@ -1298,7 +1298,26 @@ its length and turns, a stretch's time, a route's edges or a router's error code
 first for a minute for that kind of request of that server (`RoutingHttp`; another server set
 is asked at once; a failed lookup of a route's road
 names does not send routes to the phone). What the phone has no way for during that minute is
-still asked of the server. A route the phone computed by car says so on the directions panel and in the car's route preview
+still asked of the server.
+
+For a route the phone computed, the preview looks up the road names of each alternative
+on the same downloaded graph first. This saves a second 5 s wait in a dead zone before
+Android Auto can offer Start with the completed list. If the file is gone or the match
+gives no usable names, the app still tries the server when online and can fall back to
+another region covering the line. A complete match on unnamed roads respects the same
+one-minute pause after a failed request. A walk's check for busy roads without a sidewalk
+asks that graph first too: it runs before the first route is shown, and the walk's road
+names come from its answer.
+
+Road names and posted speed limits use the same endpoint. For the first car route, the
+preview keeps its usual server request running alongside the phone lookup while the
+driver chooses. A usable phone match can fill the list immediately. If the server times
+out before Start, navigation knows to look up limits on the phone for the next minute.
+Closing the preview cancels a pending request. A route failure alone says nothing about
+the speed-limit endpoint, so it can still supply fresh limits. Server routes, live
+traffic and lane guidance keep their usual behavior.
+
+A route the phone computed by car says so on the directions panel and in the car's route preview
 ("without live traffic and closures", `Route.onPhone`; by bike and on foot, where live
 traffic plays no part, nothing is said), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never
