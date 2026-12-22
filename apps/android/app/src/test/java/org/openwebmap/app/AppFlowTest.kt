@@ -715,7 +715,6 @@ open class AppFlowTest : AppTest() {
 
     @Test
     fun previewTurnsFromSteps() {
-        org.junit.Assume.assumeFalse("the recorded route and a junction without a street photo", live)
         val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&mode=auto"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
         tap("stepsButton")
@@ -731,7 +730,10 @@ open class AppFlowTest : AppTest() {
                     map.cameraPosition.zoom >= 17 && distanceM(at, LngLat(target.longitude, target.latitude)) < 1
                 }
             }
-            dotOnScreen(org.maplibre.android.geometry.LatLng(at.lat, at.lon), "owm-sketch-dots")
+            // (that its marker is drawn there: AppDeviceTest.aTurnPreviewedFromStepsIsMarkedOnTheMap)
+            val turn = onMap { map, _ -> map.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(at.lat, at.lon)) }
+            val panel = compose.onNodeWithTag("stepPreview").fetchSemanticsNode().boundsInWindow
+            assertFalse("the panel covers the turn: $turn in $panel", panel.contains(Offset(turn.x, turn.y)))
         }
         tap(hasText("Komödienstraße", substring = true))
         waitForTag("stepPreview")
