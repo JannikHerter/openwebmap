@@ -1,7 +1,8 @@
 import type { Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
-import { pmtilesArchive } from "../map/pmtiles.ts";
+import { pmtilesArchive, rangeUrl } from "../map/pmtiles.ts";
 import { BASEMAP_SOURCE, SHIELD_TILES_SOURCE } from "../map/style.ts";
+import { archives, areasKey, cacheName, rangeKey, readAreas } from "./offline.ts";
 
 /**
  * The service worker (public/sw.js) opens a saved map when the server doesn't answer, or not in
@@ -9,6 +10,8 @@ import { BASEMAP_SOURCE, SHIELD_TILES_SOURCE } from "../map/style.ts";
  * version there.
  */
 const CHECK_EVERY_MS = 10_000;
+/** The range every area has. */
+const HEADER = "bytes=0-16383";
 
 /** The saved version (ETag) that is shown of each archive. */
 const shown = new Map<string, string>();
@@ -100,8 +103,45 @@ async function replace(archive: string) {
 }
 const replacing = new Set<string>();
 
+const cacheIds = () => readAreas().map((area) => area.cacheId ?? area.id);
+let known = cacheIds();
+
+/**
+ * The list of areas changed, here or in another tab. A new download, also an update's
+ * (updates.ts), is of the server's version. If the map reads the same one, it asks for the header
+ * again: the worker then looks which areas have it. If the map reads an older one that no area has
+ * any more, it moves to the new one, or nothing saved would fit it without a connection.
+ */
+async function areasChanged() {
+  const before = known;
+  known = cacheIds();
+  const added = known.find((id) => !before.includes(id));
+  if (!map || !added) return; // renamed or deleted
+  for (const path of archives) {
+    const versionIn = async (id: string) =>
+      (await caches.match(rangeKey(path, HEADER), { cacheName: cacheName(id) }))?.headers.get(
+        "etag",
+      );
+    const archive = new URL(path, window.location.origin).href;
+    const { etag } = await pmtilesArchive(replaced.get(archive) ?? archive).getHeader();
+    const version = await versionIn(added);
+    if (!etag || !version?.startsWith('"')) continue; // nothing to compare
+    if (version === etag) {
+      await fetch(rangeUrl(`${archive}?v=${Date.now()}`, 0, 16384), {
+        headers: { range: HEADER },
+        signal: withTimeout(),
+      }).catch(() => {});
+    } else if (!(await Promise.all(known.map(versionIn))).includes(etag)) await replace(archive);
+  }
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("online", checkAll);
+  const changed = (key: string | null) => {
+    if (key === areasKey) void areasChanged().catch(() => {});
+  };
+  window.addEventListener("owm-storage", (e) => changed((e as CustomEvent<string>).detail));
+  window.addEventListener("storage", (e) => changed(e.key?.replace(/^owm:/, "") ?? null));
   navigator.serviceWorker?.addEventListener(
     "message",
     ({ data }: MessageEvent<{ archive: string; saved?: string }>) => {

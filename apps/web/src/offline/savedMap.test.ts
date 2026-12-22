@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 /** The version the map has read, by address. */
 const read = new Map<string, string>();
-vi.mock("../map/pmtiles.ts", () => ({
+vi.mock("../map/pmtiles.ts", async (original) => ({
+  ...(await original<typeof import("../map/pmtiles.ts")>()),
   pmtilesArchive: (url: string) => ({
     getHeader: async () => ({ etag: read.get(url) ?? '"b"' }),
   }),
@@ -37,10 +38,14 @@ beforeEach(async () => {
     "fetch",
     vi.fn(() => server()),
   );
-  vi.stubGlobal("window", new EventTarget());
+  vi.stubGlobal(
+    "window",
+    Object.assign(new EventTarget(), { location: { origin: "https://owm.test" } }),
+  );
   vi.stubGlobal("navigator", {
     onLine: true,
     languages: ["en"],
+    userAgent: "",
     serviceWorker: {
       addEventListener: (_: string, handler: (event: { data: unknown }) => void) => {
         tell = (data) => handler({ data });
@@ -108,7 +113,80 @@ it("replaces it too when the server answers before there is a map", async () => 
   expect(source.setUrl).toHaveBeenCalledOnce();
 });
 
-it("shows the updated area as saved, without another swap, when the connection goes again", async () => {
+/** The saved areas: the version each cache holds. The list changes in this tab or another one. */
+async function saved(areas: Record<string, string>, here = true, key = "offline-areas") {
+  const list = Object.keys(areas).map((cacheId, i) => ({ id: `area ${i}`, cacheId }));
+  vi.stubGlobal("localStorage", { getItem: () => JSON.stringify(list) });
+  vi.stubGlobal("caches", {
+    match: async (_: string, { cacheName }: { cacheName: string }) =>
+      new Response(null, { headers: { etag: areas[cacheName.replace("owm-area-", "")] ?? "" } }),
+  });
+  window.dispatchEvent(
+    here
+      ? new CustomEvent("owm-storage", { detail: key })
+      : Object.assign(new Event("storage"), { key: `owm:${key}` }),
+  );
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+it.each([
+  ["this tab", true],
+  ["another tab", false],
+])("a map from before an update by %s goes along to the new version", async (_, here) => {
+  await saved({ one: '"a"', two: '"a"' }, here);
+  const { map, source } = fakeMap();
+  savedMap.trackSavedMap(map);
+  await saved({ "update-1": '"b"', "update-2": '"b"' }, here, "history");
+  expect(source.setUrl).not.toHaveBeenCalled();
+  await saved({ "update-1": '"b"', "update-2": '"b"' }, here);
+  expect(source.setUrl).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(`^pmtiles://${ARCHIVE}\\?v=\\d+$`),
+  );
+});
+
+it.each([
+  ["an area is renamed", { one: '"a"' }, { one: '"a"' }],
+  [
+    "a renamed or deleted area leaves only other versions",
+    { one: '"a"', two: '"c"' },
+    { two: '"c"' },
+  ],
+  [
+    "a new area has another version, and an older one still fits",
+    { one: '"a"' },
+    { two: '"b"', one: '"a"' },
+  ],
+])("the map stays when %s", async (_, before, after) => {
+  await saved(before as Record<string, string>);
+  const { map, source } = fakeMap();
+  savedMap.trackSavedMap(map);
+  await saved(after as Record<string, string>);
+  expect(source.setUrl).not.toHaveBeenCalled();
+});
+
+it("only has the worker look again when an area of the open version was saved", async () => {
+  read.set(ARCHIVE, '"b"');
+  const { map, source } = fakeMap();
+  savedMap.trackSavedMap(map);
+  await saved({ one: '"b"' });
+  // a request of the map (`r`) for the header, and no wait that ends with a saved copy (`v`)
+  expect(
+    vi
+      .mocked(fetch)
+      .mock.calls.map(([url, init]) => [
+        String(url).replace(/v=\d+/, "v="),
+        new Headers(init?.headers).get("range"),
+      ]),
+  ).toEqual(
+    [ARCHIVE, "https://owm.test/tiles/shields.pmtiles"].map((archive) => [
+      `${archive}?v=&r=0-16383`,
+      "bytes=0-16383",
+    ]),
+  );
+  expect(source.setUrl).not.toHaveBeenCalled();
+});
+
+it("shows the updated area as saved, without another swap, when another tab opens it", async () => {
   const { map, source } = fakeMap();
   savedMap.trackSavedMap(map);
   tell({ archive: ARCHIVE, saved: '"a"' });

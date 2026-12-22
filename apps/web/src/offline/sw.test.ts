@@ -533,18 +533,81 @@ describe("the service worker on a connection that is up but stuck", () => {
     const update = downloadUpdate();
     await stuckHeader();
     update.complete();
-    // both there: the page keeps the version it reads
+    // both there: the page keeps the version it reads, and another one gets the same
     expect(await (await read(TILE))?.text()).toBe(`saved ${TILE}`);
+    expect(await stuckHeader()).toBe(`saved ${HEADER}`);
     update.publish();
-    // never bytes of the other version in their place
+    // never bytes of the other version in their place, stuck or cut off
     const tile = read(TILE);
     await vi.advanceTimersByTimeAsync(10_000);
     expect(await settled(tile)).toBe(false);
+    const stuck = serve;
+    serve = async () => {
+      throw new TypeError("no route");
+    };
+    await expect(read(TILE)).rejects.toThrow("no route");
+    serve = stuck;
     // opened again, still without a connection
     expect(await stuckHeader()).toBe(`updated ${HEADER}`);
     expect(await (await read(TILE))?.text()).toBe(`updated ${TILE}`);
     expect(messages.at(-1)).toEqual({ archive: ORIGIN + TILES, saved: '"b"' });
+  });
+
+  it("doesn't bring back the cache of an area that is deleted during a look-up", async () => {
+    const area = caches.get("owm-area-1") as MemoryCache;
+    const other = new MemoryCache();
+    other.match = async () => {
+      caches.delete("owm-area-1");
+      return undefined;
+    };
+    caches = new Map([
+      ["owm-area-update-0", other], // asked whether it is complete, before the ranges
+      ["owm-area-1", area],
+    ]);
+    sw = start();
+    void read(HEADER);
+    await vi.advanceTimersByTimeAsync(1000);
     expect([...caches.keys()]).not.toContain("owm-area-1");
+  });
+
+  it("opens the updated area when the browser still has the old version's header", async () => {
+    downloadUpdate().complete();
+    caches.delete("owm-area-1");
+    // the page fails at once, the header comes from the browser's cache
+    serve = async (request) => {
+      if (request instanceof Request && request.headers.get("range") === HEADER)
+        return new Response("cached by the browser", { headers: { etag: '"a"' } });
+      throw new TypeError("no route");
+    };
+    expect(await (await open("/"))?.text()).toBe(page("old"));
+    expect(await (await read(HEADER))?.text()).toBe(`updated ${HEADER}`);
+    expect(await (await read(TILE))?.text()).toBe(`updated ${TILE}`);
+  });
+
+  it("forgets the open version, also for a later worker, after a header with a weak ETag", async () => {
+    await stuckHeader();
+    const live = read(HEADER, `${TILES}?v=1&r=0-16383`);
+    answer(HEADER, "live", { etag: 'W/"b"' });
+    await live;
+    await vi.advanceTimersByTimeAsync(0);
+    sw = start();
+    const tile = read(TILE);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await settled(tile)).toBe(false);
+  });
+
+  it("finds an area saved after the map was opened, once the page reads the header again", async () => {
+    const area = caches.get("owm-area-1") as MemoryCache;
+    caches.delete("owm-area-1");
+    const header = async () => {
+      const live = read(HEADER, `${TILES}?v=1&r=0-16383`);
+      answer(HEADER, "live", { etag: '"a"' });
+      await live;
+    };
+    await header();
+    caches.set("owm-area-1", area);
+    await header(); // savedMap.ts does when the list of areas changes
+    expect(await (await read(TILE))?.text()).toBe(`saved ${TILE}`);
   });
 
   it("gives an update's download nothing from the old area, stuck or cut off", async () => {

@@ -211,6 +211,9 @@ async function networkFirstPage(event) {
       (await savedAreas()).length > 0 ? (await caches.open(SHELL_CACHE)).match("/") : undefined,
     );
   } catch {
+    // no server for the map either: the browser may still have a header whose area an update
+    // has replaced since
+    if (app && !request.signal.aborted) stuckUntil = Date.now() + STUCK_MS;
     const cache = await caches.open(SHELL_CACHE);
     return (await cache.match("/")) ?? Response.error();
   }
@@ -306,9 +309,13 @@ const openKey = (archive) => `/__owm/open?archive=${encodeURIComponent(archive)}
 function openVersion(archive, version) {
   const areas = (async () => {
     const names = await savedAreas();
-    // a weak or missing ETag says nothing about the bytes
-    if (names.length === 0 || !version?.startsWith('"')) return [];
+    if (names.length === 0) return [];
     const state = await caches.open(STATE_CACHE);
+    // a weak or missing ETag says nothing about the bytes
+    if (!version?.startsWith('"')) {
+      await state.delete(openKey(archive));
+      return [];
+    }
     void state.put(openKey(archive), new Response(version)).catch(() => {});
     const headers = await Promise.all(
       names.map((cacheName) => caches.match(rangeKey(archive, HEADER), { cacheName })),
@@ -325,11 +332,12 @@ async function sameRange(archive, range) {
     const version = await caches.match(openKey(archive), { cacheName: STATE_CACHE });
     areas = openVersion(archive, await version?.text());
   }
-  areas = await areas;
-  for (const cacheName of areas) {
-    const hit = await caches.match(rangeKey(archive, range), { cacheName });
-    if (hit) return partial(hit);
-  }
+  const key = rangeKey(archive, range);
+  const hits = await Promise.all(
+    (await areas).map((cacheName) => caches.match(key, { cacheName })),
+  );
+  const hit = hits.find(Boolean);
+  return hit && partial(hit);
 }
 
 const partial = (hit) =>
