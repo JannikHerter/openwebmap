@@ -412,6 +412,28 @@ build() {
   echo "$feeds_used" >"$T/build/data/.feeds"
   write_gbfs_feeds "$T/build/data/gbfs-feeds.json"
   write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
+  # Only the DELFI folder used for this import. No stale exits on a build without it.
+  local exits="$T/build/data/station-exits.json" de="$T/build/feeds/de"
+  rm -f "$exits"
+  if [[ " ${CONFIG_DATASETS[*]} " == *" de "* && -f "$de.from" && -s "$de/pathways.txt" ]]; then
+    if ! python3 -I "$ROOT/scripts/data/transit-exits.py" "$de" >"$exits"; then
+      echo "    could not read DELFI station exits, leaving them out" >&2
+      rm -f "$exits"
+    fi
+  fi
+  # Optional, like the forecast on a ride. Never carry yesterday's index into a new
+  # build or let a missing forecast prevent the timetables from going live.
+  local forecasts="$T/build/data/occupancy.sqlite" archive="$T/build/occupancy.zip"
+  rm -f "$forecasts"
+  if [[ $STREET_GRAPH != 1 && " ${CONFIG_DATASETS[*]} " == *" ch "* ]]; then
+    if ! curl -fsSL --max-filesize 250000000 --max-time 180 -A OpenWebMap-data-scripts \
+      -o "$archive" https://data.opentransportdata.swiss/dataset/occupancy-forecast-json-dataset/permalink ||
+      ! python3 -I "$ROOT/scripts/data/transit-occupancy.py" "$archive" "$forecasts" "$(TZ=Europe/Zurich date +%F)"; then
+      echo "    Swiss occupancy forecasts unavailable, continuing without them" >&2
+      rm -f "$forecasts"
+    fi
+    rm -f "$archive"
+  fi
   if [[ $STREET_GRAPH != 1 ]]; then
     # a build from before (with a street graph) leaves it behind: MOTIS doesn't load it, so
     # don't copy 6 GB of it into live/. Its step hashes go too, or a later

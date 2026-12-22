@@ -23,7 +23,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import okhttp3.Call
 import org.openwebmap.app.core.api.FileDownloads
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.AREA_RETRY_MS
@@ -116,7 +118,7 @@ class AppContainer(
     private val unexpected = CoroutineExceptionHandler { _, e -> Log.e("OpenWebMap", "unexpected error", e) }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + unexpected)
     val settings = Settings(context)
-    val strings = AndroidStrings(context)
+    val strings = AndroidStrings(context, settings)
     val http: Http = httpOverride ?: OkHttpApi { settings.serverUrl }
 
     /** The builds of the server's tile archives the maps read (see `ArchiveVersions`). */
@@ -139,8 +141,13 @@ class AppContainer(
         offlineEngine.closeIfGone()
         offlineSearch.closeGone()
     }
-    val offline: OfflineStore = offlineDirOverride?.let { OfflineStore(context, http, http as? FileDownloads, scope, it, onRemoved = onRegionRemoved) { settings.serverUrl } }
-        ?: OfflineStore(context, http, http as? FileDownloads, scope, onRemoved = onRegionRemoved) { settings.serverUrl }
+    val offline: OfflineStore = OfflineStore(
+        context, http, http as? FileDownloads, scope,
+        dir = offlineDirOverride ?: java.io.File(context.getExternalFilesDir(null) ?: context.filesDir, "offline"),
+        onRemoved = onRegionRemoved,
+        downloadContext = { if (settings.prefs.value.regionWifiOnly) connectivity.wifiDownload() else kotlin.coroutines.EmptyCoroutineContext },
+        serverOf = { settings.serverUrl },
+    )
 
     /**
      * The areas around recent routes (`core/offline/RouteAreaStore.kt`): downloaded when a trip by car
@@ -211,22 +218,24 @@ class AppContainer(
 
     /** The traffic last heard of around a trip: shown and avoided while nothing is heard. */
     private val knownTraffic = KnownTraffic()
+    internal val routingHttp = RoutingHttp(
+        http,
+        regions = ::offlineAll,
+        tilesOf = { (if (it.isArea) routeAreas.routingFile(it) else offline.routingFile(it)).takeIf(java.io.File::isFile) },
+        engine = offlineEngine,
+        offlineFirst = { offlineActive },
+        serverOf = { settings.serverUrl },
+        avoid = { from -> phoneExclusions(knownTraffic.closures(), from) },
+    )
     val router = Router(
-        RoutingHttp(
-            http,
-            regions = ::offlineAll,
-            tilesOf = { (if (it.isArea) routeAreas.routingFile(it) else offline.routingFile(it)).takeIf(java.io.File::isFile) },
-            engine = offlineEngine,
-            offlineFirst = { offlineActive },
-            serverOf = { settings.serverUrl },
-            avoid = { from -> phoneExclusions(knownTraffic.closures(), from) },
-        ),
+        routingHttp,
         { strings.locale },
         traffic,
         strings::arriveAtStop,
     )
     val charging = ChargingApi(http)
     val parking = ParkingApi(http)
+    val occupancy = org.openwebmap.app.core.api.OccupancyApi(http)
     val fuel = org.openwebmap.app.core.api.FuelApi(http)
     val lez = org.openwebmap.app.core.api.LezZones(http) { settings.serverUrl }
     val junctions = org.openwebmap.app.core.trip.JunctionNetworks(http) { settings.serverUrl }
@@ -235,6 +244,12 @@ class AppContainer(
     val reviewKeys = ReviewKeys(context)
     val images = Images(http) { settings.serverUrl }
     val places = PlaceStore(context, scope)
+
+    /** Search picks and navigation starts on the phone and Android Auto share one Recent list. */
+    fun recordRecent(place: Place) {
+        if (settings.prefs.value.rememberRecent) places.update { it.copy(recent = withRecent(it.recent, place)) }
+    }
+
     val location: LocationProvider = locationOverride ?: LocationSource(context, scope)
     val heading = HeadingSource(context)
 
@@ -272,18 +287,21 @@ class AppContainer(
     val timeline = org.openwebmap.app.timeline.TimelineController(context, settings)
 
     /**
-     * Names for the timeline's visits, found on the phone: saved places, the names the user
-     * asked the server for, then the downloaded regions' search index. Its geocoder never
-     * reaches the server (`PhoneOnly`); asking it is the user's tap (`AppViewModel.timelineLookUp`).
+     * The blue dot and timeline may look up an address automatically only on the phone. Search
+     * suggestions use it too while the server's answer is on its way.
      */
-    val visitNames: org.openwebmap.app.core.timeline.VisitNames by lazy {
+    val phoneGeocoder by lazy {
         val phoneSearch = SearchHttp(
             org.openwebmap.app.core.timeline.PhoneOnly,
             engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
             hasIndex = { offlineSearch.available().isNotEmpty() },
             offlineFirst = { true },
+            phoneContext = SearchHttp.spareThread,
         )
-        val phoneGeocoder = Geocoder(phoneSearch, { true }, org.openwebmap.app.core.timeline.PhoneOnly, strings::nearStreet) { strings.language }
+        Geocoder(phoneSearch, { true }, org.openwebmap.app.core.timeline.PhoneOnly, strings::nearStreet) { strings.language }
+    }
+
+    val visitNames: org.openwebmap.app.core.timeline.VisitNames by lazy {
         org.openwebmap.app.core.timeline.VisitNames({ places.places.value.saved }, { timeline.positions.names() }, { strings.language }, phoneGeocoder::reverse)
     }
 
@@ -294,11 +312,22 @@ class AppContainer(
         scope.launch { live.state.map { it?.running == true }.distinctUntilChanged().collect(navigation::setLiveSharing) }
         // another server set: whose begun downloads are whose changes
         scope.launch { settings.prefs.map { it.serverUrl }.distinctUntilChanged().drop(1).collect { offline.refreshBegun() } }
+        scope.launch {
+            combine(settings.prefs, connectivity.unmeteredWifi) { prefs, wifi -> prefs.regionWifiOnly to wifi }
+                .distinctUntilChanged().collect { offline.checkDownloadNetwork() }
+        }
         // a region's download goes on with the app in the background: the service keeps the
         // process running (begun by a tap on the screen, from where Android allows the start)
         scope.launch {
-            offline.download.map { it != null && it.problem == null }.distinctUntilChanged().collect { running ->
+            offline.download.map { it?.showsNotification == true }.distinctUntilChanged().collect { running ->
                 if (running) org.openwebmap.app.offline.OfflineDownloadService.start(context)
+            }
+        }
+        scope.launch {
+            combine(settings.prefs, offline.installed) { prefs, regions ->
+                prefs.autoUpdateRegions && !prefs.offline && regions.isNotEmpty()
+            }.distinctUntilChanged().collect { enabled ->
+                org.openwebmap.app.offline.RegionUpdateJob.schedule(context, enabled)
             }
         }
         // a trip by car starts, or the connection comes back during one: the area around its

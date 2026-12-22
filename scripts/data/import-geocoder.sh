@@ -26,8 +26,13 @@
 # build-overture.sh; docs/data-sources/overture-places.md) go in too, when there: shops,
 # doctors, offices … without an OSM id (+~1 M documents, +0.6 GB, +~4 min on DE + NL + BE + LU).
 #
-# Before the swap the new index must hold >= 90 % of the live index's documents and answer a
-# test search and reverse lookup; after it, the recreated geocoder must answer, otherwise the
+# Names for the churches OSM has none for (data/worship/names/names.jsonl, made by
+# build-worship-names.sh; docs/data-sources/worship-names.md) go in the same way (+~3,000
+# documents, the churches the dumps leave out).
+#
+# Before staging or swapping, require every country, >= 90 % of the live document count
+# (also documents and house numbers per country once counted) and a test search and reverse
+# lookup. After the swap the recreated geocoder must answer, otherwise the
 # previous index is put back and served by the previous image (a new binary may not read the
 # previous index's format; the new index stays in data/geocoder/index.failed, its image is
 # tagged openwebmap/geocoder:failed). The previous index is kept as data/geocoder/index.old
@@ -35,12 +40,13 @@
 #
 # Env: GEOCODER_MEM_MB (sort + indexing buffers, default 2500), GEOCODER_THREADS (default 5),
 #      GEOCODER_BUILD_MEMORY (container limit, default 6g), GEOCODER_MAX_BAD_RATIO (0.001),
-#      GEOCODER_ALLOW_SHRINK=1 (swap in an index with < 90 % of the live one's documents),
+#      GEOCODER_ALLOW_SHRINK=1 (accept a drop below 90 % of an existing count),
 #      HEALTH_QUERY (Berlin), HEALTH_TIMEOUT (120 s), GEOCODER_URL (http://127.0.0.1:2322),
 #      COMPOSE (default: docker compose -f infra/docker-compose.yml),
 #      GEOCODER_ADDRESSES (directory of register *.jsonl, default data/addresses/jsonl; empty:
 #      OSM only), GEOCODER_OVERTURE (the Overture places, default
-#      data/overture/search/places.jsonl; empty: none). For a test build next to the live
+#      data/overture/search/places.jsonl; empty: none), GEOCODER_NAMES (the church names,
+#      default data/worship/names/names.jsonl; empty: none). For a test build next to the live
 #      one: GEOCODER_DIR (default data/geocoder; the running geocoder is left alone then, and
 #      with no index there the registers are compared with an OSM-only base, +~18 min) and
 #      GEOCODER_IMAGE (an image built beforehand; the compose build is skipped then).
@@ -49,7 +55,7 @@
 #      here; the running geocoder is left alone (remote-build.sh's search phase
 #      on a serve host). GEOCODER_NICE=1: the import's containers run with a low CPU weight
 #      (--cpu-shares 128) and idle I/O priority, so the live services come first.
-#      OWM_DATA (default <checkout>/data).
+#      OWM_DATA (default <checkout>/data), GEOCODER_DUMPS (default data/photon).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -59,13 +65,14 @@ source "$ROOT/scripts/data/regions.sh"
 
 # OSM tags kept for the place card (same list as scripts/data/import-photon.sh), and an
 # Overture place's id and source (its credit on the card)
-EXTRA_TAGS="name,opening_hours,opening_hours:kitchen,phone,contact:phone,website,contact:website,email,contact:email,website:menu,reservation,wheelchair,wheelchair:description,toilets,toilets:wheelchair,cuisine,diet:vegan,diet:vegetarian,diet:gluten_free,takeaway,delivery,outdoor_seating,indoor_seating,internet_access,internet_access:fee,smoking,payment:cash,payment:credit_cards,payment:debit_cards,payment:contactless,brand,operator,brewery,description,wikidata,wikipedia,image,wikimedia_commons,panoramax,panoramax:0,panoramax:1,panoramax:2,panoramax:3,mapillary,level,fee,bicycle,motorcar,charging_station:output,socket:type2,socket:type2_cable,socket:type2_combo,socket:chademo,socket:type2:output,socket:type2_combo:output,socket:chademo:output,capacity,stars,rooms,iata,icao,overture:id,overture:source"
+EXTRA_TAGS="name,opening_hours,opening_hours:kitchen,phone,contact:phone,website,contact:website,email,contact:email,website:menu,website:booking,reservation,reservation:website,wheelchair,wheelchair:description,toilets,toilets:wheelchair,cuisine,diet:vegan,diet:vegetarian,diet:gluten_free,takeaway,delivery,outdoor_seating,indoor_seating,internet_access,internet_access:fee,smoking,payment:cash,payment:credit_cards,payment:debit_cards,payment:contactless,brand,operator,brewery,description,wikidata,wikipedia,image,wikimedia_commons,panoramax,panoramax:0,panoramax:1,panoramax:2,panoramax:3,mapillary,level,fee,fee:conditional,charge,charge:conditional,bicycle,motorcar,charging_station:output,socket:type2,socket:type2_cable,socket:type2_combo,socket:chademo,socket:type2:output,socket:type2_combo:output,socket:chademo:output,capacity,stars,rooms,iata,icao,overture:id,overture:source"
 LANGUAGES="de,nl,en,fr"
 MEM_MB="${GEOCODER_MEM_MB:-2500}"
 THREADS="${GEOCODER_THREADS:-5}"
 IMAGE="${GEOCODER_IMAGE:-openwebmap/geocoder:local}"
 ADDR="${GEOCODER_ADDRESSES-$DATA/addresses/jsonl}"
 OVERTURE="${GEOCODER_OVERTURE-$DATA/overture/search/places.jsonl}"
+NAMES="${GEOCODER_NAMES-$DATA/worship/names/names.jsonl}"
 STAGE="${GEOCODER_STAGE:-0}"
 # low priority: a CPU weight for the container (nice on this script wouldn't reach it, Docker
 # starts its processes) and the idle I/O class inside (mq-deadline and BFQ serve it last,
@@ -76,13 +83,14 @@ if [[ ${GEOCODER_NICE:-0} == 1 ]]; then
 fi
 # geocoder_cmd <command>: the image and its arguments for a `geocoder <command>` container
 geocoder_cmd() {
-  if [[ -n $IDLE ]]; then echo "${IDLE_ENTRY[@]} $IMAGE -c 3 geocoder $1"; else echo "$IMAGE $1"; fi
+  if [[ -n $IDLE ]]; then echo "${IDLE_ENTRY[*]} $IMAGE -c 3 geocoder $1"; else echo "$IMAGE $1"; fi
 }
 
+DUMPS="${GEOCODER_DUMPS:-$DATA/photon}"
 files=()
 for country in "${PHOTON_COUNTRIES[@]}"; do
   f="$(basename "$country").jsonl.zst"
-  [[ -f "$DATA/photon/$f" ]] || { echo "missing $DATA/photon/$f (run scripts/data/download.sh)" >&2; exit 1; }
+  [[ -f "$DUMPS/$f" ]] || { echo "missing $DUMPS/$f (run scripts/data/download.sh)" >&2; exit 1; }
   files+=("/dumps/$f")
 done
 
@@ -97,12 +105,12 @@ running() { [[ -n "$("${COMPOSE[@]}" ps -q geocoder 2>/dev/null)" ]]; }
 # one query against an index directory below data/geocoder, without a server
 offline_query() {
   docker run --rm --user "$(id -u):$(id -g)" -v "$GEO:/data:ro" "$IMAGE" \
-    "$1" --index "/data/$2" "$3" 2>/dev/null | grep -q '"features":\[{'
+    "$1" --index "/data/$2" "$3" 2>/dev/null | grep '"features":\[{' >/dev/null
 }
 # the running geocoder answers real queries
 serving() {
   curl -fsS --max-time 5 "$URL/status" >/dev/null &&
-    curl -fsS --max-time 5 "$URL/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep -q '"features":\[{'
+    curl -fsS --max-time 5 "$URL/api?q=${HEALTH_QUERY:-Berlin}&limit=1" | grep '"features":\[{' >/dev/null
 }
 wait_serving() {
   local deadline=$((SECONDS + ${HEALTH_TIMEOUT:-120}))
@@ -122,9 +130,9 @@ cleanup() {
 trap cleanup EXIT
 
 # build_index <dir below $GEO> [with-registers]: the dumps (and the conflated registers) → index;
-# all but the OSM-only base with the Overture places
+# all but the OSM-only base with the Overture places and the church names
 build_index() {
-  local extra="" overture=()
+  local extra="" overture=() names=() names_arg=""
   # (each with || exit 1: the group's status is only its last command's)
   [[ ${2:-} == with-registers ]] && extra="cat /data/$(basename "$EXTRA") || exit 1;"
   if [[ $1 != base && -n $OVERTURE && -s $OVERTURE ]]; then
@@ -132,16 +140,20 @@ build_index() {
     overture=(-v "$OVERTURE:/overture.jsonl:ro")
     extra+=" cat /overture.jsonl || exit 1;"
   fi
+  if [[ $1 != base && -n $NAMES && -s $NAMES ]]; then
+    log "with $(wc -l <"$NAMES") names for churches ($NAMES)"
+    names=(-v "$NAMES:/names.jsonl:ro") names_arg="--names /names.jsonl"
+  fi
   # zstd -dc of several files concatenates them; repeated header/country lines are fine.
   # The build fails on a truncated or broken dump (more than 0.1 % unparseable lines).
   docker run --rm --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
     --user "$(id -u):$(id -g)" \
-    -v "$DATA/photon:/dumps:ro" -v "$GEO:/data" "${overture[@]}" \
+    -v "$DUMPS:/dumps:ro" -v "$GEO:/data" "${overture[@]}" "${names[@]}" \
     --entrypoint bash "$IMAGE" -c "
       set -o pipefail
       { $IDLE zstd -dc ${files[*]} || exit 1; $extra } | $IDLE geocoder build --out /data/$1 --tmp /data/tmp \
         --mem-mb $MEM_MB --threads $THREADS --languages $LANGUAGES --extra-tags '$EXTRA_TAGS' \
-        --max-bad-ratio ${GEOCODER_MAX_BAD_RATIO:-0.001}
+        --max-bad-ratio ${GEOCODER_MAX_BAD_RATIO:-0.001} $names_arg
     " 2>&1 | tee -a "$GEO/import.log"
   rm -rf "$TMP"
 }
@@ -230,16 +242,9 @@ fi
 log "built in $(($(date +%s) - start)) s: $(du -sh "$NEW" | cut -f1)"
 
 # ---- check the new index before it goes live ----
-docs() { sed -n 's/^ *"docs": *\([0-9]*\).*/\1/p' "$1/meta.json" | head -1; }
-new_docs="$(docs "$NEW")"
-[[ -n $new_docs ]] || fail "new index has no meta.json document count"
-if [[ -f $LIVE/meta.json ]]; then
-  old_docs="$(docs "$LIVE")"
-  # much smaller than the live one: a dump is missing or cut short (GEOCODER_ALLOW_SHRINK=1)
-  if [[ -n $old_docs && ${GEOCODER_ALLOW_SHRINK:-0} != 1 ]] && ((new_docs * 10 < old_docs * 9)); then
-    fail "new index has $new_docs documents, the live one $old_docs (< 90 %): not swapped"
-  fi
-fi
+# regions.sh lists the ISO codes for Overture. Photon can share a dump across countries.
+new_docs="$(python3 -I "$ROOT/scripts/data/check-search-index.py" \
+  "$NEW/meta.json" "$LIVE/meta.json" "${OVERTURE_COUNTRIES[@],,}")"
 offline_query query new "q=${HEALTH_QUERY:-Berlin}&limit=1" || fail "new index: test search failed"
 offline_query reverse new "lat=52.52&lon=13.405&limit=1" || fail "new index: test reverse failed"
 log "new index: $new_docs documents, test queries ok"

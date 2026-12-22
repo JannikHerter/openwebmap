@@ -1,6 +1,5 @@
 interface Search<T> {
   key: string;
-  requested: number;
   answer: Promise<T>;
   waiting: number;
   done: boolean;
@@ -10,30 +9,21 @@ interface Search<T> {
 /**
  * The last search, shared by everyone who needs its answer: a tab shows its time, and opening
  * the tab shows its route. Each waits with a signal of their own, and the search is cancelled
- * once nobody waits for it any more.
+ * once nobody waits for it any more. Its answer stays until another search or `forget`: only
+ * for questions whose answer doesn't change with time.
  */
 export class SharedSearch<T> {
   private last: Search<T> | undefined;
-  private readonly recent: (requested: number, now: number) => boolean;
-
-  constructor(recent: (requested: number, now: number) => boolean) {
-    this.recent = recent;
-  }
 
   /** The answer for `key`, from the search already made for it or else a new one. */
   ask(key: string, start: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal): Promise<T> {
     return this.wait(this.find(key) ?? this.begin(key, start), signal);
   }
 
-  /** The search already made for `key`, running or done. Its answer is handed out once. */
-  take(key: string, signal?: AbortSignal): { requested: number; answer: Promise<T> } | undefined {
+  /** The search already made for `key`, running or done. */
+  take(key: string, signal?: AbortSignal): { done: boolean; answer: Promise<T> } | undefined {
     const search = this.find(key);
-    if (!search) return undefined;
-    const answer = this.wait(search, signal).then((found) => {
-      this.drop(search);
-      return found;
-    });
-    return { requested: search.requested, answer };
+    return search && { done: search.done, answer: this.wait(search, signal) };
   }
 
   /** Nobody can join or take the search any more. Those already waiting still get their answer. */
@@ -42,14 +32,13 @@ export class SharedSearch<T> {
   }
 
   private find(key: string): Search<T> | undefined {
-    const last = this.last;
-    return last?.key === key && this.recent(last.requested, Date.now()) ? last : undefined;
+    return this.last?.key === key ? this.last : undefined;
   }
 
   private begin(key: string, start: (signal: AbortSignal) => Promise<T>): Search<T> {
     const controller = new AbortController();
     const answer = start(controller.signal);
-    const search = { key, requested: Date.now(), answer, waiting: 0, done: false, controller };
+    const search = { key, answer, waiting: 0, done: false, controller };
     this.last = search;
     answer.then(
       () => {

@@ -14,7 +14,7 @@
 # The command becomes this process, in a user and network namespace of its own (unshare; root
 # there, the files it writes are still yours): its signals and exit status are its own. pasta
 # (package `passt`) connects that namespace from outside before the command starts, with a
-# copy of the network taken then, which nothing on the host changes, and leaves when this
+# copy of the network taken then, which nothing on the host changes, and is stopped when this
 # process ends (what it started and left behind loses the network then). The host's
 # TCP ports listening on 127.0.0.1 are forwarded in (the gateway on :8080, a dev server that
 # runs already); the internet works through pasta too. Ports that open inside are not
@@ -42,36 +42,60 @@ without() {
 unshare --user --map-root-user --net true 2>/dev/null ||
   without "no unprivileged user namespaces here" "$@"
 
-# The namespace's process tells the helper it is there, and starts the command once pasta has
-# connected it ("go"): a fifo each, no polling.
-gate=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/own-network.XXXXXX")
-mkfifo "$gate/ready" "$gate/go"
-{
-  read -r _ <"$gate/ready"
-  # -4: a forwarded port listening on IPv6 too would be accepted inside and then reset,
-  # instead of refused. -t/-u none: nothing listening inside takes a port on the host.
-  # $$: this process, which the exec below turns into the namespace's.
-  if pasta --config-net --quiet --ipv4-only -t none -u none -T auto "$$" 2>"$gate/error"; then
-    echo go >"$gate/go"
-  else
-    echo fail >"$gate/go"
-  fi
-} </dev/null >/dev/null &
+# pasta notices by itself when the namespace's process has ended, by watching its /proc/<pid>/ns.
+# Fedora's SELinux policy denies pasta opening that folder, and it gives up ("netns dir open:
+# Permission denied"), though it may connect the namespace. So the helper below watches the
+# process instead and stops pasta. That needs util-linux's `PID:inode` ids (getino, 2.42), which
+# never name another process that got the same PID later. Without them pasta watches itself.
+watched=$(getino -p "$$" 2>/dev/null) && env kill -0 "$watched" 2>/dev/null &&
+  command -v waitpid >/dev/null || watched=
+
+# The helper connects the namespace once its process says it is there, and answers "go". A
+# session of its own: it has to outlive a kill of the command's process group to stop pasta.
+# Pipes: when one side dies before the command starts, the other one's read ends.
+coproc HELPER {
+  exec setsid bash -c '
+    set -e
+    pid=$1 watched=$2
+    read -r _
+    # --ipv4-only: a forwarded port listening on IPv6 too would be accepted inside and then
+    # reset, instead of refused. -t/-u none: nothing listening inside takes a port on the host.
+    connect=(pasta --config-net --quiet --ipv4-only -t none -u none -T auto)
+    if [[ -z $watched ]]; then
+      "${connect[@]}" "$pid" </dev/null >/dev/null
+      echo go
+      exit
+    fi
+    dir=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/own-network.XXXXXX")
+    pasta=
+    stop() {
+      [[ -z $pasta ]] || env kill "$pasta" 2>/dev/null || :
+      rm -r "$dir"
+    }
+    trap stop EXIT
+    "${connect[@]}" --no-netns-quit --pid "$dir/pid" "$pid" </dev/null >/dev/null
+    pasta=$(getino -p "$(<"$dir/pid")")
+    trap "" PIPE # the command was killed meanwhile: still stop pasta
+    echo go || :
+    waitpid "$watched" 2>/dev/null || : # fails if it has ended already
+  ' own-network-helper "$$" "$watched"
+}
+# Bash closes a coprocess's pipes on exec: open them again, for the namespace's process.
+exec {answers}<"/dev/fd/${HELPER[0]}" {requests}>"/dev/fd/${HELPER[1]}"
 
 export OWM_OWN_NETWORK=1
 # No IPv6 on the interface pasta adds: its link-local address would appear a moment after the
 # command started, and Chrome would drop its first requests for it. (Root of the namespace can
 # set that; loopback keeps ::1.)
 exec unshare --user --map-root-user --net -- bash -c '
-  gate=$1 && shift
+  answers=$1 requests=$2 && shift 2
   echo 1 >/proc/sys/net/ipv6/conf/default/disable_ipv6
-  echo >"$gate/ready"
-  read -r answer <"$gate/go"
+  echo ready >&"$requests"
+  read -r answer <&"$answers"
   if [[ $answer != go ]]; then
-    echo "own-network.sh: pasta could not connect the namespace: $(<"$gate/error")." \
+    echo "own-network.sh: pasta could not connect the namespace." \
       "OWM_OWN_NETWORK=0 runs the command without one." >&2
-    rm -r "$gate"
     exit 70
   fi
-  rm -r "$gate"
-  exec "$@"' own-network "$gate" "$@"
+  exec {answers}<&- {requests}>&-
+  exec "$@"' own-network "$answers" "$requests" "$@"

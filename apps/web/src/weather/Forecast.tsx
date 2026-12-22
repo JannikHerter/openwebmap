@@ -1,5 +1,6 @@
 import type { ForecastResponse, ForecastSky } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { HOUR } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
@@ -45,6 +46,7 @@ export const stationName = (name: string) =>
 
 /** Weather of the next hours and days from the nearest DWD forecast station. */
 export function Forecast({ lngLat }: { lngLat: LngLat }) {
+  const { formatDistance } = useDistances();
   const [forecast, setForecast] = useState<ForecastResponse>();
   const key = `${lngLat[0].toFixed(2)},${lngLat[1].toFixed(2)}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the position
@@ -101,7 +103,7 @@ export function Forecast({ lngLat }: { lngLat: LngLat }) {
         <LicensedText
           text={t("forecastSource", {
             station: stationName(forecast.station.name),
-            distance: forecast.station.distanceKm,
+            distance: formatDistance(forecast.station.distanceKm * 1000),
           })}
         />
       </p>

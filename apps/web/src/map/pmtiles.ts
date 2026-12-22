@@ -47,6 +47,49 @@ export function rangeUrl(url: string, offset: number, length: number): string {
   return `${url}${separator}r=${offset}-${offset + length - 1}`;
 }
 
+/** One archive's first view. Either side can arrive first, including a tile request
+ * while the worker is still decoding the directory that gives it the byte range. */
+export class InitialRanges {
+  private readonly ranges = new Map<
+    string,
+    { promise: Promise<RangeResponse | undefined>; resolve: (result?: RangeResponse) => void }
+  >();
+  private done = false;
+
+  private range(key: string) {
+    const queued = this.ranges.get(key);
+    if (queued || this.done) return queued;
+    let resolve!: (result?: RangeResponse) => void;
+    const promise = new Promise<RangeResponse | undefined>((finish) => {
+      resolve = finish;
+    });
+    const range = { promise, resolve };
+    this.ranges.set(key, range);
+    return range;
+  }
+
+  put(key: string, result?: RangeResponse) {
+    this.range(key)?.resolve(result);
+  }
+
+  take(key: string) {
+    return this.range(key)?.promise;
+  }
+
+  /** No more lookups (all done, or the view moved): only wait for downloads already started. */
+  finish(inFlight?: Set<string>) {
+    if (inFlight) for (const key of inFlight) this.range(key);
+    this.done = true;
+    for (const [key, range] of this.ranges) if (!inFlight?.has(key)) range.resolve();
+  }
+}
+
+export const initialRanges = new Map<string, InitialRanges>();
+
+export function canPrepare() {
+  return navigator.onLine !== false && !savesData();
+}
+
 /** Reads byte ranges of an archive over HTTP, one URL per range. */
 export class RangeSource implements Source {
   private readonly url: string;
@@ -76,9 +119,20 @@ export class RangeSource implements Source {
       signal?.throwIfAborted();
       return { ...prefix, data: prefix.data.slice(offset, offset + length) };
     }
+    const key = rangeUrl(this.url, offset, length);
+    const early = initialRanges.get(this.url);
+    if (early && !this.mustReload) {
+      const result = await early.take(key);
+      signal?.throwIfAborted();
+      if (result && !this.mustReload && (offset === 0 || (etag && result.etag === etag))) {
+        if (offset === 0) this.prefix = result;
+        return result;
+      }
+    }
     const range = `bytes=${offset}-${offset + length - 1}`;
-    const response = await fetch(rangeUrl(this.url, offset, length), {
-      headers: { range },
+    const response = await fetch(key, {
+      // the service worker: no saved copy of the old version, however slow the server is
+      headers: { range, ...(this.mustReload ? { "x-owm-newer": "1" } : {}) },
       cache: this.mustReload ? "reload" : noStore ? "no-store" : "default",
       ...(signal ? { signal } : {}),
     });
@@ -116,7 +170,7 @@ export class RangeSource implements Source {
  * use the result on success, and make its own request on failure. Waiting outside the
  * shared cache also keeps an aborted tile from cancelling a directory another tile needs.
  */
-class IndexCache implements Cache {
+export class IndexCache implements Cache {
   private cache = new SharedPromiseCache();
   private preparing = new Map<number, Promise<unknown>>();
 
@@ -200,8 +254,7 @@ export function pmtilesArchive(url: string): PMTiles {
  */
 export async function prepareDirectory(url: string, [lon, lat]: [number, number], zoom: number) {
   if (
-    navigator.onLine === false ||
-    savesData() ||
+    !canPrepare() ||
     ![lon, lat, zoom].every(Number.isFinite) ||
     Math.abs(lon) >= 180 ||
     Math.abs(lat) > 85.05112878 ||
@@ -350,6 +403,22 @@ function copy(tile: TileData): TileData {
 
 const TILE_URL = /^pmtiles:\/\/(.+)\/\d+\/\d+\/\d+$/;
 
+/**
+ * Loads src/offline/savedTiles.ts, set by gl.ts: an import() here would pull Vite's preload
+ * helper into this file, which needs `document` and breaks the startup worker (startup.ts).
+ */
+let loadSavedTiles = async (): Promise<typeof import("../offline/savedTiles.ts") | undefined> =>
+  undefined;
+export function setSavedTiles(load: typeof loadSavedTiles) {
+  loadSavedTiles = load;
+}
+
+async function savedTile(url: string, signal: AbortSignal): Promise<TileData | undefined> {
+  const saved = await loadSavedTiles().catch(() => undefined);
+  signal.throwIfAborted();
+  return saved?.savedTile(url, signal);
+}
+
 const tiles = new SharedTiles(
   async (url, signal) => {
     // the archive with our range reader, before the library makes one of its own
@@ -357,7 +426,18 @@ const tiles = new SharedTiles(
     if (archive) pmtilesArchive(archive);
     const controller = new AbortController();
     signal.addEventListener("abort", () => controller.abort(), { once: true });
-    const tile = await pmtilesProtocol.tilev4({ url, type: "arrayBuffer" }, controller);
+    const tile = await pmtilesProtocol
+      .tilev4({ url, type: "arrayBuffer" }, controller)
+      .catch(async (error: unknown) => {
+        const saved = signal.aborted ? undefined : await savedTile(url, signal);
+        if (!saved) throw error;
+        return saved;
+      });
+    // the version the worker picked may be from before the map covered this place
+    if (navigator.onLine === false && !(tile.data as Uint8Array | null)?.byteLength) {
+      const saved = await savedTile(url, signal);
+      if (saved) return saved;
+    }
     return {
       data: tile.data instanceof Uint8Array ? tile.data : null,
       cacheControl: tile.cacheControl,
@@ -374,6 +454,9 @@ export const pmtilesTile: AddProtocolAction = async (params, abort) => {
   if (!TILE_URL.test(params.url)) {
     pmtilesArchive(params.url.slice("pmtiles://".length));
     const json = await pmtilesProtocol.tilev4({ url: params.url, type: "json" }, abort);
+    // offline, another saved version may reach further than this one
+    if (navigator.onLine === false)
+      return { data: { ...(json.data as object), bounds: undefined } };
     return { data: json.data as object };
   }
   const tile = await tiles.get(params.url, abort.signal);

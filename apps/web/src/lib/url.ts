@@ -67,7 +67,7 @@ function transitTimeFrom(params: URLSearchParams): TransitTime {
 /** Start URLs from the app's manifest and other apps, removed once the app has read them. */
 const INCOMING_KEYS = ["geo", "share_title", "share_text", "share_url", "q", "view"];
 
-export function stateFromUrl(search: string): AppState {
+export function stateFromUrl(search: string, options = initialState.options): AppState {
   const params = new URLSearchParams(search);
   const incoming = incomingFromSearch(search);
   if (incoming && "lngLat" in incoming) {
@@ -168,7 +168,7 @@ export function stateFromUrl(search: string): AppState {
         view: "directions",
         waypoints,
         mode,
-        options: { ...initialState.options, ...routeOptionsFrom(params, mode) },
+        options: { ...options, ...routeOptionsFrom(params, mode) },
         transitTime: transitTimeFrom(params),
         ...outingFrom(params, mode),
       };
@@ -313,6 +313,12 @@ export function urlFromState(state: AppState): string {
     ...INCOMING_KEYS,
   ])
     params.delete(key);
+  const query = queryFromState(state, params);
+  return `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+}
+
+/** A pinned trip starts with empty parameters so it never copies a live share or map position. */
+export function queryFromState(state: AppState, params = new URLSearchParams()): string {
   if ((state.view === "place" || state.view === "reach") && state.place) {
     const key = state.view === "reach" ? "reach" : "place";
     params.set(key, `${state.place.lngLat[0].toFixed(6)},${state.place.lngLat[1].toFixed(6)}`);
@@ -366,8 +372,7 @@ export function urlFromState(state: AppState): string {
       if (arriveBy) params.set("arrive", "1");
     }
   }
-  const query = params.toString();
-  return `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`;
+  return params.toString();
 }
 
 /** What we keep in history.state so back/forward can restore a view exactly. */
@@ -376,6 +381,8 @@ export interface HistorySnapshot {
   place?: AppState["place"];
   fromAlongRoute?: true;
   nearbyList?: AppState["nearbyList"];
+  directory?: AppState["directory"];
+  fromDirectory?: true;
   categories?: AppState["categories"];
   brand?: AppState["brand"];
   anchor?: AppState["anchor"];
@@ -405,6 +412,8 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   };
   if (state.place) snap.place = state.place;
   if (state.view === "place" && state.fromAlongRoute) snap.fromAlongRoute = true;
+  if (state.view === "place" && state.directory) snap.directory = state.directory;
+  if (state.view === "place" && state.fromDirectory) snap.fromDirectory = true;
   if ((state.view === "place" || state.view === "category") && state.nearbyList)
     snap.nearbyList = state.nearbyList;
   if (state.categories.length) snap.categories = state.categories;
@@ -434,6 +443,8 @@ export function pageKey(state: AppState): string {
   if (state.view === "category")
     return `category:${state.anchor?.id ?? (state.areaCenter ? `area:${state.areaCenter.join(",")}` : "map")}${state.brand ? `:brand:${state.brand.query}` : ""}`;
   if (state.view === "navigating") return "navigating";
+  // a page of its own: a phone's back gesture returns to the trip underneath
+  if (state.view === "directions" && state.rentals) return "directions:rentals";
   return state.view;
 }
 

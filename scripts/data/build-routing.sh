@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Valhalla routing graph from data/valhalla/region.osm.pbf in a separate
-# directory (data/valhalla-next) while the current graph keeps serving, then swaps it in.
+# directory while the current graph keeps serving. Publishes a checked build as
+# data/valhalla-next, then optionally swaps it in.
 #
 #   scripts/data/build-routing.sh            build + swap (≈ 1 min without routing)
 #   SWAP=0 scripts/data/build-routing.sh     build only; swap later with: ... swap
@@ -9,7 +10,10 @@
 #
 # Env: VALHALLA_BUILD_THREADS (default: all cores), BUILD_ELEVATION=0 to build without
 # elevation, VALHALLA_BUILD_CACHE_MB (tile cache per thread, default 200),
+# VALHALLA_BUILD_HARD_CACHE=1 (evict on each insert, each tile must fit in the cache),
 # VALHALLA_BUILD_MEMORY (a memory limit for the build container, e.g. 8g; default none),
+# VALHALLA_BUILD_STORAGE=btrfs-zstd (compress only temporary files and loose tiles on
+# Btrfs, then keep just the archives; docs/research/2026-12-routing-build-capacity.md),
 # VALHALLA_BUILD_CONTAINER (its name). 24 min for DE + NL + BE + LU with 6 threads (incl.
 # the first elevation download); peak RAM ~10–12 GB with Valhalla's 1 GB tile cache.
 #
@@ -17,10 +21,13 @@
 # thread's tile cache (mjolnir.max_cache_size, Valhalla's default 1 GB per thread) in the
 # enhance and validate stages, not the input. With 200 MB per thread the graph is the same
 # (same routes, checked) and Belgium built no slower; the setting only applies to the
-# build, valhalla.json gets Valhalla's default back for serving. The rest of the peak is
-# file-backed (the build's memory-mapped temporary files): a memory limit makes the kernel
-# write those back instead of pushing the machine into swap. The container prints its peak
-# at the end.
+# build, valhalla.json gets Valhalla's default back for serving. By default Valhalla
+# checks the limit between tiles in some passes and never in others. On large regions
+# the last pass over complex restrictions can hold several GB in a single reader.
+# The hard LRU option limits each reader's cache. Allow extra space for working
+# memory and tiles in active use. A container memory limit also makes the kernel
+# write back memory-mapped temporary files under pressure. The container prints its
+# peak at the end.
 #
 # Elevation (SRTM-based Skadi tiles, 1°×1°, from the public AWS "elevation-tiles-prod"
 # bucket) is stored in data/valhalla-elevation, outside the graph directory, so it survives
@@ -52,12 +59,15 @@ COMPOSE=(docker compose -f "$ROOT/infra/docker-compose.yml")
 # the upstream image builds the graph; the service runs it with jemalloc (infra/valhalla)
 IMAGE="$(sed -n 's/^ARG BASE=//p' "$ROOT/infra/valhalla/Dockerfile")"
 [[ -n $IMAGE ]] || { echo "no ARG BASE in infra/valhalla/Dockerfile" >&2; exit 1; }
-CUR="$DATA/valhalla" NEXT="$DATA/valhalla-next" OLD="$DATA/valhalla-old"
+CUR="$DATA/valhalla" READY="$DATA/valhalla-next" OLD="$DATA/valhalla-old"
+NEXT="$READY.building"
 ELEVATION="$DATA/valhalla-elevation"
 # Bump when the way admins.sqlite is built changes, to force one rebuild
 # (2: complete country relations from download.sh boundaries)
 ADMINS_VERSION=2
 REGION_STAMP="$(printf '%s\n' "admins v$ADMINS_VERSION" "${GEOFABRIK_EXTRACTS[@]}" "${COUNTRY_RELATIONS[@]}")"
+OSM_INPUTS=()
+for extract in "${GEOFABRIK_EXTRACTS[@]}"; do OSM_INPUTS+=("${extract##*/}-latest.osm.pbf"); done
 HGT_SIZE=25934402 # 3601 × 3601 × 2 bytes
 BUILD_CACHE_MB=200
 BUILD_CONTAINER="${VALHALLA_BUILD_CONTAINER:-owm-valhalla-build}"
@@ -66,20 +76,59 @@ log() { echo "==> $(date +%H:%M:%S) $*"; }
 
 build() {
   [[ -s "$CUR/region.osm.pbf" ]] || { echo "no $CUR/region.osm.pbf — run download.sh osm" >&2; exit 1; }
-  rm -rf "$NEXT"
+  # A separate download may have been skipped after editing regions.sh. Complete admin
+  # boundaries can hide a missing road extract, so check the merge itself as well.
+  if [[ ! -s "$CUR/region.inputs" || $(<"$CUR/region.inputs") != "${OSM_INPUTS[*]}" ]]; then
+    echo "region.inputs is missing or disagrees with regions.sh — run scripts/data/download.sh osm" >&2
+    exit 1
+  fi
+  local cache_mb="${VALHALLA_BUILD_CACHE_MB:-$BUILD_CACHE_MB}"
+  local hard_cache="${VALHALLA_BUILD_HARD_CACHE:-0}" cache_options=""
+  [[ $cache_mb =~ ^(0|[1-9][0-9]{0,11})$ ]] || { echo "VALHALLA_BUILD_CACHE_MB must be a whole number of MB" >&2; exit 1; }
+  case "$hard_cache" in
+    0) ;;
+    1)
+      [[ $cache_mb != 0 ]] || { echo "VALHALLA_BUILD_HARD_CACHE requires a nonzero cache" >&2; exit 1; }
+      cache_options=', "use_lru_mem_cache": true, "lru_mem_cache_hard_control": true' ;;
+    *) echo "VALHALLA_BUILD_HARD_CACHE must be 0 or 1" >&2; exit 1 ;;
+  esac
+  local storage=${VALHALLA_BUILD_STORAGE:-plain}
+  case "$storage" in
+    plain) ;;
+    btrfs-zstd)
+      if [[ $(stat -f -c %T "$DATA") != btrfs ]] || ! command -v btrfs >/dev/null || ! command -v chattr >/dev/null; then
+        echo "VALHALLA_BUILD_STORAGE=btrfs-zstd requires data/ on Btrfs, btrfs-progs and chattr" >&2
+        exit 1
+      fi ;;
+    *) echo "VALHALLA_BUILD_STORAGE must be plain or btrfs-zstd" >&2; exit 1 ;;
+  esac
+  # A failed or interrupted build can leave both tars behind. Keep them out
+  # of the directory accepted by swaps and by remote-build.sh's fetch.
+  rm -rf "$READY" "$NEXT"
   mkdir -p "$NEXT"
   # no copy-on-write on btrfs for the tile build (lots of rewrites)
   chattr +C "$NEXT" 2>/dev/null || true
+  if [[ $storage == btrfs-zstd ]]; then
+    # Compression needs copy-on-write. Override it only in the image's tile directory,
+    # where Valhalla also writes its large temporary .bin files. Leave both tars alone.
+    mkdir "$NEXT/valhalla_tiles"
+    chattr -C "$NEXT/valhalla_tiles"
+    btrfs property set "$NEXT/valhalla_tiles" compression zstd
+    log "using Btrfs zstd compression for the routing build's temporary files"
+  fi
   ln "$CUR/region.osm.pbf" "$NEXT/region.osm.pbf" 2>/dev/null || cp "$CUR/region.osm.pbf" "$NEXT/"
-  # the merge stamp of download.sh belongs to the pbf: without it the next update re-merges
-  [[ -f "$CUR/region.inputs" ]] && cp -p "$CUR/region.inputs" "$NEXT/"
+  cp -p "$CUR/region.inputs" "$NEXT/"
 
   [[ -s "$CUR/timezones.sqlite" ]] && cp "$CUR/timezones.sqlite" "$NEXT/" && log "reusing timezones.sqlite"
   local admins_stamp="$REGION_STAMP"
-  if [[ -s "$CUR/admins.sqlite" && -f "$CUR/admins.regions" && "$(cat "$CUR/admins.regions")" == "$REGION_STAMP" ]]; then
+  # With local outlines, use this extract's versions of the borders too.
+  if [[ -z ${OSM_BOUNDARY_OVERPASS:-} && -s "$CUR/admins.sqlite" && -f "$CUR/admins.regions" && "$(<"$CUR/admins.regions")" == "$REGION_STAMP" ]] &&
+    check_admins "$CUR/admins.sqlite"; then
     cp "$CUR/admins.sqlite" "$NEXT/" && log "reusing admins.sqlite (same extracts)"
   else
-    build_admins || admins_stamp="incomplete" # retried by the next build
+    build_admins
+    [[ -z ${OSM_BOUNDARY_OVERPASS:-} ]] || admins_stamp="local $REGION_STAMP"
+    check_admins "$NEXT/admins.sqlite"
   fi
 
   local elevation=() elev_env=False
@@ -95,17 +144,16 @@ build() {
   fi
 
   local threads="${VALHALLA_BUILD_THREADS:-$(nproc)}"
-  local cache_mb="${VALHALLA_BUILD_CACHE_MB:-$BUILD_CACHE_MB}"
-  log "building the routing graph with $threads threads (tile cache ${cache_mb} MB each${VALHALLA_BUILD_MEMORY:+, memory limit $VALHALLA_BUILD_MEMORY})"
+  log "building the routing graph with $threads threads (tile cache ${cache_mb} MB each${cache_options:+, hard LRU}${VALHALLA_BUILD_MEMORY:+, memory limit $VALHALLA_BUILD_MEMORY})"
   # The build's tile cache per thread (see the header): the image merges its defaults into
   # this file and keeps the value; it is set back to Valhalla's default for serving below
-  printf '{"mjolnir": {"max_cache_size": %d}}\n' $((cache_mb * 1000 * 1000)) >"$NEXT/valhalla.json"
+  printf '{"mjolnir": {"max_cache_size": %d%s}}\n' "$((cache_mb * 1000 * 1000))" "$cache_options" >"$NEXT/valhalla.json"
   local limit=()
   [[ -n ${VALHALLA_BUILD_MEMORY:-} ]] && limit=(--memory "$VALHALLA_BUILD_MEMORY" --memory-swap "$VALHALLA_BUILD_MEMORY")
   local started=$SECONDS
   docker rm -f "$BUILD_CONTAINER" >/dev/null 2>&1 || true
   # serve_tiles=False: the container exits after the build instead of starting the service.
-  # build_admins=True with admins.sqlite present = use it (falls back to the pbf without).
+  # build_admins=True with admins.sqlite present = use it.
   # Afterwards it prints its cgroup's memory peak (page cache included) and OOM kills.
   docker run --name "$BUILD_CONTAINER" --user "$(id -u):$(id -g)" "${limit[@]}" \
     -e use_tiles_ignore_pbf=False -e build_admins=True -e build_time_zones=True \
@@ -120,51 +168,81 @@ build() {
   code="$(docker inspect -f '{{.State.ExitCode}}' "$BUILD_CONTAINER")"
   docker rm "$BUILD_CONTAINER" >/dev/null
   if [[ "$code" != 0 || ! -s "$NEXT/valhalla_tiles.tar" || ! -s "$NEXT/traffic.tar" ]]; then
-    echo "routing graph build failed (exit $code); the current graph is untouched" >&2
+    echo "routing graph build failed (exit $code); expected both archives, the current graph is untouched" >&2
     exit 1
   fi
-  python3 -I - "$NEXT/valhalla.json" <<'PY'
+  check_admins "$NEXT/admins.sqlite"
+  python3 -I - "$NEXT/valhalla.json" "$hard_cache" "$cache_mb" <<'PY'
 import json, os, sys
 c = json.load(open(sys.argv[1]))
-c["mjolnir"]["max_cache_size"] = 1000000000  # Valhalla's default: serving as before
+m = c["mjolnir"]
+if sys.argv[2] == "1":
+    options = ("use_lru_mem_cache", "lru_mem_cache_hard_control")
+    if m.get("max_cache_size") != int(sys.argv[3]) * 1000000 or not all(m.get(k) is True for k in options):
+        sys.exit("Valhalla did not keep the requested hard tile cache limit")
+    for k in options:
+        m[k] = False
+m["max_cache_size"] = 1000000000  # Valhalla's default: serving as before
 # (a new file renamed into place: a cut here leaves the whole old one, never half of one)
 with open(sys.argv[1] + ".part", "w") as f:
     json.dump(c, f, indent=2)
 os.replace(sys.argv[1] + ".part", sys.argv[1])
 PY
   echo "$admins_stamp" >"$NEXT/admins.regions"
-  check_admins "$NEXT/admins.sqlite"
+  # The router uses the tar. The upload already leaves out this second copy of the tiles.
+  if [[ $storage == btrfs-zstd ]]; then rm -rf "$NEXT/valhalla_tiles"; fi
   if [[ $elev_env == True ]]; then
     log "elevation: $(find "$ELEVATION/" -name '*.hgt' | wc -l) tiles, $(du -sh "$ELEVATION/" | cut -f1)"
   fi
+  mv -T "$NEXT" "$READY"
   log "graph built in $(((SECONDS - started) / 60)) min"
 }
 
 # admins.sqlite from the region's boundaries + complete country relations (see header)
 build_admins() {
   log "building admins.sqlite (extracts, country relations or ADMINS_VERSION changed)"
-  if ! "$ROOT/scripts/data/download.sh" boundaries; then
-    echo "WARNING: no complete country boundaries — the image builds admins.sqlite from" \
-      "region.osm.pbf; countries cut by their extract (NL) will be missing" >&2
-    return 1
+  if ! OWM_DATA="$DATA" "$ROOT/scripts/data/download.sh" boundaries; then
+    echo "could not prepare country outlines — retry scripts/data/download.sh boundaries" >&2
+    exit 1
   fi
-  docker run --rm --user "$(id -u):$(id -g)" -v "$DATA/osm:/osm:ro" -v "$NEXT:/custom_files" \
+  if ! docker run --rm --user "$(id -u):$(id -g)" -v "$DATA/osm:/osm:ro" -v "$NEXT:/custom_files" \
     --entrypoint valhalla_build_admins "$IMAGE" \
     -i '{"mjolnir":{"admin":"/custom_files/admins.sqlite"}}' /osm/admin-boundaries.osm.pbf |
-    grep -v -E "admin_access.admin_id|is missing way member" || true
+    sed -E '/admin_access.admin_id|is missing way member/d'; then
+    echo "valhalla_build_admins failed" >&2
+    exit 1
+  fi
   [[ -s "$NEXT/admins.sqlite" ]] || { echo "valhalla_build_admins failed" >&2; exit 1; }
 }
 
-# Warns if a country of the region is missing in admins.sqlite (wrong driving side,
-# access defaults and no border crossings for its roads)
+# Missing countries get the wrong driving side, access defaults and border crossings.
+# Neighbours can be present too, so counting country polygons isn't sufficient.
 check_admins() {
-  python3 -I - "$1" "${#COUNTRY_RELATIONS[@]}" <<'PY'
+  python3 -I - "$1" "$DATA/osm/boundaries" "${COUNTRY_RELATIONS[*]}" "${OVERTURE_COUNTRIES[@]}" <<'PY'
 import sqlite3, sys
-names = [r[0] for r in sqlite3.connect(sys.argv[1]).execute(
-    "select coalesce(name_en, name) from admins where admin_level = 2 order by 1")]
-print(f"==> admins.sqlite: {len(names)} countries ({', '.join(names)})")
-if len(names) < int(sys.argv[2]):
-    print(f"WARNING: expected {sys.argv[2]} countries (COUNTRY_RELATIONS in regions.sh)", file=sys.stderr)
+from pathlib import Path
+
+path, boundaries, relations, *expected = sys.argv[1:]
+if len(relations.split()) == 1 and len(expected) > 1:
+    # dev-routing.yml selects one extract and relation, leaving the full ISO
+    # list in regions.sh. Use that relation's own code from the cached XML.
+    import xml.etree.ElementTree as ET
+    root = ET.parse(Path(boundaries) / f"relation-{relations}.osm")
+    tag = root.find(f"relation[@id='{relations}']/tag[@k='ISO3166-1']")
+    if tag is None or tag.get("v") not in expected:
+        sys.exit(f"missing or unexpected country code for relation {relations}")
+    expected = [tag.get("v")]
+if not expected or len(set(expected)) != len(relations.split()):
+    sys.exit("check country codes and relations in regions.sh")
+try:
+    db = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True)
+    codes = {code for code, in db.execute("select iso_code from admins where admin_level = 2") if code}
+except sqlite3.Error as error:
+    sys.exit(f"cannot check admins.sqlite: {error}")
+print(f"==> admins.sqlite: {len(codes)} countries ({', '.join(sorted(codes))})")
+missing = set(expected) - codes
+if missing:
+    sys.exit(f"admins.sqlite missing countries: {', '.join(sorted(missing))} — check regions.sh")
 PY
 }
 
@@ -197,12 +275,21 @@ wait_for_valhalla() {
 }
 
 swap() {
-  [[ -s "$NEXT/valhalla_tiles.tar" ]] || { echo "no finished build in $NEXT" >&2; exit 1; }
+  [[ -s "$READY/valhalla_tiles.tar" && -s "$READY/traffic.tar" && -s "$READY/region.inputs" ]] ||
+    { echo "no finished build in $READY" >&2; exit 1; }
+  [[ $(<"$READY/region.inputs") == "${OSM_INPUTS[*]}" ]] ||
+    { echo "staged routing graph was built for different extracts" >&2; exit 1; }
+  check_admins "$READY/admins.sqlite"
+  [[ -d $CUR ]] || { echo "no $CUR — check for an interrupted swap" >&2; exit 1; }
   log "swapping the new graph in"
-  "${COMPOSE[@]}" stop valhalla
   rm -rf "$OLD"
-  mv "$CUR" "$OLD"
-  mv "$NEXT" "$CUR"
+  "${COMPOSE[@]}" stop valhalla
+  if ! mv "$CUR" "$OLD" || ! mv "$READY" "$CUR"; then
+    # Leave the rejected stage in place and bring the original graph back up.
+    [[ -d $CUR ]] || mv "$OLD" "$CUR"
+    start_valhalla
+    return 1
+  fi
   # Valhalla's config of the new build has default limits: apply ours (Valhalla must come
   # back up even if that fails)
   "$ROOT/scripts/data/valhalla-limits.sh" || echo "WARNING: valhalla-limits.sh failed — default limits" >&2
@@ -218,8 +305,8 @@ rollback() {
   # (no data/valhalla after an interrupted swap: just bring the old one back and keep the
   # staged data/valhalla-next for the next try)
   if [[ -d "$CUR" ]]; then
-    rm -rf "$NEXT"
-    mv "$CUR" "$NEXT"
+    rm -rf "$READY"
+    mv "$CUR" "$READY"
   fi
   mv "$OLD" "$CUR"
   start_valhalla

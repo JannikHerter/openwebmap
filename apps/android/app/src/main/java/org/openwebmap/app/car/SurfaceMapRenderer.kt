@@ -120,6 +120,8 @@ class SurfaceMapRenderer(
                     }
                 }
                 view.addOnDidBecomeIdleListener { if (controller === created) created.onMapIdle() }
+                view.addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameListener { fully, _, _ -> if (controller === created) created.onMapFrame(fully) })
+                view.addOnWillStartRenderingMapListener { if (controller === created) created.onNewRenderer() }
                 listener?.onMapReady()
                 reportArea()
             }
@@ -243,7 +245,7 @@ class SurfaceMapRenderer(
     private fun release() {
         controller?.let {
             (carContext.applicationContext as OwmApp).container.mapPois.remove(it)
-            // its scans stop and their thread ends (before the view goes)
+            // its scans stop (before the view goes)
             it.destroy()
         }
         controller = null

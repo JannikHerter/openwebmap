@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { OVERTURE_SOURCES } from "../../../apps/web/src/place/overture.ts";
 import { categoriesCsv } from "../overture-categories.ts";
+import { osmPlace } from "../overture-osm.ts";
 
 const SQL = resolve(import.meta.dirname, "../overture-places.sql");
 const DUCKDB = resolve(import.meta.dirname, "../../../data/bin/duckdb");
@@ -23,6 +24,7 @@ interface Fixture {
   brand?: string;
   dataset?: string;
   freeform?: string;
+  website?: string;
   phone?: string;
 }
 
@@ -34,7 +36,7 @@ const row = (p: Fixture) => `(
   {'xmin': ${p.at[0]}, 'ymin': ${p.at[1]}, 'xmax': ${p.at[0]}, 'ymax': ${p.at[1]}},
   {'primary': ${q(p.hierarchy.at(-1))}, 'hierarchy': [${p.hierarchy.map(q).join(", ")}]},
   ${p.confidence ?? 0.95},
-  ['https://example.org/${p.id}'],
+  [${q(p.website ?? `https://example.org/${p.id}`)}],
   [${q(p.phone ?? "+49 221 1234")}],
   [{'freeform': ${q(p.freeform ?? "Hauptstraße 5")}, 'locality': 'Köln', 'postcode': '50667',
     'country': ${q(p.country ?? "DE")}}],
@@ -42,8 +44,25 @@ const row = (p: Fixture) => `(
   ${q(p.status ?? "open")}
 )`;
 
-// Köln, around the cathedral (and one in Leer)
+// Köln, Leer and expansion checks in northern Denmark and Serbia.
 const PLACES: Fixture[] = [
+  {
+    id: "ov-near",
+    name: "Fjord Bageri",
+    at: [9.99899, 57.68],
+    hierarchy: ["bakery"],
+    country: "DK",
+  },
+  { id: "ov-far", name: "Havn Bageri", at: [9.99899, 57.66], hierarchy: ["bakery"], country: "DK" },
+  { id: "ov-known", name: "Сунце", at: [20.45, 44.81], hierarchy: ["cafe"], country: "RS" },
+  { id: "ov-bakery", name: "Пекара 1", at: [20.44, 44.81], hierarchy: ["bakery"], country: "RS" },
+  {
+    id: "ov-chemist",
+    name: "Апотека 1",
+    at: [20.4401, 44.81],
+    hierarchy: ["pharmacy"],
+    country: "RS",
+  },
   // only Overture knows it
   {
     id: "ov-dentist",
@@ -72,6 +91,26 @@ const PLACES: Fixture[] = [
     at: [6.9551, 50.9391],
     hierarchy: ["shopping", "grocery_store"],
     brand: "Q151954",
+  },
+  // A listing pinned kilometres from its address. Another branch shares the website and
+  // postcode, but its house number only starts with the same digit.
+  {
+    id: "ov-misplaced",
+    name: "Auto Blau",
+    at: [6.958, 50.941],
+    hierarchy: ["auto_dealer"],
+    website: "https://example.org/blau",
+    freeform: "Hauptstraße 5-9",
+    dataset: "Foursquare",
+  },
+  {
+    id: "ov-branch",
+    name: "Auto Blau",
+    at: [6.965, 50.965],
+    hierarchy: ["auto_dealer"],
+    website: "https://example.org/blau",
+    freeform: "Hauptstraße 51",
+    dataset: "Foursquare",
   },
   {
     id: "ov-rare",
@@ -205,6 +244,21 @@ const PLACES: Fixture[] = [
 
 // as overture-osm.ts writes them
 const OSM = [
+  osmPlace({
+    geometry: { type: "Point", coordinates: [7.03, 50.941] },
+    properties: {
+      name: "Autohaus Schmidt",
+      brand: "Auto Blau",
+      "contact:website": "https://example.org/blau/",
+      "addr:postcode": "50667",
+      "addr:street": "Hauptstraße",
+      "addr:housenumber": "5",
+    },
+  }),
+  // 197 and 209 m east. With cells 0.0033 degrees wide both are two columns away.
+  { lon: 10.00231, lat: 57.68, name: "Fjord Bageri", names: ["Fjord Bageri"] },
+  { lon: 10.00251, lat: 57.66, name: "Havn Bageri", names: ["Havn Bageri"] },
+  { lon: 20.4501, lat: 44.81, name: "СУНЦЕ", names: ["СУНЦЕ"] },
   { lon: 6.957, lat: 50.941, name: "Cafe Reichard", names: ["Cafe Reichard"] },
   {
     lon: 6.955,
@@ -236,8 +290,9 @@ const OSM = [
 let dir = "";
 let warnings = "";
 const out = () => join(dir, "out");
-const lines = (file: string) =>
-  readFileSync(join(out(), file), "utf8")
+const more = () => join(dir, "more");
+const lines = (file: string, folder = out()) =>
+  readFileSync(join(folder, file), "utf8")
     .trim()
     .split("\n")
     .map((l) => JSON.parse(l));
@@ -245,7 +300,7 @@ const lines = (file: string) =>
 describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "owm-overture-"));
-    execFileSync("mkdir", ["-p", out()]);
+    execFileSync("mkdir", ["-p", out(), more()]);
     const parquet = join(dir, "places.parquet");
     const fixtures = `COPY (SELECT * FROM (VALUES ${PLACES.map(row).join(",\n")}) AS t(id, names,
       brand, bbox, taxonomy, confidence, websites, phones, addresses, sources, operating_status))
@@ -253,18 +308,22 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     execFileSync(DUCKDB, ["-no-agent", "-bail"], { input: fixtures });
     writeFileSync(join(dir, "osm.jsonl"), `${OSM.map((o) => JSON.stringify(o)).join("\n")}\n`);
     writeFileSync(join(dir, "categories.csv"), categoriesCsv());
-    const vars = [
-      `SET VARIABLE places = '${parquet}';`,
-      `SET VARIABLE osm = '${join(dir, "osm.jsonl")}';`,
-      `SET VARIABLE categories = '${join(dir, "categories.csv")}';`,
-      "SET VARIABLE countries = ['DE', 'NL'];",
-      "SET VARIABLE bbox = [2.5, 45.8, 17.2, 55.1];",
-      `SET VARIABLE out = '${out()}';`,
-    ].join("\n");
-    warnings = execFileSync(DUCKDB, ["-no-agent", "-bail"], {
-      input: `${vars}\n${readFileSync(SQL, "utf8")}`,
-      encoding: "utf8",
-    });
+    const query = (folder: string, countries: string, bounds: string) => {
+      const vars = [
+        `SET VARIABLE places = '${parquet}';`,
+        `SET VARIABLE osm = '${join(dir, "osm.jsonl")}';`,
+        `SET VARIABLE categories = '${join(dir, "categories.csv")}';`,
+        `SET VARIABLE countries = [${countries}];`,
+        `SET VARIABLE bbox = [${bounds}];`,
+        `SET VARIABLE out = '${folder}';`,
+      ].join("\n");
+      return execFileSync(DUCKDB, ["-no-agent", "-bail"], {
+        input: `${vars}\n${readFileSync(SQL, "utf8")}`,
+        encoding: "utf8",
+      });
+    };
+    warnings = query(out(), "'DE','NL'", "2.5,45.8,17.2,55.1");
+    query(more(), "'DE','NL','DK','RS'", "-7.0,41.2,24.2,58.1");
   });
   afterAll(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -273,6 +332,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
   it("keeps only what OSM lacks, of the places Overture is sure of", () => {
     const names = lines("places.geojsonl").map((f) => f.properties.name);
     expect(names.sort()).toEqual([
+      "Auto Blau",
       "Elektro Funke",
       "Friseur Haarscharf",
       "Pizzeria Bella",
@@ -283,9 +343,27 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     ]);
   });
 
+  it("finds the same place up to 200 m away at the north of a larger region", () => {
+    const danish = lines("places.jsonl", more()).filter(
+      (line) => line.content[0].country_code === "dk",
+    );
+    expect(danish.map((line) => line.content[0].name.name)).toEqual(["Havn Bageri"]);
+  });
+
+  it("matches Cyrillic names without merging unrelated shops with the same number", () => {
+    const serbian = lines("places.jsonl", more()).filter(
+      (line) => line.content[0].country_code === "rs",
+    );
+    expect(serbian.map((line) => line.content[0].name.name).sort()).toEqual([
+      "Апотека 1",
+      "Пекара 1",
+    ]);
+  });
+
   it("puts the broad categories' firms into search only", () => {
     const search = lines("places.jsonl").map((l) => l.content[0]);
     expect(search.map((c) => c.name.name).sort()).toEqual([
+      "Auto Blau",
       "Elektro Funke",
       "Friseur Haarscharf",
       "Maschinenbau Fabrik GmbH",
@@ -303,6 +381,15 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     expect(tag("Werbeagentur Blau")).toBe("office=advertising_agency");
     expect(tag("Elektro Funke")).toBe("craft=electrician");
     expect(tag("Volksbank Mitte")).toBe("amenity=bank");
+  });
+
+  it("drops the misplaced listing from search and tiles but keeps the other branch", () => {
+    const dealers = lines("places.jsonl")
+      .map((l) => l.content[0])
+      .filter((c) => c.osm_value === "car");
+    expect(dealers.map((c) => c.extra["overture:id"])).toEqual(["ov-branch"]);
+    const pins = lines("places.geojsonl").filter((f) => f.properties.kind === "car");
+    expect(pins.map((f) => f.geometry.coordinates)).toEqual([[6.965, 50.965]]);
   });
 
   it("draws them as our POI kinds, with the source for the credit", () => {
@@ -360,6 +447,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     expect(csv[0]).toBe("dataset,candidates,in_osm,doubles,added,search_only");
     expect(csv).toContain("meta,15,6,2,7,1");
     expect(csv).toContain("BrightQuery,1,0,0,1,0");
+    expect(csv).toContain("Foursquare,2,1,0,1,0");
     expect(csv).toContain("NewSource,1,0,0,0,0");
   });
 });

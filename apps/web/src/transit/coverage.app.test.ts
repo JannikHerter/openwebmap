@@ -1,0 +1,63 @@
+// @vitest-environment happy-dom
+import { expect, test } from "vitest";
+import { box, button, click, openApp, option, screen, waitFor } from "../test/app.tsx";
+import { driveRoutes } from "../test/drive.ts";
+import connections from "./fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
+
+const PLAN = "/api/transit/v6/plan";
+
+test("public transport in Belgium says why there is no connection, or not all of them", async () => {
+  const BRUSSELS_ANTWERP =
+    "/?dir=4.3517,50.8503;4.4025,51.2194&names=Brussels|Antwerp&mode=transit";
+  await openApp(BRUSSELS_ANTWERP, { routes: driveRoutes });
+  expect(await screen.findByText(/Public transport in Belgium is not available yet/)).toBeTruthy();
+  // only cross-border trains from the neighbours' timetables
+  const { $ } = await openApp(BRUSSELS_ANTWERP, {
+    routes: { ...driveRoutes, [PLAN]: connections },
+  });
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  expect(screen.getByText(/Belgian buses, trams and trains aren't included yet/)).toBeTruthy();
+});
+
+test("step-free walks are asked for, kept in the link and explained", async () => {
+  const { $, asked } = await openApp(
+    "/?dir=6.9583,50.9413;6.7942,51.2199&names=Kölner Dom|Düsseldorf Hbf&mode=transit",
+    { routes: { ...driveRoutes, [PLAN]: connections } },
+  );
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  const profiles = () => asked(PLAN).map((url) => url.searchParams.get("pedestrianProfile"));
+  expect(profiles()).not.toContain("WHEELCHAIR");
+  await click($(".options-toggle"));
+  await click(screen.getByLabelText("Wheelchair – prefer step-free walks"));
+  expect(screen.getByText(/We still show trips with steps or unchecked walks/)).toBeTruthy();
+  await waitFor(() => expect(profiles().at(-1)).toBe("WHEELCHAIR"));
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  expect(new URLSearchParams(location.search).get("wc")).toBe("1");
+});
+
+test("the Belgian warning follows a refreshed start and ignores a skipped stop", async () => {
+  let plan: Response | object = connections;
+  const { $, asked, device } = await openApp(
+    "/?dir=;4.3415,50.895;9.524,47.1395&names=|Atomium|Vaduz&mode=transit",
+    { position: [4.3517, 50.8503], routes: { ...driveRoutes, [PLAN]: () => plan } },
+  );
+  await click(box("Start"));
+  await click(await option("Your location"));
+  const warning = () => screen.queryByText(/Belgian buses, trams and trains aren't included yet/);
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  expect(warning()).not.toBeNull();
+
+  // from Schaan to Vaduz: the Atomium, which Transit skips, is the only Belgian point left
+  await device.move([9.5091, 47.1666]);
+  await click(button("Refresh route"));
+  await waitFor(() =>
+    expect(asked(PLAN).at(-1)?.searchParams.get("fromPlace")).toBe("47.166600,9.509100"),
+  );
+  await waitFor(() => expect(button("Refresh route").getAttribute("aria-busy")).toBe("false"));
+  expect($(".itinerary-option")).not.toBeNull();
+  expect(warning()).toBeNull();
+
+  plan = new Response("", { status: 404 });
+  await click(button("Refresh route"));
+  expect(await screen.findByText("No route found.")).toBeTruthy();
+});

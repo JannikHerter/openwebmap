@@ -21,6 +21,22 @@ import type { Maneuver, StreetMode } from "./valhalla.ts";
 /** The travel modes alternatives are looked for in. */
 export type AlternativeMode = StreetMode;
 
+/** Compare final estimates (including motorway speed), without moving the router's
+ * traffic baseline off route zero. Break ties with the other measure, then router order. */
+export function routeChoices(routes: Array<{ timeS: number; lengthM: number }>) {
+  let fastest = 0;
+  let shortest = 0;
+  routes.forEach(({ timeS, lengthM }, i) => {
+    const quick = routes[fastest];
+    const short = routes[shortest];
+    if (quick && (timeS < quick.timeS || (timeS === quick.timeS && lengthM < quick.lengthM)))
+      fastest = i;
+    if (short && (lengthM < short.lengthM || (lengthM === short.lengthM && timeS < short.timeS)))
+      shortest = i;
+  });
+  return { fastest, shortest };
+}
+
 /** The limits that scale with how far one travels in a mode. */
 interface Scale {
   /** Road of its own an alternative needs: this share of its length, within these bounds. */
@@ -463,7 +479,7 @@ export function pickAlternatives<T extends RouteGeometry>(
 /**
  * The same trip weighed another way, for bike and walking alternatives Valhalla didn't give
  * (valhalla.ts moreAlternatives): by bike along main roads (often the quickest, "via B1" from Berlin to
- * Potsdam) and on quiet ways only; on foot along footpaths and parks, and along streets.
+ * Potsdam) and on quiet ways only; on foot favouring footpaths or sidewalks more strongly.
  * Merged over the costing options of the bike or walk chosen. Their times are comparable:
  * these weigh the cost of a way, not the speed on it. Weights tried without effect on the
  * test trips (scripts/alternatives-compare.ts --mode=…): `use_hills` 0 and `use_living_streets` 1.
@@ -473,7 +489,7 @@ export function reweighed(mode: AlternativeMode): Array<Record<string, unknown>>
   if (mode === "pedestrian")
     return [
       { walkway_factor: 0.6, sidewalk_factor: 0.6, alley_factor: 3 },
-      { walkway_factor: 1.5, use_living_streets: 0.2 },
+      { sidewalk_factor: 0.6 },
     ];
   return [];
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchLiveRoute, type RouteOptions, type StreetMode } from "../directions/valhalla.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { parseTrack } from "../lib/exchange.ts";
 import { formatDuration } from "../lib/format.ts";
 import { type LngLat, lineLength } from "../lib/geo.ts";
@@ -11,10 +12,9 @@ import { activeTrack, isLoop, tripKey, useAppState, useDispatch } from "../state
 import { Icon } from "../ui/Icon.tsx";
 import {
   type JunctionNetwork,
-  loadJunctions,
   MAX_JUNCTIONS,
   parseJunctionNumbers,
-  resolveJunctions,
+  planJunctions,
 } from "./junctions.ts";
 import { findMeetingPlaces, type MeetingPlace } from "./meeting.ts";
 import { roundTripPoints } from "./roundTrip.ts";
@@ -36,6 +36,7 @@ const pin = (lngLat: LngLat, name: string): Place => ({
 });
 
 function RoundTrip({ mode }: { mode: StreetMode }) {
+  const { formatDistance } = useDistances();
   const { waypoints } = useAppState();
   const dispatch = useDispatch();
   const choices = LOOP_KM[mode];
@@ -68,7 +69,7 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
         >
           {choices.map((c) => (
             <option key={c} value={c}>
-              {c} km
+              {formatDistance(c * 1000)}
             </option>
           ))}
         </select>
@@ -194,6 +195,7 @@ function MeetingPoint({
 }
 
 function FollowTrack() {
+  const { formatDistance } = useDistances();
   const state = useAppState();
   const dispatch = useDispatch();
   const input = useRef<HTMLInputElement>(null);
@@ -207,7 +209,8 @@ function FollowTrack() {
     const first = track[0];
     const last = track[track.length - 1];
     if (!first || !last || track.length < 2) return setError(t("trackInvalid"));
-    if (lineLength(track) > MAX_TRACK_M) return setError(t("trackTooLong"));
+    if (lineLength(track) > MAX_TRACK_M)
+      return setError(t("trackTooLong", { distance: formatDistance(MAX_TRACK_M) }));
     dispatch({
       type: "setTrack",
       track,
@@ -263,6 +266,7 @@ const LOCATIONS_PER_REQUEST = 10;
  * have more junctions than a trip has stops.
  */
 function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
+  const { formatDistance } = useDistances();
   const state = useAppState();
   const { waypoints } = state;
   const dispatch = useDispatch();
@@ -296,8 +300,8 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
     const basedOn = tripKey(state);
     setBusy(true);
     try {
-      const found = resolveJunctions(await loadJunctions(network), numbers, near);
-      if (stale()) return;
+      const found = await planJunctions(network, numbers, near, stale);
+      if (!found || stale()) return;
       if (!found.ok)
         return setError(
           found.after
@@ -311,7 +315,8 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
       const routes = await Promise.all(parts.map((pts) => fetchLiveRoute(pts, mode, options)));
       if (stale()) return;
       const track = routes.flatMap((r, i) => (i === 0 ? r.shape : r.shape.slice(1)));
-      if (lineLength(track) > MAX_TRACK_M) return setError(t("trackTooLong"));
+      if (lineLength(track) > MAX_TRACK_M)
+        return setError(t("trackTooLong", { distance: formatDistance(MAX_TRACK_M) }));
       // the track's own ends (on the road): the trip follows the track only between them
       const first = track[0] as LngLat;
       const last = track[track.length - 1] as LngLat;

@@ -1,10 +1,12 @@
 package org.openwebmap.app.testing
 
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.VResponse
@@ -14,6 +16,9 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.nav.Voice
 import org.openwebmap.app.core.text.AppStrings
+import org.openwebmap.app.core.text.DistanceReading
+import org.openwebmap.app.core.text.DistanceUnit
+import org.openwebmap.app.core.text.DistanceUnits
 
 /*
  * What the unit tests put in place of the device and the network: recorded answers of the
@@ -56,6 +61,10 @@ class Request(
 ) {
     fun param(name: String): String? = query.firstOrNull { it.first == name }?.second
     fun params(name: String): List<String> = query.filter { it.first == name }.map { it.second }
+
+    /** Sent as a long search nobody is waiting for (`BackgroundSearch`). */
+    val background get() = lane != null
+    var lane: String? = null
 
     /** The JSON a POST sent. */
     val json: JsonObject get() = Json.parseToJsonElement(checkNotNull(body) { "$method $path has no body" }).jsonObject
@@ -107,6 +116,7 @@ class FakeHttp : Http {
         answer(Request(method, path, emptyList(), body, bearer, server))
 
     private suspend fun answer(request: Request): HttpResponse {
+        request.lane = currentCoroutineContext()[BackgroundSearch]?.lane
         requests += request
         onRequest(request)
         for ((path, rule) in rules.asReversed()) {
@@ -146,7 +156,7 @@ private val MEASURES = mapOf(
 )
 
 /** The words of res/values/strings.xml (English). */
-open class EnglishStrings : AppStrings {
+open class EnglishStrings(override val distanceUnits: DistanceUnits = DistanceUnits.KILOMETRES) : AppStrings {
     override val language = "en"
     override val locale = "en-US"
     override val myLocation = "Your location"
@@ -162,7 +172,16 @@ open class EnglishStrings : AppStrings {
     override val measureRamp = "ramp"
 
     override fun arriveAtStop(n: Int) = "Arrive at stop $n"
-    override fun inDistance(metres: Int, text: String) = "In $metres metres, $text"
+    override fun inDistance(distance: String, text: String) = "In $distance, $text"
+    override fun spokenDistance(distance: DistanceReading): String {
+        val unit = when (distance.unit) {
+            DistanceUnit.METRE -> "metres"
+            DistanceUnit.KILOMETRE -> "kilometres"
+            DistanceUnit.FOOT -> "feet"
+            DistanceUnit.MILE -> "miles"
+        }
+        return "${distance.number(java.util.Locale.ENGLISH)} $unit"
+    }
     override fun stopReached(name: String) = "Stop reached: $name"
     override fun trafficAhead(what: String, distance: String) = "Traffic report ahead in $distance: $what."
     override fun fasterRouteSpoken(minutes: Int) = "Traffic ahead. Taking a route that is $minutes minutes faster."
@@ -178,5 +197,6 @@ class GermanStrings : EnglishStrings() {
     override val minAbbr = "Min."
     override val hourAbbr = "Std."
 
-    override fun inDistance(metres: Int, text: String) = "In $metres Metern: $text"
+    override fun inDistance(distance: String, text: String) = "In $distance: $text"
+    override fun spokenDistance(distance: DistanceReading) = "${distance.value.toInt()} Metern"
 }

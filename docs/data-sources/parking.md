@@ -7,6 +7,11 @@ operator publishes them ("212 of 540 free · 3 min ago"). The places service
 app matches an OSM car park to the nearest feed site within 120 m and lists feed sites OSM
 lacks. Browsers never contact the operators.
 
+Android splits a Nearby area over the limit into two boxes. These use `cachedBbox` in
+place of `bbox`, with the same area limit. The service returns Dutch facilities with
+counts it already has (up to 30 minutes old), or just the site when no recent count is
+available. Neither half makes requests to RDW. Older servers reject `cachedBbox` safely.
+
 | Country | Source | Licence | Live? | Notes |
 |---|---|---|---|---|
 | DE (Baden-Württemberg and beyond) | [MobiData BW ParkAPI v3](https://api.mobidata-bw.de/park-api/api/public/v3/parking-sites?purpose=CAR) | per publisher (`/v3/sources` → `attribution_license`): only Datenlizenz Deutschland, CC BY 4.0 and CC0 sources are used; attribution "MobiData BW and its publishers" | ✅ `realtime_free_capacity`, `realtime_opening_status` | ParkAPI aggregates 71 publishers; 50 state no licence (e.g. `pbw`, Stuttgart's car parks, and `apcoa`) and are left out. Used (2026-11-25): Karlsruhe, Freiburg, Heidelberg, Konstanz, VRS P+R sites, Deutsche Bahn, BFRK. Paged by `start=<next_id>`, `limit=1000`; refreshed every 5 minutes. |

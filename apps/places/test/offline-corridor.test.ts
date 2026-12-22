@@ -3,7 +3,16 @@
 // script makes for the box inside them: the packed routing tiles unpack into its tar, the map
 // has its entries and tiles' bytes (with the cells' box as its bounds).
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,6 +20,7 @@ import { gunzipSync } from "node:zlib";
 import { serve } from "@hono/node-server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  type CorridorInfo,
   cellAt,
   cellsName,
   OfflineCorridors,
@@ -112,11 +122,27 @@ open(sys.argv[1], "wb").write(ov.write_header(h) + root + meta + leaves + data)
 `,
     join(dir, "basemap.pmtiles"),
   );
-  const routing = tool("source", join(dir, "valhalla_tiles.tar"), join(dir, ".sources"), "routing");
+  // A retried transfer can replace the archive but keep its size and timestamp.
+  // Once cleanup removes the first link, corridors must find the replacement.
+  function replaceArchive(file: string, kind: string) {
+    const path = join(dir, file);
+    const pin = () => tool("source", path, join(dir, ".sources"), kind);
+    utimesSync(path, 100, 100);
+    const old = pin();
+    rmSync(path);
+    copyFileSync(old, path);
+    utimesSync(path, 100, 100);
+    const fresh = pin();
+    expect(fresh).not.toBe(old);
+    rmSync(old);
+    expect(pin()).toBe(fresh);
+    return fresh;
+  }
+  const routing = replaceArchive("valhalla_tiles.tar", "routing");
   tool("store", routing);
   tool("routing", routing, BBOX, join(dir, "lu.routing.tar.virtual"));
   tool("write", join(dir, "lu.routing.tar.virtual"), join(dir, "lu.routing.tar"));
-  const map = tool("source", join(dir, "basemap.pmtiles"), join(dir, ".sources"), "map");
+  const map = replaceArchive("basemap.pmtiles", "map");
   tool("map", map, BBOX, "7", join(dir, "lu.pmtiles.virtual"));
   tool("write", join(dir, "lu.pmtiles.virtual"), join(dir, "lu.pmtiles"));
 }, 60_000);
@@ -201,6 +227,41 @@ print(json.dumps(out))
     expect(await corridors.file("0123456789abcdef", NAME, "pmtiles")).toBeNull();
     // cells with no routing tiles at all: no corridor
     expect(await corridors.info(cellsName([cellAt(-30, 0)]))).toBeNull();
+    // Just east of the fixture, the parent tiles still reach here but no local streets do.
+    expect(await corridors.info(cellsName([cellAt(6.65, 49.8)]))).toBeNull();
+  });
+
+  it("describes each source slice in file order, down to individual packed tiles", async () => {
+    const corridors = new OfflineCorridors(dir, 7);
+    const info = (await corridors.info(NAME, true)) as CorridorInfo;
+    const parts = info.layout as NonNullable<CorridorInfo["layout"]>;
+    const sources = await corridors.sources();
+    const map = assemble((await corridors.file(info.built, NAME, "pmtiles")) as Recipe);
+    const routing = assemble((await corridors.file(info.built, NAME, "routing.tar.gz")) as Recipe);
+    const graph = readFileSync(join(dir, sources?.packed.path as string));
+    const base = readFileSync(join(dir, "basemap.pmtiles"));
+    // The map's header and the tar's end are specific to these cells.
+    expect(parts.map[0]).toBe(-1);
+    expect(parts.routing.at(-3)).toBe(-1);
+    const tiles = routingTiles(CELLS).filter((name) => sources?.idx.tiles[name]);
+    expect(parts.routing.length).toBe(3 * (tiles.length + 1));
+    for (const [file, layout, source, size] of [
+      [map, parts.map, base, info.mapBytes],
+      [routing, parts.routing, graph, info.routingBytes],
+    ] as const) {
+      let at = 0;
+      let raw = 0;
+      for (let i = 0; i < layout.length; i += 3) {
+        const [offset, bytes, length] = layout.slice(i, i + 3) as [number, number, number];
+        const data = file.subarray(at, at + bytes);
+        if (offset >= 0) expect(data.equals(source.subarray(offset, offset + bytes))).toBe(true);
+        expect(file === routing ? gunzipSync(data).length : data.length).toBe(length);
+        at += bytes;
+        raw += length;
+      }
+      expect(at).toBe(file.length);
+      expect(raw).toBe(size);
+    }
   });
 });
 
@@ -222,6 +283,23 @@ describe("the places service's routes", () => {
       expect(res.status).toBe(200);
       expect(res.headers.get("cache-control")).toBe("no-cache");
       const info = (await res.json()) as { built: string; mapBytes: number };
+      expect(info).not.toHaveProperty("layout");
+      const detailed = (await (await fetch(`${url}/${NAME}.json?layout=1`)).json()) as CorridorInfo;
+      expect(detailed).toMatchObject(info);
+      for (const [kind, parts] of [
+        ["pmtiles", detailed.layout?.map],
+        ["routing.tar.gz", detailed.layout?.routing],
+      ] as const) {
+        const part = await fetch(`${url}/${info.built}/${NAME}.${kind}?layout=1`, {
+          headers: { Range: "bytes=0-4" },
+        });
+        expect(part.status).toBe(206);
+        const tag = createHash("sha256")
+          .update(`${NAME}.${info.built}.${kind}:${parts?.join(",")}`)
+          .digest("hex");
+        expect(part.headers.get("x-corridor-layout")).toBe(tag);
+        expect((await part.arrayBuffer()).byteLength).toBe(5);
+      }
       const whole = Buffer.from(
         await (await fetch(`${url}/${info.built}/${NAME}.pmtiles`)).arrayBuffer(),
       );

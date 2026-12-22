@@ -101,13 +101,14 @@ if ((switch)); then
   : # the state comes from the environment (below)
 else
   # a log of every run, for the scheduled run's report (once: the re-exec below inherits it)
-  if [[ -z ${OWM_UPDATE_STACK_NEW:-} ]]; then
+  # (OWM_UPDATE_STACK_AGAIN: started over for a newer main, see "images", with log and lock)
+  if [[ -z ${OWM_UPDATE_STACK_NEW:-}${OWM_UPDATE_STACK_AGAIN:-} ]]; then
     exec > >(tee -a "$DATA/logs/update-stack.log") 2>&1
     echo "=== $(date '+%F %T') update-stack.sh from ${PWD/#"$HOME"/\~}"
   fi
   # One update at a time: a second one waits, then finds the stack current. Kept across the
   # re-exec below (the same open file).
-  if [[ -z ${OWM_UPDATE_STACK_NEW:-} ]]; then
+  if [[ -z ${OWM_UPDATE_STACK_NEW:-}${OWM_UPDATE_STACK_AGAIN:-} ]]; then
     exec 9>>"$state/lock"
     flock -n 9 || {
       say "another update runs; waiting for it"
@@ -333,6 +334,15 @@ if ((${#missing[@]})) && ((ci_wait > 0)) && ci_running; then
   sleep 5 # the last image may still be on its way when the run reports done
   find_images
 fi
+# A newer merge takes the place of a run that still waits (ci.yml): this commit then never gets
+# images. Start over with the newer main and wait for its run, rather than build them here.
+if ((${#missing[@]})) && ! ci_running && timeout 120 git -C "$main" fetch -q origin main &&
+  [[ $(git -C "$main" rev-parse origin/main) != "$target" ]]; then
+  say "CI has no images for $short, and main has moved on: starting over with the newer main"
+  unset OWM_UPDATE_STACK_NEW
+  export OWM_UPDATE_STACK_AGAIN=1
+  exec "$here/update-stack.sh" "$@"
+fi
 if ((${#missing[@]} == 0 && ${#pull[@]})); then
   started=$SECONDS
   for img in "${pull[@]}"; do
@@ -341,7 +351,7 @@ if ((${#missing[@]} == 0 && ${#pull[@]})); then
   say "pulled ${#pull[@]} images in $((SECONDS - started)) s"
 fi
 if ((${#missing[@]})); then
-  say "CI hasn't pushed images for $short yet (${missing[*]}; its images job runs ~10 min after a merge, or ghcr.io denied access: docker login?): building them here"
+  say "CI hasn't pushed images for $short yet (${missing[*]}; its publish-images job runs ~10 min after a merge, or ghcr.io denied access: docker login?): building them here"
   started=$SECONDS
   (cd "$main" && "$here/heavy-lock.sh" -- scripts/ci/build-images.sh "$OWM_IMAGES" "$target") >"$DATA/logs/update-stack-build.log" 2>&1 ||
     fail "building the images failed ($DATA/logs/update-stack-build.log); the old version runs"
@@ -410,6 +420,12 @@ if [[ ! -s $overture ]]; then
   need recommended "the Overture places for search (data/overture/search/places.jsonl)" "scripts/data/build-overture.sh, then scripts/data/import-geocoder.sh"
 elif [[ $overture -nt $DATA/geocoder/index/meta.json ]]; then
   need recommended "the Overture places in the search index (places.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
+fi
+names="$DATA/worship/names/names.jsonl"
+if [[ ! -s $names ]]; then
+  need recommended "the names for churches without one, for the map and search (data/worship/names/names.jsonl)" "scripts/data/build-worship-names.sh, then scripts/data/build-overlays.sh and scripts/data/import-geocoder.sh"
+elif [[ $names -nt $DATA/geocoder/index/meta.json ]]; then
+  need recommended "the church names in the search index (names.jsonl is newer than the index)" "scripts/data/import-geocoder.sh"
 fi
 if ((${#required[@]})); then
   say "the new version needs data this machine doesn't have; the stack keeps running what it ran."

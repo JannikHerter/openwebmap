@@ -155,10 +155,15 @@ export class ImageCache {
   /**
    * The image, or undefined if there is none. One that its server refused (429) is asked for
    * once more after a pause; throws `UpstreamBusy` if that fails too or takes too long.
-   * `signal`: the client has gone, so stop waiting. `tile`: of a 360° picture, which is
-   * shown blurry until its tiles arrive: they go behind whole pictures.
+   * `signal`: the client has gone, so stop waiting. `kind`: a tile of a 360° picture, which is
+   * shown blurry until its tiles arrive: they go behind whole pictures. One fetched ahead of a
+   * step that may never come isn't asked for at all for a while after a refusal.
    */
-  async get(src: string, signal?: AbortSignal, tile = false): Promise<CachedImage | undefined> {
+  async get(
+    src: string,
+    signal?: AbortSignal,
+    kind?: "tile" | "ahead",
+  ): Promise<CachedImage | undefined> {
     const key = createHash("sha256").update(src).digest("hex");
     const file = join(this.dir, key);
     const host = URL.parse(src)?.hostname ?? "";
@@ -173,9 +178,10 @@ export class ImageCache {
       if (hit) return { body: hit[0], contentType: hit[1] };
       let pending = this.inflight.get(key);
       if (!pending) {
-        const waitMs = this.takeTurn(host, tile);
+        const waitMs = this.takeTurn(host, kind);
         if (waitMs > 0) {
-          if (Date.now() + waitMs > giveUpAt) throw new UpstreamBusy(waitMs);
+          // (the browser would let the step wait for the request made ahead of it)
+          if (kind === "ahead" || Date.now() + waitMs > giveUpAt) throw new UpstreamBusy(waitMs);
           await sleep(waitMs, signal);
           continue;
         }
@@ -192,11 +198,12 @@ export class ImageCache {
   }
 
   /** 0: ask `host` now; else how long to leave it alone before trying again. */
-  private takeTurn(host: string, tile: boolean): number {
+  private takeTurn(host: string, kind: "tile" | "ahead" | undefined): number {
     const refusal = this.refusals.get(host);
     const now = Date.now();
     if (!refusal || now >= refusal.carefulUntil) return 0;
-    const at = tile ? refusal.nextTileAt : refusal.pausedUntil;
+    if (kind === "ahead") return refusal.carefulUntil - now;
+    const at = kind === "tile" ? refusal.nextTileAt : refusal.pausedUntil;
     if (now < at) return at - now;
     refusal.nextTileAt = now + TILE_GAP_MS;
     return 0;

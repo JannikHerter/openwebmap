@@ -50,23 +50,48 @@ internal suspend fun Geocoder.nearbyPlaces(
         { km, further ->
             val (found, used) = nearbyStep(center, tags, km, LIMIT, extra, further, ENOUGH)
             // Check even when the server ignores osm_extra.
-            val answer = if (extra.isEmpty()) found else Found(found.places.filter(::matches), found.fromPhone)
+            val answer = if (extra.isEmpty()) found else Found(
+                found.places.filter(::matches), found.fromPhone, nearbyLimitReached = found.nearbyLimitReached,
+            )
             answer to used
         },
         // A full answer is already the nearest 50. Otherwise count only open places when asked.
-        { a -> if (open != null && a.places.size < LIMIT) a.places.count(open) else a.places.size },
+        { a -> when {
+            open == null -> a.places.size
+            a.nearbyLimitReached -> LIMIT
+            else -> a.places.count(open)
+        } },
         ENOUGH,
     )
+    // In a city centre 50 mostly closed restaurants can hide the next open takeaway.
+    // Try the less common kinds once, at the same radius. Keep the chosen time on the phone.
+    var kinds = tagged
+    if (open != null && tags.size > 1 && tagged.nearbyLimitReached && tagged.places.count(open) < ENOUGH) {
+        val common = tagged.places.groupingBy { it.category?.replace('=', ':') }.eachCount().maxByOrNull { it.value }?.key
+        if (common != null && common in tags) {
+            val more = try {
+                findNearby(center, tags - common, usedKm, LIMIT, extra)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (more != null) {
+                val places = (tagged.places + more.places.filter(::matches)).distinctBy { it.id }.filter(open)
+                kinds = Found(places.sortedBy { distanceM(center, it.lngLat) }.take(LIMIT), tagged.fromPhone || more.fromPhone)
+            }
+        }
+    }
     slots?.release()
-    val answer = if (names.isEmpty()) tagged else {
+    val answer = if (names.isEmpty()) kinds else {
         val replies = pending?.awaitAll() ?: names.chunked(3).flatMap { batch ->
             batch.map { word -> async { named(word) } }.awaitAll()
         }
-        val ids = tagged.places.map { it.id }.toSet()
+        val ids = kinds.places.map { it.id }.toSet()
         val near = replies.flatten().distinctBy { it.id }.filter {
             it.id !in ids && matches(it) && distanceM(center, it.lngLat) <= usedKm * 1000
         }
-        Found((tagged.places + near).sortedBy { distanceM(center, it.lngLat) }, tagged.fromPhone)
+        Found((kinds.places + near).sortedBy { distanceM(center, it.lngLat) }, kinds.fromPhone)
     }
     // No live feeds offline, and their places have no OSM tags to pass a filter.
     val feeds = !answer.fromPhone && extra.isEmpty() &&

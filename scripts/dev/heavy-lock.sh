@@ -354,14 +354,18 @@ has_open() {
   return 1
 }
 
-# the pid that took a lock on a file, from /proc/locks (major:minor:inode in hex, hex, decimal).
-# For a plain `flock <file> <command>` that is the flock that runs the command; for this script
-# a flock that has ended.
+# On Btrfs stat can report a subvolume device while /proc/locks lists the filesystem
+# device. Use the inode to narrow down candidates, then check the exact slot path
+# because different filesystems and subvolumes can reuse inode numbers.
 lock_pid() {
-  local maj min ino id
-  read -r maj min ino < <(stat -L -c '%Hd %Ld %i' "$1" 2>/dev/null) || return
-  printf -v id '%02x:%02x:%s' "$maj" "$min" "$ino"
-  awk -v id="$id" '$2 == "FLOCK" && $6 == id { print $5; exit }' /proc/locks 2>/dev/null
+  local ino pid
+  ino=$(stat -Lc %i "$1" 2>/dev/null) || return
+  while read -r pid; do
+    if has_open "$pid" "$1"; then
+      echo "$pid"
+      return
+    fi
+  done < <(awk -v suffix=":$ino$" '$2 == "FLOCK" && $6 ~ suffix { print $5 }' /proc/locks 2>/dev/null)
 }
 
 # the jobs in the slots now. A slot's .info names the last heavy-lock.sh job in it: shown only
@@ -381,8 +385,8 @@ holders() {
       echo "  slot $i: $info"
       continue
     fi
-    pid=$(lock_pid "$dir/slot-$i.lock")
-    if [[ -n $pid ]] && has_open "$pid" "$real_dir/slot-$i.lock"; then
+    pid=$(lock_pid "$real_dir/slot-$i.lock")
+    if [[ -n $pid ]]; then
       local since cwd cmd
       since=$(date -d "$(LC_ALL=C ps -o lstart= -p "$pid")" +%H:%M:%S 2>/dev/null)
       cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null)

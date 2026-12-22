@@ -1,5 +1,8 @@
 package org.openwebmap.app.core.offline
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -9,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.ExcludedSpot
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.Router
@@ -83,10 +87,17 @@ class OfflineRegionsTest {
         // one entry that is no region at all: not a list to delete anything by
         assertNull(parseRegionList("""{"regions":[null]}"""))
         assertNull(parseRegionList("""{"regions":[{}]}"""))
+        assertNull(parseRegionList(encodeRegions(listOf(koeln.copy(poisBytes = -1)))))
+        assertNull(parseRegionList(encodeRegions(listOf(koeln.copy(routingBytes = Long.MAX_VALUE)))))
         assertNull(parseRegionList("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"20261128T130623Z"},{"id":"../x"}]}"""))
         assertNull(parseRegionList("""{"regions":[{"id":"koeln","bbox":"here"}]}"""))
         // and back: what the phone keeps of its own regions
         assertEquals(listOf(koeln, nrw), parseRegions(encodeRegions(listOf(koeln, nrw))))
+        val named = koeln.copy(localName = "Weekend")
+        val manifest = encodeRegions(listOf(named))
+        assertEquals(listOf(named), parseRegions(manifest))
+        // The same JSON from a server cannot set the user's label.
+        assertEquals(listOf(koeln), parseRegionList(manifest))
         assertEquals(252L, koeln.bytes)
     }
 
@@ -224,11 +235,12 @@ class OfflineRegionsTest {
     private val farRequest = """{"locations":[{"lon":6.9583,"lat":50.9413},{"lon":13.4,"lat":52.52}],"costing":"auto"}"""
     private val http = FakeHttp()
     private var offlineFirst = false
+    private var installed = listOf(koeln)
     private var tiles: File? = File("koeln.routing.tar")
     private val asked = ArrayList<String>()
     private val routing = RoutingHttp(
         http,
-        regions = { listOf(koeln) },
+        regions = { installed },
         tilesOf = { tiles },
         engine = { file, path, _ ->
             asked += "${file.name} $path"
@@ -240,6 +252,20 @@ class OfflineRegionsTest {
     )
     private var now = 1_000_000L
     private var serverUrl = "http://one"
+
+    @Test
+    fun `a bike estimate stays small when the trip has a region or a recently driven area`() {
+        val points = listOf(dom, duesseldorf)
+        assertTrue(routing.onlineWithoutFallback(points))
+        installed = listOf(nrw)
+        assertFalse(routing.onlineWithoutFallback(points))
+        installed = listOf(nrw.copy(cells = cellsAlong(points)))
+        assertFalse(routing.onlineWithoutFallback(points))
+        installed = emptyList()
+        offlineFirst = true
+        assertFalse(routing.onlineWithoutFallback(points))
+        assertTrue(asked.isEmpty() && http.requests.isEmpty())
+    }
 
     @Test
     fun `with a connection the server answers`() = runTest {
@@ -443,8 +469,10 @@ class OfflineRegionsTest {
     fun `another server set is asked at once, whatever the one before did`() = runTest {
         http.on("/api/route/route") { throw ApiException("no connection") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        assertTrue(routing.prefersPhone())
         // the server that is set now answers: asked before the phone, not a minute later
         serverUrl = "https://maps.example.org"
+        assertFalse(routing.prefersPhone())
         http.on("/api/route/route") { ok(serverRoute) }
         assertEquals(serverRoute, routing.postJson("/api/route/route", request).body)
         assertEquals(listOf("koeln.routing.tar /api/route/route"), asked)
@@ -456,9 +484,12 @@ class OfflineRegionsTest {
         http.on("/api/route/trace_attributes") { HttpResponse(502, "") }
         // the road names: from the phone, the server's answer being no answer
         assertTrue(routing.postJson("/api/route/trace_attributes", request).local)
+        assertTrue(routing.prefersPhone())
         // the next route: the server's, its router being fine
         assertFalse(routing.postJson("/api/route/route", request).local)
         assertEquals(1, http.to("/api/route/route").size)
+        now += RoutingHttp.SERVER_DOWN_MS
+        assertFalse(routing.prefersPhone())
     }
 
     @Test
@@ -518,6 +549,65 @@ class OfflineRegionsTest {
             assertTrue(routing.postJson(path, request) is ValidatedRouteResponse)
             assertTrue(asked.isEmpty())
         }
+    }
+
+    @Test
+    fun `a long search waiting for its turn at the gateway keeps the server's answer and says nothing of the server`() = runTest {
+        val path = "/api/route/route"
+        val turn = 20_000L
+        http.on(path) {
+            if (it.background) delay(turn)
+            ok(serverRoute)
+        }
+        // a tab's time, and an extra alternative: when their turn comes, never the phone's
+        val late = async(BackgroundSearch.LONG) { listOf(routing.postJson(path, request), routing.postJsonToServer(path, request)) }
+        delay(RoutingHttp.PATIENCE_MS + 1)
+        // meanwhile the next route is still the server's, with live traffic
+        assertFalse(routing.postJson(path, request).local)
+        assertTrue(late.await().none { it.local })
+        assertTrue(asked.isEmpty())
+        assertEquals(2 * turn, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `in a dead zone a long search goes to the phone as soon as the route finds the server gone`() = runTest {
+        val path = "/api/route/route"
+        http.on(path) { awaitCancellation() }
+        val tab = async(BackgroundSearch.LONG) { routing.postJson(path, request) }
+        assertTrue(routing.postJson(path, request).local)
+        // (a server that never answers: without the look at the route's failure this waits forever)
+        assertTrue(tab.await().local)
+    }
+
+    @Test
+    fun `a long search keeps its place at a slow server when the phone has no way for it`() = runTest {
+        val path = "/api/route/route"
+        // for the route, and then for the tab's time
+        val phoneAskedTwice = CompletableDeferred<Unit>()
+        var phoneAsks = 0
+        val routing = RoutingHttp(
+            http,
+            regions = { listOf(koeln) },
+            tilesOf = { File("koeln.routing.tar") },
+            engine = { _, _, _ ->
+                if (++phoneAsks == 2) phoneAskedTwice.complete(Unit)
+                HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
+            },
+            offlineFirst = { false },
+            nowMs = { now },
+        )
+        var asks = 0
+        http.on(path) {
+            if (!it.background) awaitCancellation()
+            asks++
+            phoneAskedTwice.await()
+            ok(serverRoute)
+        }
+        val tab = async(BackgroundSearch.LONG) { routing.postJson(path, request) }
+        // the route somebody waits for takes too long: the server counts as down now
+        assertFalse(routing.postJson(path, request).ok)
+        assertFalse(tab.await().local)
+        assertEquals(1, asks)
     }
 
     @Test
@@ -600,6 +690,38 @@ class OfflineRegionsTest {
         offlineFirst = true
         assertEquals(setOf(3, 4, 5, 7), router.lanes(route).keys)
         assertEquals(bad.size, http.to(path).size)
+    }
+
+    @Test
+    fun `a malformed step loses its own lanes and no others, with a region or without`() = runTest {
+        val path = "/api/route/trace_route"
+        val route = routeFixture("route/koeln-car.json")
+        val lanes = fixture("trace/koeln-car-lanes.json")
+        fun broken(part: Regex, by: String): String {
+            assertEquals(1, part.findAll(lanes).count())
+            return part.replace(lanes, by)
+        }
+        val fourth = Regex(""""location": \[6.935082, 50.950439]""")
+        val malformed = listOf(
+            broken(fourth, """"location": ["6.935082", 50.950439]"""),
+            broken(fourth, """"location": [6.935082]"""),
+            // the turn's other two lanes must not show without the malformed one
+            broken(Regex("""(Innere Kanalstra[^\[]*\[\s*\{\s*"lanes": \[[^]]*][^}]*"valid": )true"""), "$1\"true\""),
+        )
+        val all = setOf(3, 4, 5, 7)
+        val without = Router(http, { "en" }) { "" }
+        http.on(path) { ok(lanes) }
+        assertEquals(all, without.lanes(route).keys)
+        for (router in listOf(without, Router(routing, { "en" }) { "" })) {
+            for (answer in malformed) {
+                http.on(path) { ok(answer) }
+                assertEquals(all - 4, router.lanes(route).keys)
+            }
+            // a step without intersections says nothing of the others
+            http.on(path) { ok(broken(Regex(""""steps": \["""), """"steps": [{}, {"intersections": []},""")) }
+            assertEquals(all, router.lanes(route).keys)
+        }
+        assertTrue(asked.isEmpty())
     }
 
     @Test
@@ -702,6 +824,7 @@ class OfflineRegionsTest {
         val response = routing.postJson("/api/route/route", request)
         assertEquals("through", response.body)
         assertTrue(response.local)
+        assertTrue(response.retriedWithoutClosures)
         assertEquals(2, bodies.size)
         assertEquals(emptyList<LngLat>(), excluded(bodies.last()))
     }

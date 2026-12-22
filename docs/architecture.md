@@ -71,6 +71,24 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   each road's live and usual speed (`edge.speeds_non_faded`: `current_flow` / `no_flow`,
   `src/directions/routeTraffic.ts`); stretches below 75 % of the usual speed are drawn
   yellow, orange or red over the route line.
+- **Walking directions** favour footways, sidewalks and tracks over walking along a road
+  (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
+  the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for
+  stretches of at least 40 m along a trunk, primary or secondary road without a mapped
+  sidewalk. They then ask once more with the middle of up to 20 of them excluded, and show that
+  way if it has none left and fits the usual alternative time limit, otherwise an alternative
+  that does, otherwise the original: there may be no other way to a stop. With more than 60 stretches they
+  don't ask (0 of 11 such walks of 8 to 25 km got a way round). Alternatives take no
+  more such stretches than the route shown. A check without an answer costs no route, but the
+  web doesn't keep that walk for a return to its tab. Not checked: time estimates (mode tabs,
+  place cards), walks over 40 km in straight lines between their stops, and a wheelchair's way round steps.
+  Measured on 144 walks of 1.5 and 5 km around 36 small towns in DE, NL, BE, LU, AT and CH
+  (2026-12-22): 34 km along such roads instead of 87, and 85 walks a median 38 s longer.
+  Roads with a limit of 50 or less don't count: 4 to 41 % of their length has a mapped
+  sidewalk, depending on the class, so a missing tag says little there; above 50 it is 0 to 3 %.
+  With tertiary roads too, 80 instead of 52 walks asked for a way round, for 7 more that got one.
+  The check costs one round trip before the first route shows (1 to 2 kB compressed; the road
+  labels then need no request of their own) and on average 3 requests more per walk, most of them for alternatives.
 - **Route alternatives** for cars are mostly our own (`src/directions/alternatives.ts`).
   Valhalla answers a request with `date_time` (needed for live traffic) with its
   time-dependent one-way A*, which computes no alternates below `max_timedep_distance`
@@ -90,27 +108,50 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   route, the app asks with the same spots (kept nearer the ends and junctions) and with the
   trip weighed another way, two requests more: by bike along main roads (`use_roads` 1:
   Berlin → Potsdam "via B1", Google's other route) and on quiet ways (`use_roads` 0), on foot
-  along footpaths and along streets (`reweighed`). The same rules pick, on a finer scale: by
+  with a stronger preference for footpaths or sidewalks (`reweighed`). The same rules pick, on a finer scale: by
   bike at least 500 m of road of its own, on foot a fifth of the walk (300 m to 2 km).
   `use_hills` 0 changed no test trip. The answers are unnamed alternatives with "via"
   labels, as Google shows them, not "quietest" or "flattest": nothing checks that one is. In a
   wheelchair an answer over steps or an escalator is dropped, and none are asked when the
-  best route keeps steps it couldn't go round. The "fastest" badge goes to the quickest
-  route shown, not to the router's first (Android Auto's car list still badges the first). The
-  Android app does the same (`core/api/Alternatives.kt`).
+  best route keeps steps it couldn't go round. Over 40 km these searches take seconds each:
+  the app then marks them, like the Bike and Walk tabs' times, as something nobody waits for,
+  and the gateway queues them so that other people's routes pass
+  ([hosting.md](hosting.md#router-queue)). For driving, the web app, Android and Android
+  Auto mark the fastest and shortest routes shown. The fastest is preselected using the
+  final estimates, including the driver's motorway speed. Ties use the other measure,
+  then router order. The list keeps that order because only the router's first route has
+  a traffic comparison. A later update to the road labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
   line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
-  takes 0.3 to 12 s for it, and opening the tab then uses that answer, or joins the search while
-  it runs (`sharedSearch.ts`, `fetchModeDuration`). The answer is at most a minute old and gone
-  after a refresh or any change to the trip. Not for nearer trips (the search takes about 0.1 s,
-  and the larger answer would cost every trip across town data), not on foot (with alternatives
-  the search takes up to four times as long, and the tab's time with it), not while a walk or a
-  train connection is shown (the larger answer could arrive before theirs on a slow
-  connection), and not when the browser saves data or says the connection is slow (the tab's
-  time would come a second later).
+  takes 0.3 to 16 s for it, and opening the tab then uses that answer, or joins the search while
+  it runs (`sharedSearch.ts`, `fetchModeDuration`). A search over 40 km may still be queued at
+  the gateway, so the opened tab then also asks without queueing, takes the first answer and
+  cancels the other search (`openTabRide`). The answer stays as long as the tab shows
+  its time, also when the car's options or the departure change: neither the time nor live
+  traffic and closures change a ride. It is gone after a refresh or a change to the stops, and a
+  change to the bike's options asks for time and route anew. Not for nearer trips (the search
+  takes about 0.1 s, and the larger answer would cost every trip across town data), not on foot
+  (with alternatives the search takes up to four times as long, and the tab's time with it),
+  not when it would start while a walk or a train connection is shown (the larger answer could
+  arrive before theirs on a slow connection), and not when the browser saves data or says the
+  connection is slow (the tab's time would come a second later). A search that is already
+  running goes on when another tab opens: starting over would delay the time by what it has
+  done so far. A time found while a walk or train was shown isn't asked for again in full
+  under the car tab: that would be a second search on every such trip.
+- **A far ride or walk gets more time.** A bike or walking search over 100 km in a straight
+  line may take 45 s instead of the 15 s other routes have: the opened route, a tab's or place
+  card's time and the extra alternatives alike (`routeTimeoutMs` in `valhalla.ts`; Android marks the
+  request with `SlowSearch`, and `OkHttpApi` sends it with that deadline for the call and for
+  the read, whose 10 s ended every route that took longer). Alone on openwebmap.org a ride near
+  the router's limit of 300 km needs 13 to 16 s, and longer while others search (`hosting.md`,
+  "Speed of the cores"), so 15 s ended it with "Try again" or left the Bike tab without its
+  time. Nearer trips and all car routes keep 15 s, so a lost connection shows as soon as ever.
+  Only what nobody waits for (a tab's time, an extra alternative) gets 45 s from 40 km on, because
+  it may queue at the gateway first. Android marks that with `BackgroundSearch` instead, and sends
+  it in slots of its own, so that it can't keep the opened ride waiting on the phone either.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
   the responses into the app's own model; `TransitPanel` shows itineraries (lines in their
@@ -162,6 +203,29 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
+  Areas saved months apart can hold different versions of the archive, whose byte ranges don't
+  fit together: the worker answers with one version, and the map reads a tile that version
+  lacks from another one, with that version's own index (`savedTiles.ts`).
+  Manual saves default to Wi-Fi only. The browser has to report Wi-Fi without Data Saver
+  or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
+  connection. A change that disallows the download cancels the save and removes its
+  partial cache. Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
+  A connection can also be up but stuck. With a saved area, the page and the header of an
+  archive wait one second for the server, together, then the saved ones open. The requests
+  go on: a late page is cached for the next visit, and a map that turns out to be newer
+  (another ETag) replaces the saved one on screen (`savedMap.ts`, which also checks for the
+  server while a saved map is shown and says so). Ranges after the header come from an area
+  with the same ETag, also on a good connection: they are the same bytes.
+  Automatic updates have their own consent and network rule. With them enabled, a visible
+  tab checks both archives' ETags daily. It skips known mobile, metered and data-saver connections. If the browser can't identify
+  the network, the opt-in warns about mobile data before allowing updates on unknown networks.
+  An update needs estimated browser quota for the changed areas plus 200 MiB. A Web Lock
+  keeps two tabs from refreshing at once. The new caches replace the saved set together
+  so that neighbouring areas don't show different versions. If the tab closes, becomes hidden
+  or detects a loss of connectivity, it can retry after an hour. Other failures and manual
+  cancellation wait for the next daily check. Saving or deleting an area doesn't stop a running
+  update. The caches a killed tab leaves behind go when the app next opens online, also with
+  updates switched off or no area left.
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can
@@ -343,6 +407,10 @@ are Nominatim's:
 - The shops, doctors and offices only Overture Maps knows (ADR 0020,
   `docs/data-sources/overture-places.md`) are dump lines too, without an OSM id, from
   `scripts/data/build-overture.sh`; their `overture:source` tag names the source on the card.
+- Churches OSM has no name for take the one Wikidata or a monument list has
+  (`docs/data-sources/worship-names.md`): `geocoder build --names` names them, and adds the ones
+  the dumps leave out for having neither a name nor an address, with the town of the nearest
+  place in the dump.
 - A house number of a named place or of an unnamed shop (a café with an address) points to
   that place's document instead of carrying its own OSM id: an address search returns the
   café, once, as Photon does.

@@ -29,6 +29,7 @@ import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.ui.routeStatusText
+import org.openwebmap.app.ui.voiceIcon
 import kotlin.math.roundToInt
 
 /** The phone's dark green banner: readable in daylight and at night. */
@@ -139,7 +140,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
             )
             state.turnShown == TurnShown.LIVE && progress != null && next != null -> {
                 val info = RoutingInfo.Builder()
-                    .setCurrentStep(carStep(carContext, next, strings.language, state.lanes, state.landmark), carDistance(progress.distanceToNextM))
+                    .setCurrentStep(carStep(carContext, next, strings.language, state.lanes, state.landmark), carDistance(progress.distanceToNextM, env.distanceUnits))
                 val after = progress.after
                 if (after != null && showsNextStep(progress)) info.setNextStep(carStep(carContext, after, strings.language))
                 template.setNavigationInfo(info.build())
@@ -151,7 +152,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
         if (progress != null && !state.arrived) {
             val line = if (carContext.carAppApiLevel >= API_NOTICES) tripLine(state) else null
             template.setDestinationTravelEstimate(
-                travelEstimate(progress.remainingM, state.remainingS, line?.first, line?.second),
+                travelEstimate(progress.remainingM, state.remainingS, env.distanceUnits, line?.first, line?.second),
             )
         }
         return template.build()
@@ -180,7 +181,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
         state.ahead?.let { ahead ->
             val delay = ahead.event.delayMinutes?.takeIf { it > 0 }?.let { " · " + carContext.getString(R.string.delay, it.toString()) }.orEmpty()
             // the title comes from a road authority's feed: plain text, and not all of a long one
-            val text = "${eventTitle(ahead.event, strings).forCar(80)}$delay · ${formatDistance(ahead.aheadM, env.locale)}"
+            val text = "${eventTitle(ahead.event, strings).forCar(80)}$delay · ${formatDistance(ahead.aheadM, env.locale, env.distanceUnits)}"
             return text to carContext.icon(R.drawable.ic_traffic)
         }
         if (state.simulated) return carContext.getString(R.string.simulation) to carContext.icon(R.drawable.ic_info)
@@ -216,8 +217,8 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
         if (state != null && !state.arrived) {
             strip.addAction(
                 Action.Builder()
-                    .setIcon(carContext.icon(if (state.muted) R.drawable.ic_volume_off else R.drawable.ic_volume))
-                    .setOnClickListener { env.drive?.let { navigation.setMuted(!it.muted) } }
+                    .setIcon(carContext.icon(voiceIcon(state.voiceMode)))
+                    .setOnClickListener { if (env.drive != null) navigation.toggleMute() }
                     .build(),
             )
         }

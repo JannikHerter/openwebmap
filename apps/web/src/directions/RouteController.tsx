@@ -41,8 +41,8 @@ export function RouteController() {
     shown === "directions" ||
     shown === "navigating" ||
     (shown === "place" && !!state.fromAlongRoute);
-  const complete =
-    waypoints.length >= 2 && !waypoints.includes(null) && !invalidTruck(mode, options);
+  const filled = waypoints.length >= 2 && !waypoints.includes(null);
+  const complete = filled && !invalidTruck(mode, options);
   const key = routeRequestKey(state);
   // a route navigation took over as it is (a faster way): nothing to ask the router
   const taken = state.takenRoute === key;
@@ -57,18 +57,21 @@ export function RouteController() {
   const comparisons = useRef<Comparisons>({});
   // A dropped pin gets its name later. Its exact coordinates stay the same.
   const stops =
-    active && complete && !track && !taken && view !== "navigating"
+    active && filled && !track && !taken && view !== "navigating"
       ? JSON.stringify(waypoints.map((w) => w?.lngLat ?? null))
       : undefined;
-  // In the cleanup, which runs before the tabs ask for the changed trip's times.
   // biome-ignore lint/correctness/useExhaustiveDependencies: these changes end a comparison
   useEffect(
     () => () => {
       comparisons.current = {};
-      forgetTabRide();
     },
     [stops, options, state.transitTime, state.routeAttempt, state.outing],
   );
+  // The ride behind the Bike tab's time stays while the tab shows that time: a change for the
+  // car (its options, the departure) keeps both, and a change for the bike asks for both anew.
+  // In the cleanup, which runs before the tabs ask for the changed trip's times.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these changes end that ride
+  useEffect(() => forgetTabRide, [stops, state.routeAttempt, state.outing]);
 
   // remember vehicle, bike type, avoid options … on this device; not the ones a shared link
   // opened with (on mount), only what the user changes afterwards, and not a designed
@@ -121,6 +124,7 @@ export function RouteController() {
     ];
     if (m === "transit") {
       const { time, arriveBy } = when as TransitTime;
+      const requestedAt = Date.now();
       // MOTIS plans start → destination; intermediate stops are ignored for transit
       planTransit(
         {
@@ -135,6 +139,7 @@ export function RouteController() {
         .then((plan) =>
           commit({
             type: "itinerariesLoaded",
+            requestedAt,
             itineraries: plan.itineraries,
             cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
           }),
@@ -146,11 +151,16 @@ export function RouteController() {
         .catch(failed);
     } else {
       fetchRoutes(pts, m, opts, controller.signal, when ?? undefined, {
-        onEnriched: (routes) => commit({ type: "routesEnriched", routes }),
+        onEnriched: (routes) =>
+          commit({
+            type: "routesEnriched",
+            routes,
+            inspecting: !!document.querySelector(".turn-preview"),
+          }),
         findMore: !navigating.current,
         openTab: tab !== undefined,
         onReusable: tab
-          ? (routes, requested) => {
+          ? (routes) => {
               saved[tab] = { key, requested, routes };
             }
           : undefined,

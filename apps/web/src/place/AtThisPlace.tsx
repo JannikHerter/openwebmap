@@ -1,15 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import type { HistorySnapshot } from "../lib/url.ts";
 import { requestIndoorLevel } from "../map/indoor.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
-import { useDispatch } from "../state.tsx";
+import { useAppState, useDispatch } from "../state.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { mapPadding } from "../ui/layout.ts";
-import { groupByFloor, type Inside, isVenue, levelsOfPlace, placesInside } from "./inside.ts";
+import {
+  filteredFloors,
+  INSIDE_KINDS,
+  type Inside,
+  insideKind,
+  isVenue,
+  levelsOfPlace,
+  MAX_INSIDE,
+  placesInside,
+} from "./inside.ts";
 import { OpenLine } from "./OpenLine.tsx";
 import { evaluateOpenStates, type OpenState } from "./openingHours.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
@@ -25,17 +35,9 @@ function floorText(p: Place): string | undefined {
   return t("indoorLevelN", { n: levels.join(" / ") });
 }
 
-/**
- * "At this place": the shops, cafés and services inside a mall, station, museum or airport,
- * with their floor and whether they're open; all of them by floor, each floor on the indoor map.
- */
-export function AtThisPlace({ place }: { place: Place }) {
-  const dispatch = useDispatch();
-  const map = useMap();
-  const [, setLayers] = useMapLayers();
-  const [inside, setInside] = useState<Inside | null>(null);
-  const [all, setAll] = useState(false);
-  const [open, setOpen] = useState<Map<string, OpenState>>(new Map());
+/** One request for the accessibility section and the full directory. */
+export function usePlacesInside(place: Place): Inside | null {
+  const [result, setResult] = useState<{ key: string; inside: Inside }>();
   const venue = isVenue(place);
   // the same place once its details arrive (a new object, same venue): no new request
   const key = venue
@@ -45,37 +47,84 @@ export function AtThisPlace({ place }: { place: Place }) {
   current.current = place;
 
   useEffect(() => {
-    setInside(null);
-    setAll(false);
-    setOpen(new Map());
+    setResult(undefined);
     if (!key) return;
     const controller = new AbortController();
     placesInside(current.current, controller.signal)
-      .then(async (found) => {
-        if (controller.signal.aborted || !found?.places.length) return;
-        setInside(found);
-        const states = await evaluateOpenStates(
-          found.places
-            .filter((p) => p.tags?.opening_hours)
-            .map((p) => ({
-              id: p.id,
-              value: p.tags?.opening_hours ?? "",
-              lngLat: p.lngLat,
-              region: {
-                ...(p.country ? { country: p.country } : {}),
-                ...(p.state ? { state: p.state } : {}),
-              },
-            })),
-        ).catch(() => new Map<string, OpenState>());
-        if (!controller.signal.aborted) setOpen(states);
+      .then((inside) => {
+        if (!controller.signal.aborted && inside?.places.length) setResult({ key, inside });
       })
       // no section when the search can't answer (an older geocoder, offline)
       .catch(() => {});
     return () => controller.abort();
   }, [key]);
 
-  const floors = useMemo(() => (inside ? groupByFloor(inside.places) : []), [inside]);
-  if (!inside) return null;
+  return result?.key === key ? result.inside : null;
+}
+
+/**
+ * "At this place": the shops, cafés and services inside a mall, station, museum or airport,
+ * with their floor and whether they're open; all of them by floor, each floor on the indoor map.
+ */
+export function AtThisPlace({ inside }: { inside: Inside }) {
+  const dispatch = useDispatch();
+  const map = useMap();
+  const [, setLayers] = useMapLayers();
+  const { directory } = useAppState();
+  const [filters, setFilters] = useState(directory);
+  const section = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState<Map<string, OpenState>>(new Map());
+
+  useEffect(() => {
+    let cancelled = false;
+    evaluateOpenStates(
+      inside.places
+        .filter((p) => p.tags?.opening_hours)
+        .map((p) => ({
+          id: p.id,
+          value: p.tags?.opening_hours ?? "",
+          lngLat: p.lngLat,
+          region: {
+            ...(p.country ? { country: p.country } : {}),
+            ...(p.state ? { state: p.state } : {}),
+          },
+        })),
+    )
+      .then((states) => {
+        if (!cancelled) setOpen(states);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [inside]);
+
+  const expanded = !!filters;
+  useEffect(() => {
+    const body = section.current?.closest(".panel-body");
+    if (!expanded || !section.current || !body) return;
+    // Only the card: scrollIntoView would also push the whole app up, under the search bar.
+    const offset = section.current.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    body.scrollTo(0, body.scrollTop + offset);
+  }, [expanded]);
+  const kinds = useMemo(() => {
+    const present = new Set(inside.places.map(insideKind));
+    return INSIDE_KINDS.filter((k) => present.has(k));
+  }, [inside]);
+  const floors = useMemo(
+    () => (filters ? filteredFloors(inside.places, filters) : []),
+    [inside, filters],
+  );
+
+  function openResult(p: Place) {
+    // Like Nearby, remember the controls only when leaving the list. Never put the query in a URL.
+    const previous = (window.history.state as { owm?: HistorySnapshot } | null)?.owm;
+    if (previous?.view === "place") {
+      window.history.replaceState({ owm: { ...previous, directory: filters } }, "");
+    }
+    section.current?.closest(".panel-body")?.scrollTo(0, 0);
+    dispatch({ type: "showPlace", place: p, fromDirectory: true });
+  }
 
   /** The indoor map at this floor: around the venue, close enough for the floor picker. */
   /**
@@ -109,12 +158,9 @@ export function AtThisPlace({ place }: { place: Place }) {
       .filter(Boolean)
       .join(" · ");
     return (
-      <li key={p.id}>
-        <button
-          type="button"
-          className="list-item"
-          onClick={() => dispatch({ type: "showPlace", place: p })}
-        >
+      // One OSM object can be listed once per tag: an artwork that is also a fountain.
+      <li key={`${p.id}|${p.category}`}>
+        <button type="button" className="list-item" onClick={() => openResult(p)}>
           <Icon name={categoryIcon(p.category)} />
           <span>
             <span className="result-name">{p.name}</span>
@@ -128,9 +174,51 @@ export function AtThisPlace({ place }: { place: Place }) {
 
   const total = inside.places.length;
   return (
-    <section className="at-this-place" aria-labelledby="at-this-place-heading">
-      <h3 id="at-this-place-heading">{t("atThisPlace")}</h3>
-      {all ? (
+    <section ref={section} className="at-this-place" aria-labelledby="at-this-place-heading">
+      <div className="directory-heading">
+        <h3 id="at-this-place-heading">{t("atThisPlace")}</h3>
+        {filters && (
+          <button type="button" className="link-button" onClick={() => setFilters(undefined)}>
+            {t("showFewer")}
+          </button>
+        )}
+      </div>
+      {filters && (
+        <div className="directory-controls">
+          <input
+            type="search"
+            aria-label={t("searchInside")}
+            placeholder={t("searchInside")}
+            autoComplete="off"
+            value={filters.query}
+            onChange={(e) => setFilters({ ...filters, query: e.target.value })}
+          />
+          {kinds.length > 1 && (
+            <div className="directory-kinds">
+              {[null, ...kinds].map((kind) => {
+                const active = filters.kind === kind;
+                return (
+                  <button
+                    type="button"
+                    key={kind ?? "all"}
+                    className={`chip-button${active ? " active" : ""}`}
+                    aria-pressed={active}
+                    onClick={() => setFilters({ ...filters, kind: active ? null : kind })}
+                  >
+                    {active && <span aria-hidden="true">✓</span>}
+                    {t(kind ?? "insideAll")}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {total >= MAX_INSIDE && (
+            <span className="muted small">{t("insideLimit", { n: MAX_INSIDE })}</span>
+          )}
+          {!floors.length && <span role="status">{t("noResults")}</span>}
+        </div>
+      )}
+      {filters ? (
         floors.map((f) => (
           <div key={f.level ?? "none"} className="floor-group">
             <div className="floor-heading">
@@ -153,9 +241,13 @@ export function AtThisPlace({ place }: { place: Place }) {
       ) : (
         <ul className="place-list">{inside.places.slice(0, FIRST).map(item)}</ul>
       )}
-      {total > FIRST ? (
-        <button type="button" className="link-button view-all" onClick={() => setAll(!all)}>
-          {all ? t("showFewer") : t("viewAllN", { n: total >= 200 ? "200+" : total })}
+      {!filters && total > FIRST ? (
+        <button
+          type="button"
+          className="link-button view-all"
+          onClick={() => setFilters({ query: "", kind: null })}
+        >
+          {t("viewAllN", { n: total >= MAX_INSIDE ? `${MAX_INSIDE}+` : total })}
         </button>
       ) : null}
     </section>

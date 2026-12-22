@@ -5,14 +5,15 @@
 # (apps/web/scripts/bench-verdict.ts, docs/development.md#measuring-speed). Advisory: not
 # a required check. The table is in the job's summary, the raw numbers in `web-perf`.
 #
-# Runs on ready PRs that change the app, on a draft with the `perf` label, and by hand:
-# Actions → Web speed → Run workflow (a branch against its merge base with main; `aa`
-# compares main with itself, to measure the noise again).
+# Runs on PRs with the `perf` label that change the app, and by hand: Actions → Web speed →
+# Run workflow (a branch against its merge base with main; `aa` compares main with itself, to
+# measure the noise again). Not on every PR: the account runs 20 jobs at once, and the
+# required checks wait in the same queue (docs/development.md#ci-runners).
 name: Web speed
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - apps/web/**
       - packages/shared/**
@@ -39,13 +40,12 @@ permissions:
 
 jobs:
   web-perf:
-    # another label, or a draft without `perf`: nothing to do (and a skipped job doesn't
+    # another label, or a PR without `perf`: nothing to do (and a skipped job doesn't
     # cancel a running one: the concurrency group is the job's)
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.action == 'labeled' && github.event.label.name == 'perf') ||
-      (github.event.action != 'labeled' &&
-        (!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'perf')))
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'perf'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -87,7 +87,10 @@ jobs:
           mv apps/web/dist "$RUNNER_TEMP/dist-a"
           # A/A: a second build of the same commit
           if [[ -n "$AA" ]]; then pnpm --filter @openwebmap/web build && mv apps/web/dist "$RUNNER_TEMP/dist-b"; fi
-      - run: pnpm --filter @openwebmap/web exec playwright install --with-deps chromium
+      # without Microsoft's apt source, like the e2e job (web-e2e.yml)
+      - run: |
+          grep -rlF packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm
+          pnpm --filter @openwebmap/web exec playwright install --with-deps chromium
       # the same fonts as the e2e job (web-e2e.yml)
       - run: |
           sudo apt-get install -y --no-install-recommends fonts-noto-core

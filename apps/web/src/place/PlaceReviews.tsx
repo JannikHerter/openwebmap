@@ -4,6 +4,7 @@ import { formatDecimal } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, t, tn } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import { normalize } from "../search/intent.ts";
 import { nativeName, type Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
@@ -38,6 +39,7 @@ const meta = (r: ReviewsResponse["reviews"][number]) =>
 /** Open reviews (Mangrove) through the places service; texts are shown as plain text. */
 export function PlaceReviews({ place }: { place: Place }) {
   const [data, setData] = useState<ReviewsResponse>();
+  const [query, setQuery] = useState("");
   /** The name reviews are filed under (the local one). */
   const [subject, setSubject] = useState<string>();
   /** Writing a review; a number when it was started by tapping that many stars. */
@@ -46,6 +48,7 @@ export function PlaceReviews({ place }: { place: Place }) {
   const [reload, setReload] = useState(0);
   useEffect(() => {
     setData(undefined);
+    setQuery("");
     // towns and areas get no reviews section: reviews are about places you visit
     if (!reviewable(place)) return;
     const controller = new AbortController();
@@ -60,6 +63,7 @@ export function PlaceReviews({ place }: { place: Place }) {
         });
         if (place.osm) params.set("osm", `${place.osm.type}/${place.osm.id}`);
         if (native) params.set("alt", place.name);
+        if (place.tags?.wikipedia) params.set("wikipedia", place.tags.wikipedia);
         if (place.city) params.set("city", place.city);
         return fetch(`/api/places/v1/reviews?${params}`, {
           signal: withTimeout(controller.signal),
@@ -116,6 +120,12 @@ export function PlaceReviews({ place }: { place: Place }) {
       </div>
     );
   if (!data.count) return write;
+  // Search all the opinions the service sent, including those beyond the preview.
+  const written = data.reviews.filter((r) => r.opinion?.trim());
+  const term = normalize(query);
+  const visible = term
+    ? written.filter((r) => normalize(r.opinion ?? "").includes(term))
+    : data.reviews.slice(0, 3);
   return (
     <section className="place-reviews" aria-label={t("reviews")}>
       <h3>
@@ -130,9 +140,22 @@ export function PlaceReviews({ place }: { place: Place }) {
         ) : null}
         {data.count ? <span className="muted"> · {data.count}</span> : null}
       </h3>
-      {data.reviews.length ? (
+      {written.length >= 2 ? (
+        <label className="review-field">
+          {t("searchReviews", { n: written.length })}
+          <input
+            type="search"
+            dir="auto"
+            autoComplete="off"
+            spellCheck={false}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+      ) : null}
+      {visible.length ? (
         <ul>
-          {data.reviews.slice(0, 3).map((r, i) => (
+          {visible.map((r, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: reviews have no stable id here
             <li key={i}>
               {r.rating !== undefined ? (
@@ -159,7 +182,9 @@ export function PlaceReviews({ place }: { place: Place }) {
           ))}
         </ul>
       ) : (
-        <p className="muted">{t("noReviews")}</p>
+        <p className="muted" role="status">
+          {term ? t("noMatchingReviews") : t("noReviews")}
+        </p>
       )}
       {write}
     </section>

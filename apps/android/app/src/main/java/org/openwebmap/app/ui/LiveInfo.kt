@@ -45,8 +45,11 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.ChargeLocation
 import org.openwebmap.app.core.api.ChargePrice
 import org.openwebmap.app.core.api.PARKING_SOURCES
+import org.openwebmap.app.core.api.REGION_ZONE
 import org.openwebmap.app.core.api.ParkingSite
 import org.openwebmap.app.core.api.ParkingTypical
+import org.openwebmap.app.core.api.VenueOccupancy
+import org.openwebmap.app.core.api.WeeklyOccupancy
 import org.openwebmap.app.core.api.Usual
 import org.openwebmap.app.core.api.formatChargePrice
 import org.openwebmap.app.core.api.freeLabel
@@ -57,6 +60,7 @@ import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import org.openwebmap.app.core.text.Ago
@@ -239,39 +243,62 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null)
                 modifier = Modifier.padding(horizontal = 4.dp),
             ) { Text(stringResource(R.string.operatorPage)) }
         }
-        typical?.let { UsualOccupancy(site, it, nowMs) }
+        typical?.let {
+            val comparison = nowVsUsual(site, it, nowMs)
+            UsualOccupancy(it, nowMs, comparison?.now, comparison?.verdict, percent = true)
+        }
     }
 }
 
-/**
- * "Usually X % full" per hour, like popular times, but learnt from the operator's own live
- * counts (no visitor data), with the live count against the usual for this hour (web:
- * parking/UsualOccupancy.tsx).
- */
 @Composable
-private fun UsualOccupancy(site: ParkingSite, typical: ParkingTypical, nowMs: Long) {
+fun VenueBusyness(venue: VenueOccupancy, nowMs: Long) {
+    val locale = LocalConfiguration.current.locales[0]
+    Column(Modifier.fillMaxWidth().testTag("venueBusyness")) {
+        LiveHeader(stringResource(R.string.venueBusyness))
+        venue.live?.let { reading ->
+            val count = stringResource(R.string.venueCount, NumberFormat.getIntegerInstance(locale).format(reading.count))
+            Text(
+                reading.level?.let { "${stringResource(R.string.venueLevel, it.value, it.of)} · $count" } ?: count,
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                fontWeight = FontWeight.SemiBold,
+            )
+            formatAgo(reading.updated, nowMs)?.let { SmallNote(stringResource(R.string.chargingReported, it)) }
+        }
+        SmallNote("${stringResource(R.string.chargingSource)}: ${venue.source} · ${stringResource(R.string.venueSensorNote)}")
+        venue.typical?.let {
+            UsualOccupancy(it, nowMs, venue.currentHourCount(nowMs), null, percent = false, zone = venue.zone)
+        }
+    }
+}
+
+/** One scale across weekdays. Counts of people can exceed 100 and have no capacity denominator. */
+@Composable
+private fun UsualOccupancy(typical: WeeklyOccupancy, nowMs: Long, live: Int?, verdict: Usual?, percent: Boolean, zone: ZoneId = REGION_ZONE) {
     val range = hourRange(typical) ?: return
     val locale = LocalConfiguration.current.locales[0]
-    val today = weekHour(nowMs)
+    val today = weekHour(nowMs, zone)
     var day by rememberSaveable(typical.id) { mutableIntStateOf(today.day) }
     var picking by remember { mutableStateOf(false) }
     val dayNames = remember(locale) { DayOfWeek.entries.map { it.getDisplayName(TextStyle.FULL_STANDALONE, locale).replaceFirstChar { c -> c.titlecase(locale) } } }
     val hourName = remember(locale) { DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "j"), locale) }
     fun hour(h: Int) = hourName.format(LocalTime.of(h, 0))
-    val pct = remember(locale) { NumberFormat.getPercentInstance(locale) }
-    fun percent(v: Int) = pct.format(v / 100.0)
+    val format = remember(locale, percent) { if (percent) NumberFormat.getPercentInstance(locale) else NumberFormat.getIntegerInstance(locale) }
+    fun label(v: Int) = if (percent) format.format(v / 100.0) else format.format(v)
+    val scale = if (percent) 100 else maxOf(1, live ?: 0, typical.week.maxOf { it.filterNotNull().maxOrNull() ?: 0 })
+    fun height(v: Int) = (v.toFloat() / scale).coerceIn(0.02f, 1f)
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val series = if (dark) SERIES_DARK else SERIES_LIGHT
     val main = series[0]
     val usualColor = main.copy(alpha = 0.5f)
     val liveColor = series[1]
-    val compare = nowVsUsual(site, typical, nowMs)?.takeIf { day == today.day }
     val values = typical.week.getOrNull(day).orEmpty()
+    val usual = values.getOrNull(today.hour)
+    val compare = live?.takeIf { day == today.day && usual != null }
     val known = range.filter { values.getOrNull(it) != null }
 
     Column(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("usualOccupancy")) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.parkingUsual), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(if (percent) R.string.parkingUsual else R.string.venueUsual), Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleSmall)
             val dayLabel = "${stringResource(R.string.parkingUsualDay)}: ${dayNames[day]}"
             Box {
                 TextButton(onClick = { picking = true }, modifier = Modifier.semantics { contentDescription = dayLabel }) { Text(dayNames[day]) }
@@ -280,16 +307,17 @@ private fun UsualOccupancy(site: ParkingSite, typical: ParkingTypical, nowMs: Lo
                 }
             }
         }
-        compare?.let { c ->
-            val verdict = stringResource(
-                when (c.verdict) {
+        if (compare != null && usual != null) {
+            val counts = stringResource(R.string.parkingNowUsual, label(compare), label(usual))
+            val description = verdict?.let {
+                stringResource(when (it) {
                     Usual.FULLER -> R.string.parkingFullerThanUsual
                     Usual.EMPTIER -> R.string.parkingEmptierThanUsual
                     Usual.USUAL -> R.string.parkingAsUsual
-                },
-            )
+                })
+            }
             Text(
-                "$verdict · ${stringResource(R.string.parkingNowUsual, percent(c.now), percent(c.usual))}",
+                if (description == null) counts else "$description · $counts",
                 Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
@@ -299,7 +327,7 @@ private fun UsualOccupancy(site: ParkingSite, typical: ParkingTypical, nowMs: Lo
             SmallNote(stringResource(R.string.parkingUsualNoData))
         } else {
             val peak = known.maxBy { values[it] ?: 0 }
-            val summary = stringResource(R.string.parkingUsualPeak, dayNames[day], hour(peak), percent(values[peak] ?: 0))
+            val summary = stringResource(R.string.parkingUsualPeak, dayNames[day], hour(peak), label(values[peak] ?: 0))
             Row(
                 Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 16.dp).clearAndSetSemantics { contentDescription = summary },
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -310,10 +338,10 @@ private fun UsualOccupancy(site: ParkingSite, typical: ParkingTypical, nowMs: Lo
                     val current = day == today.day && h == today.hour
                     Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
                         if (v != null) {
-                            Box(Modifier.fillMaxWidth().fillMaxHeight(maxOf(v, 2) / 100f).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (current) main else usualColor))
+                            Box(Modifier.fillMaxWidth().fillMaxHeight(height(v)).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (current) main else usualColor))
                         }
                         if (current && compare != null) {
-                            Box(Modifier.fillMaxWidth(0.5f).fillMaxHeight(maxOf(compare.now, 2) / 100f).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(liveColor))
+                            Box(Modifier.fillMaxWidth(0.5f).fillMaxHeight(height(compare)).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(liveColor))
                         }
                     }
                 }

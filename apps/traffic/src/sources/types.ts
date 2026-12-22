@@ -1,25 +1,43 @@
 import type { FlowSegment, SourceStatus, TrafficEvent } from "@openwebmap/shared";
 import type { Matcher } from "../matcher.ts";
-import { type Coords, toCoords } from "../polyline.ts";
+import { CoordPool, type StoredCoords } from "../polyline.ts";
 
-/** Live speed a source wants applied to one Valhalla edge. */
+/** A source can assign the same speed record to several Valhalla edges. */
 export interface EdgeSpeed {
-  speedKph: number;
-  freeFlowKph?: number;
-  closed?: boolean;
+  readonly speedKph: number;
+  readonly freeFlowKph?: number;
+  readonly closed?: boolean;
   /** Event or flow segment this speed came from (for debugging). */
-  origin: string;
+  readonly origin: string;
 }
 
 /**
- * A flow segment as a snapshot keeps it: the road shape as compact `Coords` instead of a
+ * A flow segment as a snapshot keeps it: the road shape as compact `StoredCoords` instead of a
  * GeoJSON `Position[]` (tens of thousands of segments stay in memory between polls).
  */
-export type SnapshotFlow = Omit<FlowSegment, "geometry"> & { coords: Coords };
+export type SnapshotFlow = Omit<FlowSegment, "geometry"> & { coords: StoredCoords };
 
-/** Coordinates are 2D: `[lon, lat]`; a third value (altitude) would be dropped. */
-export function compactFlow({ geometry, ...rest }: FlowSegment): SnapshotFlow {
-  return { ...rest, coords: toCoords(geometry.coordinates) };
+/** One per poll. Thousands of measurements often carry the same few timestamps. */
+export function flowCompactor() {
+  const lines = new CoordPool();
+  const times = new Map<string, string>();
+  return (s: FlowSegment): SnapshotFlow => {
+    let measuredAt = times.get(s.measuredAt);
+    if (measuredAt === undefined) {
+      measuredAt = s.measuredAt;
+      times.set(measuredAt, measuredAt);
+    }
+    return {
+      id: s.id,
+      source: s.source,
+      speedKph: s.speedKph,
+      freeFlowKph: s.freeFlowKph,
+      level: s.level,
+      measuredAt,
+      roadClass: s.roadClass,
+      coords: lines.add(s.geometry.coordinates),
+    };
+  };
 }
 
 export interface SourceSnapshot {

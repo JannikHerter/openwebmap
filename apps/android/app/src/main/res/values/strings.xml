@@ -46,6 +46,14 @@
         <item>Foursquare (Apache-2.0)</item>
         <item>All the Places (CC0)</item>
     </string-array>
+    <string name="aboutChurchesTitle">Names of churches</string>
+    <string name="aboutChurchesIntro">Where OpenStreetMap has a church or chapel without a name, OpenWebMap shows its name from Wikidata or an official list of monuments, shortened to the building\'s name. The matched names are under the ODbL.</string>
+    <string-array name="aboutChurchSources" translatable="false" tools:ignore="TypographyDashes">
+        <item>Wikidata (CC0)</item>
+        <item>Landesamt für Denkmalpflege im Regierungspräsidium Stuttgart, www.denkmalpflege-bw.de, dl-de/by-2-0</item>
+        <item>Landesamt für Denkmalpflege Schleswig-Holstein (CC BY 4.0)</item>
+        <item>Agentschap Onroerend Erfgoed (Modellicentie Gratis Hergebruik v1.0)</item>
+    </string-array>
     <string name="addStop">Add stop</string>
     <string name="appName" translatable="false">OpenWebMap</string>
     <string name="arriveAtStop">Arrive at stop %1$s</string>
@@ -97,6 +105,16 @@
     <string name="departAt">Depart %1$s</string>
     <string name="departLabel">Depart at…</string>
     <string name="departures">Departures</string>
+    <string name="journeyTimes">Full journey · %1$s</string>
+    <string name="tripStops">View stops</string>
+    <string name="tripStopsUnavailable">Stops are unavailable for this departure.</string>
+    <string name="showPreviousStops">Show previous stops</string>
+    <string name="hidePreviousStops">Hide previous stops</string>
+    <string name="boardingStop">Boarding stop</string>
+    <string name="actualTime">Actual</string>
+    <string name="estimatedTime">Estimated</string>
+    <string name="tripArrival">Arr. %1$s</string>
+    <string name="tripDeparture">Dep. %1$s</string>
     <string name="departuresStale">Couldn\'t be updated: times may have changed.</string>
     <string name="destinationLeft">on the left</string>
     <string name="destinationRight">on the right</string>
@@ -109,6 +127,7 @@
     <string name="fasterRoute">Faster route found: %1$s min quicker</string>
     <string name="fasterRouteSpoken">Traffic ahead. Taking a route that is %1$s minutes faster.</string>
     <string name="fastest">Fastest</string>
+    <string name="shortest">Shortest</string>
     <string name="followingLocation">Following your location</string>
     <string name="forecast">Weather</string>
     <string name="forecastSource">Forecast: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
@@ -126,6 +145,8 @@
     <string name="languageSystem">Change in the system settings</string>
     <string name="lastKnownTurn">At the last position, next: %1$s</string>
     <string name="layerSatellite">Satellite</string>
+    <string name="alwaysShowScale">Always show map scale</string>
+    <string name="alwaysShowScaleHint">When off, the scale appears briefly when you zoom.</string>
     <string name="layerTraffic">Live traffic</string>
     <string name="layers">Map layers</string>
     <string name="leaveNow">Leave now</string>
@@ -158,8 +179,11 @@
     <string name="moveDown">Move down</string>
     <string name="movePoint">Move %1$s</string>
     <string name="moveUp">Move up</string>
-    <string name="mute">Mute voice guidance</string>
     <string name="myLocation">Your location</string>
+    <string name="shareLocationOnce">Share this location once</string>
+    <string name="lookupLocationAddress">Look up address on the server</string>
+    <string name="nearbyAddress">Nearby address\n%1$s</string>
+    <string name="noNearbyAddress">Nearby address unavailable.</string>
     <string name="plusCode">Plus code</string>
     <string name="copyPlusCode">Copy plus code</string>
     <string name="plusCodeCopied">Plus code copied</string>
@@ -168,6 +192,11 @@
     <string name="navigationRunning">Navigation is running</string>
     <string name="noLocalVoice">No spoken directions: this device has no voice for this language that works without the internet. Install one in the system\'s text-to-speech settings.</string>
     <string name="noLocalVoiceShort">No voice for this language on the phone</string>
+    <string name="placePronunciation">Pronunciation · %1$s</string>
+    <string name="playPlaceName">Play name</string>
+    <string name="playPlaceAddress">Play address</string>
+    <string name="stopPronunciation">Stop</string>
+    <string name="placeVoiceError">Couldn’t play this text. Check that an offline voice for this language is installed in text-to-speech settings.</string>
     <string name="noResults">No results</string>
     <string name="noRoute">No route found.</string>
     <string name="noSavedPlaces">No saved places yet.</string>
@@ -199,8 +228,13 @@
     <string name="offlineMaps">Offline maps</string>
     <string name="offlineMapsHint">Regions on this phone, for when there is no connection</string>
     <string name="offlineMode">Offline mode</string>
+    <string name="offlineWifiOnly">Download regions over Wi-Fi only</string>
+    <string name="offlineWifiHint">Use only unmetered Wi-Fi. Turn this off to allow mobile data and metered Wi-Fi.</string>
+    <string name="offlineWifiRequired">Download stopped. Use unmetered Wi-Fi or turn off Wi-Fi only.</string>
     <string name="offlineModeOff">Offline mode is off</string>
     <string name="offlineModeHint">Maps and routes from this phone, also with a connection. Trips outside its regions still go to your server.</string>
+    <string name="regionUpdates">Keep regions up to date</string>
+    <string name="regionUpdatesHint">Check daily for updates to downloaded regions on your server. Only while charging on an unmetered network with enough space. Paused in offline mode. Areas you selected yourself aren’t updated.</string>
     <string name="offlineNoMapHere">Offline: no downloaded region covers this part of the map.</string>
     <string name="offlineNoneInstalled">No region downloaded yet.</string>
     <string name="offlineNoRegions">This server offers no regions for offline use.</string>
@@ -216,9 +250,17 @@
     <string name="routeArea">Area around a route</string>
     <string name="routeAreaKept">%1$s · kept until %2$s</string>
     <string name="routeAreaFailed">Interrupted. It goes on during the trip once the connection is back.</string>
-    <string name="routeAreaDelete">Delete the area around a route</string>
+    <string name="offlineRename">Rename %1$s</string>
+    <string name="offlineName">Name on this device</string>
+    <string name="offlineNameHint">Leave blank to use “%1$s”.</string>
+    <string name="offlineRenameFailed">Could not save the name. Try again.</string>
     <string name="openingHours">Opening hours</string>
     <string name="openNow">Open now</string>
+    <string name="openAt">Open at…</string>
+    <string name="openAtTime">Open %1$s %2$s</string>
+    <string name="openAtHint">Choose a day and time at the place. Only places with matching published hours are shown.</string>
+    <string name="clearHours">Clear hours filter</string>
+    <string name="noKnownOpen">No matching places are known to be open at this time.</string>
     <string name="opensAt">opens %1$s</string>
     <string name="options">Options</string>
     <string name="optionsOn">%1$s on</string>
@@ -235,6 +277,7 @@
     <string name="busBay">Bay %1$s</string>
     <string name="busBayChanged">Bay %1$s (changed)</string>
     <string name="readMoreAt">More at %1$s</string>
+    <string name="downloadedCopy">Downloaded copy</string>
     <string name="recent">Recent</string>
     <string name="recentCleared">Recent places cleared</string>
     <string name="recenter">Re-centre</string>
@@ -251,6 +294,7 @@
     <string name="routeError">Routing is not available right now.</string>
     <string name="routeHasFerry">Ferry</string>
     <string name="routeHasToll">Toll</string>
+    <string name="routeCrossesBorder">Crosses a national border</string>
     <string name="routeNeedsLocation">Your position is needed as the start. Allow location access or choose a start.</string>
     <string name="routeOnPhone">Calculated on the phone: without live traffic and closures.</string>
     <string name="routeTimeRestricted">Part of this route is closed to cars at this time (e.g. a pedestrian zone with delivery hours): this is the route outside those hours.</string>
@@ -264,6 +308,7 @@
     <string name="savedPlaces">Saved places</string>
     <string name="searchError">Search is not available right now.</string>
     <string name="searchOfflineHint">Offline: results from downloaded regions</string>
+    <string name="searchRegionsPending">Results from downloaded regions · Still searching online…</string>
     <string name="searchPlaceholder">Search places and addresses</string>
     <string name="searching">Searching…</string>
     <string name="server">Server</string>
@@ -273,6 +318,7 @@
     <string name="serverSaved">Server saved.</string>
     <string name="settings">Settings</string>
     <string name="share">Share</string>
+    <string name="navigationNorthUp">Keep north at the top</string>
     <string name="simulation">Simulated drive</string>
     <string name="simulationHint">Navigation drives the route by itself, without GPS: for trying it out at a desk.</string>
     <string name="skyClear">clear</string>
@@ -287,18 +333,38 @@
     <string name="skyThunder">thunderstorms</string>
     <string name="speedLimit">Speed limit %1$s km/h</string>
     <string name="spokenMetres">%1$s metres</string>
+    <string name="distanceUnits">Distance units</string>
+    <string name="kilometres">Kilometres</string>
+    <string name="miles">Miles</string>
+    <string name="spokenFeet">%1$s feet</string>
+    <string name="spokenKilometre">%1$s kilometre</string>
+    <string name="spokenKilometres">%1$s kilometres</string>
+    <string name="spokenMile">%1$s mile</string>
+    <string name="spokenMiles">%1$s miles</string>
     <string name="start">Start</string>
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
     <string name="stepFree">Step-free</string>
     <string name="regionalOnly">Regional only</string>
+    <string name="fewerTransfers">Fewer transfers</string>
     <string name="regionalOnlyNote">No ICE, IC/EC, night trains or long-distance buses, e.g. for the Deutschlandticket. Which trains count comes from the timetables: check your ticket\'s conditions.</string>
     <string name="steps">Steps</string>
+    <string name="previewStep">Preview on map</string>
+    <string name="stepNumber">Step %1$d of %2$d</string>
+    <string name="previousStep">Previous step</string>
+    <string name="nextStep">Next step</string>
+    <string name="stepLength">Continue for %1$s</string>
+    <string name="compareDepartures">Compare departure times</string>
+    <string name="departureEstimatesNote">Your route is first. Only “Leave now” uses available live traffic. Later trips may take different roads and use typical speeds, without traffic forecasts or current or planned closures.</string>
+    <string name="noDepartureEstimate">No estimate</string>
     <string name="stopNavigation">End</string>
     <string name="stopNumber">Stop %1$s</string>
     <string name="stopReached">Stop reached: %1$s</string>
     <string name="stopsBetween">%1$s stops</string>
     <string name="stopsBetweenOne">1 stop</string>
+    <string name="transitManySeats">2nd class · Expect many free seats at departure</string>
+    <string name="transitFewSeats">2nd class · Expect few free seats at departure</string>
+    <string name="transitStandingOnly">2nd class · Expect standing room only at departure</string>
     <string name="supermarket">Supermarkets</string>
     <string name="swap">Swap start and destination</string>
     <string name="refreshRoute">Refresh route</string>
@@ -353,17 +419,27 @@
     <string name="openNextTrip">End this trip and open the new route?</string>
     <string name="endAndOpen">End and open</string>
     <string name="tryAgain">Try again</string>
-    <string name="unmute">Unmute voice guidance</string>
     <string name="viaRoads">via</string>
     <string name="voiceGuidance">Spoken directions</string>
+    <string name="voiceFull">Directions and alerts</string>
+    <string name="voiceAlertsOnly">Alerts only</string>
+    <string name="voiceMuted">Muted</string>
     <string name="walk">Walk</string>
     <string name="walkFor">Walk %1$s</string>
     <string name="driveTo">Drive %1$s to %2$s</string>
+    <string name="nearbyStationExit">Nearby station exit · %1$s</string>
     <string name="walkHasSteps">This walk has steps or an escalator.</string>
     <string name="walkOnly">Walk all the way: %1$s</string>
     <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>
     <string name="website">Website</string>
     <string name="menuLink">Menu</string>
+    <string name="admission">Admission</string>
+    <string name="admissionFree">Usually free admission · OpenStreetMap</string>
+    <string name="admissionPaid">Paid admission · OpenStreetMap</string>
+    <string name="admissionVariable">Admission varies · OpenStreetMap</string>
+    <string name="admissionPrice">Admission · %1$s (OpenStreetMap)\nPrices and discounts may vary.</string>
+    <string name="ticketsAt">Tickets and booking · %1$s</string>
+    <string name="checkPrices">Check prices at %1$s</string>
     <string name="menuAdd">Add the menu</string>
     <string name="menuAddTitle">Add a link to the menu</string>
     <string name="menuAddLabel">Link to the menu (on the place\'s own website)</string>
@@ -405,6 +481,7 @@
     <string name="search">Search</string>
     <string name="lanes">Lanes</string>
     <string name="alongRoute">Along the route</string>
+    <string name="searchAlongDrive">Search along route</string>
     <string name="searchingAlong">Searching along the route…</string>
     <string name="nothingAlong">Nothing found close to this route.</string>
     <string name="alongAt">after %1$s</string>
@@ -451,12 +528,25 @@
     <string name="truckHeight">Height (m)</string>
     <string name="truckWeight">Weight (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
+    <string name="energyLitres">≈ %1$s l</string>
+    <string name="switchToRoute">Switch to the %1$s route</string>
+    <string name="lessLitres">≈ %1$s l less</string>
+    <string name="lessKwh">≈ %1$s kWh less</string>
+    <string name="driveFaster">%1$d min faster</string>
+    <string name="driveSlower">%1$d min slower</string>
+    <string name="sameDriveTime">similar drive time</string>
     <string name="energyPetrol">≈ %1$s l petrol · %2$s kg CO₂</string>
+    <string name="energyDiesel">≈ %1$s l diesel · %2$s kg CO₂</string>
+    <string name="energyHybrid">≈ %1$s l petrol (hybrid) · %2$s kg CO₂</string>
+    <string name="carEngine">Engine: %1$s</string>
+    <string name="enginePetrol">Petrol</string>
+    <string name="engineDiesel">Diesel</string>
+    <string name="engineHybrid">Petrol hybrid</string>
+    <string name="engineElectric">Electric</string>
     <string name="optimizeStops">Optimise stop order</string>
     <string name="optimizing">Optimising…</string>
     <string name="optimizeFailed">Couldn\'t optimise the stops.</string>
-    <string name="evRange">Electric car: range (km)</string>
-    <string name="evRangeNone">not electric</string>
+    <string name="evRange">Electric car: range (%1$s)</string>
     <string name="evStops">Charging stops</string>
     <string name="evNeedsCharging">Longer than the range</string>
     <string name="evStopsN">Charging stops: %1$s</string>
@@ -544,6 +634,11 @@
     <string name="chargingAdHoc">Without a contract</string>
     <string name="chargingPerSession">%1$s per session</string>
     <string name="chargingChecked">checked %1$s</string>
+    <string name="venueBusyness">How busy it is</string>
+    <string name="venueLevel">Level %1$d of %2$d</string>
+    <string name="venueCount">Sensor count %1$s</string>
+    <string name="venueUsual">Usual count by hour</string>
+    <string name="venueSensorNote">Sensors can count people more than once, even outside opening hours.</string>
     <string name="parkingLive">Free spaces now</string>
     <string name="parkingFreeOneOf">1 of %1$s spaces free</string>
     <string name="parkingFreeOf">%1$s of %2$s spaces free</string>
@@ -596,6 +691,8 @@
     <string name="liveSendLink">Send link</string>
     <string name="liveOtherServer">This live location is shared through another server than this app’s.</string>
     <string name="yourData">Your data</string>
+    <string name="rememberRecent">Remember recent places</string>
+    <string name="rememberRecentHint">Keep a list on this device of places you choose in search or navigate to. Turning this off keeps earlier entries.</string>
     <string name="dataHint">Saved places only live on this phone. Export them as a backup or to move them to another device or app.</string>
     <string name="exportGeoJSON">Export saved places (GeoJSON)</string>
     <string name="exportGPX">Export saved places (GPX)</string>
@@ -653,12 +750,20 @@
     <string name="atThisPlace">At this place</string>
     <string name="viewAllN">View all (%1$s)</string>
     <string name="showFewer">Show fewer</string>
+    <string name="searchInside">Search by name here</string>
+    <string name="insideLimit">Search and filters cover the first %1$s places only.</string>
+    <string name="insideAll">All</string>
+    <string name="insideShops">Shops</string>
+    <string name="insideArt">Art and memorials</string>
     <string name="floorUnknown">Floor not mapped</string>
     <string name="floorPlan">Floor plan</string>
+    <string name="placeTime">Time from my location</string>
     <string name="travelGuide">Travel guide</string>
     <!-- The source of a place's text in another language than the UI's: "Wikipedia (in German)" -->
     <string name="sourceInLanguage">%1$s (in %2$s)</string>
     <string name="reviews">Reviews</string>
+    <string name="searchReviews">Search reviews (%1$d)</string>
+    <string name="noMatchingReviews">No matching reviews.</string>
     <string name="writeReview">Write a review</string>
     <string name="reviewThanks">Thanks – your review is published.</string>
     <string name="reviewModified">Edited for display</string>
@@ -721,6 +826,14 @@
     <string name="editOsm">Improve this place on OpenStreetMap</string>
     <string name="addPhoto">Add a photo on MapComplete</string>
     <string name="features">Features</string>
+    <string name="accessibility">Accessibility</string>
+    <string name="wheelchairYes">Wheelchair accessible</string>
+    <string name="wheelchairLimited">Limited wheelchair access</string>
+    <string name="wheelchairNo">No wheelchair access</string>
+    <string name="toiletAccessYes">Wheelchair-accessible toilet</string>
+    <string name="toiletAccessLimited">Limited wheelchair access to toilets</string>
+    <string name="toiletAccessNo">No wheelchair-accessible toilet</string>
+    <string name="accessibleToiletAt">Accessible toilet at %1$s</string>
     <string name="reportPlaceholder">e.g. \"The café closed in 2026\" or \"The path continues to the river\"</string>
     <string name="surfacePaved">Paved</string>
     <string name="surfaceCompacted">Gravel / compacted</string>
@@ -744,7 +857,16 @@
     <string name="lezCheckVehicle">check whether your vehicle may enter</string>
     <string name="lezInfo">Rules</string>
     <string name="exportRouteGpx">GPX file</string>
+    <string name="pinRoute">Add route to home screen</string>
+    <string name="pinRouteFailed">Home screen shortcut unavailable.</string>
     <string name="tripTools">Trip tools</string>
+    <string name="getRide">Get a ride</string>
+    <string name="rideDetails">Pickup · %1$s\n\nDestination · %2$s</string>
+    <string name="ridePrivacy">The app you choose gets these names and coordinates. Check the price and confirm the ride there.</string>
+    <string name="rideUber">Open Uber app</string>
+    <string name="rideShare">Share ride request</string>
+    <string name="rideRequest">Could you give me a ride?\n\n%1$s</string>
+    <string name="rideUnavailable">Couldn’t open this app. Try another option.</string>
     <string name="roundTrip">Round trip</string>
     <string name="roundTripLength">Length of the round trip</string>
     <string name="roundTripPlan">Plan a loop</string>
@@ -763,7 +885,7 @@
     <string name="trackNotShared">Shared links contain the start and end only.</string>
     <string name="trackClear">Stop</string>
     <string name="trackInvalid">This file has no usable GPX track.</string>
-    <string name="trackTooLong">Tracks up to 195 km can be followed.</string>
+    <string name="trackTooLong">Tracks up to %1$s can be followed.</string>
     <string name="trackStart">Track start</string>
     <string name="trackEnd">Track end</string>
     <string name="junctionsCycling">Cycle junction numbers</string>
@@ -815,10 +937,14 @@
     <string name="licAutobahn">Public information of the road authority, no formal licence</string>
     <string name="licNdw">NDW open data terms (free reuse with attribution)</string>
     <string name="useSharing">Shared bikes and scooters</string>
+    <string name="directRentals">Rent a bike or scooter</string>
+    <string name="noDirectRentals">No direct rental trip under an hour found. Coverage varies by area.</string>
+    <string name="rentalAvailability">For departure now, including walks. Check availability and prices with the operator before you go.</string>
+    <string name="rentElectricBike">Ride a %1$s e-bike</string>
     <string name="rentBike">Ride a %1$s bike</string>
     <string name="rentScooter">Ride a %1$s scooter</string>
     <string name="rentCar">Drive a %1$s car</string>
-    <string name="rentOpen">Open in the operator\'s app</string>
+    <string name="rentOpen">Open the operator\'s page</string>
     <string name="sharingData">Shared vehicles:</string>
     <string name="transitWheelchairNote">The walks to the first and from the last stop avoid steps and escalators. Changes between stops, and whether stations and vehicles are step-free, aren\'t covered yet: check with the operator.</string>
     <string name="streetPhotos">Street photos</string>
@@ -835,6 +961,8 @@
     <string name="streetPhotosHint">Blue lines show where there are street photos: tap one to look around.</string>
     <string name="layerContours">Contour lines</string>
     <string name="noTrafficDelay">No delays known from live traffic data</string>
+    <string name="avoidsAClosure">Avoids a road closure</string>
+    <string name="avoidsClosure">Avoids a closure on %1$s</string>
     <string name="trafficPartlyUnknown">No live traffic data for part of this route.</string>
     <string name="transitNotInBelgium">Public transport in Belgium is not available yet: its timetables are not in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgian buses, trams and trains aren\'t included yet: only cross-border trains are shown here.</string>
@@ -1011,4 +1139,14 @@
     <string name="updateCheckHint">Asks %1$s about once a day whether a newer version is out</string>
     <string name="updateInstall">Update to %1$s</string>
     <string name="updateInstallReady">Install %1$s</string>
+    <string name="offlinePickArea">Select an area</string>
+    <string name="offlineBoxName">Area · %1$.3f°, %2$.3f°</string>
+    <string name="offlineBoxHint">Drag the map to move the frame. Resize it in whole grid cells.</string>
+    <string name="offlineBoxWidth">Width · %1$s</string>
+    <string name="offlineBoxHeight">Height · %1$s</string>
+    <string name="offlineBoxIncludes">Map, navigation and routes by car, bike and foot within the area. No offline search, extra POIs, transit or live traffic.</string>
+    <string name="offlineBoxCost">Up to %1$s to download\n%2$s on this phone</string>
+    <string name="offlineBoxUnavailable">Area unavailable. Check your connection or move the frame.</string>
+    <string name="offlineBoxSaved">This area is already on this phone.</string>
+    <string name="offlineBoxStored">%1$s · map and routes, no search</string>
 </resources>

@@ -26,16 +26,20 @@ Which places have open reviews, and how few: [research/2026-12-ratings-reviews.m
   per place card (`/reviews?q=`), which is also the fallback while the copy isn't loaded. It
   is the default of `pnpm dev:places`, which restarts on every saved file and would download
   the region each time; `PLACES_REVIEWS_MIRROR=1 pnpm dev:places` to work on the copy.
-- `GET /v1/reviews?name=&lat=&lon=[&osm=][&alt=][&city=]`: a place card's reviews.
+- `GET /v1/reviews?name=&lat=&lon=[&osm=][&alt=][&wikipedia=][&city=]`: a place card's reviews.
 - Under [Mangrove's terms, §8](https://mangrove.reviews/terms), each review links to its
   Mangrove page and its own licence. The [standard](https://open-reviews.net/standard/)
   allows CC BY 4.0 (also the default when `metadata.license` is absent) and CC BY-SA 4.0
   or 3.0. We skip unknown licences. The card marks reviews edited for display, including
   excerpts cut to 600 characters. Older clients get the distinct licences in the response's
   shared `license` field.
-- `POST /v1/reviews/summary {places: [{name, lat, lon, osm?, alt?, city?}]}` (at most 50):
+- `POST /v1/reviews/summary {places: [{name, lat, lon, osm?, alt?, wikipedia?, city?}]}` (at most 50):
   count and average per place for result lists, from the copy only, so a list never makes us
   ask Mangrove; null for a place without reviews.
+- Web and Android send the place's OSM `wikipedia` tag alongside its OSM id. A review
+  within 150 m that has no object id can match the full article title after normalising case, accents and
+  punctuation. This uses the tag already on the search result and makes no extra requests.
+  The service also recognises Mangrove's `type/id/version` as `type/id`.
 - Left out: reviews written by a program (`metadata.is_generated`, e.g. the "Review
   Summarizer" bot's summaries in Brussels), and records that aren't reviews (claims, reports,
   deletions). An edit replaces the review it names. Reviews by the owner or staff
@@ -99,5 +103,19 @@ about again, and "Don't ask after trips" turns the question off; both are kept i
 preferences) and never sent. On a place card
 without reviews, five stars stand in for the "write a review" link; a tap opens the form with
 that rating chosen.
+
+**The next street photo ahead** (web, `apps/web/src/street/ahead.ts`): a step needs a lookup at
+Panoramax (0.6–1.3 s, also for a picture next door) before its file can be asked for. So while
+one looks at a picture, the one to walk to next is looked up: on along the way one took last, or
+the way one looks after a turn. Its file is loaded if it is a 360° picture (170–400 kB; a flat
+one's is 0.3–1.5 MB and waits for the step). The lookup starts once the picture is drawn and the
+view rests, the file once the sharp tiles in view are here. Turning another way, closing the
+viewer or hiding the page stops both. From each picture at most two lookups and two files are
+started, failures included (no retry: the step asks again). A file ahead is asked for with the
+header `x-ahead`: for a minute after an instance refused a request, the service answers those
+with a 503 without asking it. After such a 503, or one for a sharp tile, the viewer only looks
+pictures up until it is opened again. Nothing is fetched ahead with Save-Data, on a connection the browser calls slower than
+4g, or, where the browser doesn't say (Firefox, Safari), when the current file took over 3 s.
+The service asks Panoramax once for a picture wanted several times meanwhile.
 
 Caching: media 24 h, reviews 30 min, street pictures 6 h, coverage tiles in an LRU (in memory); images on disk.

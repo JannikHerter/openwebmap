@@ -29,7 +29,10 @@ class SimpleHoursTest {
         "Mo-Fr 08:00-18:00; PH off",
         "Mo-Fr 22:00-22:00",
         "Fr 18:00-49:00",
-        "Jan-Mar Mo-Fr 10:00-16:00",
+        "Oct 28-Feb 25 Mo-Fr,PH 09:00-16:30",
+        "Oct 28-Feb 25 Mo-Su,PH 09:00-16:30; PH off",
+        "Oct 28-Feb 30 09:00-16:30",
+        "Oct 28-Feb 25 09:00-16:30; Mar-Sep sunrise-sunset",
         "Mo-Fr 08:00-18:00 \"by appointment\"",
         "Mo-Fr 08:00+",
         "Mo 10:00-12:00, Tu 10:00-12:00",
@@ -49,6 +52,49 @@ class SimpleHoursTest {
     fun `reads the simple values and leaves everything else alone`() {
         for (v in simple) assertNotNull(v, simpleSchedule(v))
         for (v in complex) assertNull(v, simpleSchedule(v))
+    }
+
+    @Test
+    fun `Berlin Zoo closes at half past four in winter and changes hours with the season`() {
+        // OSM way 9393789, also checked with the web parser in openingHours.test.ts.
+        val zoo = simpleSchedule(
+            "Oct 28-Feb 25 Mo-Su,PH 09:00-16:30; Feb 26-Mar 24 Mo-Su,PH 09:00-18:00; " +
+                "Mar 26-Sep 22 Mo-Su,PH 09:00-18:30; Sep 23-Oct 27 Mo-Su,PH 09:00-18:00",
+        )!!
+        fun berlin(time: String) = placeNow(java.time.OffsetDateTime.parse(time).toInstant().toEpochMilli())
+        val morning = berlin("2026-12-20T10:35+01:00")
+        val closing = berlin("2026-12-20T16:30+01:00")
+        assertTrue(openAt(zoo, morning))
+        assertEquals(closing.timeInMillis, nextChange(zoo, morning))
+        assertFalse(openAt(zoo, closing))
+        assertEquals(berlin("2026-12-21T09:00+01:00").timeInMillis, nextChange(zoo, closing))
+        assertTrue(openAt(zoo, berlin("2027-01-01T10:00+01:00")))
+        val days = weekAhead(zoo, berlin("2027-02-25T10:00+01:00"))
+        assertEquals(listOf(9 * 60 until 16 * 60 + 30), days[0].ranges)
+        assertEquals(listOf(9 * 60 until 18 * 60), days[1].ranges)
+        // The tag skips March 25. Don't extend the preceding season into that day.
+        assertEquals(
+            berlin("2027-03-26T09:00+01:00").timeInMillis,
+            nextChange(zoo, berlin("2027-03-24T18:00+01:00")),
+        )
+    }
+
+    @Test
+    fun `the next season must start inside the web parser's eight-day horizon`() {
+        val hours = simpleSchedule("Jan-Mar 09:00-18:00")!!
+        val opening = java.time.Instant.parse("2027-01-01T08:00:00Z").toEpochMilli()
+        val eightDaysBefore = placeNow(java.time.Instant.parse("2026-12-24T08:00:00Z").toEpochMilli())
+        assertNull(nextChange(hours, eightDaysBefore))
+        eightDaysBefore.add(Calendar.MINUTE, 1)
+        assertEquals(opening, nextChange(hours, eightDaysBefore))
+    }
+
+    @Test
+    fun `a winter night runs into the first day of the next season`() {
+        val hours = simpleSchedule("Oct-Mar Mo-We 18:00-02:00")!!
+        val lastNight = placeNow(java.time.Instant.parse("2027-03-31T20:00:00Z").toEpochMilli())
+        assertEquals(java.time.Instant.parse("2027-04-01T00:00:00Z").toEpochMilli(), nextChange(hours, lastNight))
+        assertEquals(listOf(0 until 120), weekAhead(hours, lastNight)[1].ranges)
     }
 
     @Test
@@ -88,8 +134,8 @@ class SimpleHoursTest {
     }
 
     /** A week as the opening_hours library's open intervals per day, Monday first (24:00 for midnight). */
-    private fun days(week: WeekSchedule) = week.joinToString(" | ") { day ->
-        day.joinToString(",") { "${hoursClock(it.first)}-${hoursClock(it.last + 1)}" }.ifEmpty { "-" }
+    private fun days(schedule: HoursSchedule) = weekAhead(schedule, at(23, 0)).joinToString(" | ") { day ->
+        day.ranges.joinToString(",") { "${hoursClock(it.first)}-${hoursClock(it.last + 1)}" }.ifEmpty { "-" }
     }
 
     @Test
