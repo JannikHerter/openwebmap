@@ -207,6 +207,12 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
   connection. A change that disallows the download cancels the save and removes its
   partial cache. Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
+  A connection can also be up but stuck. With a saved area, the page and the header of an
+  archive wait one second for the server, together, then the saved ones open. The requests
+  go on: a late page is cached for the next visit, and a map that turns out to be newer
+  (another ETag) replaces the saved one on screen (`savedMap.ts`, which also checks for the
+  server while a saved map is shown and says so). Ranges after the header come from an area
+  with the same ETag, also on a good connection: they are the same bytes.
   Automatic updates have their own consent and network rule. With them enabled, a visible
   tab checks both archives' ETags daily. It skips known mobile, metered and data-saver connections. If the browser can't identify
   the network, the opt-in warns about mobile data before allowing updates on unknown networks.

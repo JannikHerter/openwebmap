@@ -131,7 +131,8 @@ export class RangeSource implements Source {
     }
     const range = `bytes=${offset}-${offset + length - 1}`;
     const response = await fetch(key, {
-      headers: { range },
+      // the service worker: no saved copy of the old version, however slow the server is
+      headers: { range, ...(this.mustReload ? { "x-owm-newer": "1" } : {}) },
       cache: this.mustReload ? "reload" : noStore ? "no-store" : "default",
       ...(signal ? { signal } : {}),
     });

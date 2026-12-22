@@ -10,7 +10,7 @@ test.use({ serviceWorkers: "allow" });
 // clearing the HTTP cache needs the Chrome DevTools protocol
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium only");
 
-test("a saved area opens and draws without a connection, and can be deleted", {
+test("a saved area opens on a stuck connection and without one, and can be deleted", {
   tag: ["@desktop", "@draws"],
 }, async ({ page, context }) => {
   test.setTimeout(120_000);
@@ -32,14 +32,46 @@ test("a saved area opens and draws without a connection, and can be deleted", {
   // nothing from the HTTP cache: only what the service worker kept
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.clearBrowserCache");
+  const canvas = page.locator("canvas.maplibregl-canvas");
+  const notice = page.locator(".offline-notice");
+  // The browser says it is online, but no page and no tile gets through. The service worker's
+  // requests stay open until the saved map has been drawn, then the same ones are answered.
+  let release = () => {};
+  const stuck = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const waiting = new Set<string>();
+  await context.route(
+    (url) => url.pathname === "/" || url.pathname.endsWith(".pmtiles"),
+    async (route) => {
+      waiting.add(new URL(route.request().url()).pathname);
+      await stuck;
+      await route.continue();
+    },
+  );
+  try {
+    await page.reload();
+    expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+    await expect(notice).toContainText("Showing a saved map", { timeout: 20_000 });
+    // a blank canvas compresses to almost nothing, a drawn map doesn't
+    await expect
+      .poll(async () => (await canvas.screenshot()).length, { timeout: 20_000 })
+      .toBeGreaterThan(40_000);
+    expect([...waiting]).toEqual(expect.arrayContaining(["/", "/tiles/basemap.pmtiles"]));
+  } finally {
+    release();
+    await context.unrouteAll({ behavior: "wait" });
+  }
+  await expect(notice).toBeHidden({ timeout: 20_000 });
+
+  await cdp.send("Network.clearBrowserCache");
   await cdp.detach();
   await context.setOffline(true);
   try {
     await page.reload();
-    const canvas = page.locator("canvas.maplibregl-canvas");
     await expect(canvas).toBeVisible({ timeout: 20_000 });
     expect(await page.evaluate(() => navigator.onLine)).toBe(false);
-    await expect(page.locator(".offline-notice")).toContainText("You're offline");
+    await expect(notice).toContainText("You're offline");
     // the basemap and the road shields' own tiles (style.ts shieldsFromTiles)
     const status = await page.evaluate(async () =>
       Promise.all(
@@ -50,13 +82,13 @@ test("a saved area opens and draws without a connection, and can be deleted", {
       ),
     );
     expect(status).toEqual([206, 206]);
-    // a blank canvas compresses to almost nothing, a drawn map doesn't
     await expect
       .poll(async () => (await canvas.screenshot()).length, { timeout: 20_000 })
       .toBeGreaterThan(40_000);
   } finally {
     await context.setOffline(false);
   }
+  await expect(notice).toBeHidden({ timeout: 20_000 });
 
   await page.reload();
   await page.getByRole("button", { name: "Settings" }).click();
