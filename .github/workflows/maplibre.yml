@@ -87,6 +87,7 @@ jobs:
             echo "CCACHE_DIR=$CACHE/files"
             echo "CCACHE_MAXSIZE=1500M" # a release takes files up to 2 GB
             echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_DEPEND=1" # no extra preprocessor run for a file that isn't in the cache
             # Not a `ccache` on the PATH: MapLibre's build would pass it to CMake as an argument,
             # which changes a folder's name and with it the library's debug info and build id
             echo "CMAKE_C_COMPILER_LAUNCHER=$CACHE/launcher"
