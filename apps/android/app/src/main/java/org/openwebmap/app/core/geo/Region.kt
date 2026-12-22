@@ -328,3 +328,9 @@ fun countryAt(p: LngLat): String {
     }
     return "de"
 }
+
+/** Only the OSM rings have sub-kilometre precision. Never use the default as border evidence. */
+internal fun insideOtherCountry(p: LngLat, known: String): Boolean = when (val code = countryAt(p)) {
+    "at", "ch", "li" -> code != known
+    else -> false
+}

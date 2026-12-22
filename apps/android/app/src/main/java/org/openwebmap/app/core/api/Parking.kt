@@ -56,7 +56,7 @@ private const val REUSE_MS = 60_000L
  */
 typealias ParkingTypical = WeeklyOccupancy
 
-/** Hourly means in the source's units (percent for parking, sensor counts for pools). */
+/** Hourly means in the source's units (percent for parking, sensor counts for other venues). */
 @Serializable
 data class WeeklyOccupancy(val id: String, val week: List<List<Int?>> = emptyList(), val since: String = "")
 
@@ -172,13 +172,13 @@ fun freeLabel(site: ParkingSite): FreeSpaces? {
 
 
 /** The region's time zone: DE, NL, BE and LU share it (packages/shared week.ts). */
-private val REGION_ZONE: ZoneId = ZoneId.of("Europe/Berlin")
+internal val REGION_ZONE: ZoneId = ZoneId.of("Europe/Berlin")
 
-/** Weekday (0 = Monday) and hour (0–23) in the region's local time (web: shared `weekHour`). */
+/** Weekday (0 = Monday) and hour (0–23) in local time, the region's by default (web: shared `weekHour`). */
 data class WeekHour(val day: Int, val hour: Int)
 
-fun weekHour(ms: Long): WeekHour {
-    val t = Instant.ofEpochMilli(ms).atZone(REGION_ZONE)
+fun weekHour(ms: Long, zone: ZoneId = REGION_ZONE): WeekHour {
+    val t = Instant.ofEpochMilli(ms).atZone(zone)
     return WeekHour(t.dayOfWeek.value - 1, t.hour)
 }
 

@@ -2,7 +2,9 @@ package org.openwebmap.app.core.api
 
 import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.categoryOf
 
 /*
  * "At this place": the shops, cafés and services inside a venue, from the geocoder's /inside
@@ -36,6 +38,30 @@ data class Inside(val box: BBox, val places: List<Place>)
 
 /** At most this many places come back (the geocoder's limit). */
 const val MAX_INSIDE = 200
+
+enum class InsideKind { FOOD, SHOPS, SIGHTS, ART, TOILETS, OTHER }
+
+private val directoryCategories = listOf(Category.RESTAURANT, Category.CAFE, Category.BAR, Category.SIGHTS, Category.TOILETS)
+
+/** Reuse Nearby's OSM tags, keeping artworks and memorials separate from attractions. */
+fun insideKind(place: Place): InsideKind = when (categoryOf(place, directoryCategories)) {
+    Category.RESTAURANT, Category.CAFE, Category.BAR -> InsideKind.FOOD
+    Category.SIGHTS -> InsideKind.SIGHTS
+    Category.TOILETS -> InsideKind.TOILETS
+    else -> when {
+        place.category?.startsWith("shop=") == true -> InsideKind.SHOPS
+        place.category == "tourism=artwork" || place.category == "historic=memorial" -> InsideKind.ART
+        else -> InsideKind.OTHER
+    }
+}
+
+/** Filter only the loaded directory, preserving the geocoder's order within each floor. */
+fun Inside.filteredFloors(query: String, kind: InsideKind?): List<FloorGroup> {
+    val name = normalize(query.trim())
+    return groupByFloor(places.filter {
+        (kind == null || insideKind(it) == kind) && (name.isEmpty() || normalize(it.name).contains(name))
+    })
+}
 
 private val LEVEL = Regex("^-?\\d+(\\.\\d+)?$")
 

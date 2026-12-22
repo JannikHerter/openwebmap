@@ -228,6 +228,14 @@
             "travel_mode": "pedestrian"
           }
         ],
+        "elevation_interval": 30,
+        "elevation": [
+          61.7, 63.6, 61.7, 60.3, 59.7, 59.8, 59.5, 57.3, 54.4, 52.9, 51.4, 49.1, 47.1, 46.9, 46.7,
+          46.5, 46.3, 46.1, 45.8, 45.6, 45.4, 45.2, 45, 44.8, 44.5, 44.3, 47.1, 50.3, 50.5, 50,
+          49.6, 48.8, 48.6, 49.4, 49, 49.4, 49.7, 49.5, 50.4, 49.9, 49.7, 49.8, 48.1, 48.2, 47,
+          47.3, 48.5, 49, 48.6, 48.2, 48.2, 47.7, 47.4, 48.3, 49.5, 51.2, 52.8, 53, 52.7, 52.5,
+          50.4, 49.6, 50, 48.9, 48, 49, 50.7, 51.7, 51.9
+        ],
         "shape": "w`ed`B}gugLfDB`A@aAmP}@i@Skp@AuAyDuAoF_FI}HCaH_@erAg@eBi@cAm@_AYc@[cB?s\\JsHR}THaH}@}FgA}G?i@|@_qJBgTZgf@hAgF~@iEd@oN|AcSrFs_@xBkJxJya@jGuStAsEwCuIcAoFgByRSyDQoDQgEl@kDaGDag@`@iFDeCx@oD@cERUcIy@yG{AR}CZ_D\\cFdAmK`BuL|@aI?aN[}EUuJqAoK{DqGuEeJqDuJqF_MiGgLqHeJsGeDkByB{BcAsAwFkDk@o@wGyHoI{HoCsBmKaIy@w@qPsOiA|D}AvEcBzFgElNaB|BuIlDwAiA_CuDKIoC{ByCiAsOhBgMdI{AhAa@gC}@iBqAaA{AOyAb@iArAs@xBUlCmHFiHrKeHdIyBqGoBaHoCaDQK"
       }
     ],
@@ -554,6 +562,16 @@
                 "travel_mode": "pedestrian"
               }
             ],
+            "elevation_interval": 30,
+            "elevation": [
+              61.7, 63.3, 60, 58.4, 59.7, 60.9, 59.3, 57.2, 56.5, 56.2, 56.8, 57.3, 58, 57.6, 56.3,
+              54.9, 53.6, 53, 52.6, 53.7, 53, 51, 49.8, 51, 52.2, 52.9, 51.6, 50.6, 50.6, 50.7,
+              50.7, 50.8, 50.8, 50.9, 51, 51, 51.1, 51.1, 51.2, 51.3, 51.3, 51.4, 51.3, 55.5, 55.9,
+              58, 61.1, 63, 60.3, 53.3, 48.2, 46.2, 46.3, 46.8, 46.5, 45.6, 44.3, 43.5, 43.1, 44.5,
+              45.6, 47.4, 48.9, 49.9, 50.2, 49.7, 50, 48.7, 48.2, 47.8, 46.8, 47.7, 49, 48.9, 48.4,
+              48, 48.4, 47.1, 47.8, 48.7, 50.1, 51.9, 53.2, 52.5, 52.9, 52.2, 49.2, 50, 49.6, 48.3,
+              48.3, 49.7, 51.2, 51.9, 51.9
+            ],
             "shape": "w`ed`B}gugLfDB`A@lSXlKZtOArB@^AbAB^z@\\f@t@\\hB`AlNo@fOSdINjB?|NMrM_@hLiAfGu@xAStA?nPHhLHpAbAfAb@zAch@d@cSj@qOHsBf@yPbAaV@qItACCif@|GMjDEzFKpHK|R[`EyBl@uE\\}Cv@Lv@Bh@Kh@YR_EMqGGkCq@u\\G}Rl@oUtAqD{@a`@qUccJGqBk@w^fBMC{@s@_TcAiRoBcMkBeGwB_FcCoEuCgDoC_CqGuEeGyBuIsA_r@eFeH_AeEw@sKkCoKeFuLcKuMoPqAzA{I{P}AqCsFgNaAuE]_Cs@}FkDcIuFoBiAOkBWqIG{QGaGDag@`@iFDeCx@oD@cERUcIy@yG{AR}CZ_D\\cFdAmK`BuL|@aI?aN[}EUuJqAoK{DqGuEeJqDuJqF_MiGgLqHeJsGeDkByB{BcAsAwFkDk@o@wGyHoI{HoCsBmKaIy@w@qPsOiA|D}AvEcBzFgElNaB|BuIlDwAiA_CuDKIoC{ByCiAsOhBgMdI{AhAa@gC}@iBqAaA{AOyAb@iArAs@xBUlCmHFiHrKeHdIyBqGoBaHoCaDQK"
           }
         ],
@@ -870,6 +888,16 @@
                 "end_shape_index": 154,
                 "travel_mode": "pedestrian"
               }
+            ],
+            "elevation_interval": 30,
+            "elevation": [
+              61.7, 63.3, 60, 58.4, 59.7, 60.9, 59.3, 57.2, 56.5, 56.2, 56.8, 57.3, 58, 57.6, 56.3,
+              54.9, 54.2, 55.2, 54.5, 54.7, 55.3, 56.3, 56.9, 56, 53.2, 52.5, 52.7, 53.4, 49.8,
+              46.8, 47.7, 47.4, 44.6, 42.1, 41.2, 42.2, 44.3, 44.2, 43.8, 45.2, 45.4, 45.6, 45.7,
+              45.9, 46.1, 46.3, 46.4, 46.6, 46.8, 46.9, 47.1, 47.3, 47.4, 47.6, 47.8, 47.9, 48.1,
+              48.3, 48.4, 48.6, 48.8, 48.9, 49.1, 49, 49.7, 50.5, 50, 49, 48.2, 48, 46.7, 47.5,
+              48.9, 49, 48.5, 48, 48.3, 47.3, 47.6, 48.6, 49.9, 51.6, 53.2, 52.7, 52.9, 52.3, 49.6,
+              49.9, 49.7, 48.4, 48.2, 49.4, 51, 51.9, 51.9
             ],
             "shape": "w`ed`B}gugLfDB`A@lSXlKZtOArB@^AbAB^z@\\f@t@\\hB`AlNo@fOSdINjB?|NMrM_@hLiAfGu@xAStA?nPHhLHpAbAfAb@zAch@d@cSj@qOHsBeFi@wDcBmBcBwCwFu@_C[kAKg@cAcFm@uEi@iFc@iEe@cGGs@}@wUw@gLe@mFAQQ_BiAyJuCiSm@_IqAiT_Bw@{EByD|@aNzCe[jEyF\\PwT@oBVqRR}N}RhDkg@\\qCGqCEuSc@wKUy@CcCA]?ee@BgCnA_Cl@wF]h@fD`@FvIJ@}AqF@AjBzGDnEE\\}pJTmWX_vAR}\\Xgj@F_XoAyFv@oi@uFyFDsDoD@cERUcIy@yG{AR}CZ_D\\cFdAmK`BuL|@aI?aN[}EUuJqAoK{DqGuEeJqDuJqF_MiGgLqHeJsGeDkByB{BcAsAwFkDk@o@wGyHoI{HoCsBmKaIy@w@qPsOiA|D}AvEcBzFgElNaB|BuIlDwAiA_CuDKIoC{ByCiAsOhBgMdI{AhAa@gC}@iBqAaA{AOyAb@iArAs@xBUlCmHFiHrKeHdIyBqGoBaHoCaDQK"
           }

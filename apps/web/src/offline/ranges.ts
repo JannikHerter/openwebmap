@@ -54,15 +54,18 @@ export class SavingSource implements Source {
   private readonly url: string;
   private readonly cache: Cache;
   private readonly signal: AbortSignal;
+  private readonly expected: string | undefined;
   private readonly archive: PMTiles;
   private readonly ranges = new Map<string, TileRange>();
   private readonly saved = new Set<string>();
   private version?: { etag: string | null; size: string };
 
-  constructor(url: string, cache: Cache, signal: AbortSignal) {
+  /** `expected`: the only archive version (ETag) an update accepts. */
+  constructor(url: string, cache: Cache, signal: AbortSignal, expected?: string) {
     this.url = url;
     this.cache = cache;
     this.signal = signal;
+    this.expected = expected;
     this.archive = new PMTiles(this);
   }
 
@@ -117,6 +120,7 @@ export class SavingSource implements Source {
       Number(match?.[1]) !== range.offset ||
       Number(match?.[2]) !== range.offset + length - 1 ||
       range.offset + length > Number(size) ||
+      (this.expected && this.expected !== etag) ||
       (this.version && (this.version.size !== size || this.version.etag !== etag))
     ) {
       void res.body?.cancel();

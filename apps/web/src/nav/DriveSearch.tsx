@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { namedStopsAhead } from "../directions/alongRoute.ts";
 import { fetchLiveRoute, type Route } from "../directions/valhalla.ts";
-import { formatDistance } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { distanceM, type LngLat, type Snap } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
@@ -33,6 +33,7 @@ export function DriveSearch({
   onAdd: (waypoints: Array<Place | null>, route: Route) => void;
 }) {
   const { waypoints, options } = useAppState();
+  const { formatDistance } = useDistances();
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef<AbortController | null>(null);
   const [query, setQuery] = useState("");

@@ -33,7 +33,8 @@ import {
   placeFromStation,
   sortByPrice,
 } from "../fuel/fuel.ts";
-import { formatDistance, HOUR } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import { HOUR } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, locale, type MessageKey, t, tn } from "../lib/i18n.ts";
@@ -62,7 +63,7 @@ import { FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
 import { brandStores, namedNearby, nearbyStep, type Place, tidyName } from "../search/photon.ts";
 import { lastPosition, searchPivot } from "../search/pivot.ts";
 import { type NearbyList, useAppState, useDispatch } from "../state.tsx";
-import { CategoryChips, nearbyTitle } from "./CategoryChips.tsx";
+import { CategoryChips } from "./CategoryChips.tsx";
 import { CATEGORIES, type CategoryDef, categoryIcon } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
@@ -81,6 +82,7 @@ import {
   photoCredit,
   widenUntil,
 } from "./nearbyRank.ts";
+import { nearbyTitle } from "./nearbyTitle.ts";
 
 const SOURCE = "owm-nearby";
 const RADIUS_KM = 1;
@@ -563,6 +565,7 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
  * 150 km away: the geocoder's `NEAR_KM`).
  */
 export function CategoryPanel() {
+  const { formatDistance } = useDistances();
   const map = useMap();
   const dispatch = useDispatch();
   const {

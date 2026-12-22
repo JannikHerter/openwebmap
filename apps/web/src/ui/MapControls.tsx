@@ -1,15 +1,18 @@
 import type * as maplibregl from "maplibre-gl";
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
-import { formatDistance } from "../lib/format.ts";
+import { createPortal } from "react-dom";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
 import { GUIDANCE_MAX_ACCURACY_M } from "../nav/gps.ts";
-import { notePosition } from "../search/pivot.ts";
+import { lastPosition, notePosition } from "../search/pivot.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
+import { LocationDialog } from "./LocationDialog.tsx";
 import { mapPadding } from "./layout.ts";
 
 /**
@@ -17,15 +20,25 @@ import { mapPadding } from "./layout.ts";
  * 60° it loads about three times the tiles and draw calls and misses 60 frames/s on a mid-range GPU.
  */
 const VIEW_3D_PITCH = 61;
+/** An older position isn't offered for sharing (the Android app has the same limit). */
+const FIX_MAX_AGE_MS = 60_000;
 
-export function MapControls() {
+export function MapControls({
+  navigation,
+}: {
+  navigation?: { following: boolean; follow3d: boolean; setFollow3d: (on: boolean) => void };
+}) {
+  const { formatDistance } = useDistances();
   const map = useMap();
-  const { trafficVisible, view } = useAppState();
-  const navigating = view === "navigating";
+  const { trafficVisible, view, measure, picking } = useAppState();
+  const navigating = !!navigation;
   const [accuracy, setAccuracy] = useState<number>();
+  const [dot, setDot] = useState<HTMLElement | null>(null);
+  const [snapshot, setSnapshot] = useState<LngLat | "locating" | "stale">();
   const dispatch = useDispatch();
   const geolocate = useRef<maplibregl.GeolocateControl | null>(null);
-  const [tilted, setTilted] = useState(false);
+  const [mapTilted, setMapTilted] = useState(false);
+  const tilted = navigation?.following ? navigation.follow3d : mapTilted;
   const [layersOpen, setLayersOpen] = useState(false);
   const [layers] = useMapLayers();
   const closeLayers = useCallback(() => setLayersOpen(false), []);
@@ -39,7 +52,11 @@ export function MapControls() {
     else map.zoomOut({}, by);
   };
 
-  const toggle3d = () =>
+  const toggle3d = () => {
+    // The follow camera applies the choice on this fix and the next. While panned,
+    // tilt in place too, without pulling the map back to the driver's position.
+    navigation?.setFollow3d(!tilted);
+    if (navigation?.following) return;
     map?.easeTo({
       pitch: tilted ? 0 : VIEW_3D_PITCH,
       // buildings only exist from z14: zoom in when tilting from far out — unless the
@@ -48,10 +65,11 @@ export function MapControls() {
       ...(!tilted && layers.terrain && map.getZoom() < 10 ? { zoom: 10 } : {}),
       duration: 700,
     });
+  };
 
   useEffect(() => {
     if (!map) return;
-    const update = () => setTilted(map.getPitch() > TILT_3D);
+    const update = () => setMapTilted(map.getPitch() > TILT_3D);
     update();
     map.on("pitchend", update);
     return () => {
@@ -82,6 +100,7 @@ export function MapControls() {
     control.on("geolocate", ({ coords, timestamp }) => {
       notePosition([coords.longitude, coords.latitude], timestamp);
       setAccuracy(coords.accuracy);
+      setDot(map.getContainer().querySelector(".maplibregl-user-location-dot"));
     });
     control.on("outofmaxbounds", () => setAccuracy(undefined));
     control.on("error", (error) => {
@@ -91,12 +110,49 @@ export function MapControls() {
     return () => {
       map.removeControl(control);
       geolocate.current = null;
+      setDot(null);
+      setSnapshot(undefined);
       setAccuracy(undefined);
     };
   }, [map, navigating]);
 
+  /** The fix at the tap, at most a minute old. */
+  function inspectPosition() {
+    const fix = lastPosition();
+    if (fix && Date.now() - fix.at <= FIX_MAX_AGE_MS) {
+      setSnapshot(fix.lngLat);
+      return;
+    }
+    // Browsers may send no position while the device doesn't move (nav/gps.ts): ask for one.
+    setSnapshot("locating");
+    // A dialog closed in the meantime stays closed.
+    const settle = (at: LngLat | "stale") => setSnapshot((now) => (now === "locating" ? at : now));
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => settle([coords.longitude, coords.latitude]),
+      () => settle("stale"),
+      { enableHighAccuracy: true, maximumAge: FIX_MAX_AGE_MS, timeout: 10_000 },
+    );
+  }
+
   return (
     <div className={`map-controls${layersOpen ? " layers-open" : ""}`}>
+      {dot && accuracy !== undefined && !measure && picking === undefined && view !== "addPlace"
+        ? createPortal(
+            <button
+              type="button"
+              className="location-dot-button"
+              aria-label={t("myLocation")}
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                // Consume the tap before MapLibre picks a label or drops a pin underneath.
+                event.stopPropagation();
+                inspectPosition();
+              }}
+            />,
+            dot,
+          )
+        : null}
+      {snapshot ? <LocationDialog at={snapshot} onClose={() => setSnapshot(undefined)} /> : null}
       {layersOpen ? (
         <LayersPanel onClose={closeLayers} tilted={tilted} onToggle3d={toggle3d} />
       ) : null}

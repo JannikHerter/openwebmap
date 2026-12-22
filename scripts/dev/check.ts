@@ -22,7 +22,11 @@ if (
   const common = ["packages", "scripts", "infra"];
   const checks = join(cacheDir(), "checks");
   const extra: Record<string, string[]> = {
-    "apps/web": ["apps/android/app/src/main/assets/style", "apps/places/src"],
+    "apps/web": [
+      "apps/android/app/src/main/assets/style",
+      "apps/android/app/src/main/assets/offline/sprites",
+      "apps/places/src",
+    ],
     "apps/places": ["apps/web/src/map/basemap/palette.ts"],
   };
   for (const dir of ["packages", "apps"]) {

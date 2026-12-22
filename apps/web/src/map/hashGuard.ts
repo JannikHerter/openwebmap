@@ -50,16 +50,16 @@ function throttle(fn: () => void, ms: number): MapHash["_updateHash"] {
  * 300 ms later. A link opened in the tab (pasted into the address bar) and back/forward change
  * the URL first; MapLibre reads it only on `hashchange`, an event of its own. A write in
  * between, from a move that had just ended or the delayed one, put the old view back, and the
- * map stayed where it was: on a busy machine, where that event comes late, the e2e test
- * "Hamburg, not Aachen" kept showing Hamburg.
+ * map stayed where it was: on a busy machine, where that event comes late, an e2e test
+ * ("Hamburg, not Aachen") kept showing Hamburg.
  *
  * Now a write first looks whether the URL still holds the view written last. A different
  * view there is newer than the map's: it is left for its `hashchange`, which moves the map.
  */
 export function guardHashWrites(map: MapLibreMap): void {
   const hash = (map as unknown as { _hash?: Partial<MapHash> })._hash;
-  // no hash option, or a MapLibre whose handler changed: as it was (the smoke e2e test "a
-  // #map= link opened right after a move" notices)
+  // no hash option, or a MapLibre whose handler changed: as it was (the smoke e2e test
+  // "search finds a town …" notices)
   if (
     !hash?._updateHash ||
     !hash._updateHashUnthrottled ||

@@ -11,6 +11,8 @@ import java.util.zip.CRC32
 /** Replacing lost local bytes over mobile data needs a new offer. */
 internal class LocalBytesLost : IOException()
 
+internal const val COPY_BUFFER_BYTES = 256 * 1024
+
 /**
  * One standalone file. Write it in order, either from the old file (checking each part
  * against its checksum from installation) or from one HTTP request for the entire gap.
@@ -20,21 +22,47 @@ internal class AreaFile(
     name: String,
     layout: List<Long>,
     private val packed: Boolean,
-    sources: List<Map<AreaPart, CopyFrom>>,
+    sources: Iterable<Map<AreaPart, CopyFrom>>,
+    /** A region survives restarts. Keep its ordinary packed resume note up to date. */
+    private val onCheckpoint: (bytes: Long, wire: Long) -> Unit = { _, _ -> },
 ) {
     private val parts = parts(layout)
     private val tag = sha256("$name:${layout.joinToString(",")}")
     private val wire = parts.runningFold(0L) { at, part -> at + part.wire }
     private val bytes = parts.runningFold(0L) { at, part -> at + part.bytes }
-    private var copies = sources.map { copies(parts, it) }.maxByOrNull { run -> run.keys.sumOf { parts[it].wire } }.orEmpty()
+    private var copies = sources.asSequence().map { copies(parts, it) }.maxByOrNull { run -> run.keys.sumOf { parts[it].wire } }.orEmpty()
     val checksums = LongArray(parts.size)
 
     // Like a region's resume note, but only for the life of this download (the app
     // discards unfinished route areas on startup). Never resume inside a gzip member.
     private data class Mark(val bytes: Long = 0, val wire: Long = 0, val index: Int = 0, val crc: Long = 0)
-    private var saved = Mark()
+    private var start = Mark()
+    private var saved = start
     val done: Long get() = saved.bytes
+
+    /** The last download ended with an answer that wasn't the range asked for. */
+    var refused = false
+        private set
     val missing: Long get() = wire.last() - saved.wire - copies.keys.filter { it >= saved.index }.sumOf { parts[it].wire }
+
+    /**
+     * Continue a region from its ordinary on-disk checkpoint. Never index the
+     * unchecked prefix or copy a partial tile. If nothing can be saved, let the
+     * normal downloader resume it. Always get at least one tagged response.
+     */
+    fun resume(raw: Long, compressed: Long): Boolean {
+        val i = bytes.indexOfLast { it <= raw }
+        if (i !in parts.indices || compressed !in wire[i] until wire[i + 1] ||
+            (raw == bytes[i]) != (compressed == wire[i]) || (!packed && raw != compressed)
+        ) return false
+        val first = if (raw == bytes[i]) i else i + 1
+        copies = copies.filterKeys { it >= first }
+        if (copies.size == parts.size - i) copies = copies - parts.lastIndex
+        if (copies.isEmpty()) return false
+        start = Mark(raw, compressed, i)
+        saved = start
+        return true
+    }
 
     /** The old area may have been deleted while waiting for the user's answer. */
     fun dropMissingSource(): Boolean {
@@ -53,10 +81,11 @@ internal class AreaFile(
         progress: (Long) -> Unit,
     ): Boolean = RandomAccessFile(file, "rw").use { out ->
         val context = currentCoroutineContext()
-        val buffer = ByteArray(256 * 1024)
+        refused = false
+        val buffer = ByteArray(COPY_BUFFER_BYTES)
         val crc = CRC32()
-        var index = 0
-        var position = 0L
+        var index = start.index
+        var position = start.bytes
         var lastReport = saved.bytes
 
         fun check(data: ByteArray, offset: Int, length: Int) {
@@ -85,6 +114,7 @@ internal class AreaFile(
         try {
             if (out.length() < saved.bytes) throw LocalBytesLost()
             out.setLength(saved.bytes)
+            out.seek(start.bytes)
             while (position < saved.bytes) {
                 val n = minOf(saved.bytes - position, buffer.size.toLong()).toInt()
                 out.readFully(buffer, 0, n)
@@ -92,11 +122,12 @@ internal class AreaFile(
             }
             if (crc.value != saved.crc) throw LocalBytesLost()
         } catch (e: LocalBytesLost) {
-            saved = Mark()
+            saved = start
             throw e
         }
 
         fun checkpoint(at: Long) {
+            if (packed) onCheckpoint(position, at)
             saved = Mark(position, at, index, crc.value)
         }
 
@@ -110,7 +141,7 @@ internal class AreaFile(
                     while (position < end) {
                         val n = minOf(end - position, buffer.size.toLong()).toInt()
                         try {
-                            // All copies for this file come from a single previous area.
+                            // All copies for this file come from a single previous file.
                             val old = source ?: RandomAccessFile(copy.file, "r").also { source = it }
                             if (position == bytes[index]) old.seek(copy.offset)
                             old.readFully(buffer, 0, n)
@@ -133,21 +164,27 @@ internal class AreaFile(
                     override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
 
                     override fun write(b: ByteArray, off: Int, len: Int) {
-                        if (len > range.endBytes - position) throw IOException("long corridor range")
+                        if (len > range.endBytes - position) throw RangeRefused()
                         if (packed && (index != saved.index || len > bytes[index + 1] - position)) {
-                            throw IOException("gzip member crosses a tile boundary")
+                            throw RangeRefused() // a gzip member across a tile's end
                         }
                         check(b, off, len)
                         out.write(b, off, len)
                         if (!packed && position < range.endBytes) checkpoint(position)
                     }
                 }
-                val ok = service.downloadRange(path, server, range, sink) { raw, compressed ->
-                    if (raw != position || compressed < wire[index] ||
-                        (position == bytes[index] && compressed != wire[index]) ||
-                        (position > bytes[index] && compressed >= wire[index + 1])
-                    ) throw IOException("wrong tile boundary")
-                    if (position < range.endBytes) checkpoint(compressed)
+                val ok = try {
+                    service.downloadRange(path, server, range, sink) { raw, compressed ->
+                        // (a member that ends elsewhere than the layout's tile)
+                        if (raw != position || compressed < wire[index] ||
+                            (position == bytes[index] && compressed != wire[index]) ||
+                            (position > bytes[index] && compressed >= wire[index + 1])
+                        ) throw RangeRefused()
+                        if (position < range.endBytes) checkpoint(compressed)
+                    }
+                } catch (_: RangeRefused) {
+                    refused = true
+                    false
                 }
                 if (!ok || position != range.endBytes) return false
                 checkpoint(range.end)

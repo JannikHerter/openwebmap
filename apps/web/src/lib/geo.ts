@@ -157,9 +157,10 @@ export function pointAlong(
   line: LngLat[],
   cum: number[],
   meters: number,
+  fromIndex = 0,
 ): { point: LngLat; index: number } {
   if (meters <= 0) return { point: line[0] as LngLat, index: 0 };
-  for (let i = 1; i < line.length; i++) {
+  for (let i = fromIndex + 1; i < line.length; i++) {
     const c = cum[i] as number;
     if (c >= meters) {
       const prev = cum[i - 1] as number;

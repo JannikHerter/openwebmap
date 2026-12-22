@@ -4,7 +4,8 @@ The panels, search and controls are ordinary HTML with labels. The map is a WebG
 screen reader gets nothing from a canvas. This page covers how the web app makes the map itself
 usable without a mouse or without sight, why it was built this way, and what is still missing.
 Code: `apps/web/src/map/MapKeyboard.tsx` (DOM, events), `mapA11y.ts` (pure, unit-tested),
-`ui/ShortcutsDialog.tsx`; e2e in `apps/web/e2e/keyboard.e2e.ts`.
+`ui/ShortcutsDialog.tsx`; tests in `map/MapKeyboard.app.test.ts`, and one journey in a browser,
+`apps/web/e2e/keyboard.e2e.ts`.
 
 ## What the web app does
 
@@ -65,10 +66,11 @@ don't cover focus), 4.1.3 Status messages (summary in a live region), 3.3.2/3.3.
 
 ## Verifying
 
-- `pnpm --filter @openwebmap/web test:e2e -- e2e/keyboard.e2e.ts` (desktop + mobile): Tab to
-  the map, numbers open a card and a (mocked) traffic report, Escape returns to the map, Enter
-  and Shift+F10 at the centre, the summary after zooming, I, a number with nothing behind it,
-  ? and /, and that a mouse click still closes back to the search box without badges.
+- `pnpm exec vitest run --project @openwebmap/web MapKeyboard`: numbers open a card and a traffic
+  report, Escape returns to the map, Enter and Shift+F10 at the centre, the summary after
+  zooming, I, a number with nothing behind it, ? and /, and a mouse click.
+- `pnpm --filter @openwebmap/web test:e2e e2e/keyboard.e2e.ts`: Tab to the map and a drawn place
+  by its number in a real browser, and no badges after a mouse click.
 - axe-core (WCAG 2.2 AA + best practice) on the home view: production has 1 moderate finding
   ("region": the `h1`, scale bar and attribution outside landmarks). The branch has the same
   one, nothing new. Tab walk: every focused element shows a focus indicator.

@@ -169,6 +169,16 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
+    fun `pausing recent places on the phone also applies to a route already previewed in the car`() {
+        val screen = preview()
+        container.settings.update { it.copy(rememberRecent = false) }
+        screen.template().navigateAction!!.click()
+        idle()
+        assertEquals(RUDOLFPLATZ, container.navigation.state.value!!.waypoints.last())
+        assertTrue(container.places.places.value.recent.isEmpty())
+    }
+
+    @Test
     fun `a trip started while the host drives by itself is a simulated one`() {
         env.autoDrive = true
         val screen = preview()

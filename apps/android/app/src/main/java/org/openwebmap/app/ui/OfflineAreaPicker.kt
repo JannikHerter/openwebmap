@@ -55,6 +55,7 @@ import org.openwebmap.app.core.offline.MAX_AREA_CELLS
 import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.map.MapController
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -142,12 +143,13 @@ internal fun BoxScope.OfflineAreaPicker(vm: AppViewModel, ui: UiState, server: S
             PanelHeader(stringResource(R.string.offlinePickArea), onBack = { vm.back() })
             Text(stringResource(R.string.offlineBoxHint), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall)
             val b = box.bounds
-            val widthKm = distanceM(LngLat(b.west, box.center.lat), LngLat(b.east, box.center.lat))
-            val heightKm = distanceM(LngLat(box.center.lon, b.south), LngLat(box.center.lon, b.north))
-            Dimension(stringResource(R.string.offlineBoxWidth, (widthKm / 1000).roundToInt()), box.columns, box.rows) {
+            val locale = Locale.forLanguageTag(vm.strings.locale)
+            val widthM = distanceM(LngLat(b.west, box.center.lat), LngLat(b.east, box.center.lat))
+            val heightM = distanceM(LngLat(box.center.lon, b.south), LngLat(box.center.lon, b.north))
+            Dimension(stringResource(R.string.offlineBoxWidth, displayDistance(widthM, locale)), box.columns, box.rows) {
                 vm.selectOfflineBox(box.resize(columns = it))
             }
-            Dimension(stringResource(R.string.offlineBoxHeight, (heightKm / 1000).roundToInt()), box.rows, box.columns) {
+            Dimension(stringResource(R.string.offlineBoxHeight, displayDistance(heightM, locale)), box.rows, box.columns) {
                 vm.selectOfflineBox(box.resize(rows = it))
             }
             Text(

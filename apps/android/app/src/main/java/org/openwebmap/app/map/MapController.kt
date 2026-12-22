@@ -98,13 +98,7 @@ import org.maplibre.android.style.layers.PropertyFactory.visibility
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
-import org.openwebmap.app.core.geo.outlinesWithParts
-import org.openwebmap.app.core.geo.TileBuilding
 import org.maplibre.geojson.MultiPolygon
-import org.maplibre.geojson.Geometry
-import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionHeight
-import org.maplibre.android.style.layers.FillExtrusionLayer
-import java.util.concurrent.Executors
 import android.os.Looper
 import android.os.Handler
 import org.maplibre.geojson.FeatureCollection
@@ -134,14 +128,13 @@ import org.openwebmap.app.core.model.TrafficEventKind
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
-import kotlin.math.ln
-import kotlin.math.tan
 import kotlin.math.pow
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.tan
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts). */
 internal const val STYLE_ORIGIN = "https://owm.invalid"
@@ -170,7 +163,7 @@ internal const val STYLE_LANG = "name:xx"
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
 private const val LABELS_START_LAYER = "water_waterway_label"
-private const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
+internal const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
 private const val SRC_OVERLAYS = "owm-overlays"
 
 /** The street photos' coverage (Panoramax through the places service). */
@@ -187,7 +180,7 @@ private const val LAYER_CONTOUR_LINES = "owm-contour-lines"
 private const val LAYER_CONTOUR_LABELS = "owm-contour-labels"
 
 /** The basemap's vector source in our styles (its POIs are the landmarks at turns). */
-private const val SRC_BASEMAP = "protomaps"
+internal const val SRC_BASEMAP = "protomaps"
 private val INDOOR_LAYERS = listOf("owm-indoor-fill", "owm-indoor-line", "owm-indoor-labels")
 /** All floors' rooms, invisible: which floors are drawn where (web: INDOOR_HIT_LAYER). */
 private const val INDOOR_HIT_LAYER = "owm-indoor-hit"
@@ -219,6 +212,7 @@ private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
 private const val SRC_SKETCH = "owm-sketch"
 private const val SRC_ME = "owm-me"
+private const val LAYER_ME_DOT = "owm-me-dot"
 private const val SRC_RADAR = "owm-radar"
 private const val SRC_AIR = "owm-air"
 private const val LAYER_AIR = "owm-air-stations"
@@ -270,6 +264,7 @@ private val DRAGGABLE_ROLES = setOf("start", "stop", "destination")
 
 /** What a tap on the map hit. */
 sealed interface MapTap {
+    data object MyLocation : MapTap
     data class Event(val id: String) : MapTap
     data class AlternativeRoute(val index: Int) : MapTap
     /** `kind`: what the basemap says it is ("train_station", "cafe"), if it does. */
@@ -384,36 +379,28 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         archives.onChange(onArchiveChange)
     }
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val buildingParts = BuildingParts3d(map)
+
     /**
      * The map has drawn everything it has asked for, the tiles that came after the camera
      * stopped included (the MapView's "did become idle"): buildings with parts are looked for
-     * again (web: `trackBuildingParts`, on "idle" after new tiles).
+     * again while they stand up (web: `trackBuildingParts`, on "idle" after new tiles).
      */
-    fun onMapIdle() = scanBuildingParts()
-
-    // ---- 3D: outlines with building parts drawn flat (web: map/buildings3d.ts) --------------
-
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val partsWorker = Executors.newSingleThreadExecutor { Thread(it, "building-parts").apply { isDaemon = true } }
-    private var flatOutlines: Set<Long> = emptySet()
-    private var partsScan = 0
-    /** The tiles of the view at the last scan: the same tiles hold the same buildings (web: `stale`, new tiles). */
-    private var partsTiles: String? = null
-
-    /** The tiles in view at the map's zoom, as "z/x0-x1/y0-y1" (scanned again only when they change). */
-    private fun tilesInView(): String {
-        val z = floor(map.cameraPosition.zoom).toInt().coerceIn(0, 22)
-        val n = 1 shl z
-        val b = map.projection.visibleRegion.latLngBounds
-        fun x(lon: Double) = floor((lon + 180) / 360 * n).toInt().coerceIn(0, n - 1)
-        fun y(lat: Double): Int {
-            val r = Math.toRadians(lat.coerceIn(-85.0511, 85.0511))
-            return floor((1 - ln(tan(r) + 1 / cos(r)) / PI) / 2 * n).toInt().coerceIn(0, n - 1)
-        }
-        return "$z/${x(b.longitudeWest)}-${x(b.longitudeEast)}/${y(b.latitudeNorth)}-${y(b.latitudeSouth)}"
+    fun onMapIdle() {
+        // a newer style is loading: this one's layers can't be asked any more
+        if (buildingsShown && !styleLoading) buildingParts.onIdle(style ?: return)
     }
 
-    /** The map is going away (the scans stop, and their thread with them). */
+    /** The MapView's "did finish rendering a frame". */
+    fun onMapFrame(fully: Boolean) {
+        if (buildingsShown && !styleLoading) buildingParts.onFrame(style ?: return, fully)
+    }
+
+    /** The MapView's "will start rendering": MapLibre has a new renderer. */
+    fun onNewRenderer() = buildingParts.onNewRenderer(style.takeUnless { styleLoading })
+
+    /** The map is going away. */
     fun destroy() {
         archives.removeListener(onArchiveChange)
         scope.cancel()
@@ -422,56 +409,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         styleRequest++
         overlays.clear()
         style = null
-        partsScan++
-        partsWorker.shutdownNow()
-    }
-
-    /**
-     * Finds the outlines that have parts among the loaded buildings (off the main thread: tens of
-     * thousands in a city) and draws them flat, while the buildings stand up. The extrusion's
-     * height leaves out these ids.
-     */
-    private fun scanBuildingParts() {
-        val style = style ?: return
-        // a newer style is loading: this one's layers can't be asked any more
-        if (!tilted || !style.isFullyLoaded || styleLoading || partsWorker.isShutdown) return
-        // idle means the view's tiles are all there: with the same tiles as at the last scan
-        // there is nothing new (navigation goes idle about once a second)
-        val tiles = tilesInView()
-        if (tiles == partsTiles) return
-        partsTiles = tiles
-        val layer = style.getLayer(BUILDINGS_3D_LAYER) as? FillExtrusionLayer ?: return
-        if (zoom < layer.minZoom) return
-        val source = style.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return
-        val kinds = match(get("kind"), literal(false), stop("building", true), stop("building_part", true))
-        val features = source.querySourceFeatures(arrayOf("buildings"), kinds)
-        val scan = ++partsScan
-        partsWorker.execute {
-            val ids = outlinesWithParts(
-                features.map { f ->
-                    TileBuilding(f.id()?.toLongOrNull(), f.getStringProperty("kind") == "building_part", polygonsOf(f.geometry()))
-                },
-                Point::longitude,
-                Point::latitude,
-            )
-            mainHandler.post {
-                if (scan != partsScan || this.style !== style || styleLoading || !style.isFullyLoaded || ids == flatOutlines) return@post
-                flatOutlines = ids
-                val height = Expression.coalesce(get("height"), literal(8))
-                layer.setProperties(
-                    fillExtrusionHeight(
-                        if (ids.isEmpty()) height
-                        else Expression.switchCase(Expression.`in`(Expression.id(), literal(ids.map { it.toDouble() }.toTypedArray<Any>())), literal(0), height),
-                    ),
-                )
-            }
-        }
-    }
-
-    private fun polygonsOf(g: Geometry?): List<List<List<Point>>> = when (g) {
-        is Polygon -> listOf(g.coordinates())
-        is MultiPolygon -> g.coordinates()
-        else -> emptyList()
+        buildingParts.stop()
     }
 
     /**
@@ -495,6 +433,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         val request = ++styleRequest
         styleKey = key
         styleLoading = true
+        buildingParts.stop()
         styleKind = kind
         labelLanguage = language
         overlays.clear()
@@ -525,8 +464,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 // Both groups start hidden in every export.
                 backdropShown = false
                 buildingsShown = false
-                flatOutlines = emptySet()
-                partsTiles = null
+                buildingParts.onNewStyle()
                 addOverlays(loaded)
                 poisFilters = emptyMap()
                 poisFiltered = false
@@ -1197,7 +1135,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             ).withFilter(Expression.has("heading")),
         )
         puck.above(
-            CircleLayer("owm-me-dot", SRC_ME).withProperties(
+            CircleLayer(LAYER_ME_DOT, SRC_ME).withProperties(
                 circleColor("#2563eb"),
                 circleRadius(7f),
                 circleStrokeColor("#ffffff"),
@@ -1333,7 +1271,6 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         val features = ArrayList<Feature>()
         for (leg in transitLegs) {
             if (leg.shape.size < 2) continue
-            val ride = leg.kind == LegKind.TRANSIT
             // a drive (P+R, an Outing's) solid grey, a bike or scooter solid teal, walks dashed
             val color = when (leg.kind) {
                 LegKind.CAR -> "#475569"
@@ -1347,7 +1284,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                     addProperty("color", color)
                 },
             )
-            if (ride) {
+            // Mark the exact pickup and return points, including rides without station names.
+            if (leg.kind == LegKind.TRANSIT || leg.kind == LegKind.RENTAL) {
                 for (stop in listOf(leg.from, leg.to)) {
                     features += Feature.fromGeometry(
                         Point.fromLngLat(stop.lngLat.lon, stop.lngLat.lat),
@@ -1538,6 +1476,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         val tilted = map.cameraPosition.tilt > TILT_3D
         if (tilted == buildingsShown) return
         buildingsShown = tilted
+        if (!tilted) buildingParts.stop()
         style.getLayer(BUILDINGS_3D_LAYER)?.setProperties(visibility(if (tilted) Property.VISIBLE else Property.NONE))
     }
 
@@ -1558,6 +1497,16 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      * left half under it.
      */
     private var intent: ((animate: Boolean) -> Unit)? = null
+
+    /** After browsing turns, restore the route fit (including a fit still animating) or the user's own view. */
+    fun saveView(): () -> Unit {
+        val previous = intent
+        val position = map.cameraPosition
+        return {
+            intent = previous
+            if (previous != null) previous(false) else move(CameraPosition.Builder(position), 0)
+        }
+    }
 
     /** The user moved the map by hand: the camera is theirs now. */
     fun onUserMoved() {
@@ -1750,6 +1699,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     fun hitTest(point: PointF): MapTap {
         val slop = 14 * context.resources.displayMetrics.density
         val box = RectF(point.x - slop, point.y - slop, point.x + slop, point.y + slop)
+        // A direct hit on the blue dot wins even over another marker.
+        if (me != null && map.queryRenderedFeatures(point, LAYER_ME_DOT).isNotEmpty()) return MapTap.MyLocation
         if (markers.isNotEmpty()) {
             map.queryRenderedFeatures(box, LAYER_MARKERS).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Marker(it) }
         }
@@ -1764,6 +1715,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         if (airStations != null) {
             map.queryRenderedFeatures(box, LAYER_AIR).firstOrNull()?.getStringProperty("id")?.let { return MapTap.Air(it) }
         }
+        // Allow a finger's imprecision without stealing taps on nearby interactive overlays.
+        if (me != null && map.queryRenderedFeatures(box, LAYER_ME_DOT).isNotEmpty()) return MapTap.MyLocation
         if (streetTiles != null && map.queryRenderedFeatures(box, LAYER_STREET_HIT, LAYER_STREET_PICTURES).isNotEmpty()) return MapTap.StreetPhoto
         for (f in map.queryRenderedFeatures(box, *POI_LAYERS)) {
             val at = f.geometry() as? Point ?: continue

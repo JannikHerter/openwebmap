@@ -1,16 +1,8 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
-import type { Place } from "../search/photon.ts";
 import type { CategoryId } from "../state.tsx";
 import { CATEGORIES } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
-
-/** The chips and page title need this before the nearby results load. */
-export function nearbyTitle(anchor: Place): string {
-  if (anchor.isMyLocation) return t("nearby");
-  const unresolvedPin = anchor.isPin && /^-?\d+\.\d+, -?\d+\.\d+$/.test(anchor.name);
-  return unresolvedPin ? t("nearbyPin") : t("nearbyPlace", { place: anchor.name });
-}
 
 /**
  * Horizontally scrollable chip row: a soft fade appears on the side(s) where more chips are
@@ -97,12 +89,15 @@ export function ScrollRow({ className, children }: { className: string; children
  */
 export function CategoryChips({
   onSelect,
+  onReach,
   selected,
   extra,
   leading,
   label,
 }: {
   onSelect: (category: CategoryId) => void;
+  /** The pointer or focus is on a chip: a tap may follow. */
+  onReach?: () => void;
   selected?: CategoryId[];
   /** Chips after / before the categories (e.g. traffic, "open now" filter). */
   extra?: ReactNode;
@@ -122,6 +117,8 @@ export function CategoryChips({
               type="button"
               className={`chip-button${active ? " active" : ""}`}
               {...(selected ? { "aria-pressed": active } : {})}
+              onPointerEnter={onReach}
+              onFocus={onReach}
               onClick={() => onSelect(c.id)}
             >
               <Icon name={c.icon} size={16} /> {t(c.label)}
