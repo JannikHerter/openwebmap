@@ -3,6 +3,7 @@ package org.openwebmap.app.ui
 import android.graphics.PointF
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 import org.openwebmap.app.map.WaypointHit
 import android.view.ViewConfiguration
 import android.view.MotionEvent
@@ -11,12 +12,14 @@ import android.os.SystemClock
 import android.annotation.SuppressLint
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -57,12 +60,37 @@ private class WaypointDrag {
 }
 
 /**
+ * How many frames a second the map may draw while it follows a drive by itself: every second refresh of
+ * a screen with 120 Hz or so. That halves the work on a long drive, and 60 even frames still look
+ * smooth. A finger on the map gets every frame, and a slower screen keeps its own rate (no limit: null).
+ */
+internal fun followingFrameLimit(refreshRate: Float, following: Boolean, touched: Boolean): Int? =
+    if (following && !touched && refreshRate >= 110f) (refreshRate / 2).roundToInt() else null
+
+/** Keeps the map view at [followingFrameLimit]. */
+private class FrameLimit {
+    var following = false
+    var touched = false
+    private var limit: Int? = null
+
+    fun apply(view: MapView) {
+        // (without a screen yet: MapSurface asks again once the view is attached)
+        val display = view.display ?: return
+        val next = followingFrameLimit(display.refreshRate, following, touched)
+        if (next == limit) return
+        limit = next
+        view.setMaximumFps(next ?: Int.MAX_VALUE)
+    }
+}
+
+/**
  * The MapLibre map as a composable. The view follows the activity's lifecycle (its renderer
  * stops while the app is in the background) and is destroyed with the composition.
+ * [followingDrive]: the camera follows a trip by itself, see [followingFrameLimit].
  */
 @SuppressLint("ClickableViewAccessibility") // moving a pin is a shortcut: the directions panel edits the same stops
 @Composable
-fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
+fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive: Boolean = false) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val current = rememberUpdatedState(events)
@@ -71,6 +99,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
     // the controller once the map is there: its POIs name landmarks at turns while it is
     val shown = remember { arrayOfNulls<MapController>(1) }
     val drag = remember { WaypointDrag() }
+    val frames = remember { FrameLimit() }
     val mapView = remember {
         startMapLibre(context, container.mapHttp)
         MapView(context).apply {
@@ -120,6 +149,11 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                 val tap = map.gesturesManager.multiFingerTapGestureDetector
                 val landed = PointF()
                 setOnTouchListener { _, e ->
+                    when (e.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> frames.touched = true
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> frames.touched = false
+                    }
+                    frames.apply(this)
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                         scale.spanSinceStartThreshold = initialSpan
                         tap.isEnabled = true
@@ -168,6 +202,10 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                 current.value.onReady(controller)
             }
         }
+    }
+    LaunchedEffect(mapView, followingDrive) {
+        frames.following = followingDrive
+        mapView.doOnAttach { frames.apply(mapView) }
     }
     DisposableEffect(lifecycle, mapView) {
         var started = false

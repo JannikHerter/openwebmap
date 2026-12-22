@@ -1,0 +1,731 @@
+Android: a frame limit with even steps
+
+`setMaximumFps` let the render thread sleep after each frame. The next frame's camera was computed before
+that sleep and at no fixed time, so with 60 of a screen's 120 frames a second the map moved in uneven steps:
+every fourth frame was off by a refresh or more on a Galaxy A52s (maplibre/maplibre-native#4617).
+
+Now the frames follow the screen's refreshes (Choreographer), every second one for 60 of 120:
+
+- The map hears that a frame is finished with the next such refresh, so it moves the camera on and asks for
+  the next frame then. The camera is the one of the refresh's own time, not of the moment the code runs.
+- A frame that takes longer than the interval doesn't stop the next one: that waits behind it.
+- Each frame names the time it is to be shown (VK_GOOGLE_display_timing, where the driver has it), always
+  the same time after its refresh: two intervals and one refresh, 42 ms for 60 of 120. A frame that was
+  drawn faster than the others then doesn't appear earlier.
+
+Without a limit, or with one the screen doesn't exceed, frames are made and shown as before. OpenGL gets the
+even steps, but not the fixed time.
+
+diff --git a/include/mln/renderer/renderer_frontend.hpp b/include/mln/renderer/renderer_frontend.hpp
+index 50b459d..4b19bae 100644
+--- a/include/mln/renderer/renderer_frontend.hpp
++++ b/include/mln/renderer/renderer_frontend.hpp
+@@ -1,9 +1,11 @@
+ #pragma once
+ 
+ #include <memory>
++#include <optional>
+ 
+ #include <mln/gfx/drawable.hpp>
+ #include <mln/actor/scheduler.hpp>
++#include <mln/util/chrono.hpp>
+ 
+ namespace mln {
+ 
+@@ -31,6 +33,10 @@ public:
+ 
+     virtual const TaggedScheduler& getThreadPool() const = 0;
+ 
++    /// The time the frame being prepared stands for, if the platform paces the
++    /// frames itself. Without one it is the moment of the update.
++    virtual std::optional<TimePoint> getPacedFrameTime() const { return std::nullopt; }
++
+ protected:
+ };
+ 
+diff --git a/include/mln/vulkan/renderable_resource.hpp b/include/mln/vulkan/renderable_resource.hpp
+index bd815aa..898a5b0 100644
+--- a/include/mln/vulkan/renderable_resource.hpp
++++ b/include/mln/vulkan/renderable_resource.hpp
+@@ -69,6 +69,11 @@ public:
+ 
+     const vk::UniqueSurfaceKHR& getPlatformSurface() const { return surface; }
+     const vk::UniqueSwapchainKHR& getSwapchain() const { return swapchain; }
++
++    /// The following frames aren't shown before this time (nanoseconds, monotonic clock).
++    /// 0: as soon as they are ready. Needs VK_GOOGLE_display_timing, ignored without it.
++    void setPresentTime(uint64_t time) { presentTime = time; }
++    uint64_t getPresentTime() const { return presentTime; }
+     const vk::UniqueFramebuffer& getFramebuffer() const override { return swapchainFramebuffers[acquiredImageIndex]; }
+     vk::Format getColorFormat() const { return colorFormat; }
+ 
+@@ -100,6 +105,7 @@ protected:
+     vk::UniqueSurfaceKHR surface;
+     vk::UniqueSwapchainKHR swapchain;
+     vk::PresentModeKHR presentMode;
++    uint64_t presentTime = 0;
+ 
+     vk::SurfaceCapabilitiesKHR capabilities;
+ 
+diff --git a/include/mln/vulkan/renderer_backend.hpp b/include/mln/vulkan/renderer_backend.hpp
+index 81491d2..1c343a3 100644
+--- a/include/mln/vulkan/renderer_backend.hpp
++++ b/include/mln/vulkan/renderer_backend.hpp
+@@ -59,6 +59,7 @@ public:
+     const vk::PhysicalDeviceFeatures& getDeviceFeatures() const { return physicalDeviceFeatures; }
+     int32_t getGraphicsQueueIndex() const { return graphicsQueueIndex; }
+     int32_t getPresentQueueIndex() const { return presentQueueIndex; }
++    bool hasDisplayTiming() const { return displayTiming; }
+ 
+     ShaderCache& getShaderCache() { return shaderCache; }
+     const vk::UniquePipelineCache& getPipelineCache() const { return pipelineCache; }
+@@ -124,6 +125,7 @@ protected:
+ 
+     int32_t graphicsQueueIndex = -1;
+     int32_t presentQueueIndex = -1;
++    bool displayTiming = false;
+ 
+     vk::Queue graphicsQueue;
+     vk::Queue presentQueue;
+diff --git a/platform/android/MapLibreAndroid/src/cpp/android_renderer_backend.hpp b/platform/android/MapLibreAndroid/src/cpp/android_renderer_backend.hpp
+index fba65c7..6121223 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/android_renderer_backend.hpp
++++ b/platform/android/MapLibreAndroid/src/cpp/android_renderer_backend.hpp
+@@ -34,6 +34,9 @@ public:
+     virtual void enableFramebufferRead(bool value) {}
+     virtual PremultipliedImage readFramebuffer();
+ 
++    // The following frames aren't shown before this time (nanoseconds, monotonic clock), 0: at once
++    virtual void setPresentTime(uint64_t) {}
++
+     gfx::Renderable::SwapBehaviour getSwapBehavior() const { return swapBehaviour; }
+     virtual void setSwapBehavior(gfx::Renderable::SwapBehaviour swapBehaviour);
+ 
+diff --git a/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.cpp b/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.cpp
+index 802e16f..9700cb4 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.cpp
++++ b/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.cpp
+@@ -4,6 +4,7 @@
+ #include <mln/actor/scheduler.hpp>
+ #include <mln/renderer/renderer.hpp>
+ #include <mln/renderer/renderer_observer.hpp>
++#include <mln/renderer/update_parameters.hpp>
+ #include <mln/util/async_task.hpp>
+ #include <mln/util/geojson.hpp>
+ #include <mln/util/instrumentation.hpp>
+@@ -37,9 +38,12 @@ T getOrDefault(std::future<T> future, const char* function) {
+ // Delegate RendererObserver on the given RunLoop
+ class ForwardingRendererObserver : public RendererObserver {
+ public:
+-    ForwardingRendererObserver(util::RunLoop& mapRunLoop, RendererObserver& delegate_)
++    ForwardingRendererObserver(util::RunLoop& mapRunLoop,
++                               RendererObserver& delegate_,
++                               AndroidRendererFrontend& frontend_)
+         : mailbox(std::make_shared<Mailbox>(mapRunLoop)),
+-          delegate(delegate_, mailbox) {}
++          delegate(delegate_, mailbox),
++          frontend(frontend_, mailbox) {}
+ 
+     ~ForwardingRendererObserver() override { mailbox->close(); }
+ 
+@@ -55,9 +59,11 @@ public:
+                                    bool repaintNeeded,
+                                    bool placementChanged,
+                                    std::shared_ptr<gfx::RenderingStats> stats) override {
+-        void (RendererObserver::*f)(RenderMode, bool, bool, std::shared_ptr<gfx::RenderingStats>) =
+-            &RendererObserver::onDidFinishRenderingFrame;
+-        delegate.invoke(f, mode, repaintNeeded, placementChanged, std::move(stats));
++        frontend.invoke(&AndroidRendererFrontend::onDidFinishRenderingFrame,
++                        mode,
++                        repaintNeeded,
++                        placementChanged,
++                        std::move(stats));
+     }
+ 
+     void onDidFinishRenderingMap() override { delegate.invoke(&RendererObserver::onDidFinishRenderingMap); }
+@@ -113,6 +119,7 @@ public:
+ private:
+     std::shared_ptr<Mailbox> mailbox;
+     ActorRef<RendererObserver> delegate;
++    ActorRef<AndroidRendererFrontend> frontend;
+ };
+ 
+ AndroidRendererFrontend::AndroidRendererFrontend(Private,
+@@ -138,8 +145,7 @@ void AndroidRendererFrontend::init(jni::JNIEnv& env, const jni::Object<MapRender
+                     android::UniqueEnv _env = android::AttachEnv();
+                     auto mapRendererRef = weakMapRenderer->get(*_env);
+                     if (mapRendererRef) {
+-                        self->mapRenderer.update(std::move(self->updateParams));
+-                        self->mapRenderer.requestRender(*_env, mapRendererRef);
++                        self->flushUpdate(*_env, mapRendererRef);
+                     }
+                 } catch (const std::exception& exception) {
+                     Log::Error(Event::Android,
+@@ -151,21 +157,102 @@ void AndroidRendererFrontend::init(jni::JNIEnv& env, const jni::Object<MapRender
+ 
+ AndroidRendererFrontend::~AndroidRendererFrontend() = default;
+ 
++void AndroidRendererFrontend::flushUpdate(jni::JNIEnv& env, jni::Local<jni::Object<MapRenderer>>& mapRendererRef) {
++    // a tick may have sent it already
++    if (updateParams) {
++        mapRenderer.update(std::move(updateParams));
++        updateParams.reset();
++        mapRenderer.requestRender(env, mapRendererRef);
++    }
++}
++
++void AndroidRendererFrontend::onDidFinishRenderingFrame(RendererObserver::RenderMode mode,
++                                                        bool repaintNeeded,
++                                                        bool placementChanged,
++                                                        std::shared_ptr<gfx::RenderingStats> stats) {
++    drawing = false;
++    overlapping = false;
++    if (finishedFrame) {
++        // two frames within one interval: the map hears of both at once
++        repaintNeeded |= finishedFrame->repaintNeeded;
++        placementChanged |= finishedFrame->placementChanged;
++    }
++    finishedFrame = FinishedFrame{mode, repaintNeeded, placementChanged, std::move(stats)};
++    if (mapRenderer.getFrameInterval() > Duration::zero()) {
++        requestTick();
++    } else {
++        deliverFinishedFrame();
++    }
++}
++
++void AndroidRendererFrontend::deliverFinishedFrame() {
++    if (observer && finishedFrame) {
++        auto frame = std::move(*finishedFrame);
++        finishedFrame.reset();
++        observer->onDidFinishRenderingFrame(
++            frame.mode, frame.repaintNeeded, frame.placementChanged, std::move(frame.stats));
++    }
++}
++
++void AndroidRendererFrontend::requestTick() {
++    if (!tickRequested) {
++        tickRequested = true;
++        mapRenderer.requestFrameTick(lastTick + mapRenderer.getFrameInterval() - Clock::now());
++    }
++}
++
++void AndroidRendererFrontend::onTick(TimePoint time) {
++    tickRequested = false;
++    lastTick = time;
++    frameTime = time;
++    const bool updateRequested = static_cast<bool>(updateParams);
++    if (finishedFrame) {
++        deliverFinishedFrame();
++    } else if (drawing && !overlapping && observer) {
++        // The last frame takes longer than the interval. The next one waits behind it, so that a single
++        // slow frame doesn't delay those after it.
++        overlapping = true;
++        observer->onInvalidate();
++    }
++    if (updateRequested && updateParams && updateParams->timePoint != time && observer) {
++        // asked for between two ticks: the camera has moved on since
++        observer->onInvalidate();
++    }
++    frameTime.reset();
++
++    if (updateParams) {
++        drawing = true;
++        updateAsyncTask->send();
++        if (mapRenderer.getFrameInterval() > Duration::zero()) {
++            requestTick();
++        }
++    }
++}
++
+ void AndroidRendererFrontend::reset() {
++    mapRenderer.setFrameTick(nullptr);
++    observer = nullptr;
+     mapRenderer.reset();
+ }
+ 
+-void AndroidRendererFrontend::setObserver(RendererObserver& observer) {
++void AndroidRendererFrontend::setObserver(RendererObserver& observer_) {
+     assert(util::RunLoop::Get());
+     // Don't call the Renderer directly, but use MapRenderer#setObserver to make sure
+     // the Renderer may be re-initialised without losing the RendererObserver reference.
+-    mapRenderer.setObserver(std::make_unique<ForwardingRendererObserver>(*mapRunLoop, observer));
++    observer = &observer_;
++    mapRenderer.setFrameTick([this](TimePoint time) { onTick(time); });
++    mapRenderer.setObserver(std::make_unique<ForwardingRendererObserver>(*mapRunLoop, observer_, *this));
+ }
+ 
+ void AndroidRendererFrontend::update(std::shared_ptr<UpdateParameters> params) {
+     MLN_TRACE_FUNC();
+     updateParams = std::move(params);
+-    updateAsyncTask->send();
++    if (mapRenderer.getFrameInterval() > Duration::zero()) {
++        // inside a tick it is sent at the tick's end
++        if (!frameTime) requestTick();
++    } else {
++        updateAsyncTask->send();
++    }
+ }
+ 
+ const TaggedScheduler& AndroidRendererFrontend::getThreadPool() const {
+diff --git a/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.hpp b/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.hpp
+index 62b4286..dcb7bf6 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.hpp
++++ b/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.hpp
+@@ -3,6 +3,7 @@
+ #include <mln/actor/actor.hpp>
+ #include <mln/annotation/annotation.hpp>
+ #include <mln/renderer/renderer_frontend.hpp>
++#include <mln/renderer/renderer_observer.hpp>
+ #include <mln/util/geo.hpp>
+ #include <mln/util/run_loop.hpp>
+ 
+@@ -47,6 +48,14 @@ public:
+     void update(std::shared_ptr<UpdateParameters>) override;
+ 
+     const TaggedScheduler& getThreadPool() const override;
++    std::optional<TimePoint> getPacedFrameTime() const override { return frameTime; }
++
++    // A frame was drawn. With a frame limit the map hears about it with the next tick: it then moves
++    // the camera on and asks for the next frame.
++    void onDidFinishRenderingFrame(RendererObserver::RenderMode,
++                                   bool repaintNeeded,
++                                   bool placementChanged,
++                                   std::shared_ptr<gfx::RenderingStats>);
+ 
+     // Feature querying
+     std::vector<Feature> queryRenderedFeatures(const ScreenCoordinate&, const RenderedQueryOptions&) const;
+@@ -79,6 +88,28 @@ public:
+     void reduceMemoryUse();
+ 
+ private:
++    void requestTick();
++    void deliverFinishedFrame();
++    void onTick(TimePoint);
++    void flushUpdate(jni::JNIEnv&, jni::Local<jni::Object<MapRenderer>>&);
++
++    struct FinishedFrame {
++        RendererObserver::RenderMode mode;
++        bool repaintNeeded;
++        bool placementChanged;
++        std::shared_ptr<gfx::RenderingStats> stats;
++    };
++
++    RendererObserver* observer = nullptr;
++    std::optional<FinishedFrame> finishedFrame;
++    std::optional<TimePoint> frameTime;
++    TimePoint lastTick;
++    bool tickRequested = false;
++    // the frame of the last tick is still being drawn
++    bool drawing = false;
++    // and another one waits behind it
++    bool overlapping = false;
++
+     MapRenderer& mapRenderer;
+     util::RunLoop* mapRunLoop;
+     std::unique_ptr<util::AsyncTask> updateAsyncTask;
+diff --git a/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.cpp b/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.cpp
+index c7e41b8..1b551b5 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.cpp
++++ b/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.cpp
+@@ -100,6 +100,12 @@ void AndroidVulkanRendererBackend::enableFramebufferRead(bool) {
+     getResource<AndroidVulkanRenderableResource>().queueSurfaceRead();
+ }
+ 
++void AndroidVulkanRendererBackend::setPresentTime(uint64_t time) {
++    if (hasResource()) {
++        getResource<AndroidVulkanRenderableResource>().setPresentTime(time);
++    }
++}
++
+ PremultipliedImage AndroidVulkanRendererBackend::readFramebuffer() {
+     MBGL_VERIFY_THREAD(tid);
+ 
+diff --git a/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.hpp b/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.hpp
+index 23e0e27..4978df8 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.hpp
++++ b/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.hpp
+@@ -24,6 +24,7 @@ public:
+     void resizeFramebuffer(int width, int height) override;
+     void enableFramebufferRead(bool value) override;
+     PremultipliedImage readFramebuffer() override;
++    void setPresentTime(uint64_t time) override;
+ 
+     // mln::gfx::RendererBackend implementation
+ public:
+diff --git a/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp b/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
+index 6fc93a9..35c8975 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
++++ b/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
+@@ -2,10 +2,12 @@
+ 
+ #include <mln/gfx/backend_scope.hpp>
+ #include <mln/renderer/renderer.hpp>
++#include <mln/renderer/update_parameters.hpp>
+ #include <mln/util/instrumentation.hpp>
+ #include <mln/util/logging.hpp>
+ #include <mln/util/run_loop.hpp>
+ 
++#include <algorithm>
+ #include <string>
+ #include <android/native_window_jni.h>
+ 
+@@ -208,6 +210,30 @@ void MapRenderer::setObserver(std::shared_ptr<RendererObserver> _rendererObserve
+     }
+ }
+ 
++void MapRenderer::requestFrameTick(Duration delay) {
++    try {
++        android::UniqueEnv _env = android::AttachEnv();
++        static auto& javaClass = jni::Class<MapRenderer>::Singleton(*_env);
++        static auto method = javaClass.GetMethod<void(jni::jlong)>(*_env, "requestFrameTick");
++        if (auto weakReference = javaPeer.get(*_env)) {
++            weakReference.Call(*_env, method, jni::jlong(std::chrono::nanoseconds(delay).count()));
++        }
++    } catch (const std::exception& exception) {
++        Log::Error(Event::Android, std::string("MapRenderer::requestFrameTick failed: ") + exception.what());
++    }
++}
++
++void MapRenderer::setFrameInterval(JNIEnv&, jlong interval, jlong refreshPeriod_) {
++    frameInterval = std::chrono::duration_cast<Duration>(std::chrono::nanoseconds(interval)).count();
++    refreshPeriod = std::chrono::duration_cast<Duration>(std::chrono::nanoseconds(refreshPeriod_)).count();
++}
++
++void MapRenderer::onFrameTick(JNIEnv&, jlong frameTimeNanos) {
++    if (frameTick) {
++        frameTick(TimePoint(std::chrono::duration_cast<Duration>(std::chrono::nanoseconds(frameTimeNanos))));
++    }
++}
++
+ void MapRenderer::requestSnapshot(SnapshotCallback callback) {
+     auto self = ActorRef<MapRenderer>(*this, mailboxData.getMailbox());
+     self.invoke(
+@@ -285,6 +311,15 @@ void MapRenderer::render(JNIEnv&) {
+         framebufferSizeChanged = false;
+     }
+ 
++    // A paced frame is shown a fixed time after the refresh its camera belongs to, however long it takes to
++    // draw: two intervals (at most four refreshes) and one refresh later. Naming a time half a refresh before
++    // that one makes sure of it.
++    const Duration interval = getFrameInterval();
++    const Duration period(refreshPeriod.load());
++    const TimePoint presentTime = params->timePoint + std::min(2 * interval, 4 * period) + period - period / 2;
++    backend->setPresentTime(
++        interval > Duration::zero() ? std::chrono::nanoseconds(presentTime.time_since_epoch()).count() : 0);
++
+     renderer->render(params);
+ 
+     // Deliver the snapshot if requested
+@@ -412,7 +447,9 @@ void MapRenderer::registerNative(jni::JNIEnv& env) {
+         METHOD(&MapRenderer::onSurfaceCreated, "nativeOnSurfaceCreated"),
+         METHOD(&MapRenderer::onSurfaceChanged, "nativeOnSurfaceChanged"),
+         METHOD(&MapRenderer::onSurfaceDestroyed, "nativeOnSurfaceDestroyed"),
+-        METHOD(&MapRenderer::setSwapBehaviorFlush, "nativeSetSwapBehaviorFlush"));
++        METHOD(&MapRenderer::setSwapBehaviorFlush, "nativeSetSwapBehaviorFlush"),
++        METHOD(&MapRenderer::setFrameInterval, "nativeSetFrameInterval"),
++        METHOD(&MapRenderer::onFrameTick, "nativeOnFrameTick"));
+ }
+ 
+ MapRenderer& MapRenderer::getNativePeer(JNIEnv& env, const jni::Object<MapRenderer>& jObject) {
+diff --git a/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp b/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
+index 94c78e6..33fa2a9 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
++++ b/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
+@@ -2,6 +2,7 @@
+ 
+ #include <mln/actor/actor_ref.hpp>
+ #include <mln/actor/scheduler.hpp>
++#include <mln/util/chrono.hpp>
+ #include <mln/util/image.hpp>
+ 
+ #include <memory>
+@@ -83,6 +84,12 @@ public:
+     // Wait for the queue to be empty
+     void waitForEmpty(const util::SimpleIdentity tag) override;
+ 
++    // Frame limit (main thread, except for the interval). While it isn't zero, the frontend asks for
++    // a tick, which comes with a refresh of the screen at least `delay` from now.
++    Duration getFrameInterval() const { return Duration(frameInterval.load()); }
++    void setFrameTick(std::function<void(TimePoint)> tick) { frameTick = std::move(tick); }
++    void requestFrameTick(Duration delay);
++
+     void requestRender();
+     void requestRender(JNIEnv&, jni::Local<jni::Object<MapRenderer>>&);
+ 
+@@ -136,6 +143,9 @@ private:
+ 
+     void setSwapBehaviorFlush(JNIEnv&, jboolean flush);
+ 
++    void setFrameInterval(JNIEnv&, jlong interval, jlong refreshPeriod);
++    void onFrameTick(JNIEnv&, jlong frameTimeNanos);
++
+ private:
+     jni::WeakReference<jni::Object<MapRenderer>, jni::EnvAttachingDeleter> javaPeer;
+ 
+@@ -160,6 +170,10 @@ private:
+ 
+     std::atomic<bool> destroyed{false};
+ 
++    std::atomic<Duration::rep> frameInterval{0};
++    std::atomic<Duration::rep> refreshPeriod{0};
++    std::function<void(TimePoint)> frameTick;
++
+     std::unique_ptr<SnapshotCallback> snapshotCallback;
+ 
+     bool framebufferSizeChanged = false;
+diff --git a/platform/android/MapLibreAndroid/src/main/java/org/maplibre/android/maps/renderer/MapRenderer.java b/platform/android/MapLibreAndroid/src/main/java/org/maplibre/android/maps/renderer/MapRenderer.java
+index 2fddd19..e5a1ef4 100644
+--- a/platform/android/MapLibreAndroid/src/main/java/org/maplibre/android/maps/renderer/MapRenderer.java
++++ b/platform/android/MapLibreAndroid/src/main/java/org/maplibre/android/maps/renderer/MapRenderer.java
+@@ -1,6 +1,8 @@
+ package org.maplibre.android.maps.renderer;
+ 
+ import android.content.Context;
++import android.view.Choreographer;
++import android.view.Display;
+ import android.view.Surface;
+ import android.view.TextureView;
+ import android.view.View;
+@@ -51,7 +53,9 @@ public abstract class MapRenderer implements MapRendererScheduler {
+ 
+   // Holds the pointer to the native peer after initialization
+   private long nativePtr = 0;
+-  private double expectedRenderTime = 0;
++  private long refreshPeriod = 0;
++  private long earliestTick = 0;
++  private final Choreographer.FrameCallback frameTick = this::onFrameTick;
+   private MapLibreMap.OnFpsChangedListener onFpsChangedListener;
+ 
+   public static MapRenderer create(MapLibreMapOptions options, @NonNull Context context, Runnable initCallback) {
+@@ -130,20 +134,11 @@ public abstract class MapRenderer implements MapRendererScheduler {
+ 
+   @CallSuper
+   protected void onDrawFrame() {
+-    long startTime = System.nanoTime();
+     try {
+       nativeRender();
+     } catch (java.lang.Error error) {
+       Logger.e(TAG, error.getMessage());
+     }
+-    long renderTime = System.nanoTime() - startTime;
+-    if (renderTime < expectedRenderTime) {
+-      try {
+-        Thread.sleep((long) ((expectedRenderTime - renderTime) / 1E6));
+-      } catch (InterruptedException ex) {
+-        Logger.e(TAG, ex.getMessage());
+-      }
+-    }
+     if (onFpsChangedListener != null) {
+       updateFps();
+     }
+@@ -188,6 +183,28 @@ public abstract class MapRenderer implements MapRendererScheduler {
+ 
+   private native void nativeSetSwapBehaviorFlush(boolean flush);
+ 
++  private native void nativeSetFrameInterval(long interval, long refreshPeriod);
++
++  private native void nativeOnFrameTick(long frameTimeNanos);
++
++  /**
++   * Called from the native peer on the main thread, while the frame rate is limited: the next frame is prepared
++   * with the first refresh of the screen after the delay.
++   */
++  private void requestFrameTick(long delayNanos) {
++    earliestTick = System.nanoTime() + delayNanos;
++    Choreographer.getInstance().postFrameCallback(frameTick);
++  }
++
++  private void onFrameTick(long frameTimeNanos) {
++    // the times of the refreshes vary a little
++    if (frameTimeNanos < earliestTick - refreshPeriod / 2) {
++      Choreographer.getInstance().postFrameCallback(frameTick);
++    } else {
++      nativeOnFrameTick(frameTimeNanos);
++    }
++  }
++
+   private long timeElapsed;
+ 
+   private void updateFps() {
+@@ -202,6 +219,10 @@ public abstract class MapRenderer implements MapRendererScheduler {
+   /**
+    * The max frame rate at which this render is rendered,
+    * but it can't excess the ability of device hardware.
++   * <p>
++   * The frames follow the refreshes of the screen: 60 on a screen with 120 Hz is every second one, on one with
++   * 90 Hz too (45). A limit the screen can't exceed anyway changes nothing. Must be called on the main thread, once
++   * the view is attached.
+    *
+    * @param maximumFps Can be set to arbitrary integer values.
+    */
+@@ -210,6 +231,11 @@ public abstract class MapRenderer implements MapRendererScheduler {
+       // Not valid, just return
+       return;
+     }
+-    expectedRenderTime = 1E9 / maximumFps;
++    Display display = getView().getDisplay();
++    float refreshRate = display != null ? display.getRefreshRate() : 60;
++    // every n-th refresh (a screen's 60 Hz can be 60.0001)
++    int n = (int) Math.ceil(refreshRate / maximumFps - 0.05);
++    refreshPeriod = (long) (1E9 / refreshRate);
++    nativeSetFrameInterval(n > 1 ? n * refreshPeriod : 0, refreshPeriod);
+   }
+ }
+diff --git a/src/mln/map/map_impl.cpp b/src/mln/map/map_impl.cpp
+index 2cdeab0..42d5f08 100644
+--- a/src/mln/map/map_impl.cpp
++++ b/src/mln/map/map_impl.cpp
+@@ -110,7 +110,9 @@ void Map::Impl::onUpdate() {
+         return;
+     }
+ 
+-    TimePoint timePoint = mode == MapMode::Continuous ? Clock::now() : Clock::time_point::max();
++    const TimePoint timePoint = mode == MapMode::Continuous
++                                    ? rendererFrontend.getPacedFrameTime().value_or(Clock::now())
++                                    : Clock::time_point::max();
+ 
+     transform.updateTransitions(timePoint);
+ 
+diff --git a/src/mln/map/transform.cpp b/src/mln/map/transform.cpp
+index c05acb1..2a4e4ef 100644
+--- a/src/mln/map/transform.cpp
++++ b/src/mln/map/transform.cpp
+@@ -611,7 +611,9 @@ void Transform::startTransition(const CameraOptions& camera,
+     transitionDuration = duration;
+ 
+     transitionFrameFn = [isAnimated, animation, frame, anchor, anchorLatLng, this](const TimePoint now) {
+-        float t = isAnimated ? (std::chrono::duration<float>(now - transitionStart) / transitionDuration) : 1.0f;
++        // a paced frame's time can lie shortly before the start
++        float t = isAnimated ? std::max(0.0f, std::chrono::duration<float>(now - transitionStart) / transitionDuration)
++                             : 1.0f;
+         if (t >= 1.0) {
+             frame(1.0);
+         } else {
+diff --git a/src/mln/vulkan/context.cpp b/src/mln/vulkan/context.cpp
+index 211e100..8cd0b30 100644
+--- a/src/mln/vulkan/context.cpp
++++ b/src/mln/vulkan/context.cpp
+@@ -423,10 +423,16 @@ void Context::submitFrame() {
+     // present rendered frame
+     if (platformSurface) {
+         const auto acquiredImage = renderableResource.getAcquiredImageIndex();
+-        const auto presentInfo = vk::PresentInfoKHR()
+-                                     .setSwapchains(renderableResource.getSwapchain().get())
+-                                     .setWaitSemaphores(renderableResource.getPresentSemaphore())
+-                                     .setImageIndices(acquiredImage);
++        auto presentInfo = vk::PresentInfoKHR()
++                               .setSwapchains(renderableResource.getSwapchain().get())
++                               .setWaitSemaphores(renderableResource.getPresentSemaphore())
++                               .setImageIndices(acquiredImage);
++
++        const auto presentTime = vk::PresentTimeGOOGLE().setDesiredPresentTime(renderableResource.getPresentTime());
++        const auto presentTimes = vk::PresentTimesInfoGOOGLE().setTimes(presentTime);
++        if (presentTime.desiredPresentTime && backend.hasDisplayTiming()) {
++            presentInfo.setPNext(&presentTimes);
++        }
+ 
+         try {
+             const auto& presentQueue = backend.getPresentQueue();
+diff --git a/src/mln/vulkan/renderer_backend.cpp b/src/mln/vulkan/renderer_backend.cpp
+index d3d9062..4f99d1d 100644
+--- a/src/mln/vulkan/renderer_backend.cpp
++++ b/src/mln/vulkan/renderer_backend.cpp
+@@ -509,7 +509,7 @@ void RendererBackend::initAllocator() {
+ }
+ 
+ void RendererBackend::initDevice() {
+-    const auto& extensions = getDeviceExtensions();
++    auto extensions = getDeviceExtensions();
+     const auto& surface = getDefaultRenderable().getResource<SurfaceRenderableResource>().getPlatformSurface().get();
+ 
+     const auto& isPhysicalDeviceCompatible = [&](const vk::PhysicalDevice& candidate) -> bool {
+@@ -565,6 +565,15 @@ void RendererBackend::initDevice() {
+ 
+     pickPhysicalDevice();
+ 
++    // optional: lets a frame name the time it is to be shown
++    displayTiming = surface &&
++                    checkAvailability(physicalDevice.enumerateDeviceExtensionProperties(nullptr, dispatcher),
++                                      {VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME},
++                                      [](const vk::ExtensionProperties& value) { return value.extensionName.data(); });
++    if (displayTiming) {
++        extensions.push_back(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME);
++    }
++
+     std::vector<vk::DeviceQueueCreateInfo> queueCreateInfos;
+ 
+     float queuePriority = 1.0f;
+diff --git a/test/map/map.test.cpp b/test/map/map.test.cpp
+index 0d6b67a..5373526 100644
+--- a/test/map/map.test.cpp
++++ b/test/map/map.test.cpp
+@@ -2629,3 +2629,38 @@ TEST(Map, TileSelectionOptionsPublishUpdates) {
+     check(&Map::setTileLodZoomShift, &UpdateParameters::tileLodZoomShift, 1.0);
+     check(&Map::setTileLodMode, &UpdateParameters::tileLodMode, TileLodMode::Distance);
+ }
++
++TEST(Map, PacedFrameTime) {
++    util::RunLoop loop;
++    class Frontend final : public RendererFrontend {
++    public:
++        std::shared_ptr<UpdateParameters> parameters;
++        std::optional<TimePoint> frameTime;
++        TaggedScheduler scheduler{Scheduler::GetBackground(), {}};
++        void reset() override {}
++        void setObserver(RendererObserver&) override {}
++        void update(std::shared_ptr<UpdateParameters> value) override { parameters = std::move(value); }
++        const TaggedScheduler& getThreadPool() const override { return scheduler; }
++        std::optional<TimePoint> getPacedFrameTime() const override { return frameTime; }
++    } frontend;
++    StubMapObserver observer;
++    MapAdapter map{
++        frontend, observer, std::make_shared<StubFileSource>(), MapOptions().withMapMode(MapMode::Continuous)};
++    map.getStyle().loadJSON(R"({"version":8,"sources":{},"layers":[]})");
++
++    // the camera of a paced frame is the one of the time the platform names
++    frontend.frameTime = Clock::now() + Milliseconds(500);
++    AnimationOptions animation(Milliseconds(1000));
++    animation.easing.emplace(0.25, 0.25, 0.75, 0.75);
++    map.easeTo(CameraOptions().withZoom(2.0), animation);
++    ASSERT_TRUE(frontend.parameters);
++    EXPECT_EQ(*frontend.frameTime, frontend.parameters->timePoint);
++    EXPECT_NEAR(1.0, frontend.parameters->transformState.getZoom(), 0.05);
++
++    // without one it is the moment of the update
++    frontend.frameTime.reset();
++    const TimePoint before = Clock::now();
++    map.triggerRepaint();
++    EXPECT_LE(before, frontend.parameters->timePoint);
++    EXPECT_GE(Clock::now(), frontend.parameters->timePoint);
++}
+diff --git a/test/map/transform.test.cpp b/test/map/transform.test.cpp
+index 92e3270..cfed70c 100644
+--- a/test/map/transform.test.cpp
++++ b/test/map/transform.test.cpp
+@@ -221,6 +221,26 @@ TEST(Transform, ConstrainWidthAndHeight) {
+     ASSERT_NEAR(-util::LONGITUDE_MAX, transform.getLatLng().longitude(), 1e-6);
+ }
+ 
++TEST(Transform, AnimationStartsBetweenTwoFrames) {
++    Transform transform;
++    transform.resize({1000, 1000});
++    transform.jumpTo(CameraOptions().withCenter(LatLng{10, -100}).withZoom(10.0));
++
++    const TimePoint start = Clock::now();
++    AnimationOptions animation(Milliseconds(1000));
++    animation.easing.emplace(0.25, 0.25, 0.75, 0.75);
++    transform.easeTo(CameraOptions().withZoom(12.0), animation);
++
++    // a frame whose time is that of the screen's last refresh, a little before the start
++    transform.updateTransitions(start - Milliseconds(8));
++    ASSERT_TRUE(transform.inTransition());
++    ASSERT_DOUBLE_EQ(10, transform.getZoom());
++
++    transform.updateTransitions(start + Milliseconds(500));
++    ASSERT_LT(10, transform.getZoom());
++    ASSERT_GT(12, transform.getZoom());
++}
++
+ TEST(Transform, Anchor) {
+     Transform transform;
+     transform.resize({1000, 1000});
