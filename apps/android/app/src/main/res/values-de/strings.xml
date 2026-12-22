@@ -720,7 +720,6 @@
     <string name="features">Merkmale</string>
     <string name="accessPrivate">Privat. Zutritt nur mit Erlaubnis.</string>
     <string name="accessNoPublic">Kein öffentlicher Zutritt.</string>
-    <string name="accessVaduz">Das Schloss kann nicht besichtigt werden. Der Weg vom Ortszentrum führt bergauf und bietet Ausblicke ins Rheintal.</string>
     <string name="reportPlaceholder">z. B. „Das Café hat 2026 geschlossen“ oder „Der Weg führt weiter bis zum Fluss“</string>
     <string name="surfacePaved">Asphalt / gepflastert</string>
     <string name="surfaceCompacted">Schotter / wassergebunden</string>

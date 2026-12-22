@@ -159,23 +159,16 @@ fun PlaceKind(place: Place, language: String) {
         val message = when (access) {
             VisitorAccess.PRIVATE -> R.string.accessPrivate
             VisitorAccess.NO_PUBLIC_ACCESS -> R.string.accessNoPublic
-            VisitorAccess.VADUZ_CASTLE -> R.string.accessVaduz
-        }
-        val (source, url) = if (access == VisitorAccess.VADUZ_CASTLE) {
-            val host = if (language == "de") "tourismus.li" else "$language.tourismus.li"
-            "Liechtenstein Marketing" to "https://$host/map/poi/schloss-vaduz-8fb7e6cf-99b5-4ffb-b600-9e4c66398e1f.html"
-        } else {
-            "OpenStreetMap" to osmUrl(place)
         }
         Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { openPage(context, url) }
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { openPage(context, osmUrl(place)) }
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OwmIcon(R.drawable.ic_info, null, size = 20.dp)
             Column {
                 Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
-                Text(source, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                Text("OpenStreetMap", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
             }
         }
     }

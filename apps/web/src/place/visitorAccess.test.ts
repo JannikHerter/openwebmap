@@ -9,13 +9,16 @@ const castle: Place = {
   category: "historic=castle",
 };
 
-test("the guide applies to the castle, never a name, residence label or viewpoint", () => {
-  const tags = { wikidata: "Q694782", access: "private" };
-  expect(visitorAccess({ ...castle, tags })).toBe("accessVaduz");
+test("Vaduz Castle is private by its own OpenStreetMap tags, unknown without the access tag", () => {
+  // openstreetmap.org/relation/1252853: the tags import-geocoder.sh keeps
+  const tags = {
+    image: "https://photos.app.goo.gl/hZ2CaeWS6WeJoHq77",
+    wikidata: "Q694782",
+    wikipedia: "de:Schloss Vaduz",
+  };
+  expect(visitorAccess({ ...castle, tags: { ...tags, access: "private" } })).toBe("accessPrivate");
+  expect(visitorAccess({ ...castle, tags })).toBeUndefined();
   expect(visitorAccess({ ...castle, tags: { description: "Private residence" } })).toBeUndefined();
-  expect(
-    visitorAccess({ ...castle, category: "tourism=viewpoint", tags: { wikidata: tags.wikidata } }),
-  ).toBeUndefined();
 });
 
 test("only explicit restrictions without conditions or pedestrian exceptions", () => {

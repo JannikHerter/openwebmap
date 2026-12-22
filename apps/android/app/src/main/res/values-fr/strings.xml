@@ -721,7 +721,6 @@
     <string name="features">Caractéristiques</string>
     <string name="accessPrivate">Accès privé sur autorisation.</string>
     <string name="accessNoPublic">Accès interdit au public.</string>
-    <string name="accessVaduz">Le château ne se visite pas. Le sentier qui monte depuis le centre-ville offre une vue sur la vallée du Rhin.</string>
     <string name="reportPlaceholder">p. ex. « Le café a fermé en 2026 » ou « Le chemin continue jusqu\'à la rivière »</string>
     <string name="surfacePaved">Revêtu</string>
     <string name="surfaceCompacted">Gravier / stabilisé</string>

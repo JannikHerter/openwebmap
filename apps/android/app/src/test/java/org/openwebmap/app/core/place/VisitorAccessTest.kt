@@ -10,11 +10,15 @@ class VisitorAccessTest {
     private val castle = Place("R1252853", "Schloss Vaduz", LngLat(9.5245157, 47.1395686), category = "historic=castle")
 
     @Test
-    fun `visitor guidance belongs to the castle even before the next import`() {
-        val vaduz = castle.copy(tags = mapOf("wikidata" to "Q694782"))
-        assertEquals(VisitorAccess.VADUZ_CASTLE, visitorAccess(vaduz))
-        assertEquals(VisitorAccess.VADUZ_CASTLE, visitorAccess(vaduz.copy(tags = vaduz.tags + ("access" to "private"))))
-        assertNull(visitorAccess(vaduz.copy(category = "tourism=viewpoint")))
+    fun `Vaduz Castle is private by its own OpenStreetMap tags, unknown without the access tag`() {
+        // openstreetmap.org/relation/1252853: the tags import-geocoder.sh keeps
+        val tags = mapOf(
+            "image" to "https://photos.app.goo.gl/hZ2CaeWS6WeJoHq77",
+            "wikidata" to "Q694782",
+            "wikipedia" to "de:Schloss Vaduz",
+        )
+        assertEquals(VisitorAccess.PRIVATE, visitorAccess(castle.copy(tags = tags + ("access" to "private"))))
+        assertNull(visitorAccess(castle.copy(tags = tags)))
         assertNull(visitorAccess(castle.copy(tags = mapOf("description" to "Private residence"))))
     }
 

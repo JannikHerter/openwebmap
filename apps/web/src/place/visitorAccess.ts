@@ -3,8 +3,6 @@ import type { Place } from "../search/photon.ts";
 /** Only the selected feature's own access. Keep in sync with Android's core/place/VisitorAccess.kt. */
 export function visitorAccess({ category, tags, isPin, isMyLocation }: Place) {
   if (isPin || isMyLocation || !category || !tags) return;
-  // The official guide applies to the castle, even before the next import brings access tags.
-  if (category === "historic=castle" && tags.wikidata === "Q694782") return "accessVaduz";
   if (
     !category.startsWith("historic=") &&
     !category.startsWith("tourism=") &&

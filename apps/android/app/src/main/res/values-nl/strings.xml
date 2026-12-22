@@ -720,7 +720,6 @@
     <string name="features">Kenmerken</string>
     <string name="accessPrivate">Alleen toegang met toestemming.</string>
     <string name="accessNoPublic">Geen toegang voor publiek.</string>
-    <string name="accessVaduz">Het kasteel is gesloten voor bezoekers. Het pad vanuit het centrum loopt omhoog en biedt uitzicht op het Rijndal.</string>
     <string name="reportPlaceholder">bijv. ‘Het café is in 2026 gesloten’ of ‘Het pad loopt door tot de rivier’</string>
     <string name="surfacePaved">Verhard</string>
     <string name="surfaceCompacted">Grind / halfverhard</string>

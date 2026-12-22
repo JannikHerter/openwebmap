@@ -80,17 +80,11 @@ function editUrl(place: Place): string {
 function VisitorAccess({ place }: { place: Place }) {
   const message = visitorAccess(place);
   if (!message) return null;
-  const vaduz = message === "accessVaduz";
-  const host =
-    language === "de" ? "" : language === "fr" || language === "nl" ? `${language}.` : "en.";
-  const url = vaduz
-    ? `https://${host}tourismus.li/map/poi/schloss-vaduz-8fb7e6cf-99b5-4ffb-b600-9e4c66398e1f.html`
-    : osmUrl(place);
   return (
     <p className="small">
       {t(message)}{" "}
-      <a href={url} target="_blank" rel="noopener noreferrer">
-        {vaduz ? "Liechtenstein Marketing" : "OpenStreetMap"}
+      <a href={osmUrl(place)} target="_blank" rel="noopener noreferrer">
+        OpenStreetMap
       </a>
     </p>
   );
