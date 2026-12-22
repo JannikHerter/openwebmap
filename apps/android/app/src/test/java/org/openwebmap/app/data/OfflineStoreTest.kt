@@ -1,5 +1,6 @@
 package org.openwebmap.app.data
 
+import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,7 +28,11 @@ import org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetwork
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.io.File
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 
 /** The regions on the phone: what a download leaves behind, and what a broken one does not. */
@@ -95,12 +100,67 @@ class OfflineStoreTest {
     /** What was still there of the region's routing files each time the store said "files removed". */
     private val removals = ArrayList<List<String>>()
 
-    private fun TestScope.store() = OfflineStore(
+    private fun TestScope.store(downloadContext: () -> CoroutineContext? = { EmptyCoroutineContext }) = OfflineStore(
         context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir,
         // on the test's clock, like everything else
         io = EmptyCoroutineContext,
         onRemoved = { removals += dir.list().orEmpty().filter { it.endsWith(".routing.tar") }.sorted() },
+        downloadContext = downloadContext,
     )
+
+    @Test
+    fun `Wi-Fi only excludes metered hotspots and even unmetered mobile data`() {
+        val caps = ShadowNetworkCapabilities.newInstance()
+        shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        assertFalse(caps.unmeteredWifi())
+        shadowOf(caps).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        assertTrue(caps.unmeteredWifi())
+        shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+        assertFalse(caps.unmeteredWifi()) // a VPN with both transports
+        shadowOf(caps).removeTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+        assertFalse(caps.unmeteredWifi())
+    }
+
+    @Test
+    fun `blocked taps ask for nothing and losing Wi-Fi keeps the map for retry`() = runTest {
+        var wifi = false
+        val store = store { if (wifi) EmptyCoroutineContext else null }
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.WIFI_REQUIRED, store.download.value?.problem)
+        assertTrue(http.requests.isEmpty() && files.asked.isEmpty())
+
+        wifi = true
+        files.onArrived = { wifi = false }
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.WIFI_REQUIRED, store.download.value?.problem)
+        assertEquals(1, files.asked.size)
+        assertEquals(koeln.mapBytes, store.begun.value[koeln.id])
+
+        wifi = true
+        store.startNewest(koeln)
+        advanceUntilIdle()
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals(2, files.asked.size)
+    }
+
+    @Test
+    fun `enabling Wi-Fi only after joining Wi-Fi stops a file still on the old connection`() = runTest {
+        var network: CoroutineContext = EmptyCoroutineContext
+        val store = store { network }
+        val closing = CompletableDeferred<Unit>()
+        files.closing = closing
+        store.start(koeln)
+        runCurrent()
+        assertEquals(1, files.asked.size)
+        network = DownloadNetwork(ShadowNetwork.newInstance(42))
+        store.checkDownloadNetwork()
+        closing.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.FAILED, store.download.value?.problem)
+        assertTrue(store.installed.value.isEmpty())
+    }
 
     @Test
     fun `lists what the server offers`() = runTest {

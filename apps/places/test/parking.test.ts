@@ -8,6 +8,7 @@ import {
   parseMobiData,
   parseRdwStatic,
 } from "../src/parking.ts";
+import { createApp } from "../src/server.ts";
 
 // trimmed real records (RDW Groningen "Forum", MobiData BW Esslingen)
 const rdwStatic = {
@@ -210,6 +211,30 @@ describe("parking", () => {
     expect(groningen.sites.map((s) => s.id)).toEqual(["rdw:a"]);
     await store.inBbox(6.5, 53.2, 6.6, 53.25);
     expect(calls).toBe(1);
+  });
+  it("answers wide searches from stored sites and counts without contacting RDW", async () => {
+    const fetchRdw = vi.fn(async () => freshRdw());
+    const parking = new ParkingStore("test", fetchRdw as unknown as typeof fetch);
+    (parking as unknown as { nl: unknown[] }).nl = [parseRdwStatic("a", rdwStatic)];
+    const app = createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: {} as never,
+      parking,
+    });
+    const box = "6.5,53.2,6.6,53.25";
+    const cached = () => app.request(`/v1/parking?cachedBbox=${box}`);
+    expect((await app.request("/v1/parking?cachedBbox=6,53,7,54")).status).toBe(400);
+    expect(await (await cached()).json()).toEqual({
+      sites: [
+        { id: "rdw:a", name: "parkeergarage Forum", lngLat: [6.57081, 53.219207], source: "rdw" },
+      ],
+    });
+    expect(fetchRdw).not.toHaveBeenCalled();
+    await app.request(`/v1/parking?bbox=${box}`);
+    expect(await (await cached()).json()).toMatchObject({ sites: [{ id: "rdw:a", free: 100 }] });
+    expect(fetchRdw).toHaveBeenCalledTimes(1);
   });
   it("leaves out Dutch facilities whose live count needs an account", async () => {
     const asked: string[] = [];

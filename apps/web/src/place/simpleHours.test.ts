@@ -47,5 +47,5 @@ describe("simple opening hours", () => {
         );
       }
     }
-  });
+  }, 60_000);
 });

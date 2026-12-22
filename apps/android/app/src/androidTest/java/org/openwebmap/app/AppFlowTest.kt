@@ -583,6 +583,17 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("the recorded names")
+    fun translatedPlaceCardShowsTheLocalNameWithTheTitle() {
+        launch()
+        searchAndChoose("Berlin Zoo")
+        waitForTag("placePanel")
+        val onCard = hasAnyAncestor(hasTestTag("placePanel"))
+        compose.onNode(hasText("Berlin Zoo") and onCard).assertIsDisplayed()
+        compose.onNode(hasText("Zoo Berlin") and onCard).assertIsDisplayed()
+    }
+
+    @Test
     fun searchOpensThePlaceCardAndThePlaceCanBeSaved() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -799,7 +810,7 @@ class AppFlowTest {
         fun checkControls(name: String) {
             val root = compose.onNodeWithTag("root").fetchSemanticsNode()
             val dp = root.layoutInfo.density.density
-            val chips = compose.onNodeWithText(app.getString(R.string.directions)).fetchSemanticsNode().boundsInRoot
+            val chips = compose.onNodeWithText(app.getString(R.string.restaurant)).fetchSemanticsNode().boundsInRoot
             val buttons = listOf(credits, layers, locate).map {
                 val bounds = it.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
                 assertTrue("$name: clipped button $bounds", bounds.width >= 48 * dp - 1 && bounds.height >= 48 * dp - 1)
@@ -899,8 +910,10 @@ class AppFlowTest {
         launch()
         compose.onNodeWithTag("locate").performClick()
         assertTrue(vm().ui.value.following)
-        val directions = compose.onNodeWithText(app.getString(R.string.directions))
-        directions.assertIsDisplayed().assertHasClickAction()
+        val directions = compose.onNodeWithContentDescription(app.getString(R.string.directions))
+        val button = directions.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+        val search = compose.onNodeWithTag("searchBar").fetchSemanticsNode().boundsInRoot
+        assertTrue("Directions beside search", button.center.y in search.top..search.bottom && !button.overlaps(search))
         saveScreen("map-directions")
         directions.performClick()
         waitForTag("directionsPanel")
@@ -1175,6 +1188,46 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("moves the GPS fix along the recorded route")
+    fun northUpFollowsTheDriveAgainAfterRecentring() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap(hasText(app.getString(R.string.navigationNorthUp)))
+        pressBack()
+        waitForTag("searchBar")
+        startGuidanceFromSearch()
+
+        fun waitForNorthUp(at: LngLat) {
+            compose.waitUntil(15_000) {
+                onMap { map, _ ->
+                    val camera = map.cameraPosition
+                    val target = camera.target ?: return@onMap false
+                    camera.zoom >= 16.9 && camera.tilt < 0.1 && (camera.bearing < 0.1 || camera.bearing > 359.9) &&
+                        distanceM(at, LngLat(target.longitude, target.latitude)) < 2
+                }
+            }
+        }
+        val trip = app.container.navigation.state
+        compose.waitUntil(15_000) { trip.value?.position != null }
+        waitForNorthUp(trip.value!!.position!!)
+        val vm = vm()
+        // Put the map sideways while following is paused, then use the real recenter button.
+        onMap { map, _ ->
+            vm.onMapMovedByUser()
+            map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.bearingTo(90.0))
+        }
+        waitForTag("navRecenter")
+        compose.onNodeWithTag("navRecenter").performClick()
+        waitForNorthUp(trip.value!!.position!!)
+        val next = trip.value!!.route.shape[10]
+        runBlocking { (app.container.location as FakeLocation).moveTo(next) }
+        waitForNorthUp(next)
+        // A fresh Settings instance should read the saved choice back.
+        assertTrue(org.openwebmap.app.data.Settings(app).prefs.value.navigationNorthUp)
+        saveScreen("navigation-north-up")
+    }
+
+    @Test
     fun resizingDuringGuidanceUpdatesTheCameraEvenWhenTheSidePanelStaysTheSame() {
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605")).setClass(app, MainActivity::class.java))
         val dp = compose.onNodeWithTag("root").fetchSemanticsNode().layoutInfo.density.density
@@ -1339,7 +1392,7 @@ class AppFlowTest {
         waitForTag("searchBar")
         assertEquals(0, compose.onAllNodesWithTag("placePanel").fetchSemanticsNodes().size)
         // Returning from categories around the place should reveal the first home shortcut.
-        compose.onNodeWithText(app.getString(R.string.directions)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.restaurant)).assertIsDisplayed()
     }
 
     /** A single row on the map or the place card, all shortcuts wrapped in the wide home panel. */
@@ -3122,6 +3175,12 @@ class AppFlowTest {
         val belgium = java.util.Locale.Builder().setRegion("BE").build().getDisplayCountry(language)
         compose.onNode(hasText(belgium) and hasAnyAncestor(hasTestTag("available-belgie"))).assertExists()
         waitForText(app.getString(R.string.offlineNoneInstalled))
+        // The network choice survives a restart and is independent of offline mode.
+        assertTrue(app.container.settings.prefs.value.regionWifiOnly)
+        tap(hasText(app.getString(R.string.offlineWifiOnly)))
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.regionWifiOnly }
+        assertFalse(org.openwebmap.app.data.Settings(app).prefs.value.regionWifiOnly)
+        saveScreen("offline-downloads")
         // offline mode: kept, and said on the map (here: no region is on the phone)
         assertEquals(0, shown("offlineBadge"))
         tap(hasText(app.getString(R.string.offlineMode)))

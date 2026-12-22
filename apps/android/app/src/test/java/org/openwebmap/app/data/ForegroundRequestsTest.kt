@@ -14,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.SlowSearch
 import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
@@ -64,6 +65,43 @@ class ForegroundRequestsTest {
     }
 
     @Test
+    fun `long searches waiting at the gateway are marked and don't hold up the route to drive`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val pool = Executors.newCachedThreadPool()
+        val waiting = CountDownLatch(5)
+        val release = CountDownLatch(1)
+        server.executor = pool
+        server.createContext("/api/route/route") { exchange ->
+            exchange.use {
+                if (it.requestHeaders.getFirst("X-Owm-Lane") == "background") {
+                    waiting.countDown()
+                    release.await()
+                }
+                it.sendResponseHeaders(200, -1)
+            }
+        }
+        server.start()
+        try {
+            val api = OkHttpApi { "http://127.0.0.1:${server.address.port}" }
+            runBlocking {
+                val searches = List(5) {
+                    async(BackgroundSearch.LONG, CoroutineStart.UNDISPATCHED) { api.postJsonToServer("/api/route/route", "{}") }
+                }
+                try {
+                    assertTrue(waiting.await(60, TimeUnit.SECONDS))
+                    assertTrue(api.postJson("/api/route/route", "{}").ok)
+                } finally {
+                    release.countDown()
+                }
+                assertTrue(searches.awaitAll().all { it.ok })
+            }
+        } finally {
+            server.stop(0)
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
     fun `a far ride or walk may take the router 45 seconds, every other route 15 with 10 for the first byte`() {
         val api = OkHttpApi { "http://127.0.0.1:1" }
         runBlocking {
@@ -72,9 +110,14 @@ class ForegroundRequestsTest {
             // both: the router sends nothing until it has the answer, so the read waits as long as the call
             assertEquals(45_000, slow.callTimeoutMillis)
             assertEquals(45_000, slow.readTimeoutMillis)
-            // slots of its own: a far ride's alternatives must not hold up a search for that long
+            // slots of its own: a far ride must not hold up a search for that long
             assertFalse(slow.dispatcher === route.dispatcher)
             val others = withContext(SlowSearch) { listOf("/api/route/optimized_route", "/api/route/trace_attributes").map { api.clientFor(it) } }
+            // and those nobody waits for: they may queue at the gateway, however far, but never before the opened ride
+            val hidden = withContext(BackgroundSearch.LONG) { api.clientFor("/api/route/route") }
+            assertEquals(45_000, hidden.callTimeoutMillis)
+            assertEquals(45_000, hidden.readTimeoutMillis)
+            assertFalse(hidden.dispatcher === slow.dispatcher)
             for (usual in others + route) {
                 assertEquals(15_000, usual.callTimeoutMillis)
                 assertEquals(10_000, usual.readTimeoutMillis)

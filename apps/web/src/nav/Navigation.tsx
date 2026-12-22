@@ -21,7 +21,7 @@ import {
 import { formatDistance, formatDuration, formatSpokenDistance, formatTime } from "../lib/format.ts";
 import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { speechLanguage, speechLocale, t, tSpeech } from "../lib/i18n.ts";
-import { writeStored } from "../lib/storage.ts";
+import { useStored, writeStored } from "../lib/storage.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { BASEMAP_SOURCE, OVERLAY_SOURCE } from "../map/style.ts";
@@ -469,6 +469,8 @@ export function Navigation() {
   /** Where the car was when it had last moved `MOVED_M`, and in which direction it moved then. */
   const moved = useRef<{ from?: LngLat; deg?: number }>({});
   const [following, setFollowing] = useState(true);
+  const [northUp] = useStored("navigation-north-up", false);
+  const banner = useRef<HTMLDivElement>(null);
   const spoken = useRef(new Set<string>());
   const marker = useRef<maplibregl.Marker | null>(null);
   const [markerElement] = useState(() => {
@@ -521,17 +523,24 @@ export function Navigation() {
     // (the last spot along the route and the moves are keyed by its shape, see `progress`)
   }, [route]);
 
-  // looking around (dragging the map) pauses the camera until "Re-centre"
+  // Looking around pauses the camera until "Re-centre". In north-up mode,
+  // let the user get back to north even after rotating in place without a new fix.
   useEffect(() => {
     if (!map) return;
-    const onDrag = (e: { originalEvent?: unknown }) => {
+    const pause = (e: { originalEvent?: unknown }) => {
       if (e.originalEvent) setFollowing(false);
     };
-    map.on("dragstart", onDrag);
+    map.on("dragstart", pause);
+    if (northUp) {
+      map.on("rotatestart", pause);
+      map.on("pitchstart", pause);
+    }
     return () => {
-      map.off("dragstart", onDrag);
+      map.off("dragstart", pause);
+      map.off("rotatestart", pause);
+      map.off("pitchstart", pause);
     };
-  }, [map]);
+  }, [map, northUp]);
 
   const stops = useMemo(
     () => (route && waypoints.length > 2 ? stopPositions(route, waypoints) : []),
@@ -615,12 +624,22 @@ export function Navigation() {
       const compact = landscape && matchMedia("(max-width: 540px)").matches;
       map.easeTo({
         center: position,
-        bearing: progress?.bearing ?? map.getBearing(),
-        pitch: 50,
+        bearing: northUp ? 0 : (progress?.bearing ?? map.getBearing()),
+        pitch: northUp ? 0 : 50,
         zoom: fast ? 15.5 : 17,
         padding: compact
           ? { top: Math.max(0, window.innerHeight - 80), bottom: 0, left: 0, right: 0 }
-          : { top: Math.round(window.innerHeight * 0.45), bottom: 80, left: 0, right: 0 },
+          : northUp
+            ? {
+                // The road ahead can be in any direction. Centre between the controls.
+                top: landscape
+                  ? 0
+                  : Math.round(banner.current?.getBoundingClientRect().bottom ?? 0),
+                bottom: landscape ? 0 : 80,
+                left: 0,
+                right: 0,
+              }
+            : { top: Math.round(window.innerHeight * 0.45), bottom: 80, left: 0, right: 0 },
         // The marker moves immediately on each fix. Easing across a turn would
         // put it behind the buttons until the camera caught up.
         duration: landscape ? 0 : duration,
@@ -633,7 +652,7 @@ export function Navigation() {
     return () => {
       map.off("resize", resize);
     };
-  }, [map, fix, progress, following, markerElement]);
+  }, [map, fix, progress, following, markerElement, northUp]);
 
   // Off the route keep the last spot on it, even when route metadata changes.
   const traveled = useRef<TraveledLine | undefined>(undefined);
@@ -1061,7 +1080,7 @@ export function Navigation() {
   return (
     <section className="navigation" aria-label={t("start")}>
       {route && createPortal(positionIcon(route.costing, options.wheelchair), markerElement)}
-      <div className="nav-banner" aria-live="polite">
+      <div className="nav-banner" aria-live="polite" ref={banner}>
         {gps.problem ? (
           <div className="nav-gps" role="alert">
             {t(

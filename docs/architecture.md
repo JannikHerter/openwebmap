@@ -95,7 +95,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   `use_hills` 0 changed no test trip. The answers are unnamed alternatives with "via"
   labels, as Google shows them, not "quietest" or "flattest": nothing checks that one is. In a
   wheelchair an answer over steps or an escalator is dropped, and none are asked when the
-  best route keeps steps it couldn't go round. For driving, the web app, Android and Android
+  best route keeps steps it couldn't go round. Over 40 km these searches take seconds each:
+  the app then marks them, like the Bike and Walk tabs' times, as something nobody waits for,
+  and the gateway queues them so that other people's routes pass
+  ([hosting.md](hosting.md#router-queue)). For driving, the web app, Android and Android
   Auto mark the fastest and shortest routes shown. The fastest is preselected using the
   final estimates, including the driver's motorway speed. Ties use the other measure,
   then router order. The list keeps that order because only the router's first route has
@@ -106,7 +109,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
   line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
   takes 0.3 to 16 s for it, and opening the tab then uses that answer, or joins the search while
-  it runs (`sharedSearch.ts`, `fetchModeDuration`). The answer stays as long as the tab shows
+  it runs (`sharedSearch.ts`, `fetchModeDuration`). A search over 40 km may still be queued at
+  the gateway, so the opened tab then also asks without queueing, takes the first answer and
+  cancels the other search (`openTabRide`). The answer stays as long as the tab shows
   its time, also when the car's options or the departure change: neither the time nor live
   traffic and closures change a ride. It is gone after a refresh or a change to the stops, and a
   change to the bike's options asks for time and route anew. Not for nearer trips (the search
@@ -126,6 +131,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   the router's limit of 300 km needs 13 to 16 s, and longer while others search (`hosting.md`,
   "Speed of the cores"), so 15 s ended it with "Try again" or left the Bike tab without its
   time. Nearer trips and all car routes keep 15 s, so a lost connection shows as soon as ever.
+  Only what nobody waits for (a tab's time, an extra alternative) gets 45 s from 40 km on, because
+  it may queue at the gateway first. Android marks that with `BackgroundSearch` instead, and sends
+  it in slots of its own, so that it can't keep the opened ride waiting on the phone either.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
   the responses into the app's own model; `TransitPanel` shows itineraries (lines in their
@@ -177,6 +185,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
+  Manual saves default to Wi-Fi only. The browser has to report Wi-Fi without Data Saver
+  or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
+  connection. A change that disallows the download cancels the save and removes its
+  partial cache. Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can

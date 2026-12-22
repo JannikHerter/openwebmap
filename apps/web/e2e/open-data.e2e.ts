@@ -416,6 +416,63 @@ test("a car park's card shows how full it usually is, from the operator's counts
   await expect(usual.locator(".usual-col")).toHaveCount(17);
 });
 
+test("Zürich pool cards show sensor counts and the city's level without inferring capacity", async ({
+  page,
+}, testInfo) => {
+  await page.clock.setFixedTime(new Date("2026-12-20T09:40Z")); // Sunday 10:40 in Zürich
+  await page.route("**/api/search/api?*", (route) =>
+    route.fulfill({
+      json: {
+        features: [
+          {
+            geometry: { type: "Point", coordinates: [8.5328679, 47.3720874] },
+            properties: {
+              osm_type: "W",
+              osm_id: 10696509,
+              name: "Hallenbad City",
+              osm_key: "leisure",
+              osm_value: "sports_centre",
+              extra: { opening_hours: "Mo-Su 06:00-22:00" },
+            },
+          },
+        ],
+      },
+    }),
+  );
+  const sunday = [20, 42, 75, 96, 142, 128, null, 65, 50, 93, 88, 52, 43, 61, 58, 15];
+  const week = Array.from({ length: 7 }, (_, day) =>
+    Array.from({ length: 24 }, (_, h) => (day === 6 ? (sunday[h - 6] ?? null) : null)),
+  );
+  await page.route("**/api/places/v1/zurich-pools", (route) =>
+    route.fulfill({
+      json: {
+        "SSD-4": {
+          live: { updated: "2026-12-20T09:32:28.512Z", level: 2, count: 88 },
+          typical: { id: "SSD-4", since: "2026-12-06", week },
+        },
+      },
+    }),
+  );
+  await page.goto(
+    "/?place=8.5328679,47.3720874&name=Hallenbad%20City&osm=w10696509&cat=leisure%3Dsports_centre",
+  );
+  const pool = page.getByRole("region", { name: "Pool busyness" });
+  await expect(pool).toContainText("Level 2 of 4 · Sensor count 88");
+  await expect(pool).toContainText("now 88, usually 142");
+  await expect(pool.locator(".usual-live")).toHaveCount(1);
+  await expect(pool.locator(".usual-col.current")).toHaveAttribute(
+    "title",
+    /usual sensor count 142/,
+  );
+  await expect(pool.getByRole("link", { name: "CC0" })).toHaveCount(1);
+  if (process.env.OWM_SHOTS) {
+    await pool.screenshot({ path: `${process.env.OWM_SHOTS}/pool-${testInfo.project.name}.png` });
+  }
+  await pool.getByRole("combobox", { name: "Day" }).selectOption({ index: 0 });
+  await expect(pool).toContainText("Not counted on this day yet");
+  await expect(pool.locator(".usual-live")).toHaveCount(0);
+});
+
 test("public transport can use shared bikes (GBFS through the transit service)", async ({
   page,
 }) => {

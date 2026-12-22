@@ -196,6 +196,9 @@
     <string name="offlineMaps">Cartes hors ligne</string>
     <string name="offlineMapsHint">Régions sur cet appareil, pour quand il n\'y a pas de connexion</string>
     <string name="offlineMode">Mode hors ligne</string>
+    <string name="offlineWifiOnly">Télécharger les régions uniquement en Wi-Fi</string>
+    <string name="offlineWifiHint">Utiliser uniquement le Wi-Fi sans limite de données. Désactivez cette option pour autoriser les données mobiles et le Wi-Fi limité.</string>
+    <string name="offlineWifiRequired">Téléchargement arrêté. Utilisez un Wi-Fi sans limite de données ou désactivez « Wi-Fi uniquement ».</string>
     <string name="offlineModeOff">Mode hors ligne désactivé</string>
     <string name="offlineModeHint">Cartes et itinéraires depuis l\'appareil, même connecté. Les trajets hors de ses régions sont toujours demandés à votre serveur.</string>
     <string name="offlineNoMapHere">Hors ligne : aucune région téléchargée ne couvre cette partie de la carte.</string>
@@ -275,6 +278,7 @@
     <string name="serverSaved">Serveur enregistré.</string>
     <string name="settings">Paramètres</string>
     <string name="share">Partager</string>
+    <string name="navigationNorthUp">Garder le nord en haut</string>
     <string name="simulation">Trajet simulé</string>
     <string name="simulationHint">La navigation parcourt l\'itinéraire toute seule, sans GPS : pour l\'essayer à son bureau.</string>
     <string name="skyClear">dégagé</string>
@@ -551,6 +555,10 @@
     <string name="chargingAdHoc">Sans abonnement</string>
     <string name="chargingPerSession">%1$s par session</string>
     <string name="chargingChecked">vérifié %1$s</string>
+    <string name="poolBusyness">Affluence à la piscine</string>
+    <string name="poolLevel">Niveau %1$d sur 4 · Comptage %2$d</string>
+    <string name="poolUsual">Fréquentation habituelle par heure</string>
+    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Les capteurs peuvent compter une personne plusieurs fois, même en dehors des heures d’ouverture au public.</string>
     <string name="parkingLive">Places libres maintenant</string>
     <string name="parkingFreeOneOf">1 place libre sur %1$s</string>
     <string name="parkingFreeOf">%1$s places libres sur %2$s</string>

@@ -396,7 +396,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // the part of the map the panels leave free: the camera keeps its target in it
         LaunchedEffect(
             controller, layout, windowWidthPx, windowHeightPx, density.density, rtl,
-            sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx, navigating, ui.panel, insetTopPx, insetBottomPx,
+            sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx, navigating, prefs.navigationNorthUp, ui.panel, insetTopPx, insetBottomPx,
         ) {
             val c = controller ?: return@LaunchedEffect
             val dp = density.density
@@ -404,11 +404,12 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             var top = insetTopPx
             var right = 0
             var bottom = insetBottomPx
+            // Only bias the position down when the road ahead is always at the top.
+            val lookAhead = if (prefs.navigationNorthUp) 0.0 else 0.3
             when (layout) {
                 PaneLayout.Sheet -> {
                     if (navigating) {
-                        // the position sits in the lower part of what the banner leaves free
-                        top = navTopPx + ((windowHeightPx - navTopPx - navBottomPx) * 0.3).roundToInt()
+                        top = navTopPx + ((windowHeightPx - navTopPx - navBottomPx) * lookAhead).roundToInt()
                         bottom = navBottomPx
                     } else if (ui.panel == Panel.HOME) {
                         top = maxOf(insetTopPx, topBarHeightPx)
@@ -423,7 +424,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 is PaneLayout.Side -> {
                     val start = (layout.mapStartDp * dp).roundToInt()
                     if (rtl) right = start else left = start
-                    if (navigating) top = insetTopPx + ((windowHeightPx - insetTopPx - insetBottomPx) * 0.3).roundToInt()
+                    if (navigating) top = insetTopPx + ((windowHeightPx - insetTopPx - insetBottomPx) * lookAhead).roundToInt()
                 }
                 is PaneLayout.Tabletop -> {
                     bottom = windowHeightPx - (layout.mapBottomDp * dp).roundToInt()
@@ -930,7 +931,7 @@ private fun MapEffects(
         }
         c.setMarkers(markers)
     }
-    MotionEffects(c, nav, shownFix, headingState, ui.navFollowing, ui.following)
+    MotionEffects(c, nav, shownFix, headingState, ui.navFollowing, ui.following, prefs.navigationNorthUp)
 }
 
 @Composable
@@ -941,6 +942,7 @@ private fun MotionEffects(
     headingState: State<Double?>,
     navFollowing: Boolean,
     following: Boolean,
+    northUp: Boolean,
 ) {
     val nav = trip.value
     val navigating = nav != null
@@ -949,14 +951,15 @@ private fun MotionEffects(
     LaunchedEffect(c, nav?.route, nav?.progress) {
         c.setTraveled(nav?.route?.shape, nav?.progress?.takeIf { it.onRoute }?.snap)
     }
-    // camera: behind the position while navigating, on it while "following"
+    // The camera can face north independently of the direction shown by the puck.
     val navPosition = nav?.position
-    LaunchedEffect(c, navPosition, navFollowing, navigating) {
+    LaunchedEffect(c, navPosition, navFollowing, navigating, northUp) {
         if (nav == null || !navFollowing) return@LaunchedEffect
         val at = navPosition ?: return@LaunchedEffect
         if (nav.arrived) return@LaunchedEffect
         val fast = (nav.fix?.speedMps ?: 0.0) > 22
-        c.follow(at, nav.progress?.bearingDeg, if (fast) 15.5 else 17.0, 50.0)
+        val bearing = if (northUp) 0.0 else nav.progress?.bearingDeg
+        c.follow(at, bearing, if (fast) 15.5 else 17.0, if (northUp) 0.0 else 50.0)
     }
     LaunchedEffect(c, navigating) {
         // back from navigation: flat and north up again

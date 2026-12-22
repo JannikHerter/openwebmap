@@ -44,6 +44,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   during a trip by GPS until the arrival, and for as long as a car screen is connected
   (Android counts an app that is only on the car's screen as in the background, where it gets
   no positions without such a service). A simulated drive needs none.
+- **Map orientation during guidance.** By default the camera looks along the route.
+  Settings → Navigation → "Keep north at the top" switches the phone and Android Auto
+  to a flat map centred on the position. The vehicle still points along the road.
+  Moving the map pauses following. Recentring resumes it with the saved orientation.
 - **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
   screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
   app shows nothing but the navigation, and ending the trip brings the lock back), and the
@@ -1119,6 +1123,12 @@ caches if needed): "Not enough space" rather than a download that fails halfway.
 that turns out to be of another size than `regions.json` says is not written beyond that
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
+
+Region downloads and manual updates default to unmetered Wi-Fi. Turn off “Download regions
+over Wi-Fi only” in Offline maps to allow mobile data and metered Wi-Fi. If the connection
+or setting changes during a download, the app stops a transfer that is no longer allowed.
+Tap Download again to resume. The list of regions and the separate consent rules for areas
+around routes are unchanged.
 
 A download goes on with the app in the background: `offline/OfflineDownloadService`, a
 foreground service of type `dataSync`, runs while it does (started by the tap on the app's

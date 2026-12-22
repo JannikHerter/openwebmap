@@ -1600,7 +1600,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         go(animate)
     }
 
-    /** The navigation view: behind the position, looking along the route. */
+    /** Follow the position from above or from behind it along the route. */
     fun follow(at: LngLat, bearing: Double?, zoom: Double, tilt: Double, durationMs: Int = 900) {
         val go = { animate: Boolean ->
             val position = CameraPosition.Builder().target(LatLng(at.lat, at.lon)).zoom(zoom).tilt(tilt)
