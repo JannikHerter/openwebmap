@@ -768,7 +768,12 @@ export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<T
  * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
  * walk to the train beats "no route".
  */
-export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
+export async function planTransit(
+  q: TransitQuery,
+  signal?: AbortSignal,
+  /** An Outing can hold the expensive retry until it knows the day and destination. */
+  beforeLongWalk?: () => Promise<void> | void,
+): Promise<TransitPlan> {
   const ask = (query: TransitQuery) => planOnce(query, signal);
   const plan = await ask(q);
   const mark = (cursor: string | undefined) => (cursor ? `${LONG_WALK}${cursor}` : undefined);
@@ -783,6 +788,10 @@ export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promis
     };
   }
   if (plan.itineraries.length || q.cursor || q.longWalk) return plan;
+  if (beforeLongWalk) {
+    await beforeLongWalk();
+    signal?.throwIfAborted();
+  }
   let far: TransitPlan;
   try {
     far = await ask({ ...q, longWalk: true });

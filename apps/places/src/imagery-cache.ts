@@ -2,7 +2,8 @@ import { mkdirSync } from "node:fs";
 import { readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type ImagerySource, TILE_SIZE, type TileLayer, upstreamUrl } from "./imagery.ts";
-import { PublisherQueue, SharedWork } from "./imagery-queue.ts";
+import { PublisherQueue, SharedWork, type Work } from "./imagery-queue.ts";
+import { cutJpeg } from "./jpeg-crop.ts";
 import { decodePng, encodePng, type Rgba, stack } from "./png.ts";
 
 /**
@@ -16,6 +17,9 @@ import { decodePng, encodePng, type Rgba, stack } from "./png.ts";
  *   client scraping through us can't turn into a flood on the publisher's WMS.
  * - A tile whose last client has gone (`signal`) leaves that queue; once the publisher is
  *   asked, the answer is fetched and kept anyway.
+ * - Tiles that wait next to each other for a WMS are asked for as one image and cut without
+ *   loss (jpeg-crop.ts), where the source allows it (`blocksFrom`): one request and one slot
+ *   for up to 8 tiles, and never a tile nobody waits for.
  * - After 5 failures in a row a publisher is paused for a minute.
  * - At a border, the publishers' transparent tiles are stacked into one PNG, which is kept
  *   like theirs (`getStacked`).
@@ -66,9 +70,40 @@ const EXT: Record<string, string> = {
   "image/webp": "webp",
 };
 
+/** A tile that waits for its publisher, or is on its way from there. */
+interface WantedTile {
+  source: ImagerySource;
+  z: number;
+  x: number;
+  y: number;
+  /** As a transparent PNG. */
+  clear: boolean;
+  key: string;
+  answer: (result: FetchResult) => void;
+  leave: () => boolean;
+}
+
+/** Tiles next to each other, row by row. */
+interface Block {
+  cols: number;
+  rows: number;
+  tiles: WantedTile[];
+}
+
+/**
+ * At most this many tiles in one request, and this many in a row or column. Larger ones save
+ * little more and take the publisher, and us cutting them, longer.
+ */
+const BLOCK_TILES = 8;
+const BLOCK_SIDE = 4;
+/** After an image we couldn't cut, a publisher is asked for single tiles for this long. */
+const SINGLE_TILES_MS = 10 * 60_000;
+
 export class TileCache {
   private readonly opts: Required<TileCacheOptions>;
-  private readonly queues = new Map<string, PublisherQueue>();
+  private readonly queues = new Map<string, PublisherQueue<WantedTile>>();
+  /** Until when a publisher is asked for single tiles only, by source. */
+  private readonly singleUntil = new Map<string, number>();
   private readonly tiles = new SharedWork<FetchResult>();
   private readonly stacks = new SharedWork<StackedResult>();
   private writes = 0;
@@ -105,12 +140,9 @@ export class TileCache {
     if (cached && this.opts.now() - cached.mtimeMs < this.opts.ttlMs) {
       return { status: "ok", tile: cached.tile, cached: true };
     }
-    const result = await this.tiles.join(key, signal, () => {
-      const queue = this.queue(source.id);
-      const { granted, leave } = queue.wait();
-      const url = upstreamUrl(source, z, x, y, clear);
-      return { result: this.fetchAndStore(queue, granted, key, url), leave };
-    });
+    const result = await this.tiles.join(key, signal, () =>
+      this.want({ source, z, x, y, clear, key }),
+    );
     if (!result) return { status: "busy" };
     // the publisher is busy or down: an outdated tile is better than none
     if (result.status !== "ok" && cached)
@@ -200,7 +232,7 @@ export class TileCache {
     return undefined;
   }
 
-  private queue(id: string): PublisherQueue {
+  private queue(id: string): PublisherQueue<WantedTile> {
     let queue = this.queues.get(id);
     if (!queue) {
       queue = new PublisherQueue(this.opts);
@@ -209,33 +241,97 @@ export class TileCache {
     return queue;
   }
 
-  private async fetchAndStore(
-    queue: PublisherQueue,
-    granted: Promise<boolean>,
-    key: string,
-    url: string,
-  ): Promise<FetchResult> {
+  private want(wanted: Omit<WantedTile, "answer" | "leave">): Work<FetchResult> {
+    let leave = () => false;
+    const result = new Promise<FetchResult>((answer) => {
+      const tile: WantedTile = { ...wanted, answer, leave };
+      leave = () => tile.leave();
+      void this.waitAndFetch(tile);
+    });
+    return { result, leave };
+  }
+
+  private async waitAndFetch(tile: WantedTile): Promise<void> {
+    const queue = this.queue(tile.source.id);
+    const turn = queue.wait(tile);
+    tile.leave = turn.leave;
     // paused after failures: the publisher is down, not busy (a border tile shows the
     // neighbours' photos then)
-    if (!(await granted)) return { status: queue.paused ? "error" : "busy" };
+    if (await turn.granted) await this.fetchAndStore(queue, tile);
+    else tile.answer({ status: queue.paused ? "error" : "busy" });
+  }
+
+  /** Asks the publisher for a tile, and for those waiting next to it in the same request. */
+  private async fetchAndStore(queue: PublisherQueue<WantedTile>, tile: WantedTile): Promise<void> {
+    const { source, z, clear } = tile;
+    const { cols, rows, tiles } = this.takeBlock(queue, tile);
+    const [{ x, y }] = tiles as [WantedTile];
     let ok = false;
+    try {
+      const image = await this.download(upstreamUrl(source, z, x, y, clear, cols, rows));
+      ok = image !== undefined;
+      const images = tiles.length === 1 ? [image] : this.cut(source, image, cols, rows);
+      await Promise.all(
+        tiles.map(async (t, i) => {
+          const part = images?.[i];
+          // a block that failed or can't be cut: each tile on its own
+          if (!part && tiles.length > 1) return void this.waitAndFetch(t);
+          if (!part) return t.answer({ status: "error" });
+          await this.store(t.key, EXT[part.contentType] ?? "", part.body);
+          t.answer({ status: "ok", tile: part, cached: false });
+        }),
+      );
+    } catch {
+      for (const t of tiles) t.answer({ status: "error" });
+    } finally {
+      queue.done(ok);
+    }
+  }
+
+  /** A tile whose turn it is, with those waiting next to it that its request can bring too. */
+  private takeBlock(queue: PublisherQueue<WantedTile>, tile: WantedTile): Block {
+    const { source, z, clear } = tile;
+    let block: Block = { cols: 1, rows: 1, tiles: [tile] };
+    const { blocksFrom = Infinity } = source.upstream.kind === "wms" ? source.upstream : {};
+    if (clear || z < blocksFrom || this.opts.now() < (this.singleUntil.get(source.id) ?? 0))
+      return block;
+    queue.take((waiting, most) => {
+      const near = waiting.filter((t) => t.z === z && !t.clear);
+      block = largestBlock(tile, near, Math.min(most, BLOCK_TILES));
+      return block.tiles;
+    });
+    return block;
+  }
+
+  private cut(
+    source: ImagerySource,
+    image: ImageryTile | undefined,
+    cols: number,
+    rows: number,
+  ): ImageryTile[] | undefined {
+    try {
+      if (!image) throw new Error("no answer");
+      return cutJpeg(image.body, cols, rows, TILE_SIZE).map((body) => ({ ...image, body }));
+    } catch (err) {
+      this.singleUntil.set(source.id, this.opts.now() + SINGLE_TILES_MS);
+      console.warn(`imagery ${source.id}: single tiles for now (${(err as Error).message})`);
+      return undefined;
+    }
+  }
+
+  private async download(url: string): Promise<ImageryTile | undefined> {
     try {
       const res = await this.opts.fetch(url, {
         headers: { "user-agent": this.opts.userAgent },
         signal: AbortSignal.timeout(20_000),
       });
       const contentType = (res.headers.get("content-type") ?? "").split(";")[0]?.trim() ?? "";
-      const ext = EXT[contentType];
-      if (!res.ok || !ext) return { status: "error" };
+      if (!res.ok || !EXT[contentType]) return undefined;
       const body = Buffer.from(await res.arrayBuffer());
-      if (body.length === 0 || body.length > 4 * 1024 * 1024) return { status: "error" };
-      ok = true;
-      await this.store(key, ext, body);
-      return { status: "ok", tile: { body, contentType }, cached: false };
+      if (body.length === 0 || body.length > 4 * 1024 * 1024) return undefined;
+      return { body, contentType };
     } catch {
-      return { status: "error" };
-    } finally {
-      queue.done(ok);
+      return undefined;
     }
   }
 
@@ -288,4 +384,24 @@ export class TileCache {
       total -= f.size;
     }
   }
+}
+
+/** The largest rectangle of at most `most` tiles, all waiting, that has `tile` in it. */
+function largestBlock(tile: WantedTile, waiting: WantedTile[], most: number): Block {
+  const at = new Map([tile, ...waiting].map((t) => [`${t.x}/${t.y}`, t]));
+  let best: Block = { cols: 1, rows: 1, tiles: [tile] };
+  for (let cols = 1; cols <= BLOCK_SIDE; cols++)
+    for (let rows = 1; rows <= BLOCK_SIDE && cols * rows <= most; rows++)
+      for (let x = tile.x - cols + 1; x <= tile.x; x++)
+        for (let y = tile.y - rows + 1; y <= tile.y; y++) {
+          if (cols * rows <= best.tiles.length) continue;
+          const tiles: WantedTile[] = [];
+          for (let i = 0; i < cols * rows; i++) {
+            const t = at.get(`${x + (i % cols)}/${y + Math.floor(i / cols)}`);
+            if (!t) break;
+            tiles.push(t);
+          }
+          if (tiles.length === cols * rows) best = { cols, rows, tiles };
+        }
+  return best;
 }

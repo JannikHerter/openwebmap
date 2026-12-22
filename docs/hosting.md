@@ -363,6 +363,92 @@ To see it on the box, as the user the stack runs as:
 `grep Anonymous /proc/$(pgrep -o valhalla_serv)/smaps_rollup`. To run Valhalla with glibc
 again, set `LD_PRELOAD: ""` in its environment.
 
+### Router queue
+
+Bike and walking routes have no road hierarchy in Valhalla, so a long one takes seconds
+(Köln–Frankfurt by bike: 12.6 s on openwebmap.org, the same trip by car 0.25 s), and Valhalla
+works on `VALHALLA_THREADS` requests at a time. Most of those long searches are ones nobody
+waits for: the times on the Bike and Walk tabs, also when somebody looks up a drive, and up to
+five extra searches for alternatives. With four threads one person's long ride held them all,
+and everybody else's route waited for seconds.
+
+So the clients mark these searches (`X-Owm-Lane: background`; web `valhalla.ts`, Android
+`Router.kt`: bike and walking, over 40 km in a straight line), and the gateway passes on
+`VALHALLA_BACKGROUND_SEARCHES` of them at a time (4, as many as Valhalla had threads before).
+The others wait in the gateway, in the order they came. Everything else goes straight to
+Valhalla: the route of the selected tab, every car route, shorter trips, map matching and the
+transit service. Two of the six threads are always left for it.
+
+The slowest of these searches, over 100 km (`X-Owm-Lane: background-far`), get at most
+`VALHALLA_FAR_SEARCHES` (3) of the four places. One of them can take 7–16 s on openwebmap.org, so
+four people who look up drives of 200–300 km would otherwise keep every place, and somebody's 62
+km trip would wait for its Bike and Walk times until they are through. A far search waits for one
+of the three places first, then in the same queue as the others.
+
+- Keep `VALHALLA_BACKGROUND_SEARCHES` two below `VALHALLA_THREADS`. With as many as there are
+  threads, the queue protects nobody. With four threads and two searches, a cyclist who is alone
+  waits about 1.5 s longer for the alternatives (9.2 instead of 7.7 s).
+- The two extra threads cost Valhalla 0.2 GB of memory when idle and 0.4 GB under load (0.43
+  instead of 0.23, 0.71 instead of 0.31, after about 100 long searches). Where that is too
+  much: `VALHALLA_THREADS=4` and `VALHALLA_BACKGROUND_SEARCHES=2`. Leave `VALHALLA_FAR_SEARCHES` alone
+  there: with 1, a lone cyclist's extra searches over 100 km would run one after another, and the
+  last ones could miss the 45 s. Far searches can then keep both places, as they could before.
+- The clients wait up to 45 s instead of 15 s, because the time in the queue comes on top. The
+  gateway lets a search run just as long: near the 300 km limit one takes about 15 s on
+  openwebmap.org with nobody else there (Basel–Frankfurt by bike: 14.6 and 16.4 s on
+  2026-12-21), so a limit of 15 s would cut off the times of the longest rides.
+- A search whose client hangs up leaves the queue, or is stopped if it runs.
+- An older app sends no mark and an older gateway ignores it: both work as before
+  ([Deploying](#deploying)).
+
+Measured on 2026-12-20 on a busy development machine (12 cores), four threads without the queue
+(before) and six with it (after) in turns. The cyclist rides Nürnberg–Ulm. Three people (one of
+them by bike) come within three seconds, five (three by bike) within five seconds:
+
+| | before | after |
+|---|---|---|
+| A lone cyclist's alternatives, mean of 8 runs | 6.8 s | 6.9 s |
+| … 4 runs each with Valhalla held to 8 and to 4 cores | 6.9 and 7.9 s | 7.1 and 7.9 s |
+| Somebody else's 3 km car route meanwhile, slowest | 1.6–3.0 s | 0.1–0.3 s |
+| Three people: somebody else's 3 km car route, slowest | 4.5–5.9 s | 0.3–0.6 s |
+| … the two drives with their alternatives | 1.3–10.5 s | 0.9–1.4 s |
+| … the cyclist's alternatives | 13.3–14.8 s | 8.7–9.0 s |
+| … the drives' Bike tab (its time) | 6.6–10.3 s | 8.3–11.6 s |
+| Five people: somebody else's 3 km car route, slowest | 5.6 s | 1.1 s |
+| … the cyclists' alternatives | 10.3–12.1 s | 9.3–13.9 s |
+| … the drives' Bike tab (its time) | 5.9–12.2 s, missing in 2 of 3 runs | 7.1–16.5 s, never missing |
+
+The limit for searches over 100 km, measured on 2026-12-22 with every deadline scaled to
+openwebmap.org's slower cores (2 runs each, times in its seconds). Four people look up drives of
+219–294 km within two seconds. Somebody else looks up a drive of 62 km three seconds later:
+
+| | before | four places for all | three for the far ones |
+|---|---|---|---|
+| The 62 km trip's Bike tab (its time) | missing after 15 s | 9.2–12.1 s | 4.8–5.6 s |
+| … its Walk tab | missing once, 14.8 s | 8.8–9.8 s | 1.7–2.0 s |
+| Somebody else's 3 km car route, slowest | 9.3–10.0 s | 0.3–0.5 s | 0.2–0.3 s |
+| The four long drives' Bike times | 6 of 8 missing | 1 of 8 missing | 1 of 8 missing |
+
+A lone cyclist's alternatives (Nürnberg–Ulm, 141 km) don't come later with three places than with
+four.
+
+The queue matters more since rides over 100 km may take 45 s
+([architecture.md](architecture.md), "A far ride or walk gets more time"): the opened ride is never
+queued, but its up to five extra searches run three at a time. Measured the same way, one person
+opens Basel–Frankfurt by bike (294 km), 3 and 4 runs: somebody else's 3 km car route waits up to
+21.6–23.9 s without the queue (four threads) and 0.3 s with it (six). The ride's last alternative
+comes after 63.4–67.8 s instead of 61.6–62.9 s. With two such rides opened within four seconds and
+four long drives, the car route waits up to 2.3–6.1 s instead of 32 s.
+
+**What it costs:** the router does the same work, so when several people search long trips at the
+same moment, some of what nobody waits for comes later: a Bike tab's time by 1–4 s. On four
+cores the cyclist's alternatives also take longer while others ask for routes all the time (10.6
+instead of 8.3 s), because those routes now get their share of the processor. The routes and
+times are the same ones. A route somebody has opened is never queued, so several long bike
+routes opened in the same moment can still fill the router.
+
+`scripts/ci/smoke-route-queue.ts` checks the queue on every PR.
+
 ### Places memory
 
 Between 2026-12-12 and 2026-12-17 places was killed seven times at its 768 MB limit
@@ -486,6 +572,15 @@ on the box (which would compile Rust and bundle the app next to the running serv
   service whose image changed is recreated; since PR #155 that includes Valhalla (our
   image with jemalloc), which answers again ~2 s after its start (the tiles stay in the
   page cache).
+- **A box whose `infra/.env` sets `VALHALLA_THREADS`**: since 2026-12-20 the gateway lets
+  four long searches run at once, for Valhalla's new default of six threads ([Router
+  queue](#router-queue)). Remove the line, or set `VALHALLA_BACKGROUND_SEARCHES` with it (2 for
+  four threads): otherwise one person's searches can still hold every thread, as before.
+- **The gateway and the apps for the router queue** can go out in any order; the box first is
+  better. The web app is in the gateway's image, so both change together. A browser tab or an
+  Android app from before sends no mark: its hidden searches still go straight to the router, as
+  today, and gain only from the two extra threads. A new Android app on a box that isn't updated
+  is not queued either, but it waits for a hidden search for up to 45 s instead of 15 s.
 - **The data a release needs first**: since 2026-12-10 the web app draws the road shields
   from `data/tiles/shields.pmtiles` (built from the basemap, [map-style.md](map-style.md#road-shields));
   without it the map has none. The tiles phase of every data update builds it; a box whose
@@ -634,6 +729,8 @@ of the static files is the answer.
   It also lets requests set map matching's `breakage_distance`, which the traffic service
   needs for feed lines with points several km apart (a box set up before 2026-12-03: run it
   again and restart Valhalla).
+- Long bike and walking searches that nobody waits for queue in the gateway, so they can't hold
+  all of Valhalla's threads ([Router queue](#router-queue)).
 - No CORS: the gateway sends no `Access-Control-Allow-Origin` (and strips Valhalla's/Photon's
   `*`), so other websites can't call our APIs from their visitors' browsers.
 - The gateway only exposes the Valhalla endpoints the app needs (`infra/caddy/Caddyfile`).

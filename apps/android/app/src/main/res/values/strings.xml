@@ -290,6 +290,7 @@
     <string name="serverSaved">Server saved.</string>
     <string name="settings">Settings</string>
     <string name="share">Share</string>
+    <string name="navigationNorthUp">Keep north at the top</string>
     <string name="simulation">Simulated drive</string>
     <string name="simulationHint">Navigation drives the route by itself, without GPS: for trying it out at a desk.</string>
     <string name="skyClear">clear</string>
@@ -474,11 +475,17 @@
     <string name="truckWeight">Weight (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyPetrol">≈ %1$s l petrol · %2$s kg CO₂</string>
+    <string name="energyDiesel">≈ %1$s l diesel · %2$s kg CO₂</string>
+    <string name="energyHybrid">≈ %1$s l petrol (hybrid) · %2$s kg CO₂</string>
+    <string name="carEngine">Engine: %1$s</string>
+    <string name="enginePetrol">Petrol</string>
+    <string name="engineDiesel">Diesel</string>
+    <string name="engineHybrid">Petrol hybrid</string>
+    <string name="engineElectric">Electric</string>
     <string name="optimizeStops">Optimise stop order</string>
     <string name="optimizing">Optimising…</string>
     <string name="optimizeFailed">Couldn\'t optimise the stops.</string>
     <string name="evRange">Electric car: range (km)</string>
-    <string name="evRangeNone">not electric</string>
     <string name="evStops">Charging stops</string>
     <string name="evNeedsCharging">Longer than the range</string>
     <string name="evStopsN">Charging stops: %1$s</string>
@@ -566,6 +573,10 @@
     <string name="chargingAdHoc">Without a contract</string>
     <string name="chargingPerSession">%1$s per session</string>
     <string name="chargingChecked">checked %1$s</string>
+    <string name="poolBusyness">Pool busyness</string>
+    <string name="poolLevel">Level %1$d of 4 · Sensor count %2$d</string>
+    <string name="poolUsual">Usual count by hour</string>
+    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Sensors can count people more than once, even outside public hours.</string>
     <string name="parkingLive">Free spaces now</string>
     <string name="parkingFreeOneOf">1 of %1$s spaces free</string>
     <string name="parkingFreeOf">%1$s of %2$s spaces free</string>

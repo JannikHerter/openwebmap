@@ -18,7 +18,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.brotli.BrotliInterceptor
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
@@ -173,6 +175,10 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
 
+    // For the zones file: the server has a Brotli copy, half the size of gzip. Not for every
+    // request: the interceptor also asks for compression of a Range, which must stay byte-exact.
+    private val brotli by lazy { client.newBuilder().addInterceptor(BrotliInterceptor).build() }
+
     // A held GET shouldn't take a slot from other calls. The relay can wait 12 s,
     // longer than OkHttp's default 10 s read timeout. Keep the 15 s call deadline.
     private val liveViewer by lazy {
@@ -218,16 +224,16 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         return execute(request.build(), via)
     }
 
-    override suspend fun postJson(path: String, body: String): HttpResponse =
-        execute(
-            Request.Builder().url(url(path, emptyList()))
-                .post(body.toRequestBody("application/json".toMediaType()))
-                .build(),
-            clientFor(path),
-        )
+    override suspend fun postJson(path: String, body: String): HttpResponse {
+        val request = Request.Builder().url(url(path, emptyList())).post(body.toRequestBody("application/json".toMediaType()))
+        // the gateway's queue for these (infra/caddy/Caddyfile); an older one ignores the header
+        currentCoroutineContext()[BackgroundSearch]?.let { request.header("X-Owm-Lane", it.lane) }
+        return execute(request.build(), clientFor(path))
+    }
 
     /** The client a POST to `path` goes through: its slots and its deadlines. */
     internal suspend fun clientFor(path: String): OkHttpClient = when {
+        currentCoroutineContext()[BackgroundSearch] != null -> backgroundSearches
         path == "/api/route/route" && currentCoroutineContext()[SlowSearch] != null -> slowSearches
         path == "/api/route/route" || path == "/api/route/optimized_route" -> foreground
         else -> client
@@ -238,7 +244,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
             .method(method, body?.toRequestBody("application/json".toMediaType()))
         // (never in a log or an error: it is what lets one write and end a share)
         if (bearer != null) builder.header("Authorization", "Bearer $bearer")
-        return execute(builder.build())
+        return execute(builder.build(), if (path == "/tiles/lez.geojson") brotli else client)
     }
 
     override suspend fun postJsonToServer(path: String, body: String, server: String): HttpResponse =
@@ -536,7 +542,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
      * For a far ride or walk ([SlowSearch]): the router sends nothing until it has the whole
      * answer. The others' 15 s for the call, and OkHttp's 10 s for a read (the wait for the
      * answer's first byte), would give up on routes the server finds. With slots of their own:
-     * a ride and its alternatives must not keep a search or a place card waiting that long.
+     * a far ride must not keep a search or a place card waiting that long.
      */
     private val slowSearches by lazy {
         client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 })
@@ -551,6 +557,11 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
      */
     private val planClient by lazy {
         foreground.newBuilder().callTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).build()
+    }
+
+    /** With slots of their own: waiting for the gateway, they must not keep an opened route, near or far, from being asked. */
+    private val backgroundSearches by lazy {
+        slowSearches.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
 
     private suspend fun execute(request: Request, via: OkHttpClient = client): HttpResponse = suspendCancellableCoroutine { cont ->

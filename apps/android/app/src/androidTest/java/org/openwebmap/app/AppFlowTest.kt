@@ -583,6 +583,17 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("the recorded names")
+    fun translatedPlaceCardShowsTheLocalNameWithTheTitle() {
+        launch()
+        searchAndChoose("Berlin Zoo")
+        waitForTag("placePanel")
+        val onCard = hasAnyAncestor(hasTestTag("placePanel"))
+        compose.onNode(hasText("Berlin Zoo") and onCard).assertIsDisplayed()
+        compose.onNode(hasText("Zoo Berlin") and onCard).assertIsDisplayed()
+    }
+
+    @Test
     fun searchOpensThePlaceCardAndThePlaceCanBeSaved() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -799,7 +810,7 @@ class AppFlowTest {
         fun checkControls(name: String) {
             val root = compose.onNodeWithTag("root").fetchSemanticsNode()
             val dp = root.layoutInfo.density.density
-            val chips = compose.onNodeWithText(app.getString(R.string.directions)).fetchSemanticsNode().boundsInRoot
+            val chips = compose.onNodeWithText(app.getString(R.string.restaurant)).fetchSemanticsNode().boundsInRoot
             val buttons = listOf(credits, layers, locate).map {
                 val bounds = it.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
                 assertTrue("$name: clipped button $bounds", bounds.width >= 48 * dp - 1 && bounds.height >= 48 * dp - 1)
@@ -899,8 +910,10 @@ class AppFlowTest {
         launch()
         compose.onNodeWithTag("locate").performClick()
         assertTrue(vm().ui.value.following)
-        val directions = compose.onNodeWithText(app.getString(R.string.directions))
-        directions.assertIsDisplayed().assertHasClickAction()
+        val directions = compose.onNodeWithContentDescription(app.getString(R.string.directions))
+        val button = directions.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+        val search = compose.onNodeWithTag("searchBar").fetchSemanticsNode().boundsInRoot
+        assertTrue("Directions beside search", button.center.y in search.top..search.bottom && !button.overlaps(search))
         saveScreen("map-directions")
         directions.performClick()
         waitForTag("directionsPanel")
@@ -1196,6 +1209,46 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("moves the GPS fix along the recorded route")
+    fun northUpFollowsTheDriveAgainAfterRecentring() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap(hasText(app.getString(R.string.navigationNorthUp)))
+        pressBack()
+        waitForTag("searchBar")
+        startGuidanceFromSearch()
+
+        fun waitForNorthUp(at: LngLat) {
+            compose.waitUntil(15_000) {
+                onMap { map, _ ->
+                    val camera = map.cameraPosition
+                    val target = camera.target ?: return@onMap false
+                    camera.zoom >= 16.9 && camera.tilt < 0.1 && (camera.bearing < 0.1 || camera.bearing > 359.9) &&
+                        distanceM(at, LngLat(target.longitude, target.latitude)) < 2
+                }
+            }
+        }
+        val trip = app.container.navigation.state
+        compose.waitUntil(15_000) { trip.value?.position != null }
+        waitForNorthUp(trip.value!!.position!!)
+        val vm = vm()
+        // Put the map sideways while following is paused, then use the real recenter button.
+        onMap { map, _ ->
+            vm.onMapMovedByUser()
+            map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.bearingTo(90.0))
+        }
+        waitForTag("navRecenter")
+        compose.onNodeWithTag("navRecenter").performClick()
+        waitForNorthUp(trip.value!!.position!!)
+        val next = trip.value!!.route.shape[10]
+        runBlocking { (app.container.location as FakeLocation).moveTo(next) }
+        waitForNorthUp(next)
+        // A fresh Settings instance should read the saved choice back.
+        assertTrue(org.openwebmap.app.data.Settings(app).prefs.value.navigationNorthUp)
+        saveScreen("navigation-north-up")
+    }
+
+    @Test
     fun resizingDuringGuidanceUpdatesTheCameraEvenWhenTheSidePanelStaysTheSame() {
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605")).setClass(app, MainActivity::class.java))
         val dp = compose.onNodeWithTag("root").fetchSemanticsNode().layoutInfo.density.density
@@ -1360,7 +1413,7 @@ class AppFlowTest {
         waitForTag("searchBar")
         assertEquals(0, compose.onAllNodesWithTag("placePanel").fetchSemanticsNodes().size)
         // Returning from categories around the place should reveal the first home shortcut.
-        compose.onNodeWithText(app.getString(R.string.directions)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.restaurant)).assertIsDisplayed()
     }
 
     /** A single row on the map or the place card, all shortcuts wrapped in the wide home panel. */
@@ -2087,6 +2140,39 @@ class AppFlowTest {
         compose.onNodeWithTag("numberOk").performClick()
         compose.waitUntil(10_000) { fakeHttp().routeRequests.any { "\"walking_speed\":5" in it } }
         assertEquals(5.0, app.container.settings.prefs.value.routing.routeSpeed(TravelMode.WALK))
+    }
+
+    @Test
+    @RecordedOnly("uses the recorded Cologne to Düsseldorf drive")
+    fun carEngineChangesTheEstimateAndOnlyElectricShowsChargingStops() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        fun estimate(label: Int, litres: Double, kg: String) {
+            val text = app.getString(label, String.format(locale, "%.1f", litres), kg)
+            waitForText(text)
+            scrollToInSheet(hasText(text))
+        }
+        estimate(R.string.energyPetrol, 2.4, "6")
+        tap("optionsChip")
+        tap("carEngine")
+        tap(hasText(app.getString(R.string.engineElectric)))
+        enterText("numberField", "200")
+        tap("numberOk")
+        waitForTag("evNote")
+        waitForText(app.getString(R.string.energyKwh, "6"))
+
+        tap("carEngine")
+        tap("carEngine-HYBRID")
+        estimate(R.string.energyHybrid, 2.0, "5")
+        assertEquals(0, shown("evNote"))
+        assertEquals(0, shown("evRange"))
+        saveScreen("hybrid-estimate")
+        tap("carEngine")
+        tap("carEngine-DIESEL")
+        estimate(R.string.energyDiesel, 1.9, "5")
     }
 
     @Test

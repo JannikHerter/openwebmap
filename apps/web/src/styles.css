@@ -129,7 +129,12 @@ h3 {
 }
 
 .icon-button.accent {
-  color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.icon-button.accent:hover {
+  background: color-mix(in srgb, var(--accent) 85%, var(--fg));
 }
 
 /* disclosure toggles: at least 24 px tall to hit (WCAG 2.5.8) */
@@ -482,6 +487,11 @@ details[open] > summary:not(.plain)::after {
 .place-input.focused .place-input-field {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+/* Leave a gap between the focus ring and the filled Directions button. */
+.search-bar .place-input.focused .place-input-field {
+  outline-offset: 2px;
 }
 
 .place-input input {
@@ -980,6 +990,7 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   gap: 12px;
   align-items: flex-start;
+  overflow-wrap: anywhere;
 }
 
 .place-header h2 {

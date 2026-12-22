@@ -362,6 +362,7 @@ test("the selected route starts first and late labels don't repeat its map match
   const count = (kind: string) =>
     pending.evaluate(({ requests }, k) => requests.filter((r) => r === k).length, kind);
   await page.locator(".options-toggle").click();
+  await page.getByLabel("Engine").selectOption("electric");
   await page.getByLabel("Electric car: range (km)").fill("300");
   await expect(page).toHaveURL(/[?&]ev=300\b/);
   expect(await pending.evaluate(({ requests }) => requests)).toEqual(before);

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createApp } from "../src/server.ts";
 import { mergeChains, parseDwd, WarningStore } from "../src/weather/dwd.ts";
 
 const fc = JSON.parse(
@@ -395,7 +396,6 @@ describe("chains of warnings", () => {
 
 describe("GET /v1/warnings", () => {
   it("sends a client only the publishers it can credit; an app that names none gets DWD's and KNMI's", async () => {
-    const { createApp } = await import("../src/server.ts");
     const warning = (id: string, source: string) => ({
       id,
       group: "WIND",

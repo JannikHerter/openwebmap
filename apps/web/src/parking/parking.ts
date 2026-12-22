@@ -1,4 +1,9 @@
-import type { ParkingResponse, ParkingSite, ParkingTypical } from "@openwebmap/shared";
+import type {
+  ParkingResponse,
+  ParkingSite,
+  ParkingTypical,
+  WeeklyOccupancy,
+} from "@openwebmap/shared";
 import { weekHour } from "@openwebmap/shared/week";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
@@ -143,7 +148,7 @@ export function nowVsUsual(
 }
 
 /** The hours with a typical value on any day: one axis for every day of the week. */
-export function hourRange(typical: ParkingTypical): [number, number] | undefined {
+export function hourRange(typical: WeeklyOccupancy): [number, number] | undefined {
   let first = 24;
   let last = -1;
   for (const day of typical.week)
