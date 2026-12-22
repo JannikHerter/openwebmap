@@ -281,6 +281,7 @@
     <string name="recent">Recent</string>
     <string name="recentCleared">Recent places cleared</string>
     <string name="recenter">Re-centre</string>
+    <string name="routeOverview">Show remaining route</string>
     <string name="removePlace">Remove %1$s</string>
     <string name="removeStop">Remove stop</string>
     <string name="reportedBy">Source: %1$s</string>
