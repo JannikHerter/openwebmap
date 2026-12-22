@@ -182,6 +182,7 @@
   "offlineFailed": "Het gebied kon niet worden bewaard.",
   "offlineDelete": "{name} verwijderen",
   "offlineNotice": "Je bent offline. Bewaarde kaarten werken; zoeken, routes en verkeer hebben een verbinding nodig.",
+  "savedMapNotice": "Je ziet een bewaarde kaart. Zoeken, routes en verkeer hebben een verbinding nodig.",
   "layerRadar": "Buienradar",
   "radarForecast": "verwachting",
   "radarPlay": "Radar afspelen",

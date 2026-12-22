@@ -182,6 +182,7 @@
   "offlineFailed": "Der Bereich konnte nicht gespeichert werden.",
   "offlineDelete": "{name} löschen",
   "offlineNotice": "Sie sind offline. Gespeicherte Karten funktionieren; Suche, Routen und Verkehr brauchen eine Verbindung.",
+  "savedMapNotice": "Eine gespeicherte Karte wird angezeigt. Suche, Routen und Verkehr brauchen eine Verbindung.",
   "layerRadar": "Regenradar",
   "radarForecast": "Vorhersage",
   "radarPlay": "Radar abspielen",

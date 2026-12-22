@@ -202,6 +202,8 @@ describe("RangeSource", () => {
     expect(changes).toBe(1);
     await source.getBytes(0, 4);
     expect(fetches.map((f) => f.cache)).toEqual(["default", "reload"]);
+    // and the service worker offers no saved copy of the old version for it
+    expect(fetches.map((f) => new Headers(f.headers).has("x-owm-newer"))).toEqual([false, true]);
   });
 });
 

@@ -24,6 +24,7 @@ import {
   type OfflineArea,
   planArea,
 } from "./offline.ts";
+import { showsSavedMap, subscribeSavedMap } from "./savedMap.ts";
 
 function formatBytes(bytes: number): string {
   const number = (n: number, digits: number) =>
@@ -156,6 +157,7 @@ export function OfflineMaps() {
 /** Says what still works when the connection is gone. */
 export function OfflineNotice() {
   const [online, setOnline] = useState(() => navigator.onLine);
+  const saved = useSyncExternalStore(subscribeSavedMap, showsSavedMap);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     window.addEventListener("online", update);
@@ -165,10 +167,10 @@ export function OfflineNotice() {
       window.removeEventListener("offline", update);
     };
   }, []);
-  if (online) return null;
+  if (online && !saved) return null;
   return (
     <div className="offline-notice" role="status">
-      {t("offlineNotice")}
+      {t(online ? "savedMapNotice" : "offlineNotice")}
     </div>
   );
 }

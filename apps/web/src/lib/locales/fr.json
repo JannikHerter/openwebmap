@@ -182,6 +182,7 @@
   "offlineFailed": "La zone n'a pas pu être enregistrée.",
   "offlineDelete": "Supprimer {name}",
   "offlineNotice": "Vous êtes hors ligne. Les cartes enregistrées fonctionnent ; la recherche, les itinéraires et le trafic nécessitent une connexion.",
+  "savedMapNotice": "Carte enregistrée affichée. La recherche, les itinéraires et le trafic nécessitent une connexion.",
   "layerRadar": "Radar de pluie",
   "radarForecast": "prévision",
   "radarPlay": "Lancer le radar",

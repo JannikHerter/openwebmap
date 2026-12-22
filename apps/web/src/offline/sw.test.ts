@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * The service worker (public/sw.js) run against an in-memory Cache API and network: its
@@ -13,15 +13,21 @@ const ORIGIN = "https://owm.test";
 const path = (request: RequestInfo | URL) =>
   new URL(request instanceof Request ? request.url : String(request), ORIGIN).pathname;
 
+/** What a real cache finds an entry by: a saved range is in the query. */
+const key = (request: RequestInfo) => {
+  const url = new URL(request instanceof Request ? request.url : request, ORIGIN);
+  return url.pathname + url.search;
+};
+
 class MemoryCache {
   entries = new Map<string, Response>();
   /** Called after each put, to act as something else changing the cache meanwhile. */
   afterPut?: (path: string) => void;
   async match(request: RequestInfo) {
-    return this.entries.get(path(request))?.clone();
+    return this.entries.get(key(request))?.clone();
   }
   async put(request: RequestInfo, response: Response) {
-    this.entries.set(path(request), response);
+    this.entries.set(key(request), response);
     this.afterPut?.(path(request));
   }
   async add(request: RequestInfo) {
@@ -36,7 +42,7 @@ class MemoryCache {
     return [...this.entries.keys()].map((p) => new Request(ORIGIN + p));
   }
   async delete(request: RequestInfo) {
-    return this.entries.delete(path(request));
+    return this.entries.delete(key(request));
   }
 }
 
@@ -53,15 +59,18 @@ async function network(request: RequestInfo | URL): Promise<Response> {
 function worker(
   caches: Map<string, MemoryCache>,
   onRequest?: (request: RequestInfo | URL) => void,
+  serve: (request: RequestInfo | URL) => Promise<Response> = network,
+  postMessage: (message: unknown) => void = () => {},
 ) {
   const handlers: Record<string, (event: unknown) => void> = {};
   const self = {
     location: { origin: ORIGIN },
+    navigator: { onLine: true },
     addEventListener: (type: string, handler: (event: unknown) => void) => {
       handlers[type] = handler;
     },
     skipWaiting: async () => {},
-    clients: { claim: async () => {} },
+    clients: { claim: async () => {}, matchAll: async () => [{ postMessage }] },
   };
   const cacheStorage = {
     open: async (name: string) => {
@@ -70,7 +79,8 @@ function worker(
     },
     keys: async () => [...caches.keys()],
     delete: async (name: string) => caches.delete(name),
-    match: async (request: RequestInfo) => {
+    match: async (request: RequestInfo, options?: { cacheName: string }) => {
+      if (options) return caches.get(options.cacheName)?.match(request);
       for (const cache of caches.values()) {
         const hit = await cache.match(request);
         if (hit) return hit;
@@ -80,7 +90,7 @@ function worker(
   };
   const fetch = (request: RequestInfo | URL) => {
     onRequest?.(request);
-    return network(request);
+    return serve(request);
   };
   new Function("self", "caches", "fetch", SOURCE)(self, cacheStorage, fetch);
   const install = async () => {
@@ -94,9 +104,18 @@ function worker(
     await done;
   };
   /** Fetches `url` through the worker; what it keeps running afterwards goes into `waits`. */
-  install.fetch = async (url: string, waits: Promise<unknown>[] = [], navigate = false) => {
+  install.fetch = async (
+    url: string,
+    waits: Promise<unknown>[] = [],
+    navigate = false,
+    range?: string,
+    signal?: AbortSignal,
+  ) => {
     let response: Promise<Response> | undefined;
-    const request = new Request(ORIGIN + url);
+    const request = new Request(ORIGIN + url, {
+      ...(range ? { headers: { range } } : {}),
+      ...(signal ? { signal } : {}),
+    });
     // (a Request can't be made with mode "navigate" outside a browser)
     if (navigate) Object.defineProperty(request, "mode", { value: "navigate" });
     handlers.fetch?.({
@@ -347,4 +366,161 @@ describe("the service worker's share target", () => {
     await sw.fetch("/?place=6.9,50.9", [], true);
     expect(requested).toHaveLength(1);
   });
+});
+
+describe("the service worker on a connection that is up but stuck", () => {
+  const HEADER = "bytes=0-16383";
+  const TILE = "bytes=20000-20099";
+  const TILES = "/tiles/basemap.pmtiles";
+  let caches: Map<string, MemoryCache>;
+  /** Requests the server got but hasn't answered yet, by path or range. */
+  let held: Map<string, (response: Response) => void>;
+  let messages: unknown[];
+  let serve: (request: RequestInfo | URL) => Promise<Response>;
+  let sw: ReturnType<typeof worker>;
+  let waits: Promise<unknown>[];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    const shell = new MemoryCache();
+    shell.entries.set("/", new Response(page("old")));
+    const area = new MemoryCache();
+    for (const range of [HEADER, TILE])
+      area.entries.set(
+        `${TILES}?owm-range=${encodeURIComponent(range)}`,
+        new Response(`saved ${range}`, { headers: { etag: '"a"' } }),
+      );
+    caches = new Map([
+      [SHELL, shell],
+      ["owm-area-1", area],
+    ]);
+    files = { "/assets/index-new.js": "", "/assets/view-new.js": "" };
+    files["/map-sprites/new/dark@2x.png"] = "";
+    held = new Map();
+    messages = [];
+    waits = [];
+    serve = (request) => {
+      const range = request instanceof Request ? request.headers.get("range") : null;
+      if (!range && path(request) in files) return network(request);
+      return new Promise((resolve, reject) => {
+        held.set(range ?? path(request), resolve);
+        if (request instanceof Request)
+          request.signal.addEventListener("abort", () => reject(request.signal.reason));
+      });
+    };
+    sw = start();
+  });
+  /** A worker with no memory of the last one: browsers stop it when nothing happens. */
+  const start = () =>
+    worker(
+      caches,
+      undefined,
+      (request) => serve(request),
+      (message) => messages.push(message),
+    );
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const open = (url: string) => sw.fetch(url, waits, true);
+  const read = (range: string, url = `${TILES}?r=${range}`) => sw.fetch(url, waits, false, range);
+  const answer = (key: string, body: string, headers: Record<string, string>) =>
+    held.get(key)?.(new Response(body, { headers }));
+  const settled = async (response: Promise<unknown>) => {
+    let done = false;
+    void response.then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    return done;
+  };
+
+  it("opens the saved app and map after one wait, and takes the late release for next time", async () => {
+    const opening = open("/?place=6.9,50.9");
+    await vi.advanceTimersByTimeAsync(999);
+    expect(await settled(opening)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await (await opening)?.text()).toBe(page("old"));
+    // the page is still stuck: no second wait for the map, and none for its tiles
+    const header = read(HEADER);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await (await header)?.text()).toBe(`saved ${HEADER}`);
+    expect(await (await read(TILE))?.text()).toBe(`saved ${TILE}`);
+    expect([...held.keys()]).toEqual(["/", HEADER]);
+    expect(messages).toEqual([{ archive: ORIGIN + TILES, saved: '"a"' }]);
+
+    answer("/", page("new"), { "content-type": "text/html" });
+    answer(HEADER, "live", { etag: '"b"' });
+    await vi.advanceTimersByTimeAsync(0);
+    await Promise.all(waits);
+    expect(await (await caches.get(SHELL)?.match("/"))?.text()).toBe(page("new"));
+    // the server is back: the page looks which version it has
+    expect(messages.slice(1)).toEqual([{ archive: ORIGIN + TILES }]);
+    // and the next request gets its full second again
+    const next = read(HEADER);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(await settled(next)).toBe(false);
+  });
+
+  it.each([
+    ["the app without a saved area", () => caches.delete("owm-area-1"), "/", undefined],
+    ["the privacy page", () => {}, "/datenschutz", undefined],
+    ["a map without a saved area", () => caches.delete("owm-area-1"), `${TILES}?r=`, HEADER],
+    ["a page that knows of a newer map", () => {}, `${TILES}?v=1&r=0-16383`, HEADER],
+    ["a new download of the area", () => {}, TILES, HEADER],
+    ["a range no area has", () => {}, `${TILES}?r=`, "bytes=5-6"],
+  ])("keeps waiting for %s", async (_, prepare, url, range) => {
+    prepare();
+    const response = range ? read(range, url) : open(url);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await settled(response)).toBe(false);
+    answer(range ?? url, "live", {});
+    expect(await (await response)?.text()).toBe("live");
+  });
+
+  it("prefers the saved map to a newer header in the browser's cache once the server is stuck", async () => {
+    const opening = open("/");
+    await vi.advanceTimersByTimeAsync(1000);
+    await opening;
+    const server = serve;
+    serve = async (request) =>
+      request instanceof Request && request.headers.get("range") === HEADER
+        ? new Response("cached by the browser", { headers: { etag: '"b"' } })
+        : server(request);
+    expect(await (await read(HEADER))?.text()).toBe(`saved ${HEADER}`);
+    // and a worker that starts in between still knows which version is open
+    await vi.advanceTimersByTimeAsync(0);
+    sw = start();
+    expect(await (await read(TILE))?.text()).toBe(`saved ${TILE}`);
+  });
+
+  it("doesn't take a request the page cancelled for a lost connection", async () => {
+    const controller = new AbortController();
+    const header = sw.fetch(`${TILES}?r=`, waits, false, HEADER, controller.signal);
+    const rejected = expect(header).rejects.toThrow("aborted");
+    await vi.advanceTimersByTimeAsync(10);
+    controller.abort();
+    await rejected;
+    expect(messages).toEqual([]);
+  });
+
+  it.each([
+    ['"a"', "the version that was saved", `saved ${TILE}`],
+    ['"b"', "a newer version", "live"],
+    ['W/"a"', "a weak ETag", "live"],
+  ])(
+    "a server that answers with %s, %s: only equal bytes come from the area",
+    async (etag, _, body) => {
+      const header = read(HEADER);
+      await vi.advanceTimersByTimeAsync(900);
+      answer(HEADER, "live", { etag });
+      expect(await (await header)?.text()).toBe("live");
+      const tile = read(TILE);
+      await vi.advanceTimersByTimeAsync(0);
+      answer(TILE, "live", { etag });
+      expect(await (await tile)?.text()).toBe(body);
+      expect(held.has(TILE)).toBe(body === "live");
+      expect(messages).toEqual([]);
+    },
+  );
 });

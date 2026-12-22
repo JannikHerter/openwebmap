@@ -182,6 +182,7 @@
   "offlineFailed": "The area could not be saved.",
   "offlineDelete": "Delete {name}",
   "offlineNotice": "You're offline. Saved maps work; search, routes and traffic need a connection.",
+  "savedMapNotice": "Showing a saved map. Search, routes and traffic need a connection.",
   "layerRadar": "Rain radar",
   "radarForecast": "forecast",
   "radarPlay": "Play the radar",

@@ -182,6 +182,7 @@
   "offlineFailed": "Alan kaydedilemedi.",
   "offlineDelete": "Sil: {name}",
   "offlineNotice": "Çevrim dışısınız. Kaydedilmiş haritalar çalışır; arama, güzergâhlar ve trafik bağlantı gerektirir.",
+  "savedMapNotice": "Kaydedilmiş bir harita gösteriliyor. Arama, güzergâhlar ve trafik bağlantı gerektirir.",
   "layerRadar": "Yağmur radarı",
   "radarForecast": "tahmin",
   "radarPlay": "Radarı oynat",
