@@ -911,9 +911,10 @@ fixed where every test goes through (the helpers at the top of the class):
   user would. Not `performScrollTo().performClick()`.
 - **Time.** Compose's clock moves only while the test waits through Compose: `Thread.sleep`
   stops the app's frames and effects. Wait for a condition (`waitForTag`, `compose.waitUntil`),
-  or let time pass with `settle(ms)`. Tap the map through the system (`tapScreen`, as MapLibre
-  gets touches) at `dotOnScreen`, which waits until the map has drawn the feature and stopped
-  moving there.
+  or let time pass with `settle(ms)`. Tap the map with `tapScreen` at
+  `dotOnScreen`, which waits until the map has drawn the feature and stopped moving there. Not
+  with `sendPointerSync`: it waits for other apps' window animations too, and the late touch
+  turns into a long press.
 
 ### When a device test fails
 
