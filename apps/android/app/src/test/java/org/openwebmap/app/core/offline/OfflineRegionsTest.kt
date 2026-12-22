@@ -87,10 +87,17 @@ class OfflineRegionsTest {
         // one entry that is no region at all: not a list to delete anything by
         assertNull(parseRegionList("""{"regions":[null]}"""))
         assertNull(parseRegionList("""{"regions":[{}]}"""))
+        assertNull(parseRegionList(encodeRegions(listOf(koeln.copy(poisBytes = -1)))))
+        assertNull(parseRegionList(encodeRegions(listOf(koeln.copy(routingBytes = Long.MAX_VALUE)))))
         assertNull(parseRegionList("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"20261128T130623Z"},{"id":"../x"}]}"""))
         assertNull(parseRegionList("""{"regions":[{"id":"koeln","bbox":"here"}]}"""))
         // and back: what the phone keeps of its own regions
         assertEquals(listOf(koeln, nrw), parseRegions(encodeRegions(listOf(koeln, nrw))))
+        val named = koeln.copy(localName = "Weekend")
+        val manifest = encodeRegions(listOf(named))
+        assertEquals(listOf(named), parseRegions(manifest))
+        // The same JSON from a server cannot set the user's label.
+        assertEquals(listOf(koeln), parseRegionList(manifest))
         assertEquals(252L, koeln.bytes)
     }
 
@@ -228,11 +235,12 @@ class OfflineRegionsTest {
     private val farRequest = """{"locations":[{"lon":6.9583,"lat":50.9413},{"lon":13.4,"lat":52.52}],"costing":"auto"}"""
     private val http = FakeHttp()
     private var offlineFirst = false
+    private var installed = listOf(koeln)
     private var tiles: File? = File("koeln.routing.tar")
     private val asked = ArrayList<String>()
     private val routing = RoutingHttp(
         http,
-        regions = { listOf(koeln) },
+        regions = { installed },
         tilesOf = { tiles },
         engine = { file, path, _ ->
             asked += "${file.name} $path"
@@ -244,6 +252,20 @@ class OfflineRegionsTest {
     )
     private var now = 1_000_000L
     private var serverUrl = "http://one"
+
+    @Test
+    fun `a bike estimate stays small when the trip has a region or a recently driven area`() {
+        val points = listOf(dom, duesseldorf)
+        assertTrue(routing.onlineWithoutFallback(points))
+        installed = listOf(nrw)
+        assertFalse(routing.onlineWithoutFallback(points))
+        installed = listOf(nrw.copy(cells = cellsAlong(points)))
+        assertFalse(routing.onlineWithoutFallback(points))
+        installed = emptyList()
+        offlineFirst = true
+        assertFalse(routing.onlineWithoutFallback(points))
+        assertTrue(asked.isEmpty() && http.requests.isEmpty())
+    }
 
     @Test
     fun `with a connection the server answers`() = runTest {
@@ -447,8 +469,10 @@ class OfflineRegionsTest {
     fun `another server set is asked at once, whatever the one before did`() = runTest {
         http.on("/api/route/route") { throw ApiException("no connection") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        assertTrue(routing.prefersPhone())
         // the server that is set now answers: asked before the phone, not a minute later
         serverUrl = "https://maps.example.org"
+        assertFalse(routing.prefersPhone())
         http.on("/api/route/route") { ok(serverRoute) }
         assertEquals(serverRoute, routing.postJson("/api/route/route", request).body)
         assertEquals(listOf("koeln.routing.tar /api/route/route"), asked)
@@ -460,9 +484,12 @@ class OfflineRegionsTest {
         http.on("/api/route/trace_attributes") { HttpResponse(502, "") }
         // the road names: from the phone, the server's answer being no answer
         assertTrue(routing.postJson("/api/route/trace_attributes", request).local)
+        assertTrue(routing.prefersPhone())
         // the next route: the server's, its router being fine
         assertFalse(routing.postJson("/api/route/route", request).local)
         assertEquals(1, http.to("/api/route/route").size)
+        now += RoutingHttp.SERVER_DOWN_MS
+        assertFalse(routing.prefersPhone())
     }
 
     @Test

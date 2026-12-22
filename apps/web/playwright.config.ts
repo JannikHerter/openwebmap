@@ -14,7 +14,8 @@ import { unbundled } from "./scripts/test-bundle.ts";
  */
 const baseURL = process.env.OWM_BASE_URL ?? devUrl.replace(/\/$/, "");
 const devServer = !process.env.OWM_BASE_URL;
-// The map's WebGL on the GPU where there is one (docs/development.md#shared-machine):
+// Most tests don't draw the map (e2e/fixtures.ts). For those that do (`@draws`): on the GPU
+// where there is one (docs/development.md#shared-machine):
 // SwiftShader, headless Chromium's default, renders it on the CPU, ~8 cores per browser
 // while the map moves. CI has no GPU. OWM_E2E_GPU=1/0 forces it on or off.
 const gpu =

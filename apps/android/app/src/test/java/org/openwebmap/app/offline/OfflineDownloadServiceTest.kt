@@ -2,6 +2,8 @@ package org.openwebmap.app.offline
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
 import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
@@ -19,6 +21,7 @@ import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.data.OfflineDownload
+import org.openwebmap.app.data.Settings
 import org.openwebmap.app.testing.FakeHttp
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -93,6 +96,35 @@ class OfflineDownloadServiceTest {
     @After
     fun tearDown() {
         app.containerOverride = null
+    }
+
+    @Test
+    @Suppress("DEPRECATION") // JobInfo's network type is also readable on API 26.
+    fun `only installed regions with consent for this server have a scheduled update`() {
+        val scheduler = app.getSystemService(JobScheduler::class.java)
+        fun scheduled() = scheduler.allPendingJobs.filter { it.service.className == RegionUpdateJob::class.java.name }
+        val settings = container.settings
+        assertTrue(!settings.prefs.value.autoUpdateRegions)
+        settings.update { it.copy(autoUpdateRegions = true) }
+        idle()
+        assertTrue(scheduled().isEmpty())
+        assertTrue(Settings(app).prefs.value.autoUpdateRegions)
+        val service = begin()
+        server.arrive.complete(true)
+        waitForStop(service)
+        val job = scheduled().single()
+        assertTrue(job.isPeriodic && job.isPersisted && job.isRequireCharging && job.isRequireStorageNotLow)
+        assertEquals(JobInfo.NETWORK_TYPE_UNMETERED, job.networkType)
+        settings.update { it.copy(offline = true) }
+        idle()
+        assertTrue(scheduled().isEmpty())
+        settings.update { it.copy(offline = false) }
+        idle()
+        assertEquals(1, scheduled().size)
+        settings.update { it.copy(serverUrl = "https://another.example") }
+        idle()
+        assertTrue(scheduled().isEmpty())
+        assertTrue(!Settings(app).prefs.value.autoUpdateRegions)
     }
 
     @Test

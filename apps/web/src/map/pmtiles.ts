@@ -131,7 +131,8 @@ export class RangeSource implements Source {
     }
     const range = `bytes=${offset}-${offset + length - 1}`;
     const response = await fetch(key, {
-      headers: { range },
+      // the service worker: no saved copy of the old version, however slow the server is
+      headers: { range, ...(this.mustReload ? { "x-owm-newer": "1" } : {}) },
       cache: this.mustReload ? "reload" : noStore ? "no-store" : "default",
       ...(signal ? { signal } : {}),
     });
@@ -169,7 +170,7 @@ export class RangeSource implements Source {
  * use the result on success, and make its own request on failure. Waiting outside the
  * shared cache also keeps an aborted tile from cancelling a directory another tile needs.
  */
-class IndexCache implements Cache {
+export class IndexCache implements Cache {
   private cache = new SharedPromiseCache();
   private preparing = new Map<number, Promise<unknown>>();
 
@@ -402,6 +403,22 @@ function copy(tile: TileData): TileData {
 
 const TILE_URL = /^pmtiles:\/\/(.+)\/\d+\/\d+\/\d+$/;
 
+/**
+ * Loads src/offline/savedTiles.ts, set by gl.ts: an import() here would pull Vite's preload
+ * helper into this file, which needs `document` and breaks the startup worker (startup.ts).
+ */
+let loadSavedTiles = async (): Promise<typeof import("../offline/savedTiles.ts") | undefined> =>
+  undefined;
+export function setSavedTiles(load: typeof loadSavedTiles) {
+  loadSavedTiles = load;
+}
+
+async function savedTile(url: string, signal: AbortSignal): Promise<TileData | undefined> {
+  const saved = await loadSavedTiles().catch(() => undefined);
+  signal.throwIfAborted();
+  return saved?.savedTile(url, signal);
+}
+
 const tiles = new SharedTiles(
   async (url, signal) => {
     // the archive with our range reader, before the library makes one of its own
@@ -409,7 +426,18 @@ const tiles = new SharedTiles(
     if (archive) pmtilesArchive(archive);
     const controller = new AbortController();
     signal.addEventListener("abort", () => controller.abort(), { once: true });
-    const tile = await pmtilesProtocol.tilev4({ url, type: "arrayBuffer" }, controller);
+    const tile = await pmtilesProtocol
+      .tilev4({ url, type: "arrayBuffer" }, controller)
+      .catch(async (error: unknown) => {
+        const saved = signal.aborted ? undefined : await savedTile(url, signal);
+        if (!saved) throw error;
+        return saved;
+      });
+    // the version the worker picked may be from before the map covered this place
+    if (navigator.onLine === false && !(tile.data as Uint8Array | null)?.byteLength) {
+      const saved = await savedTile(url, signal);
+      if (saved) return saved;
+    }
     return {
       data: tile.data instanceof Uint8Array ? tile.data : null,
       cacheControl: tile.cacheControl,
@@ -426,6 +454,9 @@ export const pmtilesTile: AddProtocolAction = async (params, abort) => {
   if (!TILE_URL.test(params.url)) {
     pmtilesArchive(params.url.slice("pmtiles://".length));
     const json = await pmtilesProtocol.tilev4({ url: params.url, type: "json" }, abort);
+    // offline, another saved version may reach further than this one
+    if (navigator.onLine === false)
+      return { data: { ...(json.data as object), bounds: undefined } };
     return { data: json.data as object };
   }
   const tile = await tiles.get(params.url, abort.signal);

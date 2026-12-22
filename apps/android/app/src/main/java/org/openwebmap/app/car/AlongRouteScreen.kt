@@ -137,8 +137,8 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
                         .setImage(carContext.icon(category.icon))
                         .setOnClickListener { add(found) }
                     val where = buildString {
-                        append(carContext.getString(R.string.alongAt, formatDistance(found.alongM - s.carAlongM, env.locale)))
-                        if (found.offRouteM > 150) append(" · ").append(carContext.getString(R.string.offRoute, formatDistance(found.offRouteM, env.locale)))
+                        append(carContext.getString(R.string.alongAt, formatDistance(found.alongM - s.carAlongM, env.locale, env.distanceUnits)))
+                        if (found.offRouteM > 150) append(" · ").append(carContext.getString(R.string.offRoute, formatDistance(found.offRouteM, env.locale, env.distanceUnits)))
                     }
                     row.addText(where)
                     list.addItem(row.build())
