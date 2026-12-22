@@ -21,7 +21,14 @@ import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
 import type { Place } from "../search/photon.ts";
-import { activeTrack, type TransitTime, tripKey, useAppState, useDispatch } from "../state.tsx";
+import {
+  activeTrack,
+  routeRequestKey,
+  type TransitTime,
+  tripKey,
+  useAppState,
+  useDispatch,
+} from "../state.tsx";
 import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
@@ -40,6 +47,7 @@ import { reveal } from "../ui/layout.ts";
 import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
 import { routeChoices } from "./alternatives.ts";
+import { DepartureComparison } from "./DepartureComparison.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { EnergyLine, EvStops } from "./EvStops.tsx";
 import { EV_USABLE } from "./ev.ts";
@@ -963,6 +971,15 @@ function fastestIndex(routes: Array<{ timeS: number }>): number {
   return next - bestS >= 60 ? best : -1;
 }
 
+function BorderNotice() {
+  return (
+    <span className="leg-alert">
+      <Icon name="warning" size={16} />
+      {t("routeCrossesBorder")}
+    </span>
+  );
+}
+
 export function DirectionsPanel() {
   const { formatDistance } = useDistances();
   // from the start: a control focused before the first route arrives counts too
@@ -1182,6 +1199,7 @@ export function DirectionsPanel() {
                     </span>
                   </span>
                 ) : null}
+                {r.crossesBorder ? <BorderNotice /> : null}
                 {i === fastest || i === choices?.shortest || r.hasToll || r.hasFerry ? (
                   <span className="route-badges">
                     {i === fastest ? <span className="badge">{t("fastest")}</span> : null}
@@ -1246,6 +1264,7 @@ export function DirectionsPanel() {
                   {t("startsFromHere", { from: waypoints[0].name })}
                 </span>
               ) : null}
+              {route.crossesBorder ? <BorderNotice /> : null}
               {routes.length === 1 && (route.hasToll || route.hasFerry) ? (
                 <span className="route-badges">
                   {route.hasToll ? (
@@ -1289,6 +1308,18 @@ export function DirectionsPanel() {
             />
             <div className="route-facts">
               {selectedRoute === 0 ? <TrafficSummary route={route} detour={!!detour} /> : null}
+              {mode === "auto" &&
+              routeStatus === "ready" &&
+              !following &&
+              !route.timeRestricted &&
+              !route.passesClosure &&
+              !options.avoidPlanned &&
+              routeSpeed(mode, options) === undefined ? (
+                <DepartureComparison
+                  key={`${routeRequestKey(state)}:${route.departAt ?? "now"}`}
+                  route={route}
+                />
+              ) : null}
               {mode === "auto" && options.vehicle !== "truck" ? (
                 <EnergyLine
                   route={route}

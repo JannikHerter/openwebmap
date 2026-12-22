@@ -40,6 +40,7 @@ import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.formatDistance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.isDisplayed
@@ -820,6 +821,54 @@ open class AppFlowTest : AppTest() {
         pressBack()
         waitForTag("startButton")
         compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom <= 16 } }
+    }
+
+    @Test
+    @RecordedOnly("compares the recorded drive and counts requests to the fake router")
+    fun compareDeparturesOnlyWhenAskedAndReuseTheTimes() {
+        val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        tap("stepsButton")
+        waitForTag("compareDepartures")
+        fun planned() = fakeHttp().routeRequests.count { "\"date_time\":{\"type\":1" in it }
+        assertEquals(0, planned())
+        fun checkTimes() {
+            // The same recorded 402-second drive for every time, including the selected one.
+            val duration = "7 ${app.getString(R.string.minAbbr)}"
+            compose.waitUntil(20_000) { compose.onAllNodesWithText(duration, useUnmergedTree = true).fetchSemanticsNodes().size == 4 }
+            assertEquals(3, planned())
+        }
+        tap("compareDepartures")
+        checkTimes()
+        saveScreen("compare-departures")
+        tap("compareDepartures")
+        tap("compareDepartures")
+        checkTimes()
+        // Nor does a look at a turn on the map ask again.
+        val turn = SemanticsMatcher("previews a turn") {
+            it.config.getOrNull(SemanticsActions.OnClick)?.label == app.getString(R.string.previewStep)
+        }
+        compose.onNodeWithTag("steps").performScrollToNode(turn)
+        compose.onAllNodes(turn).onFirst().performClick()
+        waitForTag("stepPreview")
+        pressBack()
+        waitForTag("steps")
+        compose.onNodeWithTag("steps").performScrollToNode(hasTestTag("compareDepartures"))
+        checkTimes()
+    }
+
+    @Test
+    fun internationalRouteShowsTheBorderBesideStartAndWithTheToll() {
+        fakeHttp().routeFixture = "route/zuerich-bregenz.json"
+        app.container.settings.update { it.copy(simulate = true) }
+        val link = "https://openwebmap.org/?dir=8.5402,47.3782;9.7394332,47.5020688&names=Zürich%20HB%7CBregenz%20Bahnhof&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("footerWarning")
+        val border = app.getString(R.string.routeCrossesBorder)
+        compose.onNodeWithTag("footerWarning").assert(hasContentDescription(border)).assertIsDisplayed()
+        compose.onNodeWithTag("startButton").assertIsEnabled()
+        scrollToInSheet(hasText(border, substring = true)).assert(hasText(app.getString(R.string.routeHasToll), substring = true))
+        saveScreen("route-border")
     }
 
     @Test
@@ -1943,6 +1992,37 @@ open class AppFlowTest : AppTest() {
             scrollToInSheet("pinRoute").assertIsEnabled()
         } else {
             compose.onNodeWithTag("pinRoute").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun restaurantHandsOffToItsReservationFormOnlyOnTap() {
+        launch()
+        val restaurant = Place(
+            "N291364468", "Tattenbach", LngLat(11.5899248, 48.13995), address = "Tattenbachstraße 6, 80538 München",
+            category = "amenity=restaurant", osmType = "node", osmId = 291364468L,
+            tags = mapOf(
+                "website" to "https://www.tattenbach.de/", "cuisine" to "bavarian", "reservation" to "recommended",
+                "website:reservation" to "https://www.tattenbach.de/reservierungen",
+            ),
+        )
+        val model = vm()
+        val sent = mutableListOf<Intent>()
+        IntentStubberRegistry.load { intent ->
+            sent.add(intent)
+            Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+        }
+        try {
+            compose.runOnIdle { model.showPlace(restaurant) }
+            waitForTag("reserveTable")
+            scrollToInSheet("reserveTable").assertTextEquals(app.getString(R.string.reserveTable, "www.tattenbach.de"))
+            saveScreen("restaurant-reservations")
+            assertTrue(sent.isEmpty())
+            tap("reserveTable")
+            assertEquals(Intent.ACTION_VIEW, sent.single().action)
+            assertEquals("https://www.tattenbach.de/reservierungen", sent.single().dataString)
+        } finally {
+            IntentStubberRegistry.reset()
         }
     }
 

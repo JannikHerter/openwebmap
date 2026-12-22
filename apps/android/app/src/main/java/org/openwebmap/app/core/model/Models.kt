@@ -196,6 +196,7 @@ data class Route(
     val hasToll: Boolean = false,
     val hasHighway: Boolean = false,
     val hasFerry: Boolean = false,
+    val crossesBorder: Boolean = false,
     /** The most important street names along the route, for "via ..." labels. */
     val via: List<String> = emptyList(),
     /** Metres along each named road ("B31" → 21000), to tell similar routes apart. */

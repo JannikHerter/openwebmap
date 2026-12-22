@@ -294,6 +294,7 @@
     <string name="routeError">Routing is not available right now.</string>
     <string name="routeHasFerry">Ferry</string>
     <string name="routeHasToll">Toll</string>
+    <string name="routeCrossesBorder">Crosses a national border</string>
     <string name="routeNeedsLocation">Your position is needed as the start. Allow location access or choose a start.</string>
     <string name="routeOnPhone">Calculated on the phone: without live traffic and closures.</string>
     <string name="routeTimeRestricted">Part of this route is closed to cars at this time (e.g. a pedestrian zone with delivery hours): this is the route outside those hours.</string>
@@ -353,6 +354,9 @@
     <string name="previousStep">Previous step</string>
     <string name="nextStep">Next step</string>
     <string name="stepLength">Continue for %1$s</string>
+    <string name="compareDepartures">Compare departure times</string>
+    <string name="departureEstimatesNote">Your route is first. Only “Leave now” uses available live traffic. Later trips may take different roads and use typical speeds, without traffic forecasts or current or planned closures.</string>
+    <string name="noDepartureEstimate">No estimate</string>
     <string name="stopNavigation">End</string>
     <string name="stopNumber">Stop %1$s</string>
     <string name="stopReached">Stop reached: %1$s</string>
@@ -428,6 +432,7 @@
     <string name="walkOnly">Walk all the way: %1$s</string>
     <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>
     <string name="website">Website</string>
+    <string name="reserveTable">Reserve a table · %1$s</string>
     <string name="menuLink">Menu</string>
     <string name="admission">Admission</string>
     <string name="admissionFree">Usually free admission · OpenStreetMap</string>
@@ -851,6 +856,7 @@
     <string name="lezGreenSticker">green sticker required</string>
     <string name="lezZeroEmission">zero-emission zone for vans and trucks</string>
     <string name="lezCheckVehicle">check whether your vehicle may enter</string>
+    <string name="lezCarRules">without a permit, cars need at least %1$s (diesel) or %2$s (petrol). Check registration and exemptions. Rules from OpenStreetMap, last edited %3$s</string>
     <string name="lezInfo">Rules</string>
     <string name="exportRouteGpx">GPX file</string>
     <string name="pinRoute">Add route to home screen</string>

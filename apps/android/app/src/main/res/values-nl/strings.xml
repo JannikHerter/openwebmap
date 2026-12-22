@@ -282,6 +282,7 @@
     <string name="routeError">Routeplanning is nu niet beschikbaar.</string>
     <string name="routeHasFerry">Veerboot</string>
     <string name="routeHasToll">Tol</string>
+    <string name="routeCrossesBorder">Gaat over een landsgrens</string>
     <string name="routeNeedsLocation">Uw locatie is nodig als vertrekpunt. Sta locatietoegang toe of kies een vertrekpunt.</string>
     <string name="routeOnPhone">Op de telefoon berekend: zonder actueel verkeer en afsluitingen.</string>
     <string name="routeTimeRestricted">Een deel van deze route is op dit moment afgesloten voor auto\'s (bijv. een voetgangersgebied met laadtijden): dit is de route buiten die tijden.</string>
@@ -341,6 +342,9 @@
     <string name="previousStep">Vorige stap</string>
     <string name="nextStep">Volgende stap</string>
     <string name="stepLength">Ga %1$s verder</string>
+    <string name="compareDepartures">Vertrektijden vergelijken</string>
+    <string name="departureEstimatesNote">Je route staat bovenaan. Alleen ‘Nu vertrekken’ gebruikt beschikbare live verkeersinformatie. Latere ritten kunnen andere wegen volgen. We rekenen dan met gangbare snelheden, zonder verkeersprognoses en zonder huidige of geplande afsluitingen.</string>
+    <string name="noDepartureEstimate">Geen schatting</string>
     <string name="stopNavigation">Stoppen</string>
     <string name="stopNumber">Tussenstop %1$s</string>
     <string name="stopReached">Tussenstop bereikt: %1$s</string>
@@ -416,6 +420,7 @@
     <string name="walkOnly">Helemaal lopen: %1$s</string>
     <string name="walkStepsUnchecked">Of deze looproute drempelvrij is, kon niet worden gecontroleerd.</string>
     <string name="website">Website</string>
+    <string name="reserveTable">Tafel reserveren · %1$s</string>
     <string name="menuLink">Menukaart</string>
     <string name="admission">Toegang</string>
     <string name="admissionFree">Meestal gratis toegang · OpenStreetMap</string>
@@ -838,6 +843,7 @@
     <string name="lezGreenSticker">groene milieusticker nodig</string>
     <string name="lezZeroEmission">zero-emissiezone voor bestel- en vrachtauto\'s</string>
     <string name="lezCheckVehicle">controleer of je voertuig erin mag</string>
+    <string name="lezCarRules">zonder toelating hebben auto’s minimaal %1$s (diesel) of %2$s (benzine) nodig. Controleer registratie en vrijstellingen. Regels uit OpenStreetMap, laatst bewerkt op %3$s</string>
     <string name="lezInfo">Regels</string>
     <string name="exportRouteGpx">GPX-bestand</string>
     <string name="pinRoute">Route toevoegen aan startscherm</string>

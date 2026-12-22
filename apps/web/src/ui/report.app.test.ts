@@ -130,6 +130,7 @@ test("a restaurant's card links its menu and says how to reserve", async () => {
   await openApp(RESTAURANT, {
     routes: restaurant({
       "website:menu": "https://testlokal.example/speisekarte.pdf",
+      "reservation:website": "https://testlokal.example/reserve",
       reservation: "recommended",
       delivery: "Mo-Su 17:00-22:00",
       outdoor_seating: "sidewalk",
@@ -138,6 +139,10 @@ test("a restaurant's card links its menu and says how to reserve", async () => {
   expect((await screen.findByRole("link", { name: "Menu" })).getAttribute("href")).toBe(
     "https://testlokal.example/speisekarte.pdf",
   );
+  const reserve = screen.getByRole("link", { name: "Reserve a table · testlokal.example" });
+  expect(reserve.getAttribute("href")).toBe("https://testlokal.example/reserve");
+  expect(reserve.getAttribute("target")).toBe("_blank");
+  expect(reserve.getAttribute("rel")).toContain("noreferrer");
   const features = within(screen.getByRole("list", { name: "Features" }))
     .getAllByRole("listitem")
     .map((item) => item.textContent?.trim());

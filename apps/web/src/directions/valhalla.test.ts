@@ -8,6 +8,7 @@ import {
   costingOptions,
   DEFAULT_ROUTE_OPTIONS,
   distinctVia,
+  fetchDepartureDuration,
   fetchLiveRoute,
   fetchModeDuration,
   fetchPlaceDuration,
@@ -413,6 +414,62 @@ describe("climb with smoothing on a long flat route", () => {
   });
 });
 
+describe("fetchRoutes: national borders", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("checks all countries, including intermediate ones and stops, but ignores state changes", async () => {
+    const leg = (...codes: string[]) => ({
+      shape: "??okhB?",
+      maneuvers: [],
+      summary: { admins: codes.map((country_code) => ({ country_code })) },
+    });
+    const trip = (...legs: ReturnType<typeof leg>[]) => ({
+      legs,
+      summary: { length: 10, time: 600 },
+    });
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        trip: trip(leg("CH", "CH")),
+        alternates: [{ trip: trip(leg("CH", "DE", "CH")) }, { trip: trip(leg("CH"), leg("DE")) }],
+      }),
+    );
+    const routes = await fetchRoutes(
+      [
+        [8.54, 47.38],
+        [8.63, 47.7],
+      ],
+      "auto",
+      DEFAULT_ROUTE_OPTIONS,
+    );
+    expect(routes.map((r) => r.crossesBorder)).toEqual([false, true, true]);
+  });
+
+  it("checks only unnamed stretches against the outline, even close to the border", async () => {
+    // Simbach to Braunau am Inn. The deployed graph leaves Austria blank.
+    const simbach: [number, number] = [13.022896, 48.265955];
+    const braunau: [number, number] = [13.03513, 48.256019];
+    const summary = {
+      admins: [{ country_code: "DE" }, { country_code: "" }],
+      admin_crossings: [
+        { from_admin_index: 0, to_admin_index: 1, begin_shape_index: 0, end_shape_index: 1 },
+      ],
+    };
+    const trip = (points: [number, number][]) => ({
+      legs: [{ shape: encodePolyline(points, 6), maneuvers: [], summary }],
+      summary: { length: 2.5, time: 300 },
+    });
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        trip: trip([simbach, braunau]),
+        alternates: [{ trip: trip([braunau, simbach]) }],
+      }),
+    );
+    const routes = await fetchRoutes([simbach, braunau], "auto", DEFAULT_ROUTE_OPTIONS);
+    // A named stretch on the wrong side of a simplified outline is not a crossing.
+    expect(routes.map((r) => r.crossesBorder)).toEqual([true, false]);
+  });
+});
+
 describe("fetchRoutes: elevation distances", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -456,7 +513,7 @@ describe("fetchRoutes: our own alternatives", () => {
     ].map((points) => ({
       shape: encodePolyline(points, 6),
     }));
-    const requests: Array<{ directions_type?: string }> = [];
+    const requests: Array<{ directions_type?: string; admin_crossings?: boolean }> = [];
     vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
       const body = init.body as string;
       requests.push(JSON.parse(body));
@@ -471,6 +528,7 @@ describe("fetchRoutes: our own alternatives", () => {
     const trip = [geisingen, stop, reutlingen];
     const [route] = await fetchRoutes(trip, "auto", DEFAULT_ROUTE_OPTIONS);
     expect(requests.map((r) => r.directions_type)).toEqual([undefined, "none"]);
+    expect(requests.map((r) => r.admin_crossings)).toEqual([true, undefined]);
     expect(route?.baselineTimeS).toBe(2400);
     expect(route?.baselineShape).toEqual(trip);
   });
@@ -1402,6 +1460,28 @@ describe("fetchRoutes: no path to a stop", () => {
     const [round] = await fetchRoutes(stops, "auto", avoiding, undefined, when);
     expect(round?.plannedAvoided).toBe(1);
     expect(moved).toEqual([{ timed: true, nearby: [1], excluded: true }]);
+  });
+
+  it("compares later departures from and to the same roads nearby, without retrying", async () => {
+    const asked: Asked[] = [];
+    const later = Date.parse("2030-07-12T08:30:00Z");
+    answer((r) => {
+      asked.push(r);
+      return r.nearby.includes(1);
+    });
+    const stops = [suedtiroler, stephansdom];
+    const [route] = await fetchRoutes(stops, "auto", DEFAULT_ROUTE_OPTIONS);
+    expect(route?.nearbyStops).toEqual([1]);
+    asked.length = 0;
+    const { signal } = new AbortController();
+    const time = (nearby?: number[]) =>
+      fetchDepartureDuration(stops, DEFAULT_ROUTE_OPTIONS, later, signal, nearby);
+    expect(await time(route?.nearbyStops)).toBe(recorded.trip.summary.time);
+    await expect(time()).rejects.toThrow("No path");
+    expect(asked).toEqual([
+      { timed: true, nearby: [1] },
+      { timed: true, nearby: [] },
+    ]);
   });
 
   it("looks for alternatives from and to the same roads nearby", async () => {

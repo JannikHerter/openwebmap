@@ -282,6 +282,7 @@
     <string name="routeError">Routenplanung ist gerade nicht verfügbar.</string>
     <string name="routeHasFerry">Fähre</string>
     <string name="routeHasToll">Maut</string>
+    <string name="routeCrossesBorder">Überquert eine Landesgrenze</string>
     <string name="routeNeedsLocation">Als Start wird Ihr Standort gebraucht. Erlauben Sie den Standortzugriff oder wählen Sie einen Start.</string>
     <string name="routeOnPhone">Auf dem Handy berechnet: ohne Verkehrslage und Sperrungen.</string>
     <string name="routeTimeRestricted">Ein Teil der Strecke ist zu dieser Zeit für Autos gesperrt (z. B. eine Fußgängerzone mit Lieferzeiten): Dies ist die Route außerhalb dieser Zeiten.</string>
@@ -341,6 +342,9 @@
     <string name="previousStep">Vorheriger Schritt</string>
     <string name="nextStep">Nächster Schritt</string>
     <string name="stepLength">%1$s weiter</string>
+    <string name="compareDepartures">Abfahrtszeiten vergleichen</string>
+    <string name="departureEstimatesNote">Deine Route steht oben. Nur „Jetzt los“ nutzt verfügbare Live-Verkehrsdaten. Spätere Fahrten können anders verlaufen. Für sie gelten übliche Geschwindigkeiten, ohne Stauprognosen und ohne aktuelle oder geplante Sperrungen.</string>
+    <string name="noDepartureEstimate">Keine Schätzung</string>
     <string name="stopNavigation">Beenden</string>
     <string name="stopNumber">Zwischenstopp %1$s</string>
     <string name="stopReached">Zwischenziel erreicht: %1$s</string>
@@ -416,6 +420,7 @@
     <string name="walkOnly">Ganz zu Fuß: %1$s</string>
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
     <string name="website">Webseite</string>
+    <string name="reserveTable">Tisch reservieren · %1$s</string>
     <string name="menuLink">Speisekarte</string>
     <string name="admission">Eintritt</string>
     <string name="admissionFree">Eintritt meist frei · OpenStreetMap</string>
@@ -838,6 +843,7 @@
     <string name="lezGreenSticker">grüne Plakette nötig</string>
     <string name="lezZeroEmission">Null-Emissions-Zone für Transporter und Lkw</string>
     <string name="lezCheckVehicle">prüfen Sie, ob Ihr Fahrzeug einfahren darf</string>
+    <string name="lezCarRules">ohne Genehmigung brauchen Pkw mindestens %1$s (Diesel) oder %2$s (Benzin). Prüfen Sie Registrierung und Ausnahmen. Regeln aus OpenStreetMap, zuletzt bearbeitet am %3$s</string>
     <string name="lezInfo">Regeln</string>
     <string name="exportRouteGpx">GPX-Datei</string>
     <string name="pinRoute">Route zum Startbildschirm hinzufügen</string>

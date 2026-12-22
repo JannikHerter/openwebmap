@@ -110,6 +110,7 @@ import org.openwebmap.app.core.outing.isTourGoal
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.RowMedia
+import org.openwebmap.app.core.api.canCompareDepartures
 import org.openwebmap.app.core.api.feedSourceOf
 import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.api.forCard
@@ -146,6 +147,7 @@ import org.openwebmap.app.core.place.admission
 import org.openwebmap.app.core.place.cardAddress
 import org.openwebmap.app.core.place.cardPhones
 import org.openwebmap.app.core.place.dialDigits
+import org.openwebmap.app.core.place.reservationUrl
 import org.openwebmap.app.core.text.menuUrl
 import org.openwebmap.app.core.text.servesFood
 import org.openwebmap.app.core.text.AppStrings
@@ -193,7 +195,7 @@ internal fun PanelContent(
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
         Panel.RENTALS -> RentalsPanel(vm, ui)
-        Panel.STEPS -> steps?.let { StepsPanel(vm, it, !ui.offline && prefs.serverUrl.isNotEmpty()) }
+        Panel.STEPS -> steps?.let { StepsPanel(vm, it, ui, prefs) }
         Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
             key(trip) { TransitTripPanel(vm, trip, ui) }
         }
@@ -652,7 +654,8 @@ private fun PlacePanel(
             }
         }
         // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
-        PlaceKind(place, language)
+        val reservation = remember(place) { reservationUrl(place) }
+        PlaceKind(place, language, hasReservationLink = reservation != null)
         PlaceActions(vm, place, entry, tour != null, serverUrl)
         // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
         if (tour != null) DesignTourCard(vm, tour)
@@ -716,6 +719,12 @@ private fun PlacePanel(
                 onClick = if (simple) ({ showWeek = !showWeek }) else null,
             )
             if (simple && showWeek) WeekHours(value)
+        }
+        reservation?.let { url ->
+            val label = stringResource(R.string.reserveTable, url.host)
+            DetailRow(R.drawable.ic_calendar, label, label, Modifier.testTag("reserveTable")) {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toString().toUri())) }
+            }
         }
         for (number in phones.numbers) {
             val formatted = remember(number, locale) { displayPhone(number, locale.country.ifEmpty { "DE" }) }
@@ -1299,19 +1308,50 @@ private fun NearbyFilterChips(vm: AppViewModel, ui: UiState) {
     }
 }
 
-/** The list keeps its scroll position while a preview takes its place on the map. */
+/**
+ * The list keeps its scroll position, and the compared departures their times, while a preview
+ * takes its place on the map: a phone shows that one in the sheet, so the panel starts anew there.
+ */
 internal class StepsState(val route: Route) {
     val list = LazyListState()
     var index by mutableStateOf<Int?>(null)
     val step get() = index?.let { route.maneuvers[it] }
     val point get() = step?.let { route.shape.getOrNull(it.beginShapeIndex) }
+
+    /** When the selected drive leaves, once its comparison with later departures was opened. */
+    var departure by mutableStateOf<Long?>(null)
+    var comparing by mutableStateOf(false)
+    var later by mutableStateOf<Map<Long, Double?>?>(null)
+}
+
+/** The server to ask for later departures of the selected drive; null where they can't be compared. */
+private fun departureServer(ui: UiState, prefs: Prefs): String? {
+    val route = ui.route ?: return null
+    return ui.routeServer?.takeIf {
+        it == prefs.serverUrl && !ui.offline && ui.routeLoad == RouteLoad.READY && ui.activeTrack == null &&
+            route.mode.motorised && !route.onPhone && !route.timeRestricted && !route.passesClosure &&
+            (ui.linkOptions ?: prefs.routing).canCompareDepartures()
+    }
+}
+
+/** Asks for the later departures once they are wanted. Leaving Steps cancels it, previewing a turn doesn't. */
+@Composable
+internal fun LoadLaterDepartures(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: Prefs) {
+    val server = departureServer(ui, prefs) ?: return
+    val departure = steps.departure ?: return
+    if (steps.later == null) LaunchedEffect(steps, server, departure) {
+        steps.later = vm.laterDepartures(server, ui.linkOptions ?: prefs.routing, departure, ui.route?.nearbyStops ?: steps.route.nearbyStops)
+    }
 }
 
 @Composable
-private fun StepsPanel(vm: AppViewModel, steps: StepsState, photos: Boolean) {
+private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: Prefs) {
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
     val route = steps.route
+    val photos = !ui.offline && prefs.serverUrl.isNotEmpty()
+    // The same roads and turns, with the times as they are now.
+    val drive = ui.route ?: route
     val index = steps.index
     val step = steps.step
     val at = steps.point
@@ -1354,6 +1394,31 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, photos: Boolean) {
     Column {
         PanelHeader(stringResource(R.string.steps), onBack = { vm.back() })
         LazyColumn(Modifier.testTag("steps"), state = steps.list) {
+            if (departureServer(ui, prefs) != null) item {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    DisclosureChip(
+                        stringResource(R.string.compareDepartures), steps.comparing,
+                        onClick = {
+                            if (steps.departure == null) steps.departure = drive.departAt ?: System.currentTimeMillis()
+                            steps.comparing = !steps.comparing
+                        },
+                        modifier = Modifier.testTag("compareDepartures"),
+                        icon = R.drawable.ic_clock, chevron = true,
+                    )
+                    val start = steps.departure
+                    if (steps.comparing && start != null) {
+                        val later = steps.later
+                        DepartureRow(start, drive.timeS, strings, selected = true)
+                        if (later == null) StatusRow(stringResource(R.string.loading), loading = true)
+                        else for ((departure, seconds) in later) DepartureRow(departure, seconds, strings)
+                        Text(
+                            stringResource(R.string.departureEstimatesNote), Modifier.padding(vertical = 8.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        HorizontalDivider()
+                    }
+                }
+            }
             itemsIndexed(route.maneuvers) { i, m ->
                 val mapped = m.beginShapeIndex in route.shape.indices
                 Row(
@@ -1375,6 +1440,18 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, photos: Boolean) {
                 HorizontalDivider(Modifier.padding(start = 58.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun DepartureRow(at: Long, seconds: Double?, strings: AppStrings, selected: Boolean = false) {
+    val context = LocalContext.current
+    val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}) {
+        val span = if (seconds == null) stringResource(R.string.departAt, clockTime(context, at))
+        else clockSpan(context, at, at + (seconds * 1000).toLong())
+        Text(span, Modifier.weight(1f), color = color)
+        Text(seconds?.let { formatDuration(it, strings) } ?: stringResource(R.string.noDepartureEstimate), color = color, fontWeight = FontWeight.Medium)
     }
 }
 

@@ -4221,6 +4221,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showSteps() = push(Panel.STEPS)
 
+    suspend fun laterDepartures(server: String, options: RouteOptions, fromMs: Long, nearby: List<Int>): Map<Long, Double?> {
+        val points = tripPoints()
+        return c.computeForServer(server) { c.router.laterDepartures(points, options, fromMs, nearby) }
+    }
+
     /**
      * One open comparison on the main thread. Keep at most the walk and the ride,
      * including the bounds already computed on the worker. Switching never renews them.
