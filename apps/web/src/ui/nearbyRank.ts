@@ -282,13 +282,20 @@ export function photoCredit(photo: { author?: string; license?: string; source?:
  */
 export async function widenUntil<T>(
   stepsKm: readonly number[],
-  lookup: (km: number) => Promise<T>,
+  lookup: (km: number, further: number[]) => Promise<{ answer: T; km?: number }>,
   counted: (answer: T) => number | Promise<number>,
   enough: number,
 ): Promise<{ answer: T; km: number }> {
   let last: { answer: T; km: number } | undefined;
-  for (const km of stepsKm) {
-    last = { answer: await lookup(km), km };
+  let canWiden = true;
+  for (const [i, km] of stepsKm.entries()) {
+    // The server may already have tried several steps. If deduplication or filters
+    // leave too few rows, resume just beyond the radius it answered.
+    if (last && km <= last.km) continue;
+    const result = await lookup(km, canWiden ? stepsKm.slice(i + 1) : []);
+    // No radius reported: keep the rest of this search on the legacy API.
+    canWiden = result.km !== undefined;
+    last = { answer: result.answer, km: result.km ?? km };
     if ((await counted(last.answer)) >= enough) break;
   }
   if (!last) throw new Error("widenUntil: no radius");

@@ -1,8 +1,8 @@
 import type { FuelMaxPrices, FuelPrices, FuelStation } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
-import { boxAround } from "../charging/charging.ts";
 import { formatAgo } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
+import { cardFeed } from "../place/nearbyFeed.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
@@ -65,7 +65,7 @@ export function FuelInfo({ place }: { place: Place }) {
     setMax(undefined);
     const controller = new AbortController();
     const load = () =>
-      fetchFuel(boxAround(place.lngLat, 200), controller.signal)
+      cardFeed(place.lngLat, fetchFuel, 200, controller.signal)
         .then((res) => {
           setStation(
             place.id.startsWith("mtsk:")

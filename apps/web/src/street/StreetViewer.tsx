@@ -1,9 +1,4 @@
-import type {
-  StreetLink,
-  StreetPicture,
-  StreetPictureRef,
-  StreetPictureResponse,
-} from "@openwebmap/shared";
+import type { StreetPicture, StreetPictureRef, StreetPictureResponse } from "@openwebmap/shared";
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -16,8 +11,17 @@ import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { isMobile, mapPadding, SheetExpanded } from "../ui/layout.ts";
-import type { View } from "./SphereView.tsx";
-import { compassPoint, initialYaw, otherDates, type Way, walkTargets, wayToward } from "./walk.ts";
+import { mayFetchAhead, PictureAhead } from "./ahead.ts";
+import type { Rest, View } from "./SphereView.tsx";
+import {
+  angleBetween,
+  compassPoint,
+  initialYaw,
+  otherDates,
+  type Way,
+  walkTargets,
+  wayToward,
+} from "./walk.ts";
 
 /** WebGL viewer, loaded with the first 360° picture. */
 const SphereView = lazyNamed(() => import("./SphereView.tsx"), "default");
@@ -26,6 +30,8 @@ type Status = "loading" | "ready" | "none" | "error";
 
 const COMPASS: MessageKey[] = ["dirN", "dirNE", "dirE", "dirSE", "dirS", "dirSW", "dirW", "dirNW"];
 const START_FOV = 75;
+
+const pictureUrl = (ref: StreetPictureRef) => `/api/places/v1/street/${ref.collection}/${ref.id}`;
 
 async function loadPicture(url: string, signal: AbortSignal): Promise<StreetPicture | null> {
   const res = await fetch(url, { signal: withTimeout(signal) });
@@ -38,10 +44,12 @@ function FlatPanorama({
   picture,
   alt,
   onError,
+  onShown,
 }: {
   picture: StreetPicture;
   alt: string;
   onError: () => void;
+  onShown: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -82,6 +90,7 @@ function FlatPanorama({
         onLoad={() => {
           const el = ref.current;
           if (el) el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
+          onShown();
         }}
       />
     </div>
@@ -176,7 +185,7 @@ function WalkRing({
   ways: Way[];
   yaw: number;
   disabled: boolean;
-  onWalk: (link: StreetLink) => void;
+  onWalk: (way: Way) => void;
 }) {
   if (!ways.length) return null;
   return (
@@ -192,7 +201,7 @@ function WalkRing({
             m: Math.max(1, Math.round(w.distance)),
           })}
           disabled={disabled}
-          onClick={() => onWalk(w.link)}
+          onClick={() => onWalk(w)}
         >
           <Icon name="arrow-up" size={22} />
         </button>
@@ -220,38 +229,71 @@ export function StreetViewer({
   const [picture, setPicture] = useState<StreetPicture>();
   const [status, setStatus] = useState<Status>("loading");
   const [view, setView] = useState<View>({ yaw: 0, pitch: 0, fov: START_FOV });
+  /** The direction of the last step, and where one looked then. */
+  const [walking, setWalking] = useState<{ bearing: number; yaw: number }>();
   const [noWebGl, setNoWebGl] = useState(false);
   const [panel, setPanel] = useState<HTMLElement | null>(null);
+  const [ahead] = useState(() => new PictureAhead(loadPicture));
+  /** How far the picture on screen is (SphereView's `onRest`; a flat one: loaded). */
+  const [rest, setRest] = useState<Rest>();
+  /** When the picture's data came, and how long it took from there to show. */
+  const shown = useRef({ asked: 0, id: "", tookMs: 0 });
+  const [hidden, setHidden] = useState(document.hidden);
+
+  const onRest = (next: Rest) => {
+    const s = shown.current;
+    if (s.id !== next.id)
+      shown.current = { ...s, id: next.id, tookMs: performance.now() - s.asked };
+    // (while one turns, the same answer comes with every pixel)
+    setRest((last) =>
+      last?.id === next.id &&
+      last.still === next.still &&
+      last.sharp === next.sharp &&
+      last.refused === next.refused &&
+      (!next.still || last.yaw === next.yaw)
+        ? last
+        : next,
+    );
+  };
 
   /** `aim`: where to look in the new picture (a new place), else keep looking the same way. */
-  const load = useCallback((url: string, aim?: LngLat) => {
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    setStatus("loading");
-    loadPicture(url, controller.signal)
-      .then(async (found) => {
-        // Keep the loading note until the viewer can request the photo on its first render.
-        // A flat picture needs no viewer code.
-        if (found?.panorama && !controller.signal.aborted) await SphereView.preload();
-        if (controller.signal.aborted) return;
-        if (found) {
-          setPicture(found);
-          if (aim) setView({ yaw: initialYaw(found, aim), pitch: 0, fov: START_FOV });
-        }
-        // a step the server turns down keeps the picture one is in
-        setStatus(found ? "ready" : aim ? "none" : "error");
-      })
-      .catch((err: Error) => {
-        if (!controller.signal.aborted && err.name !== "AbortError") setStatus("error");
-      });
-  }, []);
+  const load = useCallback(
+    (url: string, aim?: LngLat) => {
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      setStatus("loading");
+      const { signal } = controller;
+      const early = ahead.take(url, signal)?.catch(() => loadPicture(url, signal));
+      (early ?? loadPicture(url, signal))
+        .then(async (found) => {
+          // Keep the loading note until the viewer can request the photo on its first render
+          if (found?.panorama && !controller.signal.aborted) await SphereView.preload();
+          if (controller.signal.aborted) return;
+          if (found) {
+            shown.current.asked = performance.now();
+            setPicture(found);
+            // what it was when one stood there before doesn't count
+            setRest((last) => (last?.id === found.id ? last : undefined));
+            if (aim) setView({ yaw: initialYaw(found, aim), pitch: 0, fov: START_FOV });
+          }
+          // a step the server turns down keeps the picture one is in
+          setStatus(found ? "ready" : aim ? "none" : "error");
+        })
+        .catch((err: Error) => {
+          if (!controller.signal.aborted && err.name !== "AbortError") setStatus("error");
+        });
+    },
+    [ahead],
+  );
 
   useEffect(() => {
     const el = dialog.current;
     // not modal: the map stays usable, and shows where the picture is
     if (el && !el.open) el.show();
     setPanel(el);
+    // most pictures are 360°: their viewer's code (2 kB) comes while the first is looked up
+    void SphereView.preload();
     load(`/api/places/v1/street?lat=${lngLat[1].toFixed(6)}&lon=${lngLat[0].toFixed(6)}`, lngLat);
     return () => request.current?.abort();
   }, [lngLat, load]);
@@ -274,7 +316,12 @@ export function StreetViewer({
   }, []);
 
   const step = (ref: StreetPictureRef | undefined) => {
-    if (ref) load(`/api/places/v1/street/${ref.collection}/${ref.id}`);
+    if (ref) load(pictureUrl(ref));
+  };
+  /** `bearing`: the direction one walks in, kept until one turns. */
+  const walk = (way: Way, bearing: number) => {
+    setWalking({ bearing, yaw: view.yaw });
+    step(way.link);
   };
 
   const sphere = Boolean(picture?.panorama && !noWebGl);
@@ -287,6 +334,36 @@ export function StreetViewer({
     panel,
   );
 
+  // the picture one would walk to next, fetched while one looks at this one
+  useEffect(() => {
+    const onChange = () => setHidden(document.hidden);
+    document.addEventListener("visibilitychange", onChange);
+    return () => {
+      document.removeEventListener("visibilitychange", onChange);
+      ahead.close();
+    };
+  }, [ahead]);
+  // on the way one took last, or the way one looks after a turn (zooming rounds the yaw)
+  const turned = !walking || angleBetween(walking.yaw, view.yaw) > 1;
+  const onward = turned ? view.yaw : walking.bearing;
+  const next = sphere ? wayToward(ways, onward)?.link : picture?.next;
+  const nextUrl = next && pictureUrl(next);
+  useEffect(() => {
+    const standing = picture && rest?.id === picture.id && status === "ready" && !hidden;
+    ahead.update(
+      standing && mayFetchAhead(shown.current.tookMs)
+        ? {
+            from: picture.id,
+            url: nextUrl,
+            // not yet told that the view turned: it rested at another bearing
+            still: rest.still && rest.yaw === view.yaw,
+            sharp: rest.sharp,
+            refused: rest.refused,
+          }
+        : undefined,
+    );
+  }, [ahead, picture, rest, status, hidden, nextUrl, view.yaw]);
+
   /** In the sphere: ← → turn, ↑ ↓ walk ahead and back, + − zoom. */
   const sphereKey = (e: React.KeyboardEvent) => {
     const turn = { ArrowLeft: -15, ArrowRight: 15 }[e.key];
@@ -294,12 +371,16 @@ export function StreetViewer({
     if (turn) setView((v) => ({ ...v, yaw: (v.yaw + turn + 360) % 360 }));
     else if (zoom) setView((v) => ({ ...v, fov: Math.max(25, Math.min(100, v.fov * zoom)) }));
     else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      const way = wayToward(ways, view.yaw + (e.key === "ArrowUp" ? 0 : 180));
-      if (way && status !== "loading") step(way.link);
+      const bearing = view.yaw + (e.key === "ArrowUp" ? 0 : 180);
+      const way = wayToward(ways, bearing);
+      if (way && status !== "loading") walk(way, bearing);
     } else return;
     e.preventDefault();
     e.stopPropagation();
   };
+
+  const onFlat = () =>
+    picture && onRest({ id: picture.id, still: true, yaw: view.yaw, sharp: true, refused: false });
 
   const alt = `${t("streetView")}: ${name}`;
   const credit = picture ? [picture.author, picture.license].filter(Boolean).join(" · ") : "";
@@ -342,6 +423,7 @@ export function StreetViewer({
               onUnsupported={() => setNoWebGl(true)}
               onError={() => setStatus("error")}
               onKey={sphereKey}
+              onRest={onRest}
             />
           ) : picture.panorama ? (
             <FlatPanorama
@@ -349,9 +431,16 @@ export function StreetViewer({
               picture={picture}
               alt={alt}
               onError={() => setStatus("error")}
+              onShown={onFlat}
             />
           ) : (
-            <img key={picture.id} src={picture.url} alt={alt} onError={() => setStatus("error")} />
+            <img
+              key={picture.id}
+              src={picture.url}
+              alt={alt}
+              onError={() => setStatus("error")}
+              onLoad={onFlat}
+            />
           )
         ) : null}
         {status === "loading" && !picture ? (
@@ -375,7 +464,7 @@ export function StreetViewer({
             ways={ways}
             yaw={view.yaw}
             disabled={status === "loading"}
-            onWalk={(link) => step(link)}
+            onWalk={(way) => walk(way, way.bearing)}
           />
         ) : null}
         {picture && status !== "none" && !sphere ? (

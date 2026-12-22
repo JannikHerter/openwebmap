@@ -74,6 +74,7 @@ class FakeHttp : Http {
 
     /** What the router answers instead of the recorded route (an error of Valhalla's). */
     var routeAnswer: HttpResponse? = null
+    var speedLimits: String = """{"edges":[]}"""
     var nearbyAnswer: String = fixture("nearby-fuel.json")
 
     /** Fast chargers along the route: one at the end of every stretch asked about (else the service fails). */
@@ -126,7 +127,7 @@ class FakeHttp : Http {
                 200,
                 usualTimeS?.takeIf { "\"current\"" !in body }?.let { org.openwebmap.app.testing.withTripTime(routes, it) } ?: routes,
             )
-            "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
+            "/api/route/trace_attributes" -> HttpResponse(200, if ("edge.speed_limit" in body) speedLimits else """{"edges":[]}""")
             "/api/route/trace_route" -> HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
             else -> HttpResponse(404, "Not found")
         }

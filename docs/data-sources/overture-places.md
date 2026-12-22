@@ -79,7 +79,17 @@ What we checked (2026-12), with the texts it rests on:
    30 m any word. The other names count only as a whole: alt and official names often carry
    the town ("A&O Dortmund Hauptbahnhof"), and with their words a test build dropped 2,153
    more places, 12 of a sample of 20 the wrong ones (a massage parlour next to a bakery that
-   is also "… Wiedikon"). Then Overture's own doubles (the same name within
+   is also "… Wiedikon").
+
+   A listing can also have the right address but a point kilometres away. One car dealer
+   in München landed on Marienplatz and answered a dropped pin there. Even outside the
+   200 m radius the build leaves out a listing when its name matches a folded OSM name or
+   brand and the full website (ignoring trailing slashes), postcode and street address
+   all agree. Overture's number range can start at OSM's house number ("5-9" matches "5").
+   This needs the address and website on the named OSM object itself. Other branches
+   sharing the website keep their own addresses.
+
+   Then Overture's own doubles (the same name within
    50 m, mostly one place from two of its sources): the surer one stays.
 4. **Out**: `data/overture/places.geojsonl` (points: `kind`, `kind_detail`, `name`, `overture`
    = the source; id = a hash × 10 + 4, which no OSM point of the layer has; not the

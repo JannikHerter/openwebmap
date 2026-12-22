@@ -193,12 +193,21 @@ fun movedAway(searched: LngLat?, now: LngLat, zoom: Double): Boolean =
  * now" on, only the open places, so a first step full of closed supermarkets on a Sunday doesn't
  * end the search before the open one at the station (web: `widenUntil`).
  */
-inline fun <T> widenUntil(stepsKm: List<Double>, lookup: (Double) -> T, counted: (T) -> Int, enough: Int): Pair<T, Double> {
+inline fun <T> widenUntil(
+    stepsKm: List<Double>,
+    lookup: (Double, List<Double>) -> Pair<T, Double?>,
+    counted: (T) -> Int,
+    enough: Int,
+): Pair<T, Double> {
     require(stepsKm.isNotEmpty()) { "widenUntil: no radius" }
     var last: Pair<T, Double>? = null
-    for (km in stepsKm) {
-        val answer = lookup(km)
-        last = answer to km
+    var canWiden = true
+    for ((i, km) in stepsKm.withIndex()) {
+        if (last != null && km <= last.second) continue
+        val (answer, used) = lookup(km, if (canWiden) stepsKm.drop(i + 1) else emptyList())
+        // No radius reported: keep the rest of this list on the original API.
+        canWiden = used != null
+        last = answer to (used ?: km)
         if (counted(answer) >= enough) break
     }
     return last!!

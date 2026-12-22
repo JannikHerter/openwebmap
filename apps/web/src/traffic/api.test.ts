@@ -1,55 +1,44 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lineLength } from "../lib/geo.ts";
-import { fetchEventsAlong, fetchFlow } from "./api.ts";
+import { fetchEventsAlong, refreshFlow } from "./api.ts";
 
-describe("fetchFlow", () => {
+describe("refreshFlow", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const bbox: [number, number, number, number] = [6, 50, 7, 51];
-  const known = { epoch: "old", type: "FeatureCollection" as const, features: [] };
-  const shapes = { epoch: "new", precision: 5, sources: [], features: [] };
-  const speeds = { epoch: "new", measuredAt: {}, speeds: [] };
+  const reply = (epoch: string) => ({ text: JSON.stringify({ epoch }), until: 0 });
+  /** The service's answers in order; returns what was asked, all of it past the HTTP cache. */
+  const serve = (...epochs: string[]) => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      expect(init.cache).toBe("no-cache");
+      asked.push(url.replace(/.*\/flow\/|\?.*/g, ""));
+      return Response.json({ epoch: epochs.shift() });
+    });
+    return asked;
+  };
 
-  it("reuses matching shapes, then refreshes only the shapes after ids change", async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(Response.json({ ...speeds, epoch: "old" }))
-      .mockResolvedValueOnce(Response.json(speeds))
-      .mockResolvedValueOnce(Response.json(shapes));
-    vi.stubGlobal("fetch", fetch);
-    expect((await fetchFlow(bbox, 11, undefined, known)).shapes).toBe(known);
-    expect((await fetchFlow(bbox, 11, undefined, known)).shapes.epoch).toBe("new");
-    expect(fetch).toHaveBeenCalledTimes(3);
-    expect(fetch).toHaveBeenLastCalledWith(
-      expect.stringContaining("/flow/shapes?"),
-      expect.objectContaining({ cache: "no-cache" }),
-    );
+  it("refreshes only the shapes when the speeds are the newer half", async () => {
+    const asked = serve("new");
+    const speeds = reply("new");
+    const flow = await refreshFlow(bbox, 11, speeds);
+    expect(flow.speeds).toBe(speeds);
+    expect(JSON.parse(flow.shapes.text).epoch).toBe("new");
+    expect(asked).toEqual(["shapes"]);
   });
 
-  it("revalidates cached speeds when new shapes still have a different epoch", async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValueOnce(Response.json(shapes))
-      .mockResolvedValueOnce(Response.json({ ...speeds, epoch: "old" }))
-      .mockResolvedValueOnce(Response.json(shapes))
-      .mockResolvedValueOnce(Response.json(speeds));
-    vi.stubGlobal("fetch", fetch);
-    const data = await fetchFlow(bbox, 11);
-    expect(data.speeds.epoch).toBe(data.shapes.epoch);
-    expect(fetch).toHaveBeenLastCalledWith(
-      expect.stringContaining("/flow/speeds?"),
-      expect.objectContaining({ cache: "no-cache" }),
-    );
+  it("refreshes the speeds too when they are the older half", async () => {
+    const asked = serve("new", "new");
+    const flow = await refreshFlow(bbox, 11, reply("old"));
+    expect(JSON.parse(flow.speeds.text).epoch).toBe("new");
+    expect(asked).toEqual(["shapes", "speeds"]);
   });
 
   it("fails after one retry so the map keeps the last good layer", async () => {
-    const fetch = vi.fn(async (url: string) =>
-      Response.json(url.includes("/shapes?") ? shapes : { ...speeds, epoch: "old" }),
-    );
-    vi.stubGlobal("fetch", fetch);
-    await expect(fetchFlow(bbox, 11)).rejects.toThrow("inconsistent segment ids");
-    expect(fetch).toHaveBeenCalledTimes(4);
+    const asked = serve("new", "old");
+    await expect(refreshFlow(bbox, 11, reply("old"))).rejects.toThrow("inconsistent segment ids");
+    expect(asked).toEqual(["shapes", "speeds"]);
   });
 });
 

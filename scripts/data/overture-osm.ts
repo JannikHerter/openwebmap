@@ -1,7 +1,7 @@
 /**
  * OSM's named places of the region as points, for finding the Overture places OSM has already
  * (overture-places.sql): one JSON object a line, `{lon, lat, name, names, brand,
- * brand_wikidata}`.
+ * brand_wikidata}` and the website and address when both are complete.
  *
  * Input: osmium export (GeoJSONSeq) of the shops, amenities, offices … with a name or brand on
  * stdin; output on stdout. Used by build-overture.sh.
@@ -18,6 +18,9 @@ export interface OsmPlace {
   names?: string[];
   brand?: string;
   brand_wikidata?: string;
+  website?: string;
+  postcode?: string;
+  street_address?: string;
 }
 
 /** The tags whose names an Overture copy of the place may carry (build-overture.sh's osmium
@@ -51,6 +54,10 @@ export function osmPlace(f: Input): OsmPlace | undefined {
   if ((names.length === 0 && !brand) || !at) return undefined;
   const [lon = 0, lat = 0] = at;
   const wikidata = text(tags["brand:wikidata"]);
+  const website = text(tags["contact:website"]) ?? text(tags.website);
+  const postcode = text(tags["addr:postcode"]);
+  const street = text(tags["addr:street"]);
+  const number = text(tags["addr:housenumber"]);
   return {
     lon,
     lat,
@@ -58,6 +65,9 @@ export function osmPlace(f: Input): OsmPlace | undefined {
     ...(names.length ? { names } : {}),
     ...(brand ? { brand } : {}),
     ...(wikidata ? { brand_wikidata: wikidata } : {}),
+    ...(website && postcode && street && number
+      ? { website, postcode, street_address: `${street} ${number}` }
+      : {}),
   };
 }
 

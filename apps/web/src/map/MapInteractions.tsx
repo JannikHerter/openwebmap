@@ -2,7 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import { type Dispatch, useEffect, useLayoutEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
-import { t } from "../lib/i18n.ts";
+import { language, t } from "../lib/i18n.ts";
 import { readStored } from "../lib/storage.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import { OVERTURE_SOURCE } from "../place/overture.ts";
@@ -188,11 +188,11 @@ function menuButton(label: string, onClick: () => void): HTMLButtonElement {
 
 export function MapInteractions() {
   const map = useMap();
-  const { picking, waypoints, view, place, measure } = useAppState();
+  const { picking, waypoints, view, place, measure, pendingLabel } = useAppState();
   const dispatch = useDispatch();
   const [, setSaved] = useSaved();
-  const stateRef = useRef({ waypoints, view, place, measure });
-  stateRef.current = { waypoints, view, place, measure };
+  const stateRef = useRef({ waypoints, view, place, measure, pendingLabel });
+  stateRef.current = { waypoints, view, place, measure, pendingLabel };
 
   // Choosing the same stop again must not revive a cancelled click's address lookup.
   const activePick = useRef<{ index: number }>(undefined);
@@ -304,6 +304,9 @@ export function MapInteractions() {
 
     const onClick = async (e: MapMouseEvent) => {
       menu.remove();
+      // Even an empty spot at overview zoom (no new pin) dismisses a pending label.
+      if (stateRef.current.view === "place" && stateRef.current.pendingLabel)
+        dispatch({ type: "closePlace" });
       const lngLat: LngLat = [e.lngLat.lng, e.lngLat.lat];
       if (stateRef.current.measure) {
         dispatch({ type: "measureAdd", at: lngLat });
@@ -364,12 +367,29 @@ export function MapInteractions() {
             .find((f) => f.properties?.name);
       if (label && label.geometry.type === "Point") {
         const at = label.geometry.coordinates as LngLat;
-        const name = String(label.properties.name);
-        const found = await searchPlaces(name, { near: at, zoom: 10, limit: 3 }).catch(
+        const props = label.properties;
+        const name = String(props.name);
+        const results = searchPlaces(name, { near: at, zoom: 10, limit: 3 }).catch(
           () => [] as Place[],
         );
-        const town = found.find((p) => distanceM(p.lngLat, at) < 20_000);
-        dispatch({ type: "showPlace", place: town ?? { id: `label:${name}`, name, lngLat: at } });
+        // Show the spelling on the map (labelText), still search by the local name.
+        const tapped: Place = {
+          id: `label:${name}`,
+          name: String(
+            props[`name:${language}`] ?? ("script" in props ? props["name:en"] : undefined) ?? name,
+          ),
+          lngLat: at,
+          ...(props.kind === "locality" && props.kind_detail
+            ? { category: `place=${props.kind_detail}` }
+            : {}),
+        };
+        dispatch({ type: "showLabel", label: tapped });
+        const town = (await results).find((p) => distanceM(p.lngLat, at) < 20_000);
+        dispatch({
+          type: "showPlace",
+          forLabel: tapped,
+          place: town ?? tapped,
+        });
         return;
       }
       // zoomed out to a country, a pin "here" is a random field: nothing to show
@@ -434,19 +454,20 @@ export function MapInteractions() {
       }
     };
 
+    // MapLibre fires contextmenu for a long press as well as a right click. Lifting the
+    // finger mustn't also click the POI under it and close the menu.
+    let openedDuringPress = false;
+    const onTouchStart = () => {
+      openedDuringPress = false;
+    };
     const onContext = (e: MapMouseEvent) => {
       e.preventDefault();
+      openedDuringPress = true;
       openMenu([e.lngLat.lng, e.lngLat.lat]);
     };
-
-    // long press on touch devices
-    let pressTimer: ReturnType<typeof setTimeout> | undefined;
-    const onTouchStart = (e: MapTouchEvent) => {
-      if (e.points.length !== 1) return;
-      const lngLat: LngLat = [e.lngLat.lng, e.lngLat.lat];
-      pressTimer = setTimeout(() => openMenu(lngLat), 550);
+    const onTouchEnd = (e: MapTouchEvent) => {
+      if (openedDuringPress) e.originalEvent.preventDefault();
     };
-    const cancelPress = () => clearTimeout(pressTimer);
 
     // MapLibre runs a hit test for every layer's enter and leave listener on every
     // mouse move. One query covers all the clickable layers, including overlaps.
@@ -466,18 +487,14 @@ export function MapInteractions() {
     map.on("click", onClick);
     map.on("contextmenu", onContext);
     map.on("touchstart", onTouchStart);
-    map.on("touchend", cancelPress);
-    map.on("touchmove", cancelPress);
-    map.on("movestart", cancelPress);
+    map.on("touchend", onTouchEnd);
     map.on("mousemove", onMove);
     map.on("mouseout", onLeave);
     return () => {
       map.off("click", onClick);
       map.off("contextmenu", onContext);
       map.off("touchstart", onTouchStart);
-      map.off("touchend", cancelPress);
-      map.off("touchmove", cancelPress);
-      map.off("movestart", cancelPress);
+      map.off("touchend", onTouchEnd);
       map.off("mousemove", onMove);
       map.off("mouseout", onLeave);
       onLeave();

@@ -1,9 +1,11 @@
 import type {
   EventsResponse,
   FlowShapesResponse,
+  FlowSpeedsResponse,
   SourceId,
   TrafficEvent,
 } from "@openwebmap/shared";
+import { unpackFlowShapes } from "@openwebmap/shared/polyline";
 import type * as maplibregl from "maplibre-gl";
 import type { ExpressionSpecification, GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
@@ -13,11 +15,13 @@ import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import { fetchEvent, fetchEvents, fetchFlow } from "./api.ts";
-import { type FlowData, flowChange, joinFlow } from "./flow.ts";
+import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds, refreshFlow } from "./api.ts";
+import { type FlowData, flowChange, joinFlow, needsNewShapes } from "./flow.ts";
+import { compactTransfer, packedFlow } from "./flowTransfer.ts";
 import { snapToGrid } from "./grid.ts";
 import { iconForKind, installTrafficIcons } from "./icons.ts";
 import { causeLabel, eventTitle } from "./labels.ts";
+import { RecentViews, type TrafficReply, type TrafficView } from "./recentViews.ts";
 
 const FLOW_SOURCE = "owm-flow";
 const EVENTS_SOURCE = "owm-events";
@@ -26,6 +30,7 @@ const layers = {
   [EVENTS_SOURCE]: ["owm-events-line", "owm-events-icon"],
 };
 const REFRESH_MS = 60_000;
+const DEBOUNCE_MS = 300;
 /** Road shapes are kept this long for an unchanged view, then revalidated (new sites). */
 const SHAPES_MS = 10 * 60_000;
 /** Below this zoom no traffic events are shown (or downloaded). */
@@ -109,6 +114,8 @@ function addLayers(map: maplibregl.Map) {
   if (map.getSource(FLOW_SOURCE)) return;
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
   map.addSource(FLOW_SOURCE, { type: "geojson", data: empty });
+  const flow = map.getSource<GeoJSONSource>(FLOW_SOURCE);
+  if (flow) compactTransfer(flow);
   map.addSource(EVENTS_SOURCE, { type: "geojson", data: empty });
 
   // a dark outline keeps the colours apart from the road tints below (ADR 0015)
@@ -417,16 +424,18 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
     // Even an empty visible GeoJSON source starts a worker task for each tile during zoom.
     // Keep the layer ids for interaction and style changes, but only draw populated sources.
     const update = (
-      ...[id, data]:
-        | [typeof FLOW_SOURCE, FlowData]
+      ...[id, data, replacement]:
+        | [typeof FLOW_SOURCE, FlowData, TrafficView["flow"]?]
         | [typeof EVENTS_SOURCE, GeoJSON.FeatureCollection]
     ) => {
       const hadData = populated.current.has(id);
-      const hasData = data.features.length > 0;
+      // We already know a restored collection has roads. Reading its features would
+      // unpack the polylines on the main thread as well as in the worker.
+      const hasData = replacement?.populated ?? data.features.length > 0;
       if (!hadData && !hasData) return;
       const source = map.getSource<GeoJSONSource>(id);
       if (!source) return;
-      if (id === FLOW_SOURCE && hadData && hasData && source.loaded()) {
+      if (id === FLOW_SOURCE && !replacement && hadData && hasData && source.loaded()) {
         // Compare with the roads on this map, never with a pending or failed request.
         const change = flowChange(source.serialize().data as FlowData, data);
         if (change === "same") return;
@@ -442,26 +451,48 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       showSource(map, id, visibleRef.current && hasData);
     };
 
+    // Keep only the current shapes decoded. A speeds-only refresh then has the same
+    // geometry objects, so flowChange can still skip work or send a diff.
+    let decoded: { reply: TrafficReply; data: FlowShapesResponse } | undefined;
+    const shapesOf = (reply: TrafficReply) => {
+      if (decoded?.reply !== reply)
+        decoded = { reply, data: unpackFlowShapes(JSON.parse(reply.text)) };
+      return decoded.data;
+    };
+    const drawEvents = (events?: TrafficReply) =>
+      update(EVENTS_SOURCE, events ? eventFeatures(JSON.parse(events.text)) : empty);
+    const draw = (view: TrafficView) => {
+      decoded = undefined;
+      const flow = view.flow;
+      if (flow?.populated) {
+        // The worker has everything it needs. Materialize the main thread copy only
+        // when requested (e.g. serialize(), or comparing the next speed refresh).
+        let data: FlowData | undefined;
+        const lazy: FlowData = {
+          type: "FeatureCollection",
+          get features() {
+            data ??= joinFlow(shapesOf(flow.shapes), JSON.parse(flow.speeds.text));
+            return data.features;
+          },
+        };
+        packedFlow.set(lazy, { shapes: flow.shapes.text, speeds: flow.speeds.text });
+        update(FLOW_SOURCE, lazy, flow);
+      } else update(FLOW_SOURCE, empty);
+      drawEvents(view.events);
+    };
+
     let controller: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    /**
-     * What was fetched last: a padded bbox, the zoom band and zoom it was asked for, when, and
-     * the road shapes for it (kept: later refreshes only download the speeds).
-     */
-    let loaded:
-      | {
-          bbox: [number, number, number, number];
-          band: number;
-          zoom: number;
-          at: number;
-          shapes?: FlowShapesResponse;
-          shapesAt: number;
-        }
-      | undefined;
+    let loaded: TrafficView | undefined;
+    const recent = new RecentViews();
+    // The map can already show a fresh result while we wait for the user to finish
+    // moving. Keep the same request decisions until the debounce actually fires.
+    let preview: TrafficView | undefined;
     /** The request on its way: what it asks for. */
     let pending: { bbox: [number, number, number, number]; band: number } | undefined;
 
-    const refresh = async (force: boolean) => {
+    const refresh = (mode: "preview" | "move" | "force") => {
+      const force = mode === "force";
       if (!visibleRef.current) return; // hidden layer: no traffic requests at all
       if (document.hidden) return; // background tab: catch up when it is shown again
       const b = map.getBounds();
@@ -476,17 +507,23 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
       // Skip when the view is still inside what we loaded (e.g. the navigation camera moving
       // every second) and the data is fresh; refetch on leaving it or crossing a zoom band.
       const inLoaded = loaded && loaded.band === band && contains(loaded.bbox, view);
+      const now = Date.now();
       // Another view's request can already have replaced just the reports or just the lines.
       // Coming back to the last complete view must supersede that request too.
-      if (!force && !pending && inLoaded && loaded && Date.now() - loaded.at < REFRESH_MS) return;
+      if (!force && !pending && inLoaded && loaded && now - loaded.at < REFRESH_MS) {
+        if (!preview) return;
+        // A second gesture can return to the original coverage before the debounce.
+        // Repainting data needs a fresh result even here. Leaving it in place didn't.
+        if (!loaded.flow || recent.find(loaded.bbox, loaded.zoom, now) === loaded) {
+          draw(loaded);
+          preview = undefined;
+          return true;
+        }
+      }
       // The request on its way covers this view too: let it finish. Restarting it on every
       // camera move (navigation moves it every second) never finished one on a slow
       // connection, and asked again each second.
       if (!force && pending && pending.band === band && contains(pending.bbox, view)) return;
-      controller?.abort();
-      controller = new AbortController();
-      const { signal } = controller;
-      const now = Date.now();
       // same view as before: same bbox and zoom, so only the speeds need downloading
       const keep = inLoaded && loaded && now - loaded.shapesAt < SHAPES_MS ? loaded : undefined;
       // Pad the view generously, and load at least ~4 × 4 km: when zoomed in (navigation at
@@ -501,6 +538,34 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
         keep?.bbox ??
         snapToGrid([view[0] - padX, view[1] - padY, view[2] + padX, view[3] + padY], zoom);
       const atZoom = keep?.zoom ?? zoom;
+      if (!force && !pending) {
+        const hit = recent.find(bbox, atZoom, now, mode === "preview" ? DEBOUNCE_MS : 0);
+        if (hit) {
+          if (preview !== hit) draw(hit);
+          if (mode === "preview") preview = hit;
+          else {
+            loaded = hit;
+            preview = undefined;
+          }
+          return true;
+        }
+      }
+      if (mode === "preview") return;
+      preview = undefined;
+      if (force || pending) recent.clear();
+      void request(bbox, band, atZoom, now, keep);
+    };
+
+    const request = async (
+      bbox: TrafficView["bbox"],
+      band: number,
+      atZoom: number,
+      now: number,
+      keep?: TrafficView,
+    ) => {
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
       const asked = { bbox, band };
       pending = asked;
       try {
@@ -510,19 +575,50 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
           if (atZoom < 8) {
             // At this scale the lines are hardly visible.
             update(FLOW_SOURCE, empty);
+            decoded = undefined;
             return { shapesAt: now };
           }
-          const { shapes, speeds } = await fetchFlow(bbox, atZoom, signal, keep?.shapes);
-          const shapesAt = keep?.shapes === shapes ? keep.shapesAt : now;
-          if (!signal.aborted) update(FLOW_SOURCE, joinFlow(shapes, speeds));
-          return { shapes, shapesAt };
+          const [cachedShapes, cachedSpeeds] = await Promise.all([
+            keep?.flow?.shapes ?? fetchFlowShapes(bbox, atZoom, signal),
+            fetchFlowSpeeds(bbox, atZoom, signal),
+          ]);
+          if (signal.aborted) return { shapesAt: now };
+          let shapes = cachedShapes;
+          let speeds = cachedSpeeds;
+          let shapesAt = keep?.shapesAt ?? now;
+          // Don't unpack a restored grid just to compare identical speeds. Check
+          // the actual source too: another request may have drawn only its roads.
+          // An incomplete join (until = 0 below) still needs to retry the shapes.
+          if (keep?.flow && shapes.until && keep.flow.speeds.text === speeds.text) {
+            const source = map.getSource<GeoJSONSource>(FLOW_SOURCE);
+            const current = source?.loaded() && packedFlow.get(source.serialize().data as FlowData);
+            if (current && current.shapes === shapes.text && current.speeds === speeds.text)
+              return { shapesAt, flow: { ...keep.flow, speeds } };
+          }
+          let live: FlowSpeedsResponse = JSON.parse(speeds.text);
+          if (needsNewShapes(shapesOf(shapes), live)) {
+            recent.clear();
+            ({ shapes, speeds } = await refreshFlow(bbox, atZoom, speeds, signal));
+            live = JSON.parse(speeds.text);
+            shapesAt = now;
+            // Still sites without a shape after revalidation? Draw what can be joined as usual,
+            // but never restore an incomplete result on a later move.
+            if (!signal.aborted && needsNewShapes(shapesOf(shapes), live)) shapes.until = 0;
+          }
+          if (signal.aborted) return { shapesAt };
+          const data = joinFlow(shapesOf(shapes), live);
+          const flow = { epoch: live.epoch, shapes, speeds, populated: data.features.length > 0 };
+          packedFlow.set(data, { shapes: shapes.text, speeds: speeds.text });
+          update(FLOW_SOURCE, data, shapes === keep?.flow?.shapes ? undefined : flow);
+          return { shapesAt, flow };
         };
         const showEvents = async () => {
           const data =
             atZoom < EVENTS_MIN_ZOOM
-              ? empty
+              ? undefined
               : await fetchEvents(bbox, signal, atZoom, undefined, true);
-          if (!signal.aborted) update(EVENTS_SOURCE, eventFeatures(data));
+          if (!signal.aborted) drawEvents(data);
+          return data;
         };
         const [flow, events] = await Promise.allSettled([showFlow(), showEvents()]);
         if (signal.aborted) return; // a newer request replaces this one
@@ -530,6 +626,7 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
         // live. What's drawn is no longer one view's: the next move asks again.
         if (flow.status === "rejected" || events.status === "rejected") {
           loaded = undefined;
+          recent.clear();
           setFailed(true);
           return;
         }
@@ -539,8 +636,10 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
           zoom: atZoom,
           at: Date.now(),
           shapesAt: flow.value.shapesAt,
-          ...(flow.value.shapes ? { shapes: flow.value.shapes } : {}),
+          ...(flow.value.flow ? { flow: flow.value.flow } : {}),
+          ...(events.value ? { events: events.value } : {}),
         };
+        recent.add(loaded);
         setFailed(false);
       } catch {
         if (!signal.aborted) setFailed(true);
@@ -550,18 +649,30 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
     };
     const schedule = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => void refresh(false), 300);
+      // On a reversal, put back a still-fresh view even if it won't last another debounce.
+      const restored =
+        !pending &&
+        (preview || recent.canPreview(loaded, Date.now() + DEBOUNCE_MS)) &&
+        refresh("preview");
+      timer = setTimeout(() => {
+        // A hit can finish before this timer fires. Don't fetch for a point halfway
+        // through the next gesture. Its moveend will schedule the new view.
+        if (restored && map.isMoving()) return;
+        refresh("move");
+      }, DEBOUNCE_MS);
     };
     // debounced first load: when a shared link fits the map to a route right after load, we
     // fetch for the fitted view instead of the whole default view
     schedule();
-    const interval = setInterval(() => void refresh(true), REFRESH_MS);
+    const interval = setInterval(() => refresh("force"), REFRESH_MS);
     const onVisible = () => {
-      if (!document.hidden && (!loaded || Date.now() - loaded.at >= REFRESH_MS)) void refresh(true);
+      if (document.hidden) return;
+      if (!loaded || Date.now() - loaded.at >= REFRESH_MS) refresh("force");
+      else if (preview) refresh("move");
     };
     document.addEventListener("visibilitychange", onVisible);
     map.on("moveend", schedule);
-    refreshRef.current = () => void refresh(true);
+    refreshRef.current = () => refresh("force");
 
     const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(320) });
     keepPopupInView(popup, map);

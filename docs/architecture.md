@@ -100,6 +100,22 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   Android app does the same (`core/api/Alternatives.kt`).
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
+- **The other tabs' times** come from a search of their own per tab, normally without the turns
+  (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
+  line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
+  takes 0.3 to 12 s for it, and opening the tab then uses that answer, or joins the search while
+  it runs (`sharedSearch.ts`, `fetchModeDuration`). The answer stays as long as the tab shows
+  its time, also when the car's options or the departure change: neither the time nor live
+  traffic and closures change a ride. It is gone after a refresh or a change to the stops, and a
+  change to the bike's options asks for time and route anew. Not for nearer trips (the search
+  takes about 0.1 s, and the larger answer would cost every trip across town data), not on foot
+  (with alternatives the search takes up to four times as long, and the tab's time with it),
+  not when it would start while a walk or a train connection is shown (the larger answer could
+  arrive before theirs on a slow connection), and not when the browser saves data or says the
+  connection is slow (the tab's time would come a second later). A search that is already
+  running goes on when another tab opens: starting over would delay the time by what it has
+  done so far. A time found while a walk or train was shown isn't asked for again in full
+  under the car tab: that would be a second search on every such trip.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
   the responses into the app's own model; `TransitPanel` shows itineraries (lines in their
@@ -164,7 +180,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   Graph tags, the address from our geocoder's `/reverse`, and a map image it draws itself
   from the basemap tiles in the light style's colours, with the app's pin, the name in the
   map's font and the OpenStreetMap credit (`apps/places/src/preview`: 1200 × 630, a palette
-  PNG of 50–160 kB, ~250 ms). People and search engines get the app as before.
+  PNG of 50–160 kB). Drawing and compressing a map takes hundreds of milliseconds, so one
+  worker does it off the event loop that answers other places requests. Two drawings can
+  overlap tile reads, 16 more can wait, and requests for the same image share one drawing.
+  The worker exits after a minute idle. The service keeps the last 64 images keyed by the
+  basemap file and the view. People and search engines get the app as before.
 - **Languages**: English, German, Dutch, French, Turkish and Arabic (`src/lib/i18n.ts`, one
   JSON file per language in `src/lib/locales/`, loaded
   at startup; right-to-left layout for Arabic). Map labels, search, Valhalla's instructions
@@ -328,6 +348,10 @@ are Nominatim's:
 - The shops, doctors and offices only Overture Maps knows (ADR 0020,
   `docs/data-sources/overture-places.md`) are dump lines too, without an OSM id, from
   `scripts/data/build-overture.sh`; their `overture:source` tag names the source on the card.
+- Churches OSM has no name for take the one Wikidata or a monument list has
+  (`docs/data-sources/worship-names.md`): `geocoder build --names` names them, and adds the ones
+  the dumps leave out for having neither a name nor an address, with the town of the nearest
+  place in the dump.
 - A house number of a named place or of an unnamed shop (a café with an address) points to
   that place's document instead of carrying its own OSM id: an address search returns the
   café, once, as Photon does.
@@ -425,7 +449,16 @@ include `osm_tag` filter (other than `place:…`), or a `layer` without houses, 
 or type terms in the 3×3 or 5×5 cells of the finest map level that covers the radius are used
 instead (at most 50,000 matches, the nearest `limit` kept). Rings are capped (64 rings,
 300,000 points), so a point near a pole or in an empty sea costs no more than one in a city.
-Our one addition to Photon's parameters: `osm_extra=cuisine:pizza,italian` keeps only places
+
+For Nearby, `limit=50&radius=1&radius_steps=3,8,20&min_results=20` lets one tag request try up to
+three larger radii. Each uses the usual cells and match cap. The server stops at the first
+answer with enough raw hits and reports `radius_km`. The web app continues from the next
+step if deduplication, filters or “open now” leave too few rows. An older server answers
+only `radius`. If Photon rejects the new parameters, the app retries without them.
+In both cases the app steps through the remaining radii itself. Searches split across
+several tag requests always step together on the client.
+
+`osm_extra=cuisine:pizza,italian` keeps only places
 whose extra tag has one of the values (`|` between alternatives, e.g.
 `diet:vegan:yes,only|cuisine:vegan`; repeated parameters all apply). It reads the stored
 details, so it needs no other index, and it makes "pizza near me" the nearest pizza places

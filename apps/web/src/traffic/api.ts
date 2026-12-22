@@ -1,76 +1,68 @@
-import type {
-  EventsResponse,
-  FlowShapesResponse,
-  FlowSpeedsResponse,
-  SourcesResponse,
-  TrafficSummaryResponse,
-} from "@openwebmap/shared";
-import {
-  encodePolyline,
-  type PackedFlowShapes,
-  simplifyLine,
-  unpackFlowShapes,
-} from "@openwebmap/shared/polyline";
+import type { EventsResponse, SourcesResponse, TrafficSummaryResponse } from "@openwebmap/shared";
+import { encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
 import { cumulative, densify, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { needsNewShapes } from "./flow.ts";
+import { freshUntil, type TrafficReply } from "./recentViews.ts";
 
 const BASE = "/api/traffic/v1";
 
 const flowQuery = (bbox: [number, number, number, number], zoom: number) =>
   `bbox=${bbox.map((n) => n.toFixed(4)).join(",")}&zoom=${Math.floor(zoom)}`;
 
+async function trafficReply(
+  path: string,
+  signal?: AbortSignal,
+  fresh = false,
+): Promise<TrafficReply> {
+  const started = Date.now();
+  const res = await fetch(BASE + path, {
+    signal: withTimeout(signal),
+    ...(fresh ? { cache: "no-cache" as const } : {}),
+  });
+  if (!res.ok) throw new Error(`traffic ${path.split("?")[0]}: HTTP ${res.status}`);
+  return { until: freshUntil(res.headers, started), text: await res.text() };
+}
+
 /** Road shapes of the measured segments; `fresh` revalidates instead of using the HTTP cache. */
-async function fetchFlowShapes(
+export function fetchFlowShapes(
   bbox: [number, number, number, number],
   zoom: number,
   signal?: AbortSignal,
   fresh = false,
-): Promise<FlowShapesResponse> {
+): Promise<TrafficReply> {
   // as polylines: a third of the bytes and an eighth of the JSON of GeoJSON
-  const res = await fetch(`${BASE}/flow/shapes?${flowQuery(bbox, zoom)}&format=polyline`, {
-    signal: withTimeout(signal),
-    ...(fresh ? { cache: "no-cache" as const } : {}),
-  });
-  if (!res.ok) throw new Error(`traffic flow shapes: HTTP ${res.status}`);
-  return unpackFlowShapes((await res.json()) as PackedFlowShapes);
+  return trafficReply(`/flow/shapes?${flowQuery(bbox, zoom)}&format=polyline`, signal, fresh);
 }
 
-async function fetchFlowSpeeds(
+export function fetchFlowSpeeds(
   bbox: [number, number, number, number],
   zoom: number,
   signal?: AbortSignal,
   fresh = false,
-): Promise<FlowSpeedsResponse> {
-  const res = await fetch(`${BASE}/flow/speeds?${flowQuery(bbox, zoom)}`, {
-    signal: withTimeout(signal),
-    ...(fresh ? { cache: "no-cache" as const } : {}),
-  });
-  if (!res.ok) throw new Error(`traffic flow speeds: HTTP ${res.status}`);
-  return (await res.json()) as FlowSpeedsResponse;
+): Promise<TrafficReply> {
+  return trafficReply(`/flow/speeds?${flowQuery(bbox, zoom)}`, signal, fresh);
 }
 
-/** Match both halves of a flow update, even if the service reassigned ids between requests. */
-export async function fetchFlow(
+/**
+ * New shapes for speeds whose ids the known shapes don't have. The speeds themselves can be
+ * the older, cached half: the service may have reassigned ids between the two answers.
+ */
+export async function refreshFlow(
   bbox: [number, number, number, number],
   zoom: number,
+  speeds: TrafficReply,
   signal?: AbortSignal,
-  known?: FlowShapesResponse,
-) {
-  let [shapes, speeds] = await Promise.all([
-    known ?? fetchFlowShapes(bbox, zoom, signal),
-    fetchFlowSpeeds(bbox, zoom, signal),
-  ]);
-  if (needsNewShapes(shapes, speeds)) {
-    shapes = await fetchFlowShapes(bbox, zoom, signal, true);
-    // The speeds can be the older cached response. Retry each half at most once.
-    if (shapes.epoch !== speeds.epoch) speeds = await fetchFlowSpeeds(bbox, zoom, signal, true);
-    if (shapes.epoch !== speeds.epoch) throw new Error("traffic flow: inconsistent segment ids");
-  }
-  return { shapes, speeds };
+): Promise<{ shapes: TrafficReply; speeds: TrafficReply }> {
+  const shapes = await fetchFlowShapes(bbox, zoom, signal, true);
+  const epochOf = (reply: TrafficReply): string => JSON.parse(reply.text).epoch;
+  const epoch = epochOf(shapes);
+  if (epochOf(speeds) === epoch) return { shapes, speeds };
+  const fresh = await fetchFlowSpeeds(bbox, zoom, signal, true);
+  if (epochOf(fresh) !== epoch) throw new Error("traffic flow: inconsistent segment ids");
+  return { shapes, speeds: fresh };
 }
 
-export async function fetchEvents(
+export function fetchEvents(
   bbox?: [number, number, number, number],
   signal?: AbortSignal,
   zoom?: number,
@@ -78,7 +70,7 @@ export async function fetchEvents(
   at?: number,
   /** Only what the map draws (no texts, thinned lines): see `fetchEvent` for the rest. */
   brief = false,
-): Promise<EventsResponse> {
+): Promise<TrafficReply> {
   const params = new URLSearchParams();
   if (bbox) params.set("bbox", bbox.map((n) => n.toFixed(4)).join(","));
   if (zoom !== undefined) params.set("zoom", String(Math.floor(zoom)));
@@ -86,9 +78,7 @@ export async function fetchEvents(
   // to the minute, so that trips planned for the same time share the HTTP cache
   if (at !== undefined) params.set("at", new Date(Math.floor(at / 60_000) * 60_000).toISOString());
   const query = params.size ? `?${params}` : "";
-  const res = await fetch(`${BASE}/events${query}`, { signal: withTimeout(signal) });
-  if (!res.ok) throw new Error(`traffic events: HTTP ${res.status}`);
-  return (await res.json()) as EventsResponse;
+  return trafficReply(`/events${query}`, signal);
 }
 
 /** One event in full (title, texts, times), e.g. for the popup of a brief one. */

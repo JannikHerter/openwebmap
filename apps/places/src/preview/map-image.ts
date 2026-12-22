@@ -180,7 +180,7 @@ async function loadFeatures(
   const n = 2 ** tz;
   const out: Placed[] = [];
   const want = new Set(["landuse", "water", "buildings", "roads"]);
-  const jobs: Array<Promise<void>> = [];
+  const jobs: Array<Promise<{ tx: number; ty: number; bytes: Uint8Array | undefined }>> = [];
   for (let ty = Math.floor(top / tilePx); ty <= Math.floor((top + IMAGE_HEIGHT) / tilePx); ty++)
     for (
       let tx = Math.floor(left / tilePx);
@@ -189,12 +189,7 @@ async function loadFeatures(
     ) {
       if (ty < 0 || ty >= n) continue;
       const wx = ((tx % n) + n) % n;
-      jobs.push(
-        source.tile(tz, wx, ty).then((bytes) => {
-          if (!bytes) return;
-          for (const layer of decodeTile(bytes, want)) place(layer, tx, ty);
-        }),
-      );
+      jobs.push(source.tile(tz, wx, ty).then((bytes) => ({ tx, ty, bytes })));
     }
   function place(layer: Layer, tx: number, ty: number) {
     const k = tilePx / layer.extent;
@@ -210,7 +205,11 @@ async function loadFeatures(
       });
     }
   }
-  await Promise.all(jobs);
+  // Read in parallel, but always paint in tile order. Overlapping edges at tile
+  // boundaries would otherwise depend on which disk read happened to finish first.
+  for (const { tx, ty, bytes } of await Promise.all(jobs)) {
+    if (bytes) for (const layer of decodeTile(bytes, want)) place(layer, tx, ty);
+  }
   // the tiles' own order within a layer (sort_rank: e.g. bridges over roads)
   return out;
 }

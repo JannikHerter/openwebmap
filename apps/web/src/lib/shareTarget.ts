@@ -1,16 +1,14 @@
 import { addressForShare } from "./incoming.ts";
 
 /**
- * Takes a share from another app (the manifest's share target) out of the address before the
- * app reads it (`addressForShare`). True when the page reloads instead: a shared link of this
- * app, read on a fresh load by everything, including the modules that read the address when
- * they load (a live location's key, saved places to import). The reload's request carries
- * the link without its fragment, like opening the link would.
+ * Remove the share parameters before the app reads the address. For a link to this app,
+ * reload so even modules that read the URL at startup see it (a live location's key, saved
+ * places to import). The reload keeps the fragment out of the request.
  */
-export function takeShare(): boolean {
+export function takeShare() {
   const share = addressForShare(window.location.href);
-  if (!share) return false;
+  if (!share) return;
   window.history.replaceState(null, "", share.address);
   if (share.own) window.location.reload();
-  return share.own;
+  return share;
 }
