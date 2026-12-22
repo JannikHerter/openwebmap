@@ -27,7 +27,7 @@ on:
   workflow_dispatch:
     inputs:
       test:
-        description: "Optional class or class#method in org.openwebmap.app (e.g. AppFlowTest#planFromTheMapBeforeChoosingADestination)"
+        description: "Optional class or class#method in org.openwebmap.app (e.g. AppDeviceTest#tappingTheBlueDotSharesOnlyTheFixAtTheTap)"
         type: string
         default: ""
 
@@ -120,11 +120,11 @@ jobs:
                      and case.find("skipped") is None for case in cases):
               raise SystemExit("No matching test ran")
           PYTHON
-      - name: Check that Gradle collected phone or tablet layouts and car maps
+      - name: Check that Gradle collected the pictures of the app and the car map
         if: inputs.test == ''
         working-directory: apps/android/app/build/outputs/managed_device_android_test_additional_output/debug/${{ matrix.device }}
         run: |
-          for screen in map-directions empty-directions place-320x560 place-600x960 car-map-light car-map-dark; do
+          for screen in map-directions car-map-light car-map-dark; do
             test -s "$screen.png"
           done
       # Keep the pair from one runner so the debug signing keys match.

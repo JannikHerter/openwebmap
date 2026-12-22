@@ -132,6 +132,14 @@ jobs:
       - run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
         if: steps.changed.outputs.skip != 'true'
         working-directory: apps/android
+      # the screens as the UI tests on the JVM saw them (docs/android.md#where-a-ui-test-runs)
+      - if: ${{ !cancelled() && steps.changed.outputs.skip != 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-ui-screens
+          retention-days: 7
+          path: apps/android/app/build/outputs/ui-screens/
+          if-no-files-found: ignore
       # the APK's size, for the budgets job
       - id: apk
         if: steps.changed.outputs.skip != 'true'

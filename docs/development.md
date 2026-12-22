@@ -408,8 +408,10 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   They were three quarters of the runner minutes, mostly for commits that were replaced before
   the merge: from 2026-12-18 to 12-22 the merged pull requests had 134 complete web runs where
   84 were enough, and 209 Android runs instead of 80.
-- **The Android UI tests** run on the phone in a pull request, on phone and tablet on main.
-  When you change a wide layout, run both on your branch before merging:
+- **The Android UI tests on an emulator** (what needs a real map, keyboard or device; the rest
+  runs on the JVM in the `android` job, at a phone's and a tablet's width:
+  [android.md](android.md#where-a-ui-test-runs)) run on the phone in a pull request, on phone
+  and tablet on main. When your change is about the map on a wide screen, run both before merging:
   `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
   merge, the fix is yours.
 - **`images`** waits for no other job on a pull request. On main `publish-images` builds,

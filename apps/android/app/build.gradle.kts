@@ -107,6 +107,8 @@ android {
 
     // The device benchmark replays the same routes and traffic as the JVM tests.
     sourceSets.getByName("androidTest").assets.directories.add("src/test/resources")
+    // The fakes and helpers of the app's UI tests, for those on the JVM and those on a device.
+    for (tests in listOf("test", "androidTest")) sourceSets.getByName(tests).kotlin.directories.add("src/uiTest/java")
 
     signingConfigs {
         if (signingProps != null) {
@@ -173,6 +175,8 @@ android {
             // Robolectric (the Android Auto screens) reads the merged resources
             isIncludeAndroidResources = true
             all {
+                // the recorded answers that the UI tests here share with those on a device
+                it.inputs.dir("src/androidTest/assets").withPropertyName("recordedAnswers").withPathSensitivity(PathSensitivity.RELATIVE)
                 // Three processes at a time: a fourth only adds another start of Robolectric
                 // (~4 s of CPU each) on the 4 cores CI has. They live for seconds, so compiling
                 // code quickly pays off more than compiling it well (C1 only), and a collector
@@ -314,6 +318,11 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.car.app.testing)
+    // the app's screens on the JVM (uitest/)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.androidx.test.espresso.core)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

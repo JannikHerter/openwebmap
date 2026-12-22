@@ -281,7 +281,8 @@ class NavigationBannerTest {
         assertEquals(null, event)
 
         // touched (to read on): it stays until closed
-        event = closure("b")
+        compose.runOnIdle { event = closure("b") }
+        compose.waitForIdle()
         compose.mainClock.advanceTimeBy(100)
         compose.onNodeWithTag("navEventCard").performTouchInput {
             down(center)
