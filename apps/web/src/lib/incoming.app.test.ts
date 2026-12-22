@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { act, box, button, click, openApp, option, waitFor, within } from "../test/app.tsx";
 import { askedRouter, straightRoutes } from "../test/router.ts";
 
@@ -77,6 +77,16 @@ test("a walking request shared by another app opens its directions, in the store
   document.body.append(root);
   history.replaceState(null, "", `/#share_text=${encodeURIComponent(uri)}`);
   vi.resetModules();
+  // the page never closes its app: here it must, or React works on when the window is gone
+  vi.doMock("react-dom/client", async (original) => {
+    const client = await original<typeof import("react-dom/client")>();
+    const createRoot: typeof client.createRoot = (...args) => {
+      const made = client.createRoot(...args);
+      onTestFinished(() => act(async () => made.unmount()));
+      return made;
+    };
+    return { ...client, createRoot };
+  });
   await act(async () => void (await import("../main.tsx")));
   const page = within(root);
 
