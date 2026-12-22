@@ -743,6 +743,8 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
 | `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
 | `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
+| `0011-expressions-read-values-in-place` | preparing a tile takes less CPU: the style's expressions read their lists and strings where they are instead of copying them for every feature |
+| `0012-symbols-less-work-per-tile` | the same: features are sorted once instead of on every insert, finished labels are moved instead of copied, a layer without labels in a tile makes nothing (that part: maplibre/maplibre-native#5130) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per

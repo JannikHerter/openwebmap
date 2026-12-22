@@ -1,0 +1,638 @@
+Expressions: read values in place instead of copying them
+
+Evaluating an expression copied its inputs: `["in", ["get", "kind"], ["literal", [...]]]` copied the whole list of
+strings for every feature of a tile, a comparison and most functions copied their arguments two or three times,
+and a property that is a string was copied once more on its way out. A layer's default value (for a text field a
+whole formatted text) was also built for every feature, for properties without an expression too.
+
+Literals and variables are now read where they are (`ChildResult`), results are moved, and a default value is built
+only where an expression may need it. Every result and every error stays the same.
+
+diff --git a/include/mln/style/property_expression.hpp b/include/mln/style/property_expression.hpp
+index 83f7d9c..a4c4585 100644
+--- a/include/mln/style/property_expression.hpp
++++ b/include/mln/style/property_expression.hpp
+@@ -117,18 +117,19 @@ public:
+     T evaluate(const GeometryTileFeature& feature, T finalDefaultValue) const {
+         assert(isZoomConstant());
+         assert(!isFeatureConstant());
+-        return evaluate(expression::EvaluationContext(&feature), finalDefaultValue);
++        return evaluate(expression::EvaluationContext(&feature), std::move(finalDefaultValue));
+     }
+ 
+     T evaluate(const GeometryTileFeature& feature,
+                const std::set<std::string>& availableImages,
+                T finalDefaultValue) const {
+         return evaluate(expression::EvaluationContext(&feature).withAvailableImages(&availableImages),
+-                        finalDefaultValue);
++                        std::move(finalDefaultValue));
+     }
+ 
+     T evaluate(const GeometryTileFeature& feature, const CanonicalTileID& canonical, T finalDefaultValue) const {
+-        return evaluate(expression::EvaluationContext(&feature).withCanonicalTileID(&canonical), finalDefaultValue);
++        return evaluate(expression::EvaluationContext(&feature).withCanonicalTileID(&canonical),
++                        std::move(finalDefaultValue));
+     }
+ 
+     T evaluate(const GeometryTileFeature& feature,
+@@ -138,11 +139,11 @@ public:
+         return evaluate(expression::EvaluationContext(&feature)
+                             .withAvailableImages(&availableImages)
+                             .withCanonicalTileID(&canonical),
+-                        finalDefaultValue);
++                        std::move(finalDefaultValue));
+     }
+ 
+     T evaluate(float zoom, const GeometryTileFeature& feature, T finalDefaultValue) const {
+-        return evaluate(expression::EvaluationContext(zoom, &feature), finalDefaultValue);
++        return evaluate(expression::EvaluationContext(zoom, &feature), std::move(finalDefaultValue));
+     }
+ 
+     T evaluate(float zoom,
+@@ -150,7 +151,7 @@ public:
+                const std::set<std::string>& availableImages,
+                T finalDefaultValue) const {
+         return evaluate(expression::EvaluationContext(zoom, &feature).withAvailableImages(&availableImages),
+-                        finalDefaultValue);
++                        std::move(finalDefaultValue));
+     }
+ 
+     T evaluate(float zoom,
+@@ -161,7 +162,7 @@ public:
+         return evaluate(expression::EvaluationContext(zoom, &feature)
+                             .withAvailableImages(&availableImages)
+                             .withCanonicalTileID(&canonical),
+-                        finalDefaultValue);
++                        std::move(finalDefaultValue));
+     }
+ 
+     T evaluate(float zoom,
+@@ -169,12 +170,12 @@ public:
+                const CanonicalTileID& canonical,
+                T finalDefaultValue) const {
+         return evaluate(expression::EvaluationContext(zoom, &feature).withCanonicalTileID(&canonical),
+-                        finalDefaultValue);
++                        std::move(finalDefaultValue));
+     }
+ 
+     T evaluate(float zoom, const GeometryTileFeature& feature, const FeatureState& state, T finalDefaultValue) const {
+         assert(!isFeatureConstant());
+-        return evaluate(expression::EvaluationContext(zoom, &feature, &state), finalDefaultValue);
++        return evaluate(expression::EvaluationContext(zoom, &feature, &state), std::move(finalDefaultValue));
+     }
+ 
+     std::vector<std::optional<T>> possibleOutputs() const {
+@@ -191,9 +192,9 @@ private:
+     T evaluateContext(const expression::EvaluationContext& context, T finalDefaultValue) const {
+         const expression::EvaluationResult result = expression->evaluate(context);
+         if (result) {
+-            const std::optional<T> typed = expression::fromExpressionValue<T>(*result);
++            std::optional<T> typed = expression::fromExpressionValue<T>(*result);
+             if (typed) {
+-                return *typed;
++                return std::move(*typed);
+             }
+         }
+         return defaultValue ? *defaultValue : finalDefaultValue;
+diff --git a/src/mln/style/expression/at.cpp b/src/mln/style/expression/at.cpp
+index 7e51e0e..414f75f 100644
+--- a/src/mln/style/expression/at.cpp
++++ b/src/mln/style/expression/at.cpp
+@@ -1,4 +1,5 @@
+ #include <mln/style/expression/at.hpp>
++#include <mln/style/expression/util.hpp>
+ #include <mln/style/conversion_impl.hpp>
+ #include <mln/util/string.hpp>
+ 
+@@ -7,8 +8,8 @@ namespace style {
+ namespace expression {
+ 
+ EvaluationResult At::evaluate(const EvaluationContext& params) const {
+-    const EvaluationResult evaluatedIndex = index->evaluate(params);
+-    const EvaluationResult evaluatedInput = input->evaluate(params);
++    const ChildResult evaluatedIndex(*index, params);
++    const ChildResult evaluatedInput(*input, params);
+     if (!evaluatedIndex) {
+         return evaluatedIndex.error();
+     }
+@@ -17,7 +18,7 @@ EvaluationResult At::evaluate(const EvaluationContext& params) const {
+     }
+ 
+     const auto i = evaluatedIndex->get<double>();
+-    const auto inputArray = evaluatedInput->get<std::vector<Value>>();
++    const auto& inputArray = evaluatedInput->get<std::vector<Value>>();
+ 
+     if (i < 0) {
+         return EvaluationError{"Array index out of bounds: " + util::toString(i) + " < 0."};
+diff --git a/src/mln/style/expression/comparison.cpp b/src/mln/style/expression/comparison.cpp
+index 8bee00b..b4dc0c2 100644
+--- a/src/mln/style/expression/comparison.cpp
++++ b/src/mln/style/expression/comparison.cpp
+@@ -1,6 +1,7 @@
+ #include <mln/style/expression/collator.hpp>
+ #include <mln/style/expression/comparison.hpp>
+ #include <mln/style/expression/dsl.hpp>
++#include <mln/style/expression/util.hpp>
+ #include <mln/style/conversion_impl.hpp>
+ #include <mln/util/exception.hpp>
+ #include <utility>
+@@ -125,11 +126,11 @@ BasicComparison::BasicComparison(std::string op_, std::unique_ptr<Expression> lh
+ }
+ 
+ EvaluationResult BasicComparison::evaluate(const EvaluationContext& params) const {
+-    EvaluationResult lhsResult = lhs->evaluate(params);
+-    if (!lhsResult) return lhsResult;
++    const ChildResult lhsResult(*lhs, params);
++    if (!lhsResult) return lhsResult.error();
+ 
+-    EvaluationResult rhsResult = rhs->evaluate(params);
+-    if (!rhsResult) return rhsResult;
++    const ChildResult rhsResult(*rhs, params);
++    if (!rhsResult) return rhsResult.error();
+ 
+     if (needsRuntimeTypeCheck) {
+         type::Type lhsType = typeOf(*lhsResult);
+diff --git a/src/mln/style/expression/compound_expression.cpp b/src/mln/style/expression/compound_expression.cpp
+index 39b0077..6a024b8 100644
+--- a/src/mln/style/expression/compound_expression.cpp
++++ b/src/mln/style/expression/compound_expression.cpp
+@@ -92,6 +92,36 @@ struct SignatureBase {
+ template <class, class Enable = void>
+ struct Signature;
+ 
++// Whether an expression value holds a T as it is, so that it can be used in place.
++template <class T>
++constexpr bool isValueAlternative = std::is_same_v<T, Value> || std::is_same_v<T, bool> || std::is_same_v<T, double> ||
++                                    std::is_same_v<T, std::string> || std::is_same_v<T, Color> ||
++                                    std::is_same_v<T, Collator> || std::is_same_v<T, Formatted> ||
++                                    std::is_same_v<T, Image> || std::is_same_v<T, std::vector<Value>> ||
++                                    std::is_same_v<T, std::unordered_map<std::string, Value>>;
++
++// An evaluated argument as the type that the evaluate function takes: a reference into the value if possible.
++template <class T, class V>
++decltype(auto) argument(V& value) {
++    if constexpr (std::is_same_v<T, Value>) {
++        return (value);
++    } else if constexpr (isValueAlternative<T>) {
++        return (value.template get<T>());
++    } else {
++        return T(*fromExpressionValue<T>(value));
++    }
++}
++
++template <class R>
++EvaluationResult toEvaluationResult(R& value) {
++    if (!value) return value.error();
++    if constexpr (isValueAlternative<typename R::Value>) {
++        return std::move(*value);
++    } else {
++        return *std::as_const(value);
++    }
++}
++
+ // Simple evaluate function (const T0&, const T1&, ...) -> Result<U>
+ template <class R, class... Params>
+ struct Signature<R(Params...)> : SignatureBase {
+@@ -113,15 +143,13 @@ private:
+     EvaluationResult applyImpl(const EvaluationContext& evaluationParameters,
+                                const Args& args,
+                                std::index_sequence<I...>) const {
+-        std::array<Value, sizeof...(Params)> evaluated;
+-        for (int i = 0; i < int(sizeof...(Params)); ++i) {
+-            const EvaluationResult evaluatedArg = args.at(i)->evaluate(evaluationParameters);
++        std::array<std::optional<ChildResult>, sizeof...(Params)> evaluated;
++        for (std::size_t i = 0; i < sizeof...(Params); ++i) {
++            const auto& evaluatedArg = evaluated[i].emplace(*args.at(i), evaluationParameters);
+             if (!evaluatedArg) return evaluatedArg.error();
+-            evaluated[i] = *evaluatedArg;
+         }
+-        const R value = evaluate(*fromExpressionValue<std::decay_t<Params>>(evaluated[I])...);
+-        if (!value) return value.error();
+-        return *value;
++        R value = evaluate(argument<std::decay_t<Params>>(**evaluated[I])...);
++        return toEvaluationResult(value);
+     }
+ };
+ 
+@@ -139,13 +167,16 @@ struct Signature<R(const Varargs<T>&)> : SignatureBase {
+         Varargs<T> evaluated;
+         evaluated.reserve(args.size());
+         for (const auto& arg : args) {
+-            const EvaluationResult evaluatedArg = arg->evaluate(evaluationParameters);
++            EvaluationResult evaluatedArg = arg->evaluate(evaluationParameters);
+             if (!evaluatedArg) return evaluatedArg.error();
+-            evaluated.push_back(*fromExpressionValue<std::decay_t<T>>(*evaluatedArg));
++            if constexpr (isValueAlternative<T>) {
++                evaluated.push_back(std::move(argument<T>(*evaluatedArg)));
++            } else {
++                evaluated.push_back(argument<T>(*evaluatedArg));
++            }
+         }
+-        const R value = evaluate(evaluated);
+-        if (!value) return value.error();
+-        return *value;
++        R value = evaluate(evaluated);
++        return toEvaluationResult(value);
+     }
+ 
+     R (*evaluate)(const Varargs<T>&);
+@@ -171,15 +202,13 @@ private:
+     EvaluationResult applyImpl(const EvaluationContext& evaluationParameters,
+                                const Args& args,
+                                std::index_sequence<I...>) const {
+-        std::array<Value, sizeof...(Params)> evaluated;
+-        for (int i = 0; i < int(sizeof...(Params)); ++i) {
+-            const EvaluationResult evaluatedArg = args.at(i)->evaluate(evaluationParameters);
++        std::array<std::optional<ChildResult>, sizeof...(Params)> evaluated;
++        for (std::size_t i = 0; i < sizeof...(Params); ++i) {
++            const auto& evaluatedArg = evaluated[i].emplace(*args.at(i), evaluationParameters);
+             if (!evaluatedArg) return evaluatedArg.error();
+-            evaluated[i] = *evaluatedArg;
+         }
+-        const R value = evaluate(evaluationParameters, *fromExpressionValue<std::decay_t<Params>>(evaluated[I])...);
+-        if (!value) return value.error();
+-        return *value;
++        R value = evaluate(evaluationParameters, argument<std::decay_t<Params>>(**evaluated[I])...);
++        return toEvaluationResult(value);
+     }
+ 
+     R (*evaluate)(const EvaluationContext&, Params...);
+@@ -202,13 +231,16 @@ struct Signature<R(const EvaluationContext&, const Varargs<T>&)> : SignatureBase
+         Varargs<T> evaluated;
+         evaluated.reserve(args.size());
+         for (const auto& arg : args) {
+-            const EvaluationResult evaluatedArg = arg->evaluate(evaluationParameters);
++            EvaluationResult evaluatedArg = arg->evaluate(evaluationParameters);
+             if (!evaluatedArg) return evaluatedArg.error();
+-            evaluated.push_back(*fromExpressionValue<std::decay_t<T>>(*evaluatedArg));
++            if constexpr (isValueAlternative<T>) {
++                evaluated.push_back(std::move(argument<T>(*evaluatedArg)));
++            } else {
++                evaluated.push_back(argument<T>(*evaluatedArg));
++            }
+         }
+-        const R value = evaluate(evaluationParameters, evaluated);
+-        if (!value) return value.error();
+-        return *value;
++        R value = evaluate(evaluationParameters, evaluated);
++        return toEvaluationResult(value);
+     }
+ 
+     R (*evaluate)(const EvaluationContext&, const Varargs<T>&);
+@@ -240,6 +272,12 @@ std::unique_ptr<detail::SignatureBase> makeSignature(std::string name,
+ } // namespace detail
+ 
+ namespace {
++Value toExpressionValue(mln::Value&& value) {
++    // Most properties are strings: move them.
++    if (value.is<std::string>()) return std::move(value.get<std::string>());
++    return expression::toExpressionValue(std::as_const(value));
++}
++
+ Value featureIdAsExpressionValue(const EvaluationContext& params) {
+     assert(params.feature);
+     auto id = params.feature->getID();
+@@ -250,7 +288,7 @@ Value featureIdAsExpressionValue(const EvaluationContext& params) {
+ std::optional<Value> featurePropertyAsExpressionValue(const EvaluationContext& params, const std::string& key) {
+     assert(params.feature);
+     auto property = params.feature->getValue(key);
+-    return property ? std::optional<Value>(toExpressionValue(*property)) : std::optional<Value>();
++    return property ? std::optional<Value>(toExpressionValue(std::move(*property))) : std::optional<Value>();
+ };
+ 
+ std::optional<std::string> featureTypeAsString(FeatureType type) {
+@@ -456,7 +494,7 @@ const auto& getContextCompoundExpression() {
+             if (!propertyValue) {
+                 return Null;
+             }
+-            return Value(toExpressionValue(*propertyValue));
++            return toExpressionValue(std::move(*propertyValue));
+         },
+         Dependency::Feature);
+     return signature;
+diff --git a/src/mln/style/expression/in.cpp b/src/mln/style/expression/in.cpp
+index ed61b9e..b907e74 100644
+--- a/src/mln/style/expression/in.cpp
++++ b/src/mln/style/expression/in.cpp
+@@ -1,6 +1,7 @@
+ #include <mln/style/conversion_impl.hpp>
+ #include <mln/style/expression/in.hpp>
+ #include <mln/style/expression/type.hpp>
++#include <mln/style/expression/util.hpp>
+ #include <mln/util/string.hpp>
+ 
+ #include <cstring>
+@@ -15,16 +16,16 @@ bool isComparableType(const type::Type& type) noexcept {
+            type == type::Value;
+ }
+ 
+-bool isComparableRuntimeType(const type::Type& type) noexcept {
+-    return type == type::Boolean || type == type::String || type == type::Number || type == type::Null;
++bool isComparable(const Value& value) noexcept {
++    return value.is<bool>() || value.is<std::string>() || value.is<double>() || value.is<NullValue>();
+ }
+ 
+ bool isSearchableType(const type::Type& type) noexcept {
+     return type == type::String || type.is<type::Array>() || type == type::Null || type == type::Value;
+ }
+ 
+-bool isSearchableRuntimeType(const type::Type& type) noexcept {
+-    return type == type::String || type.is<type::Array>() || type == type::Null;
++bool isSearchable(const Value& value) noexcept {
++    return value.is<std::string>() || value.is<std::vector<Value>>() || value.is<NullValue>();
+ }
+ } // namespace
+ 
+@@ -37,42 +38,40 @@ In::In(std::unique_ptr<Expression> needle_, std::unique_ptr<Expression> haystack
+ }
+ 
+ EvaluationResult In::evaluate(const EvaluationContext& params) const {
+-    const EvaluationResult evaluatedHaystack = haystack->evaluate(params);
++    const ChildResult evaluatedHaystack(*haystack, params);
+     if (!evaluatedHaystack) {
+         return evaluatedHaystack.error();
+     }
+ 
+-    const EvaluationResult evaluatedNeedle = needle->evaluate(params);
++    const ChildResult evaluatedNeedle(*needle, params);
+     if (!evaluatedNeedle) {
+         return evaluatedNeedle.error();
+     }
+ 
+-    type::Type evaluatedNeedleType = typeOf(*evaluatedNeedle);
+-    if (!isComparableRuntimeType(evaluatedNeedleType)) {
++    if (!isComparable(*evaluatedNeedle)) {
+         return EvaluationError{
+             "Expected first argument to be of type boolean, string or number, "
+             "but found " +
+-            toString(evaluatedNeedleType) + " instead."};
++            toString(typeOf(*evaluatedNeedle)) + " instead."};
+     }
+ 
+-    type::Type evaluatedHaystackType = typeOf(*evaluatedHaystack);
+-    if (!isSearchableRuntimeType(evaluatedHaystackType)) {
++    if (!isSearchable(*evaluatedHaystack)) {
+         return EvaluationError{
+             "Expected second argument to be of type array or string, but "
+             "found " +
+-            toString(evaluatedHaystackType) + " instead."};
++            toString(typeOf(*evaluatedHaystack)) + " instead."};
+     }
+ 
+-    if (evaluatedNeedleType == type::Null || evaluatedHaystackType == type::Null) {
++    if (evaluatedNeedle->is<NullValue>() || evaluatedHaystack->is<NullValue>()) {
+         return EvaluationResult(false);
+     }
+ 
+-    if (evaluatedHaystackType == type::String) {
+-        const auto haystackString = evaluatedHaystack->get<std::string>();
++    if (evaluatedHaystack->is<std::string>()) {
++        const auto& haystackString = evaluatedHaystack->get<std::string>();
+         const auto needleString = toString(*evaluatedNeedle);
+         return EvaluationResult(haystackString.find(needleString) != std::string::npos);
+     } else {
+-        const auto haystackArray = evaluatedHaystack->get<std::vector<Value>>();
++        const auto& haystackArray = evaluatedHaystack->get<std::vector<Value>>();
+         return EvaluationResult(std::find(haystackArray.begin(), haystackArray.end(), *evaluatedNeedle) !=
+                                 haystackArray.end());
+     }
+diff --git a/src/mln/style/expression/util.hpp b/src/mln/style/expression/util.hpp
+index f91715a..c5556d8 100644
+--- a/src/mln/style/expression/util.hpp
++++ b/src/mln/style/expression/util.hpp
+@@ -1,14 +1,47 @@
+ #pragma once
+ 
+ #include <mln/style/expression/expression.hpp>
++#include <mln/style/expression/let.hpp>
++#include <mln/style/expression/literal.hpp>
+ #include <mln/util/color.hpp>
+ 
++#include <optional>
++
+ namespace mln {
+ namespace style {
+ namespace expression {
+ 
+ Result<Color> rgba(double r, double g, double b, double a);
+ 
++/// The result of a child expression, for an expression that only reads it. The value of a literal is used in place:
++/// `Expression::evaluate` would copy it, for every feature.
++class ChildResult {
++public:
++    ChildResult(const Expression& child, const EvaluationContext& params) {
++        const Expression* expression = &child;
++        while (expression->getKind() == Kind::Var) {
++            expression = static_cast<const Var*>(expression)->getBoundExpression().get();
++        }
++        if (expression->getKind() == Kind::Literal) {
++            value = &static_cast<const Literal*>(expression)->getValue();
++        } else {
++            evaluated.emplace(expression->evaluate(params));
++            value = *evaluated ? &**evaluated : nullptr;
++        }
++    }
++    ChildResult(const ChildResult&) = delete;
++    ChildResult& operator=(const ChildResult&) = delete;
++
++    explicit operator bool() const noexcept { return value; }
++    const Value& operator*() const noexcept { return *value; }
++    const Value* operator->() const noexcept { return value; }
++    const EvaluationError& error() const noexcept { return std::as_const(*evaluated).error(); }
++
++private:
++    std::optional<EvaluationResult> evaluated;
++    const Value* value = nullptr;
++};
++
+ } // namespace expression
+ } // namespace style
+ } // namespace mln
+diff --git a/src/mln/style/properties.hpp b/src/mln/style/properties.hpp
+index bd82208..241d37d 100644
+--- a/src/mln/style/properties.hpp
++++ b/src/mln/style/properties.hpp
+@@ -163,12 +163,12 @@ public:
+             : Tuple<PossiblyEvaluatedTypes>(std::forward<Us>(us)...) {}
+ 
+         template <class T>
+-        static T evaluate(float, const GeometryTileFeature&, const T& t, const T&) {
++        static T evaluate(float, const GeometryTileFeature&, const T& t, T (*)()) {
+             return t;
+         }
+ 
+         template <class T>
+-        static T evaluate(float, const GeometryTileFeature&, const CanonicalTileID&, const T& t, const T&) {
++        static T evaluate(float, const GeometryTileFeature&, const CanonicalTileID&, const T& t, T (*)()) {
+             return t;
+         }
+ 
+@@ -176,32 +176,33 @@ public:
+         static T evaluate(float z,
+                           const GeometryTileFeature& feature,
+                           const PossiblyEvaluatedPropertyValue<T>& v,
+-                          const T& defaultValue) {
++                          T (*defaultValue)()) {
+             return v.match([&](const T& t) { return t; },
+-                           [&](const PropertyExpression<T>& t) { return t.evaluate(z, feature, defaultValue); });
++                           [&](const PropertyExpression<T>& t) { return t.evaluate(z, feature, defaultValue()); });
+         }
+ 
+         template <class T>
+         static T evaluate(float z,
+                           const GeometryTileFeature& feature,
+                           const PossiblyEvaluatedPropertyValue<T>& v,
+-                          const T& defaultValue,
++                          T (*defaultValue)(),
+                           const std::set<std::string>& availableImages) {
+-            return v.match(
+-                [&](const T& t) { return t; },
+-                [&](const PropertyExpression<T>& t) { return t.evaluate(z, feature, availableImages, defaultValue); });
++            return v.match([&](const T& t) { return t; },
++                           [&](const PropertyExpression<T>& t) {
++                               return t.evaluate(z, feature, availableImages, defaultValue());
++                           });
+         }
+ 
+         template <class T>
+         static T evaluate(float z,
+                           const GeometryTileFeature& feature,
+                           const PossiblyEvaluatedPropertyValue<T>& v,
+-                          const T& defaultValue,
++                          T (*defaultValue)(),
+                           const std::set<std::string>& availableImages,
+                           const CanonicalTileID& canonical) {
+             return v.match([&](const T& t) { return t; },
+                            [&](const PropertyExpression<T>& t) {
+-                               return t.evaluate(z, feature, availableImages, canonical, defaultValue);
++                               return t.evaluate(z, feature, availableImages, canonical, defaultValue());
+                            });
+         }
+ 
+@@ -210,10 +211,10 @@ public:
+                           const GeometryTileFeature& feature,
+                           const CanonicalTileID& canonical,
+                           const PossiblyEvaluatedPropertyValue<T>& v,
+-                          const T& defaultValue) {
++                          T (*defaultValue)()) {
+             return v.match(
+                 [&](const T& t) { return t; },
+-                [&](const PropertyExpression<T>& t) { return t.evaluate(z, feature, canonical, defaultValue); });
++                [&](const PropertyExpression<T>& t) { return t.evaluate(z, feature, canonical, defaultValue()); });
+         }
+ 
+         template <class T>
+@@ -221,29 +222,30 @@ public:
+                           const GeometryTileFeature& feature,
+                           const FeatureState& state,
+                           const PossiblyEvaluatedPropertyValue<T>& v,
+-                          const T& defaultValue) {
+-            return v.match([&](const T& t) { return t; },
+-                           [&](const PropertyExpression<T>& t) { return t.evaluate(z, feature, state, defaultValue); });
++                          T (*defaultValue)()) {
++            return v.match(
++                [&](const T& t) { return t; },
++                [&](const PropertyExpression<T>& t) { return t.evaluate(z, feature, state, defaultValue()); });
+         }
+ 
+         template <class P>
+         auto evaluate(float z, const GeometryTileFeature& feature) const {
+-            return evaluate(z, feature, this->template get<P>(), P::defaultValue());
++            return evaluate(z, feature, this->template get<P>(), P::defaultValue);
+         }
+ 
+         template <class P>
+         auto evaluate(float z, const GeometryTileFeature& feature, const CanonicalTileID& canonical) const {
+-            return evaluate(z, feature, canonical, this->template get<P>(), P::defaultValue());
++            return evaluate(z, feature, canonical, this->template get<P>(), P::defaultValue);
+         }
+ 
+         template <class P>
+         auto evaluate(float z, const GeometryTileFeature& feature, const FeatureState& state) const {
+-            return evaluate(z, feature, state, this->template get<P>(), P::defaultValue());
++            return evaluate(z, feature, state, this->template get<P>(), P::defaultValue);
+         }
+ 
+         template <class P>
+         auto evaluate(float z, const GeometryTileFeature& feature, const std::set<std::string>& availableImages) const {
+-            return evaluate(z, feature, this->template get<P>(), P::defaultValue(), availableImages);
++            return evaluate(z, feature, this->template get<P>(), P::defaultValue, availableImages);
+         }
+ 
+         template <class P>
+@@ -251,7 +253,7 @@ public:
+                       const GeometryTileFeature& feature,
+                       const std::set<std::string>& availableImages,
+                       const CanonicalTileID& canonical) const {
+-            return evaluate(z, feature, this->template get<P>(), P::defaultValue(), availableImages, canonical);
++            return evaluate(z, feature, this->template get<P>(), P::defaultValue, availableImages, canonical);
+         }
+ 
+         Evaluated evaluate(float z, const GeometryTileFeature& feature) const {
+diff --git a/test/style/property_expression.test.cpp b/test/style/property_expression.test.cpp
+index 17e3c9a..e5310ff 100644
+--- a/test/style/property_expression.test.cpp
++++ b/test/style/property_expression.test.cpp
+@@ -938,3 +938,62 @@ TEST(PropertyExpression, DistanceExpression) {
+         EXPECT_NEAR(0.0, evaluatedResult, 0.01);
+     }
+ }
++
++namespace {
++
++// The result of an expression for a feature, or the message of its error.
++mln::Value evaluateFor(const Expression &expression, const PropertyMap &properties) {
++    const StubGeometryTileFeature feature{properties};
++    const EvaluationResult result = expression.evaluate(EvaluationContext(0.0f, &feature));
++    return result ? *fromExpressionValue<mln::Value>(*result) : mln::Value(result.error().message);
++}
++
++mln::Value evaluateFor(const char *json, const PropertyMap &properties) {
++    const auto expression = createExpression(json);
++    return expression ? evaluateFor(*expression, properties) : mln::Value("invalid expression"s);
++}
++
++} // namespace
++
++TEST(PropertyExpression, ReadsLiteralsAndVariables) {
++    const PropertyMap park{{"kind", "park"s}, {"size", 3.0}};
++
++    // Twice each: an evaluation must leave the literals as they are.
++    for (int i = 0; i < 2; ++i) {
++        const auto inLiteral = R"(["in", ["get", "kind"], ["literal", ["forest", "park"]]])";
++        EXPECT_EQ(mln::Value(true), evaluateFor(inLiteral, park));
++        EXPECT_EQ(mln::Value(false), evaluateFor(inLiteral, {{"kind", "lake"s}}));
++        EXPECT_EQ(mln::Value(false), evaluateFor(inLiteral, {}));
++        EXPECT_EQ(mln::Value(true), evaluateFor(R"(["in", "ar", ["get", "kind"]])", park));
++        EXPECT_EQ(mln::Value("b"s), evaluateFor(R"(["at", 1, ["literal", ["a", "b"]]])", park));
++    }
++
++    // One expression, evaluated for several features
++    const auto expression = createExpression(
++        R"(["let", "kinds", ["literal", ["a long name of a kind", "park"]], ["case",
++            ["in", ["get", "kind"], ["var", "kinds"]], ["concat", ["at", 0, ["var", "kinds"]], "!"],
++            ["get", "kind"]]])");
++    ASSERT_TRUE(expression);
++    for (int i = 0; i < 2; ++i) {
++        EXPECT_EQ(mln::Value("a long name of a kind!"s), evaluateFor(*expression, park));
++        EXPECT_EQ(mln::Value("a long name of a lake"s), evaluateFor(*expression, {{"kind", "a long name of a lake"s}}));
++    }
++}
++
++TEST(PropertyExpression, ErrorsOfReadValues) {
++    const PropertyMap properties{{"number", 3.0}, {"text", "x"s}, {"list", std::vector<mln::Value>{"x"s}}};
++
++    EXPECT_EQ(mln::Value("Expected first argument to be of type boolean, string or number, but found "
++                         "array<string, 1> instead."s),
++              evaluateFor(R"(["in", ["get", "list"], ["literal", ["x"]]])", properties));
++    EXPECT_EQ(mln::Value("Expected second argument to be of type array or string, but found number instead."s),
++              evaluateFor(R"(["in", "x", ["get", "number"]])", properties));
++    EXPECT_EQ(mln::Value("Array index out of bounds: 3 > 1."s),
++              evaluateFor(R"(["at", ["get", "number"], ["literal", ["a", "b"]]])", properties));
++    EXPECT_EQ(mln::Value("Expected arguments for \"<\" to be (string, string) or (number, number), but found "
++                         "(string, number) instead."s),
++              evaluateFor(R"(["<", ["get", "text"], ["get", "number"]])", properties));
++    // An argument's own error comes first.
++    EXPECT_EQ(mln::Value("Expected value to be of type number, but found string instead."s),
++              evaluateFor(R"(["+", ["number", ["get", "text"]], 1])", properties));
++}

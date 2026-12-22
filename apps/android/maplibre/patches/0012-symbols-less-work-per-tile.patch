@@ -1,0 +1,601 @@
+Tiles: less work to prepare symbols and sorted features
+
+- Features with a sort key (all fill and line features count as such, and symbols with `symbol-sort-key`) were
+  inserted one by one into a sorted list, which moves half of the list each time. They are now collected and
+  sorted once. The order is the same: features with equal keys come out in reverse. Only a key that isn't a
+  number (`["/", 0, 0]`) used to end up anywhere, and now comes first.
+- For each symbol all layout properties were evaluated a second time, to read three of them.
+- A finished tile copied its symbols into the bucket (`const std::vector<…>&&` can't be moved from). It moves them.
+- Without any symbols, no bucket is made. Backport of maplibre/maplibre-native#5130 (its change in
+  `SymbolLayout::createBucket`).
+- Fewer allocations while shaping text: vectors get their size at once, text sections are copied once less.
+
+The prepared tiles are the same, byte for byte.
+
+diff --git a/src/mln/geometry/feature_index.cpp b/src/mln/geometry/feature_index.cpp
+index c7a2211..8dfe44b 100644
+--- a/src/mln/geometry/feature_index.cpp
++++ b/src/mln/geometry/feature_index.cpp
+@@ -68,10 +68,10 @@ IndexedSubfeature::IndexedSubfeature(const IndexedSubfeature& other)
+                         other.getBucketInstanceId(),
+                         other.getCollisionGroupId()) {}
+ 
+-IndexedSubfeature::IndexedSubfeature(IndexedSubfeature&& other)
++IndexedSubfeature::IndexedSubfeature(IndexedSubfeature&& other) noexcept
+     : IndexedSubfeature(other.getIndex(),
+-                        std::move(other.sourceLayerName),
+-                        std::move(other.bucketLeaderID),
++                        std::move(other.sourceLayerNameCopy),
++                        std::move(other.bucketLeaderIDCopy),
+                         other.getSortIndex(),
+                         other.getBucketInstanceId(),
+                         other.getCollisionGroupId()) {}
+diff --git a/src/mln/geometry/feature_index.hpp b/src/mln/geometry/feature_index.hpp
+index eeac7da..b9aa7f8 100644
+--- a/src/mln/geometry/feature_index.hpp
++++ b/src/mln/geometry/feature_index.hpp
+@@ -68,7 +68,7 @@ public:
+     IndexedSubfeature(const RefIndexedSubfeature&, uint32_t bucketInstanceId_, uint16_t collisionGroupId_);
+ 
+     IndexedSubfeature(const IndexedSubfeature&);
+-    IndexedSubfeature(IndexedSubfeature&&);
++    IndexedSubfeature(IndexedSubfeature&&) noexcept;
+ 
+     IndexedSubfeature(std::size_t index_,
+                       std::string sourceLayerName_,
+diff --git a/src/mln/layout/layout.hpp b/src/mln/layout/layout.hpp
+index 9e3c69b..ee018c7 100644
+--- a/src/mln/layout/layout.hpp
++++ b/src/mln/layout/layout.hpp
+@@ -7,9 +7,14 @@
+ #include <mln/tile/layout_resource_manager.hpp>
+ #include <mln/util/containers.hpp>
+ 
++#include <algorithm>
++#include <cmath>
++#include <limits>
+ #include <memory>
+ #include <set>
+ #include <string>
++#include <utility>
++#include <vector>
+ 
+ namespace mln {
+ 
+@@ -44,6 +49,29 @@ public:
+     virtual bool hasDependencies() const = 0;
+ };
+ 
++/// Sorts a layer's features by their `sortKey`. Features with the same key end up in reverse order: the last one comes
++/// first.
++template <class Feature>
++void sortBySortKey(std::vector<Feature>& features) {
++    // Features are large: sort their positions, then move every feature once. A key that is not a number comes first.
++    std::vector<std::pair<float, std::size_t>> order;
++    order.reserve(features.size());
++    for (std::size_t i = 0; i < features.size(); ++i) {
++        const float key = features[i].sortKey;
++        order.emplace_back(std::isnan(key) ? -std::numeric_limits<float>::infinity() : key, i);
++    }
++    std::ranges::sort(order, [](const auto& a, const auto& b) {
++        return a.first < b.first || (a.first == b.first && a.second > b.second);
++    });
++
++    std::vector<Feature> sorted;
++    sorted.reserve(features.size());
++    for (const auto& [key, i] : order) {
++        sorted.push_back(std::move(features[i]));
++    }
++    features = std::move(sorted);
++}
++
+ class LayoutParameters {
+ public:
+     const BucketParameters& bucketParameters;
+diff --git a/src/mln/layout/pattern_layout.hpp b/src/mln/layout/pattern_layout.hpp
+index be2dc9d..599ddb1 100644
+--- a/src/mln/layout/pattern_layout.hpp
++++ b/src/mln/layout/pattern_layout.hpp
+@@ -75,10 +75,7 @@ struct PatternFeatureInserter {
+                        const CanonicalTileID& canonical) {
+         const auto& sortKeyProperty = properties.template get<SortKeyPropertyType>();
+         float sortKey = sortKeyProperty.evaluate(*feature, zoom, canonical, SortKeyPropertyType::defaultValue());
+-        PatternFeature patternFeature{index, std::move(feature), std::move(patternDependencyMap), sortKey};
+-        // NOLINTNEXTLINE(modernize-use-ranges) C++26
+-        const auto lowerBound = std::lower_bound(features.cbegin(), features.cend(), patternFeature);
+-        features.insert(lowerBound, std::move(patternFeature));
++        features.emplace_back(index, std::move(feature), std::move(patternDependencyMap), sortKey);
+     }
+ };
+ 
+@@ -181,6 +178,10 @@ public:
+                                                                 layout,
+                                                                 parameters.tileID.canonical);
+         }
++
++        if constexpr (!std::is_void_v<SortKeyPropertyType>) {
++            sortBySortKey(features);
++        }
+     }
+ 
+     bool hasDependencies() const override { return hasPattern; }
+diff --git a/src/mln/layout/symbol_instance.cpp b/src/mln/layout/symbol_instance.cpp
+index f403ad5..d712d87 100644
+--- a/src/mln/layout/symbol_instance.cpp
++++ b/src/mln/layout/symbol_instance.cpp
+@@ -27,7 +27,8 @@ SymbolInstanceSharedData::SymbolInstanceSharedData(GeometryCoordinates line_,
+                                                    const ShapedTextOrientations& shapedTextOrientations,
+                                                    const std::optional<PositionedIcon>& shapedIcon,
+                                                    const std::optional<PositionedIcon>& verticallyShapedIcon,
+-                                                   const style::SymbolLayoutProperties::Evaluated& layout,
++                                                   const style::AlignmentType textRotationAlignment,
++                                                   const float textRotate,
+                                                    const style::SymbolPlacementType textPlacement,
+                                                    const std::array<float, 2>& textOffset,
+                                                    const ImageMap& imageMap,
+@@ -47,12 +48,23 @@ SymbolInstanceSharedData::SymbolInstanceSharedData(GeometryCoordinates line_,
+     bool singleLineInitialized = false;
+     const auto initHorizontalGlyphQuads = [&](SymbolQuads& quads, const Shaping& shaping) {
+         if (!shapedTextOrientations.singleLine) {
+-            quads = getGlyphQuads(shaping, textOffset, layout, textPlacement, imageMap, allowVerticalPlacement);
++            quads = getGlyphQuads(shaping,
++                                  textOffset,
++                                  textRotationAlignment,
++                                  textRotate,
++                                  textPlacement,
++                                  imageMap,
++                                  allowVerticalPlacement);
+             return;
+         }
+         if (!singleLineInitialized) {
+-            rightJustifiedGlyphQuads = getGlyphQuads(
+-                shaping, textOffset, layout, textPlacement, imageMap, allowVerticalPlacement);
++            rightJustifiedGlyphQuads = getGlyphQuads(shaping,
++                                                     textOffset,
++                                                     textRotationAlignment,
++                                                     textRotate,
++                                                     textPlacement,
++                                                     imageMap,
++                                                     allowVerticalPlacement);
+             singleLineInitialized = true;
+         }
+     };
+@@ -70,8 +82,13 @@ SymbolInstanceSharedData::SymbolInstanceSharedData(GeometryCoordinates line_,
+     }
+ 
+     if (shapedTextOrientations.vertical) {
+-        verticalGlyphQuads = getGlyphQuads(
+-            shapedTextOrientations.vertical, textOffset, layout, textPlacement, imageMap, allowVerticalPlacement);
++        verticalGlyphQuads = getGlyphQuads(shapedTextOrientations.vertical,
++                                           textOffset,
++                                           textRotationAlignment,
++                                           textRotate,
++                                           textPlacement,
++                                           imageMap,
++                                           allowVerticalPlacement);
+     }
+ }
+ 
+diff --git a/src/mln/layout/symbol_instance.hpp b/src/mln/layout/symbol_instance.hpp
+index b828f6c..114f7a0 100644
+--- a/src/mln/layout/symbol_instance.hpp
++++ b/src/mln/layout/symbol_instance.hpp
+@@ -53,7 +53,8 @@ struct SymbolInstanceSharedData {
+                              const ShapedTextOrientations& shapedTextOrientations,
+                              const std::optional<PositionedIcon>& shapedIcon,
+                              const std::optional<PositionedIcon>& verticallyShapedIcon,
+-                             const style::SymbolLayoutProperties::Evaluated& layout,
++                             const style::AlignmentType textRotationAlignment,
++                             const float textRotate,
+                              style::SymbolPlacementType textPlacement,
+                              const std::array<float, 2>& textOffset,
+                              const ImageMap& imageMap,
+diff --git a/src/mln/layout/symbol_layout.cpp b/src/mln/layout/symbol_layout.cpp
+index fdad32f..38ec574 100644
+--- a/src/mln/layout/symbol_layout.cpp
++++ b/src/mln/layout/symbol_layout.cpp
+@@ -235,6 +235,7 @@ SymbolLayout::SymbolLayout(const BucketParameters& parameters,
+                         auto u16String = applyArabicShaping(util::convertUTF8ToUTF16(u8string));
+                         const char16_t* u16Char = u16String.data();
+                         std::u16string subString;
++                        subString.reserve(u16String.size());
+                         auto sectionScale = section.fontScale ? *section.fontScale : 1.0;
+                         auto sectionFontStack = section.fontStack ? *section.fontStack : baseFontStack;
+ 
+@@ -334,17 +335,15 @@ SymbolLayout::SymbolLayout(const BucketParameters& parameters,
+         if (ft.formattedText || ft.icon) {
+             if (sortFeaturesByKey) {
+                 ft.sortKey = layout->evaluate<SymbolSortKey>(zoom, ft, canonicalID);
+-                const auto lowerBound = std::lower_bound( // NOLINT(modernize-use-ranges)
+-                    features.begin(),
+-                    features.end(),
+-                    ft);
+-                features.insert(lowerBound, std::move(ft));
+-            } else {
+-                features.push_back(std::move(ft));
+             }
++            features.push_back(std::move(ft));
+         }
+     }
+ 
++    if (sortFeaturesByKey) {
++        sortBySortKey(features);
++    }
++
+     if (layout->get<SymbolPlacement>() == SymbolPlacementType::Line) {
+         util::mergeLines(features);
+     }
+@@ -834,10 +833,10 @@ void SymbolLayout::addFeature(const std::size_t layoutFeatureIndex,
+                                                   : layout->get<SymbolPlacement>();
+ 
+     const float textRepeatDistance = symbolSpacing / 2;
+-    const auto evaluatedLayoutProperties = layout->evaluate(zoom, feature);
++    const float glyphRotation = layout->evaluate<TextRotate>(zoom, feature);
+     IndexedSubfeature indexedFeature(feature.index, sourceLayer->getName(), bucketLeaderID, symbolInstances.size());
+ 
+-    const auto iconTextFit = evaluatedLayoutProperties.get<style::IconTextFit>();
++    const auto iconTextFit = layout->get<IconTextFit>();
+     const bool hasIconTextFit = iconTextFit != IconTextFitType::None;
+     // Adjust shaped icon size when icon-text-fit is used.
+     std::optional<PositionedIcon> verticallyShapedIcon;
+@@ -906,7 +905,8 @@ void SymbolLayout::addFeature(const std::size_t layoutFeatureIndex,
+                                                           shapedTextOrientations,
+                                                           shapedIcon,
+                                                           verticallyShapedIcon,
+-                                                          evaluatedLayoutProperties,
++                                                          layout->get<TextRotationAlignment>(),
++                                                          glyphRotation,
+                                                           textPlacement,
+                                                           textOffset,
+                                                           imageMap,
+@@ -1052,6 +1052,12 @@ void SymbolLayout::createBucket(const ImagePositions&,
+                                 const bool firstLoad,
+                                 const bool showCollisionBoxes,
+                                 const CanonicalTileID& canonical) {
++    // Without symbol instances the bucket gets no vertices, fails hasData() below and is dropped;
++    // most filtered symbol layers have no matching features in a given tile.
++    if (symbolInstances.empty()) {
++        return;
++    }
++
+     auto bucket = std::make_shared<SymbolBucket>(layout,
+                                                  layerPaintProperties,
+                                                  textSize,
+@@ -1253,6 +1259,7 @@ std::size_t SymbolLayout::addSymbolGlyphQuads(SymbolBucket& bucket,
+     placedIndex = bucket.text.placedSymbols.size() - 1;
+     PlacedSymbol& placedSymbol = bucket.text.placedSymbols.back();
+     placedSymbol.angle = (allowVerticalPlacement && writingMode == WritingModeType::Vertical) ? pi_v<float> / 2 : 0.0f;
++    placedSymbol.glyphOffsets.reserve(glyphQuads.size());
+ 
+     bool firstSymbol = true;
+     for (const auto& symbolQuad : glyphQuads) {
+@@ -1426,11 +1433,8 @@ size_t SymbolLayout::addSymbols(SymbolBucket::Buffer& buffer,
+ }
+ 
+ void SymbolLayout::addToDebugBuffers(SymbolBucket& bucket) {
+-    if (!hasSymbolInstances()) {
+-        return;
+-    }
+-
+-    for (const SymbolInstance& symbolInstance : symbolInstances) {
++    // The layout's own symbol instances have been moved into the bucket.
++    for (const SymbolInstance& symbolInstance : bucket.symbolInstances) {
+         auto populateCollisionBox = [&](const auto& feature, bool isText) {
+             SymbolBucket::CollisionBuffer& collisionBuffer =
+                 feature.alongLine
+diff --git a/src/mln/renderer/buckets/symbol_bucket.cpp b/src/mln/renderer/buckets/symbol_bucket.cpp
+index 0fc057e..4746d7c 100644
+--- a/src/mln/renderer/buckets/symbol_bucket.cpp
++++ b/src/mln/renderer/buckets/symbol_bucket.cpp
+@@ -45,8 +45,8 @@ SymbolBucket::SymbolBucket(Immutable<style::SymbolLayoutProperties::PossiblyEval
+                            bool iconsNeedLinear_,
+                            bool sortFeaturesByY_,
+                            std::string bucketName_,
+-                           const std::vector<SymbolInstance>&& symbolInstances_,
+-                           const std::vector<SortKeyRange>&& sortKeyRanges_,
++                           std::vector<SymbolInstance>&& symbolInstances_,
++                           std::vector<SortKeyRange>&& sortKeyRanges_,
+                            float tilePixelRatio_,
+                            bool allowVerticalPlacement_,
+                            std::vector<style::TextWritingModeType> placementModes_,
+@@ -62,8 +62,8 @@ SymbolBucket::SymbolBucket(Immutable<style::SymbolLayoutProperties::PossiblyEval
+       iconsInText(iconsInText_),
+       justReloaded(false),
+       hasVariablePlacement(false),
+-      symbolInstances(symbolInstances_),
+-      sortKeyRanges(sortKeyRanges_),
++      symbolInstances(std::move(symbolInstances_)),
++      sortKeyRanges(std::move(sortKeyRanges_)),
+       textSizeBinder(SymbolSizeBinder::create(zoom, textSize, TextSize::defaultValue())),
+       iconSizeBinder(SymbolSizeBinder::create(zoom, iconSize, IconSize::defaultValue())),
+       tilePixelRatio(tilePixelRatio_),
+diff --git a/src/mln/renderer/buckets/symbol_bucket.hpp b/src/mln/renderer/buckets/symbol_bucket.hpp
+index fc2ccc8..f35afe5 100644
+--- a/src/mln/renderer/buckets/symbol_bucket.hpp
++++ b/src/mln/renderer/buckets/symbol_bucket.hpp
+@@ -262,8 +262,8 @@ public:
+                  bool iconsNeedLinear,
+                  bool sortFeaturesByY,
+                  std::string bucketName_,
+-                 const std::vector<SymbolInstance>&&,
+-                 const std::vector<SortKeyRange>&&,
++                 std::vector<SymbolInstance>&&,
++                 std::vector<SortKeyRange>&&,
+                  float tilePixelRatio,
+                  bool allowVerticalPlacement,
+                  std::vector<style::TextWritingModeType> placementModes,
+diff --git a/src/mln/text/quads.cpp b/src/mln/text/quads.cpp
+index f05bf01..bb0f598 100644
+--- a/src/mln/text/quads.cpp
++++ b/src/mln/text/quads.cpp
+@@ -208,15 +208,21 @@ SymbolQuads getIconQuads(const PositionedIcon& shapedIcon,
+ 
+ SymbolQuads getGlyphQuads(const Shaping& shapedText,
+                           const std::array<float, 2> textOffset,
+-                          const SymbolLayoutProperties::Evaluated& layout,
++                          const style::AlignmentType textRotationAlignment,
++                          const float textRotateDegrees,
+                           const style::SymbolPlacementType placement,
+                           const ImageMap& imageMap,
+                           bool allowVerticalPlacement) {
+-    const float textRotate = util::deg2radf(layout.get<TextRotate>());
+-    const bool alongLine = layout.get<TextRotationAlignment>() == AlignmentType::Map &&
+-                           placement != SymbolPlacementType::Point;
++    const float textRotate = util::deg2radf(textRotateDegrees);
++    const bool alongLine = textRotationAlignment == AlignmentType::Map && placement != SymbolPlacementType::Point;
++
++    std::size_t glyphCount = 0;
++    for (const auto& line : shapedText.positionedLines) {
++        glyphCount += line.positionedGlyphs.size();
++    }
+ 
+     SymbolQuads quads;
++    quads.reserve(glyphCount);
+ 
+     for (const auto& line : shapedText.positionedLines) {
+         for (const auto& positionedGlyph : line.positionedGlyphs) {
+diff --git a/src/mln/text/quads.hpp b/src/mln/text/quads.hpp
+index 72d2d4a..07bfd74 100644
+--- a/src/mln/text/quads.hpp
++++ b/src/mln/text/quads.hpp
+@@ -64,7 +64,8 @@ SymbolQuads getIconQuads(const PositionedIcon& shapedIcon,
+ 
+ SymbolQuads getGlyphQuads(const Shaping& shapedText,
+                           std::array<float, 2> textOffset,
+-                          const style::SymbolLayoutProperties::Evaluated&,
++                          style::AlignmentType textRotationAlignment,
++                          float textRotateDegrees,
+                           style::SymbolPlacementType placement,
+                           const ImageMap& imageMap,
+                           bool allowVerticalPlacement);
+diff --git a/src/mln/text/shaping.cpp b/src/mln/text/shaping.cpp
+index ba70e0d..89af93c 100644
+--- a/src/mln/text/shaping.cpp
++++ b/src/mln/text/shaping.cpp
+@@ -237,12 +237,7 @@ float getGlyphAdvance(char16_t codePoint,
+     }
+ }
+ 
+-float determineAverageLineWidth(const TaggedString& logicalInput,
+-                                float spacing,
+-                                float maxWidth,
+-                                const GlyphMap& glyphMap,
+-                                const ImagePositions& imagePositions,
+-                                float layoutTextSize) {
++float determineAverageLineWidth(const TaggedString& logicalInput, const std::vector<float>& advances, float maxWidth) {
+     float totalWidth = 0;
+ 
+     for (std::size_t i = 0; i < logicalInput.length(); i++) {
+@@ -250,8 +245,7 @@ float determineAverageLineWidth(const TaggedString& logicalInput,
+         if (section.type != GlyphIDType::FontPBF) {
+             continue;
+         }
+-        char16_t codePoint = logicalInput.getCharCodeAt(i);
+-        totalWidth += getGlyphAdvance(codePoint, section, glyphMap, imagePositions, layoutTextSize, spacing);
++        totalWidth += advances[i];
+     }
+ 
+     auto targetLineCount = static_cast<int32_t>(::fmax(1, std::ceil(totalWidth / maxWidth)));
+@@ -367,8 +361,18 @@ std::set<std::size_t> determineLineBreaks(const TaggedString& logicalInput,
+         return {};
+     }
+ 
+-    const float targetWidth = determineAverageLineWidth(
+-        logicalInput, spacing, maxWidth, glyphMap, imagePositions, layoutTextSize);
++    std::vector<float> advances;
++    advances.reserve(logicalInput.length());
++    for (std::size_t i = 0; i < logicalInput.length(); i++) {
++        advances.push_back(getGlyphAdvance(logicalInput.getCharCodeAt(i),
++                                           logicalInput.getSection(i),
++                                           glyphMap,
++                                           imagePositions,
++                                           layoutTextSize,
++                                           spacing));
++    }
++
++    const float targetWidth = determineAverageLineWidth(logicalInput, advances, maxWidth);
+ 
+     std::list<PotentialBreak> potentialBreaks;
+     float currentX = 0;
+@@ -379,7 +383,7 @@ std::set<std::size_t> determineLineBreaks(const TaggedString& logicalInput,
+         const SectionOptions& section = logicalInput.getSection(i);
+         char16_t codePoint = logicalInput.getCharCodeAt(i);
+         if (!util::i18n::isWhitespace(codePoint)) {
+-            currentX += getGlyphAdvance(codePoint, section, glyphMap, imagePositions, layoutTextSize, spacing);
++            currentX += advances[i];
+         }
+ 
+         // Ideographic characters, spaces, and word-breaking punctuation that
+@@ -496,6 +500,7 @@ void shapeLines(Shaping& shaping,
+                           : textJustify == style::TextJustifyType::Left ? 0.0f
+                                                                         : 0.5f;
+ 
++    shaping.positionedLines.reserve(lines.size());
+     for (TaggedString& line : lines) {
+         // Collapse whitespace so it doesn't throw off justification
+         line.trim();
+@@ -511,6 +516,7 @@ void shapeLines(Shaping& shaping,
+             y += lineHeight; // Still need a line feed after empty line
+             continue;
+         }
++        positionedGlyphs.reserve(line.length());
+ 
+         const auto lineVerticals = writingMode == WritingModeType::Vertical && !allowVerticalPlacement
+                                        ? determineLineVerticals(line)
+diff --git a/src/mln/text/tagged_string.cpp b/src/mln/text/tagged_string.cpp
+index 53013af..0be9d87 100644
+--- a/src/mln/text/tagged_string.cpp
++++ b/src/mln/text/tagged_string.cpp
+@@ -100,9 +100,10 @@ void TaggedString::trim() {
+             }
+         }
+ 
+-        styledText.first = styledText.first.substr(beginningWhitespace, trailingWhitespace - beginningWhitespace);
+-        styledText.second = std::vector<uint8_t>(styledText.second.begin() + beginningWhitespace,
+-                                                 styledText.second.begin() + trailingWhitespace);
++        styledText.first.erase(trailingWhitespace);
++        styledText.first.erase(0, beginningWhitespace);
++        styledText.second.erase(styledText.second.begin() + trailingWhitespace, styledText.second.end());
++        styledText.second.erase(styledText.second.begin(), styledText.second.begin() + beginningWhitespace);
+     }
+ }
+ 
+diff --git a/src/mln/text/tagged_string.hpp b/src/mln/text/tagged_string.hpp
+index 22bdbc3..4d5e5b4 100644
+--- a/src/mln/text/tagged_string.hpp
++++ b/src/mln/text/tagged_string.hpp
+@@ -16,8 +16,8 @@ struct SectionOptions {
+                    uint32_t startIndex_,
+                    std::optional<Color> textColor_ = std::nullopt)
+         : scale(scale_),
+-          fontStack(fontStack_),
+-          fontStackHash(FontStackHasher()(std::move(fontStack_))),
++          fontStack(std::move(fontStack_)),
++          fontStackHash(FontStackHasher()(fontStack)),
+           type(type_),
+           startIndex(startIndex_),
+           textColor(std::move(textColor_)) {}
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index 6f462ec..6a1f857 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -12,6 +12,7 @@ add_library(
+     ${PROJECT_SOURCE_DIR}/test/api/recycle_map.cpp
+     ${PROJECT_SOURCE_DIR}/test/geometry/dem_data.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/geometry/line_atlas.test.cpp
++    ${PROJECT_SOURCE_DIR}/test/layout/layout.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/map/map.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/map/prefetch.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/map/transform.test.cpp
+diff --git a/test/layout/layout.test.cpp b/test/layout/layout.test.cpp
+new file mode 100644
+index 0000000..94e7988
+--- /dev/null
++++ b/test/layout/layout.test.cpp
+@@ -0,0 +1,66 @@
++#include <mln/test/util.hpp>
++
++#include <mln/layout/layout.hpp>
++#include <mln/layout/symbol_instance.hpp>
++
++#include <limits>
++#include <memory>
++#include <type_traits>
++#include <utility>
++#include <vector>
++
++using namespace mln;
++
++namespace {
++
++struct Feature {
++    std::unique_ptr<int> index; // move-only, like the layouts' features
++    float sortKey;
++};
++
++std::vector<int> sortedIndexes(const std::vector<float>& keys) {
++    std::vector<Feature> features;
++    for (std::size_t i = 0; i < keys.size(); ++i) {
++        features.push_back({.index = std::make_unique<int>(static_cast<int>(i)), .sortKey = keys[i]});
++    }
++    sortBySortKey(features);
++
++    std::vector<int> result;
++    for (const auto& feature : features) {
++        result.push_back(*feature.index);
++    }
++    return result;
++}
++
++} // namespace
++
++TEST(Layout, SortBySortKey) {
++    EXPECT_EQ(std::vector<int>{}, sortedIndexes({}));
++    EXPECT_EQ((std::vector<int>{1, 2, 0}), sortedIndexes({3.0f, -1.0f, 2.0f}));
++}
++
++// The order decides which of two labels with the same key wins a collision.
++TEST(Layout, SortBySortKeyReversesEqualKeys) {
++    EXPECT_EQ((std::vector<int>{3, 2, 1, 0}), sortedIndexes({0.0f, 0.0f, 0.0f, 0.0f}));
++    EXPECT_EQ((std::vector<int>{4, 1, 3, 2, 0}), sortedIndexes({5.0f, 1.0f, 5.0f, 5.0f, 1.0f}));
++    EXPECT_EQ((std::vector<int>{1, 0}), sortedIndexes({0.0f, -0.0f}));
++}
++
++TEST(Layout, SortBySortKeyPutsNaNFirst) {
++    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
++    EXPECT_EQ((std::vector<int>{3, 1, 2, 0}), sortedIndexes({2.0f, nan, 1.0f, nan}));
++}
++
++// A growing vector copies its elements if moving one could throw.
++TEST(Layout, SymbolInstancesAreMoved) {
++    EXPECT_TRUE(std::is_nothrow_move_constructible_v<SymbolInstance>);
++
++    IndexedSubfeature feature(1, "a source layer with a long name", "a bucket with a long name", 2, 3, 4);
++    const IndexedSubfeature moved(std::move(feature));
++    EXPECT_EQ(1u, moved.getIndex());
++    EXPECT_EQ("a source layer with a long name", moved.getSourceLayerName());
++    EXPECT_EQ("a bucket with a long name", moved.getBucketLeaderID());
++    EXPECT_EQ(2u, moved.getSortIndex());
++    EXPECT_EQ(3u, moved.getBucketInstanceId());
++    EXPECT_EQ(4u, moved.getCollisionGroupId());
++}
+diff --git a/test/text/cross_tile_symbol_index.test.cpp b/test/text/cross_tile_symbol_index.test.cpp
+index 7aa5ada..8899dd7 100644
+--- a/test/text/cross_tile_symbol_index.test.cpp
++++ b/test/text/cross_tile_symbol_index.test.cpp
+@@ -10,7 +10,6 @@ SymbolInstance makeSymbolInstance(float x, float y, std::u16string key) {
+     GeometryCoordinates line;
+     ImageMap imageMap;
+     const ShapedTextOrientations shaping{};
+-    style::SymbolLayoutProperties::Evaluated layout_;
+     IndexedSubfeature subfeature(0, {}, {}, 0);
+     Anchor anchor(x, y, 0, 0);
+     std::array<float, 2> textOffset{{0.0f, 0.0f}};
+@@ -24,7 +23,8 @@ SymbolInstance makeSymbolInstance(float x, float y, std::u16string key) {
+                                                                  shaping,
+                                                                  std::nullopt,
+                                                                  std::nullopt,
+-                                                                 layout_,
++                                                                 style::AlignmentType::Viewport,
++                                                                 0.0f,
+                                                                  placementType,
+                                                                  textOffset,
+                                                                  imageMap,
+diff --git a/test/text/quads.test.cpp b/test/text/quads.test.cpp
+index 82ed5b4..57cc763 100644
+--- a/test/text/quads.test.cpp
++++ b/test/text/quads.test.cpp
+@@ -39,9 +39,10 @@ TEST(getGlyphQuads, DoubleResolutionGlyphPreservesLogicalQuadSize) {
+     shapedText2x.positionedLines.back().positionedGlyphs.emplace_back(
+         PositionedGlyph(u'A', 0.0f, 0.0f, false, 0, 1.0f, Rect<uint16_t>(0, 0, 62, 62), metrics2x, std::nullopt));
+ 
+-    SymbolLayoutProperties::Evaluated layout;
+-    SymbolQuads quads1x = getGlyphQuads(shapedText1x, {{0, 0}}, layout, SymbolPlacementType::Point, {}, false);
+-    SymbolQuads quads2x = getGlyphQuads(shapedText2x, {{0, 0}}, layout, SymbolPlacementType::Point, {}, false);
++    SymbolQuads quads1x = getGlyphQuads(
++        shapedText1x, {{0, 0}}, AlignmentType::Viewport, 0.0f, SymbolPlacementType::Point, {}, false);
++    SymbolQuads quads2x = getGlyphQuads(
++        shapedText2x, {{0, 0}}, AlignmentType::Viewport, 0.0f, SymbolPlacementType::Point, {}, false);
+ 
+     ASSERT_EQ(quads1x.size(), 1u);
+     ASSERT_EQ(quads2x.size(), 1u);
