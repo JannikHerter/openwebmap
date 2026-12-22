@@ -331,20 +331,15 @@ export function createApp(
     app.get("/v1/offline/:name", async (c) => {
       const env = c.env as { incoming?: IncomingMessage; outgoing?: ServerResponse } | undefined;
       if (!env?.incoming || !env.outgoing) return c.text("Not found", 404);
-      const layout = c.req.query("layout") === "1";
       // HEAD: Hono answers it from this handler's response and writes that itself, so the
       // file's headers are returned, not written (headers written twice end in
       // ERR_HTTP_HEADERS_SENT and a destroyed connection)
       if (env.incoming.method === "HEAD") {
-        const { status, headers } = await offline.head(
-          c.req.param("name"),
-          env.incoming,
-          undefined,
-          layout,
-        );
+        const { status, headers } = await offline.head(c.req.param("name"), env.incoming);
         return new Response(null, { status, headers });
       }
-      await offline.serve(c.req.param("name"), env.incoming, env.outgoing, layout);
+      const withLayout = c.req.query("layout") === "1";
+      await offline.serve(c.req.param("name"), env.incoming, env.outgoing, withLayout);
       return RESPONSE_ALREADY_SENT;
     });
 

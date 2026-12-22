@@ -3,6 +3,7 @@ package org.openwebmap.app.core.offline
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import java.security.MessageDigest
 
@@ -17,8 +18,13 @@ data class AreaRange(
     val endBytes: Long,
 )
 
+/** An answer that isn't the range asked for (another layout, a proxy that drops the header or
+ * the range, broken members), unlike a lost connection: asking again brings the same. */
+class RangeRefused : IOException()
+
 /** Only the requested bytes, unpacked as they arrive. A packed range ends on a member boundary. */
 interface AreaRanges {
+    /** False when the connection or the server fails. Throws `RangeRefused`. */
     suspend fun downloadRange(
         path: String,
         server: String,

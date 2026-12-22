@@ -9,7 +9,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 EMPTY="$(mktemp -d)"
 NAME="owm-gateway-smoke-$$"
 trap 'docker rm -f "$NAME" "$NAME-tls" "$NAME-files" >/dev/null 2>&1 || true; rm -rf "$EMPTY"' EXIT
-mkdir -p "$EMPTY/none" "$EMPTY/tiles/junctions"
+mkdir -p "$EMPTY/none" "$EMPTY/tiles/junctions" "$EMPTY/tiles/offline"
+echo '{"regions":[]}' >"$EMPTY/tiles/offline/regions.json"
 echo '{}' >"$EMPTY/tiles/junctions/cycling-10-104.json"
 if [[ -n "${GATEWAY_IMAGE:-}" ]]; then
   # the image's own Caddyfile and app; its files are copied out to compare the answers with
@@ -115,6 +116,10 @@ tile_cache() { # url path, expected status and Cache-Control
 }
 tile_cache /tiles/junctions/cycling-10-104.json "200 public, max-age=86400"
 tile_cache /tiles/junctions/cycling-10-105.json "404 public, max-age=300"
+# the regions' list is a file; with a region's layouts it comes from the places service (none here)
+check /tiles/offline/regions.json
+code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/tiles/offline/regions.json?layout=belgie")"
+if [[ "$code" == "502" ]]; then echo "ok   regions.json?layout= asks the places service"; else echo "FAIL regions.json?layout= -> $code, not 502"; fail=1; fi
 # the build's Brotli copies go to browsers that take them, byte for byte the same file;
 # others still get the file (compressed by the gateway or not)
 brotli_check() { # url path, file

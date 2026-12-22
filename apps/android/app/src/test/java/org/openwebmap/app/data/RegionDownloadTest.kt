@@ -136,7 +136,11 @@ class RegionDownloadTest {
                     stalled.complete(Unit)
                     release.await()
                 }
-                val n = if (data === graph && start == afterCopy && fault == "cut") member.size + 8 else length
+                val n = when {
+                    data === graph && start == afterCopy && fault == "cut" -> member.size + 8
+                    data === graph && fault == "drop" -> 0
+                    else -> length
+                }
                 it.responseBody.write(data, start, n)
                 if (n != length) it.responseBody.flush()
             }
@@ -354,6 +358,43 @@ class RegionDownloadTest {
             verify(store)
             store.delete(next.id)!!.join()
         }
+    }
+
+    @Test
+    fun `a range refused after copied tiles goes on whole in the same tap`() = runBlocking {
+        // (the first region's graph starts with a tile that is on the phone already)
+        install(next)
+        fault = "no tag"
+        install(old)
+        assertEquals(
+            listOf("first.a01.routing.tar.gz?layout=1 bytes=${packed.size}-${packed.size + end.lastIndex}", "first.a01.routing.tar.gz bytes=${packed.size}-"),
+            requests.filter { it.contains("routing") },
+        )
+        val store = store()
+        assertArrayEquals("old".toByteArray() + shared, store.mapFile(old).readBytes())
+        assertArrayEquals(shared + ByteArray(1024), store.routingFile(old).readBytes())
+    }
+
+    @Test
+    fun `a lost connection keeps the reuse for the next tap, and the index of the finished map`() = runBlocking {
+        install(old)
+        fault = "drop"
+        requests.clear()
+        coroutineScope {
+            val store = store()
+            store.startNewest(next)
+            assertEquals(OfflineDownload.Problem.FAILED, store.download.first { it == null || it.problem != null }?.problem)
+        }
+        // not the whole file at once after it
+        assertEquals("second.b02.routing.tar.gz?layout=1 bytes=0-${member.lastIndex}", requests.last())
+        fault = ""
+        install(next)
+        assertFalse(requests.any { it.contains("pmtiles") })
+        assertTrue(requests.contains("second.b02.routing.tar.gz?layout=1 bytes=$afterCopy-${graph.lastIndex}"))
+        val store = store()
+        assertTrue(regionIndex(store.mapFile(next)).isFile && regionIndex(store.routingFile(next)).isFile)
+        assertFalse(folder.root.list()!!.any { it.contains(".part.") || it.endsWith(".part") })
+        verify(store)
     }
 
     @Test

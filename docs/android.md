@@ -1072,7 +1072,8 @@ refresh can ask for `regions.json?layout=<id>`. Places derives just that build's
 its virtual recipes and the packed tiles' index. Each file has an identifier for its immutable
 source archive (path, size and time), shared even across different region build stamps.
 The phone keeps the layout and checksums from installation in optional `.parts` files.
-It sends no list of installed regions. It looks locally for matching offsets and lengths
+It sends no list of installed regions (the gaps it asks for do let the server guess that it
+has a neighbour, as with route areas). It looks locally for matching offsets and lengths
 from the same archive and server, checking each copied block or tile against its checksum.
 The route-area downloader's range planner picks up to ten runs of at least 1 MiB per file.
 Each gap comes from the requested region, with `X-Corridor-Layout` (as for a route's
@@ -1083,10 +1084,12 @@ regions does.
 
 The tap allows the whole region. A missing or damaged source can be replaced from the last
 checked position. A restart can still reuse whole chunks after the ordinary resume point,
-but a file resumed without checksums for its prefix cannot supply another download. Old
+but a file resumed without checksums for its prefix cannot supply another download (the
+region's other files can: each index is written when its file is complete). Old
 servers, static files and installations without indexes work as before. Room and progress
-still count the full installed files. If the ranges bring nothing (a proxy that drops the
-header), the same tap downloads the file whole. Deleting either region leaves the other usable.
+still count the full installed files. If the answer isn't the range asked for (a proxy
+that drops the header), the same tap goes on with an ordinary download; a lost connection
+fails as before, and the next tap still reuses. Deleting either region leaves the other usable.
 
 A download goes on with the app in the background: `offline/OfflineDownloadService`, a
 foreground service of type `dataSync`, runs while it does (started by the tap on the app's

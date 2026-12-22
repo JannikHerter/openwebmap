@@ -143,8 +143,8 @@ class OfflineStore(
                 val parts = dir.listFiles().orEmpty().filter { it.name.endsWith(".part") }
                 val begun = parts.map(::buildOfPart).toSet()
                 dir.listFiles()?.filter { it.name.endsWith(".server") && it.name.removeSuffix(".server") !in begun }?.forEach { it.delete() }
-                val notes = parts.map { resumeNote(it).name }.toSet()
-                dir.listFiles()?.filter { it.name.endsWith(".part.resume") && it.name !in notes }?.forEach { it.delete() }
+                val notes = parts.flatMap { listOf(resumeNote(it).name, regionIndex(it).name) }.toSet()
+                dir.listFiles()?.filter { (it.name.endsWith(".part.resume") || it.name.endsWith(".part.parts")) && it.name !in notes }?.forEach { it.delete() }
             }
             noteBegun()
         }
@@ -195,6 +195,7 @@ class OfflineStore(
         parts.forEach {
             it.delete()
             resumeNote(it).delete()
+            regionIndex(it).delete()
         }
         parts.map(::buildOfPart).distinct().forEach { files ->
             if (dir.listFiles()?.none { it.name.startsWith("$files.") && it.name.endsWith(".part") } != false) serverFile(files).delete()
@@ -420,7 +421,6 @@ class OfflineStore(
                     return@launch stop(had, OfflineDownload.Problem.NO_SPACE)
                 }
                 val plans = RegionLayout.read(layouts, region)
-                val indexes = mutableMapOf<File, RegionIndex>()
                 var before = 0L
                 for ((path, file, bytes, packed) in parts) {
                     // another server set meanwhile: not one file from each
@@ -432,7 +432,7 @@ class OfflineStore(
                         val progress = { done: Long -> say { it?.copy(doneBytes = maxOf(it.doneBytes, base + done)) } }
                         val layout = plans.firstOrNull { it.name == path.substringAfterLast('/') }
                         val assembled = if (layout != null && downloads is AreaRanges && (part.length() == 0L || noted == server)) {
-                            downloadWithLayout(layout, region, downloads, server, part, { serverOf() == server }, progress) { indexes[file] = it }
+                            downloadWithLayout(layout, region, downloads, server, part, { serverOf() == server }, progress)
                         } else null
                         val ok = assembled ?: if (packed > 0) downloads.downloadPacked(path, part, bytes, packed, server, progress)
                         else {
@@ -458,7 +458,7 @@ class OfflineStore(
                     committing = true
                 }
                 val replaced = try {
-                    withContext(NonCancellable) { commit(region, parts.map { it.file to it.bytes }, indexes, server) }
+                    withContext(NonCancellable) { commit(region, parts.map { it.file to it.bytes }) }
                 } finally {
                     synchronized(decision) { committing = false }
                 }
@@ -476,12 +476,7 @@ class OfflineStore(
      * The files of a complete download become the region. Whether an older build was replaced
      * by it; null if that failed (the region that was there stays the region).
      */
-    private suspend fun commit(
-        region: OfflineRegion,
-        files: List<Pair<File, Long>>,
-        indexes: Map<File, RegionIndex>,
-        server: String,
-    ): Boolean? = list.withLock {
+    private suspend fun commit(region: OfflineRegion, files: List<Pair<File, Long>>): Boolean? = list.withLock {
         // the files of regions on the phone: an update of the same build (its search index
         // added) shares them, and must not take them along when it fails
         val inUse = _installed.value.flatMap { filesOf(it) }.toSet()
@@ -505,7 +500,7 @@ class OfflineStore(
             undo()
             return null
         }
-        indexes.forEach { (file, index) -> index.save(file, server) }
+        files.forEach { (file, _) -> regionIndex(part(file)).renameTo(regionIndex(file)) }
         _installed.value = next
         older.forEach { deleteFiles(it) }
         older.isNotEmpty()

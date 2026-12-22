@@ -139,11 +139,6 @@ interface Loaded {
   fileSize: number;
 }
 
-function layoutOf(dir: string, name: string, loaded: Loaded) {
-  loaded.layout ??= regionLayout(dir, name, loaded.recipe).catch(() => null);
-  return loaded.layout;
-}
-
 // Whole milliseconds, as in the recipe. A double mtimeMs can round up.
 function matches(source: RecipeSource, st: { size: bigint; mtimeNs: bigint }) {
   return Number(st.size) === source.size && Number(st.mtimeNs / 1_000_000n) === source.mtimeMs;
@@ -198,6 +193,16 @@ export class OfflineFiles {
     return loaded;
   }
 
+  private layoutOf(name: string, loaded: Loaded) {
+    loaded.layout ??= regionLayout(this.dir, name, loaded.recipe).catch((e) => {
+      // (asked again next time: the index may be readable then)
+      loaded.layout = undefined;
+      this.log(`offline: ${name}: no layout (${e instanceof Error ? e.message : e})`);
+      return null;
+    });
+    return loaded.layout;
+  }
+
   /** The normal list refresh on Download, with just this region's optional layouts.
    * Never look up a build the list doesn't offer. Static files win at the gateway. */
   async regions(id: string) {
@@ -224,7 +229,7 @@ export class OfflineFiles {
       if (!loaded || (await stat(resolve(this.dir, name)).catch(() => null))) continue;
       const packed = kind === "routing.tar.gz";
       if (loaded.recipe.size !== (packed ? region.routingGzBytes : region.mapBytes)) continue;
-      const result = await layoutOf(this.dir, name, loaded);
+      const result = await this.layoutOf(name, loaded);
       if (!result || result.bytes !== (packed ? region.routingBytes : region.mapBytes)) continue;
       // Check even cached layouts. The file request will check again on its open handle.
       const st = await stat(resolve(this.dir, result.archive.path), { bigint: true }).catch(
@@ -244,7 +249,6 @@ export class OfflineFiles {
     req: Pick<IncomingMessage, "headers">,
     /** A recipe made on request (a route's corridor, offline-corridor.ts) instead of a file's. */
     recipe?: Recipe,
-    withLayout = false,
   ): Promise<{ status: number; headers: Record<string, string> }> {
     let status = 200;
     const headers: Record<string, string> = {};
@@ -258,7 +262,7 @@ export class OfflineFiles {
     };
     const asked = { method: "HEAD", headers: req.headers };
     if (recipe) await this.serveRecipe(name, recipe, asked, res as unknown as ServerResponse);
-    else await this.serve(name, asked, res as unknown as ServerResponse, withLayout);
+    else await this.serve(name, asked, res as unknown as ServerResponse);
     return { status, headers };
   }
 
@@ -324,7 +328,7 @@ export class OfflineFiles {
       return;
     }
     try {
-      const tag = withLayout ? (await layoutOf(this.dir, name, loaded))?.tag : undefined;
+      const tag = withLayout ? (await this.layoutOf(name, loaded))?.tag : undefined;
       await this.send(name, loaded, handles, req, res, tag);
     } finally {
       await Promise.all(handles.map((h) => h.close().catch(() => {})));

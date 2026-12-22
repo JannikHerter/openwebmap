@@ -49,11 +49,13 @@ internal fun regionIndex(file: File) = File(file.path + ".parts")
  * Bind it to the full server URL and the installed file, separately from its contents. */
 @Serializable
 internal data class RegionIndex(val layout: RegionLayout, val checksums: List<Long>) {
-    fun save(file: File, server: String) {
+    /** Beside the part as soon as the file is complete (`OfflineStore.commit` takes it along):
+     * a later file that is cut off doesn't cost this one its index. */
+    fun save(file: File, part: File, server: String) {
         runCatching {
             val text = Json.encodeToString(serializer(), this)
             val digest = sha256("$server/${file.name}:$text")
-            regionIndex(file).writeText("$digest\n$text")
+            regionIndex(part).writeText("$digest\n$text")
         }
     }
 
@@ -81,8 +83,8 @@ private fun OfflineRegion.overlaps(other: OfflineRegion): Boolean {
 
 /** A tap authorises the full region. If an installed file disappears or fails its
  * checksum, AreaFile drops it and can fetch the rest from the last checked byte.
- * Null leaves the file, and what is there of it, to the ordinary downloader: also when
- * ranges bring nothing (a proxy that drops a header must not cost anyone the region). */
+ * Null leaves the file, and what is there of it, to the ordinary downloader: also when a
+ * range is refused (a proxy that drops a header must not cost anyone the region). */
 internal suspend fun OfflineStore.downloadWithLayout(
     layout: RegionLayout,
     region: OfflineRegion,
@@ -91,7 +93,6 @@ internal suspend fun OfflineStore.downloadWithLayout(
     part: File,
     allowed: () -> Boolean,
     progress: (Long) -> Unit,
-    complete: (RegionIndex) -> Unit,
 ): Boolean? {
     val packed = layout.name.endsWith(".gz")
     val sources = installed.value.asSequence().filter { it.files != region.files && it.overlaps(region) }.mapNotNull { old ->
@@ -115,7 +116,6 @@ internal suspend fun OfflineStore.downloadWithLayout(
     if (at != null && !plan.resume(at.bytes, at.packed)) return null
     suspend fun receive() = plan.download(service, "/tiles/offline/${layout.name}", server, part, allowed, progress)
     if (at == null && note.exists() && !note.delete()) return false
-    val before = plan.done
     val ok = try {
         try {
             receive()
@@ -128,6 +128,8 @@ internal suspend fun OfflineStore.downloadWithLayout(
     }
     currentCoroutineContext().ensureActive()
     // A prefix that survived a restart has no installation checksums.
-    if (ok && at == null) complete(RegionIndex(layout, plan.checksums.toList()))
-    return if (!ok && plan.done == before && allowed()) null else ok
+    if (ok && at == null) {
+        RegionIndex(layout, plan.checksums.toList()).save(if (packed) routingFile(region) else mapFile(region), part, server)
+    }
+    return if (plan.refused && allowed()) null else ok
 }

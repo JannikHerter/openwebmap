@@ -24,6 +24,7 @@ import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.offline.AreaRange
 import org.openwebmap.app.core.offline.AreaRanges
+import org.openwebmap.app.core.offline.RangeRefused
 import org.openwebmap.app.map.ArchiveVersions
 import java.io.IOException
 import java.io.OutputStream
@@ -387,15 +388,16 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         return transferring(request) { call ->
             try {
                 call.execute().use { response ->
-                    if (response.header("X-Corridor-Layout") != range.tag || server != baseUrl()) return@use false
+                    if (response.code >= 500 || server != baseUrl()) return@use false
+                    if (response.header("X-Corridor-Layout") != range.tag) throw RangeRefused()
                     if (partial) {
                         val expected = ContentRange(range.start, range.end - 1, range.total)
-                        if (response.code != 206 || contentRange(response.header("Content-Range")) != expected) return@use false
-                    } else if (response.code != 200) return@use false
-                    val body = response.body ?: return@use false
+                        if (response.code != 206 || contentRange(response.header("Content-Range")) != expected) throw RangeRefused()
+                    } else if (response.code != 200) throw RangeRefused()
+                    val body = response.body ?: throw RangeRefused()
                     if (body.contentLength() != range.end - range.start ||
                         !response.header("Content-Encoding", "identity").equals("identity", true)
-                    ) return@use false
+                    ) throw RangeRefused()
                     val input = body.byteStream()
                     if (!range.packed) return@use input.copyTo(out, 256 * 1024) == range.end - range.start
                     val from = Unpacked(range.startBytes, range.start)
@@ -403,7 +405,9 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
                     unpackMembers(input, out, from, end, onMember = { onMember(it.bytes, it.packed) }) == end
                 }
             } catch (_: BadPack) {
-                false
+                throw RangeRefused()
+            } catch (e: RangeRefused) {
+                throw e
             } catch (_: IOException) {
                 false
             }

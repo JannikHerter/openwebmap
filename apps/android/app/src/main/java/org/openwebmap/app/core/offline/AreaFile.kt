@@ -39,6 +39,10 @@ internal class AreaFile(
     private var start = Mark()
     private var saved = start
     val done: Long get() = saved.bytes
+
+    /** The last download ended with an answer that wasn't the range asked for. */
+    var refused = false
+        private set
     val missing: Long get() = wire.last() - saved.wire - copies.keys.filter { it >= saved.index }.sumOf { parts[it].wire }
 
     /**
@@ -77,6 +81,7 @@ internal class AreaFile(
         progress: (Long) -> Unit,
     ): Boolean = RandomAccessFile(file, "rw").use { out ->
         val context = currentCoroutineContext()
+        refused = false
         val buffer = ByteArray(COPY_BUFFER_BYTES)
         val crc = CRC32()
         var index = start.index
@@ -159,21 +164,27 @@ internal class AreaFile(
                     override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
 
                     override fun write(b: ByteArray, off: Int, len: Int) {
-                        if (len > range.endBytes - position) throw IOException("long corridor range")
+                        if (len > range.endBytes - position) throw RangeRefused()
                         if (packed && (index != saved.index || len > bytes[index + 1] - position)) {
-                            throw IOException("gzip member crosses a tile boundary")
+                            throw RangeRefused() // a gzip member across a tile's end
                         }
                         check(b, off, len)
                         out.write(b, off, len)
                         if (!packed && position < range.endBytes) checkpoint(position)
                     }
                 }
-                val ok = service.downloadRange(path, server, range, sink) { raw, compressed ->
-                    if (raw != position || compressed < wire[index] ||
-                        (position == bytes[index] && compressed != wire[index]) ||
-                        (position > bytes[index] && compressed >= wire[index + 1])
-                    ) throw IOException("wrong tile boundary")
-                    if (position < range.endBytes) checkpoint(compressed)
+                val ok = try {
+                    service.downloadRange(path, server, range, sink) { raw, compressed ->
+                        // (a member that ends elsewhere than the layout's tile)
+                        if (raw != position || compressed < wire[index] ||
+                            (position == bytes[index] && compressed != wire[index]) ||
+                            (position > bytes[index] && compressed >= wire[index + 1])
+                        ) throw RangeRefused()
+                        if (position < range.endBytes) checkpoint(compressed)
+                    }
+                } catch (_: RangeRefused) {
+                    refused = true
+                    false
                 }
                 if (!ok || position != range.endBytes) return false
                 checkpoint(range.end)
