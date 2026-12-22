@@ -189,6 +189,8 @@ class OfflineStoreTest {
         val restarted = store()
         assertEquals(listOf(region), restarted.installed.value)
         assertEquals("routing", restarted.routingFile(region).readText())
+        assertTrue(restarted.rename(region.id, "Weekend"))
+        assertEquals(listOf(region.copy(localName = "Weekend")), store().installed.value)
         restarted.delete(region.id)
         advanceUntilIdle()
         assertFalse(restarted.mapFile(region).exists())
@@ -227,6 +229,26 @@ class OfflineStoreTest {
         assertEquals(emptyList<OfflineRegion>(), restarted.installed.value)
         advanceUntilIdle()
         assertFalse(store.mapFile(koeln).exists())
+    }
+
+    @Test
+    fun `the latest local name survives an update and restart but not deletion`() = runTest {
+        val store = store()
+        store.start(koeln)
+        advanceUntilIdle()
+        serveRebuilt()
+        files.closing = CompletableDeferred()
+        store.start(rebuilt)
+        runCurrent()
+        assertTrue(store.rename(koeln.id, "  Family / Köln  "))
+        files.closing!!.complete(Unit)
+        advanceUntilIdle()
+        val again = store()
+        assertEquals(rebuilt.copy(localName = "Family / Köln"), again.installed.value.single())
+        again.delete(koeln.id)?.join()
+        again.start(rebuilt)
+        advanceUntilIdle()
+        assertEquals(rebuilt, again.installed.value.single())
     }
 
     @Test

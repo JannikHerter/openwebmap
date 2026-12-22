@@ -15,6 +15,8 @@ export type Bbox = [west: number, south: number, east: number, north: number];
 export interface OfflineArea {
   id: string;
   name: string;
+  /** The automatic name, retained while the user has given the map another one. */
+  originalName?: string;
   bbox: Bbox;
   minZoom: number;
   maxZoom: number;
@@ -160,7 +162,7 @@ async function saveStyleAssets(cache: Cache, signal: AbortSignal): Promise<void>
 }
 
 export async function saveArea(
-  name: string,
+  name: string | Promise<string>,
   bbox: Bbox,
   plan: AreaPlan,
   onProgress: (done: number, total: number) => void,
@@ -200,11 +202,12 @@ export async function saveArea(
       controller,
     );
     await run([...shields.downloads(), ...basemap.downloads()], controller);
+    const resolvedName = await name;
     signal.throwIfAborted();
 
     const area: OfflineArea = {
       id,
-      name: name.slice(0, 80),
+      name: resolvedName.slice(0, 80),
       bbox,
       minZoom: plan.minZoom,
       maxZoom: plan.maxZoom,
@@ -213,6 +216,8 @@ export async function saveArea(
       savedAt: new Date().toISOString(),
     };
     writeStored(AREAS_KEY, [area, ...readAreas()]);
+    // writeStored tolerates full or disabled storage. An unlisted area would leak its cache.
+    if (!readAreas().some((saved) => saved.id === id)) throw new Error("area not stored");
     return area;
   } catch (error) {
     await caches.delete(cacheName(id)); // no half-saved areas
@@ -220,6 +225,20 @@ export async function saveArea(
   } finally {
     signal.removeEventListener("abort", abort);
   }
+}
+
+/** Only the local label changes. Keep the latest download metadata and cache identity. */
+export function renameArea(id: string, label: string): boolean {
+  const areas = readAreas();
+  const area = areas.find((a) => a.id === id);
+  if (!area) return false;
+  const original = area.originalName ?? area.name;
+  area.name = label.trim() || original;
+  if (area.name === original) delete area.originalName;
+  else area.originalName = original;
+  writeStored(AREAS_KEY, areas);
+  // Storage may be full or disabled. Leave the editor open if the name didn't stick.
+  return readAreas().some((a) => a.id === id && a.name === area.name);
 }
 
 export async function deleteArea(id: string): Promise<void> {

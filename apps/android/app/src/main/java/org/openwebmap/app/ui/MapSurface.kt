@@ -114,8 +114,23 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                 // slower speeds, require a clear spread before a pan or tilt can zoom.
                 val quick = 0.3f * resources.displayMetrics.density
                 val slowSpan = maxOf(initialSpan, 3f * slop)
+                // MapLibre's two-finger tap (zoom out by one level) limits the movement from one
+                // touch event to the next only, so a pinch of under 150 ms would be a tap as well.
+                // Hold the tap to the same limit from where the fingers landed.
+                val tap = map.gesturesManager.multiFingerTapGestureDetector
+                val landed = PointF()
                 setOnTouchListener { _, e ->
-                    if (e.actionMasked == MotionEvent.ACTION_DOWN) scale.spanSinceStartThreshold = initialSpan
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                        scale.spanSinceStartThreshold = initialSpan
+                        tap.isEnabled = true
+                    }
+                    if (e.pointerCount == 2) {
+                        val apartX = e.getX(1) - e.x
+                        val apartY = e.getY(1) - e.y
+                        if (e.actionMasked == MotionEvent.ACTION_POINTER_DOWN) landed.set(apartX, apartY)
+                        val limit = tap.multiFingerTapMovementThreshold
+                        if (abs(apartX - landed.x) > limit || abs(apartY - landed.y) > limit) tap.isEnabled = false
+                    }
                     if (e.actionMasked == MotionEvent.ACTION_MOVE && e.pointerCount == 2 && !scale.isInProgress &&
                         scale.spanSinceStartThreshold <= slowSpan // leave MapLibre's larger rotation threshold alone
                     ) {
@@ -148,6 +163,8 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                 }
                 map.addOnCameraIdleListener { current.value.onIdle(controller) }
                 addOnDidBecomeIdleListener { controller.onMapIdle() }
+                addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameListener { fully, _, _ -> controller.onMapFrame(fully) })
+                addOnWillStartRenderingMapListener { controller.onNewRenderer() }
                 current.value.onReady(controller)
             }
         }

@@ -404,12 +404,21 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   When you change a wide layout, run both on your branch before merging:
   `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
   merge, the fix is yours.
-- **`images`** waits for no other job on a pull request. On main `publish-images` builds,
-  checks and pushes them after `check` and `geocoder` passed.
+- **`images`** waits for no other job on a pull request, and builds only the images whose
+  inputs it changes (what their Dockerfile copies, read from it). On main `publish-images`
+  builds, checks and pushes all of them after `check` and `geocoder` passed. Both reuse the
+  layers main's last run left in the registry (`<service>:buildcache`,
+  `scripts/ci/build-images.sh`), so unchanged steps, compiling the geocoder's dependencies
+  above all, don't run again. The packages an image installs with `apt-get` are therefore as
+  old as its base image or Dockerfile: a new one of either installs them anew. To build
+  everything from nothing, delete the `buildcache` tags.
 - **`geocoder`, `android` and `images`** end within seconds on a pull request into main that
-  changes nothing they check: they are required, so they always start. Each lists its paths in
-  `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a file outside them, add
-  it there. On main all of them do their work, so a path missing from a list shows up there.
+  changes nothing they check: they are required, so they always start. `geocoder` and `android`
+  list their paths in `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a
+  file outside them, add it there. On main all of them do their work, so a path missing from a list shows up there.
+- **`android`** continues main's newest build on a pull request (`app/build` from the cache,
+  ~95 MB) and redoes only what the change needs. The unit tests always all run. Main doesn't
+  continue an older build and saves its own, so a mistake in Gradle's reuse shows up there.
 - **On main, `ci.yml`, the web e2e suite and the Android UI tests** run one at a time each, and
   the next run is for the newest merge. The ones in between show as cancelled, which is no
   failure. If a run fails and the last green one is several merges back, look at all of them.
@@ -762,7 +771,7 @@ that has numbers).
 | `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't). Left out on a pull request that doesn't change the app |
 
 The first load is an English visitor's: in another language the app also waits for that
-language's dictionary (about 15 kB more), which grows in step with the English texts.
+language's dictionary (about 11 kB more), which grows in step with the English texts.
 
 The job builds nothing itself: it measures the web build of the `check` job and the APK size
 of the `android` job, so it ends shortly after `android`. Main's numbers come from the cache,

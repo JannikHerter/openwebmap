@@ -117,12 +117,16 @@ import org.junit.Test
 import org.junit.rules.TestRule
 import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
+import org.openwebmap.app.core.api.Http
+import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.RouteArea
+import org.openwebmap.app.core.offline.areaId
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.ui.Fold
@@ -134,6 +138,8 @@ import org.openwebmap.app.ui.chooseLayout
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -402,8 +408,8 @@ class AppFlowTest {
     }
 
     /**
-     * The app's window takes a tap the test injects: it has the focus (Android refuses a touch
-     * injected into another app's window, a keyboard's or a system dialog's) and no keyboard
+     * A user could tap the app's window now: it has the focus ([tapScreen] hands it the touch
+     * directly, so a keyboard or a system dialog over it wouldn't stop the tap) and no keyboard
      * shrinks it.
      */
     private fun readyForTap(view: android.view.View): Boolean {
@@ -475,14 +481,23 @@ class AppFlowTest {
         return previous!!
     }
 
-    /** A finger's tap at a point of the screen, through the system's input (as MapLibre gets it). */
+    /**
+     * A finger's tap at a point of the screen, handed to the activity's window. The finger goes
+     * down and up in one go on the main thread.
+     * `sendPointerSync` first waits until no window is animating, another app's included, and the
+     * touch keeps the time from before that wait: once it is older than the long-press timeout,
+     * Android takes the tap for a long press.
+     */
     private fun tapScreen(p: android.graphics.PointF) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val t = android.os.SystemClock.uptimeMillis()
-        for ((action, time) in listOf(android.view.MotionEvent.ACTION_DOWN to t, android.view.MotionEvent.ACTION_UP to t + 50)) {
-            val e = android.view.MotionEvent.obtain(t, time, action, p.x, p.y, 0)
-            instrumentation.sendPointerSync(e)
-            e.recycle()
+        scenario!!.onActivity { activity ->
+            val window = IntArray(2).also(activity.window.decorView::getLocationOnScreen)
+            val t = android.os.SystemClock.uptimeMillis()
+            for ((action, time) in listOf(android.view.MotionEvent.ACTION_DOWN to t, android.view.MotionEvent.ACTION_UP to t + 50)) {
+                val e = android.view.MotionEvent.obtain(t, time, action, p.x - window[0], p.y - window[1], 0)
+                e.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                activity.dispatchTouchEvent(e)
+                e.recycle()
+            }
         }
     }
 
@@ -992,6 +1007,35 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("uses the recorded walk and its two alternatives")
+    fun returningToAWalkLetsMeStartTheSecondRoute() {
+        app.container.settings.update { it.copy(mode = TravelMode.WALK) }
+        val http = fakeHttp()
+        http.routeFixture = "route/koeln-walk-de.json"
+        http.labelsHeld = kotlinx.coroutines.CompletableDeferred(Unit)
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("park", "Rheinpark", LngLat(6.9745, 50.948))) }
+        fun waitForWalk() = compose.waitUntil(10_000) {
+            val s = model.ui.value
+            s.routeLoad == RouteLoad.READY && s.routes.size == 3 &&
+                s.routes.all { it.mode == TravelMode.WALK && "Teststraße" in it.via }
+        }
+        waitForWalk()
+        val walks = model.ui.value.routes
+        http.routeFixture = "route/koeln-bike.json"
+        tap("mode-BIKE")
+        compose.waitUntil(10_000) { model.ui.value.route?.mode == TravelMode.BIKE }
+        http.routeFixture = "route/koeln-walk-de.json"
+        tap("mode-WALK")
+        waitForWalk()
+        tap("route-1")
+        tap("startButton")
+        waitForTag("navBanner")
+        assertEquals(walks[1], model.nav.value?.route)
+    }
+
+    @Test
     fun directionsCanStartWhileLabelsLoadAndTheComparisonKeepsTheSelectedEvRoute() {
         org.junit.Assume.assumeFalse("holds optional router responses", live)
         app.container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }
@@ -1226,6 +1270,48 @@ class AppFlowTest {
         // A fresh Settings instance should read the saved choice back.
         assertTrue(org.openwebmap.app.data.Settings(app).prefs.value.navigationNorthUp)
         saveScreen("navigation-north-up")
+    }
+
+    @Test
+    @RecordedOnly("moves the phone along the recorded drive")
+    fun changingLayersKeepsGuidanceOnTheSameRoute() {
+        app.container.settings.update { it.copy(layers = it.layers.copy(streetPhotos = true)) }
+        launch()
+        startGuidanceFromSearch()
+        val navigation = app.container.navigation.state
+        val route = navigation.value!!.route
+        compose.waitUntil(15_000) {
+            onMap { map, _ -> map.cameraPosition.tilt >= 49.9 && map.style?.getSource("owm-street-photos") != null }
+        }
+
+        tap("navLayers")
+        tap("layerStreetPhotos")
+        tap("layerTraffic")
+        tap("layerSatellite")
+        tap("layer3d")
+        saveScreen("drive-layers")
+        Espresso.pressBack()
+        compose.waitUntil(15_000) {
+            onMap { map, _ ->
+                val style = map.style
+                style?.getLayer("owm-imagery") != null && style.getSource("owm-street-photos") == null &&
+                    style.getLayer("owm-route")?.visibility?.value == "visible" && map.cameraPosition.tilt < 0.1
+            }
+        }
+        assertFalse(app.container.settings.prefs.value.showTraffic)
+
+        // A new fix must move the camera without undoing the driver's choice of a flat map.
+        val ahead = route.shape.first { distanceM(COLOGNE, it) > 100 }
+        runBlocking { (app.container.location as FakeLocation).moveTo(ahead) }
+        compose.waitUntil(15_000) {
+            onMap { map, _ ->
+                val target = map.cameraPosition.target
+                target != null && distanceM(ahead, LngLat(target.longitude, target.latitude)) < 5
+            }
+        }
+        assertTrue(onMap { map, _ -> map.cameraPosition.tilt < 0.1 })
+        assertSame(route, navigation.value!!.route)
+        compose.onNodeWithTag("navFooter").assertIsDisplayed()
     }
 
     @Test
@@ -2636,6 +2722,80 @@ class AppFlowTest {
         }
 
     @Test
+    @RecordedOnly("holds the places response while a downloaded article is on screen")
+    fun aDownloadedExcerptIsLabelledAndStaysAboveTheIncomingPhoto() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val dir = File(app.cacheDir, "offline-card-test").apply { mkdirs() }
+        val index = assets.open("fixtures/offline/tuebingen-mitte.search.sqlite").use { it.readBytes() }
+        val region = OfflineRegion(
+            "tuebingen", "Tübingen", listOf(9.045, 48.515, 9.065, 48.525), 5, 7, "20261202T095029Zee59f09b",
+            searchBytes = index.size.toLong(), searchFormat = org.openwebmap.app.core.offline.search.SEARCH_INDEX_FORMAT,
+        )
+        File(dir, "${region.files}.pmtiles").writeText("map!!")
+        File(dir, "${region.files}.routing.tar").writeText("routing")
+        File(dir, "${region.files}.search.sqlite").writeBytes(index)
+        File(dir, "installed.json").writeText(encodeRegions(listOf(region)))
+        val replies = kotlinx.coroutines.channels.Channel<HttpResponse>(1)
+        val followUps = java.util.concurrent.atomic.AtomicInteger()
+        val http = object : Http by fakeHttp() {
+            override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean) =
+                when {
+                    path != "/api/places/v1/media" -> get(path, query)
+                    preferAsync -> replies.receive()
+                    else -> HttpResponse(503, "").also { followUps.incrementAndGet() }
+                }
+        }
+        val place = Place(
+            "W29274390", "Stiftskirche St. Georg", LngLat(9.056, 48.5201),
+            osmType = "way", osmId = 29274390, tags = mapOf("wikidata" to "Q875952"),
+        )
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // Process the immediate follow-up failure before the next UI frame.
+            app.containerOverride = AppContainer(
+                app, http, FakeLocation(place.lngLat), onlineOverride = true, offlineDirOverride = dir,
+                compute = kotlinx.coroutines.Dispatchers.Main.immediate,
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        lateinit var vm: AppViewModel
+        scenario!!.onActivity {
+            vm = ViewModelProvider(it)[AppViewModel::class.java]
+            vm.choose(place)
+        }
+        val label = app.getString(R.string.downloadedCopy)
+        waitForText(label)
+        scrollToInSheet(hasText(label, substring = true))
+        assertTrue(licenceLinks(label).contains("https://creativecommons.org/licenses/by-sa/4.0/"))
+        val text = checkNotNull(vm.ui.value.placeExtras.media?.description).text
+        assertTrue(text.contains("Tübingen"))
+        tap(hasText(text))
+        val expandedHeight = compose.onNodeWithText(text).fetchSemanticsNode().size.height
+        val answer = org.json.JSONObject(assets.open("fixtures/place-media.json").bufferedReader().use { it.readText() })
+        answer.getJSONObject("description").put("text", "Updated article. $text").put("url", "https://en.wikipedia.org/wiki/Stiftskirche")
+        replies.trySend(HttpResponse(200, answer.toString())).getOrThrow()
+        waitForText("Updated article.")
+        waitForText("A. Author")
+        compose.onNodeWithText(label, substring = true).assertDoesNotExist()
+        assertTrue(compose.onNodeWithText("Updated article. $text").fetchSemanticsNode().size.height >= expandedHeight)
+        val description = compose.onNodeWithTag("placeDescription").fetchSemanticsNode()
+        val photos = compose.onNodeWithTag("placePhotos").fetchSemanticsNode()
+        assertTrue(description.positionInRoot.y < photos.positionInRoot.y)
+
+        // Reopening asks again. This time only a photo makes it through before
+        // the connection drops, also for the retry. The photo and the text both stay.
+        pressBack()
+        scenario!!.onActivity { vm.choose(place) }
+        waitForText(label)
+        answer.remove("description")
+        replies.trySend(HttpResponse(202, answer.toString())).getOrThrow()
+        waitForText("A. Author")
+        compose.waitUntil(20_000) { followUps.get() == 2 }
+        compose.waitForIdle()
+        compose.onNodeWithText(label, substring = true).assertExists()
+        compose.onNodeWithText(text).assertExists()
+    }
+
+    @Test
     fun aStopTappedOnTheMapGetsItsDeparturesOnceItIsKnownToBeOne() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         val gallery = kotlinx.coroutines.CompletableDeferred<Unit>()
@@ -3308,6 +3468,47 @@ class AppFlowTest {
         compose.onNodeWithText(app.getString(R.string.undo)).performClick()
         compose.waitUntil(5_000) { app.container.settings.prefs.value.offline }
         waitForText(app.getString(R.string.offlineNoMapHere))
+    }
+
+    @Test
+    @RecordedOnly("uses local map and route area fixtures")
+    fun offlineMapsCanBeNamedAndTheirDefaultNamesRestored() {
+        val region = OfflineRegion("belgie", "België / Belgique", listOf(2.5, 49.4, 6.5, 51.6), 5, 7, "old")
+        val area = region.copy(id = areaId(listOf(1)), name = "", cells = listOf(1))
+        fun seed(folder: String, map: OfflineRegion) = File(app.cacheDir, folder).apply {
+            mkdirs()
+            File(this, "${map.files}.pmtiles").writeText("map!!")
+            File(this, "${map.files}.routing.tar").writeText("routing")
+        }
+        val dir = seed("offline-names", region)
+        File(dir, "installed.json").writeText(encodeRegions(listOf(region)))
+        val areas = seed("offline-names-areas", area)
+        File(areas, "areas.json").writeText(Json.encodeToString(listOf(RouteArea(area, System.currentTimeMillis()))))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app, FakeHttp(InstrumentationRegistry.getInstrumentation().context), FakeLocation(COLOGNE),
+                onlineOverride = true, offlineDirOverride = dir,
+            ).also { it.askForNotifications = false }
+        }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap("openOffline")
+        fun rename(id: String, name: String) {
+            tap("rename-$id")
+            enterText("offlineName", name, replace = true)
+            tap(hasText(app.getString(R.string.save)))
+            compose.waitUntil(10_000) { shown("offlineName") == 0 }
+        }
+        rename(region.id, "Family visits")
+        rename(area.id, "Airport run")
+        waitForText("Family visits")
+        val original = region.displayName(app.container.strings.language)
+        compose.onNode(hasText(original) and hasAnyAncestor(hasTestTag("installed-belgie"))).assertExists()
+        waitForText("Airport run")
+        saveScreen("offline-names")
+        rename(area.id, "")
+        waitForText(app.getString(R.string.routeArea))
+        compose.onNodeWithText("Airport run").assertDoesNotExist()
     }
 
     @Test

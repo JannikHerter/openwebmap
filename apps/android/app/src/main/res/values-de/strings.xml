@@ -169,6 +169,11 @@
     <string name="navigationRunning">Navigation läuft</string>
     <string name="noLocalVoice">Keine Sprachansagen: Auf diesem Gerät fehlt eine Stimme für diese Sprache, die ohne Internet funktioniert. Installieren Sie eine in den Einstellungen für Sprachausgabe.</string>
     <string name="noLocalVoiceShort">Keine Stimme für diese Sprache auf dem Handy</string>
+    <string name="placePronunciation">Aussprache · %1$s</string>
+    <string name="playPlaceName">Name vorlesen</string>
+    <string name="playPlaceAddress">Adresse vorlesen</string>
+    <string name="stopPronunciation">Stoppen</string>
+    <string name="placeVoiceError">Wiedergabe fehlgeschlagen. Prüfen Sie in den Einstellungen für die Sprachausgabe, ob eine Offline-Stimme für diese Sprache installiert ist.</string>
     <string name="noResults">Keine Ergebnisse</string>
     <string name="noRoute">Keine Route gefunden.</string>
     <string name="noSavedPlaces">Noch keine gespeicherten Orte.</string>
@@ -220,7 +225,10 @@
     <string name="routeArea">Gebiet um eine Route</string>
     <string name="routeAreaKept">%1$s · bleibt bis %2$s</string>
     <string name="routeAreaFailed">Unterbrochen. Geht während der Fahrt weiter, sobald die Verbindung zurück ist.</string>
-    <string name="routeAreaDelete">Gebiet um eine Route löschen</string>
+    <string name="offlineRename">%1$s umbenennen</string>
+    <string name="offlineName">Name auf diesem Gerät</string>
+    <string name="offlineNameHint">Leer lassen, um „%1$s“ zu verwenden.</string>
+    <string name="offlineRenameFailed">Name konnte nicht gespeichert werden. Versuche es erneut.</string>
     <string name="openingHours">Öffnungszeiten</string>
     <string name="openNow">Jetzt geöffnet</string>
     <string name="openAt">Geöffnet um…</string>
@@ -244,6 +252,7 @@
     <string name="busBay">Steig %1$s</string>
     <string name="busBayChanged">Steig %1$s (geändert)</string>
     <string name="readMoreAt">Mehr bei %1$s</string>
+    <string name="downloadedCopy">Offline-Kopie</string>
     <string name="recent">Zuletzt gesucht</string>
     <string name="recentCleared">Zuletzt gesuchte Orte gelöscht</string>
     <string name="recenter">Zentrieren</string>

@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { NODE_BUNDLES_ONCE } from "./bundle-once.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
 
@@ -63,6 +64,7 @@ beforeEach(() => {
   mkdirSync(bin);
   // Keep the stub imports from starving next to other worktrees' builds.
   stub(join(bin, "nice"), '[[ $1 == -n && $2 == 19 ]] || exit 1; shift 2; exec "$@"');
+  stub(join(bin, "node"), NODE_BUNDLES_ONCE);
   mkdirSync(join(root, "build/data"), { recursive: true });
   mkdirSync(join(serveData(), "geocoder/index"), { recursive: true });
   writeFileSync(
