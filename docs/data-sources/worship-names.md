@@ -91,6 +91,8 @@ Raphael", "Pauluskirche" and "St. Paul").
   `wikidata=*`, 610 of them as the first result.
 - The search index is built on the serving box, from the names of the last run
   (`remote-build.sh` copies them there): a new name is on the map a month before it is found,
-  as with the Overture places.
+  as with the Overture places. `UPDATE_SERIAL=1` or `SEARCH_ON=build` uses this run's.
 - `update-region.sh` runs it as the step `worship`, after the OSM download and before the
-  overlays and the search import. If it fails, the last names stay in use and the summary says STALE.
+  overlays and the search import. If it fails, the last names stay in use and the summary says
+  STALE. With `UPDATE_SERIAL=1` the update stops instead
+  ([hosting.md](../hosting.md#using-less-disk-during-the-update)).
