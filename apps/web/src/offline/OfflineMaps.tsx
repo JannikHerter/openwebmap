@@ -26,6 +26,7 @@ import {
   planArea,
   renameArea,
 } from "./offline.ts";
+import { updateNetwork, updatesKey, watchUpdates } from "./updates.ts";
 
 const CoverageDialog = lazyNamed(() => import("./CoverageDialog.tsx"), "CoverageDialog");
 
@@ -41,11 +42,44 @@ function widthOf(bbox: Bbox): number {
   return (bbox[2] - bbox[0]) * 111_320 * Math.cos((mid * Math.PI) / 180);
 }
 
+function supportsUpdates() {
+  return (
+    "caches" in window &&
+    "serviceWorker" in navigator &&
+    !!navigator.locks &&
+    !!navigator.storage?.estimate
+  );
+}
+
+function MapUpdates() {
+  const [updates, setUpdates] = useStored<false | "fixed" | "unknown">(updatesKey, false);
+  const unknown = updates === "unknown" || updateNetwork() === "unknown";
+  return (
+    <>
+      <label className="settings-option">
+        <input
+          type="checkbox"
+          checked={!!updates}
+          aria-describedby="map-updates-hint"
+          onChange={(event) =>
+            setUpdates(event.target.checked ? (unknown ? "unknown" : "fixed") : false)
+          }
+        />
+        {t("offlineAutoUpdate")}
+      </label>
+      <p className="dialog-note" id="map-updates-hint">
+        {t("offlineUpdateHint")} {unknown && t("offlineUnknownNetwork")}
+      </p>
+    </>
+  );
+}
+
 /** The current view as a saved area, for reading the map without a connection. */
 export function OfflineMaps() {
   const map = useMap();
   const [areas] = useStored<OfflineArea[]>(areasKey, []);
-  const [preview, setPreview] = useState<OfflineArea>();
+  const [previewId, setPreviewId] = useState<string>();
+  const preview = areas.find((area) => area.id === previewId);
   const [view, setView] = useState<{ bbox: Bbox; plan: AreaPlan }>();
   const download = useSyncExternalStore(subscribeDownload, currentDownload);
   const progress = download && !download.failed ? download : undefined;
@@ -145,7 +179,7 @@ export function OfflineMaps() {
                 className="offline-show"
                 aria-label={t("offlineShow", { name: area.name })}
                 aria-haspopup="dialog"
-                onClick={() => setPreview(area)}
+                onClick={() => setPreviewId(area.id)}
               >
                 <span>
                   <span className="result-name">
@@ -171,7 +205,15 @@ export function OfflineMaps() {
           ))}
         </ul>
       ) : null}
-      {preview ? <CoverageDialog area={preview} onClose={() => setPreview(undefined)} /> : null}
+      {supportsUpdates() && <MapUpdates />}
+      {preview ? (
+        <CoverageDialog
+          // an update that finishes while this is open removes the tiles it was reading
+          key={preview.cacheId}
+          area={preview}
+          onClose={() => setPreviewId(undefined)}
+        />
+      ) : null}
     </fieldset>
   );
 }
@@ -236,6 +278,10 @@ function RenameArea({ area }: { area: OfflineArea }) {
 
 /** Says what still works when the connection is gone. */
 export function OfflineNotice() {
+  const [updates] = useStored<false | "fixed" | "unknown">(updatesKey, false);
+  const [areas] = useStored<OfflineArea[]>(areasKey, []);
+  const selection = updates && areas.map((a) => a.id).join(",");
+  useEffect(() => (selection && supportsUpdates() ? watchUpdates() : undefined), [selection]);
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);

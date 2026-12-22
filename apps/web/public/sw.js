@@ -243,8 +243,10 @@ async function savedRange(request, range) {
   let hit;
   let pinned = await pinnedVersion(archive);
   for (const name of names) {
-    const candidate = await (await caches.open(name)).match(key);
+    const cache = await caches.open(name);
+    const candidate = await cache.match(key);
     if (!candidate) continue;
+    if (name.startsWith("owm-area-update-") && !(await cache.match("/__owm/complete"))) continue;
     const version = candidate.headers.get("etag") ?? "";
     if (pinned === undefined) {
       pinned = version;

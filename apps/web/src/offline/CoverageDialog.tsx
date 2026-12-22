@@ -29,8 +29,8 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
         lite: true,
       });
       const archives = new Map([
-        [BASEMAP_SOURCE, savedArchive(area.id, "basemap")],
-        [SHIELD_TILES_SOURCE, savedArchive(area.id, "shields")],
+        [BASEMAP_SOURCE, savedArchive(area, "basemap")],
+        [SHIELD_TILES_SOURCE, savedArchive(area, "shields")],
       ]);
       // Use only the two archives saved by saveArea. Keep the basemap's attribution.
       for (const [id, source] of Object.entries(style.sources)) {

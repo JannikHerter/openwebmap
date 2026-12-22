@@ -3,6 +3,7 @@ package org.openwebmap.app.ui
 import android.text.format.Formatter
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -86,6 +87,11 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         )
         SwitchRow(stringResource(R.string.offlineMode), prefs.offline, hint = stringResource(R.string.offlineModeHint)) { vm.setOfflineMode(it) }
 
+        SwitchRow(
+            stringResource(R.string.regionUpdates), prefs.autoUpdateRegions, Modifier.testTag("regionUpdates"),
+            hint = stringResource(R.string.regionUpdatesHint), onChange = vm::setRegionUpdates,
+        )
+
         // A download can be tapped far down the list. Show the reason it stopped beside the switch.
         val controls = remember { BringIntoViewRequester() }
         val scope = rememberCoroutineScope()
@@ -136,11 +142,15 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             val name = region.localName.ifEmpty { defaultName }
             // A custom server can supply out-of-range coordinates that MapLibre would reject.
             val canShow = region.bounds?.let { BBox(-180.0, -90.0, 180.0, 90.0).contains(it) } == true
-            RegionRow(name, detail, "installed-${region.id}", original = defaultName, onShow = if (canShow) ({ viewing = it }) else null) {
-                // one download at a time (a failed one that still shows is none)
-                if (newer != null && (download == null || download?.problem != null)) {
-                    TextButton(onClick = { start(newer) }) { Text(stringResource(R.string.offlineUpdate)) }
-                }
+            RegionRow(
+                name, detail, "installed-${region.id}", original = defaultName, onShow = if (canShow) ({ viewing = it }) else null,
+                below = {
+                    // one download at a time (a failed one that still shows is none)
+                    if (newer != null && (download == null || download?.problem != null)) {
+                        TextButton(onClick = { start(newer) }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.offlineUpdate)) }
+                    }
+                },
+            ) {
                 RenameButton(vm, region, defaultName)
                 IconButton(onClick = { vm.deleteRegion(region.id) }, Modifier.testTag("delete-${region.id}")) {
                     OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDelete, name))
@@ -314,13 +324,19 @@ private fun RenameButton(vm: AppViewModel, region: OfflineRegion, defaultName: S
 }
 
 @Composable
-private fun RegionRow(name: String, size: String, tag: String, original: String = name, onShow: ((String) -> Unit)? = null, actions: @Composable () -> Unit) {
+private fun RegionRow(
+    name: String, size: String, tag: String, original: String = name, onShow: ((String) -> Unit)? = null,
+    /** For what would leave the name no room beside the other actions. */
+    below: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit,
+) {
     val show = if (onShow == null) Modifier else Modifier.clickable(onClickLabel = stringResource(R.string.showOfflineCoverage)) { onShow(tag) }
     Row(Modifier.fillMaxWidth().testTag(tag).then(show).heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(name)
             if (original != name) Text(original, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(size, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            below()
         }
         if (onShow != null) OwmIcon(R.drawable.ic_chevron_right, null, Modifier.padding(horizontal = 8.dp), tint = MaterialTheme.colorScheme.primary)
         actions()

@@ -209,7 +209,7 @@ describe("charging stops in shared links", () => {
 });
 
 describe("an Outing in links", () => {
-  // writing the link is in the e2e tests (urlFromState reads the page's URL)
+  // writing the link is in the app tests (urlFromState reads the page's URL)
   it("keeps how it goes and its time, and a home of its own when one was given", async () => {
     const { stateFromUrl } = await import("./url.ts");
     const s = stateFromUrl(

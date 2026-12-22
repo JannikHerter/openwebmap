@@ -1,3 +1,4 @@
+import { decodePolyline } from "@openwebmap/shared/polyline";
 import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
 /**
@@ -267,6 +268,61 @@ test("street photo coverage is drawn from Panoramax tiles through our service", 
   await page.getByRole("button", { name: "Street photos" }).click();
   expect([200, 204]).toContain((await tile).status());
   await expect.poll(() => hasLayer(page, "owm-street-sequences")).toBe(true);
+});
+
+test("guidance keeps the chosen layers and a flat map at the next turn", async ({
+  page,
+  context,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  await context.setGeolocation({ longitude: 6.9603, latitude: 50.9375, accuracy: 5 });
+  await page.addInitScript(() => {
+    localStorage.setItem("owm:map-layers", JSON.stringify({ streetPhotos: true }));
+  });
+  await page.route(/\/api\/places\/v1\/street\/tiles\//, (r) => r.fulfill({ status: 204 }));
+  const response = page.waitForResponse(
+    (r) =>
+      r.ok() &&
+      r.url().endsWith("/api/route/route") &&
+      r.request().postDataJSON().costing === "auto" &&
+      r.request().postDataJSON().directions_type !== "none",
+  );
+  await page.goto("/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto");
+  const leg = (await (await response).json()).trip.legs[0];
+  await page.locator(".start-button").click({ timeout: 20_000 });
+  const turn = page.locator(".nav-main");
+  await expect(turn).toBeVisible();
+  const first = (await turn.textContent()) ?? "";
+  await expect.poll(() => hasLayer(page, "owm-street-sequences")).toBe(true);
+  await openLayers(page);
+  const panel = page.getByRole("dialog", { name: "Map layers" });
+  const tilt = panel.getByRole("button", { name: "3D", exact: true });
+  await expect(tilt).toHaveAttribute("aria-pressed", "true");
+  await panel.getByRole("button", { name: "Street photos" }).click();
+  await panel.getByRole("button", { name: "Live traffic" }).click();
+  await panel.getByRole("button", { name: "Satellite" }).click();
+  await tilt.click();
+  await expect(tilt).toHaveAttribute("aria-pressed", "false");
+  await panel.getByRole("button", { name: "Close" }).click();
+
+  const point = decodePolyline(leg.shape, 6)[leg.maneuvers[1].begin_shape_index + 1];
+  if (!point) throw new Error("Missing point after the first turn");
+  await context.setGeolocation({ longitude: point[0], latitude: point[1], accuracy: 5 });
+  await expect(turn).not.toHaveText(first);
+  await mapIdle(page);
+  expect(
+    await page.evaluate(() => {
+      const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
+      return map.getLayoutProperty("owm-buildings-3d", "visibility");
+    }),
+  ).toBe("none");
+  await expect(page.locator(".map-button.tilt")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".map-button.traffic")).toHaveAttribute("aria-pressed", "false");
+  expect(await hasLayer(page, "owm-street-sequences")).toBe(false);
+  expect(await hasLayer(page, "owm-imagery")).toBe(true);
+  expect(await hasLayer(page, "owm-route")).toBe(true);
+  await expect(page.locator(".nav-position")).toBeInViewport();
 });
 
 test("an electric car gets charging stops on a long drive, and can add them", {
