@@ -24,10 +24,17 @@ const EV_KWH: Array<[number, number]> = [
   [130, 22],
   [160, 29],
 ];
-/** kg CO₂ per litre of petrol burnt. */
-const CO2_PER_L = 2.31;
+/** Tailpipe CO₂ per litre. See docs/data-sources/charging.md and Android's Fuel.kt. */
+const CO2_PER_L = { petrol: 2.31, diesel: 2.64, hybrid: 2.31 };
+export type CarFuel = keyof typeof CO2_PER_L;
 
-function per100(curve: Array<[number, number]>, kmh: number): number {
+// A petrol hybrid saves more in stop-start traffic than on the open road.
+const HYBRID_FACTOR: Array<[number, number]> = [
+  [30, 0.65],
+  [90, 0.9],
+];
+
+function interpolate(curve: Array<[number, number]>, kmh: number): number {
   const first = curve[0] as [number, number];
   const last = curve[curve.length - 1] as [number, number];
   if (kmh <= first[0]) return first[1];
@@ -43,12 +50,16 @@ function per100(curve: Array<[number, number]>, kmh: number): number {
 export function energyEstimate(
   maneuvers: Pick<Maneuver, "lengthM" | "timeS">[],
   electric: boolean,
+  fuel: CarFuel = "petrol",
 ): { amount: number; co2Kg?: number } {
   let amount = 0;
   for (const m of maneuvers) {
     if (m.lengthM <= 0 || m.timeS <= 0) continue;
     const kmh = m.lengthM / 1000 / (m.timeS / 3600);
-    amount += ((electric ? per100(EV_KWH, kmh) : per100(PETROL_L, kmh)) * m.lengthM) / 100_000;
+    const factor =
+      fuel === "hybrid" ? interpolate(HYBRID_FACTOR, kmh) : fuel === "diesel" ? 0.8 : 1;
+    const rate = electric ? interpolate(EV_KWH, kmh) : interpolate(PETROL_L, kmh) * factor;
+    amount += (rate * m.lengthM) / 100_000;
   }
-  return electric ? { amount } : { amount, co2Kg: amount * CO2_PER_L };
+  return electric ? { amount } : { amount, co2Kg: amount * CO2_PER_L[fuel] };
 }
