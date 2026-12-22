@@ -124,7 +124,7 @@ function run(
           SSH: "fake-ssh",
           BUILD_DIR: join(root, "build"),
           DISK_MARGIN_GB: "0",
-          POLL_S: "0.02",
+          POLL_S: "0.1",
           ...env,
         },
         timeout: 60_000,
