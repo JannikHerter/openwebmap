@@ -4,7 +4,7 @@
 // stub ssh (the "serve host" is a temporary home directory on this machine), a stub pmtiles
 // (writes what it was asked for), a stub docker (the shield builder's container) and a stub
 // curl (the build list).
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -115,6 +115,63 @@ const remoteBuild = (env: Record<string, string> = {}, phases: string[] = []) =>
   run("remote-build.sh", ["local", "serve-box", ...phases], { STEPS: "tiles terrain", ...env });
 
 describe("remote-build.sh, TILES_ON=serve", () => {
+  it("publishes the full junction files and complete, ordered cells, including empty ones", async () => {
+    const dir = join(root, "build/data/tiles");
+    // Just inside and outside 65 km north of the cell centre, then two equally near 7s.
+    const rows = [
+      [5.25, 52.83455, "12"],
+      [5.25, 52.83457, "23"],
+      [5.375, 52.25, "007"],
+      [5.125, 52.25, "7"],
+    ];
+    writeFileSync(join(dir, "junctions-cycling.json"), JSON.stringify(rows));
+    writeFileSync(join(dir, "junctions-hiking.json"), "[]");
+    execFileSync(process.execPath, [
+      join(SCRIPTS, "junction-tiles.ts"),
+      dir,
+      "5.25,52.25,5.5,52.25",
+    ]);
+    writeFileSync(join(dir, "junctions/unfinished.json.tmp"), "partial");
+    const r = await remoteBuild({ STEPS: "overlays" }, ["fetch"]);
+    expect(r.code, r.out).toBe(0);
+    expect(tile("junctions-cycling.json")).toBe(JSON.stringify(rows));
+    expect(tile("junctions-hiking.json")).toBe("[]");
+    expect(JSON.parse(tile("junctions/cycling-10-104.json") ?? "null")).toEqual({
+      tile: "cycling-10-104",
+      radiusM: 65_000,
+      junctions: [rows[0], rows[2], rows[3]],
+    });
+    expect(JSON.parse(tile("junctions/hiking-11-104.json") ?? "null")?.junctions).toEqual([]);
+    expect(tile("junctions/unfinished.json.tmp")).toBeUndefined();
+
+    // the next build has no cells: the served ones, now older than the full files, go
+    rmSync(join(dir, "junctions"), { recursive: true });
+    const next = JSON.stringify([...rows, [5.3, 52.3, "31"]]);
+    writeFileSync(join(dir, "junctions-cycling.json"), next);
+    writeFileSync(join(dir, "junctions-hiking.json"), "[]");
+    const without = await remoteBuild({ STEPS: "overlays" }, ["fetch"]);
+    expect(without.code, without.out).toBe(0);
+    expect(tile("junctions-cycling.json")).toBe(next);
+    expect(readdirSync(join(serveData(), "tiles/junctions"))).toEqual([]);
+  });
+
+  it("publishes the zones' Brotli copy, but never keeps one of other zones", async () => {
+    const dir = join(root, "build/data/tiles");
+    writeFileSync(join(dir, "lez.geojson"), "zones");
+    writeFileSync(join(dir, "lez.geojson.br"), "copy");
+    const r = await remoteBuild({ STEPS: "overlays" }, ["fetch"]);
+    expect(r.code, r.out).toBe(0);
+    expect([tile("lez.geojson"), tile("lez.geojson.br")]).toEqual(["zones", "copy"]);
+
+    // a build host without the copy, its zones older than the served ones: rsync replaces them
+    rmSync(join(dir, "lez.geojson.br"));
+    writeFileSync(join(dir, "lez.geojson"), "other zones");
+    daysAgo(join(dir, "lez.geojson"), 10);
+    const without = await remoteBuild({ STEPS: "overlays" }, ["fetch"]);
+    expect(without.code, without.out).toBe(0);
+    expect([tile("lez.geojson"), tile("lez.geojson.br")]).toEqual(["other zones", undefined]);
+  });
+
   it("downloads the basemap, world overview and terrain on the serve host and renames them in", async () => {
     daysAgo(join(serveData(), "tiles/terrain.pmtiles"), 100);
     // a request that is being served keeps its file: a rename, not an overwrite

@@ -1,5 +1,7 @@
 package org.openwebmap.app.core.api
 
+import kotlin.coroutines.CoroutineContext
+
 /**
  * The few HTTP calls the app makes, all to the OpenWebMap gateway (one origin, like the web
  * app). Paths start with "/api/…". Implementations give every request a deadline and cancel
@@ -8,6 +10,9 @@ package org.openwebmap.app.core.api
 interface Http {
     /** Full gateway URL, including any path prefix. A fixed client needs no cache key. */
     val serverUrl: String get() = ""
+
+    /** Is there room for alternative route requests alongside the primary route's details? */
+    fun canOverlapAlternatives(probes: Int): Boolean = true
 
     suspend fun get(path: String, query: List<Pair<String, String>> = emptyList()): HttpResponse
     suspend fun postJson(path: String, body: String): HttpResponse
@@ -76,9 +81,26 @@ open class HttpResponse(
     val body: String,
     /** Answered by this phone's own router (`RoutingHttp`), not by the server: no live traffic in it. */
     val local: Boolean = false,
+    /** The phone only found a way after dropping its known closure exclusions. */
+    val retriedWithoutClosures: Boolean = false,
 ) {
     val ok: Boolean get() = status in 200..299
 }
 
 /** A request that got no usable answer (no connection, timeout, an error status). */
 class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/**
+ * In the context of a route request for a far ride or walk (Router.kt `isSlowSearch`): the
+ * router may need longer for it than the usual deadline, so the request gets
+ * [SLOW_SEARCH_TIMEOUT_MS].
+ */
+object SlowSearch : CoroutineContext.Element, CoroutineContext.Key<SlowSearch> {
+    override val key get() = this
+}
+
+/**
+ * How long the search for a far ride or walk may take: the router needs up to 16 s for one
+ * alone, and longer while others search (web: valhalla.ts `SLOW_SEARCH_TIMEOUT_MS`).
+ */
+internal const val SLOW_SEARCH_TIMEOUT_MS = 45_000L

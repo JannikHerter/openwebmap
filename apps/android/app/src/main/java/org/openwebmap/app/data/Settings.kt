@@ -2,6 +2,7 @@ package org.openwebmap.app.data
 
 import android.content.Context
 import org.openwebmap.app.core.nav.ParkedCar
+import org.openwebmap.app.core.nav.VoiceMode
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,8 @@ data class Prefs(
     /** Relief, contour lines, routes, indoor maps and the year of the aerial photos. */
     val layers: MapLayers = MapLayers(),
     val voiceMuted: Boolean = false,
+    /** Remember what Android Auto's one-tap mute should restore. */
+    val alertsOnly: Boolean = false,
     val mode: TravelMode = TravelMode.CAR,
     /** Directions by public transport (the fourth tab beside the three modes of the router). */
     val transit: Boolean = false,
@@ -43,11 +46,14 @@ data class Prefs(
     val wheelchair: Boolean = false,
     /** Public transport: local and regional transport only (no ICE, IC/EC, long-distance buses). */
     val regionalOnly: Boolean = false,
+    val fewerTransfers: Boolean = false,
     val routeOptions: RouteOptions = RouteOptions(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
     /** Maps and routes from the regions on the phone, also while there is a connection. */
     val offline: Boolean = false,
+    /** Manual region downloads only. Areas around routes have their own consent prompt. */
+    val regionWifiOnly: Boolean = true,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
     /** Where the car was parked (the last car trip that arrived), until forgotten. */
@@ -59,6 +65,9 @@ data class Prefs(
 ) {
     /** The options a route is asked for with (the step-free setting included). */
     val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
+
+    val unmutedMode: VoiceMode get() = if (alertsOnly) VoiceMode.ALERTS_ONLY else VoiceMode.FULL
+    val voiceMode: VoiceMode get() = if (voiceMuted) VoiceMode.MUTED else unmutedMode
 }
 
 /**
@@ -161,13 +170,16 @@ class Settings(context: Context) {
             radar = store.getBoolean("radar", false),
             layers = store.getString("mapLayers", null)?.let { runCatching { Json.decodeFromString<MapLayers>(it) }.getOrNull() }?.checked() ?: MapLayers(),
             voiceMuted = store.getBoolean("voiceMuted", false),
+            alertsOnly = store.getBoolean("alertsOnly", false),
             mode = enumOr(store.getString("mode", null), TravelMode.CAR),
             transit = store.getBoolean("transit", false),
             wheelchair = store.getBoolean("wheelchair", false),
             regionalOnly = store.getBoolean("regionalOnly", false),
+            fewerTransfers = store.getBoolean("fewerTransfers", false),
             routeOptions = options ?: RouteOptions(),
             simulate = store.getBoolean("simulate", false),
             offline = store.getBoolean("offline", false),
+            regionWifiOnly = store.getBoolean("regionWifiOnly", true),
             camera = camera,
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
             timeline = local.getBoolean("timeline", false),
@@ -198,13 +210,16 @@ class Settings(context: Context) {
             putBoolean("radar", p.radar)
             putString("mapLayers", Json.encodeToString(p.layers))
             putBoolean("voiceMuted", p.voiceMuted)
+            putBoolean("alertsOnly", p.alertsOnly)
             putString("mode", p.mode.name)
             putBoolean("transit", p.transit)
             putBoolean("wheelchair", p.wheelchair)
             putBoolean("regionalOnly", p.regionalOnly)
+            putBoolean("fewerTransfers", p.fewerTransfers)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putBoolean("simulate", p.simulate)
             putBoolean("offline", p.offline)
+            putBoolean("regionWifiOnly", p.regionWifiOnly)
             putString("camera", p.cameraText())
             putString("parked", p.parked?.let { Json.encodeToString(it) })
         }

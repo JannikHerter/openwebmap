@@ -124,7 +124,7 @@ test("short landscape screens keep both turns, speed and position in view", asyn
     expect(marker.y >= banner.y + banner.height || marker.x >= banner.x + banner.width).toBe(true);
     expect(marker.x).toBeGreaterThanOrEqual(speed.x + speed.width);
     expect(marker.x + marker.width).toBeLessThanOrEqual(footer.x);
-    for (const button of await page.locator(".nav-footer button").all()) {
+    for (const button of await page.locator(".nav-footer :is(button, select)").all()) {
       await button.click({ trial: true });
     }
     if (isMobile) {
@@ -175,7 +175,9 @@ test("starting navigation cancels the map pick and its lookup", async ({ page, i
     expect((locations as unknown[]).at(-1)).toMatchObject({ lon: 13.41, lat: 52.54 });
 });
 
-test("navigation keeps the speed limit when the exact route match fails", async ({ page }) => {
+test("navigation keeps the speed limit when the exact route match fails", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const matches: string[] = [];
   await page.route("**/api/route/trace_attributes", async (route) => {
     const body = JSON.parse(route.request().postData() ?? "{}") as { shape_match?: string };
@@ -202,7 +204,10 @@ test("route details show exit numbers and toll/ferry badges come from the route"
   await expect(page.locator(".maneuvers .exit-number").first()).toContainText("Exit");
 });
 
-test("refresh asks for the route again from where the user is now", async ({ page, context }) => {
+test("refresh asks for the route again from where the user is now", { tag: "@desktop" }, async ({
+  page,
+  context,
+}) => {
   await context.grantPermissions(["geolocation"]);
   const bodies = routeBodies(page);
   const starts = () =>
@@ -254,7 +259,9 @@ test("bike type is sent to the router and remembered on this device", async ({ p
   await expect(page.getByLabel(/^Bike/)).toHaveValue("road");
 });
 
-test("switching from a fuel-saving car to a moped keeps the moped speed", async ({ page }) => {
+test("switching from a fuel-saving car to a moped keeps the moped speed", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const bodies = routeBodies(page);
   await page.goto(`${COLOGNE_DUESSELDORF}&eco=1`);
   await page.locator(".options-toggle").click();
@@ -271,7 +278,9 @@ test("switching from a fuel-saving car to a moped keeps the moped speed", async 
   await expect(eco).toBeChecked();
 });
 
-test("truck routing sends the truck costing with its dimensions", async ({ page }) => {
+test("truck routing sends the truck costing with its dimensions", { tag: "@desktop" }, async ({
+  page,
+}) => {
   const bodies = routeBodies(page);
   await page.goto(COLOGNE_DUESSELDORF);
   await page.locator(".options-toggle").click();
@@ -289,7 +298,9 @@ test("truck routing sends the truck costing with its dimensions", async ({ page 
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
-test("truck routing waits for valid dimensions and shares the exact decimals", async ({ page }) => {
+test("truck routing waits for valid dimensions and shares the exact decimals", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const bodies = routeBodies(page);
   const trip = "/?dir=13.413636,52.521981;13.369661,52.524945&mode=auto&veh=truck";
   await page.goto(`${trip}&th=4&tw=18`);
@@ -381,7 +392,7 @@ test("choosing the same stop again ignores the cancelled map click", async ({ pa
   await expect(pin).toHaveAttribute("aria-pressed", "false");
 });
 
-test("optimise stop order puts the nearer stop first", async ({ page }) => {
+test("optimise stop order puts the nearer stop first", { tag: "@desktop" }, async ({ page }) => {
   // Köln → Amsterdam → Düsseldorf → Utrecht: visiting Düsseldorf first is much shorter
   await page.goto(
     "/?dir=6.9603,50.9375;4.9003,52.3791;6.7735,51.2277;5.1101,52.0894&names=Köln|Amsterdam|Düsseldorf|Utrecht&mode=auto",
@@ -394,21 +405,22 @@ test("optimise stop order puts the nearer stop first", async ({ page }) => {
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
 });
 
-test("reachable within: switches minutes and plans from the place in the shown mode", async ({
-  page,
-}) => {
+test("reachable within: switches minutes and plans from the place in the shown mode", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const isochrones: number[] = [];
   page.on("response", (r) => {
     if (r.url().endsWith("/api/route/isochrone")) isochrones.push(r.status());
   });
   await page.goto("/?reach=6.958300,50.941300&name=K%C3%B6lner%20Dom&mode=bicycle&min=15");
   await expect(page.getByRole("heading", { name: "Reachable in 15 min" })).toBeVisible();
-  await expect.poll(() => isochrones).toContain(200);
+  // Both calculations can outlast Playwright's 5 s default. The app allows 15 s per request.
+  await expect.poll(() => isochrones, { timeout: 20_000 }).toContain(200);
   await expect(page.locator(".reach .status")).toBeHidden({ timeout: 20_000 });
   await page.getByRole("button", { name: "30 min" }).click();
   await expect(page.getByRole("heading", { name: "Reachable in 30 min" })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("min")).toBe("30");
-  await expect.poll(() => isochrones.length).toBeGreaterThan(1);
+  await expect.poll(() => isochrones.length, { timeout: 20_000 }).toBeGreaterThan(1);
   expect(isochrones.every((s) => s === 200)).toBe(true);
 
   await page.getByRole("button", { name: "Directions from here" }).click();
@@ -584,13 +596,17 @@ test("the settings show the Android app version and link to that exact APK", asy
   );
 });
 
-test("the settings keep the Android download when no release is known", async ({ page }) => {
+test("the Android download fits narrow settings when no release is known", async ({ page }) => {
+  await page.setViewportSize({ width: 280, height: 480 });
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"fr"'));
   await page.route("**/api/places/v1/android/release", (route) => route.fulfill({ status: 404 }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Settings" }).click();
-  const link = page.getByRole("link", { name: "Download the app (APK)" });
+  await page.getByRole("button", { name: "Paramètres" }).click();
+  const link = page.getByRole("link", { name: "Télécharger l'application (APK)" });
   await link.scrollIntoViewIfNeeded();
   await expect(link).toBeVisible();
+  const panel = page.locator(".settings-panel");
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   const href = await link.getAttribute("href");
   expect(href).toBe("/api/places/v1/android/latest");
   // the places service sends the browser on to the APK (or GitHub's releases page)
@@ -666,7 +682,7 @@ test("Back from a place along the route returns to the chosen walk", async ({ pa
   await expect(page.locator(".marker.end")).toBeInViewport({ ratio: 1 });
 });
 
-test("fuel along the route can be added as a stop", async ({ page }) => {
+test("fuel along the route can be added as a stop", { tag: "@desktop" }, async ({ page }) => {
   await page.goto(COLOGNE_DUESSELDORF);
   const along = page.getByRole("region", { name: "Along the route" });
   await along.getByRole("button", { name: "Gas stations" }).click({ timeout: 20_000 });
@@ -738,7 +754,9 @@ test("Back from a nearby pharmacy returns to the filtered list at its original c
   await expect(page.getByRole("button", { name: "Settings" })).toBeVisible();
 });
 
-test("typing a chain's name offers all its stores, nearest first (IKEA)", async ({ page }) => {
+test("typing a chain's name offers all its stores, nearest first (IKEA)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // the geocoder's /brand (stubbed: the dev gateway may not pass it on yet)
   const store = (id: number, city: string, lon: number, lat: number) => ({
     type: "Feature",
@@ -909,9 +927,9 @@ test("nearby cuisine searches by name while the radius is still being decided", 
   }
 });
 
-test("natural-language search: modifiers become filters, words OSM can't answer a note", async ({
-  page,
-}) => {
+test("natural-language search: modifiers become filters, words OSM can't answer a note", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await page.goto("/#map=15/50.9413/6.9583");
   const search = page.getByRole("combobox", { name: "Search places and addresses" });
   await search.fill("günstiges Café mit Terrasse jetzt geöffnet");
@@ -933,16 +951,19 @@ test("natural-language search: modifiers become filters, words OSM can't answer 
   await expect(page.getByRole("button", { name: "Outdoor seating", pressed: false })).toBeVisible();
 });
 
-test("natural-language search: a name with a category word stays a name search", async ({
-  page,
-}) => {
+test("natural-language search: a name with a category word stays a name search", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await page.goto("/#map=15/50.9413/6.9583");
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Pizza Hut");
   await expect(page.getByRole("option").first()).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("option", { name: /Nearby/ })).toHaveCount(0);
 });
 
-test("route: send to phone (QR), GPX export and print", async ({ page, devBuild }) => {
+test("route: send to phone (QR), GPX export and print", { tag: "@desktop" }, async ({
+  page,
+  devBuild,
+}) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.addInitScript(() => {
     (window as unknown as { printed: number }).printed = 0;
@@ -969,9 +990,9 @@ test("route: send to phone (QR), GPX export and print", async ({ page, devBuild 
     (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
   );
   await page.getByRole("button", { name: "Print" }).click();
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed))
-    .toBe(1);
+  // Taking the map picture can outlast expect.poll's 5 s under load. Wait in the page
+  // for the print call within the test's timeout, as for the map above.
+  await page.waitForFunction(() => (window as unknown as { printed: number }).printed === 1);
   // the printout has a picture of the map and the turn list, no map controls
   await page.emulateMedia({ media: "print" });
   await expect(page.locator("img.print-map")).toBeVisible();
@@ -1052,7 +1073,9 @@ test("a hike takes mountain paths up to its SAC limit and shows its hardest path
   await expect(page.getByLabel("Hardest paths")).toHaveValue("4");
 });
 
-test("a hike whose limit stops it short of the destination says so", async ({ page }) => {
+test("a hike whose limit stops it short of the destination says so", { tag: "@desktop" }, async ({
+  page,
+}) => {
   // at T1 the paths end ~2 km below the Zugspitzplatt: Valhalla "arrives" there
   await page.goto("/?dir=11.0447,47.4577;10.9853,47.4211&mode=pedestrian&walk=hike&sac=1");
   await expect(page.locator(".route-ends-short")).toContainText(
@@ -1061,7 +1084,9 @@ test("a hike whose limit stops it short of the destination says so", async ({ pa
   );
 });
 
-test("a hike that turns round below its summit stop says so", async ({ page }) => {
+test("a hike that turns round below its summit stop says so", { tag: "@desktop" }, async ({
+  page,
+}) => {
   // there and back: the destination is reached, but the summit (stop 1) is 2 km away
   await page.goto(
     "/?dir=11.0447,47.4577;10.9853,47.4211;11.0447,47.4577&mode=pedestrian&walk=hike&sac=1",
@@ -1084,7 +1109,9 @@ const OUTING =
   "/?dir=10.6630,51.7656;10.6157,51.7991&names=Schierke|Brocken&mode=pedestrian" +
   `&ofrom=9.7409,52.3766&oname=Hannover&at=${nextSaturdayMorning()}`;
 
-test("an outing by public transport plans the way there and back", async ({ page }) => {
+test("an outing by public transport plans the way there and back", { tag: "@desktop" }, async ({
+  page,
+}) => {
   await page.goto(`${OUTING}&outing=transit`);
   const card = page.locator(".outing-card");
   await expect(card.locator(".outing-total")).toContainText("door to door", { timeout: 45_000 });
@@ -1115,7 +1142,9 @@ test("an outing starts from the trip tools and goes by car", async ({ page }) =>
   await expect.poll(() => new URL(page.url()).searchParams.get("outing")).toBeNull();
 });
 
-test("an outing by park and ride asks for a drive on the way there only", async ({ page }) => {
+test("an outing by park and ride asks for a drive on the way there only", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const plans: URL[] = [];
   page.on("request", (r) => {
     if (r.url().includes("/api/transit/v6/plan")) plans.push(new URL(r.url()));
@@ -1133,9 +1162,9 @@ test("an outing by park and ride asks for a drive on the way there only", async 
   await expect.poll(() => plans.slice(before).filter((u) => !drives(u)).length).toBe(2);
 });
 
-test("a summit's card designs a Tour to it and makes it a hike with an Outing", async ({
-  page,
-}) => {
+test("a summit's card designs a Tour to it and makes it a hike with an Outing", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // where Tours to the Brocken start (the transit service's answer, fixed); plans are real
   await page.route("**/api/transit/v1/tour-starts?*", (route) =>
     route.fulfill({
@@ -1166,9 +1195,9 @@ test("a summit's card designs a Tour to it and makes it a hike with an Outing", 
   expect(name).toMatch(/Schierke|Torfhaus/);
 });
 
-test("hikes by train and bus: a Stage of a waymarked route becomes a hike with an Outing", async ({
-  page,
-}) => {
+test("hikes by train and bus: a Stage of a waymarked route becomes a hike with an Outing", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // the Stages the transit service found (fixed: a real answer for Bonn); plans are real
   const stage = {
     route: {
@@ -1277,9 +1306,9 @@ test("a wheelchair walk from a hike's link can still be switched off", async ({ 
   await expect(page.getByLabel("Hardest paths")).toHaveValue("3");
 });
 
-test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)", async ({
-  page,
-}) => {
+test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await page.goto(COLOGNE_DUESSELDORF);
   const zones = page.getByRole("list", { name: "Low-emission zones" });
   await expect(zones).toContainText("Umweltzone Köln", { timeout: 20_000 });
@@ -1325,9 +1354,9 @@ test("charging stations show live availability (NL feed) in the list and on the 
   await expect(card).toContainText("NDW (DOT-NL)");
 });
 
-test("charging stations in Germany show live availability and prices (MobiData BW)", async ({
-  page,
-}) => {
+test("charging stations in Germany show live availability and prices (MobiData BW)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // depends on the places service having an OCPDB snapshot (charging.md#germany-live)
   const probe = await page.request.get("/api/places/v1/charging?bbox=13.36,52.50,13.39,52.52");
   const { fetched } = (await probe.json()) as { fetched?: { ocpdb?: string } };
@@ -1349,7 +1378,9 @@ test("charging stations in Germany show live availability and prices (MobiData B
   if (await price.count()) await expect(price).toContainText(/Without a contract/);
 });
 
-test("charging stations in Belgium show plugs and prices (Eco-Movement)", async ({ page }) => {
+test("charging stations in Belgium show plugs and prices (Eco-Movement)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   // depends on the places service having Eco-Movement's token and one walk of its API
   // (charging.md#belgium)
   const probe = await page.request.get(
@@ -1552,6 +1583,7 @@ const FRA = {
 };
 
 test("an airport is found by its code and lists its terminals (intercepted)", async ({ page }) => {
+  await page.route("**/api/search/brand?*", (route) => route.fulfill({ json: { features: [] } }));
   await page.route("**/api/search/api?*", (route) => {
     const aerodromes = new URL(route.request().url()).searchParams.get("osm_tag");
     const city = {
@@ -1577,11 +1609,15 @@ test("an airport is found by its code and lists its terminals (intercepted)", as
       ]),
     });
   });
+  await page.clock.install({ time: new Date("2026-03-10T12:00:00Z") });
   await page.goto("/");
+  // Hold the 1.2 s deadline for optional results while Playwright delivers the airport.
+  await page.clock.pauseAt(new Date("2026-03-10T12:02:00Z"));
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("FRA");
   const options = page.getByRole("option");
   await expect(options.first()).toContainText("Frankfurt Airport");
   await expect(options.nth(1)).toContainText("Frankfurt am Main");
+  await page.clock.resume();
   await options.first().click();
   const card = page.locator(".place-card");
   await expect(card.getByRole("heading", { name: "Frankfurt Airport" })).toBeVisible();
@@ -2100,9 +2136,15 @@ test("place card shows open reviews, the description and travel guide as plain t
             nickname: "Ann",
             date: "2026-05-01T00:00:00Z",
           },
-          { rating: 75, license: "CC BY 4.0" },
+          { rating: 75, nickname: "Café", license: "CC BY 4.0" },
+          { opinion: "Short queue.", license: "CC BY-SA 4.0" },
+          {
+            opinion: "The café has a terrace.",
+            license: "CC BY 4.0",
+            url: "https://mangrove.reviews/list?signature=terrace",
+          },
         ],
-        count: 2,
+        count: 4,
         average: 75,
         source: "Mangrove Reviews",
         license: "CC BY-SA 4.0, CC BY 4.0",
@@ -2164,6 +2206,27 @@ test("place card shows open reviews, the description and travel guide as plain t
   );
   // screen readers read it as German
   await expect(about.locator('[lang="de"]')).toHaveText(/^Der Kölner Dom/);
+
+  // The fourth review matches, the nickname in the preview doesn't.
+  const search = reviews.getByRole("searchbox", { name: "Search reviews (3)" });
+  await expect(reviews).not.toContainText("terrace");
+  await search.fill("cafe");
+  await expect(reviews.getByRole("listitem")).toHaveCount(1);
+  await expect(first).toContainText("The café has a terrace.");
+  await expect(first.getByRole("link", { name: /Mangrove Reviews/ })).toHaveAttribute(
+    "href",
+    "https://mangrove.reviews/list?signature=terrace",
+  );
+  await expect(first.getByRole("link", { name: "CC BY 4.0" })).toBeVisible();
+  if (process.env.OWM_SHOTS)
+    await reviews.screenshot({
+      path: `${process.env.OWM_SHOTS}/reviews-${test.info().project.name}.png`,
+    });
+  await search.fill("parking");
+  await expect(reviews.getByRole("status")).toHaveText("No matching reviews.");
+  await search.clear();
+  await expect(reviews.getByRole("listitem")).toHaveCount(3);
+  await expect(first).toContainText("<b>Lovely</b> beer");
 });
 
 test("place card asks for photos by the place's name and shows where they come from", async ({
@@ -2426,7 +2489,7 @@ test("live location: the link shows the sharer's position, then the end", async 
   }
 });
 
-test("live location: the nearby list doesn't look around the sharer", async ({
+test("live location: the nearby list doesn't look around the sharer", { tag: "@desktop" }, async ({
   page,
   browser,
   devBuild,
@@ -2701,7 +2764,9 @@ test("navigation from a trip planned elsewhere says it starts from the user's lo
   expect(start?.lon).toBeCloseTo(7.098, 2);
 });
 
-test("navigation keeps its route when a reroute fails, and retries", async ({ page }) => {
+test("navigation keeps its route when a reroute fails, and retries", { tag: "@desktop" }, async ({
+  page,
+}) => {
   test.setTimeout(90_000);
   await page.goto(`${COLOGNE_DUESSELDORF.replace("?", "?simulate=offroute&")}`);
   await page.getByRole("button", { name: "Start", exact: true }).click({ timeout: 20_000 });
@@ -2770,7 +2835,9 @@ const devMapLoaded = (page: Page) =>
     .then(() => true)
     .catch(() => false);
 
-test("a category in a small town looks further than 1 km (Riedlingen)", async ({ page }) => {
+test("a category in a small town looks further than 1 km (Riedlingen)", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await page.goto("/#map=14/48.1554/9.4746");
   await page.getByRole("button", { name: "Supermarkets" }).first().click();
   await expect(page.locator(".result-name").first()).toBeVisible({ timeout: 20_000 });
@@ -2824,6 +2891,77 @@ test("open now: a list of closed shops looks further for an open one (Sunday)", 
   await expect(list).not.toContainText("Closed 1");
   // (one open is fewer than the list wants: on to the cap, as without "open now")
   expect(radii).toEqual(["1", "1", "3", "8", "20"]);
+});
+
+test("nearby at Sunday 3 AM filters pins and rows, survives Back and clears", async ({
+  page,
+  devBuild,
+}) => {
+  await page.clock.setFixedTime(new Date("2026-07-04T10:00:00Z"));
+  const food = (id: number, name: string, kind: string, hours?: string) => ({
+    geometry: { coordinates: [11.57549 + id / 10000, 48.13715] },
+    properties: {
+      osm_type: "N",
+      osm_id: id,
+      osm_key: "amenity",
+      osm_value: kind,
+      name,
+      extra: { opening_hours: hours },
+    },
+  });
+  const lunch = Array.from({ length: 50 }, (_, i) =>
+    food(
+      i + 1,
+      i === 0 ? "1 Lunch" : `Lunch ${i}`,
+      "restaurant",
+      i === 1 ? undefined : "11:00-14:00",
+    ),
+  );
+  await page.route("**/api/search/reverse?*", (route) => {
+    const tags = new URL(route.request().url()).searchParams.getAll("osm_tag");
+    if (!tags.includes("amenity:fast_food")) return route.fallback();
+    const features = tags.includes("amenity:restaurant")
+      ? lunch
+      : [
+          food(51, "Night Kitchen", "fast_food", "Sa 18:00-04:00"),
+          food(52, "Unknown", "fast_food"),
+        ];
+    return route.fulfill({ json: { features } });
+  });
+  await page.goto("/#map=16/48.13715/11.57549");
+  await page.getByRole("button", { name: "Restaurants" }).first().click();
+  const rows = page.locator(".category .result-name");
+  await expect(rows).toHaveCount(49);
+  await page.getByRole("button", { name: "Open at…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Opening hours" });
+  await dialog.getByLabel("Day").selectOption("1");
+  await dialog.getByLabel("Time").selectOption("3");
+  await dialog.getByRole("button", { name: "Done" }).click();
+  const active = page.getByRole("button", { name: /Open Sun.*3:00\s*AM/, pressed: true });
+  await expect(active).toBeVisible();
+  await expect(rows).toHaveText(["Night Kitchen"]);
+  await expect(page.locator(".category .result-open")).toHaveCount(0);
+  if (devBuild)
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const map = (window as unknown as { __owmMap?: import("maplibre-gl").Map }).__owmMap;
+          const source = map?.getSource<import("maplibre-gl").GeoJSONSource>("owm-nearby");
+          const data = await source?.getData();
+          return data?.type === "FeatureCollection"
+            ? data.features.map((f) => f.properties?.name)
+            : [];
+        }),
+      )
+      .toEqual(["Night Kitchen"]);
+  await rows.click();
+  await expect(page.locator(".place-card h2")).toHaveText("Night Kitchen");
+  await page.locator(".search-bar").getByRole("button", { name: "Back" }).click();
+  await expect(rows).toHaveText(["Night Kitchen"]);
+  await active.click();
+  await dialog.getByRole("button", { name: "Clear hours filter" }).click();
+  await expect(rows).toHaveCount(49);
+  await expect(page.getByRole("button", { name: "Open at…", pressed: false })).toBeVisible();
 });
 
 test("nearby list: chips from the results' tags, notable sights first", async ({ page }) => {
@@ -3159,9 +3297,9 @@ test("Arabic: Latin names, numbers and coordinates keep their own direction", as
   expect(box.x + box.width).toBeLessThanOrEqual(panel.x);
 });
 
-test("personal speeds are saved separately for later trips and can be cleared", async ({
-  page,
-}) => {
+test("personal speeds are saved separately for later trips and can be cleared", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const bodies = routeBodies(page);
   const open = async (mode: string) => {
     await page.goto(`/?dir=9.74,52.37;9.74,52.395&mode=${mode}`);

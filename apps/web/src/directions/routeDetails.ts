@@ -144,24 +144,36 @@ export function speedLimitSpans(edges: NonNullable<TraceAttributes["edges"]>, of
 
 type RouteTrace = Pick<Route, "shape" | "costing" | "maneuvers">;
 
-async function speedLimitsOf(route: RouteTrace, signal?: AbortSignal): Promise<SpeedLimitSpan[]> {
+async function speedLimitsOf(
+  route: RouteTrace,
+  signal?: AbortSignal,
+  onLimits?: (limits: SpeedLimitSpan[]) => void,
+): Promise<SpeedLimitSpan[]> {
   const cum = cumulative(route.shape);
-  const parts = await Promise.all(
-    chunkShape(route.shape).map(async ({ start, points }) => {
-      const data = await post<TraceAttributes>(
-        "trace_attributes",
-        {
-          encoded_polyline: encodePolyline(points, 6),
-          shape_match: "walk_or_snap",
-          costing: route.costing,
-          filters: { attributes: ["edge.speed_limit", "edge.length"], action: "include" },
-        },
-        signal,
-      ).catch(() => undefined);
-      return data?.edges ? speedLimitSpans(data.edges, cum[start] ?? 0) : [];
-    }),
+  // Start all lookups together. Read them in route order: matched edges can extend
+  // into the next piece, and speedLimitAt takes the first span in an overlap.
+  const parts = chunkShape(route.shape).map(({ start, points }) =>
+    post<TraceAttributes>(
+      "trace_attributes",
+      {
+        encoded_polyline: encodePolyline(points, 6),
+        shape_match: "walk_or_snap",
+        costing: route.costing,
+        filters: { attributes: ["edge.speed_limit", "edge.length"], action: "include" },
+      },
+      signal,
+    )
+      .then((data) => (data?.edges ? speedLimitSpans(data.edges, cum[start] ?? 0) : []))
+      .catch(() => []),
   );
-  return parts.flat();
+  let limits: SpeedLimitSpan[] = [];
+  for (const part of parts) {
+    const spans = await part;
+    if (!spans.length) continue;
+    limits = limits.concat(spans);
+    if (!signal?.aborted) onLimits?.(limits);
+  }
+  return limits;
 }
 
 interface OsrmTrace {
@@ -227,9 +239,11 @@ async function lanesOf(route: RouteTrace, signal?: AbortSignal): Promise<Map<num
 export async function fetchRouteDetails(
   route: RouteTrace,
   signal?: AbortSignal,
+  /** Each known prefix, while further pieces or the lanes may still be on their way. */
+  onLimits?: (limits: SpeedLimitSpan[]) => void,
 ): Promise<RouteDetails> {
   const [speedLimits, lanes] = await Promise.all([
-    speedLimitsOf(route, signal).catch(() => []),
+    speedLimitsOf(route, signal, onLimits).catch(() => []),
     lanesOf(route, signal).catch(() => new Map<number, Lane[]>()),
   ]);
   return { speedLimits, lanes };

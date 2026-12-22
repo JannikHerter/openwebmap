@@ -4,6 +4,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.live.LiveLink
 import org.openwebmap.app.core.live.parseLiveLink
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.place.OVERTURE_ID
 import org.openwebmap.app.core.place.overtureTagsFrom
 import java.net.URLDecoder
@@ -14,10 +15,15 @@ import java.net.URLDecoder
  * or words to search for. A port of the web app's lib/incoming.ts.
  */
 
+/** Motorized two-wheelers use a vehicle option on the driving tab. */
+enum class NavigationMode(val travelMode: TravelMode) {
+    DRIVE(TravelMode.CAR), BIKE(TravelMode.BIKE), WALK(TravelMode.WALK), TWO_WHEELER(TravelMode.CAR),
+}
+
 sealed interface Incoming {
-    /** `navigate`: the sender asked for directions there, not just to see it. */
-    data class Spot(val lngLat: LngLat, val name: String? = null, val navigate: Boolean = false) : Incoming
-    data class Query(val query: String, val navigate: Boolean = false) : Incoming
+    /** A navigation mode asks for directions. Without one, show the place or search results. */
+    data class Spot(val lngLat: LngLat, val name: String? = null, val navigation: NavigationMode? = null) : Incoming
+    data class Query(val query: String, val navigation: NavigationMode? = null) : Incoming
 
     /** Someone's live location (`<server>/?live=…#k=…`); `link` null: a link of another server. */
     data class Live(val link: LiveLink?) : Incoming
@@ -190,14 +196,21 @@ private val NAVIGATION = Regex("^google\\.navigation:(.*)$", RegexOption.IGNORE_
 /** `google.navigation:q=52.37,4.89`, `google.navigation:q=Damrak+1+Amsterdam&mode=d`. */
 fun parseNavigationUri(uri: String): Incoming? {
     val m = NAVIGATION.find(uri.trim()) ?: return null
-    val q = queryParams(m.groupValues[1].removePrefix("//").removePrefix("?"))["q"]?.trim().orEmpty()
+    val params = queryParams(m.groupValues[1].removePrefix("//").removePrefix("?"))
+    val q = params["q"]?.trim().orEmpty()
     if (q.isEmpty()) return null
+    val mode = when (params["mode"]) {
+        "b" -> NavigationMode.BIKE
+        "w" -> NavigationMode.WALK
+        "l" -> NavigationMode.TWO_WHEELER
+        else -> NavigationMode.DRIVE // "d" is the default, also for unknown values
+    }
     LABELLED.find(q)?.let { l ->
         latLon(l.groupValues[1], l.groupValues[2])?.let { at ->
-            return Incoming.Spot(at, l.groupValues[3].trim().take(MAX_NAME).ifEmpty { null }, navigate = true)
+            return Incoming.Spot(at, l.groupValues[3].trim().take(MAX_NAME).ifEmpty { null }, mode)
         }
     }
-    return Incoming.Query(q.take(200), navigate = true)
+    return Incoming.Query(q.take(200), mode)
 }
 
 private val PLACE_IN_PATH = Regex("!3d(-?\\d+\\.\\d+)!4d(-?\\d+\\.\\d+)")

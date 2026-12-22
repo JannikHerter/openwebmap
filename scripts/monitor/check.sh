@@ -42,6 +42,11 @@ check_transit() { get --max-time 30 "$BASE/api/transit/v6/plan?fromPlace=$FROM&t
 check_places() { get "$BASE/api/places/health" | grep -q '"ok":true' && echo "ok"; }
 # the basemap, and the road shields' tiles built from it (without them the web map has none)
 check_tiles() {
+  local zones="$ROOT/data/tiles/lez.geojson"
+  # an old script replaced the zones, but the gateway sends most clients the copy
+  if [[ -f $zones.br && $zones.br -ot $zones ]]; then
+    echo "lez.geojson.br is older than lez.geojson: delete it" && return 1
+  fi
   [[ "$(get -r 0-6 "$BASE/tiles/basemap.pmtiles")" == PMTiles ]] &&
     [[ "$(get -r 0-6 "$BASE/tiles/shields.pmtiles")" == PMTiles ]] && echo "ok"
 }

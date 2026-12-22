@@ -142,6 +142,16 @@ Prices and the reasoning behind this are in `research/2026-11-hosting-costs.md` 
   the 24-month price) or netcup VPS Lite 4 (32 GB, tight, €25.93). Hetzner's 64 GB
   dedicated EX44/AX41 (€59) are no longer offered; the cheapest now is the AX42 at
   **€99 / month + €49 setup** (server auction from ~€87, no setup fee).
+- **Speed of the cores**: a long bike or walking search is seconds of work for one core
+  (Valhalla has no road hierarchy for either, so it looks at millions of roads), and the VPS's
+  shared cores are slow at it. One request at a time on 2026-12-21: Basel–Frankfurt by bike
+  (294 km in a straight line, a ride of 347 km) took 14.6 s on openwebmap.org and 4.3 s on a
+  desktop (Core i5-12400F), Hamburg–Berlin 7.2–9.9 s and 2.1–2.5 s, a walk Basel–Frankfurt
+  5.5 s and 1.3 s. The time is Valhalla computing: no disk reads, no steal, no throttling, and
+  memory to spare. A plain loop takes 2.2 times as long on the box as on the desktop, and a
+  read from memory outside the cache 3.2 times. So more threads or memory don't shorten such
+  a search, only faster cores would _(not tried on another server)_. The apps give a bike or
+  walking search over 100 km 45 s instead of 15 s (`architecture.md`, "A far ride or walk gets more time").
 - **Whole planet** later: Valhalla ≈ 100 GB disk; the geocoder ~36 GB index with little RAM
   (a few hundred MB of process, the rest page cache; extrapolated in
   `architecture.md#geocoding-appsgeocoder`) instead of Photon's 95 GB and 64–128 GB RAM.
@@ -254,8 +264,9 @@ in the `caddy-data` volume: keep it across updates. Plain HTTP stays on `127.0.0
 which the data scripts' health checks use. This matters for speed, not only for the padlock:
 a map view is dozens of small tile requests at once, which browsers send six at a time over
 HTTP/1.1; and geolocation, the service worker (offline maps) and live-location encryption
-only work on HTTPS pages at all. Checked with Caddy's own CA for `localhost`
-(`scripts/ci/smoke-gateway.sh`), not yet with a real name and Let's Encrypt. Behind
+only work on HTTPS pages at all. If a proxy of your own terminates TLS, turn on HTTP/2 there:
+besides the tiles, watching a live location keeps one request open. Checked with Caddy's own
+CA for `localhost` (`scripts/ci/smoke-gateway.sh`), not yet with a real name and Let's Encrypt. Behind
 Cloudflare leave `OWM_SITE` unset: Cloudflare terminates TLS and reaches the gateway on
 `:8080` (compose binds that port to 127.0.0.1, so e.g. through a Cloudflare Tunnel).
 Shared place links' previews in messengers name the site with absolute URLs, taken from the
@@ -437,7 +448,7 @@ after 2 min; no manual step (Docker and the containers start by themselves:
 Our own services and the web app reach the box as **images that CI built**, not as builds
 on the box (which would compile Rust and bundle the app next to the running services).
 
-- **What CI does** (`.github/workflows/ci.yml`, job `images`): for every commit on main that
+- **What CI does** (`.github/workflows/ci.yml`, job `publish-images`): for every commit on main that
   passed the checks, `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
   `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla
   memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
@@ -648,7 +659,7 @@ scripts/data/monthly-update.sh owm@62.83.174.116
 ```
 
 1. `remote-build.sh local` ([below](#building-on-your-own-machine)) with `STEPS="download
-   tiles terrain overture search routing overlays"`: the box starts downloading the basemap, the
+   tiles terrain overture worship search routing overlays"`: the box starts downloading the basemap, the
    world overview and the terrain (the `tiles` phase, [below](#the-tiles-phase)) and
    building the search index (the `search` phase, [below](#the-search-phase)) while this
    machine builds the rest (~12 GB RAM at the peak with Valhalla's default tile cache, the
@@ -680,7 +691,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Data | How often | How |
 |---|---|---|
 | Traffic | continuous | traffic service |
-| Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh` (with `remote-build.sh` on the serve host itself: [the tiles phase](#the-tiles-phase)), `build-overture.sh` (the Overture places OSM lacks, for the overlays and search: [overture-places.md](data-sources/overture-places.md)), `build-overlays.sh`, `build-transit-lines.sh` (they need the OSM extract) |
+| Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh` (with `remote-build.sh` on the serve host itself: [the tiles phase](#the-tiles-phase)), `build-overture.sh` (the Overture places OSM lacks, for the overlays and search: [overture-places.md](data-sources/overture-places.md)), `build-worship-names.sh` (names for churches without one: [worship-names.md](data-sources/worship-names.md)), `build-overlays.sh`, `build-transit-lines.sh` (they need the OSM extract) |
 | Venue outlines ("At this place" on the card) | with the OSM extract | `scripts/data/build-venues.sh` (~4 min, `data/geocoder/venues.geojsonl`, restarts the geocoder; without it the cards just have no such section). A box without `region.osm.pbf` (the first copy above left it out) gets the file by rsync from a dev machine, or runs `scripts/data/download.sh osm` first |
 | Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
@@ -963,7 +974,7 @@ scripts/data/hcloud-build-server.sh delete
    renames is repaired on the next run.
 
 The build host needs Docker with compose, rsync (with `rrsync`, part of rsync ≥ 3.2.4),
-python3 and Node ≥ 24, ~32 GB RAM and ~150 GB disk for DE, NL, BE and LU (AT, CH and LI add about a fifth); it must be
+python3 and Node ≥ 24.2, ~32 GB RAM and ~150 GB disk for DE, NL, BE and LU (AT, CH and LI add about a fifth); it must be
 reachable from the serve host over ssh (except with `local`, below). With `TILES_ON=serve`
 the serve host also needs python3, curl and `data/bin/pmtiles` (downloaded from GitHub if
 missing). **Disk on the serve host:** live data ~35–50 GB
@@ -1050,8 +1061,9 @@ home machine then neither downloads the dumps nor builds the index, and its peak
   numbers only.
 - **No Node on the box:** `download-addresses.sh` runs in a `node:24-bookworm` container
   (Node, curl and unzip; `ADDRESSES_IMAGE`), as the user that owns the data, within 3 GB
-  (Node's heap 2.5 GB: the converter keeps a set of the addresses it has seen). A register
-  that fails keeps its previous conversion on the box; when it has none, the job fails
+  with a 2.5 GB Node heap. The converter keeps duplicate keys in a temporary SQLite
+  database under `data/addresses`. A register that fails keeps its previous conversion
+  on the box. When it has none, the job fails
   before the import and the live index stays, for the same reason as above: the index would
   be staged without that register's house numbers and pass the swap's check (2026-12-11:
   Berlin's, [addresses.md](data-sources/addresses.md#production)).

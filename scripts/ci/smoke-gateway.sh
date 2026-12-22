@@ -9,7 +9,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 EMPTY="$(mktemp -d)"
 NAME="owm-gateway-smoke-$$"
 trap 'docker rm -f "$NAME" "$NAME-tls" "$NAME-files" >/dev/null 2>&1 || true; rm -rf "$EMPTY"' EXIT
-mkdir "$EMPTY/none"
+mkdir -p "$EMPTY/none" "$EMPTY/tiles/junctions"
+echo '{}' >"$EMPTY/tiles/junctions/cycling-10-104.json"
 if [[ -n "${GATEWAY_IMAGE:-}" ]]; then
   # the image's own Caddyfile and app; its files are copied out to compare the answers with
   IMAGE="$GATEWAY_IMAGE"
@@ -23,6 +24,9 @@ else
   site=(-v "$ROOT/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$DIST:/srv/web:ro")
 fi
 [[ -f "$DIST/index.html" ]] || { echo "build the web app first" >&2; exit 1; }
+# any file with its Brotli copy will do for the zones
+cp "$DIST/index.html" "$EMPTY/tiles/lez.geojson"
+cp "$DIST/index.html.br" "$EMPTY/tiles/lez.geojson.br"
 
 # On cold runners Docker Hub sometimes rejects the Caddy pull (429 or authentication
 # required). Try the same Docker Official Image on ECR Public only if the pull fails,
@@ -36,7 +40,7 @@ fi
 # host ports from Docker (free ones): runs from other worktrees at the same time don't collide
 docker run -d --name "$NAME" -p 127.0.0.1::8080 \
   -e TRAFFIC_UPSTREAM=127.0.0.1:1 "${site[@]}" \
-  -v "$EMPTY/none:/srv/tiles:ro" -v "$EMPTY/none:/srv/map-assets:ro" \
+  -v "$EMPTY/tiles:/srv/tiles:ro" -v "$EMPTY/none:/srv/map-assets:ro" \
   "$IMAGE" >/dev/null
 host_port() { docker port "$1" "$2/tcp" | head -1 | sed 's/.*://'; } # container, its port
 HTTP="127.0.0.1:$(host_port "$NAME" 8080)"
@@ -105,6 +109,15 @@ else
 fi
 code="$(curl -s -o /dev/null -w '%{http_code}' http://$HTTP/map-sprites/nope.json)"
 [[ "$code" == "404" ]] && echo "ok   /map-sprites/nope.json -> 404" || { echo "FAIL /map-sprites/nope.json -> $code"; fail=1; }
+# map data is cached for a day, but a junction cell that isn't there only for minutes: the
+# next data build may add it
+tile_cache() { # url path, expected status and Cache-Control
+  local got
+  got="$(curl -s -o /dev/null -w '%{http_code} %header{cache-control}' "http://$HTTP$1")"
+  if [[ "$got" == "$2" ]]; then echo "ok   $1 -> $got"; else echo "FAIL $1 -> $got, not $2"; fail=1; fi
+}
+tile_cache /tiles/junctions/cycling-10-104.json "200 public, max-age=86400"
+tile_cache /tiles/junctions/cycling-10-105.json "404 public, max-age=300"
 # the build's Brotli copies go to browsers that take them, byte for byte the same file;
 # others still get the file (compressed by the gateway or not)
 brotli_check() { # url path, file
@@ -126,6 +139,16 @@ largest="$(find "$DIST/assets" -name '*.js' -printf '%s %f\n' | sort -n | tail -
 [[ -f "$DIST/assets/$largest.br" ]] || { echo "FAIL no Brotli copy of $largest in the build"; fail=1; }
 brotli_check "/assets/$largest" "$DIST/assets/$largest"
 brotli_check / "$DIST/index.html"
+brotli_check /tiles/lez.geojson "$EMPTY/tiles/lez.geojson"
+tile_cache /tiles/lez.geojson "200 public, max-age=86400"
+# zones from before the copy existed
+rm "$EMPTY/tiles/lez.geojson.br"
+if curl -s --compressed -H 'Accept-Encoding: br, gzip' "http://$HTTP/tiles/lez.geojson" |
+  cmp -s - "$EMPTY/tiles/lez.geojson"; then
+  echo "ok   /tiles/lez.geojson without a Brotli copy"
+else
+  echo "FAIL /tiles/lez.geojson without a Brotli copy"; fail=1
+fi
 # TLS mode (infra/compose.tls.yml): with a host name the same site answers on 443 over
 # HTTP/2, port 80 redirects there and plain :8080 stays. "localhost" gets a certificate from
 # Caddy's own CA (no ACME), hence -k.

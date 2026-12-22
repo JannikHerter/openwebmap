@@ -95,22 +95,37 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   `use_hills` 0 changed no test trip. The answers are unnamed alternatives with "via"
   labels, as Google shows them, not "quietest" or "flattest": nothing checks that one is. In a
   wheelchair an answer over steps or an escalator is dropped, and none are asked when the
-  best route keeps steps it couldn't go round. The "fastest" badge goes to the quickest
-  route shown, not to the router's first (Android Auto's car list still badges the first). The
-  Android app does the same (`core/api/Alternatives.kt`).
+  best route keeps steps it couldn't go round. For driving, the web app, Android and Android
+  Auto mark the fastest and shortest routes shown. The fastest is preselected using the
+  final estimates, including the driver's motorway speed. Ties use the other measure,
+  then router order. The list keeps that order because only the router's first route has
+  a traffic comparison. A later update to the road labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
   line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
-  takes 0.3 to 12 s for it, and opening the tab then uses that answer, or joins the search while
-  it runs (`sharedSearch.ts`, `fetchModeDuration`). The answer is at most a minute old and gone
-  after a refresh or any change to the trip. Not for nearer trips (the search takes about 0.1 s,
-  and the larger answer would cost every trip across town data), not on foot (with alternatives
-  the search takes up to four times as long, and the tab's time with it), not while a walk or a
-  train connection is shown (the larger answer could arrive before theirs on a slow
-  connection), and not when the browser saves data or says the connection is slow (the tab's
-  time would come a second later).
+  takes 0.3 to 16 s for it, and opening the tab then uses that answer, or joins the search while
+  it runs (`sharedSearch.ts`, `fetchModeDuration`). The answer stays as long as the tab shows
+  its time, also when the car's options or the departure change: neither the time nor live
+  traffic and closures change a ride. It is gone after a refresh or a change to the stops, and a
+  change to the bike's options asks for time and route anew. Not for nearer trips (the search
+  takes about 0.1 s, and the larger answer would cost every trip across town data), not on foot
+  (with alternatives the search takes up to four times as long, and the tab's time with it),
+  not when it would start while a walk or a train connection is shown (the larger answer could
+  arrive before theirs on a slow connection), and not when the browser saves data or says the
+  connection is slow (the tab's time would come a second later). A search that is already
+  running goes on when another tab opens: starting over would delay the time by what it has
+  done so far. A time found while a walk or train was shown isn't asked for again in full
+  under the car tab: that would be a second search on every such trip.
+- **A far ride or walk gets more time.** A bike or walking search over 100 km in a straight
+  line may take 45 s instead of the 15 s other routes have: the opened route, a tab's or place
+  card's time and the extra alternatives alike (`routeTimeoutMs` in `valhalla.ts`; Android marks the
+  request with `SlowSearch`, and `OkHttpApi` sends it with that deadline for the call and for
+  the read, whose 10 s ended every route that took longer). Alone on openwebmap.org a ride near
+  the router's limit of 300 km needs 13 to 16 s, and longer while others search (`hosting.md`,
+  "Speed of the cores"), so 15 s ended it with "Try again" or left the Bike tab without its
+  time. Nearer trips and all car routes keep 15 s, so a lost connection shows as soon as ever.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
   the responses into the app's own model; `TransitPanel` shows itineraries (lines in their
@@ -162,6 +177,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
+  Manual saves default to Wi-Fi only. The browser has to report Wi-Fi without Data Saver
+  or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
+  connection. A change that disallows the download cancels the save and removes its
+  partial cache. Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can
@@ -343,6 +362,10 @@ are Nominatim's:
 - The shops, doctors and offices only Overture Maps knows (ADR 0020,
   `docs/data-sources/overture-places.md`) are dump lines too, without an OSM id, from
   `scripts/data/build-overture.sh`; their `overture:source` tag names the source on the card.
+- Churches OSM has no name for take the one Wikidata or a monument list has
+  (`docs/data-sources/worship-names.md`): `geocoder build --names` names them, and adds the ones
+  the dumps leave out for having neither a name nor an address, with the town of the nearest
+  place in the dump.
 - A house number of a named place or of an unnamed shop (a café with an address) points to
   that place's document instead of carrying its own OSM id: an address search returns the
   café, once, as Photon does.

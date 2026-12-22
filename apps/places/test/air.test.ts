@@ -8,6 +8,7 @@ import {
   parseAirQuality,
   parseStations,
 } from "../src/air/uba.ts";
+import { createApp } from "../src/server.ts";
 
 // trimmed from the real v4 responses (2026-11-24)
 const stations = {
@@ -211,7 +212,6 @@ describe("IRCEL-CELINE (Belgium)", () => {
 
 describe("GET /v1/air/stations", () => {
   it("joins the stations of every country, cacheable for ten minutes", async () => {
-    const { createApp } = await import("../src/server.ts");
     const station = (id: string, source: string) => ({
       id,
       name: id,

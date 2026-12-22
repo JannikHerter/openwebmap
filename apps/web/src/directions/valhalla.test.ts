@@ -9,12 +9,14 @@ import {
   DEFAULT_ROUTE_OPTIONS,
   distinctVia,
   fetchModeDuration,
+  fetchPlaceDuration,
   fetchRoutes,
   forgetTabRide,
   pickVia,
   type Route,
   type RouteOptions,
   routeLimitM,
+  routeTimeoutMs,
   smoothHeights,
   type TravelMode,
   valhallaDateTime,
@@ -632,6 +634,7 @@ describe("opening the Bike tab after its time", () => {
     expect(await time()).toBe(trip.summary.time);
     const opened = await open(fromKey as RouteOptions);
     expect(sent).toHaveLength(1);
+    forgetTabRide();
     const asked = await open();
     expect(sent).toHaveLength(2);
     // the very same question, so the same answer
@@ -656,15 +659,13 @@ describe("opening the Bike tab after its time", () => {
     expect(none.sent).toHaveLength(1);
   });
 
-  it.each(["refreshed or changed trip", "other bike", "over a minute old", "rerouting"])(
+  it.each(["refreshed or changed trip", "other bike", "rerouting"])(
     "asks again: %s",
     async (why) => {
-      vi.useFakeTimers({ toFake: ["Date"] });
       const { sent, release } = router();
       release();
       await time();
       if (why === "refreshed or changed trip") forgetTabRide();
-      if (why === "over a minute old") vi.setSystemTime(Date.now() + 60_000);
       await open(
         { ...DEFAULT_ROUTE_OPTIONS, ...(why === "other bike" && { bikeType: "road" }) },
         why !== "rerouting",
@@ -673,28 +674,26 @@ describe("opening the Bike tab after its time", () => {
     },
   );
 
-  it("counts the minute from the search, not from opening the tab", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
-    const complete = structuredClone(trip) as typeof trip;
-    for (const leg of complete.legs) {
-      Object.assign(leg, { elevation: [42, 48, 45] });
-      for (const m of leg.maneuvers) Object.assign(m, { instruction: "Turn" });
-    }
-    vi.stubGlobal("fetch", async (input: string) =>
-      Response.json(
-        input.endsWith("/route")
-          ? { trip: complete, alternates: [{ trip: complete }] }
-          : { edges: [{ names: ["Canal"], length: complete.summary.length }] },
-      ),
-    );
+  it("keeps the ride as long as its time: later, after a change for the car, opened again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { sent, release } = router();
+    release();
     await time();
-    vi.setSystemTime(1_040_000);
-    const onReusable = vi.fn();
-    await fetchRoutes([cologne, bonn], "bicycle", DEFAULT_ROUTE_OPTIONS, undefined, undefined, {
-      openTab: true,
-      onReusable,
-    });
-    expect(onReusable).toHaveBeenCalledWith(expect.any(Array), 1_000_000);
+    vi.setSystemTime(Date.now() + 3_600_000);
+    const first = await open();
+    const forCar = { avoidTolls: true, avoidHighways: true, eco: true, vehicle: "truck" } as const;
+    expect(await open({ ...DEFAULT_ROUTE_OPTIONS, ...forCar })).toEqual(first);
+    expect(sent).toHaveLength(1);
+  });
+
+  // A ride that depends on the time or on live traffic could get old while its tab shows it.
+  it("asks for a ride without anything live", async () => {
+    const { sent, release } = router();
+    release();
+    await time();
+    const body = JSON.parse(sent[0] as string);
+    expect(body).not.toHaveProperty("date_time");
+    expect(body.costing_options.bicycle).not.toHaveProperty("speed_types");
   });
 
   it.each([
@@ -762,6 +761,17 @@ describe("fetchRoutes: wheelchair alternatives", () => {
       undefined,
       { findMore: true },
     );
+
+  it("only quotes a step-free trip reaching the place for a wheelchair", async () => {
+    const options = { ...DEFAULT_ROUTE_OPTIONS, wheelchair: true };
+    const time = (end = to) =>
+      fetchPlaceDuration(from, end, "pedestrian", options, new AbortController().signal);
+    answer(muenster.trip);
+    expect(await time()).toBe(muenster.trip.summary.time);
+    expect(await time([to[0] + 0.02, to[1]])).toBeNull();
+    answer(stepped(muenster.trip));
+    expect(await time()).toBeNull();
+  });
 
   it("drops alternatives over steps, and answers that can't be read leave the others", async () => {
     const bodies = answer(muenster.trip);
@@ -835,6 +845,77 @@ describe("fetchModeDuration: the router's distance limits", () => {
   });
 });
 
+describe("the deadline of a far ride or walk", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    forgetTabRide();
+  });
+  const stuttgart: [number, number] = [9.1829, 48.7758];
+  // 150 km and 11 km in a straight line
+  const frankfurt: [number, number] = [8.6821, 50.1109];
+  const esslingen: [number, number] = [9.3108, 48.7395];
+  /** Answers every request; returns the deadline each route request was sent with, by costing. */
+  function router() {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const deadlines: Array<[string, number | undefined]> = [];
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (!input.endsWith("/route")) return new Response(null, { status: 503 });
+      const { costing } = JSON.parse(init.body as string) as { costing: string };
+      // the request's deadline is made right before it is sent
+      deadlines.push([costing, timeout.mock.calls.at(-1)?.[0]]);
+      return Response.json({ trip: recorded.trip, alternates: [{ trip: recorded.trip }] });
+    });
+    return deadlines;
+  }
+  const times = (to: [number, number]) =>
+    Promise.all(
+      (["auto", "bicycle", "pedestrian"] as const).map((mode) =>
+        fetchModeDuration(
+          [stuttgart, to],
+          mode,
+          DEFAULT_ROUTE_OPTIONS,
+          undefined,
+          undefined,
+          "auto",
+        ),
+      ),
+    );
+
+  it("gives the tabs' times of a far trip 45 s by bike and on foot, 15 s by car", async () => {
+    const deadlines = router();
+    expect(await times(frankfurt)).toEqual(Array(3).fill(recorded.trip.summary.time));
+    expect(deadlines.sort()).toEqual([
+      ["auto", 15_000],
+      ["bicycle", 45_000],
+      ["pedestrian", 45_000],
+    ]);
+  });
+
+  it("gives the opened route of a far ride 45 s", async () => {
+    const deadlines = router();
+    await fetchRoutes([stuttgart, frankfurt], "bicycle", DEFAULT_ROUTE_OPTIONS);
+    expect(deadlines).toEqual([["bicycle", 45_000]]);
+  });
+
+  it("keeps 15 s for a trip nearby, so a lost connection shows soon", async () => {
+    const deadlines = router();
+    await times(esslingen);
+    await fetchRoutes([stuttgart, esslingen], "pedestrian", DEFAULT_ROUTE_OPTIONS);
+    expect(new Set(deadlines.map(([, ms]) => ms))).toEqual(new Set([15_000]));
+    expect(deadlines).toHaveLength(4);
+  });
+
+  it("starts at 100 km in a straight line", () => {
+    // one degree of latitude is 111 km
+    const north = (deg: number): [number, number][] => [stuttgart, [9.1829, 48.7758 + deg]];
+    expect(routeTimeoutMs("bicycle", north(0.89))).toBe(15_000);
+    expect(routeTimeoutMs("bicycle", north(0.91))).toBe(45_000);
+    expect(routeTimeoutMs("pedestrian", north(0.91))).toBe(45_000);
+    expect(routeTimeoutMs("auto", north(5))).toBe(15_000);
+  });
+});
+
 describe("fetchRoutes: no path to a stop", () => {
   afterEach(() => vi.unstubAllGlobals());
   // Berlin Hbf snaps to its car park (2 m high) and a closed forecourt: no way out for a truck
@@ -891,6 +972,14 @@ describe("fetchRoutes: no path to a stop", () => {
       },
     ],
   };
+
+  it("doesn't quote a place time by moving the truck stop or ignoring restrictions", async () => {
+    const asked = answer((r) => r.nearby.length > 0 || !!r.through || !r.timed);
+    await expect(
+      fetchPlaceDuration(berlinHbf, potsdamHbf, "auto", truck, new AbortController().signal),
+    ).rejects.toMatchObject({ noRoute: true });
+    expect(asked).toEqual([{ timed: true, nearby: [] }]);
+  });
 
   it("a truck starts and ends on a road nearby it may use", async () => {
     const asked = answer((r) => r.nearby.length === 2);

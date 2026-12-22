@@ -4,7 +4,7 @@ import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
 import { distanceM, type LngLat } from "./lib/geo.ts";
 import { t } from "./lib/i18n.ts";
-import { incomingFromSearch } from "./lib/incoming.ts";
+import { incomingFromSearch, parseNavigationUri } from "./lib/incoming.ts";
 import { lazyNamed } from "./lib/lazy.ts";
 import { useStored } from "./lib/storage.ts";
 import {
@@ -29,7 +29,7 @@ import { SharedListMarkers } from "./place/SharedList.tsx";
 import { groupByList, useSaved } from "./place/saved.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
-import { type AppState, initialState, useAppState, useDispatch } from "./state.tsx";
+import { type AppState, initialState, labelPending, useAppState, useDispatch } from "./state.tsx";
 import { StreetPhotosLayer } from "./street/StreetPhotosLayer.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
@@ -98,7 +98,11 @@ function UrlSync() {
   const dispatch = useDispatch();
   const lastPage = useRef<string | undefined>(undefined);
   const lastPlace = useRef<LngLat | undefined>(undefined);
-  const pending = state.view === "place" && !!state.pendingLabel;
+  const pending = labelPending(state);
+  /** The newest entry is a copy of the page under a tapped town's name (below). */
+  const onCopy = useRef(false);
+  /** The map's `#map=` when that copy was given up: its popstate is still to come. */
+  const leftCopy = useRef<string | undefined>(undefined);
 
   // a title per page, so history entries and tabs say what they are
   const title =
@@ -118,10 +122,23 @@ function UrlSync() {
           : "";
   // The card's Back button needs its history entry as soon as the card is visible.
   useLayoutEffect(() => {
-    // Only the ranked result (or the final fallback) belongs in history.
-    if (pending) return;
+    // Only the ranked result (or the final fallback) belongs in history. Until then the page
+    // under the name gets a second entry: Back leaves that one and stays on the page.
+    if (pending) {
+      if (!onCopy.current) window.history.pushState(window.history.state, "");
+      onCopy.current = true;
+      return;
+    }
     const url = urlFromState(state);
     const page = pageKey(state);
+    const replacesCopy = onCopy.current;
+    onCopy.current = false;
+    if (replacesCopy && lastPage.current === page) {
+      // Dismissed in the app: history is as before the tap again.
+      leftCopy.current = window.location.hash;
+      window.history.back();
+      return;
+    }
     const entry = { owm: snapshotOf(state) };
     // A map POI opens at once under a provisional id and is replaced by its search entry
     // (OSM id, address, hours) a moment later: the same place, so the same history entry.
@@ -131,7 +148,8 @@ function UrlSync() {
       state.place !== undefined &&
       lastPlace.current !== undefined &&
       distanceM(lastPlace.current, state.place.lngLat) < 60;
-    if (lastPage.current !== undefined && lastPage.current !== page && !sameSpot) {
+    const newPage = lastPage.current !== undefined && lastPage.current !== page;
+    if (newPage && !sameSpot && !replacesCopy) {
       window.history.pushState(entry, "", url);
     } else {
       window.history.replaceState(entry, "", url);
@@ -146,6 +164,13 @@ function UrlSync() {
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
+      if (leftCopy.current !== undefined) {
+        // The app shows this page already. Keep the map where it was moved to meanwhile.
+        window.history.replaceState(e.state, "", leftCopy.current || window.location.href);
+        leftCopy.current = undefined;
+        return;
+      }
+      onCopy.current = false;
       const snapshot = (e.state as { owm?: HistorySnapshot } | null)?.owm;
       const restored = snapshot ?? snapshotOf(stateFromUrl(window.location.search));
       lastPage.current = pageKey({ ...initialState, ...restored } as AppState);
@@ -205,7 +230,15 @@ function SearchBar() {
   }, [view, closePlace]);
 
   return (
-    <div className="search-bar">
+    <div
+      className="search-bar"
+      onPaste={(event) => {
+        const link = parseNavigationUri(event.clipboardData.getData("text/plain"));
+        if (!link) return;
+        event.preventDefault();
+        dispatch({ type: "openNavigation", link });
+      }}
+    >
       <PlaceInput
         value={value}
         // Toggling a category changes the selection within the same history entry.

@@ -213,6 +213,7 @@ export function OutingCard({
       controller.signal,
     )
       .then((p) => {
+        if (controller.signal.aborted) return;
         setPlan(p);
         setStatus("done");
       })

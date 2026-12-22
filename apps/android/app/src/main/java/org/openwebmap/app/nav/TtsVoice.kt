@@ -50,7 +50,13 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
 
     override val isSpeaking: Boolean get() = speaking.get() > 0
 
-    /** The engine starts with the first instruction and is released when navigation ends. */
+    /** In alerts only the first report may be miles away. Check for an offline voice now,
+     * without speaking or requesting audio focus, so the driver sees any warning in time. */
+    fun prepare() {
+        val engine = engine()
+        if (ready) checkVoice(engine)
+    }
+
     private fun engine(): TextToSpeech {
         tts?.let { return it }
         val created = TextToSpeech(context.applicationContext) { status ->
@@ -58,6 +64,7 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
             if (ready) {
                 tts?.setAudioAttributes(attributes)
                 tts?.setOnUtteranceProgressListener(listener)
+                tts?.let(::checkVoice)
                 val queued = ArrayList(pending)
                 pending.clear()
                 for ((text, interrupt) in queued) speak(text, interrupt)
@@ -114,6 +121,15 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
         return local != null && engine.setVoice(local) == TextToSpeech.SUCCESS
     }
 
+    private fun checkVoice(engine: TextToSpeech) {
+        val tag = locale()
+        if (tag != spokenLocale) {
+            spokenLocale = tag
+            usable = chooseVoice(engine, tag)
+            _unavailable.value = !usable
+        }
+    }
+
     override fun speak(text: String, interrupt: Boolean) {
         val engine = engine()
         if (!ready) {
@@ -122,12 +138,7 @@ class TtsVoice(private val context: Context, private val locale: () -> String) :
             pending += text to interrupt
             return
         }
-        val tag = locale()
-        if (tag != spokenLocale) {
-            spokenLocale = tag
-            usable = chooseVoice(engine, tag)
-            _unavailable.value = !usable
-        }
+        checkVoice(engine)
         if (!usable) return
         audio.requestAudioFocus(focus)
         speaking.incrementAndGet()
