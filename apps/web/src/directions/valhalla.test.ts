@@ -16,6 +16,7 @@ import {
   type Route,
   type RouteOptions,
   routeLimitM,
+  routeTimeoutMs,
   smoothHeights,
   type TravelMode,
   valhallaDateTime,
@@ -934,6 +935,77 @@ describe("fetchModeDuration: the router's distance limits", () => {
     expect(routeLimitM("bicycle", o)).toBe(300_000);
     expect(routeLimitM("auto", o)).toBe(1_500_000);
     expect(routeLimitM("auto", { ...o, vehicle: "scooter" })).toBe(300_000);
+  });
+});
+
+describe("the deadline of a far ride or walk", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    forgetTabRide();
+  });
+  const stuttgart: [number, number] = [9.1829, 48.7758];
+  // 150 km and 11 km in a straight line
+  const frankfurt: [number, number] = [8.6821, 50.1109];
+  const esslingen: [number, number] = [9.3108, 48.7395];
+  /** Answers every request; returns the deadline each route request was sent with, by costing. */
+  function router() {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const deadlines: Array<[string, number | undefined]> = [];
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (!input.endsWith("/route")) return new Response(null, { status: 503 });
+      const { costing } = JSON.parse(init.body as string) as { costing: string };
+      // the request's deadline is made right before it is sent
+      deadlines.push([costing, timeout.mock.calls.at(-1)?.[0]]);
+      return Response.json({ trip: recorded.trip, alternates: [{ trip: recorded.trip }] });
+    });
+    return deadlines;
+  }
+  const times = (to: [number, number]) =>
+    Promise.all(
+      (["auto", "bicycle", "pedestrian"] as const).map((mode) =>
+        fetchModeDuration(
+          [stuttgart, to],
+          mode,
+          DEFAULT_ROUTE_OPTIONS,
+          undefined,
+          undefined,
+          "auto",
+        ),
+      ),
+    );
+
+  it("gives the tabs' times of a far trip 45 s by bike and on foot, 15 s by car", async () => {
+    const deadlines = router();
+    expect(await times(frankfurt)).toEqual(Array(3).fill(recorded.trip.summary.time));
+    expect(deadlines.sort()).toEqual([
+      ["auto", 15_000],
+      ["bicycle", 45_000],
+      ["pedestrian", 45_000],
+    ]);
+  });
+
+  it("gives the opened route of a far ride 45 s", async () => {
+    const deadlines = router();
+    await fetchRoutes([stuttgart, frankfurt], "bicycle", DEFAULT_ROUTE_OPTIONS);
+    expect(deadlines).toEqual([["bicycle", 45_000]]);
+  });
+
+  it("keeps 15 s for a trip nearby, so a lost connection shows soon", async () => {
+    const deadlines = router();
+    await times(esslingen);
+    await fetchRoutes([stuttgart, esslingen], "pedestrian", DEFAULT_ROUTE_OPTIONS);
+    expect(new Set(deadlines.map(([, ms]) => ms))).toEqual(new Set([15_000]));
+    expect(deadlines).toHaveLength(4);
+  });
+
+  it("starts at 100 km in a straight line", () => {
+    // one degree of latitude is 111 km
+    const north = (deg: number): [number, number][] => [stuttgart, [9.1829, 48.7758 + deg]];
+    expect(routeTimeoutMs("bicycle", north(0.89))).toBe(15_000);
+    expect(routeTimeoutMs("bicycle", north(0.91))).toBe(45_000);
+    expect(routeTimeoutMs("pedestrian", north(0.91))).toBe(45_000);
+    expect(routeTimeoutMs("auto", north(5))).toBe(15_000);
   });
 });
 

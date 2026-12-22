@@ -174,8 +174,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var controller by remember { mutableStateOf<MapController?>(null) }
     var bearing by remember { mutableStateOf(0.0) }
     var tilted by remember { mutableStateOf(false) }
-    val canExplore = !ui.offline && nav == null && prefs.serverUrl.isNotEmpty()
-    var exploring by remember(nav == null, prefs.serverUrl, ui.panel) { mutableStateOf(false) }
+    val canExplore = !ui.offline && !navigating && prefs.serverUrl.isNotEmpty()
+    var exploring by remember(navigating, prefs.serverUrl, ui.panel) { mutableStateOf(false) }
     var terrainFailed by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(0.0) }
     // Offer help only when the user turns the layer on. A saved layer can stay on across launches.
@@ -358,6 +358,16 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         MapEffects(controller, ui, prefs, nav, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
         // the map no panel covers: the floors in view are those drawn there (web: freeBoxes)
         val freeMap = freeMap(layout, windowWidthPx, windowHeightPx, density.density, rtl, navigating, ui.panel, sheetHeightPx, topBarHeightPx, navTopPx, navBottomPx)
+        if (!navigating && !mapCovered && ui.panel == Panel.DIRECTIONS && !prefs.transit && ui.routes.size > 1 && ui.measure == null) {
+            controller?.let { c ->
+                val area = RectF(freeMap)
+                area.top = maxOf(area.top, insetTopPx.toFloat())
+                area.bottom = minOf(area.bottom, windowHeightPx - insetBottomPx.toFloat())
+                // Leave the same column for the map controls as the camera padding below.
+                if (rtl) area.left += 64 * density.density else area.right -= 64 * density.density
+                RouteTimeLabels(c.map, ui, area, vm.strings, vm::selectRoute)
+            }
+        }
         // the levels come with the tiles, which go on loading after the map stopped moving (and
         // anew at once when a panel changes what is free)
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM, freeMap) {
@@ -861,7 +871,7 @@ private fun MapEffects(
         navigating -> emptyList()
         // an Outing's ways there and back, drawn as the legs of a connection (web: OutingCard's lines)
         ui.outingPlan != null && !prefs.transit -> remember(ui.outingPlan) { ui.outingPlan?.let(::outingLegs).orEmpty() }
-        else -> (ui.itinerary ?: ui.transit?.itineraries?.firstOrNull() ?: ui.transit?.walk)?.legs.orEmpty()
+        else -> (ui.itinerary ?: ui.defaultTrip)?.legs.orEmpty()
     }
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
     LaunchedEffect(c, sketch) { c.setSketch(sketch.values.flatten()) }
@@ -987,7 +997,10 @@ private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
             when (command) {
                 is CameraCommand.FlyTo -> c.flyTo(command.at, command.zoom)
                 is CameraCommand.JumpTo -> c.jumpTo(command.at, command.zoom)
-                is CameraCommand.Fit -> c.fit(command.box, margin, command.animate)
+                is CameraCommand.Fit -> {
+                    val ui = vm.ui.value
+                    c.fit(command.box, margin, command.animate, routePreview = ui.panel == Panel.DIRECTIONS && ui.routes.isNotEmpty())
+                }
                 CameraCommand.ResetNorth -> c.resetNorth()
                 is CameraCommand.ZoomBy -> c.zoomBy(command.delta)
                 is CameraCommand.Reveal -> c.reveal(command.at)

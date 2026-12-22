@@ -129,7 +129,12 @@ h3 {
 }
 
 .icon-button.accent {
-  color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.icon-button.accent:hover {
+  background: color-mix(in srgb, var(--accent) 85%, var(--fg));
 }
 
 /* disclosure toggles: at least 24 px tall to hit (WCAG 2.5.8) */
@@ -482,6 +487,11 @@ details[open] > summary:not(.plain)::after {
 .place-input.focused .place-input-field {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+/* Leave a gap between the focus ring and the filled Directions button. */
+.search-bar .place-input.focused .place-input-field {
+  outline-offset: 2px;
 }
 
 .place-input input {
@@ -924,6 +934,26 @@ details[open] > summary:not(.plain)::after {
   text-decoration: underline;
 }
 
+.place-accessibility {
+  display: flex;
+  gap: 12px;
+  margin-block-start: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.place-accessibility > .icon {
+  color: var(--fg-muted);
+  margin-block-start: 2px;
+}
+
+.place-accessibility .link-button {
+  display: block;
+  text-align: start;
+  padding-inline: 0;
+  min-block-size: 40px;
+}
+
 .place-description {
   margin: 12px 0 0;
   line-height: 1.5;
@@ -1051,6 +1081,7 @@ details[open] > summary:not(.plain)::after {
   border-bottom: 1px solid var(--border);
 }
 
+.place-accessibility h3,
 .at-this-place h3 {
   font-size: 1em;
   margin: 0 0 4px;
@@ -1965,6 +1996,9 @@ details[open] > summary:not(.plain)::after {
 .settings-android .action {
   margin-top: 10px;
   text-decoration: none;
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .settings-about {
@@ -2957,6 +2991,7 @@ details[open] > summary:not(.plain)::after {
 
   .panel.home-panel .place-list.parked-car,
   .panel.home-panel .place-list.shortcuts,
+  .panel.home-panel .place-list.pinned-routes,
   .panel.home-panel .place-list.shared-list,
   .panel.home-panel .place-list.live-share.active {
     display: block;
@@ -2974,6 +3009,7 @@ details[open] > summary:not(.plain)::after {
 
   /* only the places scroll, not the card: a scrolling card (background, shadow) left a box of
      its background over the map in Chromium */
+  .panel.home-panel .place-list.pinned-routes ul,
   .panel.home-panel .place-list.shared-list ul {
     max-height: 24vh;
     overflow-y: auto;
@@ -4612,6 +4648,7 @@ details[open] > summary:not(.plain)::after {
   .start-from-here,
   .along-route,
   .route-list,
+  .journey-departures,
   .route-summary .action,
   .panel-header .icon-button,
   .icon-button,
@@ -5449,6 +5486,84 @@ body:has(.measure-bar) .offline-notice {
   font-size: 0.85em;
 }
 
+.journey-departures {
+  display: block;
+  text-align: start;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg-muted);
+  cursor: pointer;
+}
+.route-list .journey-departures {
+  inline-size: 100%;
+}
+.journey-departures strong,
+.journey-dialog header,
+.journey-time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.journey-departures strong {
+  color: var(--link);
+  font-size: 0.9em;
+}
+.journey-time {
+  font-variant-numeric: tabular-nums;
+  margin-inline-end: 6px;
+}
+.journey-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  inline-size: min(440px, 94vw);
+  max-block-size: 85dvh;
+  padding: 0;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  border: none;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+.journey-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+.journey-dialog header {
+  padding: 12px 16px;
+}
+.journey-dialog h2 {
+  font-size: 1.05em;
+}
+.journey-choices {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.journey-choices button {
+  display: grid;
+  gap: 2px;
+  inline-size: 100%;
+  padding: 10px 16px;
+  text-align: start;
+  background: none;
+  border: none;
+  border-block-start: 1px solid var(--border);
+  cursor: pointer;
+  outline-offset: -3px;
+}
+.journey-departures:hover,
+.journey-choices button:hover {
+  background: var(--bg-hover);
+}
+.journey-choices button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.journey-choices .rt-time {
+  font-weight: 600;
+}
+
 .leg-chips {
   display: flex;
   align-items: center;
@@ -5592,6 +5707,15 @@ body:has(.measure-bar) .offline-notice {
   padding-inline: 62px 0;
   color: var(--fg-muted);
   font-size: 0.92em;
+}
+.walk-leg:has(.station-exit) {
+  align-items: flex-start;
+}
+.station-exit {
+  display: block;
+  margin-block-start: 4px;
+  overflow-wrap: anywhere;
+  color: var(--fg);
 }
 .transit-leg + .transit-leg {
   margin-top: 8px;

@@ -47,6 +47,7 @@ import { EnergyLine, EvStops } from "./EvStops.tsx";
 import { EV_USABLE } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { maneuverIcon } from "./maneuvers.ts";
+import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
@@ -1046,7 +1047,16 @@ export function DirectionsPanel() {
           <span>{t(uncovered === "be" ? "transitPartlyBelgium" : "transitPartlyAustria")}</span>
         </p>
       ) : null}
-      {mode === "transit" ? <TransitResults actions={<LiveShareSection />} /> : null}
+      {mode === "transit" ? (
+        <TransitResults
+          actions={
+            <>
+              <PinRoute />
+              <LiveShareSection />
+            </>
+          }
+        />
+      ) : null}
 
       {/* one route: its summary below says it all */}
       {routes.length > 1 ? (

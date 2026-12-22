@@ -93,6 +93,7 @@
     <string name="departAt">Départ %1$s</string>
     <string name="departLabel">Départ à…</string>
     <string name="departures">Départs</string>
+    <string name="journeyTimes">Trajet complet · %1$s</string>
     <string name="departuresStale">Mise à jour impossible : les horaires ont pu changer.</string>
     <string name="destinationLeft">sur la gauche</string>
     <string name="destinationRight">sur la droite</string>
@@ -195,6 +196,9 @@
     <string name="offlineMaps">Cartes hors ligne</string>
     <string name="offlineMapsHint">Régions sur cet appareil, pour quand il n\'y a pas de connexion</string>
     <string name="offlineMode">Mode hors ligne</string>
+    <string name="offlineWifiOnly">Télécharger les régions uniquement en Wi-Fi</string>
+    <string name="offlineWifiHint">Utiliser uniquement le Wi-Fi sans limite de données. Désactivez cette option pour autoriser les données mobiles et le Wi-Fi limité.</string>
+    <string name="offlineWifiRequired">Téléchargement arrêté. Utilisez un Wi-Fi sans limite de données ou désactivez « Wi-Fi uniquement ».</string>
     <string name="offlineModeOff">Mode hors ligne désactivé</string>
     <string name="offlineModeHint">Cartes et itinéraires depuis l\'appareil, même connecté. Les trajets hors de ses régions sont toujours demandés à votre serveur.</string>
     <string name="offlineNoMapHere">Hors ligne : aucune région téléchargée ne couvre cette partie de la carte.</string>
@@ -363,6 +367,7 @@
     <string name="walk">À pied</string>
     <string name="walkFor">%1$s à pied</string>
     <string name="driveTo">%1$s en voiture jusqu’à %2$s</string>
+    <string name="nearbyStationExit">Sortie à proximité · %1$s</string>
     <string name="walkHasSteps">Ce trajet à pied comporte des marches ou un escalator.</string>
     <string name="walkOnly">Tout à pied : %1$s</string>
     <string name="walkStepsUnchecked">L\'accessibilité sans marches de ce trajet à pied n\'a pas pu être vérifiée.</string>
@@ -664,6 +669,8 @@
     <string name="travelGuide">Guide de voyage</string>
     <string name="sourceInLanguage">%1$s (en %2$s)</string>
     <string name="reviews">Avis</string>
+    <string name="searchReviews">Rechercher dans les avis (%1$d)</string>
+    <string name="noMatchingReviews">Aucun avis correspondant.</string>
     <string name="writeReview">Écrire un avis</string>
     <string name="reviewThanks">Merci – votre avis est publié.</string>
     <string name="reviewModified">Modifié pour l’affichage</string>
@@ -727,6 +734,14 @@
     <string name="editOsm">Améliorer ce lieu sur OpenStreetMap</string>
     <string name="addPhoto">Ajouter une photo sur MapComplete</string>
     <string name="features">Caractéristiques</string>
+    <string name="accessibility">Accessibilité</string>
+    <string name="wheelchairYes">Accessible en fauteuil roulant</string>
+    <string name="wheelchairLimited">Accès limité en fauteuil roulant</string>
+    <string name="wheelchairNo">Inaccessible en fauteuil roulant</string>
+    <string name="toiletAccessYes">Toilettes accessibles en fauteuil roulant</string>
+    <string name="toiletAccessLimited">Accès limité aux toilettes en fauteuil roulant</string>
+    <string name="toiletAccessNo">Toilettes inaccessibles en fauteuil roulant</string>
+    <string name="accessibleToiletAt">Toilettes accessibles en fauteuil roulant à %1$s</string>
     <string name="reportPlaceholder">p. ex. « Le café a fermé en 2026 » ou « Le chemin continue jusqu\'à la rivière »</string>
     <string name="surfacePaved">Revêtu</string>
     <string name="surfaceCompacted">Gravier / stabilisé</string>
@@ -750,6 +765,8 @@
     <string name="lezCheckVehicle">vérifiez si votre véhicule peut y entrer</string>
     <string name="lezInfo">Règles</string>
     <string name="exportRouteGpx">Fichier GPX</string>
+    <string name="pinRoute">Ajouter l’itinéraire à l’écran d’accueil</string>
+    <string name="pinRouteFailed">Ce raccourci est indisponible.</string>
     <string name="tripTools">Outils de trajet</string>
     <string name="roundTrip">Boucle</string>
     <string name="roundTripLength">Longueur de la boucle</string>

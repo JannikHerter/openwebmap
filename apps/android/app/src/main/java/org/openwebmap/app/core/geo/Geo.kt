@@ -208,6 +208,27 @@ fun pointAlong(line: List<LngLat>, cum: DoubleArray, meters: Double): PointOnLin
     return PointOnLine(LngLat(a.lon + (b.lon - a.lon) * f, a.lat + (b.lat - a.lat) * f), i)
 }
 
+/**
+ * Places for a duration on each route, best first. Midpoints can all be on the same road.
+ * Prefer stretches far from the other lines, breaking ties towards the middle. Sample by
+ * distance so a long straight road gets as much weight as a bend with many vertices.
+ */
+internal fun routeLabelPoints(lines: List<List<LngLat>>): List<List<LngLat>> {
+    val metres = lines.map(::cumulative)
+    val indices = lines.mapIndexed { i, line -> LineIndex(line, metres[i]) }
+    return lines.mapIndexed { i, line ->
+        val length = metres[i].lastOrNull() ?: 0.0
+        if (length <= 0.0) return@mapIndexed emptyList()
+        val others = indices.filterIndexed { j, _ -> i != j }
+        val enough = length / 10
+        (2..38).sortedBy { kotlin.math.abs(it - 20) }.map { step ->
+            val point = pointAlong(line, metres[i], length * step / 40).point
+            val clearance = others.fold(enough) { best, other -> other.near(point, best)?.distanceM ?: best }
+            point to clearance
+        }.sortedByDescending { it.second }.map { it.first }
+    }
+}
+
 fun bboxOf(line: List<LngLat>): BBox {
     var w = 180.0
     var s = 90.0

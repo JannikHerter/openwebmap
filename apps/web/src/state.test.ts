@@ -706,6 +706,13 @@ describe("driving a trip planned for later", () => {
     const driving = reducer(planned, { type: "startNavigation" });
     expect(driving.transitTime.time).toBeUndefined();
     expect(reducer(driving, { type: "stopNavigation" }).transitTime).toEqual(later);
+    // Browser Back can leave navigation without Stop. A pin opened next still leaves now.
+    const home = reducer(driving, { type: "restore", snapshot: snapshotOf(initialState) });
+    const pin = reducer(home, {
+      type: "openPinnedRoute",
+      snapshot: snapshotOf({ ...planned, transitTime: initialState.transitTime }),
+    });
+    expect(snapshotOf(pin).transitTime?.time).toBeUndefined();
   });
 });
 

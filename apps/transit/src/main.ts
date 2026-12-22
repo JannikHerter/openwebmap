@@ -3,6 +3,7 @@ import { serve } from "@hono/node-server";
 import { RateLimiter } from "@openwebmap/shared/limits";
 import { terrainHeight } from "@openwebmap/shared/terrain";
 import { config } from "./config.ts";
+import { loadStationExits } from "./exits.ts";
 import { GbfsPoller, loadFeedList } from "./gbfs/poller.ts";
 import { GbfsStore } from "./gbfs/store.ts";
 import { groundHeights } from "./heights.ts";
@@ -73,9 +74,13 @@ if (config.rtFeeds && existsSync(config.rtFeeds)) {
   log(`GTFS-RT: no feed list at ${config.rtFeeds}, MOTIS fetches realtime itself`);
 else log("GTFS-RT: no relay (TRANSIT_RT_FEEDS_FILE not set)");
 
+const stationExits = await loadStationExits(config.stationExits);
+log(`station exits: ${stationExits.size} platforms from ${config.stationExits}`);
+
 const deps: AppDeps = {
   motis,
   valhalla,
+  stationExits,
   ...(store
     ? { rental: new RentalPlanner(store, motis, valhalla), sharingStatus: () => store?.status() }
     : {}),

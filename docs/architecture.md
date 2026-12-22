@@ -105,7 +105,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
   (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
   line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
-  takes 0.3 to 12 s for it, and opening the tab then uses that answer, or joins the search while
+  takes 0.3 to 16 s for it, and opening the tab then uses that answer, or joins the search while
   it runs (`sharedSearch.ts`, `fetchModeDuration`). The answer stays as long as the tab shows
   its time, also when the car's options or the departure change: neither the time nor live
   traffic and closures change a ride. It is gone after a refresh or a change to the stops, and a
@@ -118,6 +118,14 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   running goes on when another tab opens: starting over would delay the time by what it has
   done so far. A time found while a walk or train was shown isn't asked for again in full
   under the car tab: that would be a second search on every such trip.
+- **A far ride or walk gets more time.** A bike or walking search over 100 km in a straight
+  line may take 45 s instead of the 15 s other routes have: the opened route, a tab's or place
+  card's time and the extra alternatives alike (`routeTimeoutMs` in `valhalla.ts`; Android marks the
+  request with `SlowSearch`, and `OkHttpApi` sends it with that deadline for the call and for
+  the read, whose 10 s ended every route that took longer). Alone on openwebmap.org a ride near
+  the router's limit of 300 km needs 13 to 16 s, and longer while others search (`hosting.md`,
+  "Speed of the cores"), so 15 s ended it with "Try again" or left the Bike tab without its
+  time. Nearer trips and all car routes keep 15 s, so a lost connection shows as soon as ever.
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
   the responses into the app's own model; `TransitPanel` shows itineraries (lines in their
@@ -169,6 +177,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
+  Manual saves default to Wi-Fi only. The browser has to report Wi-Fi without Data Saver
+  or a metered flag. When it cannot identify Wi-Fi, Settings lets the user allow any
+  connection. A change that disallows the download cancels the save and removes its
+  partial cache. Browsers cannot pin requests to Wi-Fi or reliably identify metered hotspots.
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can

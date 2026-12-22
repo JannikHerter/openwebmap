@@ -14,6 +14,7 @@ import {
   radarFrames,
   radarImageUrl,
 } from "../src/radar.ts";
+import { createApp } from "../src/server.ts";
 
 const CAPS = `<Layer queryable="1"><Name>Niederschlagsradar</Name>
 <Dimension name="time" default="current" units="ISO8601">2026-11-21T00:00:00.000Z/2026-11-24T17:15:00.000Z/PT5M</Dimension></Layer>`;
@@ -443,7 +444,6 @@ describe("RadarService", () => {
   });
 
   it("draws the national products in only for a client that credits them", async () => {
-    const { createApp } = await import("../src/server.ts");
     const asked: boolean[] = [];
     const radar = {
       image: async (_id: string, _used: boolean, foreign: boolean) => {
@@ -463,7 +463,6 @@ describe("RadarService", () => {
   });
 
   it("lets clients keep a frame for 5 minutes, one without all national products for 15 s", async () => {
-    const { createApp } = await import("../src/server.ts");
     let partial = false;
     const radar = { image: async () => ({ status: "ok", body: Buffer.from([1]), partial }) };
     const app = createApp({

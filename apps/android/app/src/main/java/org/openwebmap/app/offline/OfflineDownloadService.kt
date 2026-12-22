@@ -126,6 +126,7 @@ class OfflineDownloadService : LifecycleService() {
         val ended = when {
             last?.problem == OfflineDownload.Problem.FAILED -> last.region to R.string.offlineFailed
             last?.problem == OfflineDownload.Problem.NO_SPACE -> last.region to R.string.offlineNoSpace
+            last?.problem == OfflineDownload.Problem.WIFI_REQUIRED -> last.region to R.string.offlineWifiRequired
             // arrived: the list of the phone's regions names it as the download made it (an
             // update of only the search index is of the same build, so the whole region is
             // compared; an index the app can't read is not downloaded, `OfflineStore.commit`)

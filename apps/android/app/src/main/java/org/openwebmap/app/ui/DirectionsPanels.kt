@@ -149,8 +149,8 @@ internal fun clockTime(context: Context, at: Long): String = DateFormat.getTimeF
  * "17:50 – 18:26", with the day in front when it is not today's ("Mon 05:57 – 08:42"): the
  * next connection from a village may be the day after tomorrow's.
  */
-internal fun clockSpan(context: Context, start: Long, end: Long, now: Long = System.currentTimeMillis()): String {
-    val span = "${clockTime(context, start)} – ${clockTime(context, end)}"
+internal fun clockSpan(context: Context, start: Long, end: Long? = null, now: Long = System.currentTimeMillis()): String {
+    val span = clockTime(context, start) + (end?.let { " – ${clockTime(context, it)}" } ?: "")
     val day = Calendar.getInstance().apply { timeInMillis = start }
     val today = Calendar.getInstance().apply { timeInMillis = now }
     val sameDay = day.get(Calendar.YEAR) == today.get(Calendar.YEAR) && day.get(Calendar.DAY_OF_YEAR) == today.get(Calendar.DAY_OF_YEAR)
@@ -270,6 +270,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     )
                 }
                 TransitResults(vm, ui)
+                PinRouteButton(vm.tripLink(forShortcut = true), ui.to, R.drawable.ic_train, Modifier.padding(start = 8.dp))
             }
             // Keep the previous route's chart and requests in composition while it is dimmed.
             reloading || ui.routeLoad == RouteLoad.READY -> RouteResults(vm, ui, prefs, strings, locale, enabled = !reloading)
@@ -1074,7 +1075,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             }
         }
         // (Start and Steps are in the footer pinned below the panel)
-        if (ui.route != null) RouteActions(vm, enabled)
+        if (ui.route != null) RouteActions(vm, ui, prefs.mode, enabled)
         if (enabled && ui.route != null) AlongRoute(vm, ui, prefs.mode, locale)
     }
 }
@@ -1558,7 +1559,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
  * GPX file (web: RouteActions.tsx; its QR code and printout are the browser's: the phone shares).
  */
 @Composable
-private fun RouteActions(vm: AppViewModel, enabled: Boolean) {
+private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enabled: Boolean) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
@@ -1573,7 +1574,7 @@ private fun RouteActions(vm: AppViewModel, enabled: Boolean) {
         }
     }
     val link = vm.tripLink()
-    Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.padding(horizontal = 8.dp)) {
         if (link != null) {
             TextButton(
                 onClick = {
@@ -1595,6 +1596,8 @@ private fun RouteActions(vm: AppViewModel, enabled: Boolean) {
             OwmIcon(R.drawable.ic_download, null, size = 16.dp)
             Text(stringResource(R.string.exportRouteGpx), Modifier.padding(start = 6.dp))
         }
+        // A trip link carries the stops, but not a track's geometry.
+        if (ui.activeTrack == null) PinRouteButton(vm.tripLink(forShortcut = true), ui.to, mode.icon, enabled = enabled)
     }
     if (failed) Text(resources.getString(R.string.exportFailed), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
 }

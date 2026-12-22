@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -645,6 +646,41 @@ class RouterTest {
         }
         assertEquals(emptyList<Route>(), router.moreAlternatives(routes, listOf(muensterHbf, schloss), options))
         assertEquals(1 + tries.size, routeRequests().size)
+    }
+
+    // 150 km from Cologne and 215 km from Münster in a straight line
+    private val frankfurt = LngLat(8.6821, 50.1109)
+
+    @Test
+    fun `the tabs' times of a far trip get the longer deadline by bike and on foot, not by car or nearby`() = runTest {
+        val slow = ArrayList<Pair<String, Boolean>>()
+        http.on("/api/route/route") { request ->
+            slow += request.json["costing"].text!! to (currentCoroutineContext()[SlowSearch] != null)
+            ok(summary)
+        }
+        router.modeDurations(listOf(dom, frankfurt), RouteOptions(), skip = null)
+        assertEquals(setOf("auto" to false, "bicycle" to true, "pedestrian" to true), slow.toSet())
+        slow.clear()
+        // 34 km: a lost connection shows as soon as ever
+        router.modeDurations(listOf(dom, duesseldorf), RouteOptions(), skip = null)
+        assertEquals(setOf("auto" to false, "bicycle" to false, "pedestrian" to false), slow.toSet())
+    }
+
+    @Test
+    fun `the opened route of a far ride gets the longer deadline, and its extra alternatives too`() = runTest {
+        answerMuenster()
+        val slow = ArrayList<Boolean>()
+        http.on("/api/route/route") {
+            slow += currentCoroutineContext()[SlowSearch] != null
+            null
+        }
+        val routes = router.routes(listOf(muensterHbf, frankfurt), TravelMode.BIKE, RouteOptions())
+        assertEquals(listOf(true), slow)
+        router.moreAlternatives(routes, listOf(muensterHbf, frankfurt), RouteOptions())
+        assertEquals(List(6) { true }, slow)
+        slow.clear()
+        router.routes(listOf(muensterHbf, schloss), TravelMode.BIKE, RouteOptions())
+        assertEquals(listOf(false), slow)
     }
 
     @Test

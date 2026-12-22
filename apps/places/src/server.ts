@@ -464,8 +464,14 @@ export function createApp(
     c.header("cache-control", "public, max-age=60");
     // the EV planner wants fast chargers only (`minKw=50`)
     const minKw = Math.max(0, Math.min(400, Number(c.req.query("minKw") ?? 0) || 0));
+    // Both halves of a wide search keep the sites nearest the original centre.
+    const [x, y] = (c.req.query("near") ?? "").split(",").map(num);
+    const near =
+      x !== undefined && y !== undefined && x >= W && x <= E && y >= S && y <= N
+        ? ([x, y] as const)
+        : undefined;
     return c.json(
-      deps.charging.inBbox(W, S, E, N, 500, minKw, chargingSources(c.req.query("sources"))),
+      deps.charging.inBbox(W, S, E, N, 500, minKw, chargingSources(c.req.query("sources")), near),
     );
   });
 
@@ -503,7 +509,10 @@ export function createApp(
 
   /** Live free spaces in car parks (DE: MobiData BW, NL: RDW, BE: Ghent) in a bbox of at most a city. */
   app.get("/v1/parking", async (c) => {
-    const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
+    // Wide Nearby searches use stored counts only. A separate parameter means an
+    // older server rejects the request instead of fetching every Dutch site's count.
+    const cached = c.req.query("cachedBbox");
+    const [w, s, e, n] = (cached ?? c.req.query("bbox") ?? "").split(",").map(Number);
     if ([w, s, e, n].some((v) => v === undefined || !Number.isFinite(v)))
       return c.json({ error: "bbox=w,s,e,n required" }, 400);
     const [W, S, E, N] = [w, s, e, n] as [number, number, number, number];
@@ -511,7 +520,7 @@ export function createApp(
       return c.json({ error: "bbox too large" }, 400);
     if (!deps.parking) return c.json({ sites: [] });
     c.header("cache-control", "public, max-age=120");
-    return c.json(await deps.parking.inBbox(W, S, E, N));
+    return c.json(await deps.parking.inBbox(W, S, E, N, cached !== undefined));
   });
 
   /**

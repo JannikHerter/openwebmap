@@ -16,10 +16,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.openwebmap.app.AppContainer
 import org.openwebmap.app.OwmApp
+import org.openwebmap.app.R
 import org.openwebmap.app.car.FakeLocation
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.testing.FakeHttp
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -50,10 +52,11 @@ class OfflineDownloadServiceTest {
     }
 
     private val server = Server()
-    private val container = AppContainer(
-        app, server, FakeLocation(at = null), onlineOverride = true,
+    private fun container(wifi: Boolean) = AppContainer(
+        app, server, FakeLocation(at = null), onlineOverride = wifi,
         offlineDirOverride = File(app.cacheDir, "offline-service-test").apply { mkdirs() },
     ).also { app.containerOverride = it }
+    private var container = container(wifi = true)
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
@@ -97,6 +100,21 @@ class OfflineDownloadServiceTest {
         assertEquals("Downloaded: ready for use without a connection.", done.text())
         assertTrue(!done.ongoing)
         assertTrue(shadowOf(service.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun `enabling Wi-Fi only stops an active transfer and explains why`() {
+        container = container(wifi = false)
+        container.settings.update { it.copy(regionWifiOnly = false) }
+        val service = begin()
+        container.settings.update { it.copy(regionWifiOnly = true) }
+        idle()
+        assertEquals(OfflineDownload.Problem.WIFI_REQUIRED, container.offline.download.value?.problem)
+        assertEquals(app.getString(R.string.offlineWifiRequired), shown().text())
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        container.settings.update { it.copy(regionWifiOnly = false) }
+        idle()
+        assertEquals(OfflineDownload.Problem.FAILED, container.offline.download.value?.problem)
     }
 
     @Test
