@@ -10,6 +10,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -119,11 +120,13 @@ class ForegroundRequestsTest {
         try {
             val api = OkHttpApi { "http://127.0.0.1:${server.address.port}/maps" }
             runBlocking {
+                assertTrue(api.canOverlapAlternatives(5))
                 val cards = List(5) {
                     async(start = CoroutineStart.UNDISPATCHED) { api.get("/api/places/v1/media", listOf("brief" to "1")) }
                 }
                 try {
                     assertTrue(pending.await(5, TimeUnit.SECONDS))
+                    assertFalse(api.canOverlapAlternatives(3))
                     withTimeout(5_000) {
                         assertTrue(api.get("/api/search/api").ok)
                         assertTrue(api.get("/api/search/reverse").ok)

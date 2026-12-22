@@ -248,4 +248,23 @@ describe("unused shares", () => {
     expect(live.get(unused.value.id)).toBeUndefined();
     expect(live.get(used.value.id)).toBeDefined();
   });
+
+  it("are over after 3 minutes for the sender too, unless a first position came in time", () => {
+    let now = 0;
+    const live = new LiveShares(() => now);
+    const late = live.create(15);
+    const inTime = live.create(15);
+    if (!late.ok || !inTime.ok) throw new Error("create failed");
+    now = 3 * 60_000 - 1;
+    expect(live.update(inTime.value.id, inTime.value.token, blob).ok).toBe(true);
+    now += 1;
+    // no sweep and no other share needed: the answer doesn't depend on who else shares
+    expect(live.update(late.value.id, late.value.token, blob)).toEqual({ ok: false, status: 404 });
+    expect(live.get(late.value.id)).toBeUndefined();
+    // the other one now lasts as long as it was started for
+    now = 15 * 60_000 - 1;
+    expect(live.get(inTime.value.id)?.data).toBe(blob.data);
+    now += 1;
+    expect(live.get(inTime.value.id)).toBeUndefined();
+  });
 });

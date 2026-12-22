@@ -1,6 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { bearingDeg, type LngLat, lineLength } from "../lib/geo.ts";
+import { bearingDeg, distanceM, type LngLat, lineLength } from "../lib/geo.ts";
 import { savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
@@ -10,6 +10,7 @@ import { type ExcludedSpot, exclusionSpots, pickAlternatives, reweighed } from "
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
+import { MISSED_STOP_M } from "./routeDetails.ts";
 import { SharedSearch } from "./sharedSearch.ts";
 
 /** Modes Valhalla routes (street network). */
@@ -584,7 +585,7 @@ async function request(
   mode: StreetMode,
   options: RouteOptions,
   live: boolean,
-  detail: "summary" | "single" | "alternates",
+  detail: "summary" | "single" | "alternates" | "place",
   signal?: AbortSignal,
   when?: TransitTime,
   exclude: ExcludedSpot[] = [],
@@ -628,7 +629,10 @@ async function request(
     costing_options: costingOpts,
     directions_options: { units: "kilometers", language: speechLocale },
     // Keep the exact path and time, skip generating and sending the turns.
-    ...(detail === "summary" ? { directions_type: "none" } : {}),
+    ...(detail === "summary" ||
+    (detail === "place" && !(mode === "pedestrian" && options.wheelchair))
+      ? { directions_type: "none" }
+      : {}),
     ...(exclude.length ? { exclude_locations: exclude } : {}),
     // Only supported for routes without intermediate stops
     ...(waypoints.length === 2 && detail === "alternates" ? { alternates: 2 } : {}),
@@ -654,6 +658,9 @@ async function request(
   } catch {
     throw new RoutingError(`routing failed: HTTP ${res.status}`, false);
   }
+  // The card can't show Directions' warnings. Don't retry through closures, outside
+  // opening hours, or to a road nearby.
+  if (detail === "place" && data.error_code === 442) throw new RoutingError("No path", true);
   if (data.error_code === 442 && mode === "auto") {
     const again = (withTime: boolean, more: typeof extra, retry = false) =>
       request(waypoints, mode, options, live, detail, signal, when, exclude, withTime, retry, {
@@ -1405,6 +1412,40 @@ const COSTING_LIMIT_M: Record<string, number | undefined> = {
 export function routeLimitM(mode: StreetMode, options: RouteOptions): number {
   // every costing is listed; an unknown one gets the car's limit
   return COSTING_LIMIT_M[costingFor(mode, options)] ?? 1_500_000;
+}
+
+/** One trip leaving now, without alternatives or the traffic comparison. */
+export async function fetchPlaceDuration(
+  from: LngLat,
+  to: LngLat,
+  mode: StreetMode,
+  options: RouteOptions,
+  signal: AbortSignal,
+): Promise<number | null> {
+  if (distanceM(from, to) > routeLimitM(mode, options) || invalidTruck(mode, options)) return null;
+  const { trip } = await request([from, to], mode, options, true, "place", signal);
+  const leg = trip?.legs[0];
+  if (!trip || !leg?.shape || !Number.isFinite(trip.summary.time) || trip.summary.time <= 0)
+    return null;
+  // As on Android, omit walks and rides that fall short, and wheelchair trips over steps.
+  if (mode !== "auto") {
+    const shape = decodePolyline(leg.shape, 6);
+    const end = shape.at(-1);
+    if (
+      !shape[0] ||
+      !end ||
+      distanceM(from, shape[0]) >= MISSED_STOP_M ||
+      distanceM(to, end) >= MISSED_STOP_M
+    )
+      return null;
+    if (
+      mode === "pedestrian" &&
+      options.wheelchair &&
+      (!leg.maneuvers?.length || tripHasSteps(trip))
+    )
+      return null;
+  }
+  return trip.summary.time;
 }
 
 /**

@@ -34,6 +34,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.openwebmap.app.core.api.ChargeLocation
+import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.ChargingStop
 import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.HttpResponse
@@ -643,19 +644,19 @@ class NavigationSessionTest {
     }
 
     @Test
-    fun `a reroute through a closure with no way round is taken, and said`() = navTest {
+    fun `alerts only warns about an unavoidable closure without announcing recalculation`() = navTest {
         // from here the router only finds a way when it may pass live closures (without the time it ignores them)
         http.on("/api/route/route") { request ->
             if (request.json["date_time"] != null && "\"ignore_closures\":true" !in request.body.orEmpty()) HttpResponse(400, fixture("route/error-442.json"))
             else ok(fixture("route/koeln-car-reroute.json"))
         }
-        session.start(route, trip, RouteOptions())
+        session.start(route, trip, RouteOptions(), voiceMode = VoiceMode.ALERTS_ONLY)
         repeat(3) { session.onFix(fix(beside(200.0 + it * 30))) }
         settle()
         assertEquals(RouteStatus.READY, state.status)
         assertTrue(state.route.passesClosure)
         assertFalse(state.route.timeRestricted)
-        assertEquals("There is no way round a road closure: this route passes it.", voice.said.last().text)
+        assertEquals("There is no way round a road closure: this route passes it.", voice.said.single().text)
         assertFalse(voice.said.last().interrupt)
     }
 
@@ -726,9 +727,52 @@ class NavigationSessionTest {
     // ---- the voice ----
 
     @Test
+    fun `alerts only stops directions and speaks traffic once even near a turn`() = navTest {
+        val fork = cum[83]
+        reports = listOf(report("jam", "jam", fromM = fork + 300, toM = fork + 900))
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(cum[61] - 300)))
+        assertEquals(listOf("In 300 metres, take the A 4 exit."), voice.texts)
+        session.setVoiceMode(VoiceMode.ALERTS_ONLY)
+        assertEquals(1, voice.stops)
+        settle()
+        session.onFix(fix(onRoute(fork - 300)))
+        assertEquals("jam", state.ahead?.event?.id)
+        assertEquals("Traffic report ahead in 600 m: A57 – Stau.", voice.texts.last())
+        session.onFix(fix(onRoute(fork - 40)))
+        session.onFix(fix(onRoute(fork + 50)))
+        assertEquals(2, voice.texts.size)
+    }
+
+    @Test
+    fun `alerts only keeps the whole trip through a stop and arrival silent without traffic`() = navTest {
+        val withStop = routeFixture("route/koeln-car-stop.json")
+        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        session.start(withStop, listOf(start, station, goal), RouteOptions(), simulation = Simulation(), voiceMode = VoiceMode.ALERTS_ONLY)
+        drive(460)
+        assertTrue(state.arrived)
+        assertEquals(emptyList<String>(), voice.texts)
+    }
+
+    @Test
+    fun `muting alerts stops speech and leaves traffic visible`() = navTest {
+        reports = listOf(report("jam", "jam", fromM = 5_000.0, toM = 5_600.0))
+        session.start(route, trip, RouteOptions(), voiceMode = VoiceMode.ALERTS_ONLY)
+        settle()
+        session.setVoiceMode(VoiceMode.MUTED)
+        assertEquals(1, voice.stops)
+        session.onFix(fix(onRoute(3_500.0)))
+        assertEquals("jam", state.ahead?.event?.id)
+        assertEquals(emptyList<String>(), voice.texts)
+        session.setVoiceMode(VoiceMode.ALERTS_ONLY)
+        session.onFix(fix(onRoute(cum.first { it >= 5_000.0 } - 1_000)))
+        assertEquals(listOf("Traffic report ahead in 1 km: A57 – Stau."), voice.texts)
+    }
+
+    @Test
     fun `a muted trip says nothing, and still reroutes`() = navTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
-        session.start(route, trip, RouteOptions(), muted = true)
+        session.start(route, trip, RouteOptions(), voiceMode = VoiceMode.MUTED)
         assertTrue(state.muted)
         // 40 m before the exit: its instruction is due
         session.onFix(fix(onRoute(cum[61] - 40)))
@@ -746,13 +790,13 @@ class NavigationSessionTest {
         session.onFix(fix(onRoute(cum[61] - 300)))
         assertEquals(listOf("In 300 metres, take the A 4 exit."), voice.texts)
 
-        session.setMuted(true)
+        session.setVoiceMode(VoiceMode.MUTED)
         assertEquals(1, voice.stops)
         assertTrue(state.muted)
         session.onFix(fix(onRoute(cum[61] - 40)))
         assertEquals(1, voice.texts.size)
 
-        session.setMuted(false)
+        session.setVoiceMode(VoiceMode.FULL)
         assertEquals(1, voice.stops)
         assertFalse(state.muted)
         session.onFix(fix(onRoute(cum[83] - 300)))
@@ -914,6 +958,30 @@ class NavigationSessionTest {
     }
 
     // ---- a stop added on the way (search along the route) ----
+
+    @Test
+    fun `a phone preview compares the remaining drive and only changes guidance on confirmation while stopped`() = navTest {
+        session.start(route, trip, RouteOptions())
+        settle()
+        val here = fix(onRoute(2_000.0))
+        val found = AlongPlace(Place("N9", "Aral", onRoute(5_000.0)), 5_000.0, 0.0)
+        session.onFix(here.copy(speedMps = null))
+        assertFalse(state.canSearchStops)
+        session.onFix(here.copy(speedMps = 0.0))
+        val before = state
+        val time = state.progress!!.remainingS + 300
+        http.on("/api/route/route") { ok(withTripTime(fixture("route/koeln-car-stop.json"), time)) }
+        val plan = checkNotNull(session.previewStop(found, route))
+        assertEquals(300.0, plan.addedS, 0.01)
+        assertSame(before, state)
+        session.onFix(here)
+        assertFalse(session.acceptStop(plan))
+        assertSame(route, state.route)
+        session.onFix(here.copy(speedMps = 0.0))
+        assertTrue(session.acceptStop(checkNotNull(session.previewStop(found, route))))
+        assertEquals(listOf(found.place, goal), state.waypoints.drop(1))
+        assertFalse(session.acceptStop(plan))
+    }
 
     @Test
     fun `a stop added on the way comes before the destination, asked from the car in its direction`() = navTest {
@@ -1866,7 +1934,7 @@ class NavigationSessionTest {
         reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true, title = "L 100 gesperrt"))
         // the way through the centre takes longer than the rest of the route would
         routerOffers(otherWay(timeS = 1_500.0), restS = 1_100.0)
-        session.start(route, trip, RouteOptions())
+        session.start(route, trip, RouteOptions(), voiceMode = VoiceMode.ALERTS_ONLY)
         settle()
         session.onFix(fix(onRoute(30.0)))
         assertEquals("closed", state.ahead?.event?.id)
@@ -1936,7 +2004,7 @@ class NavigationSessionTest {
         assertFalse(session.isActive)
         assertEquals(1, voice.stops)
         session.onFix(fix(onRoute(1_100.0)))
-        session.setMuted(false)
+        session.setVoiceMode(VoiceMode.FULL)
         session.setGpsProblem(GpsProblem.DENIED)
         advance(600_000)
         assertNull(session.state.value)
@@ -1970,7 +2038,7 @@ class NavigationSessionTest {
 
         val other = routeFixture(throughTheCentre, id = "r1")
         val park = Place(id = "N9", name = "Rheinpark", lngLat = LngLat(6.9745, 50.9480))
-        session.start(other, listOf(start, park), RouteOptions(), muted = true)
+        session.start(other, listOf(start, park), RouteOptions(), voiceMode = VoiceMode.MUTED)
         assertEquals(1, voice.stops)
         assertSame(other, state.route)
         assertEquals(listOf(start, park), state.waypoints)

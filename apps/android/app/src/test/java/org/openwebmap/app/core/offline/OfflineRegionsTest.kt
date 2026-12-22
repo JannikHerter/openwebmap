@@ -666,6 +666,38 @@ class OfflineRegionsTest {
     }
 
     @Test
+    fun `a malformed step loses its own lanes and no others, with a region or without`() = runTest {
+        val path = "/api/route/trace_route"
+        val route = routeFixture("route/koeln-car.json")
+        val lanes = fixture("trace/koeln-car-lanes.json")
+        fun broken(part: Regex, by: String): String {
+            assertEquals(1, part.findAll(lanes).count())
+            return part.replace(lanes, by)
+        }
+        val fourth = Regex(""""location": \[6.935082, 50.950439]""")
+        val malformed = listOf(
+            broken(fourth, """"location": ["6.935082", 50.950439]"""),
+            broken(fourth, """"location": [6.935082]"""),
+            // the turn's other two lanes must not show without the malformed one
+            broken(Regex("""(Innere Kanalstra[^\[]*\[\s*\{\s*"lanes": \[[^]]*][^}]*"valid": )true"""), "$1\"true\""),
+        )
+        val all = setOf(3, 4, 5, 7)
+        val without = Router(http, { "en" }) { "" }
+        http.on(path) { ok(lanes) }
+        assertEquals(all, without.lanes(route).keys)
+        for (router in listOf(without, Router(routing, { "en" }) { "" })) {
+            for (answer in malformed) {
+                http.on(path) { ok(answer) }
+                assertEquals(all - 4, router.lanes(route).keys)
+            }
+            // a step without intersections says nothing of the others
+            http.on(path) { ok(broken(Regex(""""steps": \["""), """"steps": [{}, {"intersections": []},""")) }
+            assertEquals(all, router.lanes(route).keys)
+        }
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test
     fun `a live ETA that only the server can give never queues behind offline routing`() = runTest {
         val path = "/api/route/trace_route"
         val shape = listOf(dom, LngLat(6.94, 50.936))
@@ -765,6 +797,7 @@ class OfflineRegionsTest {
         val response = routing.postJson("/api/route/route", request)
         assertEquals("through", response.body)
         assertTrue(response.local)
+        assertTrue(response.retriedWithoutClosures)
         assertEquals(2, bodies.size)
         assertEquals(emptyList<LngLat>(), excluded(bodies.last()))
     }

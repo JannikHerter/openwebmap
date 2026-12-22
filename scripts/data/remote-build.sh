@@ -69,18 +69,19 @@
 # /etc/ssh/ssh_host_ed25519_key.pub, read here over your authenticated connection.
 #
 # The build host needs Docker with compose, rsync (with rrsync), python3, curl, unzip and
-# Node >= 24, and should run the build as uid 1000 (the compose file runs containers as
+# Node >= 24.2, and should run the build as uid 1000 (the compose file runs containers as
 # ${UID:-1000}); for DE + NL + BE + LU ~32 GB RAM (peak ~18 GB: Valhalla build + geocoder
 # import in parallel, MOTIS import ~8 GB after them) and ~150 GB disk.
 # hcloud-build-server.sh creates such a machine by the hour. The serve host runs the stack
 # from its own checkout (SERVE_DIR), needs rsync, and must reach the build host over ssh.
 #
 # Environment:
-#   STEPS        update-region.sh steps (default: download tiles terrain overture search
-#                routing overlays transit); only their results are fetched and swapped.
+#   STEPS        update-region.sh steps (default: download tiles terrain overture worship
+#                search routing overlays transit); only their results are fetched and swapped.
 #                overture: the Overture places for search are fetched too, for the serve
 #                host's next search import (this run's started before the build: it takes
-#                the previous run's; SEARCH_ON=build takes this run's)
+#                the previous run's; SEARCH_ON=build takes this run's); the church names of
+#                worship likewise
 #   TILES_ON     where the tiles and terrain steps run: serve (default: the tiles phase on
 #                the serve host) or build (built with the rest and fetched, as before)
 #   SEARCH_ON    where the search step runs: serve (default: the search phase on the serve
@@ -149,7 +150,7 @@ for p in "${PHASES[@]}"; do
   [[ $p =~ ^(push|seed|tiles|search|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
 done
 
-STEPS=" ${STEPS:-download tiles terrain overture search routing overlays transit} "
+STEPS=" ${STEPS:-download tiles terrain overture worship search routing overlays transit} "
 STEPS="${STEPS// photon / search }"
 TILES_ON="${TILES_ON:-serve}"
 [[ $TILES_ON =~ ^(serve|build)$ ]] || { echo "TILES_ON must be serve or build, not $TILES_ON" >&2; exit 1; }
@@ -714,6 +715,8 @@ transfers() {
   # the Overture places for the search import (build-overture.sh; the map's are in
   # overlays.pmtiles)
   if built overture; then echo "files overture/search overture/search"; fi
+  # the church names, for the same import (build-worship-names.sh)
+  if built worship; then echo "files worship/names worship/names"; fi
   if has transit; then
     echo "files transit/feeds transit/feeds"
     echo "dir $TRANSIT_BUILD_DATA $TRANSIT_DATA.next"
@@ -776,7 +779,10 @@ pull_dir() {
     script+="
 echo '==> tiles → data/tiles'
 at_target 'mkdir -p tiles .incoming-tiles'
-\"\${RS[@]}\" --delay-updates --partial-dir=\$TD/.incoming-tiles $(q "${inc[@]}") --exclude='*' \"\$(from tiles)/\" \"\$(to tiles)/\""
+\"\${RS[@]}\" --delay-updates --partial-dir=\$TD/.incoming-tiles $(q "${inc[@]}") --exclude='*' \"\$(from tiles)/\" \"\$(to tiles)/\"
+# the build writes the junction cells after the full files: older ones are from a build before
+# (this one's failed, or the region shrank), and the apps would miss its new junctions
+at_target 'if [ -d tiles/junctions ] && [ -f tiles/junctions-hiking.json ]; then find tiles/junctions -name \"*.json\" ! -newer tiles/junctions-hiking.json -delete; fi'"
   fi
   while read -r kind src dst; do
     case $kind in

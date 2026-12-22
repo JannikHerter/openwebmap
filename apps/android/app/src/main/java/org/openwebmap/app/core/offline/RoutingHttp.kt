@@ -63,6 +63,8 @@ class RoutingHttp(
      */
     private val serverDownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
+    override fun canOverlapAlternatives(probes: Int) = online.canOverlapAlternatives(probes)
+
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse = online.get(path, query)
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? =
@@ -89,7 +91,9 @@ class RoutingHttp(
         // one), the way through: the server's router, too, only avoids a closure where it can
         val avoiding = avoiding(path, body) ?: return engine(tiles, path, body)
         val round = engine(tiles, path, avoiding)
-        return if (round.ok) round else engine(tiles, path, body)
+        if (round.ok) return round
+        val through = engine(tiles, path, body)
+        return HttpResponse(through.status, through.body, local = true, retriedWithoutClosures = true)
     }
 
     private suspend fun engine(tiles: List<File>, path: String, body: String): HttpResponse = withContext(engineThread) {

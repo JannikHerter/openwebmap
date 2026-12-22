@@ -30,6 +30,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { DriveSearch } from "./DriveSearch.tsx";
 import { gpsLost, usablePosition } from "./gps.ts";
 import { positionIcons } from "./positionIcons.ts";
 import {
@@ -51,7 +52,7 @@ import {
   shownAhead,
   worthSwitching,
 } from "./traffic.ts";
-import { useVoice } from "./voice.ts";
+import { useVoice, useVoiceMode, voiceModes } from "./voice.ts";
 import { LANDMARK_FILTER, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
 
 const OFF_ROUTE_M = 50;
@@ -92,7 +93,15 @@ interface Fix {
  * restart the camera, reset arrival or announce the same turn again. */
 type Guidance = Pick<
   Route,
-  "id" | "shape" | "maneuvers" | "timeS" | "lengthM" | "costing" | "departAt"
+  | "id"
+  | "shape"
+  | "maneuvers"
+  | "timeS"
+  | "lengthM"
+  | "costing"
+  | "departAt"
+  | "timeRestricted"
+  | "passesClosure"
 >;
 
 function useGuidance(selected: Route | undefined): Guidance | undefined {
@@ -107,6 +116,8 @@ function useGuidance(selected: Route | undefined): Guidance | undefined {
       selected?.lengthM,
       selected?.costing,
       selected?.departAt,
+      selected?.timeRestricted,
+      selected?.passesClosure,
     ],
   );
 }
@@ -114,12 +125,14 @@ function useGuidance(selected: Route | undefined): Guidance | undefined {
 /** `voice`: see `useVoice`; `null` (only online voices) means silence. */
 function speak(
   text: string | undefined,
-  muted: boolean,
-  voice?: SpeechSynthesisVoice | null,
-  /** false: after what is being said (a notice must not cut a turn instruction short) */
-  interrupt = true,
+  {
+    mode,
+    voice,
+  }: { mode: (typeof voiceModes)[number]["id"]; voice: SpeechSynthesisVoice | null | undefined },
+  { alert = false, interrupt = true } = {},
 ) {
-  if (!text || muted || voice === null || typeof speechSynthesis === "undefined") return;
+  if (mode === "muted" || (mode === "alerts" && !alert)) return;
+  if (!text || voice === null || typeof speechSynthesis === "undefined") return;
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = speechLocale;
   if (voice) utterance.voice = voice;
@@ -439,13 +452,16 @@ export function Navigation() {
   const [fix, setFix] = useState<Fix | undefined>();
   const fixRef = useRef<Fix | undefined>(undefined);
   fixRef.current = fix;
-  const [muted, setMuted] = useState(false);
-  const mutedRef = useRef(muted);
-  mutedRef.current = muted;
+  const [voiceMode, setVoiceMode] = useVoiceMode();
+  const mode = voiceMode.id;
   const voice = useVoice(speechLocale);
-  // read when speaking: voices arriving late must not repeat the last announcement
-  const voiceRef = useRef(voice);
-  voiceRef.current = voice;
+  // Read when speaking, including after a route lookup. A late voice or a change of
+  // mode must not repeat a turn or the arrival.
+  const speech = useRef({ mode, voice });
+  speech.current = { mode, voice };
+  useEffect(() => {
+    if (mode !== "full" && typeof speechSynthesis !== "undefined") speechSynthesis.cancel();
+  }, [mode]);
   const offRouteCount = useRef(0);
   /** The last spot along the route (of that route: keyed by its shape, from its first render on). */
   const lastAlong = useRef<{ shape?: unknown; m?: number }>({});
@@ -683,7 +699,7 @@ export function Navigation() {
         next.streetNames,
         speechLanguage,
       );
-      speak(withLandmark(text, landmarkRef.current), muted, voiceRef.current, interrupt);
+      speak(withLandmark(text, landmarkRef.current), speech.current, { interrupt });
     } else if (
       distanceToNext < Math.max(400, speed * 25) &&
       distanceToNext > 150 &&
@@ -694,9 +710,22 @@ export function Navigation() {
         next.verbalAlert && withOneLanguage(next.verbalAlert, next.streetNames, speechLanguage);
       // the early prompt says how far: the same words as at the turn could make drivers turn
       // into an earlier street
-      speak(alert && withDistance(alert, distanceToNext), muted, voiceRef.current, interrupt);
+      speak(alert && withDistance(alert, distanceToNext), speech.current, { interrupt });
     }
-  }, [progress, route, fix, muted, routeStatus]);
+  }, [progress, route, fix, routeStatus]);
+
+  // As on Android, warn when the only route back takes a restricted or closed road.
+  useEffect(() => {
+    if (!rerouted.current || !route || (!route.timeRestricted && !route.passesClosure)) return;
+    speak(
+      tSpeech(route.timeRestricted ? "routeTimeRestricted" : "routePassesClosure"),
+      speech.current,
+      {
+        alert: true,
+        interrupt: false,
+      },
+    );
+  }, [route]);
 
   // off-route detection → reroute from the current position
   useEffect(() => {
@@ -726,12 +755,9 @@ export function Navigation() {
         if (spoken.current.has(key)) continue;
         spoken.current.add(key);
         // queued behind a turn prompt of this same position, not cutting it off
-        speak(
-          tSpeech("stopReached", { name: waypoints[i]?.name ?? "" }),
-          muted,
-          voiceRef.current,
-          false,
-        );
+        speak(tSpeech("stopReached", { name: waypoints[i]?.name ?? "" }), speech.current, {
+          interrupt: false,
+        });
       }
     }
     if (progress.snap.distanceM > OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M) {
@@ -750,12 +776,9 @@ export function Navigation() {
         const first = !rerouted.current && !beenOnRoute.current && !waypoints[0]?.isMyLocation;
         setToTrip(first);
         // after a "stop reached" of this same position, not cutting it off
-        speak(
-          tSpeech(first ? "routeFromHere" : "rerouting"),
-          muted,
-          voiceRef.current,
-          before === reached.current.n,
-        );
+        speak(tSpeech(first ? "routeFromHere" : "rerouting"), speech.current, {
+          interrupt: before === reached.current.n,
+        });
         const here: Place = {
           id: "my-location",
           name: t("myLocation"),
@@ -782,7 +805,7 @@ export function Navigation() {
         if ((fix.accuracyM ?? 0) < OFF_ROUTE_M) beenOnRoute.current = true;
       }
     }
-  }, [progress, fix, routeStatus, dispatch, muted, route, waypoints, arrivedOn, stops]);
+  }, [progress, fix, routeStatus, dispatch, route, waypoints, arrivedOn, stops]);
 
   // the traffic reports ahead on the route: the nearest is shown, each announced once when it
   // comes close (also the one after a jam we are in)
@@ -805,19 +828,20 @@ export function Navigation() {
       (a) => !announced.current.has(a.event.id) && a.aheadM >= 100 && a.aheadM <= ANNOUNCE_M,
     );
     if (!next) return;
-    // not over a turn instruction: wait until the next turn is not about to be announced, and
-    // until nothing else is being said (a later fix tries again)
-    if (progress.distanceToNext < 400 || (speaking() && !muted)) return;
+    // Leave room for spoken turns only in full guidance. A report that is still ahead
+    // when the driver turns sound back on can still be heard.
+    if (mode === "muted" || (mode === "full" && progress.distanceToNext < 400) || speaking())
+      return;
     announced.current.add(next.event.id);
     speak(
       tSpeech("trafficAhead", {
         what: eventTitle(next.event, tSpeech),
         distance: formatSpokenDistance(next.aheadM),
       }),
-      muted,
-      voiceRef.current,
+      speech.current,
+      { alert: true },
     );
-  }, [shown, progress, muted, routeStatus, fix?.accuracyM]);
+  }, [shown, progress, mode, routeStatus, fix?.accuracyM]);
 
   // Now and then: would the router, with the traffic of now, take another way that is clearly
   // faster? Then switch to it (no tap needed while driving) and say so.
@@ -940,9 +964,8 @@ export function Navigation() {
             Number.isFinite(saving)
               ? tSpeech("fasterRouteSpoken", { min: Math.round(saving / 60) })
               : tSpeech("closedAheadSpoken"),
-            mutedRef.current,
-            voiceRef.current,
-            false,
+            speech.current,
+            { alert: true, interrupt: false },
           );
         })
         .catch(() => {}); // no answer: keep the route, try again next time
@@ -1003,8 +1026,8 @@ export function Navigation() {
   useEffect(() => {
     // after what is being said, not cutting it off (a "stop reached" of the last stop just
     // before the end may still be spoken)
-    if (arrived) speak(tSpeech("arrived"), muted, voiceRef.current, false);
-  }, [arrived, muted]);
+    if (arrived) speak(tSpeech("arrived"), speech.current, { interrupt: false });
+  }, [arrived]);
 
   // arrived by car/motorbike: remember where it is parked (on this device only)
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per arrival
@@ -1050,7 +1073,9 @@ export function Navigation() {
             ) : null}
           </div>
         ) : null}
-        {voice === null && !muted ? <div className="nav-status">{t("noLocalVoice")}</div> : null}
+        {voice === null && mode !== "muted" ? (
+          <div className="nav-status">{t("noLocalVoice")}</div>
+        ) : null}
         {routeStatus !== "ready" ? (
           <div className="nav-status" role="status">
             {routeStatus !== "loading"
@@ -1181,22 +1206,50 @@ export function Navigation() {
         ) : (
           <div className="nav-eta">{simulate ? t("simulation") : t("locate")}</div>
         )}
+        {motorised &&
+        route &&
+        !arrived &&
+        live &&
+        routeStatus === "ready" &&
+        progress &&
+        progress.snap.distanceM <= OFF_ROUTE_M &&
+        (fix?.accuracyM ?? 0) < OFF_ROUTE_M &&
+        fix?.speedMps !== undefined &&
+        fix.speedMps >= 0 &&
+        fix.speedMps <= 0.5 ? (
+          <DriveSearch
+            key={route.id}
+            shape={route.shape}
+            stops={stops}
+            progress={progress}
+            getReached={() => (reached.current.shape === route.shape ? reached.current.n : 0)}
+            onAdd={(via, candidate) => {
+              rerouted.current = true;
+              dispatch({ type: "takeRoute", waypoints: via, route: candidate });
+            }}
+          />
+        ) : null}
         {!following ? (
           <button type="button" className="action nav-recenter" onClick={() => setFollowing(true)}>
             <Icon name="locate" size={16} />
             <span>{t("recenter")}</span>
           </button>
         ) : null}
-        <button
-          type="button"
-          className="icon-button"
-          aria-pressed={muted}
-          aria-label={muted ? t("unmute") : t("mute")}
-          title={muted ? t("unmute") : t("mute")}
-          onClick={() => setMuted((m) => !m)}
-        >
-          <Icon name={muted ? "volume-off" : "volume"} />
-        </button>
+        <span className="icon-button nav-voice">
+          <Icon name={voiceMode.icon} />
+          <select
+            aria-label={t("voiceGuidance")}
+            title={t(voiceMode.label)}
+            value={mode}
+            onChange={(event) => setVoiceMode(event.target.value)}
+          >
+            {voiceModes.map(({ id, label }) => (
+              <option key={id} value={id}>
+                {t(label)}
+              </option>
+            ))}
+          </select>
+        </span>
         <button
           type="button"
           className="action danger"

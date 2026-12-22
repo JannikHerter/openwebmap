@@ -254,8 +254,9 @@ in the `caddy-data` volume: keep it across updates. Plain HTTP stays on `127.0.0
 which the data scripts' health checks use. This matters for speed, not only for the padlock:
 a map view is dozens of small tile requests at once, which browsers send six at a time over
 HTTP/1.1; and geolocation, the service worker (offline maps) and live-location encryption
-only work on HTTPS pages at all. Checked with Caddy's own CA for `localhost`
-(`scripts/ci/smoke-gateway.sh`), not yet with a real name and Let's Encrypt. Behind
+only work on HTTPS pages at all. If a proxy of your own terminates TLS, turn on HTTP/2 there:
+besides the tiles, watching a live location keeps one request open. Checked with Caddy's own
+CA for `localhost` (`scripts/ci/smoke-gateway.sh`), not yet with a real name and Let's Encrypt. Behind
 Cloudflare leave `OWM_SITE` unset: Cloudflare terminates TLS and reaches the gateway on
 `:8080` (compose binds that port to 127.0.0.1, so e.g. through a Cloudflare Tunnel).
 Shared place links' previews in messengers name the site with absolute URLs, taken from the
@@ -492,7 +493,7 @@ after 2 min; no manual step (Docker and the containers start by themselves:
 Our own services and the web app reach the box as **images that CI built**, not as builds
 on the box (which would compile Rust and bundle the app next to the running services).
 
-- **What CI does** (`.github/workflows/ci.yml`, job `images`): for every commit on main that
+- **What CI does** (`.github/workflows/ci.yml`, job `publish-images`): for every commit on main that
   passed the checks, `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
   `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla
   memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
@@ -709,7 +710,7 @@ scripts/data/monthly-update.sh owm@62.83.174.116
 ```
 
 1. `remote-build.sh local` ([below](#building-on-your-own-machine)) with `STEPS="download
-   tiles terrain overture search routing overlays"`: the box starts downloading the basemap, the
+   tiles terrain overture worship search routing overlays"`: the box starts downloading the basemap, the
    world overview and the terrain (the `tiles` phase, [below](#the-tiles-phase)) and
    building the search index (the `search` phase, [below](#the-search-phase)) while this
    machine builds the rest (~12 GB RAM at the peak with Valhalla's default tile cache, the
@@ -741,7 +742,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Data | How often | How |
 |---|---|---|
 | Traffic | continuous | traffic service |
-| Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh` (with `remote-build.sh` on the serve host itself: [the tiles phase](#the-tiles-phase)), `build-overture.sh` (the Overture places OSM lacks, for the overlays and search: [overture-places.md](data-sources/overture-places.md)), `build-overlays.sh`, `build-transit-lines.sh` (they need the OSM extract) |
+| Basemap, terrain, overlays | monthly | `scripts/data/download.sh tiles`, `download-terrain.sh` (with `remote-build.sh` on the serve host itself: [the tiles phase](#the-tiles-phase)), `build-overture.sh` (the Overture places OSM lacks, for the overlays and search: [overture-places.md](data-sources/overture-places.md)), `build-worship-names.sh` (names for churches without one: [worship-names.md](data-sources/worship-names.md)), `build-overlays.sh`, `build-transit-lines.sh` (they need the OSM extract) |
 | Venue outlines ("At this place" on the card) | with the OSM extract | `scripts/data/build-venues.sh` (~4 min, `data/geocoder/venues.geojsonl`, restarts the geocoder; without it the cards just have no such section). A box without `region.osm.pbf` (the first copy above left it out) gets the file by rsync from a dev machine, or runs `scripts/data/download.sh osm` first |
 | Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
@@ -1024,7 +1025,7 @@ scripts/data/hcloud-build-server.sh delete
    renames is repaired on the next run.
 
 The build host needs Docker with compose, rsync (with `rrsync`, part of rsync ≥ 3.2.4),
-python3 and Node ≥ 24, ~32 GB RAM and ~150 GB disk for DE, NL, BE and LU (AT, CH and LI add about a fifth); it must be
+python3 and Node ≥ 24.2, ~32 GB RAM and ~150 GB disk for DE, NL, BE and LU (AT, CH and LI add about a fifth); it must be
 reachable from the serve host over ssh (except with `local`, below). With `TILES_ON=serve`
 the serve host also needs python3, curl and `data/bin/pmtiles` (downloaded from GitHub if
 missing). **Disk on the serve host:** live data ~35–50 GB
