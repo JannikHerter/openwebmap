@@ -211,6 +211,43 @@ class TransitFaresTest {
     private fun re1(at: Long, id: String) = trip(listOf(ride("REGIONAL_RAIL", berlinHbf, potsdamHbf, at * MIN, (at + 25) * MIN, line = "RE 1")), id)
 
     @Test
+    fun `only direct rides between the same stations offer one another as departures`() {
+        val s = s7(5, "s").legs.single()
+        val direct = trip(listOf(s))
+        val others = listOf(
+            trip(listOf(s.copy(from = berlinHbf.copy(stopId = "another")))),
+            trip(listOf(s.copy(to = potsdamHbf.copy(stopId = null)))),
+            trip(listOf(s.copy(from = potsdamHbf, to = berlinHbf))),
+            trip(listOf(s.copy(to = potsdamHbf.copy(cancelled = true)))),
+            direct.copy(cancelled = true),
+            trip(listOf(s, s.copy(stayOn = true))),
+            trip(listOf(s, s)).copy(transfers = 1),
+            trip(listOf(walk(berlinHbf, berlinHbf).copy(kind = LegKind.RENTAL), s)),
+            trip(listOf(walk(berlinHbf, berlinHbf).copy(stepsUnchecked = true), s)),
+            trip(listOf(s.copy(mode = "HIGHSPEED_RAIL"))),
+            trip(listOf(ride("SUBWAY", berlinHbf, potsdamHbf, line = "U 5"))),
+        )
+        val later = re1(10, "r")
+        val groups = departureGroups(listOf(direct) + others + later)
+        assertEquals(listOf(direct, later), groups.first())
+        assertEquals(others, groups.drop(1).map { it.single() })
+        val paged = groups.first() + re1(20, "too late")
+        assertEquals(direct, paged.preferredTrip(null))
+        assertEquals(later, paged.preferredTrip(40 * MIN))
+    }
+
+    @Test
+    fun `fewer transfers leads with the direct departures that are in time`() {
+        val change = trip(listOf(s7(0, "x").legs.single()), "change").copy(transfers = 1)
+        val (early, late) = s7(5, "early") to re1(20, "late")
+        val search = TransitSearch(TransitPlan(listOf(change, early, late)), 10 * MIN, arriveBy = false, fewerTransfers = true)
+        assertEquals(listOf(listOf(late, early), listOf(change)), search.results.groups)
+        val arrive = search.copy(time = 45 * MIN, arriveBy = true)
+        assertEquals(late, arrive.results.groups.first().preferredTrip(arrive.time))
+        assertEquals(listOf(listOf(change), listOf(early, late)), search.copy(fewerTransfers = false).results.groups)
+    }
+
+    @Test
     fun `every 10 min from three or more departures of the same connection`() {
         val f = frequencies(listOf(s7(0, "a"), re1(5, "r"), s7(10, "b", 3), s7(20, "c"), s7(30, "d")))
         assertEquals(10, f["a"])

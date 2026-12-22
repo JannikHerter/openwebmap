@@ -15,7 +15,7 @@ import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds } from "./api.ts";
+import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds, refreshFlow } from "./api.ts";
 import { type FlowData, flowChange, joinFlow, needsNewShapes } from "./flow.ts";
 import { compactTransfer, packedFlow } from "./flowTransfer.ts";
 import { snapToGrid } from "./grid.ts";
@@ -578,12 +578,13 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
             decoded = undefined;
             return { shapesAt: now };
           }
-          const [cachedShapes, speeds] = await Promise.all([
+          const [cachedShapes, cachedSpeeds] = await Promise.all([
             keep?.flow?.shapes ?? fetchFlowShapes(bbox, atZoom, signal),
             fetchFlowSpeeds(bbox, atZoom, signal),
           ]);
           if (signal.aborted) return { shapesAt: now };
           let shapes = cachedShapes;
+          let speeds = cachedSpeeds;
           let shapesAt = keep?.shapesAt ?? now;
           // Don't unpack a restored grid just to compare identical speeds. Check
           // the actual source too: another request may have drawn only its roads.
@@ -594,12 +595,13 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
             if (current && current.shapes === shapes.text && current.speeds === speeds.text)
               return { shapesAt, flow: { ...keep.flow, speeds } };
           }
-          const live: FlowSpeedsResponse = JSON.parse(speeds.text);
+          let live: FlowSpeedsResponse = JSON.parse(speeds.text);
           if (needsNewShapes(shapesOf(shapes), live)) {
             recent.clear();
-            shapes = await fetchFlowShapes(bbox, atZoom, signal, true);
+            ({ shapes, speeds } = await refreshFlow(bbox, atZoom, speeds, signal));
+            live = JSON.parse(speeds.text);
             shapesAt = now;
-            // Still different after revalidation? Draw what can be joined as usual,
+            // Still sites without a shape after revalidation? Draw what can be joined as usual,
             // but never restore an incomplete result on a later move.
             if (!signal.aborted && needsNewShapes(shapesOf(shapes), live)) shapes.until = 0;
           }

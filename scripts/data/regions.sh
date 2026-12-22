@@ -7,24 +7,13 @@
 # Use the complete country relation for Valhalla's admins.sqlite (e.g. NL 2323309,
 # not the European part 47796). Photon sometimes spells a name differently or
 # shares one dump between neighbours. Never import a shared dump twice.
-COUNTRY_CODES=() COUNTRY_RELATIONS=() GEOFABRIK_EXTRACTS=() OSM_INPUTS=()
-PHOTON_COUNTRIES=() PHOTON_INPUTS=()
-region_sources() {
-  local photon=${2:-$1}
-  # download.sh and import-geocoder.sh use the basename of each source path.
-  if [[ " ${GEOFABRIK_EXTRACTS[*]} " != *" $1 "* ]]; then
-    GEOFABRIK_EXTRACTS+=("$1")
-    OSM_INPUTS+=("${1##*/}-latest.osm.pbf")
-  fi
-  if [[ " ${PHOTON_COUNTRIES[*]} " != *" $photon "* ]]; then
-    PHOTON_COUNTRIES+=("$photon")
-    PHOTON_INPUTS+=("${photon##*/}.jsonl.zst")
-  fi
-}
+COUNTRY_CODES=() COUNTRY_RELATIONS=() GEOFABRIK_EXTRACTS=() PHOTON_COUNTRIES=()
 country() {
+  local photon=${4:-$3}
   COUNTRY_CODES+=("$1")
   COUNTRY_RELATIONS+=("$2")
-  region_sources "$3" "${4:-}"
+  [[ " ${GEOFABRIK_EXTRACTS[*]} " == *" $3 "* ]] || GEOFABRIK_EXTRACTS+=("$3")
+  [[ " ${PHOTON_COUNTRIES[*]} " == *" $photon "* ]] || PHOTON_COUNTRIES+=("$photon")
 }
 country de 51477   europe/germany
 country nl 2323309 europe/netherlands

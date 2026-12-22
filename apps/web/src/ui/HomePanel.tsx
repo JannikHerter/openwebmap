@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PinnedRoutes } from "../directions/PinnedRoutes.tsx";
 import { formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -195,6 +196,7 @@ export function HomePanel() {
         </ErrorBoundary>
       ) : null}
       <Shortcuts saved={saved} />
+      <PinnedRoutes />
       <ParkedCar />
       {groups.map((g) => (
         <PlaceList

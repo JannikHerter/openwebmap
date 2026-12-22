@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import { itineraryFare, nsFareCents, stopCountry } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
+import { departureGroups } from "./journeyDepartures.ts";
 import type { MotisMode, TransitItinerary, TransitLeg, TransitStop, VehicleKind } from "./motis.ts";
 
 const stop = (name: string, lngLat: LngLat, stopId?: string): TransitStop => ({
@@ -328,6 +329,43 @@ describe("itineraryFare", () => {
     expect(itineraryFare(trip([rental, ride("TRAM", luxGare, kirchberg)]))).toBeUndefined();
     expect(itineraryFare(trip([walk(luxGare, kirchberg)]))).toBeUndefined();
   });
+});
+
+it("groups only compatible direct journeys and keeps the selected itinerary index", () => {
+  const alex = stop("Alexanderplatz", [13.411, 52.522], "de_de:11000:900100003:2:52");
+  const s5 = ride("SUBURBAN", { ...berlinHbf, stopId: "de_de:11000:900003201:3:54" }, alex, {
+    line: "S 5",
+  });
+  const re7 = ride(
+    "REGIONAL_RAIL",
+    { ...berlinHbf, stopId: "de_de:11000:900003201_G" },
+    { ...alex, stopId: "de_de:11000:900100003:1" },
+    { line: "RE 7", start: T0 + 240_000 },
+  );
+  const others = [
+    trip([{ ...s5, to: { ...alex, stopId: "another" } }]),
+    trip([{ ...s5, from: alex, to: berlinHbf }]),
+    trip([{ ...s5, to: { ...alex, cancelled: true } }]),
+    { ...trip([s5]), cancelled: true },
+    trip([s5, { ...s5, stayOn: true }]),
+    trip([{ ...walk(berlinHbf, berlinHbf), kind: "rental" }, s5]),
+    trip([{ ...walk(berlinHbf, berlinHbf), stepsUnchecked: true }, s5]),
+    trip([{ ...s5, mode: "HIGHSPEED_RAIL" }]),
+    trip([{ ...s5, vehicle: "subway", mode: "SUBWAY" }]),
+  ];
+  const trips = [trip([s5]), ...others, trip([re7])];
+  const groups = departureGroups([...trips.entries()], trips.length - 1);
+  expect(groups[0]?.index).toBe(trips.length - 1);
+  expect(groups[0]?.departures.map((d) => d.ride.line)).toEqual(["S 5", "RE 7"]);
+  expect(groups.slice(1).map((g) => g.trip)).toEqual(others);
+  // Another card is selected. A later page adds a train that misses the deadline.
+  const late = trip([{ ...s5, start: T0 + 300_000, end: T0 + 900_000 }]);
+  const paged = [...trips, late];
+  expect(departureGroups([...paged.entries()], 1, re7.end)[0]?.index).toBe(trips.length - 1);
+  // "Fewer transfers" lists the trips in another order: the group leads with its first there.
+  const reordered = departureGroups([...trips.entries()].reverse(), 1);
+  expect(reordered[0]?.index).toBe(trips.length - 1);
+  expect(reordered[0]?.departures.map((d) => d.index)).toEqual([0, trips.length - 1]);
 });
 
 describe("frequencies", () => {

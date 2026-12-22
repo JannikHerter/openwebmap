@@ -25,6 +25,7 @@ test("a saved area opens and draws without a connection, and can be deleted", as
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
 
   await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("checkbox", { name: /only on detected Wi-Fi/ }).uncheck();
   await page.getByRole("button", { name: /^Save this view/ }).click();
   const saved = page.locator(".offline-areas li");
   await expect(saved).toHaveCount(1, { timeout: 90_000 });

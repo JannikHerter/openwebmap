@@ -172,6 +172,24 @@ class CarMapTest : CarTest() {
     }
 
     @Test
+    fun `north up centres the trip while the car still points down the road`() {
+        container.settings.update { it.copy(navigationNorthUp = true) }
+        renderer.ready(800, 480, Rect(300, 0, 800, 400))
+        startTrip()
+        val state = container.navigation.state.value!!
+        map.onNav(state)
+        assertEquals(listOf(300, 0, 0, 80), renderer.padding)
+        assertEquals(Camera.Follow(state.position!!, 0.0, 17.0, 0.0, animate = true), follow)
+        map.onMovedByUser()
+        driveTo(state.route.shape[10], speedMps = 30.0)
+        val next = container.navigation.state.value!!
+        map.onNav(next)
+        map.recenter()
+        assertEquals(Camera.Follow(next.position!!, 0.0, 15.5, 0.0, animate = true), follow)
+        assertEquals(next.progress!!.bearingDeg, renderer.me!!.bearing!!, 1e-9)
+    }
+
+    @Test
     fun `a trip is followed from behind, tilted, further out when fast`() {
         renderer.ready(800, 480, Rect(300, 0, 800, 400))
         assertEquals(listOf(300, 0, 0, 80), renderer.padding)

@@ -5,6 +5,8 @@ import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.nav.stopsAlong
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.api.rangeCovers
+import org.openwebmap.app.core.api.fastestRouteIndex
+import org.openwebmap.app.core.api.shortestRouteIndex
 import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.alongOf
 import org.openwebmap.app.core.api.ChargingStop
@@ -164,7 +166,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 }, awaitShown = if (limit > 1) ::awaitDrawn else null, withinMs = MORE_ALTERNATIVES_WAIT_MS, onReady = { ready ->
                     withContext(Dispatchers.Main.immediate) {
                         container.ensureServer(server)
-                        env.map.showPreview(ready.take(limit), 0, to, stops)
+                        val visible = ready.take(limit)
+                        if (visible.isNotEmpty()) env.map.showPreview(visible, visible.fastestRouteIndex(), to, stops)
                     }
                     // Back on the worker, before the router asks for the road names.
                     container.ensureServer(server)
@@ -175,7 +178,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 State.Ready(routes, options, here, chargers, server, plans)
             }
             if (preview.routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
-            env.map.showPreview(preview.routes, 0, to, stops)
+            selected = preview.routes.fastestRouteIndex()
+            env.map.showPreview(preview.routes, selected, to, stops)
             preview
         } catch (e: RoutingException) {
             State.Failed(
@@ -249,7 +253,6 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 // a server that can't be reached is not a missing charger
                 is State.Failed -> if (next.problem == Problem.ERROR) failed(R.string.routeError, final = false) else failed(R.string.evNoCharger)
                 else -> {
-                    selected = 0
                     state = next
                     invalidate()
                 }
@@ -271,6 +274,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         val s = state as? State.Ready ?: return
         val to = destination ?: return
         val route = s.routes.getOrNull(selected) ?: return
+        val fastest = s.routes.fastestRouteIndex()
         container.places.update { it.copy(recent = withRecent(it.recent, to)) }
         val minutes = s.charging.getOrNull(selected)?.minutes.orEmpty()
         val chargers = s.chargers.mapIndexed { i, stop -> stop.waypoint(carContext.getString(R.string.charging), minutes[i]) }
@@ -279,7 +283,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             waypoints = listOf(env.myLocation(s.from)) + chargers + to,
             options = s.options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
-            fastestTimeS = s.routes.first().timeS.takeIf { selected > 0 },
+            fastestTimeS = s.routes[fastest].timeS.takeIf { selected != fastest },
             simulation = if (env.autoDrive) Simulation(speedup = container.simulationSpeedup) else null,
         )
         env.showNavigation()
@@ -347,11 +351,16 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 add("$count (≈ ${formatDuration(chargingS, container.strings)})")
             }
             if (plan?.needsMore == true) add(carContext.getString(s.note.takeIf { s.noteFor === route } ?: R.string.evNeedsCharging))
+            // With charging stops the host shows a total including charging time.
+            // Keep the summary and traffic delay together, without a driving-time label.
+            if (s.chargers.isEmpty() && s.routes.size > 1) {
+                if (index == s.routes.fastestRouteIndex()) add(carContext.getString(R.string.fastest))
+                if (index == s.routes.shortestRouteIndex()) add(carContext.getString(R.string.shortest))
+            }
             if (s.chargers.isEmpty() && route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
             if (route.hasToll) add(carContext.getString(R.string.routeHasToll))
             if (route.hasFerry) add(carContext.getString(R.string.routeHasFerry))
             if (s.chargers.isNotEmpty() && delay != null) add(delay)
-            if (isEmpty() && index == 0) add(carContext.getString(R.string.fastest))
         }
         if (notes.isNotEmpty()) row.addText(notes.joinToString(" · ").forCar())
         // a row takes two lines of text: that the road is closed (at this hour) matters more

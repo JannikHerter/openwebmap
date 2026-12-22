@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -119,39 +120,48 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
         modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
     ) {
         Surface(
-            Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth().testTag("searchBar"),
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp).fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
             shadowElevation = MAP_ELEVATION,
             color = MaterialTheme.colorScheme.surface,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f).clickable(role = Role.Button, onClick = { vm.openSearch(near = near) }).heightIn(min = 52.dp)
-                        .padding(start = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OwmIcon(R.drawable.ic_search, null)
-                    Text(
-                        when {
-                            near == null -> stringResource(R.string.searchPlaceholder)
-                            near.isPin -> stringResource(R.string.searchNearPin)
-                            else -> stringResource(R.string.searchNear, near.name)
-                        },
-                        Modifier.padding(start = 12.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
-                IconButton(onClick = vm::openSettings, Modifier.padding(end = 4.dp)) {
-                    OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings))
-                }
-            }
+            HomeSearchRow(vm, near)
         }
         ShortcutChips(vm, saved, Modifier.padding(top = 8.dp), near = near)
         OfflineOffer(offer.takeIf { near == null }, onShown = vm::offerShown, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
         LiveBanners(vm)
+    }
+}
+
+/** Shared by the floating bar and the wide home panel. A place card has its own Directions button. */
+@Composable
+internal fun HomeSearchRow(vm: AppViewModel, near: Place? = null) {
+    Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).testTag("searchBar").clickable(role = Role.Button, onClick = { vm.openSearch(near = near) })
+                .heightIn(min = 52.dp).padding(start = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OwmIcon(R.drawable.ic_search, null)
+            Text(
+                when {
+                    near == null -> stringResource(R.string.search)
+                    near.isPin -> stringResource(R.string.searchNearPin)
+                    else -> stringResource(R.string.searchNear, near.name)
+                },
+                Modifier.padding(start = 12.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
+        IconButton(onClick = vm::openSettings) { OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings)) }
+        if (near == null) {
+            FilledIconButton(onClick = { vm.openDirections() }) {
+                OwmIcon(R.drawable.ic_directions, stringResource(R.string.directions))
+            }
+        }
     }
 }
 
@@ -218,8 +228,7 @@ private class Shortcut(
 )
 
 /**
- * Directions, home, work and nearby categories. With a place card open (`near`), only
- * the categories around that place: the card has its own directions button.
+ * Home, work and nearby categories. With a place card open (`near`), only the categories around it.
  */
 @Composable
 fun ShortcutChips(
@@ -243,7 +252,6 @@ fun ShortcutChips(
     val chips = remember(vm, context, resources, parked, homePlaces, atHome, withSearch) {
         buildList {
             if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = currentNear) })
-            if (atHome) add(Shortcut(R.drawable.ic_directions, R.string.directions) { vm.openDirections() })
             if (parked != null) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") {
                 val since = resources.getString(R.string.parkedSince, clockTime(context, parked.atMs))
                 vm.showPlace(parkedPlace(parked, resources.getString(R.string.parkedCar), since))
@@ -262,8 +270,8 @@ fun ShortcutChips(
     }
     if (scroll) {
         // A phone shows only a few of the shortcuts. Compose their icons and labels
-        // as they come into view. Keep the scroll position by index so inserting
-        // Directions before the categories on Back keeps the start of the row visible.
+        // as they come into view. Keep the scroll position by index so Back can
+        // put Parked car, Home or Work before the categories without hiding them.
         LazyRow(
             modifier.testTag("shortcutRow"),
             contentPadding = PaddingValues(horizontal = 12.dp),

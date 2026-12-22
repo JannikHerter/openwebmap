@@ -26,6 +26,7 @@ import org.openwebmap.app.car.RecordingRenderer.Camera
 import org.openwebmap.app.car.RoutePreviewScreen.Target
 import org.openwebmap.app.testing.fixtureJson
 import org.openwebmap.app.testing.ok
+import org.openwebmap.app.testing.withTripTime
 
 class RoutePreviewScreenTest : CarTest() {
     private fun RoutePreviewScreen.template() = onGetTemplate() as RoutePreviewNavigationTemplate
@@ -120,6 +121,8 @@ class RoutePreviewScreenTest : CarTest() {
 
     @Test
     fun `routes with time, distance and their roads, drawn on the map`() {
+        // Same distance, but the second route is faster.
+        http.routeAnswer = HttpResponse(200, withTripTime(http.routes, 510.0))
         val screen = preview()
         val template = screen.template()
         assertEquals("Rudolfplatz", template.title.toString())
@@ -127,12 +130,14 @@ class RoutePreviewScreenTest : CarTest() {
         assertEquals(4, template.mapActionStrip!!.actions.size)
         val rows = template.itemList!!.rows
         assertEquals(2, rows.size)
-        assertEquals(0, template.itemList!!.selectedIndex)
-        val title = rows[0].title!!
+        assertEquals(1, template.itemList!!.selectedIndex)
+        assertEquals(1, renderer.selected)
+        val title = rows[1].title!!
         val spans = title.spans.map { it.carSpan }
         assertEquals(402L, (spans.first { it is DurationSpan } as DurationSpan).durationSeconds)
         assertEquals(carDistance(2043.0), (spans.first { it is DistanceSpan } as DistanceSpan).distance)
         assertTrue(rows[0].texts.first().toString().startsWith("via "))
+        assertTrue(rows[1].texts.first().toString().startsWith("Fastest · Shortest · via "))
 
         assertEquals(2, renderer.routes.size)
         assertEquals(RUDOLFPLATZ, renderer.markers.single().first)

@@ -24,6 +24,9 @@ else
   site=(-v "$ROOT/infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$DIST:/srv/web:ro")
 fi
 [[ -f "$DIST/index.html" ]] || { echo "build the web app first" >&2; exit 1; }
+# any file with its Brotli copy will do for the zones
+cp "$DIST/index.html" "$EMPTY/tiles/lez.geojson"
+cp "$DIST/index.html.br" "$EMPTY/tiles/lez.geojson.br"
 
 # On cold runners Docker Hub sometimes rejects the Caddy pull (429 or authentication
 # required). Try the same Docker Official Image on ECR Public only if the pull fails,
@@ -136,6 +139,16 @@ largest="$(find "$DIST/assets" -name '*.js' -printf '%s %f\n' | sort -n | tail -
 [[ -f "$DIST/assets/$largest.br" ]] || { echo "FAIL no Brotli copy of $largest in the build"; fail=1; }
 brotli_check "/assets/$largest" "$DIST/assets/$largest"
 brotli_check / "$DIST/index.html"
+brotli_check /tiles/lez.geojson "$EMPTY/tiles/lez.geojson"
+tile_cache /tiles/lez.geojson "200 public, max-age=86400"
+# zones from before the copy existed
+rm "$EMPTY/tiles/lez.geojson.br"
+if curl -s --compressed -H 'Accept-Encoding: br, gzip' "http://$HTTP/tiles/lez.geojson" |
+  cmp -s - "$EMPTY/tiles/lez.geojson"; then
+  echo "ok   /tiles/lez.geojson without a Brotli copy"
+else
+  echo "FAIL /tiles/lez.geojson without a Brotli copy"; fail=1
+fi
 # TLS mode (infra/compose.tls.yml): with a host name the same site answers on 443 over
 # HTTP/2, port 80 redirects there and plain :8080 stays. "localhost" gets a certificate from
 # Caddy's own CA (no ACME), hence -k.
@@ -156,4 +169,6 @@ redirect="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: loc
 # the SPA fallback must not swallow API misses
 code="$(curl -s -o /dev/null -w '%{http_code}' http://$HTTP/api/nope)"
 [[ "$code" == "404" ]] && echo "ok   /api/nope -> 404" || { echo "FAIL /api/nope -> $code"; fail=1; }
+# the queue for long searches nobody is waiting for (once: the image has the same Caddyfile)
+[[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-route-queue.ts" "$IMAGE" || fail=1
 exit $fail

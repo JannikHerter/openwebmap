@@ -41,6 +41,7 @@ on:
       - scripts/data/download-transit.sh
       - scripts/data/import-transit.sh
       - scripts/data/refresh-transit.sh
+      - scripts/data/transit-exits.py
       - scripts/data/transit-feeds.sh
       - scripts/data/transit-lock.sh
       - scripts/data/transit-motis/*.patch

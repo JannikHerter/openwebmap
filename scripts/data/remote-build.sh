@@ -195,7 +195,7 @@ if [[ $SEARCH_ON == serve && " $STEPS " == *" search "* && $SEARCH_DATA != geoco
 fi
 # the tile files fetch copies (from the build host's data/tiles): with TILES_ON=serve never
 # the basemap, world overview and terrain, which the build host then has only from earlier
-TILE_FILES=(overlays.pmtiles pois.pmtiles boundaries.pmtiles transit.pmtiles lez.geojson junctions-cycling.json junctions-hiking.json junctions/ carparks.json hiking-routes.json)
+TILE_FILES=(overlays.pmtiles pois.pmtiles boundaries.pmtiles transit.pmtiles lez.geojson lez.geojson.br junctions-cycling.json junctions-hiking.json junctions/ carparks.json hiking-routes.json)
 [[ $TILES_ON == build ]] && TILE_FILES+=(basemap.pmtiles shields.pmtiles world-low.pmtiles terrain.pmtiles)
 # what the tiles phase downloads on the serve host (and the road shields' tiles it builds from
 # the basemap, build-shields.sh)
@@ -504,7 +504,8 @@ wait_tiles() {
 # SEARCH_ON=serve: the serve host builds the search index itself, with this checkout's scripts
 # (sent to data/jobs/search-scripts) and the geocoder image it serves with, and stages it as
 # data/geocoder/index.next for swap-staged.sh
-SEARCH_FILES=(scripts/data/import-geocoder.sh scripts/data/download.sh scripts/data/download-addresses.sh
+SEARCH_FILES=(scripts/data/import-geocoder.sh scripts/data/check-search-index.py
+  scripts/data/download.sh scripts/data/download-addresses.sh
   scripts/data/regions.sh apps/geocoder/addresses/convert.ts apps/geocoder/addresses/registers.ts
   apps/web/public/{,ar/,fr/,nl/,tr/}legal-notice.html apps/web/public/impressum.html
   apps/android/app/src/main/res/values{,-de,-fr,-nl}/strings.xml)
@@ -778,7 +779,9 @@ pull_dir() {
     for f in "${TILE_FILES[@]}"; do inc+=("--include=$f"); done
     script+="
 echo '==> tiles → data/tiles'
-at_target 'mkdir -p tiles .incoming-tiles'
+# the zones' Brotli copy must be of the zones that arrive now, and a build from before it
+# brings none: without a copy the gateway compresses the file itself
+at_target 'mkdir -p tiles .incoming-tiles; rm -f tiles/lez.geojson.br'
 \"\${RS[@]}\" --delay-updates --partial-dir=\$TD/.incoming-tiles $(q "${inc[@]}") --exclude='*' \"\$(from tiles)/\" \"\$(to tiles)/\"
 # the build writes the junction cells after the full files: older ones are from a build before
 # (this one's failed, or the region shrank), and the apps would miss its new junctions

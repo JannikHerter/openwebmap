@@ -57,6 +57,9 @@ export HOME="${join(root, "serve")}"
 cd "$HOME" && exec bash -c "$*"
 `,
   );
+  // df -B1 --output=avail: 64 GiB fits a first import (36 GiB), but not the oversized
+  // dumps or disk margins below. Keep du real so the sparse files drive both estimates.
+  stub(join(bin, "df"), 'printf "Avail\\n%s\\n" "$((64 * 1024 ** 3))"\n');
   // the geocoder runs (container c0ffee, image sha256:served); the import's containers write
   // what the real ones would, found through their volume mounts
   stub(
@@ -83,7 +86,10 @@ case "$*" in
   *"geocoder build"*)
     [[ $STUB_BUILD == fail ]] && { echo "build failed" >&2; exit 1; }
     g=$(mount /data); out=$(echo "$*" | sed -n 's/.*--out \\/data\\/\\([a-z]*\\).*/\\1/p')
-    mkdir -p "$g/$out"; printf '{\\n  "docs": 100,\\n  "build": "new"\\n}\\n' >"$g/$out/meta.json" ;;
+    # A served image from before the per-country counts still lists the indexed codes.
+    source "$OWM_DATA/jobs/search-scripts/scripts/data/regions.sh"
+    printf -v codes '"%s",' "\${OVERTURE_COUNTRIES[@],,}"
+    mkdir -p "$g/$out"; printf '{"docs": 100, "country_codes": [%s], "build": "new"}\\n' "\${codes%,}" >"$g/$out/meta.json" ;;
   *" conflate "*) cat >/dev/null ;;
   *) echo '{"features":[{"type":"Feature"}]}' ;;
 esac
@@ -297,9 +303,10 @@ describe("remote-build.sh, SEARCH_ON=serve", () => {
   it("builds on a box that has no index folder yet (its first import)", async () => {
     rmSync(join(serveData(), "geocoder/index"), { recursive: true });
     const r = await remoteBuild({}, ["search"]);
-    // it gets to the disk check with the assumed 6 GB (5 × 6 + 6 + the margin of 0 here);
-    // whether the test's disk has that much free is not the point
-    expect(r.out).toContain("the import needs 36 GB");
+    // Assume a 6 GB index (5 × 6 + 6 + the margin of 0 here).
+    expect(r.out).toContain("the import needs 36 GB (margin included), 64 GB free");
+    expect(r.code, r.out).toBe(0);
+    expect(build("index.next")).toBe("new");
   });
 
   it("keeps the live index when the import fails, and says so", async () => {

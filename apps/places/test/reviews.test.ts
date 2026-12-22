@@ -92,6 +92,30 @@ describe("selectReviews", () => {
     expect(short.count).toBe(1);
   });
 
+  it("recognises the version in a Mangrove OSM reference, keeping the type and whole id", () => {
+    const museum = {
+      name: "Hamburger Bahnhof - Museum for Contemporary Art",
+      lat: 52.52844,
+      lon: 13.372039,
+      osm: "node/1860480265",
+    };
+    const at = (osm_id: string, license?: string) =>
+      review(
+        "geo:52.52844,13.372039?q=Hamburger%20Bahnhof%20-%20Nationalgalerie%20der%20Gegenwart",
+        { metadata: { osm_id, license } },
+      );
+    const reviews = [
+      at("node/1860480265/14"),
+      at("node/1860480265/14", "CC-BY-4.0"),
+      at("way/1860480265/14"),
+      at("node/18604802650/14"),
+      at("node/1860480265/14/1"),
+    ];
+    expect(selectReviews({ reviews }, museum).count).toBe(2);
+    const imported = at("node/1860480265/14", "CC-BY-SA-4.0");
+    expect(selectReviews({ reviews: [imported] }, museum).reviews[0]?.license).toBe("CC BY-SA 4.0");
+  });
+
   it("cleans texts and clamps ratings", () => {
     const r = selectReviews(
       {
@@ -332,6 +356,46 @@ describe("ReviewMirror", () => {
   const signed = (signature: string, sub: string, extra: Record<string, unknown> = {}) => ({
     signature,
     payload: { sub, rating: 75, iat: 100, ...extra },
+  });
+
+  it("finds Berlin Zoo by its tagged article on cards and lists without picking up neighbours", async () => {
+    const { ReviewMirror } = await import("../src/reviews.ts");
+    const zoo = {
+      name: "Berlin Zoo",
+      lat: "52.508449",
+      lon: "13.339231",
+      osm: "way/9393789",
+      wikipedia: "de:Zoologischer Garten Berlin",
+    };
+    const at = "geo:52.5078303,13.3394157?q=Zoologischer%20Garten";
+    const title = `${at}%20Berlin`;
+    const mirror = new ReviewMirror("test", async () => ({
+      reviews: [
+        signed("zoo", title, { rating: 100 }),
+        signed("station", at),
+        signed("shop", `${title}%20Shop`),
+        signed("other", title, { metadata: { osm_id: "node/1/2" } }),
+        signed("far", "geo:52.512,13.339?q=Zoologischer%20Garten%20Berlin"),
+        signed("bot", title, { metadata: { is_generated: true } }),
+        signed("unknown licence", title, { metadata: { license: "unknown" } }),
+      ],
+    }));
+    await mirror.refresh();
+    const app = createApp({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      images: {} as never,
+      reviewMirror: mirror,
+    });
+    const card = await app.request(`/v1/reviews?${new URLSearchParams(zoo)}`);
+    expect(await card.json()).toMatchObject({ count: 1, average: 100 });
+    const list = await app.request("/v1/reviews/summary", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ places: [zoo, { ...zoo, wikipedia: undefined }] }),
+    });
+    expect(await list.json()).toEqual({ summaries: [{ count: 1, average: 100 }, null] });
   });
 
   it("loads the region page by page, then only what is new", async () => {

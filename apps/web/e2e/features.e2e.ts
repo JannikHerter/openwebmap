@@ -414,12 +414,13 @@ test("reachable within: switches minutes and plans from the place in the shown m
   });
   await page.goto("/?reach=6.958300,50.941300&name=K%C3%B6lner%20Dom&mode=bicycle&min=15");
   await expect(page.getByRole("heading", { name: "Reachable in 15 min" })).toBeVisible();
-  await expect.poll(() => isochrones).toContain(200);
+  // Both calculations can outlast Playwright's 5 s default. The app allows 15 s per request.
+  await expect.poll(() => isochrones, { timeout: 20_000 }).toContain(200);
   await expect(page.locator(".reach .status")).toBeHidden({ timeout: 20_000 });
   await page.getByRole("button", { name: "30 min" }).click();
   await expect(page.getByRole("heading", { name: "Reachable in 30 min" })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("min")).toBe("30");
-  await expect.poll(() => isochrones.length).toBeGreaterThan(1);
+  await expect.poll(() => isochrones.length, { timeout: 20_000 }).toBeGreaterThan(1);
   expect(isochrones.every((s) => s === 200)).toBe(true);
 
   await page.getByRole("button", { name: "Directions from here" }).click();
@@ -563,13 +564,17 @@ test("the settings show the Android app version and link to that exact APK", asy
   );
 });
 
-test("the settings keep the Android download when no release is known", async ({ page }) => {
+test("the Android download fits narrow settings when no release is known", async ({ page }) => {
+  await page.setViewportSize({ width: 280, height: 480 });
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"fr"'));
   await page.route("**/api/places/v1/android/release", (route) => route.fulfill({ status: 404 }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Settings" }).click();
-  const link = page.getByRole("link", { name: "Download the app (APK)" });
+  await page.getByRole("button", { name: "Paramètres" }).click();
+  const link = page.getByRole("link", { name: "Télécharger l'application (APK)" });
   await link.scrollIntoViewIfNeeded();
   await expect(link).toBeVisible();
+  const panel = page.locator(".settings-panel");
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   const href = await link.getAttribute("href");
   expect(href).toBe("/api/places/v1/android/latest");
   // the places service sends the browser on to the APK (or GitHub's releases page)
@@ -953,9 +958,9 @@ test("route: send to phone (QR), GPX export and print", { tag: "@desktop" }, asy
     (window as unknown as { __owmMap?: { loaded: () => boolean } }).__owmMap?.loaded(),
   );
   await page.getByRole("button", { name: "Print" }).click();
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { printed: number }).printed))
-    .toBe(1);
+  // Taking the map picture can outlast expect.poll's 5 s under load. Wait in the page
+  // for the print call within the test's timeout, as for the map above.
+  await page.waitForFunction(() => (window as unknown as { printed: number }).printed === 1);
   // the printout has a picture of the map and the turn list, no map controls
   await page.emulateMedia({ media: "print" });
   await expect(page.locator("img.print-map")).toBeVisible();
@@ -1456,6 +1461,40 @@ test("a place from Overture Maps names its source and licence, and its note says
   );
 });
 
+test("a translated place card shows the local name below the heading", async ({ page }) => {
+  await page.route("**/api/search/api?*", (route) => {
+    const english = new URL(route.request().url()).searchParams.get("lang") === "en";
+    return route.fulfill({
+      json: {
+        features: [
+          {
+            geometry: { coordinates: [13.3392306, 52.5084494] },
+            properties: {
+              osm_type: "W",
+              osm_id: 9393789,
+              osm_key: "tourism",
+              osm_value: "zoo",
+              ...(english
+                ? { name: "Berlin Zoo", local_name: "Zoo Berlin" }
+                : { name: "Zoo Berlin" }),
+            },
+          },
+        ],
+      },
+    });
+  });
+  // The link keeps its title when the recipient's search already answers in German.
+  for (const language of ["en", "de"]) {
+    if (language === "de")
+      await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
+    await page.goto("/?place=13.3392306,52.5084494&name=Berlin+Zoo&osm=w9393789");
+    await expect(page.locator("html")).toHaveAttribute("lang", language);
+    const header = page.locator(".place-header");
+    await expect(header.getByRole("heading", { name: "Berlin Zoo", exact: true })).toBeVisible();
+    await expect(header.getByText("Zoo Berlin", { exact: true })).toBeInViewport({ ratio: 1 });
+  }
+});
+
 /** A restaurant as the search service returns it, with these OSM tags. */
 function restaurantFeature(id: number, extra: Record<string, string>) {
   return {
@@ -1546,6 +1585,7 @@ const FRA = {
 };
 
 test("an airport is found by its code and lists its terminals (intercepted)", async ({ page }) => {
+  await page.route("**/api/search/brand?*", (route) => route.fulfill({ json: { features: [] } }));
   await page.route("**/api/search/api?*", (route) => {
     const aerodromes = new URL(route.request().url()).searchParams.get("osm_tag");
     const city = {
@@ -1571,11 +1611,15 @@ test("an airport is found by its code and lists its terminals (intercepted)", as
       ]),
     });
   });
+  await page.clock.install({ time: new Date("2026-03-10T12:00:00Z") });
   await page.goto("/");
+  // Hold the 1.2 s deadline for optional results while Playwright delivers the airport.
+  await page.clock.pauseAt(new Date("2026-03-10T12:02:00Z"));
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("FRA");
   const options = page.getByRole("option");
   await expect(options.first()).toContainText("Frankfurt Airport");
   await expect(options.nth(1)).toContainText("Frankfurt am Main");
+  await page.clock.resume();
   await options.first().click();
   const card = page.locator(".place-card");
   await expect(card.getByRole("heading", { name: "Frankfurt Airport" })).toBeVisible();
@@ -2094,9 +2138,15 @@ test("place card shows open reviews, the description and travel guide as plain t
             nickname: "Ann",
             date: "2026-05-01T00:00:00Z",
           },
-          { rating: 75, license: "CC BY 4.0" },
+          { rating: 75, nickname: "Café", license: "CC BY 4.0" },
+          { opinion: "Short queue.", license: "CC BY-SA 4.0" },
+          {
+            opinion: "The café has a terrace.",
+            license: "CC BY 4.0",
+            url: "https://mangrove.reviews/list?signature=terrace",
+          },
         ],
-        count: 2,
+        count: 4,
         average: 75,
         source: "Mangrove Reviews",
         license: "CC BY-SA 4.0, CC BY 4.0",
@@ -2158,6 +2208,27 @@ test("place card shows open reviews, the description and travel guide as plain t
   );
   // screen readers read it as German
   await expect(about.locator('[lang="de"]')).toHaveText(/^Der Kölner Dom/);
+
+  // The fourth review matches, the nickname in the preview doesn't.
+  const search = reviews.getByRole("searchbox", { name: "Search reviews (3)" });
+  await expect(reviews).not.toContainText("terrace");
+  await search.fill("cafe");
+  await expect(reviews.getByRole("listitem")).toHaveCount(1);
+  await expect(first).toContainText("The café has a terrace.");
+  await expect(first.getByRole("link", { name: /Mangrove Reviews/ })).toHaveAttribute(
+    "href",
+    "https://mangrove.reviews/list?signature=terrace",
+  );
+  await expect(first.getByRole("link", { name: "CC BY 4.0" })).toBeVisible();
+  if (process.env.OWM_SHOTS)
+    await reviews.screenshot({
+      path: `${process.env.OWM_SHOTS}/reviews-${test.info().project.name}.png`,
+    });
+  await search.fill("parking");
+  await expect(reviews.getByRole("status")).toHaveText("No matching reviews.");
+  await search.clear();
+  await expect(reviews.getByRole("listitem")).toHaveCount(3);
+  await expect(first).toContainText("<b>Lovely</b> beer");
 });
 
 test("place card asks for photos by the place's name and shows where they come from", async ({
@@ -3031,6 +3102,70 @@ test("short windows keep the map buttons clear of the categories", async ({ page
     (window as unknown as { __owmMap: RotatableMap }).__owmMap.setBearing(40);
   });
   await checkMapButtons(page, 7);
+});
+
+test("north-up guidance follows new fixes after a reload and re-centre", async ({
+  page,
+  context,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Settings" }).click();
+  const choice = page.getByRole("checkbox", { name: "Keep north at the top" });
+  await expect(choice).not.toBeChecked();
+  await choice.check();
+
+  // A westbound street so the normal follow camera would turn away from north.
+  const shape = encodePolyline(
+    [
+      [6.958, 50.943],
+      [6.946, 50.943],
+    ],
+    6,
+  );
+  const summary = { length: 0.84, time: 90 };
+  const maneuvers = [
+    { type: 1, instruction: "Head west.", begin_shape_index: 0, end_shape_index: 1, ...summary },
+    {
+      type: 4,
+      instruction: "Arrive.",
+      begin_shape_index: 1,
+      end_shape_index: 1,
+      length: 0,
+      time: 0,
+    },
+  ];
+  const trip = { summary, legs: [{ shape, maneuvers }] };
+  await page.route("**/api/route/route", (route) => route.fulfill({ json: { trip } }));
+  await page.goto("/?dir=6.958,50.943;6.946,50.943&names=Start|End&mode=auto");
+  await expect(page.locator(".start-button")).toBeVisible({ timeout: 20_000 });
+  const move = (longitude: number) =>
+    context.setGeolocation({ longitude, latitude: 50.943, accuracy: 5 });
+  await move(6.958);
+  await page.locator(".start-button").click();
+  const follows = (longitude: number) =>
+    page.waitForFunction((lng) => {
+      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      return (
+        map.getZoom() > 16.9 &&
+        Math.abs(map.getCenter().lng - lng) < 0.00001 &&
+        Math.abs(map.getBearing()) < 0.1 &&
+        map.getPitch() < 0.1
+      );
+    }, longitude);
+  await follows(6.958);
+  await page.mouse.move(140, 370);
+  await page.mouse.down();
+  await page.mouse.move(230, 370, { steps: 5 });
+  await page.mouse.up();
+  const recenter = page.getByRole("button", { name: "Re-centre" });
+  await expect(recenter).toBeVisible();
+  await jumpTo(page, { bearing: 70, pitch: 30 });
+  await recenter.click();
+  await follows(6.958);
+  await move(6.957);
+  await follows(6.957);
 });
 
 test("landscape navigation keeps the rotated map controls above the trip bar", async ({ page }) => {

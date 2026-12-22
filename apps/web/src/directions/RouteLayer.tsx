@@ -4,7 +4,7 @@ import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDuration } from "../lib/format.ts";
 import { bboxOf, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
-import { trafficReportAt } from "../map/MapInteractions.tsx";
+import { ROUTE_ALTERNATIVES, trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
@@ -16,6 +16,15 @@ import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
 const SOURCE = "owm-routes";
+const ROUTE_LAYERS = [
+  "owm-route-alt",
+  "owm-route-casing",
+  "owm-route",
+  "owm-walk-alt-casing",
+  "owm-walk-alt",
+  "owm-walk-casing",
+  "owm-walk",
+] as const;
 /** Busy stretches of the selected route, drawn over it in the traffic colours. */
 const TRAFFIC_SOURCE = "owm-route-traffic";
 /** While navigating, how often the route's traffic colours are fetched again. */
@@ -54,11 +63,16 @@ function ensureLayers(map: maplibregl.Map) {
       id: "owm-route-time",
       type: "symbol",
       source: LABELS,
+      filter: ["has", "label"],
       layout: {
         "text-field": ["get", "label"],
         "text-font": ["Noto Sans Medium"],
         "text-size": ["case", ["get", "selected"], 15, 13],
         "text-padding": 6,
+        // Try the line first. The other anchors leave room for a stop and the pill's
+        // rounded ends (offsets in em, so the horizontal gap is larger).
+        "text-variable-anchor": ["center", "top", "bottom", "right", "left"],
+        "text-offset": [2.2, 1.3],
         "icon-image": ["case", ["get", "selected"], "owm-pill-selected", "owm-pill"],
         "icon-text-fit": "both",
         "icon-text-fit-padding": [2, 6, 2, 6],
@@ -71,6 +85,16 @@ function ensureLayers(map: maplibregl.Map) {
         "text-color": "#ffffff",
       },
     });
+    // MapLibre places the top layer first. A transparent, unstretched pill (24 × 20
+    // plus 2px padding) reserves the space of each 22px draggable DOM stop marker.
+    map.addLayer({
+      id: "owm-route-stops",
+      type: "symbol",
+      source: LABELS,
+      filter: ["!", ["has", "label"]],
+      layout: { "icon-image": "owm-pill", "icon-allow-overlap": true },
+      paint: { "icon-opacity": 0 },
+    });
   }
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
   if (map.getSource(SOURCE)) return;
@@ -82,7 +106,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: SOURCE,
       metadata: meta,
-      filter: ["!", ["get", "selected"]],
+      filter: ["all", ["!", ["get", "walk"]], ["!", ["get", "selected"]]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#94a3b8",
@@ -98,7 +122,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: SOURCE,
       metadata: meta,
-      filter: ["get", "selected"],
+      filter: ["all", ["!", ["get", "walk"]], ["get", "selected"]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#1e40af",
@@ -113,7 +137,7 @@ function ensureLayers(map: maplibregl.Map) {
       type: "line",
       source: SOURCE,
       metadata: meta,
-      filter: ["get", "selected"],
+      filter: ["all", ["!", ["get", "walk"]], ["get", "selected"]],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
         "line-color": "#3b82f6",
@@ -122,6 +146,42 @@ function ensureLayers(map: maplibregl.Map) {
     },
     before,
   );
+  // Round, zero-length dashes make dots. Dash spacing is in line widths, so the
+  // wider white rim needs a proportionally shorter interval to stay centred.
+  for (const selected of [false, true]) {
+    const id = selected ? "owm-walk" : "owm-walk-alt";
+    const line = {
+      type: "line",
+      source: SOURCE,
+      metadata: meta,
+      filter: ["all", ["get", "walk"], ["==", ["get", "selected"], selected]],
+      layout: { "line-cap": "round", "line-join": "round" },
+    } satisfies Omit<maplibregl.LineLayerSpecification, "id">;
+    map.addLayer(
+      {
+        ...line,
+        id: `${id}-casing`,
+        paint: {
+          "line-color": "#ffffff",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 6, 6, 14, 9],
+          "line-dasharray": [0, 1.5],
+        },
+      },
+      before,
+    );
+    map.addLayer(
+      {
+        ...line,
+        id,
+        paint: {
+          "line-color": selected ? "#1d4ed8" : "#64748b",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 6, 4, 14, 6],
+          "line-dasharray": [0, 2.25],
+        },
+      },
+      before,
+    );
+  }
   map.addSource(TRAFFIC_SOURCE, {
     type: "geojson",
     data: { type: "FeatureCollection", features: [] },
@@ -259,10 +319,10 @@ export function RouteLayer() {
       if (typeof index === "number") dispatch({ type: "selectRoute", index });
     };
     map.on("style.load", onStyle);
-    map.on("click", "owm-route-alt", onClick);
+    map.on("click", ROUTE_ALTERNATIVES, onClick);
     return () => {
       map.off("style.load", onStyle);
-      map.off("click", "owm-route-alt", onClick);
+      map.off("click", ROUTE_ALTERNATIVES, onClick);
     };
   }, [map, active, dispatch]);
 
@@ -280,11 +340,15 @@ export function RouteLayer() {
     });
   }, [map, congestion, visible]);
 
+  // Only numbered stops need space. A fresh GPS fix can move the start of the trip
+  // while the same route is still on screen.
+  const stopsKey = active && ends.length > 2 ? JSON.stringify(ends.slice(1, -1)) : "";
   const drawn = useRef<
     | {
         map: maplibregl.Map;
         routes: Route[];
         selectedRoute: number;
+        stopsKey: string;
       }
     | undefined
   >(undefined);
@@ -297,26 +361,34 @@ export function RouteLayer() {
       active &&
       last?.map === map &&
       last.selectedRoute === selectedRoute &&
+      last.stopsKey === stopsKey &&
       routes.length === last.routes.length &&
-      routes.every((r, i) => r.shape === last.routes[i]?.shape && r.timeS === last.routes[i]?.timeS)
+      routes.every((r, i) => {
+        const prev = last.routes[i];
+        return r.shape === prev?.shape && r.timeS === prev.timeS && r.costing === prev.costing;
+      })
     )
       return;
-    drawn.current = active ? { map, routes, selectedRoute } : undefined;
+    drawn.current = active ? { map, routes, selectedRoute, stopsKey } : undefined;
     const data = {
       type: "FeatureCollection" as const,
       features: visible
         ? routes.map((r, i) => ({
             type: "Feature" as const,
-            properties: { index: i, selected: i === selectedRoute },
+            properties: {
+              index: i,
+              selected: i === selectedRoute,
+              walk: r.costing === "pedestrian",
+            },
             geometry: { type: "LineString" as const, coordinates: r.shape },
           }))
         : [],
     };
     // selected route last so it is drawn on top
     data.features.sort((a, b) => Number(a.properties.selected) - Number(b.properties.selected));
-    updateOverlay(map, SOURCE, ["owm-route-alt", "owm-route-casing", "owm-route"], data);
+    updateOverlay(map, SOURCE, ROUTE_LAYERS, data);
     // labels at different points along each route so they don't sit on top of each other
-    updateOverlay(map, LABELS, ["owm-route-time"], {
+    const labels: FeatureCollection = {
       type: "FeatureCollection",
       features: visible
         ? routes.map((r, i) => {
@@ -329,8 +401,18 @@ export function RouteLayer() {
             };
           })
         : [],
-    });
-  }, [map, routes, selectedRoute, visible, active]);
+    };
+    if (stopsKey) {
+      for (const coordinates of JSON.parse(stopsKey) as LngLat[]) {
+        labels.features.push({
+          type: "Feature",
+          properties: {},
+          geometry: { type: "Point", coordinates },
+        });
+      }
+    }
+    updateOverlay(map, LABELS, ["owm-route-time", "owm-route-stops"], labels);
+  }, [map, routes, selectedRoute, visible, active, stopsKey]);
 
   useEffect(() => {
     if (!map) return;

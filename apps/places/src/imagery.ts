@@ -40,6 +40,13 @@ type Upstream =
       layers: string;
       format?: "image/jpeg" | "image/png";
       bgcolor?: string;
+      /**
+       * From this tile zoom on, tiles that wait together are asked for as one image and cut
+       * (imagery-cache.ts). Only where such an image was compared with single tiles: as sharp,
+       * the photos in the same place, no watermark per image
+       * (docs/data-sources/imagery.md#several-tiles-in-one-request).
+       */
+      blocksFrom?: number;
     };
 
 export interface ImagerySource extends ImagerySourceInfo {
@@ -103,6 +110,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://geoservices.wallonie.be/arcgis/services/IMAGERIE/ORTHO_LAST/MapServer/WMSServer",
       layers: "0",
+      blocksFrom: ORTHO_MIN_ZOOM,
     },
   },
   {
@@ -179,6 +187,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://geodienste.bremen.de/wms_dop20_2023",
       layers: "DOP20_2023_HB,DOP20_2023_BHV",
+      // no blocksFrom: the photos shift by up to 0.5 px in larger images
     },
   },
   {
@@ -198,6 +207,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://geodienste.hamburg.de/wms_dop_zeitreihe_unbelaubt",
       layers: "dop_zeitreihe_unbelaubt",
+      // no blocksFrom: the photos shift by up to 0.5 px in larger images
     },
   },
   {
@@ -212,6 +222,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://www.wms.nrw.de/geobasis/wms_nw_dop",
       layers: "nw_dop_rgb",
+      blocksFrom: ORTHO_MIN_ZOOM,
     },
   },
   {
@@ -226,6 +237,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://opendata.lgln.niedersachsen.de/doorman/noauth/dop_wms",
       layers: "ni_dop20",
+      // no blocksFrom: larger images are 4–8 % softer (z12–15) or 2–9 % sharper (z17)
     },
   },
   {
@@ -240,6 +252,8 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://dienste.gdi-sh.de/WMS_SH_DOP20col_OpenGBD",
       layers: "sh_dop20_rgb",
+      // further out the photos shift by up to 0.6 px in larger images
+      blocksFrom: 15,
     },
   },
   {
@@ -264,6 +278,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://isk.geobasis-bb.de/mapproxy/dop20c/service/wms",
       layers: "bebb_dop20c",
+      blocksFrom: ORTHO_MIN_ZOOM,
     },
   },
   {
@@ -278,6 +293,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://www.geodatenportal.sachsen-anhalt.de/wss/service/ST_LVermGeo_DOP_WMS_OpenData/guest",
       layers: "lsa_lvermgeo_dop20_2",
+      blocksFrom: ORTHO_MIN_ZOOM,
     },
   },
   {
@@ -292,6 +308,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://geodienste.sachsen.de/wms_geosn_dop-rgb/guest",
       layers: "sn_dop_020",
+      blocksFrom: ORTHO_MIN_ZOOM,
     },
   },
   {
@@ -306,6 +323,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://www.geoproxy.geoportal-th.de/geoproxy/services/DOP",
       layers: "th_dop",
+      // no blocksFrom: the photos shift by up to 0.3 px in larger images
     },
   },
   {
@@ -333,6 +351,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://geo4.service24.rlp.de/wms/rp_dop20.fcgi",
       layers: "rp_dop20",
+      // no blocksFrom: the photos shift by up to 0.7 px in larger images
     },
   },
   {
@@ -367,6 +386,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_HIST_DOP_2020-2029",
       layers: "2023,2024,2025",
+      // no blocksFrom: the photos shift by up to 1.7 px in larger images
     },
   },
   {
@@ -381,6 +401,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://geoservices.bayern.de/od/wms/dop/v1/dop40",
       layers: "by_dop40c",
+      blocksFrom: ORTHO_MIN_ZOOM,
     },
   },
 ];
@@ -496,10 +517,21 @@ export function tileCenter(z: number, x: number, y: number): [number, number] {
   return [lon, lat];
 }
 
-/** Tile bounds in EPSG:3857 metres: [minX, minY, maxX, maxY]. */
-export function tileBbox3857(z: number, x: number, y: number): [number, number, number, number] {
+/** Bounds of a tile (or of `cols` × `rows` from it on) in EPSG:3857 metres: [minX, minY, maxX, maxY]. */
+export function tileBbox3857(
+  z: number,
+  x: number,
+  y: number,
+  cols = 1,
+  rows = 1,
+): [number, number, number, number] {
   const size = (2 * EARTH) / 2 ** z;
-  return [-EARTH + x * size, EARTH - (y + 1) * size, -EARTH + (x + 1) * size, EARTH - y * size];
+  return [
+    -EARTH + x * size,
+    EARTH - (y + rows) * size,
+    -EARTH + (x + cols) * size,
+    EARTH - y * size,
+  ];
 }
 
 /** Whether a box [w, s, e, n] in degrees overlaps the overview's area (see OVERVIEW_MARGIN_DEG). */
@@ -663,7 +695,8 @@ function segmentInBox(
 /**
  * Upstream URL of a tile. Only built from our own source list (no user input but z/x/y).
  * `transparent` asks a WMS for a PNG that is transparent where it has no photos (every
- * WMS here does that), instead of a JPEG filled with white there.
+ * WMS here does that), instead of a JPEG filled with white there. A WMS can send `cols` ×
+ * `rows` tiles as one image, from this tile on to the right and down.
  */
 export function upstreamUrl(
   source: ImagerySource,
@@ -671,6 +704,8 @@ export function upstreamUrl(
   x: number,
   y: number,
   transparent = false,
+  cols = 1,
+  rows = 1,
 ): string {
   const up = source.upstream;
   if (up.kind === "wmts") {
@@ -679,7 +714,7 @@ export function upstreamUrl(
       .replace("{x}", String(x))
       .replace("{y}", String(y));
   }
-  const bbox = tileBbox3857(z, x, y)
+  const bbox = tileBbox3857(z, x, y, cols, rows)
     .map((v) => v.toFixed(2))
     .join(",");
   const params = new URLSearchParams({
@@ -690,8 +725,8 @@ export function upstreamUrl(
     STYLES: "",
     CRS: "EPSG:3857",
     BBOX: bbox,
-    WIDTH: String(TILE_SIZE),
-    HEIGHT: String(TILE_SIZE),
+    WIDTH: String(TILE_SIZE * cols),
+    HEIGHT: String(TILE_SIZE * rows),
     ...(transparent
       ? { FORMAT: "image/png", TRANSPARENT: "TRUE" }
       : {
