@@ -174,8 +174,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     var controller by remember { mutableStateOf<MapController?>(null) }
     var bearing by remember { mutableStateOf(0.0) }
     var tilted by remember { mutableStateOf(false) }
-    val canExplore = !ui.offline && nav == null && prefs.serverUrl.isNotEmpty()
-    var exploring by remember(nav == null, prefs.serverUrl, ui.panel) { mutableStateOf(false) }
+    val canExplore = !ui.offline && !navigating && prefs.serverUrl.isNotEmpty()
+    var exploring by remember(navigating, prefs.serverUrl, ui.panel) { mutableStateOf(false) }
     var terrainFailed by remember { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(0.0) }
     // Offer help only when the user turns the layer on. A saved layer can stay on across launches.
