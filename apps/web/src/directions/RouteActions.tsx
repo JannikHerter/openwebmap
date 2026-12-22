@@ -9,6 +9,7 @@ import type { Place } from "../search/photon.ts";
 import { EmbedDialog } from "../ui/EmbedDialog.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { QrDialog } from "../ui/QrDialog.tsx";
+import { PinRoute } from "./PinnedRoutes.tsx";
 import type { Route } from "./valhalla.ts";
 
 /**
@@ -163,6 +164,7 @@ export function RouteActions({
             </span>
           </p>
         ) : null}
+        <PinRoute />
         {tile("share", copied ? t("linkCopied") : t("share"), () => void share(), linkHint)}
         {tile("phone", t("sendToPhone"), () => setQr(true), linkHint)}
         {/* not from "My location": the line would publish where the user stands (the app's

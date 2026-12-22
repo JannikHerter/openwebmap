@@ -53,6 +53,7 @@ import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
+import org.openwebmap.app.ui.ROUTE_SHORTCUT
 import org.openwebmap.app.ui.isDark
 
 class MainActivity : ComponentActivity() {
@@ -347,6 +348,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == ROUTE_SHORTCUT) {
+            val id = intent.getStringExtra("id").orEmpty()
+            val link = getSharedPreferences(ROUTE_SHORTCUT, MODE_PRIVATE).getString(id, null)
+            val trip = link?.let(::directionsLinkIn)
+            if (trip != null) vm.onIncoming(trip)
+            else android.widget.Toast.makeText(this, R.string.pinRouteFailed, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         // from the timeline's notifications
         if (intent?.action == org.openwebmap.app.timeline.ACTION_OPEN_TIMELINE) {
             vm.openTimeline()

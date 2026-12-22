@@ -180,7 +180,9 @@ fun PanelContent(
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
         Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
-        Panel.TRANSIT_TRIP -> ui.itinerary?.let { TransitTripPanel(vm, it) }
+        Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
+            key(trip) { TransitTripPanel(vm, trip, ui) }
+        }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
@@ -287,21 +289,11 @@ private fun HomePanel(vm: AppViewModel, saved: Places) {
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
             Surface(
-                Modifier.padding(12.dp).fillMaxWidth().testTag("searchBar"),
+                Modifier.padding(12.dp).fillMaxWidth(),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.weight(1f).clickable(role = Role.Button, onClick = { vm.openSearch() }).heightIn(min = 52.dp).padding(start = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OwmIcon(R.drawable.ic_search, null)
-                        Text(stringResource(R.string.searchPlaceholder), Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
-                    IconButton(onClick = vm::openSettings, Modifier.padding(end = 4.dp)) { OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings)) }
-                }
+                HomeSearchRow(vm)
             }
         }
         item { LiveBanners(vm) }

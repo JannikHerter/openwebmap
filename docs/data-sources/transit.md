@@ -58,6 +58,14 @@ Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data) · MOTIS (MIT)" un
   (`…/datasets/delfi/<date>_fahrplaene_gesamtdeutschland_gtfs.zip`, ~590 MB zipped). No login.
 - Unzipped ~4.9 GB (`stop_times.txt` alone 4 GB, 539k stops, 30k routes); includes
   `shapes.txt`, `pathways.txt` and `transfers.txt`.
+- **Station exits (web and Android).** At import, `transit-exits.py` follows directed pathways
+  from each platform through junctions in the same station to street exits. It keeps
+  DELFI's `stop_desc` without the leading “Zugang ” in `station-exits.json` beside the
+  timetable. On the final walk the service returns `nearbyExit` for the first unambiguous
+  match within 5 m of a routed segment, excluding straight links at the ends. For example,
+  the walk from Berlin Alexanderplatz platform 3 to the square passes close to the lift
+  for U5 and U8. The line has no floor data. This identifies a nearby exit only and says
+  nothing about lift service or step-free access. Wheelchair plans omit the hint.
 - `route_color` is set for only 773 of 30,269 routes (2026-11-16 feed); other lines get a
   colour per vehicle class (`DEFAULT_LINE_COLORS` in `apps/web/src/transit/motis.ts`).
 - 113k stops have a `platform_code` → "Pl. 4" in the UI.
