@@ -530,8 +530,7 @@ class OfflineStore(
         // nothing begun of it any more
         serverFile(region.files).delete()
         val older = _installed.value.filter { it.id == region.id && it.built != region.built }
-        // (an index that wasn't downloaded is no part of it: a newer app downloads it as an update)
-        val stored = if (region.searchReadable) region else region.copy(searchBytes = 0)
+        val stored = region.asInstalled(_installed.value.firstOrNull { it.id == region.id })
         val next = _installed.value.filterNot { it.id == region.id } + stored
         if (!saveManifest(next)) {
             // a region the list doesn't name would be gone with the next start (what the
@@ -571,6 +570,15 @@ class OfflineStore(
             false
         } catch (_: Exception) {
             dir.usableSpace >= bytes
+        }
+    }
+
+    suspend fun rename(id: String, name: String): Boolean = withContext(io) {
+        list.withLock {
+            val next = _installed.value.map { if (it.id == id) it.copy(localName = name.trim()) else it }
+            if (!saveManifest(next)) return@withLock false
+            _installed.value = next
+            true
         }
     }
 

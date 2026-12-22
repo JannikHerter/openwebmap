@@ -225,7 +225,10 @@
     <string name="routeArea">Zone autour d\'un itinéraire</string>
     <string name="routeAreaKept">%1$s · gardée jusqu\'au %2$s</string>
     <string name="routeAreaFailed">Interrompu. Reprend pendant le trajet dès le retour de la connexion.</string>
-    <string name="routeAreaDelete">Supprimer la zone autour d\'un itinéraire</string>
+    <string name="offlineRename">Renommer %1$s</string>
+    <string name="offlineName">Nom sur cet appareil</string>
+    <string name="offlineNameHint">Laissez ce champ vide pour utiliser « %1$s ».</string>
+    <string name="offlineRenameFailed">Impossible d’enregistrer le nom. Réessayez.</string>
     <string name="openingHours">Horaires d\'ouverture</string>
     <string name="openNow">Ouvert</string>
     <string name="openAt">Ouvert à…</string>

@@ -225,7 +225,10 @@
     <string name="routeArea">Gebied rond een route</string>
     <string name="routeAreaKept">%1$s · blijft tot %2$s</string>
     <string name="routeAreaFailed">Onderbroken. Gaat tijdens de rit verder zodra de verbinding terug is.</string>
-    <string name="routeAreaDelete">Gebied rond een route verwijderen</string>
+    <string name="offlineRename">Naam van %1$s wijzigen</string>
+    <string name="offlineName">Naam op dit apparaat</string>
+    <string name="offlineNameHint">Laat leeg om ‘%1$s’ te gebruiken.</string>
+    <string name="offlineRenameFailed">Opslaan van de naam is mislukt. Probeer het opnieuw.</string>
     <string name="openingHours">Openingstijden</string>
     <string name="openNow">Nu geopend</string>
     <string name="openAt">Open om…</string>
