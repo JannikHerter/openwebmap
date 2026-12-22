@@ -425,7 +425,14 @@ function PlaceView({ place }: { place: Place }) {
         if (full)
           dispatch({
             type: "enrichPlace",
-            place: { ...full, id: place.id, lngLat: place.lngLat, name: place.name },
+            // In the recipient's language the result's title may already be the local name.
+            place: {
+              ...full,
+              id: place.id,
+              lngLat: place.lngLat,
+              name: place.name,
+              localName: full.localName ?? full.name,
+            },
           });
         // not found: no tags to wait for (PlaceMedia)
         else dispatch({ type: "lookedUp", id: place.id });

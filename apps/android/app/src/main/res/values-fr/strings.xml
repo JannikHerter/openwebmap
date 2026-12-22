@@ -278,6 +278,7 @@
     <string name="serverSaved">Serveur enregistré.</string>
     <string name="settings">Paramètres</string>
     <string name="share">Partager</string>
+    <string name="navigationNorthUp">Garder le nord en haut</string>
     <string name="simulation">Trajet simulé</string>
     <string name="simulationHint">La navigation parcourt l\'itinéraire toute seule, sans GPS : pour l\'essayer à son bureau.</string>
     <string name="skyClear">dégagé</string>
@@ -462,11 +463,17 @@
     <string name="truckWeight">Poids (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyPetrol">≈ %1$s l d\'essence · %2$s kg de CO₂</string>
+    <string name="energyDiesel">≈ %1$s l de gazole · %2$s kg de CO₂</string>
+    <string name="energyHybrid">≈ %1$s l d\'essence (hybride) · %2$s kg de CO₂</string>
+    <string name="carEngine">Motorisation : %1$s</string>
+    <string name="enginePetrol">Essence</string>
+    <string name="engineDiesel">Diesel</string>
+    <string name="engineHybrid">Hybride essence</string>
+    <string name="engineElectric">Électrique</string>
     <string name="optimizeStops">Optimiser les étapes</string>
     <string name="optimizing">Optimisation…</string>
     <string name="optimizeFailed">Les étapes n\'ont pas pu être optimisées.</string>
     <string name="evRange">Voiture électrique : autonomie (km)</string>
-    <string name="evRangeNone">pas électrique</string>
     <string name="evStops">Arrêts de recharge</string>
     <string name="evNeedsCharging">Plus long que l\'autonomie</string>
     <string name="evStopsN">Arrêts de recharge : %1$s</string>
@@ -554,6 +561,10 @@
     <string name="chargingAdHoc">Sans abonnement</string>
     <string name="chargingPerSession">%1$s par session</string>
     <string name="chargingChecked">vérifié %1$s</string>
+    <string name="poolBusyness">Affluence à la piscine</string>
+    <string name="poolLevel">Niveau %1$d sur 4 · Comptage %2$d</string>
+    <string name="poolUsual">Fréquentation habituelle par heure</string>
+    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Les capteurs peuvent compter une personne plusieurs fois, même en dehors des heures d’ouverture au public.</string>
     <string name="parkingLive">Places libres maintenant</string>
     <string name="parkingFreeOneOf">1 place libre sur %1$s</string>
     <string name="parkingFreeOf">%1$s places libres sur %2$s</string>
@@ -1040,4 +1051,14 @@
     <string name="updateCheckHint">Demande à %1$s environ une fois par jour si une version plus récente existe</string>
     <string name="updateInstall">Mettre à jour vers %1$s</string>
     <string name="updateInstallReady">Installer %1$s</string>
+    <string name="offlinePickArea">Choisir une zone</string>
+    <string name="offlineBoxName">Zone · %1$.3f°, %2$.3f°</string>
+    <string name="offlineBoxHint">Faites glisser la carte sous le cadre. Ajustez sa taille par cases entières.</string>
+    <string name="offlineBoxWidth">Largeur · %1$d km</string>
+    <string name="offlineBoxHeight">Hauteur · %1$d km</string>
+    <string name="offlineBoxIncludes">Carte, navigation et itinéraires en voiture, à vélo et à pied dans la zone. Sans recherche hors ligne, lieux supplémentaires, transports en commun ni trafic en direct.</string>
+    <string name="offlineBoxCost">Jusqu’à %1$s à télécharger\n%2$s sur ce téléphone</string>
+    <string name="offlineBoxUnavailable">Zone indisponible. Vérifiez la connexion ou déplacez le cadre.</string>
+    <string name="offlineBoxSaved">Cette zone est déjà sur ce téléphone.</string>
+    <string name="offlineBoxStored">%1$s · carte et itinéraires, sans recherche</string>
 </resources>

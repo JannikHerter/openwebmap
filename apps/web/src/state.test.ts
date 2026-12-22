@@ -459,9 +459,13 @@ describe("reducer", () => {
     };
     const driving = reducer(directions, { type: "startNavigation" });
     const stopped = reducer(driving, { type: "stopNavigation" });
-    const electric = reducer(stopped, { type: "setOptions", options: { evRangeKm: 300 } });
+    const electric = reducer(stopped, {
+      type: "setOptions",
+      options: { evRangeKm: 300, carFuel: "diesel" },
+    });
     const back = reducer(electric, { type: "restore", snapshot: snapshotOf(driving) });
     expect(back.options.evRangeKm).toBe(directions.options.evRangeKm);
+    expect(back.options.carFuel).toBe("diesel");
     expect(routeRequestKey(back)).toBe(routeRequestKey(electric));
     expect(back.routes).toBe(directions.routes);
     expect(back.routeStatus).toBe("ready");

@@ -20,7 +20,6 @@ import { dirname, resolve } from "node:path";
 import {
   type Category,
   COUNTRIES,
-  type Country,
   distanceM,
   type PhotonFeature,
   parseArgs,
@@ -54,7 +53,7 @@ interface EngineResult extends Score {
 interface QueryResult {
   id: string;
   category: Category;
-  country: Country;
+  country: string;
   variant?: string;
   q?: string;
   /** What a right answer is (for reading misses). */
@@ -363,17 +362,19 @@ async function main(): Promise<void> {
     "category",
   );
   printTable(report, () => ["all"], "overall");
-  if (byCountry)
+  if (byCountry) {
+    const order = [...new Set([...COUNTRIES, ...report.results.map((r) => r.country)])];
     printTable(
       {
         ...report,
         results: [...report.results].sort(
-          (a, b) => COUNTRIES.indexOf(a.country) - COUNTRIES.indexOf(b.country),
+          (a, b) => order.indexOf(a.country) - order.indexOf(b.country),
         ),
       },
       (r) => [r.country, `  ${r.country}/${r.category}`],
       "country",
     );
+  }
   latencyTable(report);
   for (const cat of args.get("show-misses") ?? []) showMisses(report, cat, maxMisses);
 }

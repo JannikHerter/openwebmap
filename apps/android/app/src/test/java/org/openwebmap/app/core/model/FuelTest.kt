@@ -19,4 +19,21 @@ class FuelTest {
         assertEquals(country * 2.31, energyEstimate(at(80.0), false).co2Kg!!, 1e-5)
         assertEquals(17.0, energyEstimate(at(100.0), true).amount, 0.5)
     }
+
+    @Test
+    fun `diesel burns fewer litres but emits more per litre`() {
+        val diesel = energyEstimate(at(90.0), false, CarFuel.DIESEL)
+        assertEquals(4.32, diesel.amount, 1e-5)
+        assertEquals(4.32 * 2.64, diesel.co2Kg!!, 1e-5)
+    }
+
+    @Test
+    fun `a hybrid saves more in town and an electric range overrides the fuel`() {
+        val trip = at(30.0) + at(110.0)
+        val hybrid = energyEstimate(trip, false, CarFuel.HYBRID)
+        val litres = 7.8 * 0.65 + 6.3 * 0.90
+        assertEquals(litres, hybrid.amount, 1e-5)
+        assertEquals(litres * 2.31, hybrid.co2Kg!!, 1e-5)
+        assertEquals(Energy(31.5), energyEstimate(trip, true, CarFuel.HYBRID))
+    }
 }

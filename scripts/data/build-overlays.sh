@@ -51,13 +51,11 @@ run() {
 }
 
 echo "==> filtering the OSM extract"
-run osmium tags-filter /data/valhalla/region.osm.pbf \
+source "$ROOT/scripts/data/filter-layer.sh"
+filter_layer "$OUT" /data/valhalla/region.osm.pbf \
   r/route=hiking,foot,bicycle,mtb nwr/indoor=room,corridor,area,level n/rcn_ref n/rwn_ref \
   nwr/healthcare nwr/office nwr/amenity=place_of_worship wr/amenity=toilets \
-  wr/leisure=playground -o filtered.raw.osm.pbf --overwrite
-# region.osm.pbf joins four country extracts: objects on the borders are in it twice
-run osmium sort filtered.raw.osm.pbf -o filtered.sorted.osm.pbf --overwrite
-run osmium merge filtered.sorted.osm.pbf -o filtered.osm.pbf --overwrite
+  wr/leisure=playground
 
 echo "==> routes"
 run ogr2ogr -f GeoJSONSeq routes.raw.geojsonl filtered.osm.pbf multilinestrings \

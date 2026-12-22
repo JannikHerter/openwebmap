@@ -639,8 +639,11 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
         let next_cc = cc_ids.len() as u16;
         let cc_id = *cc_ids.entry(p.country.clone()).or_insert_with(|| {
             meta.country_codes.push(p.country.clone());
+            meta.country_docs.push(0);
+            meta.country_housenumbers.push(0);
             next_cc
         });
+        meta.country_docs[cc_id as usize] += 1;
         let mut a = [0u32; 5];
         for (i, slot) in a.iter_mut().enumerate() {
             if let Some(names) = &p.parts[i + 1] {
@@ -696,6 +699,7 @@ pub fn build(input: impl BufRead, opts: &Options) -> io::Result<()> {
             }
         }
         if let Some((first, count)) = d.h {
+            meta.country_housenumbers[cc_id as usize] += u64::from(count);
             hn_buf.resize(count as usize * store::HN_SIZE, 0);
             hn_file.read_exact_at(&mut hn_buf, first * store::HN_SIZE as u64)?;
             let centre = store::tile(p.lon, p.lat, store::OFFLINE_ZOOM);

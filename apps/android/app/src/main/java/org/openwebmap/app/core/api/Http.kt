@@ -54,6 +54,23 @@ interface Http {
         throw ApiException("$method not supported")
 }
 
+/**
+ * In the context of a route request that nobody is waiting for and that can take the router
+ * seconds (Router.kt `backgroundSearch`). The gateway runs a few of those at once and queues the
+ * rest (infra/caddy/Caddyfile), so such an answer may be late without the server being down.
+ */
+enum class BackgroundSearch(/** What the request tells the gateway. */ val lane: String) : CoroutineContext.Element {
+    LONG("background"),
+
+    /** Over 100 km, where a search takes the longest: fewer of these run at once. */
+    FAR("background-far"),
+    ;
+
+    override val key get() = Key
+
+    companion object Key : CoroutineContext.Key<BackgroundSearch>
+}
+
 /** Large files of the gateway (the regions for offline use), written to disk as they arrive. */
 interface FileDownloads {
     /**
@@ -91,7 +108,8 @@ open class HttpResponse(
 class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
- * In the context of a route request for a far ride or walk (Router.kt `isSlowSearch`): the
+ * In the context of a route request for a far ride or walk somebody waits for (Router.kt
+ * `isSlowSearch`; the others have [BackgroundSearch]): the
  * router may need longer for it than the usual deadline, so the request gets
  * [SLOW_SEARCH_TIMEOUT_MS].
  */

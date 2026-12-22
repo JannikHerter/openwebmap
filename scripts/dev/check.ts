@@ -51,6 +51,7 @@ if (
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
     "apps/android/scripts/compare-performance.ts",
+    "apps/android/scripts/core-test.sh",
     "apps/android/scripts/light-avd.sh",
     // android-perf's verdict, on the web job's
     "apps/android/scripts/host-bench-verdict.ts",

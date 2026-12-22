@@ -7,10 +7,13 @@ import {
   unpackFlowShapes,
 } from "@openwebmap/shared/polyline";
 import { describe, expect, it, vi } from "vitest";
+import { LineIndex } from "../src/along.ts";
 import { acceptsGzip, ResponseCache } from "../src/response-cache.ts";
 import { createApp, effectiveZoom } from "../src/server.ts";
-import { compactFlow, emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
+import { emptySnapshot, flowCompactor, type TrafficSource } from "../src/sources/types.ts";
 import { plannedAt, TrafficState } from "../src/state.ts";
+
+const compactFlow = flowCompactor();
 
 describe("effectiveZoom", () => {
   it("keeps the client zoom for browser-sized views", () => {
@@ -112,6 +115,42 @@ describe("flow shapes and speeds", () => {
     ]);
     expect(speeds.epoch).toBe(shapes.epoch);
     expect(speeds.speeds).toEqual([[shapes.features[0]?.id, 90, 100, 0]]);
+  });
+
+  it("recycles retired warning ids only with a fresh epoch for both response caches", () => {
+    const view = new TrafficState();
+    view.register({
+      info: { id: "ndw-speed", pollIntervalS: 60 },
+      poll: async () => emptySnapshot(),
+    } as unknown as TrafficSource);
+    const fixed = compactFlow(segment("fixed", 70, "slow"));
+    const epoch = view.epoch;
+    const snapshot = emptySnapshot();
+    for (let poll = 0; poll < 64; poll++) {
+      snapshot.flow = [
+        fixed,
+        ...Array.from({ length: 1024 }, (_, i) => ({ ...fixed, id: `warning-${poll}-${i}` })),
+      ];
+      view.update("ndw-speed", snapshot, 0);
+      expect(view.flowSpeeds().speeds[0]?.[0]).toBe(1);
+    }
+    // A speed refresh can still use the old shape cache and its ids.
+    const version = view.shapesVersion;
+    const flow = snapshot.flow.map((s) => ({ ...s, speedKph: 55 }));
+    view.update("ndw-speed", { ...snapshot, flow }, 1);
+    expect(view.flowSpeeds().speeds[0]).toEqual([1, 55, 100, 2]);
+    expect(view.epoch).toBe(epoch);
+    expect(view.shapesVersion).toBe(version);
+    const speedsVersion = view.flowVersion;
+    view.update("ndw-speed", { ...emptySnapshot(), flow: [{ ...fixed, id: "new" }, fixed] }, 2);
+    const speeds = view.flowSpeeds();
+    const shapes = view.flowShapes();
+    expect(view.shapesVersion).toBeGreaterThan(version);
+    expect(view.flowVersion).toBeGreaterThan(speedsVersion);
+    expect(shapes.epoch).not.toBe(epoch);
+    expect(speeds.epoch).toBe(shapes.epoch);
+    expect(shapes.features.map((f) => f.id)).toEqual([1, 2]);
+    expect(speeds.speeds.map(([id]) => id)).toEqual([1, 2]);
   });
 
   it("sends the same shapes as polylines on request", async () => {
@@ -553,6 +592,53 @@ describe("the summary of a view (area card)", () => {
       ],
     },
   });
+
+  it("refreshes separate feed bounds when reports move, touch the view or expire", () => {
+    const view = new TrafficState();
+    view.register({
+      info: { id: "ndw-speed", country: "NL", pollIntervalS: 60 },
+      poll: async () => emptySnapshot(),
+    } as unknown as TrafficSource);
+    const move = (lon: number) =>
+      view.update(
+        "ndw-speed",
+        {
+          ...emptySnapshot(),
+          events: [event("jam", "jam", { geometry: at(lon + 5, 52) })],
+          flow: [
+            segment("west", "slow", "ndw-speed", [lon - 2, 52]),
+            segment("east", "free", "ndw-speed", [lon, 52]),
+          ].map(compactFlow),
+        },
+        0,
+      );
+    const box: [number, number, number, number] = [5.01, 52, 5.2, 52.1];
+    const line = new LineIndex(
+      [
+        [5, 52],
+        [5.2, 52],
+      ],
+      10,
+    );
+    move(5);
+    // The eastern end of the last segment touches one corner of the view.
+    expect(view.flowShapes(box).features).toHaveLength(1);
+    expect(view.flowSpeeds(box).speeds).toHaveLength(1);
+    expect(view.summary(box).flow.segments).toBe(1);
+    expect(view.events(box).features).toHaveLength(0);
+    move(0.1);
+    expect(view.flowShapes(box).features).toHaveLength(0);
+    expect(view.flowSpeeds(box).speeds).toHaveLength(0);
+    expect(view.summary(box).jams).toBe(1);
+    expect(view.events(box).features).toHaveLength(1);
+    expect(view.eventsAlong(line).features).toHaveLength(1);
+    expect(view.flowSpeeds().speeds).toHaveLength(2);
+    view.expire(240_001);
+    expect(view.eventsAlong(line).features).toHaveLength(0);
+    expect(view.events().features).toHaveLength(0);
+    expect(view.flowShapes().features).toHaveLength(0);
+  });
+
   state.update(
     "autobahn",
     {
