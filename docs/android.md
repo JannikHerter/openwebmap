@@ -198,6 +198,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   connection is read, not navigated. Changing an option or the mode, or the order of the
   stops (dragged, moved or optimised), keeps the routes on the screen, dimmed, until the new
   ones arrive (also while a position is waited for first).
+  Switching back to a walk or bike ride within 30 seconds of requesting it can restore the
+  whole choice immediately. The open planner keeps only complete server answers for the
+  same two points, options and language, with Valhalla's own alternatives, elevations and
+  road labels. Refresh, a new position, a change of server or going offline starts over.
+  Weather warnings are fetched again. Driving, transit and guidance requests stay live.
 - **Moving a pin on the map** (web: `map/Markers.tsx`, draggable in the directions view): a
   long press on the start, a stop or the destination picks it up, and the trip goes to where
   it is let go (named after the address there if one is within 60 m, as the web app's

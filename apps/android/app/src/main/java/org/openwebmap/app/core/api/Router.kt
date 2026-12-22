@@ -406,7 +406,7 @@ private val EUROPEAN_REF = Regex("^E ?\\d")
 internal fun labelName(name: String): String = if (REF.matches(name)) name.replaceFirst(" ", "") else name
 
 /** The roads along a route: its label and the metres on each road. */
-internal data class RoadsAlong(val via: List<String>, val roads: Map<String, Double>)
+internal data class RoadsAlong(val via: List<String>, val roads: Map<String, Double>, val local: Boolean)
 
 private fun sameLabel(a: List<String>, b: List<String>) = a.size == b.size && a.sorted() == b.sorted()
 
@@ -729,6 +729,9 @@ internal fun isSlowSearch(mode: TravelMode, waypoints: List<LngLat>): Boolean =
 // Auto waits for these details before enabling Start. Include any retries in one budget.
 private const val ROUTE_DETAIL_WAIT_MS = 5_000L
 
+/** Only the phone's mode tabs may keep a complete, untimed preview. */
+internal class RoutePreview(val routes: List<Route>, val reusable: Boolean)
+
 class Router(
     private val http: Http,
     /** BCP-47 tag for Valhalla's instructions ("de-DE"). */
@@ -1039,7 +1042,20 @@ class Router(
          * can append alternatives.
          */
         onReady: (suspend (List<Route>) -> Unit)? = null,
-    ): List<Route> = coroutineScope {
+    ): List<Route> = preview(waypoints, mode, options, planned, findMore, awaitShown, withinMs, onProgress, onReady).routes
+
+    /** [routes], and whether all of it arrived. */
+    internal suspend fun preview(
+        waypoints: List<LngLat>,
+        mode: TravelMode,
+        options: RouteOptions,
+        planned: PlannedTime? = null,
+        findMore: (suspend (Route) -> Boolean)? = null,
+        awaitShown: (suspend () -> Unit)? = null,
+        withinMs: Long? = null,
+        onProgress: (suspend (List<Route>) -> Unit)? = null,
+        onReady: (suspend (List<Route>) -> Unit)? = null,
+    ): RoutePreview = coroutineScope {
         // today's jams and closures say nothing about a later trip
         val plannedCar = planned?.takeIf { mode == TravelMode.CAR }
         val straight = waypoints.zipWithNext { a, b -> distanceM(a, b) }.sum()
@@ -1100,7 +1116,7 @@ class Router(
         // Queue the primary label before any probes, even on a busy dispatcher.
         val start = if (probe == null) CoroutineStart.DEFAULT else CoroutineStart.UNDISPATCHED
         val names = trips.map { trip -> async(start = start) { roadsFor(trip, costing, live.local) } }
-        suspend fun labelled(): List<Route> {
+        suspend fun labelled(): RoutePreview {
             val vias = names.awaitAll()
             // Compare only two answers from the same router, whichever might have fallen back.
             val baselineTime = if (compareTime) baseline?.await() else null
@@ -1114,13 +1130,23 @@ class Router(
                     baselineTimeS = if (i == 0) baselineTime else null,
                 )
             }.let(::distinctVia)
-            return if (ready != null && ready == enriched) ready else enriched
+            // A lone route's alternatives are still being looked for. A failed road lookup can
+            // leave convincing labels from the turns. Neither should prevent a retry on return.
+            val reusable = !mode.motorised && planned == null && !live.local && waypoints.size == 2 &&
+                !(mode == TravelMode.WALK && options.wheelchair) && routes.size in 2..MAX_ROUTES &&
+                live.alternates.orEmpty().all { it.trip != null } &&
+                vias.all { it != null && !it.local && it.via.isNotEmpty() } &&
+                routes.all {
+                    it.lengthM > 0 && it.timeS > 0 && it.elevation != null &&
+                        it.maneuvers.size >= 2 && it.maneuvers.last().isArrival
+                }
+            return RoutePreview(if (ready != null && ready == enriched) ready else enriched, reusable)
         }
         if (probe == null) return@coroutineScope labelled()
 
         // Choosing alternatives needs the line, maneuvers and times, never the road names.
         // Publish from this coroutine alone, so the two answers can't overwrite each other.
-        val details = async { labelled() }
+        val details = async { labelled().routes }
         val more = async {
             // Three exclusions, plus two different weightings on foot or by bike. Keep the
             // previous order when the requests would compete for slots or each probe can
@@ -1140,7 +1166,7 @@ class Router(
         }
         val primaryRoutes = details.await()
         val extra = more.await()
-        if (extra.isEmpty()) primaryRoutes else distinctVia(primaryRoutes + extra)
+        RoutePreview(if (extra.isEmpty()) primaryRoutes else distinctVia(primaryRoutes + extra), reusable = false)
     }
 
     private data class Avoid(
@@ -1411,10 +1437,10 @@ class Router(
     }
 
     private suspend fun trace(path: String, body: JsonObject, serverOnly: Boolean = false): VTrace? =
-        traceBody(path, body, serverOnly)?.let { runCatching { lenientJson.decodeFromString<VTrace>(it) }.getOrNull() }
+        traceResponse(path, body, serverOnly)?.let { runCatching { lenientJson.decodeFromString<VTrace>(it.body) }.getOrNull() }
 
     /** The answer of a trace_* request over a route's shape (null: not matched). */
-    private suspend fun traceBody(path: String, body: JsonObject, serverOnly: Boolean = false): String? {
+    private suspend fun traceResponse(path: String, body: JsonObject, serverOnly: Boolean = false): HttpResponse? {
         val url = "/api/route/$path"
         suspend fun send(payload: JsonObject): HttpResponse {
             currentCoroutineContext().ensureActive()
@@ -1430,7 +1456,7 @@ class Router(
                 res = send(JsonObject(body + ("shape_match" to JsonPrimitive("map_snap"))))
             }
         }
-        return if (res.ok && (!serverOnly || !res.local)) res.body else null
+        return res.takeIf { it.ok && (!serverOnly || !it.local) }
     }
 
     private fun JsonObjectBuilder.filters(vararg attributes: String) {
@@ -1452,7 +1478,7 @@ class Router(
      * long "stay on" stretches into one maneuver named after the street where it begins.
      */
     private suspend fun roadsAlong(encodedShape: String, costing: String): RoadsAlong? {
-        val data = trace(
+        val response = traceResponse(
             "trace_attributes",
             buildJsonObject {
                 put("encoded_polyline", encodedShape)
@@ -1461,6 +1487,7 @@ class Router(
                 filters("edge.names", "edge.length")
             },
         ) ?: return null
+        val data = lenientJson.decodeFromString<VTrace>(response.body)
         val byName = LinkedHashMap<String, Double>()
         var total = 0.0
         for (e in data.edges.orEmpty()) {
@@ -1477,7 +1504,7 @@ class Router(
             val label = labelName(name)
             roads[label] = (roads[label] ?: 0.0) + km * 1000
         }
-        return RoadsAlong(pickVia(byName, total), roads)
+        return RoadsAlong(pickVia(byName, total), roads, response.local)
     }
 
     /**
@@ -1662,7 +1689,7 @@ class Router(
         val pieces = chunks.map { points ->
             async {
                 try {
-                    traceBody(
+                    traceResponse(
                         "trace_attributes",
                         buildJsonObject {
                             put("encoded_polyline", encodePolyline(points, 6))
@@ -1677,7 +1704,7 @@ class Router(
                                 "edge.traffic_signal", "node.traffic_signal",
                             )
                         },
-                    )?.let { runCatching { lenientJson.decodeFromString<KindsTrace>(it) }.getOrNull()?.edges }
+                    )?.let { runCatching { lenientJson.decodeFromString<KindsTrace>(it.body) }.getOrNull()?.edges }
                 } catch (_: ApiException) {
                     null
                 }

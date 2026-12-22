@@ -1518,6 +1518,35 @@ class RouterTest {
     }
 
     @Test
+    fun `only complete online choices can be kept for a mode switch`() = runTest {
+        val walk = fixture("route/koeln-walk-de.json")
+        val names = """{"edges":[{"names":["B 55"],"length":1.0}]}"""
+        var directions = ok(walk)
+        var label = ok(names)
+        http.on("/api/route/route") { directions }
+        http.on("/api/route/trace_attributes") { label }
+        suspend fun preview(mode: TravelMode = TravelMode.WALK, options: RouteOptions = RouteOptions()) =
+            router.preview(listOf(dom, rheinpark), mode, options)
+
+        assertTrue(preview().reusable)
+        assertTrue(preview(TravelMode.BIKE).reusable)
+        assertFalse(preview(TravelMode.CAR).reusable)
+        assertFalse(preview(options = RouteOptions(wheelchair = true)).reusable)
+        label = HttpResponse(503, "")
+        val partial = preview()
+        assertTrue(partial.routes.first().via.isNotEmpty()) // still has the turns' names
+        assertFalse(partial.reusable)
+        label = HttpResponse(200, names, local = true)
+        assertFalse(preview().reusable)
+        label = ok(names)
+        directions = HttpResponse(200, walk, local = true)
+        assertFalse(preview().reusable)
+        // A single answer needs the normal extra probes even with a successful label.
+        directions = ok(JsonObject(fixtureJson("route/koeln-walk-de.json") - "alternates").toString())
+        assertFalse(preview().reusable)
+    }
+
+    @Test
     fun `a trip with a stop is one route of two legs with the stop as a maneuver`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
         val route = router.routes(listOf(ehrenfeld, hauptbahnhof, messe), TravelMode.CAR, RouteOptions()).single()
