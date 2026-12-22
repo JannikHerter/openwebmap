@@ -11,6 +11,7 @@ import {
   type Source,
   zxyToTileId,
 } from "pmtiles";
+import { savesData } from "../lib/http.ts";
 
 /**
  * How the map reads its PMTiles archives (basemap, terrain, overlays …): one protocol for
@@ -192,7 +193,7 @@ export function pmtilesArchive(url: string): PMTiles {
 }
 
 /**
- * Read the basemap's index for the centre of a view before MapLibre asks for its tiles.
+ * Read the archive's index for the centre of a view before MapLibre asks for its tiles.
  * The header contains the root directory. A city at the next zoom usually needs just
  * one more directory (~9 kB), otherwise a round trip in front of every tile in the view.
  * Use the archive's own cache so a request in flight is shared with the tiles too.
@@ -200,7 +201,7 @@ export function pmtilesArchive(url: string): PMTiles {
 export async function prepareDirectory(url: string, [lon, lat]: [number, number], zoom: number) {
   if (
     navigator.onLine === false ||
-    (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData ||
+    savesData() ||
     ![lon, lat, zoom].every(Number.isFinite) ||
     Math.abs(lon) >= 180 ||
     Math.abs(lat) > 85.05112878 ||

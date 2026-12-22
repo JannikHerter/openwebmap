@@ -22,6 +22,8 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.car.RecordingRenderer.Camera
 import org.openwebmap.app.car.RoutePreviewScreen.Target
+import org.openwebmap.app.testing.fixtureJson
+import org.openwebmap.app.testing.ok
 
 class RoutePreviewScreenTest : CarTest() {
     private fun RoutePreviewScreen.template() = onGetTemplate() as RoutePreviewNavigationTemplate
@@ -66,6 +68,28 @@ class RoutePreviewScreenTest : CarTest() {
         assertFalse(screen.template().isLoading)
         assertSame(line, renderer.routes.first().shape)
         assertEquals(moves, renderer.cameraMoves)
+    }
+
+    @Test
+    fun `the first map line starts the probes and Start waits for one complete list`() {
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        http.routeAnswer = ok(recorded.toString())
+        renderer.ready()
+        val screen = show(RoutePreviewScreen(env, Target.Known(RUDOLFPLATZ)))
+        // One 30 ms gateway round trip. The road lookup and all three probes are in flight.
+        idle(40)
+        val first = renderer.routes.single().shape
+        assertTrue(screen.template().isLoading)
+        assertEquals(5, http.requests.count { it == "POST /api/route/route" })
+        http.routeAnswer = ok(recorded.getValue("holzelfingen").toString())
+        idle(30)
+        assertTrue(screen.template().isLoading) // the extra route's label
+        idle(30)
+        val complete = screen.template()
+        assertEquals("Start", complete.navigateAction!!.title.toString())
+        assertEquals(2, complete.itemList!!.items.size)
+        assertSame(first, renderer.routes.first().shape)
+        assertEquals(listOf("r0", "r1"), renderer.routes.map { it.id })
     }
 
     @Test

@@ -294,7 +294,7 @@ memory after a job releases its slot.
   script takes an Android slot automatically. Different worktrees can each need a Kotlin
   compiler with over 1 GiB of resident memory, even for a single test.
 - **Leave to CI what CI runs.** `./gradlew :app:lintDebug :app:testDebugUnitTest
-  :app:assembleDebug` is CI's `android` job, on every PR: push (a draft PR when the change
+  :app:assembleDebug` is CI's `android` job, on every PR that changes the app: push (a draft PR when the change
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
@@ -359,6 +359,12 @@ of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs
 branch merged with main as it was at the push: a push while main is red goes red too, but a
 pull request that passed earlier stays mergeable.
 
+A newer push to a pull request cancels the older push's runs, waiting or running. That doesn't
+block the merge: the required jobs count on the newest commit, which gets runs of its own. Don't
+re-run an older commit's run: it cancels the newest one's if that is still going. If that
+happened, `gh run rerun <id>` the newest commit's run. On main every push gets a CI run that
+finishes.
+
 The branch doesn't have to be up to date with main. With ~40 merges a day that would mean an
 update and another CI run for most pull requests, often several. So two pull requests that
 each pass against an older main can still break it together (#40 and #55 broke `pnpm check`,
@@ -375,6 +381,35 @@ reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren'
 for that reason: they run only when `apps/android` or their workflow changes. A merge queue would test each combination without these rules, but GitHub offers
 it only to repositories owned by an organisation.
 
+### CI runners
+
+GitHub runs at most 20 of the account's jobs at once (its Free plan;
+[40 with Pro](https://docs.github.com/en/actions/reference/limits)). The minutes are free, the
+places are not: jobs start in the order they came, so an advisory job makes other pull
+requests' required ones wait. On 2026-12-20 a push to a pull request for the web app and
+`core/` took ~113 runner minutes in 19 jobs, and the required jobs were done after 5.6 hours
+(median; four days before 18 minutes). Hence:
+
+- **The speed jobs** (`web-perf`, `android-perf`) run on a pull request with the `perf` label
+  only. Set it when the change could make something slower or is meant to make it faster:
+  `gh pr edit <n> --add-label perf`.
+- **The Android UI tests** run on the phone in a pull request, on phone and tablet on main.
+  When you change a wide layout, run both on your branch before merging:
+  `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
+  merge, the fix is yours.
+- **`images`** waits for no other job on a pull request. On main `publish-images` builds,
+  checks and pushes them after `check` and `geocoder` passed.
+- **`geocoder`, `android` and `images`** end within seconds on a pull request into main that
+  changes nothing they check: they are required, so they always start. Each lists its paths in
+  `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a file outside them, add
+  it there. On main all of them do their work, so a path missing from a list shows up there.
+- **The web e2e suite and the Android UI tests on main** run one at a time, and the next run
+  is for the newest merge. The ones in between show as cancelled, which is no failure. If a run
+  fails and the last green one is several merges back, look at all of them.
+
+Before adding a job, look at what it takes per push and how often it finds something the
+others don't.
+
 ## Updating the data (new region, fresh OSM)
 
 ```bash
@@ -389,7 +424,7 @@ all steps in parallel (2026-11-20):
 | --- | --- | --- |
 | downloads | 0 min | skipped, younger than 7 days (fresh: ~10 min, ~4 GB) |
 | basemap tiles | 20 min | 9.4 GB PMTiles extract, network-bound |
-| road shields | 13 min | ~190 MB from the basemap (`build-shields.sh`, 8 threads, ~14 CPU minutes, ~2.4 GB RAM); measured 2026-12-10 on a busy machine (load ~55), not with the other steps |
+| road shields | 13 min | Original builder, 2026-12-10, 8 threads, ~190 MB output and ~2.4 GB RAM. The [streaming builder](map-style.md#road-shields) later used 532 MiB peak process memory on a 28.32 GB test map with 3 workers. |
 | terrain | 19 min | 1.5 GB Mapterhorn extract z0–12, network-bound; kept for 90 days |
 | routing graph | 21 min | 8 threads, incl. rebuilding `admins.sqlite` for the new countries |
 | routing graph + elevation | 24 min | 6 threads, alone; first elevation download (94 tiles, 2.3 GB) took 9 of them |
@@ -596,11 +631,11 @@ off then, as Chrome can't slow down its requests. The URL can be the live site
 ### On CI: the web-perf job
 
 `.github/workflows/web-perf.yml` (“Web speed”) times a PR's web app against main's and
-fails when it is clearly slower. It is advisory, not a required check. It runs on PRs that
-change the app (`apps/web`, `packages/shared`, the lockfile) once they are ready for review,
-on a draft with the `perf` label, and by hand (Actions → Web speed → Run workflow: a branch
-against its merge base with main). A run takes about 15 minutes on one runner. The repository
-is public, so the minutes are free, and a newer push cancels the older run.
+fails when it is clearly slower. It is advisory, not a required check. It runs on PRs with the
+`perf` label that change the app (`apps/web`, `packages/shared`, the lockfile;
+[why not on all](#ci-runners)), and by hand (Actions → Web speed → Run workflow: a branch
+against its merge base with main). A run takes about 15 minutes on one runner, and a newer
+push cancels the older run.
 
 How it measures (`scripts/ci/bench-ab.sh`):
 
@@ -691,7 +726,7 @@ budget and the change against main's commit the PR builds on.
 | `web.embed.initial` | the embedded map's page (`embed.html`), which should load none of the app's UI |
 | `map.style.bytes`, `map.style.android.bytes` | the style MapLibre parses and compiles in every worker, the web map's and the Android app's (docs/map-style.md) |
 | `map.style.layers`, `map.style.layers.all` | the style's layers, by default and with every map layer switched on |
-| `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't) |
+| `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't). Left out on a pull request that doesn't change the app |
 
 The first load is an English visitor's: in another language the app also waits for that
 language's dictionary (about 15 kB more), which grows in step with the English texts.
@@ -741,6 +776,13 @@ build, not the worktree's.
 
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.
+
+The e2e tests run in both layouts, desktop and phone, except those tagged `@desktop`. Tag a
+test when all it checks is the same code in both: requests, the URL, saved data, map layers,
+texts (`test("…", { tag: "@desktop" }, async …)`). Leave it untagged when it is about where
+something is, a tap on the map or the phone's sheet, or when no other test opens that view on
+a phone. On 2026-12-21 the phone's copies were
+half of the suite's time.
 
 The e2e tests import `test` and `expect` from `apps/web/e2e/fixtures.ts`, not from
 `@playwright/test`. After each `page.goto()`/`reload()` it waits until the dev build has

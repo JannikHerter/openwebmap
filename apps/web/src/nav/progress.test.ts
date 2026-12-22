@@ -10,7 +10,8 @@ import {
   snapAhead,
   stopPositions,
   stopsReached,
-  traveledPart,
+  type TraveledLine,
+  traveledLine,
   tripFrom,
 } from "./progress.ts";
 
@@ -353,11 +354,11 @@ describe("remainingTime", () => {
   });
 });
 
-describe("traveledPart", () => {
+describe("traveledLine", () => {
   it("runs from the start of the route to the position on it", () => {
     const snap = snapAhead(shape, [13.025, 52.001], undefined, 50);
     expect(snap?.index).toBe(2);
-    expect(traveledPart(shape, snap as NonNullable<typeof snap>)).toEqual([
+    expect(traveledLine(shape, snap as NonNullable<typeof snap>).end).toEqual([
       [13, 52],
       [13.01, 52],
       [13.02, 52],
@@ -366,9 +367,43 @@ describe("traveledPart", () => {
   });
 
   it("is only the start point at the start", () => {
-    expect(traveledPart(shape, { index: 0, point: [13, 52] })).toEqual([
+    expect(traveledLine(shape, { index: 0, point: [13, 52] }).end).toEqual([
       [13, 52],
       [13, 52],
     ]);
+  });
+
+  const long = Array.from({ length: 6000 }, (_, i): LngLat => [13 + i / 10000, 52]);
+  const fix = (index: number) => ({ index, point: [13 + (index + 0.5) / 10000, 52] as LngLat });
+
+  it("only replaces the long prefix occasionally, with one shared vertex and no missing segments", () => {
+    let line: TraveledLine | undefined;
+    let submitted = 0;
+    for (let i = 5500; i < 5800; i++) {
+      const snap = fix(i);
+      const next = traveledLine(long, snap, line);
+      if (next.prefix !== line?.prefix) submitted += next.prefix?.length ?? 0;
+      submitted += next.end.length;
+      line = next;
+      expect(line.prefix?.at(-1)).toBe(line.end[0]);
+      expect(line.end.at(-1)).toBe(snap.point);
+      expect((line.prefix?.length ?? 1) + line.end.length - 1).toBe(i + 2);
+    }
+    expect(submitted).toBeLessThan(100_000);
+  });
+
+  it("allows jitter at a split and retreats even past it", () => {
+    const before = traveledLine(long, fix(500));
+    const after = traveledLine(long, fix(628), before);
+    expect(after.prefix).not.toBe(before.prefix);
+    const back = traveledLine(long, fix(627), after);
+    expect(back.prefix).toBe(after.prefix);
+    for (const i of [627, 499, 10]) {
+      const { prefix, end } = traveledLine(long, fix(i), back);
+      expect([...(prefix?.slice(0, -1) ?? []), ...end]).toEqual([
+        ...long.slice(0, i + 1),
+        fix(i).point,
+      ]);
+    }
   });
 });

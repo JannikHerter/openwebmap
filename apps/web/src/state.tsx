@@ -7,6 +7,7 @@ import {
   type TravelMode,
 } from "./directions/valhalla.ts";
 import type { LngLat } from "./lib/geo.ts";
+import type { NavigationLink } from "./lib/incoming.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
 import type { OutingSettings } from "./outing/outing.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
@@ -45,7 +46,8 @@ export type NearbyIntent = Pick<QueryIntent, "filters" | "notes"> & {
 /** Local controls of the list a card was opened from. Reload the results and live data on return. */
 export interface NearbyList {
   center: LngLat;
-  openOnly: boolean;
+  /** false for any hours, true for open now, epoch ms for a chosen local day and hour. */
+  openOnly: boolean | number;
   askCuisine?: CuisineId;
   askFilters: FilterId[];
   chargerFilters: ReadonlySet<ChargerFilter>;
@@ -53,6 +55,8 @@ export interface NearbyList {
   nearestFirst: boolean;
   cheapestFirst: boolean;
   scrollTop: number;
+  /** Feed rows can arrive above the tapped place before the user returns. */
+  scrollRow?: { id: string; offset: number };
 }
 
 export type View =
@@ -91,6 +95,10 @@ export interface FollowedTrack {
 export interface AppState {
   view: View;
   place?: Place;
+  /** A town label has a name and a spot, but no destination or bounds yet. */
+  pendingLabel?: Place;
+  /** What the pending label covers: dismissing it shows this again. */
+  underLabel?: Pick<AppState, "view" | "place" | "fromAlongRoute" | "nearbyList">;
   /** This card was opened from an along-route result. Back resumes the trip. */
   fromAlongRoute?: boolean;
   /** The list being resumed, or the one immediately behind a result's card in history. */
@@ -120,11 +128,17 @@ export interface AppState {
   /** Cuisine and filters of the nearby list, when a search asked for them. */
   nearbyIntent?: NearbyIntent;
   waypoints: Array<Place | null>;
+  /** Initial search in the destination field of a navigation link. */
+  destinationQuery?: string;
   mode: TravelMode;
   options: RouteOptions;
   routes: Route[];
   /** Public transport itineraries (mode "transit"); `selectedRoute` indexes into them. */
   itineraries: TransitItinerary[];
+  /** Local display preference. Neither the request nor shared links change. */
+  fewerTransfers: boolean;
+  /** "Leave now" stays anchored to the initial request when paging. */
+  transitRequestedAt: number;
   /** Paging cursors of the current transit plan (earlier / later connections). */
   transitCursors?: { earlier?: string | undefined; later?: string | undefined };
   /** Departure / arrival time for public transport (undefined time = now). */
@@ -166,7 +180,7 @@ export interface AppState {
    */
   outing?: OutingSettings;
   /**
-   * What a designed Tour changed for its trip only (a hike, no wheelchair, its departure):
+   * What a designed Tour or a two-wheeler link changed for its trip only:
    * the options and time from before, back on the next trip and kept on this device
    * (Android: `linkOptions`).
    */
@@ -188,14 +202,17 @@ export const REACH_MINUTES = [10, 15, 30, 60] as const;
 
 export type Action =
   | { type: "home" }
+  | { type: "showLabel"; label: Place }
   /** `lookingUp`: its tags are being looked up (a tapped map label: its photos wait for them). */
   | {
       type: "showPlace";
       place: Place;
+      forLabel?: Place;
       lookingUp?: true;
       fromAlongRoute?: true;
       fromNearby?: NearbyList;
     }
+  /** Close the card. A pending label only uncovers what was there before the tap. */
   | { type: "closePlace" }
   /** Open the nearby view with one category, optionally around a place. */
   | {
@@ -217,6 +234,7 @@ export type Action =
   | { type: "showTraffic" }
   | { type: "showSettings" }
   | { type: "openDirections"; to?: Place; from?: Place }
+  | { type: "openNavigation"; link: NavigationLink }
   /** A designed Tour (outing/design.ts): start → goal → end as a hike, with an Outing. */
   /** A designed Tour or a Stage (`track`: the waymarked route it follows) as the trip. */
   | {
@@ -281,11 +299,13 @@ export type Action =
   | {
       type: "itinerariesLoaded";
       itineraries: TransitItinerary[];
+      requestedAt?: number;
       cursors?: { earlier?: string | undefined; later?: string | undefined };
       /** Earlier/later page: add to the list instead of replacing it. */
       page?: "earlier" | "later";
     }
   | { type: "setTransitTime"; time: TransitTime }
+  | { type: "setFewerTransfers"; on: boolean }
   /** Plan the trip as the Tour of an Outing (unset: a plain trip again). */
   | { type: "setOuting"; outing?: OutingSettings }
   | { type: "selectRoute"; index: number }
@@ -311,6 +331,8 @@ export const initialState: AppState = {
   reachMinutes: 15,
   routes: [],
   itineraries: [],
+  fewerTransfers: readStored("fewer-transfers", false),
+  transitRequestedAt: 0,
   transitTime: { arriveBy: false },
   selectedRoute: 0,
   routeStatus: "idle",
@@ -386,12 +408,13 @@ function withWaypoints(
   waypoints: Array<Place | null>,
   picking?: number,
 ): AppState {
-  const next = { ...state, waypoints, picking };
+  const { destinationQuery: _query, ...rest } = state;
+  const next = { ...rest, waypoints, picking };
   return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
 }
 
 function clearRoutes(state: AppState): AppState {
-  const { transitCursors: _cursors, ...rest } = state;
+  const { transitCursors: _cursors, destinationQuery: _query, ...rest } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
 }
 
@@ -432,10 +455,30 @@ export function routeRequestKey(state: AppState): string {
   ]);
 }
 
+/** Whether the card is a tapped town's name that the search hasn't found yet. */
+export function labelPending(state: AppState): boolean {
+  return state.view === "place" && state.pendingLabel !== undefined;
+}
+
+/** The view, card and trip from before a town's name was tapped. */
+function dismissLabel(state: AppState): AppState {
+  const {
+    pendingLabel: _label,
+    underLabel,
+    // as in "restore": the lookup of the card of then gave up when the label covered it
+    lookingUp: _lookingUp,
+    lookedUp: _lookedUp,
+    ...rest
+  } = state;
+  return { ...rest, ...underLabel };
+}
+
 /** Back to the start: no card, no trip. */
 function home(state: AppState): AppState {
   const {
     place: _place,
+    pendingLabel: _label,
+    underLabel: _under,
     fromAlongRoute: _along,
     nearbyList: _nearby,
     anchor: _anchor,
@@ -484,6 +527,25 @@ export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case "home":
       return home(afterTour(state));
+    case "openNavigation": {
+      const { destination, mode } = action.link;
+      const { outing: _outing, ...base } = home(afterTour(state));
+      const { options, transitTime } = base;
+      const motorcycle =
+        mode === "two-wheeler" && options.vehicle !== "scooter" && options.vehicle !== "motorcycle";
+      return {
+        ...base,
+        view: "directions",
+        mode: mode === "two-wheeler" ? "auto" : mode,
+        transitTime: initialState.transitTime,
+        ...(typeof destination === "string"
+          ? { destinationQuery: destination }
+          : { waypoints: [null, destination] }),
+        ...(motorcycle
+          ? { options: { ...options, vehicle: "motorcycle" }, beforeTour: { options, transitTime } }
+          : {}),
+      };
+    }
     case "openDirections": {
       const waypoints: Array<Place | null> = [action.from ?? null, action.to ?? null];
       const { outing: _outing, picking: _picking, ...rest } = clearRoutes(afterTour(state));
@@ -513,8 +575,29 @@ export function reducer(state: AppState, action: Action): AppState {
           ...(action.at ? { at: action.at } : {}),
         },
       };
+    case "showLabel": {
+      const { place, ...rest } = labelPending(state) ? dismissLabel(state) : state;
+      const { view, fromAlongRoute, nearbyList } = rest;
+      return {
+        ...rest,
+        view: "place",
+        pendingLabel: action.label,
+        underLabel: { view, place, fromAlongRoute, nearbyList },
+        fromAlongRoute: false,
+        nearbyList: undefined,
+      };
+    }
     case "showPlace": {
-      const { lookedUp: _lookedUp, lookingUp: _lookingUp, ...rest } = state;
+      // Check the tap itself, even if a later tap has the exact same name and coordinates.
+      if (action.forLabel && (state.view !== "place" || state.pendingLabel !== action.forLabel))
+        return state;
+      const {
+        pendingLabel: _label,
+        underLabel: _under,
+        lookedUp: _lookedUp,
+        lookingUp: _lookingUp,
+        ...rest
+      } = state;
       return {
         ...rest,
         view: "place",
@@ -525,6 +608,7 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "closePlace": {
+      if (labelPending(state)) return dismissLabel(state);
       if (!state.fromAlongRoute) return home(afterTour(state));
       const { place: _place, fromAlongRoute: _along, ...rest } = state;
       return { ...rest, view: "directions" };
@@ -845,15 +929,20 @@ export function reducer(state: AppState, action: Action): AppState {
           routeStatus: merged.length ? "ready" : "no-route",
         };
       }
-      return {
+      return selectTransitDefault({
         ...state,
         routes: [],
         itineraries: action.itineraries,
+        transitRequestedAt: action.requestedAt ?? 0,
         ...(action.cursors ? { transitCursors: action.cursors } : {}),
-        // "arrive by": the latest connection that is still in time
-        selectedRoute: state.transitTime.arriveBy ? Math.max(0, action.itineraries.length - 1) : 0,
         routeStatus: action.itineraries.length ? "ready" : "no-route",
-      };
+      });
+    }
+    case "setFewerTransfers": {
+      // Restoring timetable order keeps the chosen trip. After paging, the first or
+      // last trip in the list can be outside the requested time.
+      const next = { ...state, fewerTransfers: action.on };
+      return action.on ? selectTransitDefault(next) : next;
     }
     case "setTransitTime":
       // a walk or ride doesn't depend on the clock (an Outing's time is only its Approach's)
@@ -898,7 +987,10 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, trafficVisible: action.visible };
     case "restore": {
       const {
+        destinationQuery: _query,
         place: _place,
+        pendingLabel: _label,
+        underLabel: _under,
         anchor: _anchor,
         areaCenter: _area,
         areaFrom: _from,
@@ -945,6 +1037,42 @@ export function reducer(state: AppState, action: Action): AppState {
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
     }
   }
+}
+
+/** Keep the original indices for selection, the map and paging. Like Android's TransitSearch,
+ * prefer usable public transport within the requested minute before counting transfers. */
+export function transitOrder({
+  itineraries,
+  fewerTransfers,
+  transitTime,
+  transitRequestedAt,
+}: AppState) {
+  const rows = [...itineraries.entries()];
+  if (!fewerTransfers) return rows;
+  const minute = (ms: number) => Math.floor(ms / 60_000);
+  const at = minute(transitTime.time ?? transitRequestedAt);
+  const outside = (it: TransitItinerary) =>
+    transitTime.arriveBy ? minute(it.end) > at : minute(it.start) < at;
+  const transit = (it: TransitItinerary) => it.legs.some((leg) => leg.kind === "transit");
+  return rows.sort(
+    ([i, a], [j, b]) =>
+      Number(a.cancelled) - Number(b.cancelled) ||
+      Number(outside(a)) - Number(outside(b)) ||
+      Number(transit(b)) - Number(transit(a)) ||
+      a.transfers - b.transfers ||
+      (transitTime.arriveBy ? j - i : i - j),
+  );
+}
+
+function selectTransitDefault(state: AppState): AppState {
+  // Normally "arrive by" selects the last connection. With the preference on, the
+  // latest of the equally simple trips is already at the top.
+  const selectedRoute = state.fewerTransfers
+    ? (transitOrder(state)[0]?.[0] ?? 0)
+    : state.transitTime.arriveBy
+      ? Math.max(0, state.itineraries.length - 1)
+      : 0;
+  return { ...state, selectedRoute };
 }
 
 /** Itineraries of two pages, without duplicates, sorted by departure. */

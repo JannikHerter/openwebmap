@@ -173,11 +173,12 @@ describe("nearestPicture", () => {
 
 describe("GET /v1/street", () => {
   const urls: string[] = [];
+  const warmed: string[] = [];
   const app = createApp({
     userAgent: "test",
     secret: "s",
     publicPrefix: "/api/places",
-    images: {} as never,
+    images: { warm: (src: string) => warmed.push(src) } as never,
     fetchJson: async (url) => {
       urls.push(url);
       if (url.includes("/search?")) return { features: [item] };
@@ -194,12 +195,17 @@ describe("GET /v1/street", () => {
     const body = (await res.json()) as { picture: StreetPicture };
     expect(body.picture.id).toBe(ID);
     expect(body.picture.url).toMatch(/^\/api\/places\/v1\/image\/[\w-]+\?src=/);
+    // its file is on the way before the browser asks for it
+    expect(warmed).toEqual(["https://nl.panoramax.xyz/derivates/18/4f/sd.jpg"]);
   });
 
   it("loads a neighbour by id", async () => {
+    const before = warmed.length;
     const res = await app.request(`/v1/street/${COLLECTION}/${ID}`);
     expect(res.status).toBe(200);
     expect(urls.some((u) => u.endsWith(`/collections/${COLLECTION}/items/${ID}`))).toBe(true);
+    // maybe only looked up ahead: no file is fetched for it
+    expect(warmed).toHaveLength(before);
   });
 
   it("rejects bad input without calling upstream", async () => {
@@ -367,5 +373,52 @@ describe("near: Panoramax first, Commons where it has no 360° picture", () => {
       throw new Error("down");
     });
     expect((await pictures.near(6.9572, 50.9419))?.source).toBe("Panoramax");
+  });
+
+  it("looks the flat picture up while Commons searches", async () => {
+    let answerItem = (_: PanoramaxItem) => {};
+    const item = new Promise<PanoramaxItem>((resolve) => {
+      answerItem = resolve;
+    });
+    const warmed: string[] = [];
+    const pictures = new StreetPictures({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      warm: (src) => warmed.push(src),
+      fetchJson: async (url) => {
+        if (url.includes("/search?")) return { features: [flat] };
+        if (url.includes("/items/")) return item;
+        // only once Commons is asked: one after the other, this would never end
+        answerItem(flat);
+        return { query: { pages: [] } };
+      },
+    });
+    expect((await pictures.near(6.9572, 50.9419))?.next?.id).toBe(NEXT);
+    // Commons might have had a better one: no file before that is known
+    expect(warmed).toEqual([]);
+  });
+});
+
+describe("byId", () => {
+  it("asks Panoramax once for a picture wanted again meanwhile, and again after a failure", async () => {
+    const answers: Array<{ resolve: (v: unknown) => void; reject: (e: Error) => void }> = [];
+    const pictures = new StreetPictures({
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      fetchJson: () => new Promise((resolve, reject) => answers.push({ resolve, reject })),
+    });
+    const ref = { collection: COLLECTION, id: ID };
+    const failing = [pictures.byId(ref), pictures.byId(ref)];
+    expect(answers).toHaveLength(1);
+    answers[0]?.reject(new Error("down"));
+    for (const p of failing) await expect(p).rejects.toThrow("down");
+    const again = [pictures.byId(ref), pictures.byId(ref)];
+    expect(answers).toHaveLength(2);
+    answers[1]?.resolve(item);
+    for (const p of again) expect((await p)?.id).toBe(ID);
+    expect((await pictures.byId(ref))?.id).toBe(ID);
+    expect(answers).toHaveLength(2);
   });
 });
