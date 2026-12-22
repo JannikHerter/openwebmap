@@ -1310,6 +1310,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- live traffic on the map --------------------------------------------------------------
 
     fun setShowTraffic(show: Boolean) = c.settings.update { it.copy(showTraffic = show) }
+    fun setAlwaysShowScale(always: Boolean) = c.settings.update { it.copy(alwaysShowScale = always) }
 
     private fun syncTraffic() {
         trafficFeed.setEnabled(prefs.value.showTraffic && !c.offlineActive && _ui.value.liveView == null)
