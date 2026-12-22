@@ -72,14 +72,21 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   `src/directions/routeTraffic.ts`); stretches below 75 % of the usual speed are drawn
   yellow, orange or red over the route line.
 - **Walking directions** favour footways, sidewalks and tracks over walking along a road
-  (the wheelchair profile keeps its own defaults). When a turn names a B road, both clients
-  check that leg's exact shape with `trace_attributes` (`roadSpots`). For road edges of at
-  least 40 m without a mapped sidewalk they try one route excluding the midpoints of up to
-  20 such edges. This leaves crossings and short links alone. They use the detour if it
-  passes the same check and fits the usual alternative time limit, otherwise an alternative
-  that does. There may be no other
-  way to a stop, so the original remains a fallback. A missing sidewalk tag doesn't prove
-  there's no pavement, and an unnamed stretch folded into a turn can escape this check.
+  (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
+  the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for
+  stretches of at least 40 m along a trunk, primary or secondary road without a mapped
+  sidewalk. They then ask once more with the middle of up to 20 of them excluded, and show that
+  way if it has none left and fits the usual alternative time limit, otherwise an alternative
+  that does, otherwise the original: there may be no other way to a stop. Alternatives take no
+  more such stretches than the route shown. A check without an answer costs no route. Not for
+  time estimates (mode tabs, place cards), and no second search for walks over 40 km.
+  Measured on 144 walks of 1.5 and 5 km around 36 small towns in DE, NL, BE, LU, AT and CH
+  (2026-12-22): 34 km along such roads instead of 87, and 85 walks a median 38 s longer.
+  Roads with a limit of 50 or less don't count: 4 to 41 % of their length has a mapped
+  sidewalk, depending on the class, so a missing tag says little there; above 50 it is 0 to 3 %.
+  With tertiary roads too, 80 instead of 52 walks asked for a way round, for 7 more that got one.
+  The check costs one round trip before the first route shows (1 to 2 kB compressed; the road
+  labels then need no request of their own) and on average 3 requests more per walk, most of them for alternatives.
 - **Route alternatives** for cars are mostly our own (`src/directions/alternatives.ts`).
   Valhalla answers a request with `date_time` (needed for live traffic) with its
   time-dependent one-way A*, which computes no alternates below `max_timedep_distance`

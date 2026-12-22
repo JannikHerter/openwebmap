@@ -257,6 +257,8 @@ interface ValhallaTrip {
     elevation?: number[];
     elevation_interval?: number;
     summary?: { length: number };
+    /** Set by us: the roads of a walk's leg (`busyRoads`), which its labels need too. */
+    edges?: WalkedEdge[];
   }>;
   summary: {
     length: number;
@@ -276,6 +278,8 @@ interface ValhallaResponse {
   nearby?: number[];
   /** Set by us: a sidewalk check, or the way round it asked for, got no answer. */
   unchecked?: boolean;
+  /** Set by us: how many stretches of busy road without a sidewalk the walk keeps. */
+  busyRoads?: number;
   trip?: ValhallaTrip;
   alternates?: Array<{ trip: ValhallaTrip }>;
   error?: string;
@@ -638,7 +642,8 @@ async function request(
     elevation?: boolean;
     nearby?: number[] | undefined;
     throughClosures?: boolean;
-    walkCandidate?: boolean;
+    /** Only walks with at most this many stretches of busy road (`busyRoads`). */
+    maxBusyRoads?: number;
     /** Nobody is waiting for it: a long search (`isLongSearch`) leaves the router to others. */
     speculative?: boolean;
   } = {},
@@ -751,25 +756,29 @@ async function request(
     );
   }
   // (estimates of the time are left as they are)
+  const allowed = extra.maxBusyRoads;
   if (
     mode === "pedestrian" &&
     (detail === "single" || detail === "alternates") &&
-    (!exclude.length || extra.walkCandidate)
+    (!exclude.length || allowed !== undefined)
   ) {
     const deadline = withTimeout(signal, 5000);
-    const [spots, ...others] = await Promise.all(
-      [data.trip, ...(data.alternates ?? []).map((a) => a.trip)].map((t) => roadSpots(t, deadline)),
+    const original = data.alternates ?? [];
+    const checks = await Promise.all(
+      [data.trip, ...original.map((a) => a.trip)].map((t) => busyRoads(t, deadline)),
     );
     signal?.throwIfAborted();
-    data.alternates = data.alternates?.filter((_, i) => others[i]?.length === 0);
-    data.unchecked = !spots || others.includes(undefined);
-    if (extra.walkCandidate && spots?.length !== 0)
+    // no answer must not cost anyone a route: it counts as fine
+    data.unchecked = checks.includes(undefined);
+    const [spots = [], ...others] = checks;
+    data.busyRoads = spots.length;
+    const upTo = (most: number) => original.filter((_, i) => (others[i]?.length ?? 0) <= most);
+    data.alternates = upTo(allowed ?? spots.length);
+    if (allowed !== undefined && spots.length > allowed)
       return { alternates: data.alternates, unchecked: data.unchecked };
-    if (spots?.length) {
+    // One attempt, not on a long walk: a second search takes seconds, and never came out clean.
+    if (allowed === undefined && spots.length && !isLongSearch(mode, waypoints)) {
       const limit = maxAlternativeTimeS(data.trip.summary.time);
-      const suitable = (t: ValhallaTrip) =>
-        t.summary.time <= limit && !(options.wheelchair && tripHasSteps(t));
-      // One attempt. Keep the original if this cuts off a stop or makes a long detour.
       const next = await request(
         waypoints,
         mode,
@@ -778,23 +787,26 @@ async function request(
         detail,
         withTimeout(signal, 5000),
         when,
-        spots,
+        spots.slice(0, MAX_EXCLUDED),
         timed,
         untimedRetry,
-        { ...extra, walkCandidate: true },
+        { ...extra, maxBusyRoads: 0 },
       ).catch((err) => {
         if (!(err instanceof RoutingError && err.noRoute)) data.unchecked = true;
         return undefined;
       });
       signal?.throwIfAborted();
-      if (next?.trip && suitable(next.trip)) return next;
-      data.unchecked ||= next?.unchecked;
-      for (const choices of [next?.alternates, data.alternates]) {
-        const found = choices?.find((a) => suitable(a.trip));
+      data.unchecked ||= next?.unchecked ?? false;
+      // Keep the original if this cuts off a stop or makes a long detour.
+      const ways = [...(next?.trip ? [{ trip: next.trip }] : []), ...(next?.alternates ?? [])];
+      for (const choices of [ways, upTo(0)]) {
+        const found = choices.find(
+          ({ trip }) => trip.summary.time <= limit && !(options.wheelchair && tripHasSteps(trip)),
+        );
         if (found)
           return {
             trip: found.trip,
-            alternates: choices?.filter((a) => a !== found),
+            alternates: choices.filter((a) => a !== found),
             unchecked: data.unchecked,
           };
       }
@@ -811,37 +823,47 @@ async function request(
   return data;
 }
 
-const B_ROAD = /^B ?\d+[a-z]?$/;
+interface WalkedEdge {
+  names?: string[];
+  use?: string;
+  sidewalk?: string;
+  road_class?: string;
+  speed_limit?: number | string;
+  /** km */
+  length?: number;
+  begin_shape_index?: number;
+  end_shape_index?: number;
+}
 
-/** Check walks mentioning a Bundesstraße against the exact route. A name alone can't
- * distinguish a stretch without a mapped sidewalk from a town street with one. */
-async function roadSpots(
+const BUSY = new Set(["trunk", "primary", "secondary"]);
+
+/**
+ * The middle of each stretch where a walk follows a busy road without a mapped sidewalk.
+ * Not where the limit is 50 or less: in towns a missing tag says little about the pavement
+ * (docs/architecture.md, with the measurements). Undefined: no answer.
+ */
+async function busyRoads(
   trip: ValhallaTrip,
   signal?: AbortSignal,
 ): Promise<ExcludedSpot[] | undefined> {
+  // trace_attributes is limited to 200 km (service_limits.trace)
+  if (trip.summary.length > 195) return [];
   const spots: ExcludedSpot[] = [];
   for (const leg of trip.legs) {
-    if (!leg.maneuvers?.some((m) => m.street_names?.some((n) => B_ROAD.test(n)))) continue;
-    type Edge = {
-      names?: string[];
-      use: string;
-      sidewalk: string;
-      length: number;
-      begin_shape_index: number;
-      end_shape_index: number;
-    };
-    const trace = await post<{ edges: Edge[] }>(
+    const trace = await post<{ edges?: WalkedEdge[] }>(
       "trace_attributes",
       {
         encoded_polyline: leg.shape,
         costing: "pedestrian",
-        shape_match: "edge_walk",
+        shape_match: "walk_or_snap",
         filters: {
           action: "include",
           attributes: [
             "edge.names",
             "edge.use",
             "edge.sidewalk",
+            "edge.road_class",
+            "edge.speed_limit",
             "edge.length",
             "edge.begin_shape_index",
             "edge.end_shape_index",
@@ -851,22 +873,18 @@ async function roadSpots(
       signal,
     ).catch(() => undefined);
     if (!trace?.edges?.length) return undefined;
+    leg.edges = trace.edges;
     const shape = decodePolyline(leg.shape, 6);
     for (const e of trace.edges) {
       // Leave short links at crossings alone. Exclude inside each edge, away from junctions.
-      if (
-        e.use !== "road" ||
-        e.sidewalk !== "none" ||
-        e.length < 0.04 ||
-        !e.names?.some((n) => B_ROAD.test(n))
-      )
-        continue;
-      const line = shape.slice(e.begin_shape_index, e.end_shape_index + 1);
+      if (e.use !== "road" || e.sidewalk !== "none" || (e.length ?? 0) < 0.04) continue;
+      if (!BUSY.has(e.road_class ?? "")) continue;
+      if (typeof e.speed_limit === "number" && e.speed_limit > 0 && e.speed_limit <= 50) continue;
+      const line = shape.slice(e.begin_shape_index, (e.end_shape_index ?? 0) + 1);
       if (line.length < 2) continue;
       const cum = cumulative(line);
       const [lon, lat] = pointAlong(line, cum, (cum.at(-1) ?? 0) / 2).point;
       spots.push({ lon, lat });
-      if (spots.length === MAX_EXCLUDED) return spots;
     }
   }
   return spots;
@@ -1276,7 +1294,7 @@ export async function fetchRoutes(
     const leg = trip?.legs.length === 1 ? trip.legs[0] : undefined;
     // trace_attributes is limited to 200 km (service_limits.trace): maneuver labels
     if (!leg || route.lengthM > 195_000) return route;
-    const along = await roadsAlong(leg.shape, costing, signal).catch(() => undefined);
+    const along = await roadsAlong(leg, costing, signal).catch(() => undefined);
     if (!along || !coversRoute(route.lengthM, along.lengthM)) incomplete();
     return along?.via.length ? { ...route, via: along.via, roads: along.roads } : route;
   };
@@ -1324,6 +1342,7 @@ export async function fetchRoutes(
           when,
           signal,
           live.nearby,
+          live.busyRoads ?? 0,
           incomplete,
         )
           .then((found) =>
@@ -1415,6 +1434,8 @@ async function moreAlternatives(
   signal: AbortSignal | undefined,
   /** The best route's stops on a road nearby: the alternatives' too. */
   nearby: number[] | undefined,
+  /** An alternative to a walk takes no more of these than the best route does. */
+  busy: number | undefined,
   incomplete: () => void,
 ): Promise<Array<Route & { trip: ValhallaTrip }>> {
   const best = listed[0];
@@ -1427,7 +1448,7 @@ async function moreAlternatives(
   const ask = (exclude: ExcludedSpot[], weights?: Record<string, unknown>) =>
     request(waypoints, mode, options, live, "single", signal, when, exclude, true, false, {
       elevation: true,
-      walkCandidate: true,
+      maxBusyRoads: busy,
       nearby,
       ...(weights ? { weights } : {}),
       speculative: true,
@@ -1520,23 +1541,30 @@ export function pickVia(lengthByName: Map<string, number>, total: number): strin
  * Maneuver street names are not enough: Valhalla folds long "stay on" stretches into one
  * maneuver named after the street where it begins (e.g. "K 4" for 26 km of A 57).
  */
-async function roadsAlong(encodedShape: string, costing: string, signal?: AbortSignal) {
-  const res = await fetch("/api/route/trace_attributes", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      encoded_polyline: encodedShape,
-      shape_match: "walk_or_snap",
-      costing,
-      filters: { attributes: ["edge.names", "edge.length"], action: "include" },
-    }),
-    signal: withTimeout(signal),
-  });
-  if (!res.ok) return undefined;
-  const data = (await res.json()) as { edges?: Array<{ names?: string[]; length?: number }> };
+async function roadsAlong(
+  leg: ValhallaTrip["legs"][number],
+  costing: string,
+  signal?: AbortSignal,
+) {
+  let { edges } = leg;
+  if (!edges) {
+    const res = await fetch("/api/route/trace_attributes", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        encoded_polyline: leg.shape,
+        shape_match: "walk_or_snap",
+        costing,
+        filters: { attributes: ["edge.names", "edge.length"], action: "include" },
+      }),
+      signal: withTimeout(signal),
+    });
+    if (!res.ok) return undefined;
+    edges = ((await res.json()) as { edges?: WalkedEdge[] }).edges;
+  }
   const byName = new Map<string, number>();
   let total = 0;
-  for (const e of data.edges ?? []) {
+  for (const e of edges ?? []) {
     const len = e.length ?? 0;
     total += len;
     // prefer the road number (A 57) over a street name when an edge has both

@@ -160,30 +160,42 @@ describe("costingOptions on foot", () => {
   });
 });
 
-describe("walking along a Bundesstraße", () => {
+describe("walking along a busy road", () => {
   afterEach(() => vi.unstubAllGlobals());
   it("goes round the section without a sidewalk and keeps a way through if necessary", async () => {
     const from: [number, number] = [9, 48];
     const to: [number, number] = [9.004, 48];
-    const shape = encodePolyline([from, [9.002, 48], to], 6);
-    const trip = (name: string, time: number) => ({
+    const trip = (time: number, lat = 48) => ({
       summary: { length: 0.3, time },
-      legs: [{ shape, maneuvers: [{ type: 1, street_names: ["Burgstraße", name] }] }],
+      legs: [
+        {
+          shape: encodePolyline([from, [9.002, lat], to], 6),
+          maneuvers: [{ type: 1, street_names: ["Rue du Moulin"] }],
+        },
+      ],
     });
-    const edge = { names: ["B28"], use: "road", length: 0.15 };
-    const road = trip("B 28", 200);
-    let detour = trip("Weg", 225);
+    const road = trip(200);
+    const path = (time: number) => trip(time, 48.001);
+    let edge: Record<string, unknown> = { road_class: "secondary", speed_limit: 90 };
+    let detour = path(225);
     let alternative = road;
     const asks: Array<{ exclude_locations?: { lon: number }[] }> = [];
+    let checks = 0;
     vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
-      if (input.endsWith("/trace_attributes"))
-        return Response.json({
-          edges: [
-            { ...edge, sidewalk: "left", begin_shape_index: 0, end_shape_index: 1 },
-            { ...edge, sidewalk: "none", begin_shape_index: 1, end_shape_index: 2 },
-          ],
-        });
       const body = JSON.parse(init.body as string);
+      if (input.endsWith("/trace_attributes")) {
+        checks++;
+        const at = { use: "road", length: 0.15, ...edge };
+        return Response.json({
+          edges:
+            body.encoded_polyline === road.legs[0]?.shape
+              ? [
+                  { ...at, sidewalk: "left", begin_shape_index: 0, end_shape_index: 1 },
+                  { ...at, sidewalk: "none", begin_shape_index: 1, end_shape_index: 2 },
+                ]
+              : [{ use: "footway", length: 0.3 }],
+        });
+      }
       asks.push(body);
       return Response.json(
         body.exclude_locations
@@ -196,11 +208,23 @@ describe("walking along a Bundesstraße", () => {
     expect(await walk()).toEqual([225]);
     expect(asks[1]?.exclude_locations).toHaveLength(1);
     expect(asks[1]?.exclude_locations?.[0]?.lon).toBeCloseTo(9.003, 6);
+    // the road, the way round and its alternative: the labels take no request of their own
+    expect(checks).toBe(3);
     detour = road;
     expect(await walk()).toEqual([200]);
     expect(asks).toHaveLength(4);
-    alternative = trip("Weg", 240);
+    alternative = path(240);
     expect(await walk()).toEqual([240]);
+    // a town street without the tag, and a quiet lane, are no reason to go round
+    for (const quiet of [
+      { road_class: "primary", speed_limit: 50 },
+      { road_class: "unclassified", speed_limit: 100 },
+    ]) {
+      edge = quiet;
+      asks.length = 0;
+      expect(await walk()).toEqual([200]);
+      expect(asks).toHaveLength(1);
+    }
   });
 });
 
@@ -686,7 +710,7 @@ describe("fetchRoutes: returning to a mode", () => {
   });
 
   const valid = ["complete", "unnamed", "no other path"];
-  const missing = ["labels", "partial", "probe", "elevation", "instruction", "sidewalks"];
+  const missing = ["labels", "partial", "probe", "elevation", "instruction"];
   it.each([...valid, ...missing, "aborted", "driving"])(
     "only keeps a complete result after probing for other ways (%s)",
     async (problem) => {
@@ -697,8 +721,6 @@ describe("fetchRoutes: returning to a mode", () => {
         const turn = trip.legs[0]?.maneuvers[0];
         if (turn) turn.instruction = "";
       }
-      if (problem === "sidewalks")
-        Object.assign(trip.legs[0]?.maneuvers[0] ?? {}, { street_names: ["B 28"] });
       vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
         if (input.endsWith("/route")) {
           if (!JSON.parse(String(init.body)).alternates) {
@@ -709,8 +731,7 @@ describe("fetchRoutes: returning to a mode", () => {
           return Response.json({ trip });
         }
         if (problem === "aborted") controller.abort();
-        const checksSidewalks = String(init.body).includes("edge.sidewalk");
-        if (problem === "labels" || checksSidewalks) return new Response(null, { status: 503 });
+        if (problem === "labels") return new Response(null, { status: 503 });
         const length = problem === "partial" ? 0.1 : main.summary.length;
         const names = problem === "unnamed" ? undefined : ["Canal"];
         return Response.json({ edges: [{ names, length }] });
@@ -718,7 +739,7 @@ describe("fetchRoutes: returning to a mode", () => {
       const onReusable = vi.fn();
       const shown = await fetchRoutes(
         points,
-        problem === "driving" ? "auto" : "pedestrian",
+        problem === "driving" ? "auto" : problem === "aborted" ? "bicycle" : "pedestrian",
         DEFAULT_ROUTE_OPTIONS,
         controller.signal,
         undefined,

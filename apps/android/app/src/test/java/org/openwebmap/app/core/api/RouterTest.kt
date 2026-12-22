@@ -1420,29 +1420,43 @@ class RouterTest {
     }
 
     @Test
-    fun `walks go round the B road without a sidewalk and keep a way through if necessary`() = runTest {
-        fun trip(name: String, time: Int) = """{"summary":{"length":0.3,"time":$time},"legs":[{"shape":"__upzA_cidP?_|B?_|B",
-            "maneuvers":[{"type":1,"street_names":["Burgstraße","$name"],"begin_shape_index":0,"end_shape_index":2}]}]}"""
-        val road = trip("B 28", 200)
-        var detour = trip("Weg", 225)
+    fun `walks go round a busy road without a sidewalk and keep a way through if necessary`() = runTest {
+        val straight = "__upzA_cidP?_|B?_|B"
+        fun trip(time: Int, shape: String = "__upzA_cidPo}@_|Bn}@_|B") = """{"summary":{"length":0.3,"time":$time},"legs":[{"shape":"$shape",
+            "maneuvers":[{"type":1,"street_names":["Rue du Moulin"],"begin_shape_index":0,"end_shape_index":2}]}]}"""
+        val road = trip(200, straight)
+        var kind = """"road_class":"secondary","speed_limit":90"""
+        var detour = trip(225)
         var alternative = road
         http.on("/api/route/route") { req ->
             if (req.json["exclude_locations"] == null) ok("""{"trip":$road}""")
             else ok("""{"trip":$detour,"alternates":[{"trip":$alternative}]}""")
         }
-        http.on("/api/route/trace_attributes") { ok("""{"edges":[
-            {"names":["B28"],"use":"road","sidewalk":"left","length":0.15,"begin_shape_index":0,"end_shape_index":1},
-            {"names":["B28"],"use":"road","sidewalk":"none","length":0.15,"begin_shape_index":1,"end_shape_index":2}
-        ]}""") }
+        http.on("/api/route/trace_attributes") { req ->
+            if (req.json["encoded_polyline"].text != straight) ok("""{"edges":[{"use":"footway","length":0.3}]}""")
+            else ok("""{"edges":[
+                {$kind,"use":"road","sidewalk":"left","length":0.15,"begin_shape_index":0,"end_shape_index":1},
+                {$kind,"use":"road","sidewalk":"none","length":0.15,"begin_shape_index":1,"end_shape_index":2}
+            ]}""")
+        }
         suspend fun walk() = router.routes(listOf(LngLat(9.0, 48.0), LngLat(9.004, 48.0)), TravelMode.WALK, RouteOptions()).single()
         assertEquals(225.0, walk().timeS, 0.0)
         val spot = routeRequests().last().json["exclude_locations"]!!.jsonArray.single().jsonObject
         assertEquals(9.003, spot["lon"]!!.jsonPrimitive.double, 1e-6)
+        // the road, the way round and its alternative: the labels take no request of their own
+        assertEquals(3, http.requests.count { it.path == "/api/route/trace_attributes" })
         detour = road
         assertEquals(200.0, walk().timeS, 0.0)
         assertEquals(4, routeRequests().size)
-        alternative = trip("Weg", 240)
+        alternative = trip(240)
         assertEquals(240.0, walk().timeS, 0.0)
+        // a town street without the tag, and a quiet lane, are no reason to go round
+        for (quiet in listOf(""""road_class":"primary","speed_limit":50""", """"road_class":"unclassified","speed_limit":100""")) {
+            kind = quiet
+            val before = routeRequests().size
+            assertEquals(200.0, walk().timeS, 0.0)
+            assertEquals(before + 1, routeRequests().size)
+        }
     }
 
     @Test
