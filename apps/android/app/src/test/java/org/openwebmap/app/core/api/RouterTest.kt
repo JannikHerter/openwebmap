@@ -3,6 +3,7 @@ package org.openwebmap.app.core.api
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -494,6 +495,39 @@ class RouterTest {
         assertEquals(listOf("B312"), routes.single().via)
         assertSame(routes.single(), shown[1])
         assertSame(shown[0].shape, shown[1].shape)
+    }
+
+    @Test
+    fun `alternatives stay when their road names are late, with the names that came in time`() = runTest {
+        answerGeisingen()
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        fun shape(answer: String) = recorded.at(answer, "trip", "legs")!!.jsonArray.single().jsonObject["shape"]
+        http.on("/api/route/route") { request ->
+            // The probes take their part of the four seconds.
+            if (request.json["exclude_locations"] != null) delay(120)
+            null
+        }
+        http.on("/api/route/trace_attributes") { request ->
+            if (request.json["encoded_polyline"] == shape("holzelfingen")) awaitCancellation()
+            if (request.json["encoded_polyline"] == shape("trochtelfingen")) ok("""{"edges":[{"names":["B 313"],"length":11}]}""") else null
+        }
+        val routes = router.routes(listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions(), findMore = { true }, withinMs = 4_000)
+        assertEquals(4_000L, testScheduler.currentTime)
+        assertEquals(listOf("r0", "r1", "r2"), routes.map { it.id })
+        assertEquals(listOf(3123.206, 3663.532), routes.drop(1).map { it.timeS })
+        assertEquals(listOf("B312", "L387"), routes[1].via) // from its maneuvers
+        assertEquals(listOf("B313"), routes[2].via)
+        assertEquals(mapOf("B313" to 11_000.0), routes[2].roads)
+    }
+
+    @Test
+    fun `cancelling an alternative's road names cancels the search for alternatives`() = runTest {
+        answerGeisingen()
+        val points = listOf(geisingen, reutlingen)
+        val routes = router.routes(points, TravelMode.CAR, RouteOptions())
+        http.on("/api/route/trace_attributes") { throw CancellationException("server changed") }
+        val failure = runCatching { router.moreAlternatives(routes, points, RouteOptions(), withinMs = 4_000) }.exceptionOrNull()
+        assertEquals("server changed", (failure as? CancellationException)?.message)
     }
 
     @Test
