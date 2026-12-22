@@ -348,6 +348,10 @@ are Nominatim's:
 - The shops, doctors and offices only Overture Maps knows (ADR 0020,
   `docs/data-sources/overture-places.md`) are dump lines too, without an OSM id, from
   `scripts/data/build-overture.sh`; their `overture:source` tag names the source on the card.
+- Churches OSM has no name for take the one Wikidata or a monument list has
+  (`docs/data-sources/worship-names.md`): `geocoder build --names` names them, and adds the ones
+  the dumps leave out for having neither a name nor an address, with the town of the nearest
+  place in the dump.
 - A house number of a named place or of an unnamed shop (a café with an address) points to
   that place's document instead of carrying its own OSM id: an address search returns the
   café, once, as Photon does.

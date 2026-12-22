@@ -4,6 +4,13 @@ import android.os.Looper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.car.COLOGNE
+import org.openwebmap.app.car.FakeLocation
+import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.geo.BBox
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.parseQuery
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 import org.openwebmap.app.ui.Load
@@ -13,6 +20,60 @@ import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 class SearchSessionTest : ViewModelTestBase() {
+    @Test
+    fun `a failed category location lookup leaves the name search running`() {
+        val query = "pizza in Köln"
+        http.on("/api/search/api") { ok("""{"features":[]}""") }
+        vm.openSearch()
+        vm.onQueryChange(query)
+        vm.openIntent(checkNotNull(parseQuery(query).intent), query)
+        shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS)
+        assertEquals(Load.DONE, vm.ui.value.searchLoad)
+    }
+
+    @Test
+    fun `rows stay on screen while typing with a moving position and submit asks for the exact text`() {
+        val path = "/api/search/api"
+        val answer = fixture("search/koelner-dom-native.json")
+        http.on(path) { ok(answer) }
+        // the user's dot is on the visible map: the search looks around each new fix
+        vm.onViewChanged(COLOGNE, 14.0, BBox(6.9, 50.9, 7.0, 51.0))
+        var lon = COLOGNE.lon
+        fun type(text: String) {
+            lon += 0.0001
+            (container.location as FakeLocation).emit(Fix(LngLat(lon, COLOGNE.lat)))
+            vm.onQueryChange(text)
+            idle()
+        }
+        vm.openSearch()
+        type("Kö")
+        type("Köl")
+        assertEquals(Load.LOADING, vm.ui.value.searchLoad)
+        assertTrue(vm.ui.value.results.any { it.id == "W4532022" })
+        for (text in listOf("Kölner", "Kölner X", "Kölner Domkloster 4", "Kölner")) {
+            type(text)
+            assertTrue(text, vm.ui.value.results.any { it.id == "W4532022" })
+        }
+        type("Kölner Dom")
+        vm.submitSearch()
+        idle()
+        assertEquals(Load.DONE, vm.ui.value.searchLoad)
+        assertEquals("Kölner Dom", http.to(path).last().param("q"))
+        val requests = http.to(path).size
+        vm.submitSearch()
+        idle()
+        assertTrue(http.to(path).size > requests)
+        // no answer to the search key: an error, above the results it had
+        val results = vm.ui.value.results
+        http.on(path) { HttpResponse(500, "") }
+        vm.submitSearch()
+        idle()
+        assertEquals(Load.ERROR, vm.ui.value.searchLoad)
+        assertEquals(results, vm.ui.value.results)
+        vm.onQueryChange("")
+        assertTrue(vm.ui.value.results.isEmpty())
+    }
+
     @Test
     fun `a repeat is instant but an open search gets fresh results after deep sleep`() {
         val path = "/api/search/api"

@@ -251,8 +251,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   turn) there is none.
 - **Along the route** (`core/api/AlongRoute.kt`, the web app's `directions/alongRoute.ts`):
   fuel, charging, places to eat or park near the planned route; one picked is added as a stop
-  where it comes on the way. In the car the same search runs during a trip (the route preview
-  has no stops) and adds the next stop without a reroute (`NavigationSession.addStop`).
+  where it comes on the way. Android Auto offers these categories during guidance too.
+  On the phone, while stopped on a drive, tap the magnifying glass beside the map credits
+  and search by name. Up to four places within 6 km of the remaining route show the change
+  in driving time compared with the current ETA, excluding time spent at the new stop.
+  Only **Add stop** switches guidance to that route. Moving or losing GPS closes the search.
 - **Place cards** show what OpenStreetMap has (the kind of place and its cuisine, features such
   as vegan, outdoor seating or card payment from the web app's `place/osmLabels.ts`, opening
   hours with "open now" where they are simple enough to work out, on the place's clock
@@ -261,7 +264,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   one "Add the menu", which sends its link as a note to OpenStreetMap's mappers, as the web
   app's card does). Overnight hours ("Fr 18:00-02:00", also written "18:00-26:00") count as the web app's
   `opening_hours` library counts them (the hours after midnight on the next day; the test
-  compares the two). Complex hours (public holidays, "week 1-26", sunset …) are shown as
+  compares the two). Seasonal ranges such as "Oct-Mar" and "Oct 28-Feb 25" apply to each
+  date separately, including across New Year. "Mo-Su,PH" covers every day. Complex hours
+  (holiday exceptions, "week 1-26", sunset …) are shown as
   written: the web app works them out with the `opening_hours` JavaScript library and its
   holiday calendars, which has no Kotlin port, and a JVM library for it would be a new
   dependency. And what our servers know: departures at stops
@@ -413,8 +418,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   web app's `charging/` and `parking/`): the charging and parking lists add the stations of the
   NL and LU feeds and the car parks with live counts that the search index doesn't have, and
   show "2 of 4 free" or "12 spaces free" under each row; a card asks again every minute
-  (chargers) or two (car parks) while it is on the screen. The lists filter by "open now"
-  (simple hours only, as the card's "open now") and, for charging, by plug and fast charging
+  (chargers) or two (car parks) while it is on the screen. All nearby lists filter by "Open now"
+  or a day and hour in the coming week on the place’s clock. Both require opening hours the
+  app can read. The selected time stays on the phone. If the nearest 50 places have fewer
+  than three matches at that hour, the app also looks for less common kinds nearby, e.g.
+  takeaways among restaurants. Charging stations also filter by plug and fast charging
   (`core/model/ChargerFilters.kt`, the web app's `charging/filters.ts`), and offer "Search this
   area" once the map was moved by hand.
 - **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is

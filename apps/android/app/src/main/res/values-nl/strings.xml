@@ -41,6 +41,8 @@
     <string name="aboutOvertureTitle">Plaatsen die nog niet in OpenStreetMap staan</string>
     <string name="aboutOvertureIntro">Waar OpenStreetMap een winkel, praktijk of kantoor nog niet heeft, toont OpenWebMap de plaats uit Overture Maps. Die selectie, zonder de plaatsen die OpenStreetMap al heeft, valt onder de ODbL.</string>
     <string name="aboutOvertureNotice">Kennisgeving van Foursquare</string>
+    <string name="aboutChurchesTitle">Namen van kerken</string>
+    <string name="aboutChurchesIntro">Waar OpenStreetMap een kerk of kapel zonder naam heeft, toont OpenWebMap de naam uit Wikidata of een officiële monumentenlijst, ingekort tot de naam van het gebouw. De gekoppelde namen vallen onder de ODbL.</string>
     <string name="addStop">Tussenstop toevoegen</string>
     <string name="arriveAtStop">Aankomst bij tussenstop %1$s</string>
     <string name="arriveBy">Aankomst voor %1$s</string>
@@ -212,6 +214,11 @@
     <string name="routeAreaDelete">Gebied rond een route verwijderen</string>
     <string name="openingHours">Openingstijden</string>
     <string name="openNow">Nu geopend</string>
+    <string name="openAt">Open om…</string>
+    <string name="openAtTime">Open %1$s %2$s</string>
+    <string name="openAtHint">Kies een dag en de plaatselijke tijd. Je ziet alleen plekken met overeenkomende openingstijden.</string>
+    <string name="clearHours">Tijdfilter wissen</string>
+    <string name="noKnownOpen">Er zijn geen passende plekken bekend die dan open zijn.</string>
     <string name="opensAt">opent om %1$s</string>
     <string name="options">Opties</string>
     <string name="optionsOn">%1$s actief</string>
@@ -401,6 +408,7 @@
     <string name="search">Zoeken</string>
     <string name="lanes">Rijstroken</string>
     <string name="alongRoute">Langs de route</string>
+    <string name="searchAlongDrive">Zoeken langs de route</string>
     <string name="searchingAlong">Zoeken langs de route…</string>
     <string name="nothingAlong">Niets gevonden vlak bij deze route.</string>
     <string name="alongAt">na %1$s</string>
@@ -651,6 +659,7 @@
     <string name="showFewer">Minder tonen</string>
     <string name="floorUnknown">Verdieping onbekend</string>
     <string name="floorPlan">Plattegrond</string>
+    <string name="placeTime">Reistijd vanaf mijn locatie</string>
     <string name="travelGuide">Reisgids</string>
     <string name="sourceInLanguage">%1$s (in het %2$s)</string>
     <string name="reviews">Beoordelingen</string>

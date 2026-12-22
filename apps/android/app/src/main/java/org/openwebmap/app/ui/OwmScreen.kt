@@ -440,7 +440,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         if (navigating) {
             DismissSearchKeyboard()
             TripOverlay(
-                nav, vm, ui, layout, satellite = prefs.baseLayer == BaseLayer.SATELLITE,
+                nav, vm, ui, layout, server = prefs.serverUrl, satellite = prefs.baseLayer == BaseLayer.SATELLITE,
                 onTopHeight = { navTopPx = it }, onBottomHeight = { navBottomPx = it },
             )
         } else {
@@ -692,6 +692,7 @@ private fun BoxScope.TripOverlay(
     vm: AppViewModel,
     ui: UiState,
     layout: PaneLayout,
+    server: String,
     satellite: Boolean,
     onTopHeight: (Int) -> Unit,
     onBottomHeight: (Int) -> Unit,
@@ -728,6 +729,10 @@ private fun BoxScope.TripOverlay(
             },
         )
     }
+    var searching by remember(currentNav.route, currentNav.canSearchStops, server) { mutableStateOf(false) }
+    if (searching && currentNav.canSearchStops) {
+        DriveSearchDialog(vm, currentNav, server, onDismiss = { searching = false })
+    }
     NavigationOverlay(
         state = currentNav,
         following = ui.navFollowing,
@@ -738,6 +743,7 @@ private fun BoxScope.TripOverlay(
         onRecenter = vm::recenter,
         onVoiceMode = vm::setVoiceMode,
         onStop = vm::stopNavigation,
+        onSearch = { searching = true },
         onTopHeight = onTopHeight,
         onBottomHeight = onBottomHeight,
         card = { modifier ->
@@ -879,7 +885,7 @@ private fun MapEffects(
     val liveName = stringResource(R.string.liveLocation)
     // the list's places that pass its filters, as the list shows them (web: CategoryPanel.tsx `visible`)
     // (the markers: which places, not their order, so `nearestFirst` and `categoryAt` aren't keys)
-    val categoryShown = remember(ui.categoryPlaces, ui.openOnly, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
+    val categoryShown = remember(ui.categoryPlaces, ui.nearbyHours, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
     // a shared list's places: while its panel is open, also under a place opened from it
     val sharedShown = sharedList?.places.orEmpty().takeIf { Panel.SHARED_LIST in ui.stack && (ui.panel == Panel.SHARED_LIST || ui.panel == Panel.PLACE) }.orEmpty()
     LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace) {
