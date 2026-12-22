@@ -1,4 +1,6 @@
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
+import { PreparedMatch } from "../matcher.ts";
+import { CoordPool } from "../polyline.ts";
 import { connectedParts, type MatchResult, splitFlow } from "../valhalla.ts";
 import {
   childrenNamed,
@@ -11,8 +13,9 @@ import {
   type XmlNode,
 } from "../xml.ts";
 import {
-  compactFlow,
+  type EdgeSpeed,
   emptySnapshot,
+  flowCompactor,
   mapConcurrent,
   type SourceContext,
   type SourceSnapshot,
@@ -193,19 +196,41 @@ export function parseTravelTime(node: XmlNode): TravelTimeMeasurement | undefine
 
 // --- site table ---------------------------------------------------------------------------
 
-let siteTable: { loadedAt: number; sites: Map<string, NdwSite> } | undefined;
-let siteTableLoading: Promise<Map<string, NdwSite>> | undefined;
+const MATCH_OPTIONS = Object.freeze({ searchRadiusM: 30, breakageDistanceM: 8000 });
+type Site = { id: string; req: PreparedMatch } & (
+  | { kind: "point"; offsetM: number }
+  | { kind: "itinerary"; lengthM: number }
+);
 
-async function loadSiteTable(ctx: SourceContext): Promise<Map<string, NdwSite>> {
+let siteTable: { loadedAt: number; sites: Map<string, Site> } | undefined;
+let siteTableLoading: Promise<Map<string, Site>> | undefined;
+
+async function loadSiteTable(ctx: SourceContext): Promise<Map<string, Site>> {
   if (siteTable && ctx.now() - siteTable.loadedAt < SITE_TABLE_TTL_MS) return siteTable.sites;
   siteTableLoading ??= (async () => {
-    const sites = new Map<string, NdwSite>();
+    const sites = new Map<string, Site>();
+    const lines = new CoordPool();
     const stream = await fetchStream(`${BASE}/measurement_current.xml.gz`, {
       userAgent: ctx.userAgent,
     });
     await streamRecords(stream, "measurementSiteRecord", (record) => {
       const site = parseSiteRecord(record);
-      if (site) sites.set(site.id, site);
+      if (!site) return;
+      const { id, kind } = site;
+      const req = new PreparedMatch(
+        {
+          coords: site.line,
+          options: MATCH_OPTIONS,
+          expectedLengthM: kind === "itinerary" ? site.lengthM : undefined,
+        },
+        lines,
+      );
+      sites.set(
+        id,
+        kind === "point"
+          ? { id, kind, req, offsetM: site.offsetM }
+          : { id, kind, req, lengthM: site.lengthM },
+      );
     });
     siteTable = { loadedAt: ctx.now(), sites };
     ctx.log(`ndw: site table loaded (${sites.size} sites)`);
@@ -251,15 +276,7 @@ interface Budget {
 }
 
 /** Matches a site, spending budget only on cache misses. Returns undefined when skipped. */
-async function matchSite(ctx: SourceContext, site: NdwSite, budget: Budget) {
-  const req =
-    site.kind === "point"
-      ? { coords: site.line, options: { searchRadiusM: 30, breakageDistanceM: 8000 } }
-      : {
-          coords: site.line,
-          options: { searchRadiusM: 30, breakageDistanceM: 8000 },
-          expectedLengthM: site.lengthM,
-        };
+async function matchSite(ctx: SourceContext, { req }: Site, budget: Budget) {
   const cached = ctx.matcher.cached(req);
   if (cached === null) {
     if (budget.remaining <= 0) return undefined;
@@ -293,6 +310,7 @@ export function createNdwSpeedSource(): TrafficSource {
       if (stale) ctx.log(`ndw-speed: ignored ${stale} measurements older than 15 min`);
 
       const snapshot = emptySnapshot();
+      const compactFlow = flowCompactor();
       snapshot.itemCount = measurements.length;
       const budget = { remaining: MATCH_BUDGET_PER_POLL };
       let matchErrors = 0;
@@ -372,6 +390,7 @@ export function createNdwTravelTimeSource(): TrafficSource {
       if (stale) ctx.log(`ndw-traveltime: ignored ${stale} measurements older than 15 min`);
 
       const snapshot = emptySnapshot();
+      const compactFlow = flowCompactor();
       snapshot.itemCount = measurements.length;
       const budget = { remaining: MATCH_BUDGET_PER_POLL };
       let matchErrors = 0;
@@ -410,12 +429,18 @@ export function createNdwTravelTimeSource(): TrafficSource {
         // don't write the raw speed; we scale Valhalla's own edge speed by the slow-down ratio.
         const ratio = m.referenceS ? m.referenceS / m.durationS : undefined;
         if (ratio === undefined || ratio >= 0.85) return;
+        // Consecutive edges of this measurement often share a free-flow speed. They get
+        // exactly the same slow-down and origin, so one immutable record serves the run.
+        let speed: EdgeSpeed | undefined;
         for (const edge of match.edges) {
-          snapshot.edgeSpeeds.set(edge.id, {
-            speedKph: Math.max(3, edge.speedKph * ratio),
-            freeFlowKph: edge.speedKph,
-            origin: segment.id,
-          });
+          if (!speed || !Object.is(speed.freeFlowKph, edge.speedKph)) {
+            speed = {
+              speedKph: Math.max(3, edge.speedKph * ratio),
+              freeFlowKph: edge.speedKph,
+              origin: segment.id,
+            };
+          }
+          snapshot.edgeSpeeds.set(edge.id, speed);
         }
       });
       if (matchErrors) ctx.log(`ndw-traveltime: ${matchErrors} map-matching requests failed`);
