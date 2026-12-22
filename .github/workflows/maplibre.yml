@@ -103,7 +103,7 @@ jobs:
         shell: bash
         run: |
           releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '.[] | select(any(.assets[]; .name == "ccache.tar" and .state == "uploaded")) | .tag_name')
+            --jq 'sort_by(.published_at) | reverse | .[] | select(any(.assets[]; .name == "ccache.tar" and .state == "uploaded")) | .tag_name')
           # the last version this branch (or main before it) used, else the newest of all
           tag=$(git log -p --format= -- ../gradle/libs.versions.toml | sed -n 's/^+maplibre = "\(.*\)"$/maplibre-\1/p' |
             grep -xF -m 1 -e "$releases" || true)
@@ -122,7 +122,7 @@ jobs:
           { echo '`maplibre/archive.sha256`:'; echo '```'; (cd build && sha256sum "maplibre-$VERSION.zip"); echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           VERSION: ${{ steps.version.outputs.version }}
-      - if: ${{ !steps.version.outputs.skip && !steps.version.outputs.published }}
+      - if: ${{ !steps.version.outputs.published }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
