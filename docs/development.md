@@ -811,12 +811,43 @@ build, not the worktree's.
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.
 
-The e2e tests run in both layouts, desktop and phone, except those tagged `@desktop`. Tag a
-test when all it checks is the same code in both: requests, the URL, saved data, map layers,
-texts (`test("…", { tag: "@desktop" }, async …)`). Leave it untagged when it is about where
-something is, a tap on the map or the phone's sheet, or when no other test opens that view on
-a phone. On 2026-12-21 the phone's copies were
-half of the suite's time.
+### Web tests
+
+Three kinds, the cheapest that can show the bug:
+
+| Kind | Runs | For |
+|---|---|---|
+| Unit test, `src/**/*.test.ts` | ms | one function |
+| App test, `src/**/*.app.test.ts` | ~0.1 s, in `pnpm check` | what the app asks its services, what it makes of the answers, what it says, the URL, history, saved data, focus, GPS, speech, the data and layers it gives the map |
+| E2e test, `e2e/*.e2e.ts` | 2–10 s per layout, on CI's runners | layout (sizes, what covers what), what the map draws and a real tap hits, touch gestures, workers, the service worker, the production build, and one journey per service that it still answers as the app expects |
+
+**App tests** render the real `<App>` in [happy-dom](https://github.com/capricorn86/happy-dom), with
+MapLibre, the services and the GPS replaced (`src/test/app.tsx`):
+
+```ts
+// @vitest-environment happy-dom
+const { $, asked, device } = await openApp("/?place=…", { mobile: true, routes: { "/api/places/v1/fuel": answer } });
+await click(button("Directions"));
+await waitFor(() => expect($(".route-summary")).not.toBeNull());
+```
+
+A request without an answer in `routes` gets a 503. Hold an answer back with `later()`, move time with
+`openApp(…, { now })` and `tick(ms)`, the device with `device.move()`. `src/test/drive.ts` has a recorded
+drive, `app.map` is the stub map: `map.data(source)`, `map.features` for what a tap finds,
+`map.pointer("click", …)`. CSS isn't loaded and nothing has a real size. To check that something does
+*not* happen, first wait for proof that the app got that far. `OWM_TEST_WAIT=1500` makes a wait that
+can't succeed fail sooner while you write one.
+
+**When an e2e test is justified.** Say in the pull request what only a browser can show. First look
+for a journey that opens the same view and add the check there: most of a test's time is loading the
+app. Until 2026-12-22 the suite had 314 tests, 521 with the phone's copies and ~50 minutes of runners
+for each run. Most checked requests and texts, and nearly all of the failures in 58 runs were
+slow answers of real services or a changed button name. Those tests are app tests now, and the
+suite has 52. A branch that adds to a spec that is gone: port the test to an app test when you merge main.
+
+The e2e tests run in both layouts, desktop and phone, except those tagged `@desktop`
+(`test("…", { tag: "@desktop" }, async …)`). Leave a test untagged only when it is about where
+something is in both layouts; one about the phone alone starts with `test.skip(!isMobile, …)`.
 
 The e2e tests import `test` and `expect` from `apps/web/e2e/fixtures.ts`, not from
 `@playwright/test`. After each `page.goto()`/`reload()` it waits until the dev build has
@@ -832,10 +863,8 @@ slot, had used up a per-client limit. So on a development machine, put
 `RATE_LIMIT_PRIVATE_CLIENTS=0` in `infra/.env` (and in `.env` for `pnpm dev:traffic` and the
 other services run on the host): then the traffic, places and transit services don't
 rate-limit clients on the local or private network. Never on a server, where that can be
-every visitor (docs/hosting.md). Still limited: live shares, `LIVE_SHARES_PER_HOUR` (10 by
-default; raise it in `infra/.env` when the machine runs the whole suite more than five times
-an hour, all worktrees together: the live-location test starts two shares per run), notes and
-reviews. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
+every visitor (docs/hosting.md). Still limited: live shares, notes and reviews, which no e2e
+test sends. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
 recreate the containers afterwards with the `-f` files the stack runs with
 ([The Docker stack](#the-docker-stack)).
 
