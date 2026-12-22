@@ -139,6 +139,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/traffic/v1/flow/shapes" -> """{"epoch":"test","precision":5,"sources":[],"features":[]}"""
             path == "/api/traffic/v1/flow/speeds" -> """{"epoch":"test","speeds":[],"measuredAt":{}}"""
             path == "/api/traffic/v1/events" -> trafficEvents ?: empty
+            path == "/api/traffic/v1/events/along" && query.contains("closing" to "1") -> comparisonClosures ?: empty
             // one of them in full (not the ones along a route: none, the routes stay as recorded)
             path.startsWith("/api/traffic/v1/events/") && path != "/api/traffic/v1/events/along" -> {
                 val id = path.substringAfterLast('/')
@@ -239,6 +240,12 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var limitsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** A drive that takes another road only when the router respects live closures. */
+    @Volatile
+    var withoutClosures: String? = null
+    @Volatile
+    var comparisonClosures: String? = null
+
     /** Optional road labels can be much slower than the actual directions. */
     @Volatile
     var labelsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -308,7 +315,10 @@ class FakeHttp(private val context: Context) : Http {
             return HttpResponse(200, """{"edges":[{"names":["Teststraße"],"length":1.0}]}""")
         }
         return when (path) {
-            "/api/route/route" -> HttpResponse(200, fixture(routeFixture))
+            "/api/route/route" -> {
+                val comparison = "\"current\"" !in body || "\"ignore_closures\":true" in body
+                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: fixture(routeFixture))
+            }
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
                 else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
