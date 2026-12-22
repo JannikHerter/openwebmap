@@ -616,8 +616,24 @@ describe("isLoop", () => {
 });
 
 describe("routes and their extras", () => {
-  const route = (id: string, timeS: number) =>
-    ({ id, timeS, lengthM: 1000, shape: [], maneuvers: [], via: [] }) as never;
+  const route = (id: string, timeS: number, lengthM = 1000) =>
+    ({ id, timeS, lengthM, shape: [], maneuvers: [], via: [] }) as never;
+
+  it("selects the quickest car route even when it arrives later, until the driver chooses", () => {
+    const state = { ...initialState, view: "directions", mode: "auto" } as const;
+    const first = route("r0", 660, 12000);
+    const routes = [first, route("r1", 600, 11000), route("r2", 600, 10000)];
+    const loaded = reducer(state, { type: "routesLoaded", routes });
+    expect(loaded.selectedRoute).toBe(2);
+    const single = reducer(state, { type: "routesLoaded", routes: [first] });
+    const more = reducer(single, { type: "routesEnriched", routes });
+    expect(more.selectedRoute).toBe(2);
+    const picked = reducer(more, { type: "selectRoute", index: 0 });
+    expect(reducer(picked, { type: "routesEnriched", routes }).selectedRoute).toBe(0);
+    expect(
+      reducer({ ...state, mode: "bicycle" }, { type: "routesLoaded", routes }).selectedRoute,
+    ).toBe(0);
+  });
 
   it("keeps the selected route until the travel mode actually changes", () => {
     const loaded = reducer(

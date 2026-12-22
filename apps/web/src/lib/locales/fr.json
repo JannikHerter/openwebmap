@@ -60,6 +60,7 @@
   "routeError": "Le calcul d'itinéraire n'est pas disponible pour le moment.",
   "transitError": "La planification en transports en commun n'est pas disponible pour le moment.",
   "fastest": "Le plus rapide",
+  "shortest": "Le plus court",
   "viaRoads": "par {roads}",
   "trafficDelay": "{min} min de plus à cause du trafic",
   "noTrafficDelay": "Aucun retard connu d'après le trafic en direct",

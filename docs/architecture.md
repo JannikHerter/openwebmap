@@ -95,9 +95,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   `use_hills` 0 changed no test trip. The answers are unnamed alternatives with "via"
   labels, as Google shows them, not "quietest" or "flattest": nothing checks that one is. In a
   wheelchair an answer over steps or an escalator is dropped, and none are asked when the
-  best route keeps steps it couldn't go round. The "fastest" badge goes to the quickest
-  route shown, not to the router's first (Android Auto's car list still badges the first). The
-  Android app does the same (`core/api/Alternatives.kt`).
+  best route keeps steps it couldn't go round. For driving, the web app, Android and Android
+  Auto mark the fastest and shortest routes shown. The fastest is preselected using the
+  final estimates, including the driver's motorway speed. Ties use the other measure,
+  then router order. The list keeps that order because only the router's first route has
+  a traffic comparison. A later update to the road labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns

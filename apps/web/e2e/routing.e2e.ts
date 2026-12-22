@@ -103,6 +103,34 @@ async function chooseStart(page: Page, baseline?: string, passReports = false) {
   return pending;
 }
 
+test("car routes offer the fastest and shortest choices using the trip estimates", async ({
+  page,
+}) => {
+  const { trip, trochtelfingen, holzelfingen } = recorded;
+  await page.route("**/api/route/route", (route) =>
+    route.fulfill({
+      json: {
+        trip: trochtelfingen.trip,
+        alternates: [holzelfingen, { trip: { ...trip, summary: { ...trip.summary, time: 3300 } } }],
+      },
+    }),
+  );
+  await page.goto(
+    "/?dir=9.402225,48.234986;9.211414,48.491951&names=Geisingen|Reutlingen&mode=auto",
+  );
+  const cards = page.locator(".route-option");
+  await expect(cards.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(cards.nth(1)).toContainText("Fastest");
+  await expect(cards.nth(2)).toContainText("Shortest");
+  const hint = page.getByText("The link and QR code don’t save this alternative.");
+  await expect(hint).toBeHidden();
+  await cards.nth(2).click();
+  await expect(cards.nth(2)).toHaveAttribute("aria-pressed", "true");
+  await expect(cards.nth(1)).toHaveAttribute("aria-pressed", "false");
+  await cards.first().click();
+  await expect(hint).toBeVisible();
+});
+
 test("the Start bar leaves room to edit a route in a short sheet", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 256 });
   await page.addInitScript(() => localStorage.setItem("owm:language", JSON.stringify("de")));

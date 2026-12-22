@@ -60,6 +60,7 @@
   "routeError": "Routing is not available right now.",
   "transitError": "Public transport planning is not available right now.",
   "fastest": "Fastest",
+  "shortest": "Shortest",
   "viaRoads": "via {roads}",
   "trafficDelay": "{min} min slower due to traffic",
   "noTrafficDelay": "No delays known from live traffic data",

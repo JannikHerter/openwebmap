@@ -60,6 +60,7 @@
   "routeError": "Güzergâh hesaplama şu anda kullanılamıyor.",
   "transitError": "Toplu taşıma planlaması şu anda kullanılamıyor.",
   "fastest": "En hızlı",
+  "shortest": "En kısa",
   "viaRoads": "{roads} üzerinden",
   "trafficDelay": "Trafik nedeniyle {min} dk daha yavaş",
   "noTrafficDelay": "Canlı trafik verilerinde bilinen bir gecikme yok",

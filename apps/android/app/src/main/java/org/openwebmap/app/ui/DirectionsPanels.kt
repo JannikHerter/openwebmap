@@ -114,6 +114,8 @@ import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EV_USABLE
 import org.openwebmap.app.core.api.chargingMinutes
+import org.openwebmap.app.core.api.fastestRouteIndex
+import org.openwebmap.app.core.api.shortestRouteIndex
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
 import org.openwebmap.app.core.api.routeLimitM
@@ -1004,13 +1006,16 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
     // (dimmed and lit up gently; more or fewer routes, the list grows or shrinks)
     if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(prefs.serverUrl, ui.trafficCountries == null) { vm.loadTrafficCountries() }
     Column(Modifier.routeDim(dim).animateContentSize()) {
-        val fastest = fastestIndex(ui.routes.map { it.timeS })
+        val driving = ui.routes.size > 1 && ui.route?.mode == TravelMode.CAR
+        val fastest = if (driving) ui.routes.fastestRouteIndex() else fastestIndex(ui.routes.map { it.timeS })
+        val shortest = if (driving) ui.routes.shortestRouteIndex() else -1
         ui.routes.forEachIndexed { i, route ->
             val traffic = remember(IdentityKey(route.shape), route.timeS, route.baselineTimeS, ui.trafficCountries) {
                 trafficSummary(route, ui.trafficCountries)
             }
             RouteCard(
-                route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1, fastest = i == fastest, strings = strings,
+                route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1,
+                fastest = i == fastest, shortest = i == shortest, strings = strings,
                 locale = locale, enabled = enabled, traffic = traffic,
                 arrives = !withOuting(ui, prefs),
             ) { vm.selectRoute(i) }
@@ -1145,6 +1150,7 @@ private fun RouteCard(
     selected: Boolean,
     choice: Boolean,
     fastest: Boolean,
+    shortest: Boolean,
     strings: AppStrings,
     locale: Locale,
     enabled: Boolean,
@@ -1187,6 +1193,7 @@ private fun RouteCard(
                 )
                 Text(formatDistance(route.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (fastest) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (shortest) Text(stringResource(R.string.shortest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             val notes = buildList {
                 if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")
