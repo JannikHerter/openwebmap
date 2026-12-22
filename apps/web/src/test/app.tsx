@@ -32,13 +32,14 @@ vi.setConfig({ testTimeout: 60_000 });
 
 // A worker runs one file, for a few seconds: V8's slowest and best compiler (Turbofan) costs
 // more here than its code saves (−8 % instructions). Not for files that calculate for long
-// (basemap.test.ts needs a third more without it).
+// (basemap.test.ts needs a third more without it): the flag is the whole process's, so with
+// `--no-isolate` it would stay on for the files after this one.
 setFlagsFromString("--no-turbofan");
 
 /**
- * React's development build makes an Error for every element, for the stack in its warnings: 14 %
- * of a test's instructions. It stops at 10,000 a second by itself, here at none. The warnings
- * still come, with the component's name.
+ * React's development build makes an Error for every element, for the stack in its warnings: a
+ * fifth of an app test's instructions. It stops at 10,000 a second by itself, here at none. The
+ * warnings still come, with the component's name.
  */
 const internals = (React as unknown as Record<string, { recentlyCreatedOwnerStacks?: number }>)
   .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
@@ -47,7 +48,7 @@ if (internals?.recentlyCreatedOwnerStacks === undefined)
 Object.defineProperty(internals, "recentlyCreatedOwnerStacks", {
   get: () => Number.POSITIVE_INFINITY,
   set() {},
-  configurable: true, // a worker that runs several files loads this file for each
+  configurable: true, // with `--no-isolate` a worker loads this file for each test file
 });
 
 /**
