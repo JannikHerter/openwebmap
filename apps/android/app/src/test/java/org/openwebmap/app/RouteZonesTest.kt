@@ -17,6 +17,7 @@ import org.openwebmap.app.core.api.LezCarRules
 import org.openwebmap.app.core.api.LezZone
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.ui.RouteZones
@@ -29,10 +30,10 @@ class RouteZonesTest {
     @get:Rule
     val compose = createComposeRule()
 
-    @Test
-    fun aZoneWithKnownRulesShowsTheEuroClassesCarsNeed() {
+    /** The zone on a route of this vehicle. */
+    private fun show(vehicle: Vehicle) {
         val zone = LezZone("Zone de basses émissions Bruxelles - Lage-emissiezone Brussel", "environmental", "all", url = "https://lez.brussels/", car = LezCarRules(6, 3, LocalDate.of(2026, 1, 21)))
-        val route = Route("drive", TravelMode.CAR, shape = emptyList(), maneuvers = emptyList(), lengthM = 16000.0, timeS = 1920.0)
+        val route = Route("drive", TravelMode.CAR, vehicle.costing, shape = emptyList(), maneuvers = emptyList(), lengthM = 16000.0, timeS = 1920.0)
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en-US"))) {
                 OwmTheme(ThemeChoice.LIGHT) {
@@ -40,6 +41,18 @@ class RouteZonesTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun aTruckKeepsTheGeneralText() {
+        show(Vehicle.TRUCK)
+        compose.onNodeWithText("check whether your vehicle may enter").assertIsDisplayed()
+        compose.onNodeWithText("Euro", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aZoneWithKnownRulesShowsTheEuroClassesCarsNeed() {
+        show(Vehicle.CAR)
         for (detail in listOf("Euro 6 (diesel)", "Euro 3 (petrol)", "OpenStreetMap", "2026")) {
             compose.onNodeWithText(detail, substring = true).assertIsDisplayed()
         }
