@@ -1076,8 +1076,8 @@
     <string name="offlinePickArea">Choisir une zone</string>
     <string name="offlineBoxName">Zone · %1$.3f°, %2$.3f°</string>
     <string name="offlineBoxHint">Faites glisser la carte sous le cadre. Ajustez sa taille par cases entières.</string>
-    <string name="offlineBoxWidth">Largeur · %1$d km</string>
-    <string name="offlineBoxHeight">Hauteur · %1$d km</string>
+    <string name="offlineBoxWidth">Largeur · %1$s</string>
+    <string name="offlineBoxHeight">Hauteur · %1$s</string>
     <string name="offlineBoxIncludes">Carte, navigation et itinéraires en voiture, à vélo et à pied dans la zone. Sans recherche hors ligne, lieux supplémentaires, transports en commun ni trafic en direct.</string>
     <string name="offlineBoxCost">Jusqu’à %1$s à télécharger\n%2$s sur ce téléphone</string>
     <string name="offlineBoxUnavailable">Zone indisponible. Vérifiez la connexion ou déplacez le cadre.</string>

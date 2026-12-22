@@ -1074,8 +1074,8 @@
     <string name="offlinePickArea">Gebiet auswählen</string>
     <string name="offlineBoxName">Gebiet · %1$.3f°, %2$.3f°</string>
     <string name="offlineBoxHint">Verschiebe die Karte unter dem Rahmen. Die Größe ändert sich in ganzen Rasterzellen.</string>
-    <string name="offlineBoxWidth">Breite · %1$d km</string>
-    <string name="offlineBoxHeight">Höhe · %1$d km</string>
+    <string name="offlineBoxWidth">Breite · %1$s</string>
+    <string name="offlineBoxHeight">Höhe · %1$s</string>
     <string name="offlineBoxIncludes">Karte, Navigation und Routen mit Auto, Rad und zu Fuß im Gebiet. Keine Offline-Suche, zusätzlichen Orte, ÖPNV- oder Live-Verkehrsdaten.</string>
     <string name="offlineBoxCost">Bis zu %1$s Download\n%2$s auf dem Gerät</string>
     <string name="offlineBoxUnavailable">Gebiet nicht verfügbar. Prüfe die Verbindung oder verschiebe den Rahmen.</string>

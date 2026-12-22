@@ -3357,7 +3357,7 @@ class AppFlowTest {
         tap("pickOfflineArea")
         fun size(bytes: Long) = android.text.format.Formatter.formatFileSize(app, bytes)
         waitForText(app.getString(R.string.offlineBoxCost, size(56_380_250), size(125_756_989)))
-        tap(hasContentDescription("+ " + app.getString(R.string.offlineBoxWidth, 19)))
+        tap(hasContentDescription("+ " + app.getString(R.string.offlineBoxWidth, "19 km")))
         waitForText(app.getString(R.string.offlineBoxCost, size(65_136_844), size(140_626_877)))
         scrollToInSheet("downloadBox")
         saveScreen("offline-area")

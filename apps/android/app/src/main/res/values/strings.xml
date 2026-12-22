@@ -1087,8 +1087,8 @@
     <string name="offlinePickArea">Select an area</string>
     <string name="offlineBoxName">Area · %1$.3f°, %2$.3f°</string>
     <string name="offlineBoxHint">Drag the map to move the frame. Resize it in whole grid cells.</string>
-    <string name="offlineBoxWidth">Width · %1$d km</string>
-    <string name="offlineBoxHeight">Height · %1$d km</string>
+    <string name="offlineBoxWidth">Width · %1$s</string>
+    <string name="offlineBoxHeight">Height · %1$s</string>
     <string name="offlineBoxIncludes">Map, navigation and routes by car, bike and foot within the area. No offline search, extra POIs, transit or live traffic.</string>
     <string name="offlineBoxCost">Up to %1$s to download\n%2$s on this phone</string>
     <string name="offlineBoxUnavailable">Area unavailable. Check your connection or move the frame.</string>
