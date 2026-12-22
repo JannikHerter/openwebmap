@@ -4,8 +4,8 @@ import { type AreaPlan, type Bbox, saveArea } from "./offline.ts";
 export const wifiOnlyKey = "offline-wifi-only";
 
 // Only some browsers report the transport. effectiveType (e.g. "4g") measures speed.
-type Connection = EventTarget & { type?: string; saveData?: boolean; metered?: boolean };
-const connection = () => (navigator as Navigator & { connection?: Connection }).connection;
+export type Connection = EventTarget & { type?: string; saveData?: boolean; metered?: boolean };
+export const connection = () => (navigator as Navigator & { connection?: Connection }).connection;
 
 export function downloadNetwork() {
   if (readStored<boolean>(wifiOnlyKey, true) === false) return "any";
@@ -97,4 +97,19 @@ export async function startDownload(
 
 export function cancelDownload(): void {
   controller?.abort();
+}
+
+/** Share progress and Cancel with manual saves. Never ask for persistent storage
+ * without a gesture, or interrupt a save the user already started. */
+export async function runUpdate(
+  work: (signal: AbortSignal, progress: (done: number, total: number) => void) => Promise<void>,
+) {
+  if (controller) return;
+  controller = new AbortController();
+  try {
+    await work(controller.signal, (done, total) => set({ done, total }));
+  } finally {
+    if (!current?.failed) set(undefined);
+    controller = undefined;
+  }
 }

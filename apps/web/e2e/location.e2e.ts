@@ -8,7 +8,7 @@ test("the blue dot shares only the fix at the tap, separately from live sharing"
   page,
   context,
   isMobile,
-}, testInfo) => {
+}) => {
   await context.setGeolocation({ longitude: 6.131898, latitude: 49.6116, accuracy: 5 });
   const requests: URL[] = [];
   await page.route("**/api/search/reverse?*", (route) => {
@@ -62,7 +62,6 @@ test("the blue dot shares only the fix at the tap, separately from live sharing"
   expect(requests).toHaveLength(1);
   expect(requests[0]?.searchParams.get("lon")).toBe("6.131898");
   expect(requests[0]?.searchParams.get("lat")).toBe("49.611600");
-  await page.screenshot({ path: testInfo.outputPath("location.png") });
   const url = `${new URL(page.url()).origin}/?place=6.131898,49.611600`;
   if (isMobile) {
     await dialog.getByRole("button", { name: "Share this location once" }).click();

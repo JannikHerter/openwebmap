@@ -14,6 +14,8 @@ export type Bbox = [west: number, south: number, east: number, north: number];
 
 export interface OfflineArea {
   id: string;
+  /** A refresh replaces the cache, keeping the area's identity and name. */
+  cacheId?: string;
   name: string;
   /** The automatic name, retained while the user has given the map another one. */
   originalName?: string;
@@ -46,7 +48,8 @@ const AVERAGE_TILE_BYTES = 45_000;
 const FONTS = ["Noto Sans Regular", "Noto Sans Medium", "Noto Sans Italic"];
 const GLYPH_RANGES = ["0-255", "256-511", "8192-8447"];
 
-const cacheName = (id: string) => `owm-area-${id}`;
+export const cacheName = (id: string) => `owm-area-${id}`;
+export const archives = [BASEMAP_URL, SHIELDS_URL];
 
 export function tileRange(bbox: Bbox, z: number) {
   const n = 2 ** z;
@@ -130,7 +133,11 @@ function appFiles(): string[] {
 }
 
 /** Labels and icons, so the saved map isn't drawn without text; and the app itself. */
-async function saveStyleAssets(cache: Cache, signal: AbortSignal): Promise<void> {
+async function saveStyleAssets(
+  cache: Cache,
+  signal: AbortSignal,
+  updating: boolean,
+): Promise<void> {
   // the app's own files: all of them as the build lists them (views that load on first use
   // too), and whatever is loaded now (the dev server has no list)
   const app = [
@@ -154,9 +161,11 @@ async function saveStyleAssets(cache: Cache, signal: AbortSignal): Promise<void>
     ),
   ];
   await Promise.all(
-    urls.map((url) =>
-      cache.add(new Request(new URL(url, window.location.origin), { signal })).catch(() => {}),
-    ),
+    urls.map((url) => {
+      const saved = cache.add(new Request(new URL(url, window.location.origin), { signal }));
+      // An update must not replace a map that has its labels with one that doesn't.
+      return updating ? saved : saved.catch(() => {});
+    }),
   );
   signal.throwIfAborted();
 }
@@ -167,17 +176,28 @@ export async function saveArea(
   plan: AreaPlan,
   onProgress: (done: number, total: number) => void,
   signal: AbortSignal,
+  update?: { id: string; versions: Map<string, string> },
 ): Promise<OfflineArea> {
   signal.throwIfAborted();
-  const id = crypto.randomUUID();
+  const id = update?.id ?? crypto.randomUUID();
   const cache = await caches.open(cacheName(id));
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal.addEventListener("abort", abort);
   try {
     signal.throwIfAborted();
-    const basemap = new SavingSource(BASEMAP_URL, cache, controller.signal);
-    const shields = new SavingSource(SHIELDS_URL, cache, controller.signal);
+    const basemap = new SavingSource(
+      BASEMAP_URL,
+      cache,
+      controller.signal,
+      update?.versions.get(BASEMAP_URL),
+    );
+    const shields = new SavingSource(
+      SHIELDS_URL,
+      cache,
+      controller.signal,
+      update?.versions.get(SHIELDS_URL),
+    );
     const tiles: Array<[number, number, number]> = [];
     for (let z = plan.minZoom; z <= plan.maxZoom; z++) {
       const r = tileRange(bbox, z);
@@ -187,7 +207,7 @@ export async function saveArea(
     const total = tiles.length;
     let done = 0;
 
-    await saveStyleAssets(cache, controller.signal);
+    await saveStyleAssets(cache, controller.signal, !!update);
     await run(
       tiles.map((tile) => async () => {
         // A coordinate is done once both archives are saved or known to have no tile.
@@ -215,11 +235,14 @@ export async function saveArea(
       bytes: basemap.bytes + shields.bytes,
       savedAt: new Date().toISOString(),
     };
+    // Updates publish the whole set together (updates.ts).
+    if (update) return area;
     writeStored(AREAS_KEY, [area, ...readAreas()]);
     // writeStored tolerates full or disabled storage. An unlisted area would leak its cache.
     if (!readAreas().some((saved) => saved.id === id)) throw new Error("area not stored");
     return area;
   } catch (error) {
+    controller.abort();
     await caches.delete(cacheName(id)); // no half-saved areas
     throw error;
   } finally {
@@ -242,9 +265,12 @@ export function renameArea(id: string, label: string): boolean {
 }
 
 export async function deleteArea(id: string): Promise<void> {
-  await caches.delete(cacheName(id));
+  const areas = readAreas();
+  const area = areas.find((a) => a.id === id);
+  if (!area) return;
   writeStored(
     AREAS_KEY,
-    readAreas().filter((a) => a.id !== id),
+    areas.filter((a) => a.id !== id),
   );
+  await caches.delete(cacheName(area.cacheId ?? id));
 }

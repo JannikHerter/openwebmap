@@ -57,8 +57,10 @@ data class Prefs(
     val navigationNorthUp: Boolean = false,
     /** Maps and routes from the regions on the phone, also while there is a connection. */
     val offline: Boolean = false,
-    /** Manual region downloads only. Areas around routes have their own consent prompt. */
+    /** Region downloads and updates, automatic ones too. Areas around routes have their own consent prompt. */
     val regionWifiOnly: Boolean = true,
+    /** Background updates of installed regions, opted into on this phone for this server. */
+    val autoUpdateRegions: Boolean = false,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
     /** Where the car was parked (the last car trip that arrived), until forgotten. */
@@ -163,10 +165,12 @@ class Settings(context: Context) {
             ?.let { runCatching { Json.decodeFromString<RouteOptions>(it) }.getOrNull() }
         val camera = store.getString("camera", null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }
             ?.takeIf { it.size == 3 }?.let { Triple(it[0], it[1], it[2]) }
+        val server = store.getString("serverUrl", null)?.let(::normalizeServerUrl)
+            // the build's default goes through the same check as what the user types
+            ?: normalizeServerUrl(BuildConfig.DEFAULT_SERVER_URL).orEmpty()
         return Prefs(
-            serverUrl = store.getString("serverUrl", null)?.let(::normalizeServerUrl)
-                // the build's default goes through the same check as what the user types
-                ?: normalizeServerUrl(BuildConfig.DEFAULT_SERVER_URL).orEmpty(),
+            serverUrl = server,
+            autoUpdateRegions = local.getString("regionUpdateServer", null) == server,
             theme = enumOr(store.getString("theme", null), ThemeChoice.SYSTEM),
             accent = enumOr(store.getString("accent", null), Accent.GREEN),
             deviceColors = store.getBoolean("deviceColors", false),
@@ -198,7 +202,10 @@ class Settings(context: Context) {
         enumValues<T>().firstOrNull { it.name == name } ?: fallback
 
     fun update(change: (Prefs) -> Prefs) {
-        val before = _prefs.getAndUpdate(change)
+        val before = _prefs.getAndUpdate { old ->
+            val next = change(old)
+            if (next.serverUrl == old.serverUrl) next else next.copy(autoUpdateRegions = false)
+        }
         val p = _prefs.value
         if (before == p) return
         // The camera is persisted at every idle, including when following a drive. Avoid
@@ -234,6 +241,7 @@ class Settings(context: Context) {
         }
         local.edit {
             putBoolean("timeline", p.timeline)
+            putString("regionUpdateServer", p.serverUrl.takeIf { p.autoUpdateRegions })
             putBoolean("updateCheck", p.updateCheck)
         }
     }

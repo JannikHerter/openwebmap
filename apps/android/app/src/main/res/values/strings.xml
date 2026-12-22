@@ -222,6 +222,8 @@
     <string name="offlineWifiRequired">Download stopped. Use unmetered Wi-Fi or turn off Wi-Fi only.</string>
     <string name="offlineModeOff">Offline mode is off</string>
     <string name="offlineModeHint">Maps and routes from this phone, also with a connection. Trips outside its regions still go to your server.</string>
+    <string name="regionUpdates">Keep regions up to date</string>
+    <string name="regionUpdatesHint">Check daily for updates to downloaded regions on your server. Only while charging on an unmetered network with enough space. Paused in offline mode. Areas you selected yourself aren’t updated.</string>
     <string name="offlineNoMapHere">Offline: no downloaded region covers this part of the map.</string>
     <string name="offlineNoneInstalled">No region downloaded yet.</string>
     <string name="offlineNoRegions">This server offers no regions for offline use.</string>
@@ -294,6 +296,7 @@
     <string name="savedPlaces">Saved places</string>
     <string name="searchError">Search is not available right now.</string>
     <string name="searchOfflineHint">Offline: results from downloaded regions</string>
+    <string name="searchRegionsPending">Results from downloaded regions · Still searching online…</string>
     <string name="searchPlaceholder">Search places and addresses</string>
     <string name="searching">Searching…</string>
     <string name="server">Server</string>

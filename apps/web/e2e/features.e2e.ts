@@ -62,13 +62,13 @@ test("short landscape screens keep both turns, speed and position in view", asyn
   const alert = page.locator(".traffic-alert");
   await expect(alert).toBeVisible();
   // `?simulate=1` drives 4 m a second here (4× the trip's pace), and the exit's sign goes
-  // once it is passed. So that a slow, CPU-rendered browser (CI) can't get there during the
+  // once it is passed. So that a slow browser (CI) can't get there during the
   // viewports below, the page's time stops here and goes on by a second (one step of the
   // drive, 4 m) for the map to follow each size. It stops 10 s ahead (40 m): a time that has
   // passed by when the command arrives is an error.
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
   // The sign used to cover the last line of the traffic warning on narrow phones. The panels
-  // don't need the map to follow: one frame, not the 60 of a second (10 s without a GPU).
+  // don't need the map to follow: one frame, not the 60 of a second.
   await page.setViewportSize({ width: 338, height: 750 });
   await page.clock.fastForward(1000);
   const warning = await alert.boundingBox();
@@ -164,7 +164,7 @@ test("mobile: the nearby filters stay under the finger as results arrive", async
 });
 
 test("a printed route has a picture of the map and the turns, no controls", {
-  tag: "@desktop",
+  tag: ["@desktop", "@draws"],
 }, async ({ page, devBuild }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.addInitScript(() => {
@@ -188,7 +188,15 @@ test("a printed route has a picture of the map and the turns, no controls", {
   await page.emulateMedia({ media: "print" });
   const picture = page.locator("img.print-map");
   await expect(picture).toBeVisible();
-  expect(await picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(100);
+  // a map, not an empty canvas: many colours
+  const colours = await picture.evaluate(async (img: HTMLImageElement) => {
+    await img.decode();
+    const ctx = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
+    ctx?.drawImage(img, 0, 0);
+    const pixels = ctx?.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data.buffer;
+    return new Set(new Uint32Array(pixels ?? new ArrayBuffer(0))).size;
+  });
+  expect(colours).toBeGreaterThan(100);
   await expect(page.locator(".map-controls")).toBeHidden();
   await expect(page.locator(".maneuvers")).toBeVisible();
   if (process.env.OWM_SHOTS)
@@ -346,9 +354,9 @@ test("the router times a meeting point, follows a GPX track, orders stops and fi
   expect((await reach).status()).toBe(200);
 });
 
-test("a place card shows its photo in the size the service fetches ahead", {
-  tag: "@sharp",
-}, async ({ page }) => {
+test("a place card shows its photo in the size the service fetches ahead", async ({
+  page,
+}, testInfo) => {
   // a 1×1 PNG in both sizes, so the test needs no image service (not as data: URLs, which
   // Chromium's srcset choice treats as already loaded)
   await page.route("**/test-photo/*", (route) =>
@@ -384,7 +392,7 @@ test("a place card shows its photo in the size the service fetches ahead", {
   // the browser picks from the srcset what the app told the service: the small one in the
   // desktop panel, the full one across a phone's screen (2.6 device pixels per pixel)
   const hero = asked?.searchParams.get("hero");
-  expect(hero).toBe(test.info().project.name === "mobile" ? "full" : "small");
+  expect(hero).toBe(testInfo.project.name === "mobile" ? "full" : "small");
   await expect
     .poll(() => page.locator(".photo-hero img").evaluate((img: HTMLImageElement) => img.currentSrc))
     .toMatch(new RegExp(`/test-photo/${hero}\\.png$`));
