@@ -15,7 +15,7 @@ import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDateTime, formatDecimal, formatDuration, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
-import { countryAt, inCountries } from "../lib/region.ts";
+import { countryAt, expandedRegion, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
@@ -32,7 +32,7 @@ import {
 import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
-import { outsideTransitCoverage } from "../transit/coverage.ts";
+import { outsideTransitCoverage, timetableNotice } from "../transit/coverage.ts";
 import { optionsQuery, planTransit } from "../transit/motis.ts";
 import {
   RentalResults,
@@ -1012,10 +1012,11 @@ export function DirectionsPanel() {
         : routes[choices?.fastest ?? 0]?.timeS,
     state.routeAttempt,
   );
-  // a transit trip from or to a country without timetables of its own
+  // MOTIS ignores any intermediate stops left over from driving (RouteController).
+  const tripStops = mode === "transit" ? [waypoints[0], waypoints.at(-1)] : waypoints;
   const uncovered =
     mode === "transit"
-      ? outsideTransitCoverage(waypoints.flatMap((w) => (w ? [w.lngLat] : [])))
+      ? outsideTransitCoverage(tripStops.flatMap((w) => (w ? [w.lngLat] : [])))
       : undefined;
   // along a GPX track the other modes' times would be for the direct route
   const failed = routeStatus === "error" || routeStatus === "no-route" || routeStatus === "too-far";
@@ -1122,10 +1123,10 @@ export function DirectionsPanel() {
       ) : null}
       {routeStatus === "no-route" ? (
         <p className="status error" role="alert">
-          {waypoints.some((w) => w && !inCountries(w.lngLat))
-            ? t("outsideRegion")
+          {tripStops.some((w) => w && !inCountries(w.lngLat))
+            ? t(expandedRegion ? "outsideRoutingArea" : "outsideRegion")
             : mode === "transit" && uncovered
-              ? t(uncovered === "be" ? "transitNotInBelgium" : "transitNotInAustria")
+              ? t(timetableNotice(uncovered, false))
               : t("noRoute")}
         </p>
       ) : null}
@@ -1147,7 +1148,7 @@ export function DirectionsPanel() {
         // missing
         <p className="fact info">
           <Icon name="info" size={16} />
-          <span>{t(uncovered === "be" ? "transitPartlyBelgium" : "transitPartlyAustria")}</span>
+          <span>{t(timetableNotice(uncovered, true))}</span>
         </p>
       ) : null}
       {mode === "transit" ? (

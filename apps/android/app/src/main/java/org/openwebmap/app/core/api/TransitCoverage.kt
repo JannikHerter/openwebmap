@@ -3,13 +3,12 @@ package org.openwebmap.app.core.api
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.countryAt
 
-/** The countries without timetables of their own yet (docs/data-sources/transit.md). */
-private val UNCOVERED = setOf("be", "at")
+/** Timetable feeds are independent of road imports. The Swiss feed covers Liechtenstein too. */
+private val TIMETABLES = setOf("de", "nl", "lu", "ch", "li")
 
 /*
- * Port of apps/web/src/transit/coverage.ts: the country of a trip that has no timetables of its
- * own yet (Belgium's feeds need a registration, Austria's an account). A trip that starts or
- * ends there gets an explanation instead of a bare "no route".
+ * Port of apps/web/src/transit/coverage.ts. Report the first waypoint without local timetables.
+ * Neighbouring countries' feeds can still supply some cross-border connections.
  */
 fun outsideTransitCoverage(points: List<LngLat>): String? =
-    points.firstNotNullOfOrNull { p -> countryAt(p).takeIf { it in UNCOVERED } }
+    points.firstNotNullOfOrNull { p -> countryAt(p).takeUnless { it in TIMETABLES } }

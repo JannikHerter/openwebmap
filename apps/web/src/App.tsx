@@ -602,7 +602,7 @@ export function App() {
       </button>
       {/* directions has its panel title as the page heading; elsewhere panels start at h2 */}
       {view !== "directions" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
-      <MapView driving3d={driving3d}>
+      <MapView directions={view === "directions"} driving3d={driving3d}>
         {view !== "home" ? <MapFailure /> : null}
         <SheetExpanded.Provider value={setExpanded}>
           <TrafficLayer
