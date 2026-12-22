@@ -757,6 +757,12 @@ again, and a tilted map places labels with a new id before the hidden ones. With
 With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
 show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.
 
+`0011` and `0012` save CPU in the threads that prepare tiles, the prepared tiles are the same byte for byte. On
+a Galaxy A52s, the tiles of a drive take 25 % less with 3D buildings and 29 % less without, those of zooming in over
+a city 15 % less (there, a quarter of the work is cutting areas into triangles). In the app, these threads used 20 %
+less CPU while zooming over Stuttgart (the whole app 7 %) and 14 % less in a simulated drive, where they are only about
+3 % of the app's CPU.
+
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
 `~/.gradle/owm-maplibre`.
