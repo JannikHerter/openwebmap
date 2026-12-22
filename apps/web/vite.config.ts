@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import { createReadStream, statSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
+import { availableParallelism, totalmem } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -211,8 +212,17 @@ const geocoder = process.env.OWM_GEOCODER;
 // `TRAFFIC_PORT=18090 TRAFFIC_TAR=off pnpm dev:traffic` and OWM_TRAFFIC=http://127.0.0.1:18090
 const traffic = process.env.OWM_TRAFFIC;
 
+// A test worker needs up to 0.5 GB, and several threads test at once: one per 2.5 GiB of memory.
+// On the 16 GiB laptop (12 threads) that is 6 instead of 11: half the memory, and as fast under
+// sustained load, when its firmware cuts the power to 15 W. (Vitest ignores this setting in the
+// root's config: every project has its own.)
+const maxWorkers = Math.max(
+  1,
+  Math.min(availableParallelism() - 1, Math.floor(totalmem() / 2.5 / 1024 ** 3)),
+);
+
 export default defineConfig({
-  test: { setupFiles: "./scripts/vitest-setup.ts" },
+  test: { setupFiles: "./scripts/vitest-setup.ts", maxWorkers },
   plugins: [
     react(),
     compactDictionaries(),
