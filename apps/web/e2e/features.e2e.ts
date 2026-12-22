@@ -1527,6 +1527,7 @@ test("a restaurant's card links its menu and says how to reserve (OSM tags)", as
     route.fulfill({
       json: restaurantFeature(900001, {
         "website:menu": "https://testlokal.example/speisekarte.pdf",
+        "reservation:website": "https://testlokal.example/reserve",
         reservation: "recommended",
         delivery: "Mo-Su 17:00-22:00",
         outdoor_seating: "sidewalk",
@@ -1539,6 +1540,10 @@ test("a restaurant's card links its menu and says how to reserve (OSM tags)", as
     "href",
     "https://testlokal.example/speisekarte.pdf",
   );
+  const reserve = card.getByRole("link", { name: "Reserve a table · testlokal.example" });
+  await expect(reserve).toHaveAttribute("href", "https://testlokal.example/reserve");
+  await expect(reserve).toHaveAttribute("target", "_blank");
+  await expect(reserve).toHaveAttribute("rel", /noreferrer/);
   const features = card.getByRole("list", { name: "Features" });
   await expect(features).toContainText("Reservation recommended");
   await expect(features).toContainText("Delivery");

@@ -29,7 +29,14 @@ import { AtThisPlace, usePlacesInside } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, telUrl } from "./address.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
-import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
+import {
+  cuisineLabel,
+  kindLabel,
+  menuUrl,
+  placeAttributes,
+  reservationUrl,
+  servesFood,
+} from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
 import { PlaceAccessibility } from "./PlaceAccessibility.tsx";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
@@ -213,7 +220,8 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const address = cardAddress(place, media?.contact);
   const localName = !place.isPin && cardLocalName(place);
   const phones = cardPhones(place, media?.contact);
-  const attributes = placeAttributes(tags);
+  const reservation = reservationUrl(place);
+  const attributes = placeAttributes(tags, !!reservation);
   const email = tags.email ?? tags["contact:email"];
   const menu = menuUrl(tags);
   // a menu the map doesn't know yet: easy to pass on to OpenStreetMap's mappers (only for a
@@ -467,6 +475,14 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
                 <span>{tags.opening_hours}</span>
               )}
             </div>
+          </li>
+        ) : null}
+        {reservation ? (
+          <li>
+            <Icon name="calendar" />
+            <a href={reservation.href} target="_blank" rel="noopener noreferrer">
+              {t("reserveTable")} · <bdi dir="ltr">{reservation.hostname}</bdi>
+            </a>
           </li>
         ) : null}
         {website ? (

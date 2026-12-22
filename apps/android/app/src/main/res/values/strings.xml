@@ -385,6 +385,7 @@
     <string name="walkOnly">Walk all the way: %1$s</string>
     <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>
     <string name="website">Website</string>
+    <string name="reserveTable">Reserve a table · %1$s</string>
     <string name="menuLink">Menu</string>
     <string name="menuAdd">Add the menu</string>
     <string name="menuAddTitle">Add a link to the menu</string>

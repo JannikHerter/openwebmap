@@ -1,5 +1,6 @@
 package org.openwebmap.app
 
+import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
@@ -633,6 +634,42 @@ class AppFlowTest {
         saveScreen("seasonal-hours")
         tap(hasText("Oct 28-Feb 25", substring = true))
         waitForTag("weekHours")
+    }
+
+    @Test
+    fun restaurantHandsOffToItsReservationFormOnlyOnTap() {
+        launch()
+        val restaurant = Place(
+            "N291364468", "Tattenbach", LngLat(11.5899248, 48.13995), address = "Tattenbachstraße 6, 80538 München",
+            category = "amenity=restaurant", osmType = "node", osmId = 291364468L,
+            tags = mapOf(
+                "website" to "https://www.tattenbach.de/", "cuisine" to "bavarian", "reservation" to "recommended",
+                "website:reservation" to "https://www.tattenbach.de/reservierungen",
+            ),
+        )
+        val model = vm()
+        // Intercept the handoff so the test never visits a third party.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        var launched: Intent? = null
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult {
+                launched = intent
+                return Instrumentation.ActivityResult(android.app.Activity.RESULT_CANCELED, null)
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        try {
+            compose.runOnIdle { model.showPlace(restaurant) }
+            waitForTag("reserveTable")
+            scrollToInSheet("reserveTable").assertTextEquals(app.getString(R.string.reserveTable, "www.tattenbach.de"))
+            saveScreen("restaurant-reservations")
+            assertNull(launched)
+            tap("reserveTable")
+            assertEquals(Intent.ACTION_VIEW, launched?.action)
+            assertEquals("https://www.tattenbach.de/reservierungen", launched?.dataString)
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
     }
 
     /** Failed 9 of 10 times on the Android 11 phone before `closeStrayKeyboard` (MainActivity). */
