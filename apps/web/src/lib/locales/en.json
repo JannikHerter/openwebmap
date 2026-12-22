@@ -339,6 +339,7 @@
   "arriveAtStop": "Arrive at stop {n}",
   "wheelchairSteps": "No step-free way found: this route has steps or an escalator.",
   "recenter": "Re-centre",
+  "routeOverview": "Show remaining route",
   "tryAgain": "Try again",
   "refreshRoute": "Refresh route",
   "mapLoading": "Loading the map…",

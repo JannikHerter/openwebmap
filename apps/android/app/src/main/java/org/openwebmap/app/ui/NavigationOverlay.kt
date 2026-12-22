@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -112,7 +113,7 @@ fun BoxScope.NavigationOverlay(
     layersAndCredits: @Composable () -> Unit,
     layout: PaneLayout,
     strings: AppStrings,
-    onRecenter: () -> Unit,
+    onToggleCamera: () -> Unit,
     onVoiceMode: (VoiceMode) -> Unit,
     onStop: () -> Unit,
     onTopHeight: (Int) -> Unit,
@@ -139,8 +140,17 @@ fun BoxScope.NavigationOverlay(
     }
     val locale = Locale.forLanguageTag(strings.locale)
     val compact = layout is PaneLayout.Side && layout.compactNavigation
+    // Keep the full width of the footer for the ETA, even on a narrow phone. There the buttons
+    // take a second row when they don't fit beside the speed.
     val mapButtons: @Composable (Modifier) -> Unit = { modifier ->
-        Row(modifier) {
+        FlowRow(modifier, horizontalArrangement = Arrangement.End) {
+            if (!state.arrived) {
+                val tag = if (following) "navOverview" else "navRecenter"
+                FilledTonalIconButton(onClick = onToggleCamera, Modifier.testTag(tag)) {
+                    if (following) OwmIcon(R.drawable.ic_route, stringResource(R.string.routeOverview))
+                    else OwmIcon(R.drawable.ic_locate, stringResource(R.string.recenter))
+                }
+            }
             if (state.route.mode.motorised && !state.arrived) {
                 FilledTonalIconButton(onClick = onSearch, enabled = state.canSearchStops, modifier = Modifier.testTag("navSearch")) {
                     OwmIcon(R.drawable.ic_search, stringResource(R.string.searchAlongDrive))
@@ -152,7 +162,7 @@ fun BoxScope.NavigationOverlay(
     val eta = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(now + (state.remainingS * 1000).toLong()))
     val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
-        Footer(state, following, strings, locale, eta, onRecenter, onVoiceMode, onStop, modifier, compact)
+        Footer(state, strings, locale, eta, onVoiceMode, onStop, modifier, compact)
     }
     when (layout) {
         PaneLayout.Sheet -> {
@@ -211,10 +221,7 @@ fun BoxScope.NavigationOverlay(
                     Box(Modifier.weight(1f), contentAlignment = Alignment.BottomEnd) {
                         card(Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(top = gap))
                     }
-                    Row {
-                        if (!following && !state.arrived) Recenter(onRecenter)
-                        mapButtons(Modifier)
-                    }
+                    mapButtons(Modifier)
                 }
             }
         }
@@ -508,13 +515,6 @@ private fun Speed(state: NavState, modifier: Modifier) {
     }
 }
 
-@Composable
-private fun Recenter(onRecenter: () -> Unit) {
-    FilledTonalIconButton(onClick = onRecenter, Modifier.padding(end = 4.dp).testTag("navRecenter")) {
-        OwmIcon(R.drawable.ic_locate, stringResource(R.string.recenter))
-    }
-}
-
 internal fun voiceIcon(mode: VoiceMode): Int = when (mode) {
     VoiceMode.FULL -> R.drawable.ic_volume
     VoiceMode.ALERTS_ONLY -> R.drawable.ic_bell
@@ -549,11 +549,9 @@ internal fun VoiceMenu(mode: VoiceMode, onSelect: (VoiceMode) -> Unit, anchor: @
 @Composable
 private fun Footer(
     state: NavState,
-    following: Boolean,
     strings: AppStrings,
     locale: Locale,
     eta: String,
-    onRecenter: () -> Unit,
     onVoiceMode: (VoiceMode) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier,
@@ -584,7 +582,6 @@ private fun Footer(
                     Text(stringResource(R.string.simulation), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
-            if (!compact && !following && !state.arrived) Recenter(onRecenter)
             VoiceMenu(state.voiceMode, onVoiceMode) { label, open ->
                 IconButton(onClick = open, Modifier.testTag("navVoice").semantics { stateDescription = label }) {
                     OwmIcon(voiceIcon(state.voiceMode), stringResource(R.string.voiceGuidance))

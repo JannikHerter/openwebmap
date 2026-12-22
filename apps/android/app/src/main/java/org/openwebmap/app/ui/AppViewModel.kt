@@ -390,6 +390,8 @@ data class ModeTimeTrip(
     val phoneGraphs: List<String>,
 )
 
+enum class NavCamera { FOLLOW, OVERVIEW, FREE }
+
 data class UiState(
     /** The panels opened on top of each other; the last is shown, "back" drops it. */
     val stack: List<Panel> = listOf(Panel.HOME),
@@ -529,8 +531,8 @@ data class UiState(
     val navEventLoad: Load = Load.IDLE,
     /** The map keeps the device's position in the middle. */
     val following: Boolean = false,
-    /** While navigating: the camera follows the trip (false after the user moved the map). */
-    val navFollowing: Boolean = true,
+    /** A gesture takes the camera out of both following and route overview. */
+    val navCamera: NavCamera = NavCamera.FOLLOW,
     /** Directions opened after arrival, waiting for permission to end the trip on screen. */
     val nextTrip: Incoming.Directions? = null,
     /** The sheet is folded down to its title, to see more map (phones). */
@@ -1263,12 +1265,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         movedByUser = nav.value == null
         userGestures += 1
         _ui.update {
-            if (nav.value != null) it.copy(navFollowing = false, liveView = it.liveView?.copy(following = false))
+            if (nav.value != null) it.copy(navCamera = NavCamera.FREE, liveView = it.liveView?.copy(following = false))
             else it.copy(following = false, liveView = it.liveView?.copy(following = false))
         }
     }
 
-    fun recenter() = _ui.update { it.copy(navFollowing = true) }
+    fun toggleNavCamera() = _ui.update {
+        it.copy(navCamera = if (it.navCamera == NavCamera.FOLLOW) NavCamera.OVERVIEW else NavCamera.FOLLOW)
+    }
 
     /** "Show my location": centre on it and keep following until the map is moved. */
     fun locate() {
@@ -4604,6 +4608,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Android Auto can start guidance while the phone still has its planner.
                 if (arrived != null) modeComparison = null
                 if (arrived != true) dismissNextTrip()
+                // Trips ended by the notification or car don't pass through home().
+                if (arrived == null) _ui.update { it.copy(navCamera = NavCamera.FOLLOW) }
             }
         }
     }

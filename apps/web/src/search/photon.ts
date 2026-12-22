@@ -618,33 +618,39 @@ function addressFirst(places: Place[], query: string, near: (p: Place) => boolea
 
 /**
  * Answers of the last searches: typing back and forth ("Kölner Do" → "Kölner D") shows its
- * suggestions again at once, and the same query from the same spot isn't sent twice.
+ * suggestions again at once, and the same query from the same spot isn't sent twice. Back from
+ * a card to a nearby list shows its rows at once.
  */
-const recentSearches = new Map<string, { at: number; places: Place[] }>();
+const recentSearches = new Map<string, { at: number; places: Place[]; radiusKm?: number }>();
 const RECENT_SEARCHES = 100;
 const RECENT_SEARCH_MS = 5 * 60_000;
 
-function cachedPlaces(url: string): Place[] | undefined {
+function cachedAnswer(url: string) {
   const hit = recentSearches.get(url);
-  return hit && Date.now() - hit.at < RECENT_SEARCH_MS ? hit.places : undefined;
+  return hit && Date.now() - hit.at < RECENT_SEARCH_MS ? hit : undefined;
 }
 
-/** The places a search endpoint answers, from `recentSearches` while recent. */
-async function recentPlaces(url: string, signal?: AbortSignal, brand = false): Promise<Place[]> {
-  const hit = cachedPlaces(url);
-  if (hit) return hit;
-  const res = await fetch(url, { signal: withTimeout(signal) });
-  if (!res.ok && !(brand && res.status === 404))
-    throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
-  const places = res.ok ? ((await res.json()) as PhotonResponse).features.map(placeFromPhoton) : [];
+function keepAnswer(url: string, places: Place[], radiusKm?: number) {
+  const answer = { at: Date.now(), places, ...(radiusKm === undefined ? {} : { radiusKm }) };
   recentSearches.delete(url);
-  recentSearches.set(url, { at: Date.now(), places });
+  recentSearches.set(url, answer);
   // the oldest first (a Map keeps insertion order)
   for (const old of recentSearches.keys()) {
     if (recentSearches.size <= RECENT_SEARCHES) break;
     recentSearches.delete(old);
   }
-  return places;
+  return answer;
+}
+
+/** The places a search endpoint answers, from `recentSearches` while recent. */
+async function recentPlaces(url: string, signal?: AbortSignal, brand = false): Promise<Place[]> {
+  const hit = cachedAnswer(url);
+  if (hit) return hit.places;
+  const res = await fetch(url, { signal: withTimeout(signal) });
+  if (!res.ok && !(brand && res.status === 404))
+    throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
+  const places = res.ok ? ((await res.json()) as PhotonResponse).features.map(placeFromPhoton) : [];
+  return keepAnswer(url, places).places;
 }
 
 const photonUrl = (params: URLSearchParams) => `/api/search/api?${params}`;
@@ -769,7 +775,7 @@ function searchRequests(query: string, opts: SearchOptions): { q: string; urls: 
 /** The whole search (including optional lookups) can run without a network request. */
 export function hasCachedSearch(query: string, opts: SearchOptions): boolean {
   const { urls } = searchRequests(query, opts);
-  return Object.values(urls).every((url) => !url || cachedPlaces(url) !== undefined);
+  return Object.values(urls).every((url) => !url || cachedAnswer(url) !== undefined);
 }
 
 /**
@@ -948,6 +954,9 @@ export async function nearbyStep(
         params.set("radius_steps", widen.steps.join(","));
         params.set("min_results", String(widen.minimum));
       }
+      const url = `/api/search/reverse?${params}`;
+      const hit = cachedAnswer(url);
+      if (hit) return hit;
       const request = () =>
         fetch(`/api/search/reverse?${params}`, { signal: withTimeout(opts.signal) });
       let res = await request();
@@ -958,14 +967,15 @@ export async function nearbyStep(
         res = await request();
       }
       if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
-      return (await res.json()) as PhotonResponse & { radius_km?: number };
+      const data = (await res.json()) as PhotonResponse & { radius_km?: number };
+      return keepAnswer(url, data.features.map(placeFromPhoton), data.radius_km);
     }),
   );
   // one place once (the index has an object under each of its tags; two questions may both find
   // it): the first kept, knowing its other tags (a museum's chip finds the attraction), as on
   // Android (Geocoder.kt `findNearby`)
   const byId = new Map<string, Place>();
-  for (const p of answers.flatMap((data) => data.features.map(placeFromPhoton))) {
+  for (const p of answers.flatMap((a) => a.places)) {
     const kept = byId.get(p.id);
     if (!kept) byId.set(p.id, p);
     else if (
@@ -980,10 +990,10 @@ export async function nearbyStep(
     places = places
       .sort((a, b) => distanceM(center, a.lngLat) - distanceM(center, b.lngLat))
       .slice(0, limit);
-  const km = answers[0]?.radius_km;
+  const km = answers[0]?.radiusKm;
   return {
     answer: places.filter((p) => p.name && !/^-?\d/.test(p.name)),
     km: km === radius || (km !== undefined && widen?.steps.includes(km)) ? km : undefined,
-    full: places.length >= limit || answers.some((a) => a.features.length >= limit),
+    full: places.length >= limit || answers.some((a) => a.places.length >= limit),
   };
 }

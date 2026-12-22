@@ -269,6 +269,7 @@
     <string name="recent">Zuletzt gesucht</string>
     <string name="recentCleared">Zuletzt gesuchte Orte gelöscht</string>
     <string name="recenter">Zentrieren</string>
+    <string name="routeOverview">Verbleibende Route anzeigen</string>
     <string name="removePlace">%1$s entfernen</string>
     <string name="removeStop">Zwischenstopp entfernen</string>
     <string name="reportedBy">Quelle: %1$s</string>

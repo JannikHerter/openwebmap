@@ -339,6 +339,7 @@
   "arriveAtStop": "{n}. durağa varış",
   "wheelchairSteps": "Basamaksız yol bulunamadı: bu güzergâhta basamak veya yürüyen merdiven var.",
   "recenter": "Yeniden ortala",
+  "routeOverview": "Kalan rotayı göster",
   "tryAgain": "Tekrar dene",
   "refreshRoute": "Rotayı yenile",
   "mapLoading": "Harita yükleniyor…",

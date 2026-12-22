@@ -339,6 +339,7 @@
   "arriveAtStop": "Aankomst bij tussenstop {n}",
   "wheelchairSteps": "Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.",
   "recenter": "Centreren",
+  "routeOverview": "Resterende route tonen",
   "tryAgain": "Opnieuw proberen",
   "refreshRoute": "Route vernieuwen",
   "mapLoading": "Kaart wordt geladen…",
