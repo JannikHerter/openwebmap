@@ -39,6 +39,7 @@ export const config = {
     "TRANSIT_STATION_EXITS_FILE",
     resolve(repoRoot, "data/transit/live/station-exits.json"),
   ),
+  occupancy: env("TRANSIT_OCCUPANCY_FILE", resolve(repoRoot, "data/transit/live/occupancy.sqlite")),
   /** Park-and-ride and hiking car parks written by scripts/data/build-overlays.sh. */
   carParks: env("TRANSIT_CARPARKS_FILE", resolve(repoRoot, "data/tiles/carparks.json")),
   /** The waymarked hiking routes written by scripts/data/build-overlays.sh (hikes.ts). */

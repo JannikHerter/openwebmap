@@ -169,6 +169,10 @@
     <string name="movePoint">Move %1$s</string>
     <string name="moveUp">Move up</string>
     <string name="myLocation">Your location</string>
+    <string name="shareLocationOnce">Share this location once</string>
+    <string name="lookupLocationAddress">Look up address on the server</string>
+    <string name="nearbyAddress">Nearby address\n%1$s</string>
+    <string name="noNearbyAddress">Nearby address unavailable.</string>
     <string name="plusCode">Plus code</string>
     <string name="copyPlusCode">Copy plus code</string>
     <string name="plusCodeCopied">Plus code copied</string>
@@ -252,6 +256,7 @@
     <string name="busBay">Bay %1$s</string>
     <string name="busBayChanged">Bay %1$s (changed)</string>
     <string name="readMoreAt">More at %1$s</string>
+    <string name="downloadedCopy">Downloaded copy</string>
     <string name="recent">Recent</string>
     <string name="recentCleared">Recent places cleared</string>
     <string name="recenter">Re-centre</string>
@@ -318,6 +323,9 @@
     <string name="stopReached">Stop reached: %1$s</string>
     <string name="stopsBetween">%1$s stops</string>
     <string name="stopsBetweenOne">1 stop</string>
+    <string name="transitManySeats">2nd class · Expect many free seats at departure</string>
+    <string name="transitFewSeats">2nd class · Expect few free seats at departure</string>
+    <string name="transitStandingOnly">2nd class · Expect standing room only at departure</string>
     <string name="supermarket">Supermarkets</string>
     <string name="swap">Swap start and destination</string>
     <string name="refreshRoute">Refresh route</string>

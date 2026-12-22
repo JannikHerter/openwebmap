@@ -71,6 +71,14 @@ class RoutingHttp(
 
     override fun canOverlapAlternatives(probes: Int) = online.canOverlapAlternatives(probes)
 
+    /** A mode switch must let the phone try first during a route or road-name outage. */
+    internal fun prefersPhone(): Boolean {
+        val server = serverOf()
+        val now = nowMs()
+        return offlineFirst() || now < (serverDownUntil["$server /api/route/route"] ?: 0L) ||
+            now < (serverDownUntil["$server /api/route/trace_attributes"] ?: 0L)
+    }
+
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse = online.get(path, query)
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? =

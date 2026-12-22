@@ -26,7 +26,9 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.api.ExcludedSpot
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.Router
+import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.api.VResponse
 import org.openwebmap.app.core.api.lenientJson
 import org.openwebmap.app.core.api.speedLimitAt
@@ -34,9 +36,11 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
+import org.openwebmap.app.testing.routeFixture
 import java.io.File
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -186,6 +190,51 @@ class RouteLabelsTest {
     }
 
     @Test
+    fun `an answer adjusted or asked for another way keeps the graph that found it`() = runTest {
+        installed = listOf(city, state)
+        val closed = routeFixture("route/koeln-car.json").shape.subList(10, 15).joinToString(",") { "[${it.lon},${it.lat}]" }
+        http.on(route) { HttpResponse(503, "") }
+        http.on(trace) { HttpResponse(503, "") }
+        http.on("/api/traffic/v1/events/along") {
+            ok(
+                """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$closed]},
+                "properties":{"id":"w1","source":"autobahn","kind":"closure","title":"","active":false,"blocking":true,"routable":true}}]}""",
+            )
+        }
+        val planning = Router(routing, { "en" }, TrafficApi(http)) { "" }
+        val ways = mapOf(
+            "motorway speed" to RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0)),
+            "outside the hours" to RouteOptions(),
+            "truck's stops nearby" to RouteOptions(vehicle = Vehicle.TRUCK),
+            "planned detour" to RouteOptions(avoidPlanned = true),
+        )
+        for ((way, options) in ways) {
+            val named = ArrayList<String>()
+            engine = RouteEngine { file, path, body ->
+                val missing = file.name == city.files || (way == "outside the hours" && "date_time" in body) ||
+                    (way == "truck's stops nearby" && "radius" !in body)
+                when {
+                    path == route && missing -> HttpResponse(400, fixture("route/error-442.json"))
+                    path == route -> ok(directions.body.replaceFirst("\"has_highway\": false", "\"has_highway\": true"))
+                    "edge.names" !in body -> ok("""{"edges":[{"length":7.736}]}""")
+                    else -> {
+                        named += file.name
+                        // the smaller region covers the line too, but it isn't the graph of this route
+                        if (file.name == city.files) ok("""{"edges":[{"names":["Wrong"],"length":7.736}]}""") else names
+                    }
+                }
+            }
+            val planned = PlannedTime(1_781_000_000_000).takeIf { options.avoidPlanned }
+            val found = planning.routes(points, TravelMode.CAR, options, planned).single()
+            assertTrue(way, found.onPhone)
+            assertEquals(way, way == "outside the hours", found.timeRestricted)
+            assertEquals(way, if (planned == null) null else 1, found.plannedAvoided)
+            assertEquals(way, listOf("B55a", "L100"), found.via)
+            assertEquals(way, listOf("nrw.2"), named)
+        }
+    }
+
+    @Test
     fun `a missing or unusable match still asks the server without rerouting`() = runTest {
         http.on(route) { HttpResponse(502, "") }
         http.on(trace) { fresh }
@@ -287,7 +336,9 @@ class RouteLabelsTest {
                 else -> labels.getValue(Json.parseToJsonElement(body).jsonObject.getValue("encoded_polyline").jsonPrimitive.content)
             }
         }
-        val found = router.routes(listOf(LngLat(6.9583, 50.9413), LngLat(6.9745, 50.9480)), TravelMode.WALK, RouteOptions())
+        val preview = router.preview(listOf(LngLat(6.9583, 50.9413), LngLat(6.9745, 50.9480)), TravelMode.WALK, RouteOptions())
+        assertFalse(preview.reusable) // back online, the server's routes come when switching back
+        val found = preview.routes
         assertEquals(listOf("Way 0", "Way 1", "Way 2"), found.map { it.via.single() })
         assertEquals(3, phone.count { it == "nrw.2 trace_attributes" })
         assertTrue(http.requests.isEmpty())

@@ -7,7 +7,8 @@
 # and nothing outside apps/android goes into the UI tests (the map styles are copied in with
 # `export-native-style`). The app's lint, JVM tests and build run in ci.yml.
 #
-# A pull request runs the phone only, main both: the account runs 20 jobs at once, and the
+# A pull request runs them once it has the `ready-to-merge` label, not on every push before that
+# (AGENTS.md#merging), and the phone only, main both: the account runs 20 jobs at once, and the
 # required checks wait in the same queue (docs/development.md#ci-runners). For both on a
 # branch: Actions → Android UI tests → Run workflow.
 name: Android UI tests
@@ -19,6 +20,7 @@ on:
       - apps/android/**
       - .github/workflows/android-ui.yml
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - apps/android/**
       - .github/workflows/android-ui.yml
@@ -37,11 +39,20 @@ permissions:
 # (docs/development.md#ci-runners). Runs by hand have groups of their own: two on one commit can
 # ask for different tests.
 concurrency:
-  group: android-ui-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: >-
+    android-ui-${{ (github.event_name == 'workflow_dispatch'
+    || (github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge'))
+    && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   android-ui:
+    # On a pull request only with the `ready-to-merge` label: when it is set, and on every push
+    # after that. (Another label starts a run too, in a group of its own above, and skips.)
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge'))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

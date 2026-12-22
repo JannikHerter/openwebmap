@@ -81,6 +81,7 @@ import {
   photoCredit,
   widenUntil,
 } from "./nearbyRank.ts";
+import { nearbyTitle } from "./nearbyTitle.ts";
 
 const SOURCE = "owm-nearby";
 const RADIUS_KM = 1;
@@ -190,14 +191,6 @@ const defOf = (category: string | undefined) =>
 export function shortAddress(address: string | undefined): string | undefined {
   const parts = address?.split(", ") ?? [];
   return parts.length > 1 ? parts.slice(0, -1).join(", ") : address;
-}
-
-/** "Near Eisenmarkt 4" — a pin that could not be resolved to an address is named generically. */
-export function nearbyTitle(anchor: Place): string {
-  // "pizza near me": around the user
-  if (anchor.isMyLocation) return t("nearby");
-  const unresolvedPin = anchor.isPin && /^-?\d+\.\d+, -?\d+\.\d+$/.test(anchor.name);
-  return unresolvedPin ? t("nearbyPin") : t("nearbyPlace", { place: anchor.name });
 }
 
 function ensureLayers(map: MapLibreMap) {

@@ -101,13 +101,14 @@ if ((switch)); then
   : # the state comes from the environment (below)
 else
   # a log of every run, for the scheduled run's report (once: the re-exec below inherits it)
-  if [[ -z ${OWM_UPDATE_STACK_NEW:-} ]]; then
+  # (OWM_UPDATE_STACK_AGAIN: started over for a newer main, see "images", with log and lock)
+  if [[ -z ${OWM_UPDATE_STACK_NEW:-}${OWM_UPDATE_STACK_AGAIN:-} ]]; then
     exec > >(tee -a "$DATA/logs/update-stack.log") 2>&1
     echo "=== $(date '+%F %T') update-stack.sh from ${PWD/#"$HOME"/\~}"
   fi
   # One update at a time: a second one waits, then finds the stack current. Kept across the
   # re-exec below (the same open file).
-  if [[ -z ${OWM_UPDATE_STACK_NEW:-} ]]; then
+  if [[ -z ${OWM_UPDATE_STACK_NEW:-}${OWM_UPDATE_STACK_AGAIN:-} ]]; then
     exec 9>>"$state/lock"
     flock -n 9 || {
       say "another update runs; waiting for it"
@@ -332,6 +333,15 @@ if ((${#missing[@]})) && ((ci_wait > 0)) && ci_running; then
   done
   sleep 5 # the last image may still be on its way when the run reports done
   find_images
+fi
+# A newer merge takes the place of a run that still waits (ci.yml): this commit then never gets
+# images. Start over with the newer main and wait for its run, rather than build them here.
+if ((${#missing[@]})) && ! ci_running && timeout 120 git -C "$main" fetch -q origin main &&
+  [[ $(git -C "$main" rev-parse origin/main) != "$target" ]]; then
+  say "CI has no images for $short, and main has moved on: starting over with the newer main"
+  unset OWM_UPDATE_STACK_NEW
+  export OWM_UPDATE_STACK_AGAIN=1
+  exec "$here/update-stack.sh" "$@"
 fi
 if ((${#missing[@]} == 0 && ${#pull[@]})); then
   started=$SECONDS

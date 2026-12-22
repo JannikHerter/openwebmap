@@ -1977,9 +1977,9 @@ test("street photos: says so when there are none", async ({ page }) => {
   );
 });
 
-test("street photos: a sharp tile the server is too busy for is asked for again, the next picture isn't fetched ahead", async ({
-  page,
-}) => {
+test("street photos: a sharp tile the server is too busy for is asked for again, the next picture isn't fetched ahead", {
+  tag: "@sharp",
+}, async ({ page }) => {
   const asked = new Map<string, number>();
   const collection = "c0000000-0000-4000-8000-000000000000";
   const next = {
@@ -2231,9 +2231,9 @@ test("place card shows open reviews, the description and travel guide as plain t
   await expect(first).toContainText("<b>Lovely</b> beer");
 });
 
-test("place card asks for photos by the place's name and shows where they come from", async ({
-  page,
-}, testInfo) => {
+test("place card asks for photos by the place's name and shows where they come from", {
+  tag: "@sharp",
+}, async ({ page }) => {
   // a 1×1 PNG in both sizes, so the test needs no image service (not as data: URLs, which
   // Chromium's srcset choice treats as already loaded)
   await page.route("**/test-photo/*", (route) =>
@@ -2285,7 +2285,7 @@ test("place card asks for photos by the place's name and shows where they come f
   // the size the service fetches ahead is the one the card shows: the small one in the
   // desktop panel, the full one across a phone's screen (2.6 device pixels per pixel)
   const hero = asked?.searchParams.get("hero");
-  expect(hero).toBe(testInfo.project.name === "mobile" ? "full" : "small");
+  expect(hero).toBe(test.info().project.name === "mobile" ? "full" : "small");
   await expect
     .poll(() => page.locator(".photo-hero img").evaluate((img: HTMLImageElement) => img.currentSrc))
     .toMatch(new RegExp(`/test-photo/${hero}\\.png$`));

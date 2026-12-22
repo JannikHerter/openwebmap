@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
-import { type APIResponse, test as base, type Page, type Route } from "@playwright/test";
+import { type APIResponse, test as base, devices, type Page, type Route } from "@playwright/test";
 
 export { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 /**
- * The test runner the e2e suites use: Playwright's, with five additions.
+ * The test runner the e2e suites use: Playwright's, with six additions.
  *
  * 1. Every `page.goto()` and `page.reload()` returns only once the app's lazily loaded code is
  *    in (dev build). The dev build serves the app as hundreds of single modules; the views
@@ -34,6 +34,9 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  *    stops: only where `test:e2e` couldn't run in a network of its own, own-network.sh), or
  *    one of our services refused a request with 429 (its per-client rate limit: all tests are
  *    one client).
+ * 6. A phone test tagged `@sharp` has the phone's real screen (2.6 device pixels per pixel) also
+ *    where the others run with one, on CI's pull requests (OWM_E2E_PHONE_DPR in
+ *    playwright.config.ts): for tests of what a sharp screen gets.
  *
  * And the `devBuild` fixture: whether the server under test serves the dev build (which has
  * `window.__owmMap` and `__owmLoadAll`), asked from the server, not from OWM_BASE_URL. That
@@ -41,6 +44,10 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  * build, a worktree often at its own Vite dev server.
  */
 export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
+  deviceScaleFactor: async ({ deviceScaleFactor }, use, testInfo) => {
+    const sharp = testInfo.project.name === "mobile" && testInfo.tags.includes("@sharp");
+    await use(sharp ? devices["Pixel 7"].deviceScaleFactor : deviceScaleFactor);
+  },
   devBuild: [
     async ({ playwright }, use, workerInfo) => {
       const { baseURL } = workerInfo.project.use;
