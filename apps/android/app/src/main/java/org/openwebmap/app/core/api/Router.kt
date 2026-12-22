@@ -109,6 +109,9 @@ internal data class VLeg(
 
     /** Set by us: the roads of a walk's leg (`busyRoads`), which its labels need too. */
     @Transient var edges: List<VEdge>? = null
+
+    /** Set by us: `edges` are the whole leg's, from the graph on the phone that found it. */
+    @Transient var ownEdges = false
 }
 
 @Serializable
@@ -1132,10 +1135,12 @@ class Router(
             )
         }
         // the graph that found the walk knows its roads: no wait for a server that is out of reach
-        val edges = own?.let { matchedTrace(body, it) }?.let(::edgesOf)?.takeIf { coversLine(it, lineLength(leg.points) / 1000) }
-            ?: trace("trace_attributes", body, serverOnly = !onPhone)?.edges
+        val found = own?.let { matchedTrace(body, it) }?.let(::edgesOf)
+            ?.takeIf { coversLine(it, leg.summary?.length ?: (lineLength(leg.points) / 1000)) }
+        val edges = found ?: trace("trace_attributes", body, serverOnly = !onPhone)?.edges
         if (edges.isNullOrEmpty()) return null
         leg.edges = edges
+        leg.ownEdges = found != null
         for (e in edges) {
             // Leave short links at crossings alone. Exclude inside each edge, away from junctions.
             if (e.use != "road" || e.sidewalk != "none" || (e.length ?: 0.0) < 0.04) continue
@@ -1677,9 +1682,10 @@ class Router(
             }
             val lookup = RoadLookup(body, trip.summary.length, previewScope)
             val phone = source?.phoneRoads
-            // A walk's roads are known from `busyRoads`. Without a name on the phone, the server may have one.
-            val known = leg.edges?.let { lookup.along(it, onPhone = phone != null) }
-            if (known != null && (phone == null || known.via.isNotEmpty())) known
+            // A walk's roads are known from `busyRoads`. If its own graph has no name for them, the
+            // server may have one. Any other answer already is the usual lookup's: don't ask again.
+            val known = leg.edges?.let { lookup.along(it, onPhone = leg.ownEdges) }
+            if (known != null && (!leg.ownEdges || known.via.isNotEmpty())) known
             else if (phone != null) phone(lookup)
             else lookup.match { http.postJson("/api/route/trace_attributes", it) }
         }

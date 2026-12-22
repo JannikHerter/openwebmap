@@ -397,6 +397,38 @@ class RouteLabelsTest {
     }
 
     @Test
+    fun `a match of only a part of the walk costs one wait for the server and keeps its name`() = runTest {
+        http.on(route) { awaitCancellation() }
+        http.on(trace) { awaitCancellation() }
+        for (name in listOf("Half", null)) {
+            now += RoutingHttp.SERVER_DOWN_MS + 1
+            engine = RouteEngine { _, path, _ ->
+                if (path == route) walk(street) else ok("""{"edges":[{${name?.let { """"names":["$it"],""" }.orEmpty()}"length":0.1}]}""")
+            }
+            val start = testScheduler.currentTime
+            val before = http.to(trace).size
+            val found = router.routes(listOf(street.first(), street.last()), TravelMode.WALK, RouteOptions()).single()
+            assertEquals(2 * RoutingHttp.PATIENCE_MS, testScheduler.currentTime - start)
+            assertEquals(1, http.to(trace).size - before)
+            assertEquals(listOf(name ?: "Turn"), found.via)
+        }
+    }
+
+    @Test
+    fun `another server set while the phone checks a walk doesn't take the walk away`() = runTest {
+        http.on(route) { HttpResponse(503, "") }
+        http.on(trace) { HttpResponse(503, "") }
+        for (at in listOf(route, trace)) {
+            engine = RouteEngine { _, path, _ ->
+                if (path == at) http.serverUrl += "x"
+                if (path == route) walk(street) else edge(street, """"names":["Domweg"],"use":"footway"""")
+            }
+            val found = router.liveRoute(listOf(street.first(), street.last()), TravelMode.WALK, RouteOptions(), id = "w", reroute = true)
+            assertTrue(found.onPhone)
+        }
+    }
+
+    @Test
     fun `a cancelled or superseded preview cannot send its shape to a new server`() = runTest {
         http.on(route) { HttpResponse(502, "") }
         for (switch in listOf(false, true)) {

@@ -131,12 +131,15 @@ class RoutingHttp(
         if (serverOf() != host) throw CancellationException("Request belongs to a previous server")
     }
 
-    /** This graph's own answer to a trace, null when it has none or is gone by now. */
+    /**
+     * This graph's own answer to a trace, null when it has none or is gone by now. Also null for
+     * a trip of a previous server: whether that ends the trip is for the caller to say.
+     */
     private suspend fun traceOn(tiles: File, host: String, body: String): HttpResponse? = try {
         withContext(engineThread) {
-            checkTrip(host)
-            if (regions().none { tilesOf(it) == tiles }) null else engine.answer(tiles, ATTRIBUTES, body)
-        }.also { checkTrip(host) }
+            ensureActive()
+            if (serverOf() != host || regions().none { tilesOf(it) == tiles }) null else engine.answer(tiles, ATTRIBUTES, body)
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -149,7 +152,7 @@ class RoutingHttp(
      * Region and route-area filenames include the build, which can disappear during the preview.
      */
     private suspend fun roads(file: File, host: String, lookup: RoadLookup): RoadsAlong? {
-        suspend fun from(tiles: File) = lookup.match(onPhone = true) { traceOn(tiles, host, it) }
+        suspend fun from(tiles: File) = lookup.match(onPhone = true) { body -> traceOn(tiles, host, body).also { checkTrip(host) } }
 
         val key = "$host $ATTRIBUTES"
         suspend fun onlineMatch(body: String, retry: Boolean): HttpResponse? {
