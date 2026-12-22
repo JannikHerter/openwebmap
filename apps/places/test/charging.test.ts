@@ -42,6 +42,17 @@ describe("charging feeds (real, trimmed samples)", () => {
     expect(res.fetched.chargy).toBeDefined();
   });
 
+  it("keeps the site nearest the search point when half the box hits the limit", () => {
+    const store = new ChargingStore("test");
+    store.set("ndw", [
+      { source: "ndw", id: "middle", lngLat: [4.8, 52], connectors: [] },
+      { source: "ndw", id: "edge", lngLat: [5, 52], connectors: [] },
+    ]);
+    const west = [4.6, 51.8, 5, 52.2] as const;
+    expect(store.inBbox(...west, 1).locations[0]?.id).toBe("middle");
+    expect(store.inBbox(...west, 1, 0, undefined, [5, 52]).locations[0]?.id).toBe("edge");
+  });
+
   it("finds fast chargers along a line, nearest first", () => {
     const store = new ChargingStore("test");
     const at = (id: string, lngLat: [number, number], powerKw: number) => ({

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -103,6 +105,8 @@ import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.feedSourceOf
 import org.openwebmap.app.core.api.freeLabel
+import org.openwebmap.app.core.api.forCard
+import org.openwebmap.app.core.api.zurichPoolId
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.upcoming
@@ -117,6 +121,7 @@ import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.MAX_ROW_MEDIA
 import org.openwebmap.app.core.model.NearbyAttr
 import org.openwebmap.app.core.model.NearbyFilter
+import org.openwebmap.app.core.model.NearbyHours
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
@@ -177,7 +182,9 @@ fun PanelContent(
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
         Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
-        Panel.TRANSIT_TRIP -> ui.itinerary?.let { TransitTripPanel(vm, it) }
+        Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
+            key(trip) { TransitTripPanel(vm, trip, ui) }
+        }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
@@ -284,21 +291,11 @@ private fun HomePanel(vm: AppViewModel, saved: Places) {
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
             Surface(
-                Modifier.padding(12.dp).fillMaxWidth().testTag("searchBar"),
+                Modifier.padding(12.dp).fillMaxWidth(),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.weight(1f).clickable(role = Role.Button, onClick = { vm.openSearch() }).heightIn(min = 52.dp).padding(start = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OwmIcon(R.drawable.ic_search, null)
-                        Text(stringResource(R.string.searchPlaceholder), Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
-                    IconButton(onClick = vm::openSettings, Modifier.padding(end = 4.dp)) { OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings)) }
-                }
+                HomeSearchRow(vm)
             }
         }
         item { LiveBanners(vm) }
@@ -354,7 +351,10 @@ private fun SearchField(vm: AppViewModel, query: String, target: SearchTarget, n
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            keyboardActions = KeyboardActions(onSearch = {
+                keyboard?.hide()
+                vm.submitSearch()
+            }),
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { vm.onQueryChange("") }) { OwmIcon(R.drawable.ic_close, stringResource(R.string.clearSearch)) }
@@ -391,7 +391,14 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     Column {
         SearchField(vm, ui.query, ui.searchTarget, ui.near)
         HorizontalDivider()
-        LazyColumn(Modifier.fillMaxWidth().testTag("searchResults")) {
+        val list = rememberLazyListState()
+        // Better results may arrive above the ones shown. A list keeps its first row in place
+        // then, and the best one would be out of sight above it.
+        DisposableEffect(ui.results) {
+            if (!list.canScrollBackward) list.requestScrollToItem(0)
+            onDispose {}
+        }
+        LazyColumn(Modifier.fillMaxWidth().testTag("searchResults"), state = list) {
             if (ui.query.isBlank()) {
                 if (ui.searchTarget == SearchTarget.FROM) {
                     item {
@@ -559,6 +566,14 @@ private fun PlacePanel(
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("placePanel")) {
         PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() })
         Column(Modifier.padding(horizontal = 16.dp)) {
+            place.localName?.let {
+                Text(
+                    it,
+                    Modifier.padding(bottom = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
             // the place's own address, else its Wikidata item's, else "near" the nearest street
             // (web: place/address.ts); long-pressed, it can be selected and copied
             val country = LocalConfiguration.current.locales[0].country
@@ -617,6 +632,7 @@ private fun PlacePanel(
         val canAddMenu = place.osmId != null && place.tags.isNotEmpty() && place.tags["website:menu"] == null &&
             servesFood(place.category)
         HorizontalDivider(Modifier.padding(top = 12.dp))
+        PlaceAccessibilitySection(place, extras?.inside) { vm.showPlace(it) }
         hours?.let { value ->
             // "open now" where the hours are simple enough to work out; the value itself always
             openState(value)?.let { (open, text) ->
@@ -707,10 +723,10 @@ private fun PlacePanel(
             DepartureRows(departures, place.name)
             TransitAttribution()
         }
-        // a charging station's live state, a car park's free spaces, asked for again while the card is looked at
-        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place))) {
+        // Refresh live readings only while their card is visible.
+        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || zurichPoolId(place) != null)) {
             val owner = LocalLifecycleOwner.current
-            LaunchedEffect(place.id, owner) {
+            LaunchedEffect(place.id, owner, zurichPoolId(place)) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
                         vm.refreshLive(place)
@@ -719,6 +735,11 @@ private fun PlacePanel(
                     }
                 }
             }
+        }
+        val pool = extras?.live?.pool
+        remember(pool, place, boardNow) { pool?.forCard(place, boardNow) }?.let {
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+            PoolInfo(it, boardNow)
         }
         extras?.live?.charger?.let { loc ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
@@ -962,7 +983,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             }
             Load.DONE -> when {
                 ui.categories.isEmpty() -> StatusRow(stringResource(R.string.chooseCategory))
-                ui.categoryShown.isEmpty() -> StatusRow(stringResource(R.string.noneInView))
+                ui.categoryShown.isEmpty() -> StatusRow(stringResource(if (ui.nearbyHours != null) R.string.noKnownOpen else R.string.noneInView))
                 ui.categoryFromPhone -> OfflineHint()
             }
             Load.IDLE -> Unit
@@ -998,7 +1019,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                         extra = {
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
                             if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            place.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
+                            if (ui.nearbyHours !is NearbyHours.At) place.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = goodOrBad(open))
                             }
                             ui.categoryLive[place.id]?.let { LiveBadge(it) }
@@ -1082,7 +1103,7 @@ private fun RowThumb(vm: AppViewModel, path: String, server: String) {
 }
 
 /**
- * Over the list: "Open now", the charging list's plug and power filters (only those some station
+ * Over the list: opening hours, the charging list's plug and power filters (only those some station
  * of the list has, and those switched on), and "Search this area" once the map was moved.
  */
 @Composable
@@ -1098,13 +1119,7 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(
-                selected = ui.openOnly,
-                onClick = { vm.setOpenOnly(!ui.openOnly) },
-                label = { Text(stringResource(R.string.openNow)) },
-                leadingIcon = { OwmIcon(R.drawable.ic_clock, null, size = 18.dp) },
-                modifier = Modifier.testTag("openOnly"),
-            )
+            NearbyHoursChips(ui.nearbyHours, vm::setNearbyHours)
             // what the search asked for ("Pizza", "Outdoor seating"), each on or off
             val ask = ui.nearbyAsk
             if (ask != null) {

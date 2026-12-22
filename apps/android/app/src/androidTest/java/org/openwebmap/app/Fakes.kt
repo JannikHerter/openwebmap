@@ -58,6 +58,9 @@ class FakeHttp(private val context: Context) : Http {
 
     val weatherRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    @Volatile
+    var reviews: String? = null
+
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -88,15 +91,34 @@ class FakeHttp(private val context: Context) : Http {
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
+            path == "/api/search/api" && q == "berlin zoo" ->
+                """{"features":[{"geometry":{"coordinates":[13.3392306,52.5084494]},"properties":{
+                    "osm_type":"W","osm_id":9393789,"name":"Berlin Zoo","local_name":"Zoo Berlin",
+                    "street":"Hardenbergplatz","housenumber":"8","postcode":"10787","city":"Berlin"}}]}"""
             // the tram stop of that name alone
             path == "/api/search/api" && q.startsWith("tram") -> fixture("search-tramstop.json")
+            // the second of Rudolfplatz's results alone
+            path == "/api/search/api" && q.startsWith("marie") -> org.json.JSONObject(fixture("search-rudolfplatz.json")).let {
+                it.put("features", org.json.JSONArray().put(it.getJSONArray("features").getJSONObject(1))).toString()
+            }
             // The stop in route/koeln-car-stop.json.
             path == "/api/search/api" && q == "köln hauptbahnhof" ->
                 """{"features":[{"geometry":{"type":"Point","coordinates":[6.9573,50.9430]},"properties":{"name":"Köln Hbf","osm_type":"N","osm_id":1,"osm_key":"railway","osm_value":"station"}}]}"""
             path == "/api/search/api" -> """{"features":[]}"""
+            path == "/api/search/inside" && query.contains("osm" to "W9393789") -> fixture("inside-zoo.json")
             // car parks: the same places as car parks (a card opened from the list is one)
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:parking") } ->
                 fixture("nearby-fuel.json").replace(Regex("\"osm_value\": *\"fuel\""), "\"osm_value\":\"parking\"")
+            // A full restaurant answer hides a takeaway that opens late on Saturdays.
+            path == "/api/search/reverse" && query.any { it == ("osm_tag" to "amenity:food_court") } -> {
+                fun food(id: Int, kind: String, name: String, hours: String) =
+                    """{"type":"Feature","geometry":{"type":"Point","coordinates":[${6.959 + id / 10000.0},50.9413]},"properties":{"osm_type":"N","osm_id":$id,"osm_key":"amenity","osm_value":"$kind","name":"$name","extra":{"opening_hours":"$hours"}}}"""
+                val places = if (query.any { it == ("osm_tag" to "amenity:restaurant") }) {
+                    // The client drops the name starting with a number after the server's limit.
+                    (1..50).map { food(it, "restaurant", if (it == 1) "1 Lunch" else "Lunch $it", "11:00-14:00") }
+                } else listOf(food(51, "fast_food", "Night Kitchen", "Sa 18:00-04:00"))
+                """{"type":"FeatureCollection","features":[${places.joinToString(",")}]}"""
+            }
             // supermarkets: three without opening hours (never "open now") nearby, a 24/7 one
             // only in the widest answer (25 km)
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "shop:supermarket") } -> {
@@ -124,7 +146,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/traffic/v1/sources" -> fixture("traffic-sources.json")
             path.startsWith("/api/places/v1/live/") ->
                 liveShared?.let { """{"iv":"${it.iv}","data":"${it.data}"}""" } ?: return HttpResponse(404, "")
-            path == "/api/transit/v6/plan" -> fixture("transit-plan.json")
+            path == "/api/transit/v6/plan" -> fixture(transitPlan)
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
@@ -138,6 +160,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/reviews" && query.contains("osm" to "node/5245035979") ->
                 """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},
                    {"rating":75,"license":"CC BY 4.0"}],"count":2,"average":75,"source":"Mangrove Reviews","license":"CC BY-SA 3.0, CC BY 4.0"}"""
+            path == "/api/places/v1/reviews" -> reviews ?: return HttpResponse(404, "")
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
@@ -183,6 +206,9 @@ class FakeHttp(private val context: Context) : Http {
     /** While set, the relay's answers to viewers wait for it. */
     @Volatile
     var liveHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    @Volatile
+    var transitPlan = "transit-plan.json"
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()

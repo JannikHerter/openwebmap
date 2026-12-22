@@ -6,7 +6,6 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Locale
 
 /*
  * Live free spaces of car parks from our places service (`/v1/parking`: MobiData BW in
@@ -55,14 +54,17 @@ private const val REUSE_MS = 60_000L
  * operator's live counts, not from visitors (`/v1/parking/typical`; packages/shared
  * "ParkingTypical"). [week]: weekday (0 = Monday) × hour, percent taken, null where unknown.
  */
+typealias ParkingTypical = WeeklyOccupancy
+
+/** Hourly means in the source's units (percent for parking, sensor counts for pools). */
 @Serializable
-data class ParkingTypical(val id: String, val week: List<List<Int?>> = emptyList(), val since: String = "")
+data class WeeklyOccupancy(val id: String, val week: List<List<Int?>> = emptyList(), val since: String = "")
 
 /** The typical values are learnt over weeks: asked again after an hour (as the service's cache header). */
 private const val TYPICAL_MS = 3_600_000L
 
 class ParkingApi(private val http: Http, private val nowMs: () -> Long = System::currentTimeMillis) {
-    private class Recent(val box: BBox, val at: Long, val sites: List<ParkingSite>)
+    private class Recent(val box: BBox, val at: Long, val sites: List<ParkingSite>, val cachedOnly: Boolean)
 
     private val areas = ServerCache(http) { ArrayList<Recent>() }
     private val occupancy = ServerCache(http) { HashMap<String, Pair<Long, ParkingTypical?>>() }
@@ -87,25 +89,23 @@ class ParkingApi(private val http: Http, private val nowMs: () -> Long = System:
     }
 
     /** The car parks with live counts in a box; none when the service has no answer. */
-    suspend fun inBox(box: BBox): List<ParkingSite> {
+    suspend fun inBox(box: BBox, cachedOnly: Boolean = false): List<ParkingSite> {
         // the list's area answers the availability of its car parks and a card opened from it
+        val boxes = box.feedBoxes()
+        val stored = cachedOnly || boxes.size > 1
         val now = nowMs()
         val cache = areas.current()
         val recent = cache.values
         val hit = synchronized(recent) {
-            recent.firstOrNull { now - it.at < REUSE_MS && it.box.west <= box.west && it.box.south <= box.south && it.box.east >= box.east && it.box.north >= box.north }
+            recent.firstOrNull { now - it.at < REUSE_MS && it.box.contains(box) && it.cachedOnly == stored }
         }
         if (hit != null) return hit.sites.filter { box.contains(it.at) }
-        val bbox = listOf(box.west, box.south, box.east, box.north).joinToString(",") { String.format(Locale.ROOT, "%.5f", it) }
-        val res = try {
-            http.getFromServer("/api/places/v1/parking", listOf("bbox" to bbox), cache.server)
-        } catch (_: ApiException) {
-            return emptyList()
-        }
-        if (!res.ok || cache !== areas.current()) return emptyList()
-        val sites = runCatching { lenientJson.decodeFromString<ParkingResponse>(res.body).sites }.getOrNull() ?: return emptyList()
-        synchronized(recent) {
-            recent.add(0, Recent(box, now, sites))
+        val replies = http.feedReplies<ParkingResponse>("/api/places/v1/parking", boxes, cache.server,
+            parameter = if (stored) "cachedBbox" else "bbox")
+        if (replies.isEmpty() || cache !== areas.current()) return emptyList()
+        val sites = replies.singleOrNull()?.sites ?: replies.flatMap { it.sites }.distinctBy { it.id }
+        if (replies.size == boxes.size) synchronized(recent) {
+            recent.add(0, Recent(box, now, sites, stored))
             while (recent.size > 4) recent.removeAt(recent.lastIndex)
         }
         return sites
@@ -213,7 +213,7 @@ fun nowVsUsual(site: ParkingSite, typical: ParkingTypical, nowMs: Long): NowVsUs
 }
 
 /** The hours with a typical value on any day: one axis for every day (web: `hourRange`). */
-fun hourRange(typical: ParkingTypical): IntRange? {
+fun hourRange(typical: WeeklyOccupancy): IntRange? {
     var first = 24
     var last = -1
     for (day in typical.week) {

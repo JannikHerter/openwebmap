@@ -50,6 +50,8 @@ import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.AppViewModel
+import org.openwebmap.app.ui.routeShortcut
+import org.openwebmap.app.core.text.directionsLink
 import org.openwebmap.app.map.LAYER_EVENT_LINES
 import org.openwebmap.app.map.LAYER_EVENT_POINTS
 import androidx.lifecycle.ViewModelProvider
@@ -489,6 +491,44 @@ class AppFlowTest {
     private fun fakeHttp() = app.container.http as FakeHttp
 
     @Test
+    @RecordedOnly("uses a place with a match beyond the three-review preview")
+    fun searchReviewsBySubject() {
+        fakeHttp().reviews = """
+            {"count":4,"average":75,"source":"Mangrove Reviews","license":"CC BY 4.0","reviews":[
+                {"rating":75,"opinion":"Quiet courtyard."},
+                {"rating":50,"nickname":"Café Kim"},
+                {"opinion":"Short queue."},
+                {"rating":100,"opinion":"The café has a terrace.","license":"CC BY-SA 3.0","url":"https://mangrove.reviews/list?signature=terrace"}
+            ]}
+        """.trimIndent()
+        launch()
+        val model = vm()
+        val museum = Place("museum", "Museum", COLOGNE, category = "tourism=museum")
+        compose.runOnIdle { model.showPlace(museum, lookupAddress = false) }
+        waitForTag("reviewSearch")
+        val first = compose.onNodeWithText("Quiet courtyard.")
+        val last = compose.onNodeWithText("The café has a terrace.")
+        val nickname = compose.onNodeWithText("Café Kim", substring = true)
+        first.assertExists()
+        nickname.assertExists()
+        last.assertDoesNotExist()
+        enterText("reviewSearch", "cafe")
+        first.assertDoesNotExist()
+        nickname.assertDoesNotExist()
+        last.assertExists()
+        assertTrue("https://mangrove.reviews/list?signature=terrace" in licenceLinks("CC BY-SA 3.0"))
+        scrollToInSheet("placeReviews")
+        saveScreen("reviews-filtered")
+
+        enterText("reviewSearch", "parking", replace = true)
+        last.assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.noMatchingReviews)).assertExists()
+        tap(hasContentDescription(app.getString(R.string.clearSearch)))
+        first.assertExists()
+        last.assertDoesNotExist()
+    }
+
+    @Test
     fun searchKeepsFocusWhenResultsArriveAndLetsYouClearTheField() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()
@@ -503,6 +543,21 @@ class AppFlowTest {
         assertTrue(state.results.isEmpty())
         enterText("searchField", "Tankstelle")
         waitForTag("searchCategory")
+    }
+
+    @Test
+    fun aBetterResultArrivingAboveTheOnesShownIsInSight() {
+        org.junit.Assume.assumeFalse("the recorded answers", live)
+        launch()
+        compose.onNodeWithTag("searchBar").performClick()
+        enterText("searchField", "Marie")
+        waitForText("Marie-Luise-Nikuta-Platz")
+        enterText("searchField", "Rudolfplatz", replace = true)
+        compose.waitUntil(20_000) { vm().ui.value.results.size > 1 }
+        compose.waitForIdle()
+        assertEquals("Rudolfplatz", vm().ui.value.results.first().name)
+        // the first row, not only the field's text
+        compose.onNodeWithTag("searchResults").onChildren().onFirst().assertTextContains("Rudolfplatz")
     }
 
     @Test
@@ -525,6 +580,17 @@ class AppFlowTest {
         waitForTag("placeTimeRequest")
         compose.onNodeWithTag("placeTimeResult").assertDoesNotExist()
         assertEquals(1, requests.size)
+    }
+
+    @Test
+    @RecordedOnly("the recorded names")
+    fun translatedPlaceCardShowsTheLocalNameWithTheTitle() {
+        launch()
+        searchAndChoose("Berlin Zoo")
+        waitForTag("placePanel")
+        val onCard = hasAnyAncestor(hasTestTag("placePanel"))
+        compose.onNode(hasText("Berlin Zoo") and onCard).assertIsDisplayed()
+        compose.onNode(hasText("Zoo Berlin") and onCard).assertIsDisplayed()
     }
 
     @Test
@@ -759,7 +825,7 @@ class AppFlowTest {
         fun checkControls(name: String) {
             val root = compose.onNodeWithTag("root").fetchSemanticsNode()
             val dp = root.layoutInfo.density.density
-            val chips = compose.onNodeWithText(app.getString(R.string.directions)).fetchSemanticsNode().boundsInRoot
+            val chips = compose.onNodeWithText(app.getString(R.string.restaurant)).fetchSemanticsNode().boundsInRoot
             val buttons = listOf(credits, layers, locate).map {
                 val bounds = it.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
                 assertTrue("$name: clipped button $bounds", bounds.width >= 48 * dp - 1 && bounds.height >= 48 * dp - 1)
@@ -859,8 +925,10 @@ class AppFlowTest {
         launch()
         compose.onNodeWithTag("locate").performClick()
         assertTrue(vm().ui.value.following)
-        val directions = compose.onNodeWithText(app.getString(R.string.directions))
-        directions.assertIsDisplayed().assertHasClickAction()
+        val directions = compose.onNodeWithContentDescription(app.getString(R.string.directions))
+        val button = directions.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+        val search = compose.onNodeWithTag("searchBar").fetchSemanticsNode().boundsInRoot
+        assertTrue("Directions beside search", button.center.y in search.top..search.bottom && !button.overlaps(search))
         saveScreen("map-directions")
         directions.performClick()
         waitForTag("directionsPanel")
@@ -912,6 +980,29 @@ class AppFlowTest {
             held.complete(Unit)
             fakeHttp().routesHeld = null
         }
+    }
+
+    @Test
+    @RecordedOnly("recorded routes from Köln to Düsseldorf")
+    fun mapTimesShowBothChoicesAndSelectTheOtherRoute() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        launch()
+        val vm = vm()
+        scenario!!.onActivity { vm.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        fun label(i: Int) = compose.onNodeWithTag("routeTime-$i")
+        waitForTag("route-1")
+        saveScreen("route-times-preview")
+        compose.waitUntil("route times above the directions panel", 20_000) { label(0).isDisplayed() && label(1).isDisplayed() }
+        val preview = vm.ui.value
+        for (i in 0..1) label(i).assertTextEquals(formatDuration(preview.routes[i].timeS, vm.strings))
+        val chosen = preview.selectedRoute
+        val other = if (chosen == 0) 1 else 0
+        label(chosen).assertIsSelected()
+        label(other).assertIsNotSelected().performClick()
+        label(other).assertIsSelected()
+        assertEquals(other, vm.ui.value.selectedRoute)
+        scenario!!.onActivity { vm.setCollapsed(true) }
+        saveScreen("route-times")
     }
 
     @Test
@@ -1112,6 +1203,46 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("moves the GPS fix along the recorded route")
+    fun northUpFollowsTheDriveAgainAfterRecentring() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap(hasText(app.getString(R.string.navigationNorthUp)))
+        pressBack()
+        waitForTag("searchBar")
+        startGuidanceFromSearch()
+
+        fun waitForNorthUp(at: LngLat) {
+            compose.waitUntil(15_000) {
+                onMap { map, _ ->
+                    val camera = map.cameraPosition
+                    val target = camera.target ?: return@onMap false
+                    camera.zoom >= 16.9 && camera.tilt < 0.1 && (camera.bearing < 0.1 || camera.bearing > 359.9) &&
+                        distanceM(at, LngLat(target.longitude, target.latitude)) < 2
+                }
+            }
+        }
+        val trip = app.container.navigation.state
+        compose.waitUntil(15_000) { trip.value?.position != null }
+        waitForNorthUp(trip.value!!.position!!)
+        val vm = vm()
+        // Put the map sideways while following is paused, then use the real recenter button.
+        onMap { map, _ ->
+            vm.onMapMovedByUser()
+            map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.bearingTo(90.0))
+        }
+        waitForTag("navRecenter")
+        compose.onNodeWithTag("navRecenter").performClick()
+        waitForNorthUp(trip.value!!.position!!)
+        val next = trip.value!!.route.shape[10]
+        runBlocking { (app.container.location as FakeLocation).moveTo(next) }
+        waitForNorthUp(next)
+        // A fresh Settings instance should read the saved choice back.
+        assertTrue(org.openwebmap.app.data.Settings(app).prefs.value.navigationNorthUp)
+        saveScreen("navigation-north-up")
+    }
+
+    @Test
     fun resizingDuringGuidanceUpdatesTheCameraEvenWhenTheSidePanelStaysTheSame() {
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605")).setClass(app, MainActivity::class.java))
         val dp = compose.onNodeWithTag("root").fetchSemanticsNode().layoutInfo.density.density
@@ -1276,7 +1407,7 @@ class AppFlowTest {
         waitForTag("searchBar")
         assertEquals(0, compose.onAllNodesWithTag("placePanel").fetchSemanticsNodes().size)
         // Returning from categories around the place should reveal the first home shortcut.
-        compose.onNodeWithText(app.getString(R.string.directions)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.restaurant)).assertIsDisplayed()
     }
 
     /** A single row on the map or the place card, all shortcuts wrapped in the wide home panel. */
@@ -1457,6 +1588,31 @@ class AppFlowTest {
         compose.waitUntil(20_000) { shown("Night Shop") }
         // (the closed ones' rows leave the list: after their animation)
         compose.waitUntil(5_000) { !shown("Corner Shop 1") }
+    }
+
+    @Test
+    @RecordedOnly("the lunch restaurants and overnight takeaway")
+    fun nearbyAtThreeOnSundayFindsAnOvernightPlaceAndClearsBackToAll() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        waitForTag("placePanel")
+        tapShortcut(hasText(app.getString(R.string.restaurant)))
+        val model = vm()
+        compose.waitUntil(20_000) { model.ui.value.categoryShown.size == 49 }
+        tap("openAt")
+        tap("openDay")
+        tap("openDay_SUNDAY")
+        tap("openHour")
+        tap("openHour_3")
+        tap("applyHours")
+        waitForText("Night Kitchen")
+        assertEquals(listOf("Night Kitchen"), model.ui.value.categoryShown.map { it.name })
+        compose.onNodeWithTag("openAt").assertIsSelected()
+        compose.onNodeWithTag("openOnly").assertIsNotSelected()
+        tap("openAt")
+        tap("clearHours")
+        compose.waitUntil(20_000) { model.ui.value.categoryShown.size == 49 }
+        compose.onNodeWithTag("openAt").assertIsNotSelected()
     }
 
     @Test
@@ -1868,6 +2024,34 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("reads the fake router's requests")
+    fun routeShortcutUsesTheCurrentLocationAndThePinnedMode() {
+        val here = Place("here", "Your location", COLOGNE, isMyLocation = true)
+        val to = Place("to", "Rudolfplatz", LngLat(6.9399, 50.9362))
+        val link = directionsLink("https://maps.example", listOf(here, to), TravelMode.CAR, false, RouteOptions())
+        val shortcut = routeShortcut(app, link, to.name, R.drawable.ic_car)
+        assertEquals(to.name, shortcut.shortLabel)
+        assertEquals(MainActivity::class.java.name, shortcut.intent!!.component!!.className)
+        assertNull(shortcut.intent!!.data)
+        assertEquals(shortcut.id, shortcut.intent!!.getStringExtra("id"))
+
+        app.container.settings.update { it.copy(mode = TravelMode.BIKE) }
+        runBlocking { (app.container.location as FakeLocation).moveTo(LngLat(6.9531, COLOGNE.lat)) }
+        launch(shortcut.intent!!)
+        waitForTag("route-0")
+        val model = vm()
+        assertNull(model.ui.value.from)
+        assertEquals(to.name, model.ui.value.to?.name)
+        assertEquals(TravelMode.CAR, model.ui.value.route?.mode)
+        assertTrue("6.9531" in lastTripAsked()!!)
+        if (app.getSystemService(android.content.pm.ShortcutManager::class.java)!!.isRequestPinShortcutSupported) {
+            scrollToInSheet("pinRoute").assertIsEnabled()
+        } else {
+            compose.onNodeWithTag("pinRoute").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun refreshUsesANewPositionAndKeepsTheRestOfTheTrip() {
         org.junit.Assume.assumeFalse("reads the fake router's requests", live)
         val trip = "http://localhost:8080/?dir=;6.95,50.94;6.9399,50.9362&names=|Neumarkt|Rudolfplatz" +
@@ -1950,6 +2134,39 @@ class AppFlowTest {
         compose.onNodeWithTag("numberOk").performClick()
         compose.waitUntil(10_000) { fakeHttp().routeRequests.any { "\"walking_speed\":5" in it } }
         assertEquals(5.0, app.container.settings.prefs.value.routing.routeSpeed(TravelMode.WALK))
+    }
+
+    @Test
+    @RecordedOnly("uses the recorded Cologne to Düsseldorf drive")
+    fun carEngineChangesTheEstimateAndOnlyElectricShowsChargingStops() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        fun estimate(label: Int, litres: Double, kg: String) {
+            val text = app.getString(label, String.format(locale, "%.1f", litres), kg)
+            waitForText(text)
+            scrollToInSheet(hasText(text))
+        }
+        estimate(R.string.energyPetrol, 2.4, "6")
+        tap("optionsChip")
+        tap("carEngine")
+        tap(hasText(app.getString(R.string.engineElectric)))
+        enterText("numberField", "200")
+        tap("numberOk")
+        waitForTag("evNote")
+        waitForText(app.getString(R.string.energyKwh, "6"))
+
+        tap("carEngine")
+        tap("carEngine-HYBRID")
+        estimate(R.string.energyHybrid, 2.0, "5")
+        assertEquals(0, shown("evNote"))
+        assertEquals(0, shown("evRange"))
+        saveScreen("hybrid-estimate")
+        tap("carEngine")
+        tap("carEngine-DIESEL")
+        estimate(R.string.energyDiesel, 1.9, "5")
     }
 
     @Test
@@ -2223,6 +2440,37 @@ class AppFlowTest {
     }
 
     @Test
+    fun switchingDeparturesReplacesTheWalkAndRideTogether() {
+        org.junit.Assume.assumeFalse("the recorded connections", live)
+        fakeHttp().transitPlan = "transit-berlin.json"
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("journeyDepartures")
+        assertEquals(0, shown("itinerary-1"))
+        waitForText("RE 7")
+        scrollToInSheet("journeyDepartures")
+        saveScreen("transit-group")
+        tap("itinerary-0")
+        waitForText("S Strausberg Nord")
+        tap("journeyDepartures")
+        waitForTag("journeyDeparture-1")
+        compose.onNodeWithTag("journeyDeparture-0").assertIsSelected()
+        saveScreen("transit-departures")
+        tap("journeyDeparture-1")
+        compose.waitUntil(5_000) { shown("journeyDeparture-1") == 0 }
+        waitForText("Tropical Islands")
+        val selected = vm().ui.value.itinerary!!
+        assertEquals("RE 7", selected.legs[1].line)
+        assertEquals(120.0, selected.legs.first().durationS, 0.0)
+        assertNull(selected.legs[1].from.track)
+        pressBack()
+        waitForTag("itinerary-0")
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         org.junit.Assume.assumeFalse("the recorded connections", live)
         launch()
@@ -2239,9 +2487,12 @@ class AppFlowTest {
         tap("itinerary-0")
         waitForTag("transitTripPanel")
         waitForText("Köln Messe/Deutz Bf")
+        // The fixture adds an exit description. It mustn't hide the steps warning.
+        scrollToInSheet(hasText(app.getString(R.string.nearbyStationExit, "Konrad-Adenauer-Platz")))
         // its last walk has steps (so the transit service says): said at that walk only
         assertEquals(1, shown("walkSteps"))
         compose.onNodeWithTag("walkSteps", useUnmergedTree = true).assertTextContains(app.getString(R.string.walkHasSteps))
+        saveScreen("transit-exit")
         pressBack()
         waitForTag("itinerary-0")
         // local and regional transport only: asked of MOTIS, and what it means said below
@@ -2287,6 +2538,27 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("the zoo and its mapped facilities")
+    fun zooCardOpensAnAccessibleToiletWithoutPromisingFullAccessToTheZoo() {
+        launch()
+        val zoo = Place(
+            "W9393789", "Berlin Zoo", LngLat(13.3392306, 52.5084494), address = "Hardenbergplatz 8, Berlin",
+            category = "tourism=zoo", osmType = "way", osmId = 9393789, tags = mapOf("wheelchair" to "limited"),
+        )
+        val model = vm()
+        compose.runOnIdle { model.showPlace(zoo) }
+        val restroom = app.getString(R.string.accessibleToiletAt, "Elephant House Restroom")
+        waitForText(restroom)
+        compose.onNodeWithText(app.getString(R.string.wheelchairLimited)).assertExists()
+        compose.onNodeWithText(app.getString(R.string.wheelchairYes)).assertDoesNotExist()
+        scrollToInSheet(hasText(app.getString(R.string.accessibleToiletAt, "Kolibri")))
+        saveScreen("place-accessibility")
+        tap(hasText(restroom))
+        waitForText(app.getString(R.string.toiletAccessYes))
+        assertEquals("N690485727", model.ui.value.place?.id)
+    }
+
+    @Test
     fun aStopsCardShowsItsDeparturesAndAPlacesCardWhatIsKnownAboutIt() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()
@@ -2310,6 +2582,7 @@ class AppFlowTest {
         assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
         // The imported review links to this review and its licence, even in a mixed list.
         waitForText(app.getString(R.string.reviewModified))
+        compose.onNodeWithTag("reviewSearch").assertDoesNotExist()
         assertEquals(
             listOf("https://mangrove.reviews/list?signature=import-1", "https://creativecommons.org/licenses/by-sa/3.0/"),
             licenceLinks(app.getString(R.string.reviewModified)),
@@ -2442,6 +2715,15 @@ class AppFlowTest {
         tap("measureDone")
         waitForTag("placePanel")
         assertNull(vm.ui.value.measure)
+    }
+
+    @Test
+    fun terrainAnd3dOpenTheViewerWhileBrowsing() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        tap("layerTerrain")
+        tap("layer3d")
+        waitForTag("terrainViewer")
     }
 
     @Test
@@ -2941,6 +3223,12 @@ class AppFlowTest {
         val belgium = java.util.Locale.Builder().setRegion("BE").build().getDisplayCountry(language)
         compose.onNode(hasText(belgium) and hasAnyAncestor(hasTestTag("available-belgie"))).assertExists()
         waitForText(app.getString(R.string.offlineNoneInstalled))
+        // The network choice survives a restart and is independent of offline mode.
+        assertTrue(app.container.settings.prefs.value.regionWifiOnly)
+        tap(hasText(app.getString(R.string.offlineWifiOnly)))
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.regionWifiOnly }
+        assertFalse(org.openwebmap.app.data.Settings(app).prefs.value.regionWifiOnly)
+        saveScreen("offline-downloads")
         // offline mode: kept, and said on the map (here: no region is on the phone)
         assertEquals(0, shown("offlineBadge"))
         tap(hasText(app.getString(R.string.offlineMode)))

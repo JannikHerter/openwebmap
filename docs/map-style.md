@@ -37,7 +37,9 @@ and the Jobcenter (in central Köln 30 % of the health places and nearly all off
 named places in the region, 2026-12). `scripts/data/extra-pois.ts` makes points of them for
 `overlays.pmtiles` (layer `pois`, [map-layers.md](data-sources/map-layers.md)), drawn by
 `pois_extra`: the same look, right below `pois` so the basemap's POIs are placed first. The
-same layer has the shops, doctors and offices only Overture Maps knows (ADR 0020,
+same layer has the unnamed toilets and playgrounds mapped as areas, the places of worship whose
+name only Wikidata or a monument list has ([worship-names.md](data-sources/worship-names.md)),
+and the shops, doctors and offices only Overture Maps knows (ADR 0020,
 [overture-places.md](data-sources/overture-places.md)): their kinds are marked `both`.
 - A kind says which layer has it (`layer`: the basemap's by default, `"extra"`, `"both"`), and
   each layer's expressions list only its kinds: the style stays within its size budget
@@ -53,9 +55,12 @@ same layer has the shops, doctors and offices only Overture Maps knows (ADR 0020
 | 3    | 16        | restaurant, café, bakery, pharmacy, doctors, bus stop, playground |
 | 4    | 17        | hairdresser, most shops and services, dentist, car repair        |
 
-- Named POIs first. Unnamed ones only from zoom 17, and only toilets, drinking water, ATMs and
-  parking (`unnamed` in `POI_KINDS`).
-- The tiles carry every POI by zoom 15 (Protomaps' `min_zoom` only thins out lower zooms).
+- Named POIs first. Unnamed ones only from zoom 17, and only toilets, playgrounds, drinking
+  water, ATMs and parking (`unnamed` in `POI_KINDS`): people look for these without knowing a
+  name.
+- The tiles carry the POIs by zoom 15 (Protomaps' `min_zoom` only thins out lower zooms), but
+  of what is mapped as an area only the named ones. The unnamed toilets and playgrounds among
+  those come from the extra layer.
   Offline maps on Android are cut one zoom lower (14), so tier 3 and 4 POIs in dense towns
   can be missing offline.
 - Categories: food & drink, shopping, services, health, public & emergency, education,
@@ -266,3 +271,15 @@ re-evaluated `var`: 8,000–15,000 times now, 1.3–4.1 million with the layered
 busy machine doesn't fail it. A value
 used in several places is still bound in a `let`, for the size: the style holds each shield
 expression ~40 times.
+
+**A list in an `in` is copied per feature on Android**: MapLibre Native copies it twice each time
+it is evaluated. Write `["in", x, ["literal", […]]]` as usual: the export turns it into a `match`
+with the same answer, which looks the value up in a hash table.
+
+**The areas that fade in have no `minzoom` on purpose** (`landuse_park`, `_farm`, `_residential`,
+`_industrial`, `_commercial`), although their tiles are laid out, and drawn on Android, while they
+are still transparent. Until a tile is loaded, one from further out stands in for it, on Android
+always the one four zooms up. A `minzoom` takes the areas out of that tile, so they show up late:
+starting them one or two zooms below their fade, the first look near Paris at zoom 11.9 differed in
+76 % of the pixels. Low enough for no first look to change (four below the fade), it leaves out
+0–2 % of the fills. What costs is that MapLibre Native draws fills at opacity 0.

@@ -38,6 +38,7 @@ internal data class PhotonProperties(
     val osm_value: String? = null,
     val type: String? = null,
     val name: String? = null,
+    val local_name: String? = null,
     val housenumber: String? = null,
     val street: String? = null,
     val postcode: String? = null,
@@ -150,6 +151,9 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
             else -> "$lon,$lat"
         },
         name = name,
+        localName = p.local_name?.let(::tidyName)?.takeIf {
+            it.isNotBlank() && normalize(it).replace(SPACES, " ") != normalize(name).replace(SPACES, " ")
+        },
         lngLat = LngLat(lon, lat),
         address = formatAddress(p, language, nearStreet).ifEmpty { null },
         addr = PlaceAddr(p.street, p.housenumber, p.postcode, p.city ?: p.locality)
@@ -324,6 +328,26 @@ fun nearStores(stores: List<Place>, center: LngLat): List<Place> {
     return stores.filter { distanceM(it.lngLat, center) <= max }
 }
 
+private val TOWN_NODES = setOf("place=city", "place=town", "place=village")
+
+/** Keep the municipality's card and outline, but route to the settlement (web: townCenters). */
+private fun townCenters(places: List<Place>, candidates: List<Place> = places): List<Place> {
+    val nodes = candidates.filter { it.osmType == "node" && it.category in TOWN_NODES }
+    if (nodes.isEmpty()) return places
+    val centers = HashMap<String, Place>()
+    for (p in places) {
+        if (p.kind != "city" || p.category != "boundary=administrative" || p.country == null) continue
+        val bounds = p.bounds ?: continue
+        val town = nodes.filter {
+            bounds.contains(it.lngLat) && it.country == p.country && it.name == p.name && it.city == null
+        }.distinctBy { it.id }.singleOrNull() ?: continue
+        val centered = p.copy(lngLat = town.lngLat)
+        centers[p.id] = centered
+        centers[town.id] = centered
+    }
+    return if (centers.isEmpty()) places else places.map { centers[it.id] ?: it }.distinctBy { it.id }
+}
+
 /**
  * Combines location-biased results (what's near the map view) with results of the same query
  * without bias. The bias is strong when zoomed in, so typing "Amsterdam" in Berlin would
@@ -419,7 +443,8 @@ fun mergeResults(
     }
     // the station itself instead of its building or a single stop of the same name; a landmark
     // beside the station it named stays itself
-    val stations = (global + biased + native).filter { it.category in STATION }
+    val candidates = global + biased + native
+    val stations = candidates.filter { it.category in STATION }
     fun asStation(p: Place): Place =
         if (stations.isEmpty() || p.category in STATION || !OF_STATION.containsMatchIn(p.category ?: "")) p
         else stations.firstOrNull {
@@ -452,7 +477,7 @@ fun mergeResults(
         seen += looks
         out += p
     }
-    return addressFirst(out, query, ::near).take(limit)
+    return addressFirst(townCenters(out, candidates), query, ::near).take(limit)
 }
 
 private val AIRPORT_CODE = Regex("^(?=.*[a-z])[a-z0-9]{3,4}$", RegexOption.IGNORE_CASE)
@@ -490,6 +515,8 @@ class Found(
     val fromPhone: Boolean = false,
     val brand: BrandMatch? = null,
     val complete: Boolean = true,
+    /** A nearby query filled its limit before deduplication and name filtering. */
+    val nearbyLimitReached: Boolean = false,
 )
 
 /** Most `osm_tag` values one nearby question takes (geocoder server.rs / OfflineGeocoder `MAX_LIST`). */
@@ -540,6 +567,25 @@ class Geocoder(
     suspend fun searchPlaces(query: String, near: LngLat? = null, zoom: Double = 12.0, limit: Int = 8): List<Place> =
         find(query, near, zoom, limit).places
 
+    private fun bias(near: LngLat, zoom: Double) = listOf(
+        "lon" to "%.5f".format(Locale.ROOT, near.lon),
+        "lat" to "%.5f".format(Locale.ROOT, near.lat),
+        "zoom" to min(16.0, max(4.0, zoom + 2)).roundToInt().toString(),
+        "location_bias_scale" to "0.3",
+    )
+
+    /** One request while typing. Never trigger an offline fallback or mark the server down. */
+    internal suspend fun preview(key: SuggestionKey): List<Place> {
+        val q = expandAbbreviations(key.text)
+        val base = listOf("q" to q, "limit" to key.limit.toString(), "lang" to lang)
+        val near = key.center ?: return townCenters(search(base, via = serverOnly).places)
+        val local = search(base + bias(near, key.zoom), via = serverOnly)
+        return mergeResults(local.places, emptyList(), q, key.limit, searchView(near, key.zoom))
+    }
+
+    // About half the width of the view: what the user is looking at.
+    private fun searchView(near: LngLat, zoom: Double) = SearchView(near, max(10.0, 40_000 / 2.0.pow(zoom)))
+
     /**
      * `searchPlaces`, saying whether the phone answered; with `brands` also the chain the query
      * names ("IKEA": its nearest stores among the suggestions, and `Found.brand`).
@@ -553,19 +599,16 @@ class Geocoder(
     ): Found {
         val q = expandAbbreviations(query)
         val base = listOf("q" to q, "limit" to limit.toString(), "lang" to lang)
-        if (near == null) return search(base)
+        if (near == null) {
+            val result = search(base)
+            return Found(townCenters(result.places), result.fromPhone)
+        }
         // Strong location bias when zoomed in, weak when looking at the whole country; two
         // levels tighter than the view (see the web app).
-        val bias = listOf(
-            "lon" to "%.5f".format(Locale.ROOT, near.lon),
-            "lat" to "%.5f".format(Locale.ROOT, near.lat),
-            "zoom" to min(16.0, max(4.0, zoom + 2)).roundToInt().toString(),
-            "location_bias_scale" to "0.3",
-        )
+        val bias = bias(near, zoom)
         // the phone's own search: its one query searches every word in names and addresses
         // across the regions already, with the names of all languages
-        // about half the width of the view: what the user is looking at
-        val radiusKm = max(10.0, 40_000 / 2.0.pow(zoom))
+        val view = searchView(near, zoom)
         val airportQuery = listOf("q" to q, "limit" to "1", "lang" to lang, "osm_tag" to "aeroway:aerodrome")
         suspend fun phoneMode(local: Found): Found {
             // the phone's own airport lookup for a code: "eddf" in small letters, as phones type
@@ -577,13 +620,12 @@ class Geocoder(
             } catch (_: Exception) {
                 emptyList()
             }
-            val view = SearchView(near, radiusKm)
             return Found(mergeResults(local.places, emptyList(), q, limit, view, airports = airports), fromPhone = true)
         }
         if (phoneAnswers()) {
             val local = search(base + bias)
             // If the server answered after all, we skipped its other queries.
-            return if (local.fromPhone) phoneMode(local) else Found(local.places, complete = false)
+            return if (local.fromPhone) phoneMode(local) else Found(townCenters(local.places), complete = false)
         }
         // A successful empty answer is different from a missing one (null).
         suspend fun optional(fetch: suspend () -> List<Place>?): List<Place>? =
@@ -644,7 +686,6 @@ class Geocoder(
             // whatever a chain is called): its stores would push the city's other places out
             val city = all.firstOrNull()
             val cityNamed = city != null && city.kind in MAJOR_KINDS && normalize(city.name) == normalize(q.trim())
-            val view = SearchView(near, radiusKm)
             val found = if (cityNamed) emptyList<Place>().also { stores.cancel() } else stores.await().matches()
             val chain = if (chainLeads(found, mine.places, q, view)) nearStores(found, near) else emptyList()
             val places = mergeResults(
@@ -766,7 +807,11 @@ class Geocoder(
         }
         val unique = byId.values.toList()
         val places = if (answers.size == 1) unique else unique.sortedBy { distanceM(center, it.lngLat) }.take(limit)
-        val found = Found(places.filter { it.name.isNotEmpty() && !STARTS_WITH_NUMBER.containsMatchIn(it.name) }, answers.any { it.first.fromPhone })
+        val found = Found(
+            places.filter { it.name.isNotEmpty() && !STARTS_WITH_NUMBER.containsMatchIn(it.name) },
+            answers.any { it.first.fromPhone },
+            nearbyLimitReached = unique.size >= limit || answers.any { it.first.places.size >= limit },
+        )
         return found to answers.first().second
     }
 

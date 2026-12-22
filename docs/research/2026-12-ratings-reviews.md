@@ -59,6 +59,27 @@ Two things we got wrong before:
   docs/reviews/score-history.md). Reviews marked `is_affiliated` (by the owner or staff)
   are still shown but don't count towards the average.
 
+## Berlin follow-up (2026-12-20)
+
+Replayed 134 [Mangrove records](https://api.mangrove.reviews/reviews?bbox=13.32,52.49,13.41,52.55&limit=1000)
+through the places service with English search results. Two places that showed no ratings
+had one each in the existing mirror. Web and Android use the same matching rules for
+cards and nearby lists.
+
+- Berlin Zoo at Hardenbergplatz 8 (`way/9393789`) has one first-hand rating about 70 m
+  from the pin under “Zoologischer Garten Berlin”. Neither “Berlin Zoo” nor “Zoo Berlin”
+  matches it. The full title is already in the place's OSM `wikipedia` tag.
+- Hamburger Bahnhof's museum (`node/1860480265`) has a German-language subject and a
+  [versioned OSM id](https://mangrove.reviews/standard) ending in `/14`. The daily dump had
+  1,736 geo records with versioned ids in the regional box. Many already matched by name.
+- Brandenburg Gate (`way/518071791`) still has none. The daily dump had no review of the
+  gate by id or name. Nearby reviews include a walking tour and the Bundestag. Widening
+  the radius would risk crediting the wrong place.
+
+I also checked the [lib.reviews dump](https://lib.reviews/static/downloads/dumps) of
+2026-12-19 for the German and English names and OSM and Wikidata ids of the zoo and gate.
+The only hits were a hotel's directions mentioning the Zoologischer Garten train station.
+
 ## Other open sources
 
 | Source | What | Licence | Coverage here | Verdict |

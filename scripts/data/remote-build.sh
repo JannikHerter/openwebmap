@@ -76,11 +76,12 @@
 # from its own checkout (SERVE_DIR), needs rsync, and must reach the build host over ssh.
 #
 # Environment:
-#   STEPS        update-region.sh steps (default: download tiles terrain overture search
-#                routing overlays transit); only their results are fetched and swapped.
+#   STEPS        update-region.sh steps (default: download tiles terrain overture worship
+#                search routing overlays transit); only their results are fetched and swapped.
 #                overture: the Overture places for search are fetched too, for the serve
 #                host's next search import (this run's started before the build: it takes
-#                the previous run's; SEARCH_ON=build takes this run's)
+#                the previous run's; SEARCH_ON=build takes this run's); the church names of
+#                worship likewise
 #   TILES_ON     where the tiles and terrain steps run: serve (default: the tiles phase on
 #                the serve host) or build (built with the rest and fetched, as before)
 #   SEARCH_ON    where the search step runs: serve (default: the search phase on the serve
@@ -149,7 +150,7 @@ for p in "${PHASES[@]}"; do
   [[ $p =~ ^(push|seed|tiles|search|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
 done
 
-STEPS=" ${STEPS:-download tiles terrain overture search routing overlays transit} "
+STEPS=" ${STEPS:-download tiles terrain overture worship search routing overlays transit} "
 STEPS="${STEPS// photon / search }"
 TILES_ON="${TILES_ON:-serve}"
 [[ $TILES_ON =~ ^(serve|build)$ ]] || { echo "TILES_ON must be serve or build, not $TILES_ON" >&2; exit 1; }
@@ -194,7 +195,7 @@ if [[ $SEARCH_ON == serve && " $STEPS " == *" search "* && $SEARCH_DATA != geoco
 fi
 # the tile files fetch copies (from the build host's data/tiles): with TILES_ON=serve never
 # the basemap, world overview and terrain, which the build host then has only from earlier
-TILE_FILES=(overlays.pmtiles pois.pmtiles boundaries.pmtiles transit.pmtiles lez.geojson junctions-cycling.json junctions-hiking.json junctions/ carparks.json hiking-routes.json)
+TILE_FILES=(overlays.pmtiles pois.pmtiles boundaries.pmtiles transit.pmtiles lez.geojson lez.geojson.br junctions-cycling.json junctions-hiking.json junctions/ carparks.json hiking-routes.json)
 [[ $TILES_ON == build ]] && TILE_FILES+=(basemap.pmtiles shields.pmtiles world-low.pmtiles terrain.pmtiles)
 # what the tiles phase downloads on the serve host (and the road shields' tiles it builds from
 # the basemap, build-shields.sh)
@@ -714,6 +715,8 @@ transfers() {
   # the Overture places for the search import (build-overture.sh; the map's are in
   # overlays.pmtiles)
   if built overture; then echo "files overture/search overture/search"; fi
+  # the church names, for the same import (build-worship-names.sh)
+  if built worship; then echo "files worship/names worship/names"; fi
   if has transit; then
     echo "files transit/feeds transit/feeds"
     echo "dir $TRANSIT_BUILD_DATA $TRANSIT_DATA.next"
@@ -775,7 +778,9 @@ pull_dir() {
     for f in "${TILE_FILES[@]}"; do inc+=("--include=$f"); done
     script+="
 echo '==> tiles → data/tiles'
-at_target 'mkdir -p tiles .incoming-tiles'
+# the zones' Brotli copy must be of the zones that arrive now, and a build from before it
+# brings none: without a copy the gateway compresses the file itself
+at_target 'mkdir -p tiles .incoming-tiles; rm -f tiles/lez.geojson.br'
 \"\${RS[@]}\" --delay-updates --partial-dir=\$TD/.incoming-tiles $(q "${inc[@]}") --exclude='*' \"\$(from tiles)/\" \"\$(to tiles)/\"
 # the build writes the junction cells after the full files: older ones are from a build before
 # (this one's failed, or the region shrank), and the apps would miss its new junctions

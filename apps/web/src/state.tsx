@@ -1,5 +1,6 @@
 import { createContext, type Dispatch, type ReactNode, useContext, useReducer } from "react";
 import type { ChargerFilter } from "./charging/filters.ts";
+import { routeChoices } from "./directions/alternatives.ts";
 import {
   DEFAULT_ROUTE_OPTIONS,
   type Route,
@@ -46,7 +47,8 @@ export type NearbyIntent = Pick<QueryIntent, "filters" | "notes"> & {
 /** Local controls of the list a card was opened from. Reload the results and live data on return. */
 export interface NearbyList {
   center: LngLat;
-  openOnly: boolean;
+  /** false for any hours, true for open now, epoch ms for a chosen local day and hour. */
+  openOnly: boolean | number;
   askCuisine?: CuisineId;
   askFilters: FilterId[];
   chargerFilters: ReadonlySet<ChargerFilter>;
@@ -179,7 +181,7 @@ export interface AppState {
    */
   outing?: OutingSettings;
   /**
-   * What a designed Tour or a two-wheeler link changed for its trip only:
+   * What a designed Tour, a two-wheeler link or a pinned route changed for its trip only:
    * the options and time from before, back on the next trip and kept on this device
    * (Android: `linkOptions`).
    */
@@ -312,7 +314,7 @@ export type Action =
   | { type: "startNavigation" }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
-  | { type: "restore"; snapshot: import("./lib/url.ts").HistorySnapshot };
+  | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
 
 const OPTIONS_KEY = "route-options";
 
@@ -431,8 +433,8 @@ export function tripKey(state: AppState): string {
  */
 export function routeRequestKey(state: AppState): string {
   const { waypoints, mode, options, transitTime } = state;
-  // Battery range only changes the charging stops suggested along the current route.
-  const { evRangeKm: _range, ...street } = options;
+  // Fuel and battery range only change estimates and charging stops along the current route.
+  const { evRangeKm: _range, carFuel: _fuel, ...street } = options;
   // Empty fields pause RouteController. Once complete, MOTIS receives just the endpoints.
   const points = waypoints.map((w) => w?.lngLat ?? null);
   const endpointsOnly = mode === "transit" && points.length > 2 && !points.includes(null);
@@ -882,12 +884,18 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         routes:
           state.view === "navigating" ? action.routes.slice(0, state.routes.length) : action.routes,
+        // Only the first transition from one route to a choice. Later labels and
+        // traffic details must leave a route picked on the map or in the list alone.
+        selectedRoute:
+          state.mode === "auto" && state.view === "directions" && state.routes.length === 1
+            ? routeChoices(action.routes).fastest
+            : state.selectedRoute,
       };
     case "routesLoaded":
       return {
         ...state,
         routes: action.routes,
-        selectedRoute: 0,
+        selectedRoute: state.mode === "auto" ? routeChoices(action.routes).fastest : 0,
         routeStatus: action.routes.length ? "ready" : "no-route",
       };
     case "routesFailed":
@@ -984,9 +992,19 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "setTrafficVisible":
       return { ...state, trafficVisible: action.visible };
+    case "openPinnedRoute": {
+      // The pinned options apply to this trip only. A track left in this tab may have
+      // the same endpoints, but isn't part of the pin.
+      const { track: _track, ...rest } = state;
+      const beforeTour = { options: state.options, transitTime: state.transitTime };
+      return reducer(rest, { type: "restore", snapshot: { ...action.snapshot, beforeTour } });
+    }
     case "restore": {
       const {
         destinationQuery: _query,
+        // Back can leave navigation without Stop. The snapshot already has the planned trip.
+        plannedTransitTime: _plannedTime,
+        plannedWaypoints: _plannedStops,
         place: _place,
         pendingLabel: _label,
         underLabel: _under,
@@ -1004,9 +1022,9 @@ export function reducer(state: AppState, action: Action): AppState {
         addPlace: _addPlace,
         ...rest
       } = state;
-      // Back restores the trip, but our personal speeds apply to every trip.
-      const speeds = (state.beforeTour?.options ?? state.options).speeds;
-      const options = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds };
+      // Back restores the trip, but our personal speeds and fuel apply to every trip.
+      const { speeds, carFuel } = state.beforeTour?.options ?? state.options;
+      const options = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, carFuel };
       const next: AppState = {
         ...rest,
         view: action.snapshot.view,
@@ -1027,7 +1045,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
       const tour = action.snapshot.beforeTour;
-      if (tour) next.beforeTour = { ...tour, options: { ...tour.options, speeds } };
+      if (tour) next.beforeTour = { ...tour, options: { ...tour.options, speeds, carFuel } };
       if (action.snapshot.addPlace) next.addPlace = action.snapshot.addPlace;
       // (a page of the form whose pin is gone: the map)
       else if (next.view === "addPlace") next.view = "home";
