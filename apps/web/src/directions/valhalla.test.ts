@@ -9,11 +9,15 @@ import {
   DEFAULT_ROUTE_OPTIONS,
   distinctVia,
   fetchModeDuration,
+  fetchPlaceDuration,
   fetchRoutes,
+  forgetTabRide,
   pickVia,
   type Route,
+  type RouteOptions,
   routeLimitM,
   smoothHeights,
+  type TravelMode,
   valhallaDateTime,
 } from "./valhalla.ts";
 
@@ -583,6 +587,135 @@ describe("fetchRoutes: returning to a mode", () => {
   );
 });
 
+describe("opening the Bike tab after its time", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    forgetTabRide();
+  });
+  const cologne: [number, number] = [6.9583, 50.9413];
+  const bonn: [number, number] = [7.0982, 50.7374];
+  const trip = recorded.trip;
+  /** Answers every request once `release` is called; returns the route requests' bodies. */
+  function router(answer = () => Response.json({ trip, alternates: [{ trip }] })) {
+    const sent: string[] = [];
+    let release!: () => void;
+    const wait = new Promise<void>((done) => {
+      release = done;
+    });
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      init.signal?.throwIfAborted();
+      if (!input.endsWith("/route")) return new Response(null, { status: 503 });
+      sent.push(String(init.body));
+      await wait;
+      init.signal?.throwIfAborted();
+      return answer();
+    });
+    return { sent, release };
+  }
+  const time = (selected: TravelMode = "auto", to = bonn) =>
+    fetchModeDuration(
+      [cologne, to],
+      "bicycle",
+      DEFAULT_ROUTE_OPTIONS,
+      undefined,
+      undefined,
+      selected,
+    );
+  const open = (options = DEFAULT_ROUTE_OPTIONS, openTab = true) =>
+    fetchRoutes([cologne, bonn], "bicycle", options, undefined, undefined, { openTab });
+  /** A shared link's options went through JSON, and the request key leaves out the range. */
+  const { evRangeKm: _, ...fromKey } = DEFAULT_ROUTE_OPTIONS;
+
+  it("shows the route of the tab's time, the same as a new request's", async () => {
+    const { sent, release } = router();
+    release();
+    expect(await time()).toBe(trip.summary.time);
+    const opened = await open(fromKey as RouteOptions);
+    expect(sent).toHaveLength(1);
+    forgetTabRide();
+    const asked = await open();
+    expect(sent).toHaveLength(2);
+    // the very same question, so the same answer
+    expect(sent[0]).toBe(sent[1]);
+    expect(opened).toEqual(asked);
+    expect(opened).toHaveLength(2);
+  });
+
+  it("asks again when the search it joined fails, but not after 'no route'", async () => {
+    const failing = router(() => new Response("busy", { status: 503 }));
+    const failed = time().catch((e) => e.name);
+    const opened = open().catch((e) => e.noRoute);
+    failing.release();
+    expect([await failed, await opened]).toEqual(["Error", false]);
+    expect(failing.sent).toHaveLength(2);
+
+    const none = router(() => Response.json({ error_code: 442 }, { status: 400 }));
+    const noTime = time().catch((e) => e.noRoute);
+    const noRoute = open().catch((e) => e.noRoute);
+    none.release();
+    expect([await noTime, await noRoute]).toEqual([true, true]);
+    expect(none.sent).toHaveLength(1);
+  });
+
+  it.each(["refreshed or changed trip", "other bike", "rerouting"])(
+    "asks again: %s",
+    async (why) => {
+      const { sent, release } = router();
+      release();
+      await time();
+      if (why === "refreshed or changed trip") forgetTabRide();
+      await open(
+        { ...DEFAULT_ROUTE_OPTIONS, ...(why === "other bike" && { bikeType: "road" }) },
+        why !== "rerouting",
+      );
+      expect(sent).toHaveLength(2);
+    },
+  );
+
+  it("keeps the ride as long as its time: later, after a change for the car, opened again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { sent, release } = router();
+    release();
+    await time();
+    vi.setSystemTime(Date.now() + 3_600_000);
+    const first = await open();
+    const forCar = { avoidTolls: true, avoidHighways: true, eco: true, vehicle: "truck" } as const;
+    expect(await open({ ...DEFAULT_ROUTE_OPTIONS, ...forCar })).toEqual(first);
+    expect(sent).toHaveLength(1);
+  });
+
+  // A ride that depends on the time or on live traffic could get old while its tab shows it.
+  it("asks for a ride without anything live", async () => {
+    const { sent, release } = router();
+    release();
+    await time();
+    const body = JSON.parse(sent[0] as string);
+    expect(body).not.toHaveProperty("date_time");
+    expect(body.costing_options.bicycle).not.toHaveProperty("speed_types");
+  });
+
+  it.each([
+    ["a short ride", "auto", [6.92, 50.95]],
+    ["a walk is shown", "pedestrian", bonn],
+    ["a train is shown", "transit", bonn],
+    ["the browser saves data", "auto", bonn],
+    ["a slow connection", "auto", bonn],
+  ] as Array<[string, TravelMode, [number, number]]>)(
+    "only asks for the time: %s",
+    async (why, selected, to) => {
+      if (why === "the browser saves data")
+        vi.stubGlobal("navigator", { connection: { saveData: true, effectiveType: "4g" } });
+      if (why === "a slow connection")
+        vi.stubGlobal("navigator", { connection: { saveData: false, effectiveType: "3g" } });
+      const { sent, release } = router();
+      release();
+      await time(selected, to);
+      expect(JSON.parse(sent[0] as string)).toMatchObject({ directions_type: "none" });
+    },
+  );
+});
+
 describe("fetchRoutes: wheelchair alternatives", () => {
   afterEach(() => vi.unstubAllGlobals());
   const [from, to] = muenster.locations as [[number, number], [number, number]];
@@ -627,6 +760,17 @@ describe("fetchRoutes: wheelchair alternatives", () => {
       undefined,
       { findMore: true },
     );
+
+  it("only quotes a step-free trip reaching the place for a wheelchair", async () => {
+    const options = { ...DEFAULT_ROUTE_OPTIONS, wheelchair: true };
+    const time = (end = to) =>
+      fetchPlaceDuration(from, end, "pedestrian", options, new AbortController().signal);
+    answer(muenster.trip);
+    expect(await time()).toBe(muenster.trip.summary.time);
+    expect(await time([to[0] + 0.02, to[1]])).toBeNull();
+    answer(stepped(muenster.trip));
+    expect(await time()).toBeNull();
+  });
 
   it("drops alternatives over steps, and answers that can't be read leave the others", async () => {
     const bodies = answer(muenster.trip);
@@ -756,6 +900,14 @@ describe("fetchRoutes: no path to a stop", () => {
       },
     ],
   };
+
+  it("doesn't quote a place time by moving the truck stop or ignoring restrictions", async () => {
+    const asked = answer((r) => r.nearby.length > 0 || !!r.through || !r.timed);
+    await expect(
+      fetchPlaceDuration(berlinHbf, potsdamHbf, "auto", truck, new AbortController().signal),
+    ).rejects.toMatchObject({ noRoute: true });
+    expect(asked).toEqual([{ timed: true, nearby: [] }]);
+  });
 
   it("a truck starts and ends on a road nearby it may use", async () => {
     const asked = answer((r) => r.nearby.length === 2);

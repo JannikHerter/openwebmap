@@ -220,7 +220,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        ModeTabs(prefs, ui.modeTimes, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
+        val comparing = ui.modeTimesFor != null || ui.routeLoad == RouteLoad.LOCATING
+        ModeTabs(prefs, ui.modeTimes, comparing, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
         // when to go, the options and the trip tools: pill chips, each opening its card below; they
         // wrap instead of running off the edge of a narrow side panel or with long (German) labels
         // at the phone sheet's middle stop, all down to these chips shows, and the top of the
@@ -334,7 +335,10 @@ private fun activeOptions(prefs: Prefs): Int {
     val o = prefs.routeOptions
     if (prefs.transit) {
         // sharing only counts while its chip shows (not with a wheelchair or a bike along)
-        return listOf(prefs.wheelchair, prefs.regionalOnly, o.bikeOnBoard, o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair).count { it }
+        return listOf(
+            prefs.wheelchair, prefs.regionalOnly, prefs.fewerTransfers, o.bikeOnBoard,
+            o.sharing && !prefs.wheelchair && !o.bikeOnBoard, o.parkRide && !prefs.wheelchair,
+        ).count { it }
     }
     return when (prefs.mode) {
         TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle.supportsEco && o.eco)
@@ -440,6 +444,13 @@ private fun TransitOptions(vm: AppViewModel, prefs: Prefs) {
                 modifier = Modifier.testTag("regionalOnly"),
             )
         }
+        FilterChip(
+            selected = prefs.fewerTransfers,
+            onClick = { vm.setFewerTransfers(!prefs.fewerTransfers) },
+            label = { Text(stringResource(R.string.fewerTransfers)) },
+            leadingIcon = { OwmIcon(R.drawable.ic_swap, null, size = 18.dp) },
+            modifier = Modifier.testTag("fewerTransfers"),
+        )
         // one's own bike along (web: TransitOptions)
         FilterChip(
             selected = prefs.routeOptions.bikeOnBoard,
@@ -888,9 +899,11 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
  * each, how long the trip takes that way ("–": no route; web: DirectionsPanel.tsx `modeTimes`).
  */
 @Composable
-private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
+private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, comparing: Boolean, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
     val count = TravelMode.entries.size + 1
     fun timeOf(key: String): String? = if (key !in times) null else times[key]?.let { formatDuration(it, strings) } ?: "–"
+    // Reserve the line as soon as the comparison starts. Keep pending times out of TalkBack.
+    val pending = if (comparing) "" else null
     // the brand's green, as everything chosen in the app (routes, chips, switches)
     val colors = SegmentedButtonDefaults.colors(
         activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -913,7 +926,7 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, strings: AppStri
                 icon = {},
                 // the chosen one is wider: its name is written out
                 modifier = Modifier.weight(if (chosen) 1.8f else 1f).testTag("mode-${mode.name}").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
-            ) { ModeLabel(mode.icon, name, chosen, time) }
+            ) { ModeLabel(mode.icon, name, chosen, time ?: pending) }
         }
         val name = stringResource(R.string.transit)
         val time = timeOf(TRANSIT_TAB)
@@ -924,7 +937,7 @@ private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, strings: AppStri
             colors = colors,
             icon = {},
             modifier = Modifier.weight(if (prefs.transit) 1.8f else 1f).testTag("mode-TRANSIT").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
-        ) { ModeLabel(R.drawable.ic_train, stringResource(R.string.transitShort), prefs.transit, time) }
+        ) { ModeLabel(R.drawable.ic_train, stringResource(R.string.transitShort), prefs.transit, time ?: pending) }
     }
 }
 

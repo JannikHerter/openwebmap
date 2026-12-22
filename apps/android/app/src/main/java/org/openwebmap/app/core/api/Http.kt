@@ -9,6 +9,9 @@ interface Http {
     /** Full gateway URL, including any path prefix. A fixed client needs no cache key. */
     val serverUrl: String get() = ""
 
+    /** Is there room for alternative route requests alongside the primary route's details? */
+    fun canOverlapAlternatives(probes: Int): Boolean = true
+
     suspend fun get(path: String, query: List<Pair<String, String>> = emptyList()): HttpResponse
     suspend fun postJson(path: String, body: String): HttpResponse
 
@@ -76,6 +79,8 @@ open class HttpResponse(
     val body: String,
     /** Answered by this phone's own router (`RoutingHttp`), not by the server: no live traffic in it. */
     val local: Boolean = false,
+    /** The phone only found a way after dropping its known closure exclusions. */
+    val retriedWithoutClosures: Boolean = false,
 ) {
     val ok: Boolean get() = status in 200..299
 }

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
@@ -26,6 +27,8 @@ import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.NavigationSession
 import org.openwebmap.app.core.nav.Simulation
+import org.openwebmap.app.core.nav.StopPreview
+import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.location.GUIDANCE_MAX_ACCURACY_M
 import org.openwebmap.app.location.GUIDANCE_MAX_AGE_MS
@@ -153,7 +156,9 @@ class NavigationController(
         fastestTimeS: Double? = null,
         simulation: Simulation? = null,
     ) {
-        session.start(route, waypoints, options, fastestTimeS, simulation, muted = settings.prefs.value.voiceMuted)
+        val mode = settings.prefs.value.voiceMode
+        session.start(route, waypoints, options, fastestTimeS, simulation, voiceMode = mode)
+        if (mode == VoiceMode.ALERTS_ONLY) voice.prepare()
         locationJob?.cancel()
         locationJob = if (simulation != null) null else scope.launch {
             launch {
@@ -199,10 +204,24 @@ class NavigationController(
     suspend fun addStop(stop: Place, alongM: Double? = null, measuredOn: Route? = null): Boolean =
         session.addStop(stop, alongM, measuredOn)
 
-    fun setMuted(muted: Boolean) {
-        settings.update { it.copy(voiceMuted = muted) }
-        session.setMuted(muted)
+    fun setVoiceMode(mode: VoiceMode) {
+        settings.update {
+            if (mode == VoiceMode.MUTED) it.copy(voiceMuted = true)
+            else it.copy(voiceMuted = false, alertsOnly = mode == VoiceMode.ALERTS_ONLY)
+        }
+        session.setVoiceMode(mode)
+        if (mode == VoiceMode.ALERTS_ONLY && state.value != null) voice.prepare()
     }
+
+    /** The car's single button toggles the chosen guidance on and off. */
+    fun toggleMute() {
+        val current = state.value ?: return
+        setVoiceMode(if (current.muted) settings.prefs.value.unmutedMode else VoiceMode.MUTED)
+    }
+
+    suspend fun previewStop(found: AlongPlace, route: Route) = session.previewStop(found, route)
+
+    fun acceptStop(plan: StopPreview) = session.acceptStop(plan)
 
     /** Location access was just granted: fixes start flowing. */
     fun onPermissionChanged() {

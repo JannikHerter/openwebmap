@@ -29,6 +29,7 @@ import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.ui.routeStatusText
+import org.openwebmap.app.ui.voiceIcon
 import kotlin.math.roundToInt
 
 /** The phone's dark green banner: readable in daylight and at night. */
@@ -216,8 +217,8 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
         if (state != null && !state.arrived) {
             strip.addAction(
                 Action.Builder()
-                    .setIcon(carContext.icon(if (state.muted) R.drawable.ic_volume_off else R.drawable.ic_volume))
-                    .setOnClickListener { env.drive?.let { navigation.setMuted(!it.muted) } }
+                    .setIcon(carContext.icon(voiceIcon(state.voiceMode)))
+                    .setOnClickListener { if (env.drive != null) navigation.toggleMute() }
                     .build(),
             )
         }

@@ -173,7 +173,14 @@ the publishers don't offer directly.
 1. `apps/geocoder/addresses/convert.ts`: a register file (stdin) → `Address` JSONL: street
    (names per language), number as OSM writes it ("3a", "18/2"), postcode, town, locality,
    WGS84 point (UTM is converted in `registers.ts`). Pure parsers with unit tests
-   (`registers.test.ts`).
+   (`registers.test.ts`). Repeated entries for a postcode, town, locality, street
+   and normalized number keep the first record in input order. The keys live in a
+   [temporary SQLite database](https://sqlite.org/inmemorydb.html#temp_db) per
+   register. This keeps the index out of the JavaScript heap. SQLite uses a
+   32 MiB page cache target and can spill to disk. `download-addresses.sh` sets
+   [`SQLITE_TMPDIR`](https://sqlite.org/tempfiles.html#tempstore) to the address
+   directory so the spill can use the data disk. Allow space for this index
+   during conversion, in addition to the download and JSONL file.
 2. `geocoder conflate --index <OSM index>`: per address, skip it if OSM has the number (same
    street within 150 m, any house within 30 m, or the matching OSM street has the number within
    1.5 km, or a named place within 150 m, such as a shop or a school, has the number and

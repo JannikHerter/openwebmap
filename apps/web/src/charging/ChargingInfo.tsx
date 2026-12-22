@@ -2,10 +2,11 @@ import type { ChargeLocation, PlugType } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import { formatAgo } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { cardFeed } from "../place/nearbyFeed.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { boxAround, fetchCharging, formatChargePrice, locationFor } from "./charging.ts";
+import { fetchCharging, formatChargePrice, locationFor } from "./charging.ts";
 
 const PLUGS: Record<PlugType, MessageKey> = {
   type2: "plugType2",
@@ -41,7 +42,7 @@ export function ChargingInfo({ place }: { place: Place }) {
     setLoc(undefined);
     const controller = new AbortController();
     const load = () =>
-      fetchCharging(boxAround(place.lngLat, 250), controller.signal)
+      cardFeed(place.lngLat, fetchCharging, 250, controller.signal)
         .then((res) => {
           const found = locationFor(res.locations, {
             id: place.id,

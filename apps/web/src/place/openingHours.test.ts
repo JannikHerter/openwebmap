@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateOpenStates } from "./openingHours.ts";
+import { evaluateOpenStates, placeHours } from "./openingHours.ts";
 
 const hours = "Mo-Su 09:00-18:00; PH off";
 const amsterdam: [number, number] = [4.9041, 52.3676];
@@ -32,6 +32,26 @@ describe("opening hours on public holidays", () => {
 });
 
 describe("opening hours on the place's clock", () => {
+  it("uses Berlin Zoo's winter hours across New Year and skips the missing March 25", async () => {
+    // OSM way 9393789, also checked on Android in SimpleHoursTest.
+    const value =
+      "Oct 28-Feb 25 Mo-Su,PH 09:00-16:30; Feb 26-Mar 24 Mo-Su,PH 09:00-18:00; " +
+      "Mar 26-Sep 22 Mo-Su,PH 09:00-18:30; Sep 23-Oct 27 Mo-Su,PH 09:00-18:00";
+    for (const [at, state, next] of [
+      ["2026-12-20T10:35", "open", "2026-12-20T16:30"],
+      ["2026-12-20T16:30", "closed", "2026-12-21T09:00"],
+      ["2027-01-01T10:00", "open", "2027-01-01T16:30"],
+      ["2027-02-26T10:00", "open", "2027-02-26T18:00"],
+      ["2027-03-24T18:00", "closed", "2027-03-26T09:00"],
+    ] as const) {
+      const states = await evaluateOpenStates(
+        [{ id: "zoo", value, lngLat: berlin }],
+        new Date(`${at}+01:00`),
+      );
+      expect(states.get("zoo")).toEqual({ state, nextChange: new Date(next) });
+    }
+  });
+
   it("is open at 13:00 in Cologne also for someone in Los Angeles", async () => {
     const tz = process.env.TZ;
     process.env.TZ = "America/Los_Angeles";
@@ -52,6 +72,18 @@ describe("opening hours on the place's clock", () => {
 });
 
 describe("the week the clocks change", () => {
+  it("offers Sunday 03:00 once in local time and skips the spring gap", () => {
+    // Saturday in UTC, already Sunday at the place.
+    const days = placeHours(Date.parse("2026-03-28T23:15Z"));
+    expect(days).toHaveLength(7);
+    expect(days[0]?.has(2)).toBe(false);
+    expect(days[0]?.get(3)).toBe(Date.parse("2026-03-29T01:00Z"));
+    expect(days[1]?.get(2)).toBe(Date.parse("2026-03-30T00:00Z"));
+    const autumn = placeHours(Date.parse("2026-10-25T22:30Z"));
+    expect(autumn[0]?.size).toBe(24);
+    expect(autumn[0]?.get(3)).toBe(Date.parse("2026-10-25T02:00Z"));
+  });
+
   it("lists seven different days", async () => {
     const { vi } = await import("vitest");
     const { evaluateOpeningHours } = await import("./openingHours.ts");

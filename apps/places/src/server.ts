@@ -30,13 +30,13 @@ import {
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
 import { defaultLimits, type RateLimiter } from "./limits.ts";
-import type { CorridorKind, OfflineCorridors } from "./offline-corridor.ts";
+import { type CorridorKind, layoutTag, type OfflineCorridors } from "./offline-corridor.ts";
 import type { OfflineFiles } from "./offline-files.ts";
 
 export { clientKey, isPrivateAddress };
 
 import type { LiveShares } from "./live.ts";
-import { getMedia, type MediaDeps } from "./media.ts";
+import { getMedia, type MediaDeps, type MediaQuery, takeFollowUp } from "./media.ts";
 import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./notes.ts";
 import type { ParkingStore } from "./parking.ts";
 import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
@@ -59,6 +59,30 @@ const num = (v: string | undefined) => {
   const n = Number(v);
   return v !== undefined && v !== "" && Number.isFinite(n) ? n : undefined;
 };
+
+/**
+ * A card can ask for confirmed content while a Commons search is still running. Its ordinary
+ * GET then joins that same lookup or reads the completed cache entry.
+ */
+const wantsEarly = (c: Context) =>
+  c.req.header("Prefer") === "respond-async" && c.req.query("brief") !== "1";
+
+function mediaQuery(q: Record<string, string>): MediaQuery {
+  const lat = num(q.lat);
+  const lon = num(q.lon);
+  return {
+    ...(lat !== undefined ? { lat } : {}),
+    ...(lon !== undefined ? { lon } : {}),
+    ...(q.wikidata ? { wikidata: q.wikidata } : {}),
+    ...(q.wikipedia ? { wikipedia: q.wikipedia } : {}),
+    ...(q.image ? { image: q.image } : {}),
+    ...(q.commons ? { commons: q.commons } : {}),
+    ...(q.panoramax ? { panoramax: q.panoramax.slice(0, 200) } : {}),
+    ...(q.name?.trim() ? { name: q.name.trim().slice(0, 100) } : {}),
+    lang: /^[a-z]{2}$/.test(q.lang ?? "") ? (q.lang as string) : "en",
+    ...(q.brief === "1" ? { brief: true } : {}),
+  };
+}
 
 export interface ImageryDeps {
   sources: ResolvedSource[];
@@ -200,8 +224,13 @@ export function createApp(
         onError: (c) => c.json({ error: "request too large" }, 413),
       }),
     );
+  // A card that got an early answer (202) asks once more for the rest. That joins the lookup
+  // the first request already paid for.
+  const limitedLookups = limited(limits.lookups);
+  app.use("/v1/media", (c, next) =>
+    !wantsEarly(c) && takeFollowUp(mediaQuery(c.req.query())) ? next() : limitedLookups(c, next),
+  );
   for (const path of [
-    "/v1/media",
     "/v1/reviews",
     "/v1/reviews/summary",
     "/v1/street",
@@ -209,7 +238,7 @@ export function createApp(
     "/v1/parking",
     "/v1/forecast",
   ])
-    app.use(path, limited(limits.lookups));
+    app.use(path, limitedLookups);
   app.use("/v1/charging/along", limited(limits.charging));
   for (const path of [
     // (not `/v1/imagery/:z/*`: it matches /v1/imagery/sources too, and a client out of tiles
@@ -231,7 +260,7 @@ export function createApp(
   app.use("/v1/forecast", compress());
   app.use("/v1/imagery/sources", compress());
   app.use("/v1/street/*", compress());
-  const street = new StreetPictures(deps);
+  const street = new StreetPictures({ ...deps, warm: (src) => deps.images.warm(src) });
   const streetTiles = new StreetTiles(deps.userAgent);
   const reviews = new Reviews(deps.userAgent, deps.fetchJson, deps.reviewMirror);
   app.use("/v1/reviews", compress());
@@ -316,7 +345,7 @@ export function createApp(
     if (corridors) {
       app.get("/v1/offline/corridor/:file", limited(limits.lookups), async (c) => {
         const m = /^([0-9a-z-]+)\.json$/.exec(c.req.param("file"));
-        const info = m ? await corridors.info(m[1] as string) : null;
+        const info = m ? await corridors.info(m[1] as string, c.req.query("layout") === "1") : null;
         // (another build tomorrow: never from a cache)
         if (!info) return c.json({ error: "no such area" }, 404, { "cache-control": "no-cache" });
         return c.json(info, 200, { "cache-control": "no-cache" });
@@ -334,10 +363,13 @@ export function createApp(
         });
         if (!recipe) return c.text("Not found", 404);
         const name = `${cells}.${built}.${kind}`;
+        const tag = c.req.query("layout") === "1" && layoutTag(name, recipe);
         if (env.incoming.method === "HEAD") {
           const { status, headers } = await offline.head(name, env.incoming, recipe);
+          if (tag) headers["X-Corridor-Layout"] = tag;
           return new Response(null, { status, headers });
         }
+        if (tag) env.outgoing.setHeader("X-Corridor-Layout", tag);
         await offline.serveRecipe(name, recipe, env.incoming, env.outgoing);
         return RESPONSE_ALREADY_SENT;
       });
@@ -375,29 +407,9 @@ export function createApp(
    */
   app.get("/v1/media", async (c) => {
     const q = c.req.query();
-    const lat = num(q.lat);
-    const lon = num(q.lon);
-    // A card can ask for confirmed content while a Commons search is still running.
-    // Its ordinary GET then joins that same lookup or reads the completed cache entry.
-    const progressive = c.req.header("Prefer") === "respond-async" && q.brief !== "1";
     let media: Awaited<ReturnType<typeof getMedia>>;
     try {
-      media = await getMedia(
-        {
-          ...(lat !== undefined ? { lat } : {}),
-          ...(lon !== undefined ? { lon } : {}),
-          ...(q.wikidata ? { wikidata: q.wikidata } : {}),
-          ...(q.wikipedia ? { wikipedia: q.wikipedia } : {}),
-          ...(q.image ? { image: q.image } : {}),
-          ...(q.commons ? { commons: q.commons } : {}),
-          ...(q.panoramax ? { panoramax: q.panoramax.slice(0, 200) } : {}),
-          ...(q.name?.trim() ? { name: q.name.trim().slice(0, 100) } : {}),
-          lang: /^[a-z]{2}$/.test(q.lang ?? "") ? (q.lang as string) : "en",
-          ...(q.brief === "1" ? { brief: true } : {}),
-        },
-        deps,
-        progressive,
-      );
+      media = await getMedia(mediaQuery(q), deps, wantsEarly(c));
     } catch (err) {
       logUpstream("media", err);
       return c.json({ photos: [] }, 503);
@@ -700,10 +712,16 @@ export function createApp(
       );
       return result.ok ? c.body(null, 204) : c.json({ error: "rejected" }, result.status);
     });
-    app.get("/v1/live/:id{[A-Za-z0-9_-]{16}}", (c) => {
+    app.get("/v1/live/:id{[A-Za-z0-9_-]{16}}", async (c) => {
       c.header("cache-control", "no-store");
-      const snapshot = live.shares.get(c.req.param("id"));
-      return snapshot ? c.json(snapshot) : c.json({ error: "ended" }, 404);
+      const id = c.req.param("id");
+      const after = c.req.method === "GET" ? c.req.query("after") : undefined;
+      if (after) await live.shares.waitForChange(id, after, c.req.raw.signal);
+      // Re-read after waking: a newer position or a stop may have won the race.
+      const snapshot = live.shares.get(id);
+      if (!snapshot) return c.json({ error: "ended" }, 404);
+      if (after && after === snapshot.version) return c.body(null, 204);
+      return c.json(snapshot);
     });
     app.delete("/v1/live/:id{[A-Za-z0-9_-]{16}}", (c) => {
       const result = live.shares.stop(c.req.param("id"), bearer(c.req.header("authorization")));
@@ -818,9 +836,9 @@ export function createApp(
   });
 
   /** An image through the cache: 404 if there is none, 503 if its server is too busy for us. */
-  const sendImage = async (c: Context, src: string, tile = false) => {
+  const sendImage = async (c: Context, src: string, kind?: "tile" | "ahead") => {
     const { signal } = c.req.raw;
-    const image = await deps.images.get(src, signal, tile).catch((err: unknown) => {
+    const image = await deps.images.get(src, signal, kind).catch((err: unknown) => {
       if (err instanceof UpstreamBusy) return err;
       return signal.aborted ? undefined : logUpstream("image", err);
     });
@@ -844,7 +862,7 @@ export function createApp(
       .tile({ collection, id }, Number(c.req.param("col")), Number(c.req.param("row")))
       .catch((err: unknown) => logUpstream("street", err));
     if (!src) return c.text("not found", 404);
-    return sendImage(c, src, true);
+    return sendImage(c, src, "tile");
   });
 
   app.get("/v1/image/:sig", async (c) => {
@@ -852,7 +870,8 @@ export function createApp(
     if (!verify(deps.secret, src, c.req.param("sig")) || !allowedSource(src)) {
       return c.text("forbidden", 403);
     }
-    return sendImage(c, src);
+    // the web app's next street photo, before anyone steps there (apps/web/src/street/ahead.ts)
+    return sendImage(c, src, c.req.header("x-ahead") ? "ahead" : undefined);
   });
 
   const imagery = deps.imagery;

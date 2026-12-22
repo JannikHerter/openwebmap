@@ -15,6 +15,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { Readable } from "node:stream";
 import {
   type Address,
@@ -89,7 +90,18 @@ const input = process.argv.includes("--latin1")
     )
   : process.stdin.setEncoding("utf8");
 
-const seen = new Set<string>();
+// One key per house can exceed both the JS heap and the size limit of Set.
+// SQLite's empty filename gives this conversion a private temporary database.
+// Keep about 32 MiB of pages, spilling the rest beside the inputs (SQLITE_TMPDIR).
+// The keys are disposable. A new process always starts with an empty index.
+const seen = new DatabaseSync("");
+seen.exec(`
+  PRAGMA cache_size = -32768;
+  PRAGMA journal_mode = OFF;
+  CREATE TABLE seen (key TEXT PRIMARY KEY) WITHOUT ROWID;
+  BEGIN;
+`);
+const remember = seen.prepare("INSERT INTO seen VALUES (?) ON CONFLICT DO NOTHING");
 let lines = 0;
 let written = 0;
 let dupes = 0;
@@ -99,11 +111,10 @@ for await (const line of createInterface({ input, crlfDelay: Number.POSITIVE_INF
   const a: Address | undefined = parser.line(line);
   if (!a) continue;
   const key = `${a.pc ?? ""}\u001f${a.city.default}\u001f${a.loc ?? ""}\u001f${a.s.default}\u001f${a.n.toLowerCase().replace(/\s+/g, "")}`;
-  if (seen.has(key)) {
+  if (remember.run(key).changes === 0) {
     dupes++;
     continue;
   }
-  seen.add(key);
   buf += `${JSON.stringify(a)}\n`;
   written++;
   if (buf.length > 1 << 16) {
@@ -111,5 +122,6 @@ for await (const line of createInterface({ input, crlfDelay: Number.POSITIVE_INF
     buf = "";
   }
 }
+seen.close();
 process.stdout.write(buf);
 console.error(`${src}: ${lines} lines, ${written} addresses, ${dupes} duplicates`);
