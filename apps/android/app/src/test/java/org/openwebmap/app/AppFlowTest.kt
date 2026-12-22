@@ -743,7 +743,8 @@ open class AppFlowTest : AppTest() {
         tap("streetChip")
         waitForTag("streetNone")
         assertEquals(route.shape[route.maneuvers[2].beginShapeIndex], model.ui.value.street?.at)
-        Espresso.pressBack()
+        // Not the back key: the viewer's window may not have the focus yet.
+        compose.onNodeWithContentDescription(app.getString(R.string.close)).performClick()
         waitForTag("stepPreview")
         pressBack()
         waitForTag("steps")
