@@ -9,6 +9,7 @@ import {
 } from "../embed/params.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import "./embedDialog.css";
 
 type SizeChoice = EmbedSize | "custom";
 
