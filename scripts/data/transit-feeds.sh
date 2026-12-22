@@ -41,7 +41,6 @@ TRANSIT_RT_FEEDS=(
 # (CC0), esel.ac (CC BY 4.0), JCDecaux Villo/Vel'OH (Licence Ouverte). Left out: Lime (own
 # terms), Dott, Zeus and De Lijn's Blue-bike (no licence stated).
 TRANSIT_GBFS_FEEDS=(
-  "regioradstuttgart|https://api.mobidata-bw.de/sharing/gbfs/v3/regiorad_stuttgart/gbfs|DL-DE-BY-2.0|MobiData BW"
   "callabike|https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/gbfs|DL-DE-BY-2.0|MobiData BW"
   "kvv-nextbike|https://api.mobidata-bw.de/sharing/gbfs/v3/nextbike_fg/gbfs|DL-DE-BY-2.0|MobiData BW"
   "frelofreiburg|https://api.mobidata-bw.de/sharing/gbfs/v3/nextbike_df/gbfs|DL-DE-BY-2.0|MobiData BW"
