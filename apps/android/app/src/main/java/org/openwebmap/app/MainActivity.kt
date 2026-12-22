@@ -17,6 +17,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.core.text.Incoming
+import org.openwebmap.app.core.text.NavigationMode
 import org.openwebmap.app.core.text.parseGeoUri
 import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.text.parseShared
@@ -51,7 +53,9 @@ import org.openwebmap.app.data.resolvesToLan
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
+import org.openwebmap.app.ui.LocalDistanceUnits
 import org.openwebmap.app.ui.OwmTheme
+import org.openwebmap.app.ui.ROUTE_SHORTCUT
 import org.openwebmap.app.ui.isDark
 
 class MainActivity : ComponentActivity() {
@@ -164,7 +168,7 @@ class MainActivity : ComponentActivity() {
     private var askedForNotifications = false
 
     private val offline get() = (application as OwmApp).container.offline
-    private fun isDownloading(download: OfflineDownload?) = download != null && download.problem == null
+    private fun isDownloading(download: OfflineDownload?) = download?.showsNotification == true
 
     /** Whether a region is downloading (the service shows it in a notification). */
     private fun downloading() = offline.download.map(::isDownloading).distinctUntilChanged()
@@ -289,11 +293,13 @@ class MainActivity : ComponentActivity() {
                 if (prefs.timeline) askForNotifications()
             }
             OwmTheme(prefs.theme, prefs.accent, prefs.deviceColors) {
-                OwmScreen(
-                    vm = vm,
-                    fold = fold,
-                    requestLocation = ::askForLocation,
-                )
+                CompositionLocalProvider(LocalDistanceUnits provides prefs.distanceUnits) {
+                    OwmScreen(
+                        vm = vm,
+                        fold = fold,
+                        requestLocation = ::askForLocation,
+                    )
+                }
             }
             if (coveredAfterTrip.value) Box(Modifier.fillMaxSize().background(Color.Black))
         }
@@ -334,6 +340,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        vm.onStopped()
         (application as OwmApp).container.updates.visible = false
         super.onStop()
     }
@@ -345,6 +352,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.action == ROUTE_SHORTCUT) {
+            val id = intent.getStringExtra("id").orEmpty()
+            val link = getSharedPreferences(ROUTE_SHORTCUT, MODE_PRIVATE).getString(id, null)
+            val trip = link?.let(::directionsLinkIn)
+            if (trip != null) vm.onIncoming(trip)
+            else android.widget.Toast.makeText(this, R.string.pinRouteFailed, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         // from the timeline's notifications
         if (intent?.action == org.openwebmap.app.timeline.ACTION_OPEN_TIMELINE) {
             vm.openTimeline()
@@ -377,12 +392,12 @@ fun incomingFrom(intent: Intent?, serverUrl: String): Incoming? {
             val uri = intent.dataString ?: return null
             parseGeoUri(uri) ?: parseNavigationUri(uri) ?: liveIn(uri, serverUrl) ?: transferIn(uri)?.let(Incoming::Import) ?: sharedListIn(uri)?.let(Incoming::PlaceList) ?: placeLinkIn(uri) ?: directionsLinkIn(uri)
         }
-        // "navigate to" from the car's side arriving on the phone: directions, not just the place
+        // The car's "navigate to" arriving on the phone uses driving, as on the car screen.
         CAR_ACTION_NAVIGATE -> {
             val uri = intent.dataString ?: return null
             when (val target = parseGeoUri(uri) ?: parseNavigationUri(uri)) {
-                is Incoming.Spot -> target.copy(navigate = true)
-                is Incoming.Query -> target.copy(navigate = true)
+                is Incoming.Spot -> target.copy(navigation = NavigationMode.DRIVE)
+                is Incoming.Query -> target.copy(navigation = NavigationMode.DRIVE)
                 is Incoming.Live, is Incoming.Open, is Incoming.Import, is Incoming.PlaceList, is Incoming.Directions, null -> null
             }
         }

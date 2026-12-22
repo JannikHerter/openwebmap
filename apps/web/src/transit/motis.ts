@@ -62,6 +62,8 @@ export interface MotisPlace {
   departure?: string;
   scheduledArrival?: string;
   scheduledDeparture?: string;
+  arrivalTimestampReason?: string;
+  departureTimestampReason?: string;
   scheduledTrack?: string;
   track?: string;
   /** e.g. "Bahnsteig Gleis 1" (DELFI) */
@@ -76,10 +78,14 @@ export interface MotisAlert {
 }
 
 export interface MotisLeg {
+  /** Ours (apps/transit): second class on the section leaving the boarding stop. */
+  secondClassDepartureForecast?: string;
   /** Ours (apps/transit): a step-free walk was asked for, and there is none. */
   steps?: boolean;
   /** Ours: a step-free walk was asked for, and this one couldn't be checked. */
   stepsUnchecked?: boolean;
+  /** Ours: a station exit near the final walk, in the timetable's language. */
+  nearbyExit?: string;
   mode: MotisMode;
   from: MotisPlace;
   to: MotisPlace;
@@ -107,6 +113,8 @@ export interface MotisLeg {
   alerts?: MotisAlert[];
   /** Shared vehicle (GBFS) for a RENTAL leg. */
   rental?: {
+    providerId?: string;
+    propulsionType?: string;
     systemName?: string;
     formFactor?: string;
     fromStationName?: string;
@@ -164,6 +172,7 @@ export interface TransitStop {
   name: string;
   lngLat: LngLat;
   stopId?: string;
+  parentId?: string;
   /** Platform / track (realtime if known, else from the timetable). */
   track?: string;
   /** The track changed compared with the timetable. */
@@ -181,6 +190,8 @@ export interface TransitLeg {
     /** GBFS form factor: BICYCLE, CARGO_BICYCLE, SCOOTER_STANDING, SCOOTER_SEATED, CAR, MOPED … */
     formFactor?: string;
     station?: string;
+    returnStation?: string;
+    electric?: boolean;
     /** The operator's page for this vehicle or station (opened by the user). */
     url?: string;
   };
@@ -207,10 +218,12 @@ export interface TransitLeg {
   textColor?: string;
   /** Stay seated: the vehicle continues as another line. */
   stayOn: boolean;
+  secondClassDepartureForecast?: "manySeatsAvailable" | "fewSeatsAvailable" | "standingRoomOnly";
   /** A walk with steps or an escalator: no step-free way (wheelchair) was found. */
   steps?: boolean;
   /** A walk that couldn't be checked for steps (wheelchair). */
   stepsUnchecked?: boolean;
+  nearbyExit?: string;
   intermediateStops: TransitStop[];
   shape: LngLat[];
   cancelled: boolean;
@@ -239,6 +252,8 @@ export interface TransitPlan {
 
 export interface Departure {
   id: string;
+  tripId: string;
+  stationId?: string;
   /** Planned and expected departure (epoch ms). */
   scheduled: number;
   expected: number;
@@ -414,6 +429,7 @@ function stopOf(p: MotisPlace): TransitStop {
     cancelled: p.cancelled === true,
   };
   if (p.stopId) stop.stopId = p.stopId;
+  if (p.parentId?.trim()) stop.parentId = p.parentId;
   const time = Date.parse(p.departure ?? p.arrival ?? "");
   if (Number.isFinite(time)) stop.time = time;
   const track = platformOf(p);
@@ -455,6 +471,7 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
   if (leg.distance !== undefined) out.distanceM = leg.distance;
   if (leg.steps === true) out.steps = true;
   else if (leg.stepsUnchecked === true) out.stepsUnchecked = true;
+  if (street === "walk" && leg.nearbyExit?.trim()) out.nearbyExit = leg.nearbyExit.trim();
   if (leg.mode === "RENTAL") {
     const r = leg.rental ?? {};
     const url = [r.rentalUriWeb, r.url].find((u) => u?.startsWith("https://"));
@@ -462,6 +479,10 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
       system: r.systemName ?? "",
       ...(r.formFactor ? { formFactor: r.formFactor } : {}),
       ...(r.fromStationName ? { station: r.fromStationName } : {}),
+      ...(r.toStationName ? { returnStation: r.toStationName } : {}),
+      ...(r.propulsionType === "ELECTRIC_ASSIST" || r.propulsionType === "ELECTRIC"
+        ? { electric: true }
+        : {}),
       ...(url ? { url } : {}),
     };
   }
@@ -474,6 +495,15 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
     const headsign = headsignOf(leg.headsign, leg.tripTo?.name);
     if (headsign) out.headsign = headsign;
     if (leg.agencyName) out.agency = leg.agencyName;
+    const forecast = leg.secondClassDepartureForecast;
+    if (
+      !out.cancelled &&
+      !out.from.cancelled &&
+      (forecast === "manySeatsAvailable" ||
+        forecast === "fewSeatsAvailable" ||
+        forecast === "standingRoomOnly")
+    )
+      out.secondClassDepartureForecast = forecast;
     const color = cssColor(leg.routeColor) ?? DEFAULT_LINE_COLORS[vehicle];
     out.color = color;
     out.textColor = lineTextColor(color, cssColor(leg.routeTextColor));
@@ -526,8 +556,8 @@ export function parseItinerary(it: MotisItinerary): TransitItinerary {
   const start = Date.parse(it.startTime);
   const end = Date.parse(it.endTime);
   return {
-    // departure + the trips used identify an itinerary well enough for list keys
-    id: [it.startTime, ...it.legs.map((l) => l.tripId ?? l.mode)].join("|"),
+    // Direct rentals from different providers can have the same departure and modes.
+    id: [it.startTime, ...it.legs.map((l) => l.tripId ?? l.rental?.providerId ?? l.mode)].join("|"),
     start,
     end,
     durationS: it.duration,
@@ -569,6 +599,8 @@ export function parseDepartures(res: MotisStopTimesResponse): Departure[] {
     const color = cssColor(st.routeColor) ?? DEFAULT_LINE_COLORS[vehicle];
     const dep: Departure = {
       id: `${st.tripId}|${p.scheduledDeparture ?? ""}|${p.stopId ?? ""}`,
+      tripId: st.tripId,
+      stationId: p.parentId || p.stopId,
       scheduled,
       expected,
       realTime: st.realTime,
@@ -589,6 +621,45 @@ export function parseDepartures(res: MotisStopTimesResponse): Departure[] {
     }
     return dep;
   });
+}
+
+// As on Android, MOTIS gives each event its own source. A prediction can be on time
+// and a trip with live updates can still have calls with only the timetable.
+function callTime(schedule?: string, time?: string, reason?: string) {
+  const scheduled = Date.parse(schedule ?? "");
+  const updated = Date.parse(time ?? "");
+  const estimated =
+    reason === "PREDICTED" ||
+    reason === "PROPAGATED" ||
+    (reason === "INCONSISTENT_RT" && updated !== scheduled);
+  return {
+    scheduled: Number.isFinite(scheduled) ? scheduled : undefined,
+    actual: reason === "OBSERVED" && Number.isFinite(updated) ? updated : undefined,
+    estimated: estimated && Number.isFinite(updated) ? updated : undefined,
+  };
+}
+
+export function parseTripStops(trip: MotisItinerary, departure: Departure) {
+  const [leg] = trip.legs;
+  if (!leg || trip.legs.length !== 1 || !departure.stationId) return null;
+  // A through train comes back under its first trip id even when asked for a later one.
+  // The station (platforms can change) and scheduled time identify the visit on a loop.
+  const places = [leg.from, ...(leg.intermediateStops ?? []), leg.to];
+  const matches = places.filter(
+    (p) =>
+      (p.parentId || p.stopId) === departure.stationId &&
+      Date.parse(p.scheduledDeparture ?? "") === departure.scheduled,
+  );
+  if (matches.length !== 1 || !matches[0]) return null;
+  return {
+    boarding: places.indexOf(matches[0]),
+    calls: places.map((p) => ({
+      ...stopOf(p),
+      cancelled: !!(leg.cancelled || p.cancelled),
+      arrival: callTime(p.scheduledArrival, p.arrival, p.arrivalTimestampReason),
+      departure: callTime(p.scheduledDeparture, p.departure, p.departureTimestampReason),
+    })),
+  };
 }
 
 // ---- Requests --------------------------------------------------------------------------
@@ -749,6 +820,23 @@ export async function hikersCarParks(
     }));
 }
 
+/** Empty access modes skip timetable routing. The service still routes both walks. */
+export async function directRentals(from: LngLat, to: LngLat, signal: AbortSignal) {
+  const params = new URLSearchParams({
+    fromPlace: latLon(from),
+    toPlace: latLon(to),
+    preTransitModes: "",
+    postTransitModes: "",
+    directModes: "RENTAL",
+    maxDirectTime: "3600",
+  });
+  const { direct } = await getJson<MotisPlanResponse>(`${BASE}/v6/plan?${params}`, signal, 30_000);
+  const types = new Set(["BICYCLE", "CARGO_BICYCLE", "SCOOTER_STANDING", "SCOOTER_SEATED"]);
+  return direct
+    .filter(({ legs }) => legs.some((l) => types.has(l.rental?.formFactor ?? "")))
+    .map(parseItinerary);
+}
+
 /** One plan request, without planTransit's second try with long walks. */
 export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
   // shared bikes and scooters make MOTIS search many more ways: give it longer
@@ -762,7 +850,12 @@ export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<T
  * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
  * walk to the train beats "no route".
  */
-export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
+export async function planTransit(
+  q: TransitQuery,
+  signal?: AbortSignal,
+  /** An Outing can hold the expensive retry until it knows the day and destination. */
+  beforeLongWalk?: () => Promise<void> | void,
+): Promise<TransitPlan> {
   const ask = (query: TransitQuery) => planOnce(query, signal);
   const plan = await ask(q);
   const mark = (cursor: string | undefined) => (cursor ? `${LONG_WALK}${cursor}` : undefined);
@@ -777,6 +870,10 @@ export async function planTransit(q: TransitQuery, signal?: AbortSignal): Promis
     };
   }
   if (plan.itineraries.length || q.cursor || q.longWalk) return plan;
+  if (beforeLongWalk) {
+    await beforeLongWalk();
+    signal?.throwIfAborted();
+  }
   let far: TransitPlan;
   try {
     far = await ask({ ...q, longWalk: true });
@@ -811,4 +908,10 @@ export async function fetchDepartures(
   });
   const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
   return { stopName: res.place.name, departures: parseDepartures(res) };
+}
+
+export async function fetchTripStops(departure: Departure, signal: AbortSignal) {
+  const params = new URLSearchParams({ tripId: departure.tripId, language });
+  const trip = await getJson<MotisItinerary>(`${BASE}/v6/trip?${params}`, signal);
+  return parseTripStops(trip, departure);
 }

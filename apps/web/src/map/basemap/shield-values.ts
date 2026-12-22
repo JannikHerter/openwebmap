@@ -226,6 +226,9 @@ export function shieldEvaluator(): ShieldEvaluator {
     if (out === undefined) {
       stats.evaluated++;
       out = shieldProps(country, properties, tile.z) ?? null;
+      // Large regions have many distinct road numbers even in one zoom. The
+      // next occurrence after eviction runs the same expressions again.
+      if (memo.size >= 32_768) memo.clear();
       memo.set(key, out);
     } else stats.memoized++;
     return out ?? undefined;

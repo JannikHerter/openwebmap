@@ -129,7 +129,12 @@ h3 {
 }
 
 .icon-button.accent {
-  color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.icon-button.accent:hover {
+  background: color-mix(in srgb, var(--accent) 85%, var(--fg));
 }
 
 /* disclosure toggles: at least 24 px tall to hit (WCAG 2.5.8) */
@@ -484,6 +489,11 @@ details[open] > summary:not(.plain)::after {
   outline-offset: -2px;
 }
 
+/* Leave a gap between the focus ring and the filled Directions button. */
+.search-bar .place-input.focused .place-input-field {
+  outline-offset: 2px;
+}
+
 .place-input input {
   flex: 1;
   min-width: 0;
@@ -715,9 +725,15 @@ details[open] > summary:not(.plain)::after {
   color: var(--accent);
 }
 
-.result-open {
+.result-open,
+.pending-hours {
   display: block;
   font-size: 0.85em;
+}
+
+/* Keep the row under the pointer while the opening hours parser loads. */
+.pending-hours {
+  block-size: 1lh;
 }
 
 .result-open.open {
@@ -788,6 +804,13 @@ details[open] > summary:not(.plain)::after {
 .place-list li {
   display: flex;
   align-items: center;
+}
+
+/* Dense charging lists can have 500 stations. Lay out offscreen rows as they approach
+   the viewport, keeping every result in the document for Find and keyboard navigation. */
+.category .place-list > li:nth-child(n + 51):not(:focus-within) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 74px;
 }
 
 .list-item {
@@ -917,6 +940,26 @@ details[open] > summary:not(.plain)::after {
   text-decoration: underline;
 }
 
+.place-accessibility {
+  display: flex;
+  gap: 12px;
+  margin-block-start: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.place-accessibility > .icon {
+  color: var(--fg-muted);
+  margin-block-start: 2px;
+}
+
+.place-accessibility .link-button {
+  display: block;
+  text-align: start;
+  padding-inline: 0;
+  min-block-size: 40px;
+}
+
 .place-description {
   margin: 12px 0 0;
   line-height: 1.5;
@@ -953,6 +996,7 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   gap: 12px;
   align-items: flex-start;
+  overflow-wrap: anywhere;
 }
 
 .place-header h2 {
@@ -962,6 +1006,23 @@ details[open] > summary:not(.plain)::after {
 
 .place-header p {
   margin: 4px 0 0;
+}
+
+.place-time {
+  font-size: 0.9em;
+  margin-block-start: 4px;
+}
+
+.place-time .link-button {
+  display: flex;
+  min-block-size: 36px;
+  padding-inline: 0;
+  text-align: start;
+}
+
+.place-time .link-button[aria-disabled="true"] {
+  color: inherit;
+  cursor: default;
 }
 
 .place-icon {
@@ -1027,6 +1088,26 @@ details[open] > summary:not(.plain)::after {
   border-bottom: 1px solid var(--border);
 }
 
+.directory-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.directory-controls {
+  display: grid;
+  gap: 8px;
+  margin-block: 8px;
+}
+
+.directory-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.place-accessibility h3,
 .at-this-place h3 {
   font-size: 1em;
   margin: 0 0 4px;
@@ -1310,6 +1391,7 @@ details[open] > summary:not(.plain)::after {
 
 .waypoint-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   /* the + under the dots */
@@ -1319,6 +1401,26 @@ details[open] > summary:not(.plain)::after {
 
 .waypoint-tools .swap {
   margin-inline-start: auto;
+}
+
+.ride-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ride-dialog {
+  overflow-wrap: anywhere;
+}
+
+.ride-actions {
+  display: grid;
+  gap: 8px;
+}
+
+.ride-actions .action {
+  justify-content: center;
+  white-space: normal;
 }
 
 .waypoints .hint {
@@ -1515,6 +1617,7 @@ details[open] > summary:not(.plain)::after {
 .route-option .route-badges {
   grid-column: 3;
   grid-row: 1;
+  min-width: 0;
   display: flex;
   gap: 4px;
   flex-wrap: wrap;
@@ -1643,9 +1746,15 @@ details[open] > summary:not(.plain)::after {
   overflow: hidden;
 }
 
-.start-from-here {
+.start-from-here,
+.route-detour {
   font-size: 0.85em;
   line-height: 1.3;
+}
+
+.route-detour {
+  color: var(--ok);
+  overflow-wrap: anywhere;
 }
 
 /* one line: the bar stays low when it waits at the panel's edge (the route's roads are in
@@ -1895,10 +2004,22 @@ details[open] > summary:not(.plain)::after {
   border-top: 1px solid var(--border);
 }
 
-.maneuvers li {
+.maneuvers button {
+  width: 100%;
   display: flex;
   gap: 12px;
   padding: 10px 0;
+  text-align: start;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.maneuvers button:enabled:hover {
+  background: var(--bg-hover);
+}
+
+.maneuvers li {
   border-bottom: 1px solid var(--border);
 }
 
@@ -1912,9 +2033,50 @@ details[open] > summary:not(.plain)::after {
 }
 
 /* a long sign ("Magdeburg/Leipzig/Wilmersdorf/Flughafen") wraps instead of sticking out */
-.maneuvers li > div {
+.maneuvers button > span {
+  flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.maneuvers .muted {
+  display: block;
+}
+
+.maneuvers button > .icon:last-child {
+  align-self: center;
+}
+
+@media screen {
+  .directions-panel:has(> .turn-preview) > :is(.panel-header, .panel-body) {
+    display: none;
+  }
+}
+
+.turn-preview {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.turn-preview button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.turn-details {
+  display: flex;
+  gap: 14px;
+  padding: 10px 16px 16px;
+  overflow-wrap: anywhere;
+}
+
+.turn-details > .icon {
+  color: var(--accent);
+}
+
+.turn-details .action {
+  margin-block-start: 12px;
+  white-space: normal;
 }
 
 /* --- settings panel --------------------------------------------------------- */
@@ -1940,6 +2102,9 @@ details[open] > summary:not(.plain)::after {
 .settings-android .action {
   margin-top: 10px;
   text-decoration: none;
+  white-space: normal;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .settings-about {
@@ -2027,6 +2192,25 @@ details[open] > summary:not(.plain)::after {
 }
 
 /* --- map controls & markers ------------------------------------------------- */
+
+/* Fade distant detail into the horizon. Keep map markers and controls above the haze. */
+.maplibregl-marker {
+  z-index: 1;
+}
+
+.map .maplibregl-canvas-container::after {
+  content: "";
+  opacity: var(--haze, 0);
+  position: absolute;
+  inset: 0 0 auto;
+  height: 32%;
+  background: linear-gradient(#99cef4, #e1eff8ed 25%, #f1f8fc80 58%, transparent);
+  pointer-events: none;
+}
+
+[data-theme="dark"] .map .maplibregl-canvas-container::after {
+  background: linear-gradient(#101c36, #294464ed 25%, #29446470 58%, transparent);
+}
 
 .map-controls {
   position: absolute;
@@ -2268,6 +2452,10 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.map[data-hide-scale="true"] .maplibregl-ctrl-scale {
+  display: none;
+}
+
 /* the scale sits beside the side panel and above the attribution, which can get wide */
 @media (min-width: 768px) {
   .maplibregl-ctrl-bottom-left {
@@ -2306,6 +2494,39 @@ details[open] > summary:not(.plain)::after {
 
 .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group {
   display: none;
+}
+
+/* A keyboard and touch target centred on MapLibre's 15 px dot. */
+.location-dot-button {
+  position: absolute;
+  inset: -12px;
+  z-index: 1;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.location-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.location-dialog > bdi {
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+
+.location-address {
+  margin-block: 8px 16px;
+  overflow-wrap: anywhere;
+}
+
+.location-dialog > .primary {
+  width: 100%;
+  justify-content: center;
+  white-space: normal;
 }
 
 .marker {
@@ -2774,6 +2995,88 @@ details[open] > summary:not(.plain)::after {
   color: var(--ok);
 }
 
+/* Keep the trip bar compact. The native picker supplies the labels and keyboard controls. */
+.nav-voice {
+  position: relative;
+}
+
+.nav-voice select {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  opacity: 0;
+}
+
+.nav-voice:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+
+.nav-footer:has(.drive-search) .nav-eta {
+  min-inline-size: 0;
+}
+
+.nav-footer:has(.drive-search) .nav-eta > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.drive-search {
+  inline-size: min(440px, 94vw);
+  max-block-size: 90dvh;
+  border: 0;
+  border-radius: var(--radius);
+  padding: 16px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.drive-search::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.drive-search :is(header, form, footer) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.drive-search h2 {
+  font-size: 1.15em;
+  margin: 0;
+}
+
+.drive-search form {
+  margin-block: 12px;
+}
+
+.drive-search input {
+  flex: 1;
+  min-inline-size: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 16px;
+}
+
+.drive-search article {
+  border-block-start: 1px solid var(--border);
+  padding-block: 12px;
+}
+
+.drive-search footer {
+  flex-wrap: wrap;
+  margin-block-start: 6px;
+  color: var(--ok);
+  font-weight: 600;
+}
+
 /* narrow phones (and the narrow footer of a landscape phone): "Re-centre" as an icon only, so
    arrival time, mute and end keep their room (the label stays for screen readers) */
 @media (max-width: 419px), (max-height: 480px) and (orientation: landscape) {
@@ -2850,6 +3153,7 @@ details[open] > summary:not(.plain)::after {
 
   .panel.home-panel .place-list.parked-car,
   .panel.home-panel .place-list.shortcuts,
+  .panel.home-panel .place-list.pinned-routes,
   .panel.home-panel .place-list.shared-list,
   .panel.home-panel .place-list.live-share.active {
     display: block;
@@ -2867,6 +3171,7 @@ details[open] > summary:not(.plain)::after {
 
   /* only the places scroll, not the card: a scrolling card (background, shadow) left a box of
      its background over the map in Chromium */
+  .panel.home-panel .place-list.pinned-routes ul,
   .panel.home-panel .place-list.shared-list ul {
     max-height: 24vh;
     overflow-y: auto;
@@ -2945,7 +3250,8 @@ details[open] > summary:not(.plain)::after {
     background: var(--border);
   }
 
-  .panel.collapsed .panel-body {
+  .panel.collapsed .panel-body,
+  .panel.collapsed .turn-preview {
     display: none;
   }
 
@@ -3195,7 +3501,8 @@ details[open] > summary:not(.plain)::after {
   padding-inline-start: 46px;
 }
 
-.elevation-marker {
+.elevation-marker,
+.turn-marker {
   width: 14px;
   height: 14px;
   border-radius: 50%;
@@ -3304,6 +3611,7 @@ details[open] > summary:not(.plain)::after {
   margin-top: 12px;
 }
 
+.pronunciation-dialog,
 .qr-dialog {
   border: none;
   border-radius: var(--radius);
@@ -3315,13 +3623,34 @@ details[open] > summary:not(.plain)::after {
   text-align: center;
 }
 
+.pronunciation-dialog::backdrop,
 .qr-dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
 
+.pronunciation-dialog h2,
 .qr-dialog h2 {
   margin: 0 0 12px;
   font-size: 1.1em;
+}
+
+.pronunciation-dialog .list-item {
+  inline-size: 100%;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
+.pronunciation-dialog .list-item:enabled :is(strong, .icon) {
+  color: var(--accent);
+}
+
+.pronunciation-dialog bdi {
+  display: block;
+  font-size: 1.2em;
+}
+
+.pronunciation-dialog .action {
+  margin-block-start: 12px;
 }
 
 .qr-code {
@@ -3503,6 +3832,10 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.offline-maps {
+  min-inline-size: 0;
+}
+
 .offline-maps .action {
   white-space: normal;
 }
@@ -3515,7 +3848,7 @@ details[open] > summary:not(.plain)::after {
 
 .offline-progress progress {
   flex: 1;
-  min-width: 0;
+  min-inline-size: 1.5em;
 }
 
 .offline-areas {
@@ -3527,10 +3860,14 @@ details[open] > summary:not(.plain)::after {
 .offline-areas li {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 8px;
   padding: 6px 0;
   border-top: 1px solid var(--border);
+}
+
+.offline-areas li > span {
+  flex: 1;
 }
 
 .offline-notice {
@@ -4499,6 +4836,8 @@ details[open] > summary:not(.plain)::after {
   .search-chips,
   .sheet-handle,
   .sheet-toggle,
+  .turn-preview,
+  .maneuvers button > .icon:last-child,
   .modes,
   .route-extras,
   .route-details > .route-extra,
@@ -4510,6 +4849,7 @@ details[open] > summary:not(.plain)::after {
   .start-from-here,
   .along-route,
   .route-list,
+  .journey-departures,
   .route-summary .action,
   .panel-header .icon-button,
   .icon-button,
@@ -4911,6 +5251,7 @@ body:has(.measure-bar) .offline-notice {
 
 /* --- report a problem (OSM note) -------------------------------------------------------- */
 
+.location-dialog,
 .report-dialog {
   border: none;
   border-radius: var(--radius);
@@ -4921,10 +5262,12 @@ body:has(.measure-bar) .offline-notice {
   box-shadow: var(--shadow);
 }
 
+.location-dialog::backdrop,
 .report-dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
 
+.location-dialog h2,
 .report-dialog h2 {
   margin: 0 0 4px;
   font-size: 1.1em;
@@ -5331,11 +5674,11 @@ body:has(.measure-bar) .offline-notice {
   font-weight: 600;
 }
 .itinerary-option .leg-chips,
-.itinerary-option .leg-alert,
+.route-option .leg-alert,
 .itinerary-option .itinerary-meta {
   grid-column: 1 / -1;
 }
-.itinerary-option .leg-alert,
+.route-option .leg-alert,
 .route-summary .leg-alert {
   display: flex;
   align-items: center;
@@ -5345,6 +5688,84 @@ body:has(.measure-bar) .offline-notice {
 }
 .itinerary-meta {
   font-size: 0.85em;
+}
+
+.journey-departures {
+  display: block;
+  text-align: start;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg-muted);
+  cursor: pointer;
+}
+.route-list .journey-departures {
+  inline-size: 100%;
+}
+.journey-departures strong,
+.journey-dialog header,
+.journey-time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.journey-departures strong {
+  color: var(--link);
+  font-size: 0.9em;
+}
+.journey-time {
+  font-variant-numeric: tabular-nums;
+  margin-inline-end: 6px;
+}
+.journey-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  inline-size: min(440px, 94vw);
+  max-block-size: 85dvh;
+  padding: 0;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  border: none;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+.journey-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+.journey-dialog header {
+  padding: 12px 16px;
+}
+.journey-dialog h2 {
+  font-size: 1.05em;
+}
+.journey-choices {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.journey-choices button {
+  display: grid;
+  gap: 2px;
+  inline-size: 100%;
+  padding: 10px 16px;
+  text-align: start;
+  background: none;
+  border: none;
+  border-block-start: 1px solid var(--border);
+  cursor: pointer;
+  outline-offset: -3px;
+}
+.journey-departures:hover,
+.journey-choices button:hover {
+  background: var(--bg-hover);
+}
+.journey-choices button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.journey-choices .rt-time {
+  font-weight: 600;
 }
 
 .leg-chips {
@@ -5491,6 +5912,15 @@ body:has(.measure-bar) .offline-notice {
   color: var(--fg-muted);
   font-size: 0.92em;
 }
+.walk-leg:has(.station-exit) {
+  align-items: flex-start;
+}
+.station-exit {
+  display: block;
+  margin-block-start: 4px;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
 .transit-leg + .transit-leg {
   margin-top: 8px;
 }
@@ -5523,15 +5953,24 @@ body:has(.measure-bar) .offline-notice {
   margin: 0;
   padding: 0;
 }
-.departure-list li {
+.departure-list button {
   display: grid;
   /* "over 1 min" (Dutch) is wider than a time */
-  grid-template-columns: minmax(64px, max-content) auto 1fr auto;
+  grid-template-columns: minmax(64px, max-content) auto minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  text-align: start;
+  cursor: pointer;
+  background: none;
+  border: 0;
   padding: 6px 0;
   border-bottom: 1px solid var(--border);
   font-size: 0.92em;
+}
+.departure-list button:hover {
+  background: var(--bg-hover);
 }
 .departure-list li.cancelled .departure-headsign {
   text-decoration: line-through;

@@ -4,7 +4,7 @@
 // stub ssh (the "serve host" is a temporary home directory on this machine), a stub pmtiles
 // (writes what it was asked for), a stub docker (the shield builder's container) and a stub
 // curl (the build list).
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -22,18 +22,34 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { NODE_BUNDLES_ONCE } from "./bundle-once.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
 /** The region's box, as regions.sh has it. */
 const TILES_BBOX = /^TILES_BBOX="([^"]+)"/m.exec(
   readFileSync(join(SCRIPTS, "regions.sh"), "utf8"),
 )?.[1];
+const bounds = TILES_BBOX?.split(",").map(Number) ?? [];
+
+// A PMTiles v3 WebP header and enough payload to test truncation.
+function archive(payload: string, area = bounds, max = 12) {
+  const b = Buffer.alloc(127);
+  b.write("PMTiles\x03");
+  b.writeBigUInt64LE(127n, 56);
+  b.writeBigUInt64LE(BigInt(Buffer.byteLength(payload)), 64);
+  b[99] = 4;
+  b[101] = max;
+  for (const [i, value] of area.entries()) b.writeInt32LE(Math.round(value * 1e7), 102 + 4 * i);
+  return Buffer.concat([b, Buffer.from(payload)]);
+}
 
 let root = "";
 const serveData = () => join(root, "serve/openwebmap/data");
 const tile = (name: string) => {
   const f = join(serveData(), "tiles", name);
-  return existsSync(f) ? readFileSync(f, "utf8").trim() : undefined;
+  if (!existsSync(f)) return;
+  const content = readFileSync(f);
+  return content.toString("utf8", name === "terrain.pmtiles" ? 127 : 0).trim();
 };
 const pmtilesCalls = () => {
   const f = join(root, "pmtiles.log");
@@ -68,6 +84,7 @@ cd "$HOME" && exec bash -c "$*"
     `echo "pmtiles $*" >>"${join(root, "pmtiles.log")}"
 case "$1 $*" in
   *--dry-run*) echo "Extract transferred 2.0 MB (overfetch 0.05) for an archive size of 2.0 MB" ;;
+  *mapterhorn*) cp "${join(root, "terrain.next")}" "$3" ;;
   extract*) echo "new from $2" >"$3" ;;
   convert*) echo "converted $(basename "$2")" >"$3" ;;
   show*) echo "version 4.4.0" ;;
@@ -76,10 +93,16 @@ esac
   );
   stub(join(bin, "curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
   stub(join(bin, "docker"), `echo "docker $*" >>"${join(root, "docker.log")}"`);
+  stub(join(bin, "node"), NODE_BUNDLES_ONCE);
   // The serve host gives live services priority. At nice 19 even the stub downloads can
   // starve on a busy test machine. Keep the command and its exit status at normal priority.
   stub(join(bin, "nice"), '[[ $1 == -n && $2 == 19 ]] || exit 1; shift 2; exec "$@"');
-  for (const f of ["basemap", "shields", "world-low", "terrain", "overlays"]) {
+  writeFileSync(join(serveData(), "tiles/terrain.pmtiles"), archive("old terrain"));
+  writeFileSync(
+    join(root, "terrain.next"),
+    archive("new from https://download.mapterhorn.com/planet.pmtiles"),
+  );
+  for (const f of ["basemap", "shields", "world-low", "overlays"]) {
     writeFileSync(join(serveData(), `tiles/${f}.pmtiles`), `old ${f}\n`);
   }
 });
@@ -101,7 +124,7 @@ function run(
           SSH: "fake-ssh",
           BUILD_DIR: join(root, "build"),
           DISK_MARGIN_GB: "0",
-          POLL_S: "1",
+          POLL_S: "0.1",
           ...env,
         },
         timeout: 60_000,
@@ -114,7 +137,100 @@ function run(
 const remoteBuild = (env: Record<string, string> = {}, phases: string[] = []) =>
   run("remote-build.sh", ["local", "serve-box", ...phases], { STEPS: "tiles terrain", ...env });
 
+// What the overlays step always writes, next to the optional junction cells.
+const OVERLAYS = [
+  "overlays.pmtiles",
+  "pois.pmtiles",
+  "boundaries.pmtiles",
+  "transit.pmtiles",
+  "junctions-cycling.json",
+  "junctions-hiking.json",
+  "carparks.json",
+  "hiking-routes.json",
+];
+
 describe("remote-build.sh, TILES_ON=serve", () => {
+  it.each(["0", "1"])(
+    "publishes the full junction files and complete, ordered cells (UPDATE_SERIAL=%s)",
+    async (UPDATE_SERIAL) => {
+      const env = { STEPS: "overlays", UPDATE_SERIAL };
+      const dir = join(root, "build/data/tiles");
+      for (const name of OVERLAYS) writeFileSync(join(dir, name), "complete");
+      // Just inside and outside 65 km north of the cell centre, then two equally near 7s.
+      const rows = [
+        [5.25, 52.83455, "12"],
+        [5.25, 52.83457, "23"],
+        [5.375, 52.25, "007"],
+        [5.125, 52.25, "7"],
+      ];
+      writeFileSync(join(dir, "junctions-cycling.json"), JSON.stringify(rows));
+      writeFileSync(join(dir, "junctions-hiking.json"), "[]");
+      execFileSync(process.execPath, [
+        join(SCRIPTS, "junction-tiles.ts"),
+        dir,
+        "5.25,52.25,5.5,52.25",
+      ]);
+      writeFileSync(join(dir, "junctions/unfinished.json.tmp"), "partial");
+      const r = await remoteBuild(env, ["fetch"]);
+      expect(r.code, r.out).toBe(0);
+      if (UPDATE_SERIAL === "1") {
+        expect(tile("overlays.pmtiles")).toBe("old overlays");
+        expect(tile("junctions/cycling-10-104.json")).toBeUndefined();
+        // a retry finds the cells in place
+        const swapped = await remoteBuild(env, ["swap", "swap"]);
+        expect(swapped.code, swapped.out).toBe(0);
+      }
+      expect(tile("junctions-cycling.json")).toBe(JSON.stringify(rows));
+      expect(tile("junctions-hiking.json")).toBe("[]");
+      expect(JSON.parse(tile("junctions/cycling-10-104.json") ?? "null")).toEqual({
+        tile: "cycling-10-104",
+        radiusM: 65_000,
+        junctions: [rows[0], rows[2], rows[3]],
+      });
+      expect(JSON.parse(tile("junctions/hiking-11-104.json") ?? "null")?.junctions).toEqual([]);
+      expect(tile("junctions/unfinished.json.tmp")).toBeUndefined();
+
+      // the next build has no cells: the served ones, now older than the full files, go
+      rmSync(join(dir, "junctions"), { recursive: true });
+      const next = JSON.stringify([...rows, [5.3, 52.3, "31"]]);
+      writeFileSync(join(dir, "junctions-cycling.json"), next);
+      writeFileSync(join(dir, "junctions-hiking.json"), "[]");
+      // a day later: rsync takes a file of the same size and second for the same file
+      for (const f of ["junctions-cycling.json", "junctions-hiking.json"]) {
+        daysAgo(join(dir, f), -1);
+      }
+      const without = await remoteBuild(env, ["fetch", "swap"]);
+      expect(without.code, without.out).toBe(0);
+      expect(tile("junctions-cycling.json")).toBe(next);
+      expect(readdirSync(join(serveData(), "tiles/junctions"))).toEqual([]);
+    },
+  );
+
+  it.each(["0", "1"])(
+    "publishes the zones' Brotli copy, but never keeps one of other zones (UPDATE_SERIAL=%s)",
+    async (UPDATE_SERIAL) => {
+      const env = { STEPS: "download", UPDATE_SERIAL };
+      const dir = join(root, "build/data/tiles");
+      writeFileSync(join(dir, "lez.geojson"), "zones");
+      writeFileSync(join(dir, "lez.geojson.br"), "copy");
+      const r = await remoteBuild(env, ["fetch", "swap"]);
+      expect(r.code, r.out).toBe(0);
+      expect([tile("lez.geojson"), tile("lez.geojson.br")]).toEqual(["zones", "copy"]);
+
+      // the copy of an upload that never went live
+      writeFileSync(join(dir, "lez.geojson.br"), "abandoned");
+      if (UPDATE_SERIAL === "1") expect((await remoteBuild(env, ["fetch"])).code).toBe(0);
+
+      // a build host without the copy, its zones older than the served ones: rsync replaces them
+      rmSync(join(dir, "lez.geojson.br"));
+      writeFileSync(join(dir, "lez.geojson"), "other zones");
+      daysAgo(join(dir, "lez.geojson"), 10);
+      const without = await remoteBuild(env, ["fetch", "swap"]);
+      expect(without.code, without.out).toBe(0);
+      expect([tile("lez.geojson"), tile("lez.geojson.br")]).toEqual(["other zones", undefined]);
+    },
+  );
+
   it("downloads the basemap, world overview and terrain on the serve host and renames them in", async () => {
     daysAgo(join(serveData(), "tiles/terrain.pmtiles"), 100);
     // a request that is being served keeps its file: a rename, not an overwrite
@@ -171,6 +287,40 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("terrain.pmtiles")).toBe("old terrain");
   });
 
+  it("replaces fresh terrain when the region grew, even if an old stage exists", async () => {
+    const smaller = archive("before expansion", [2.5, 47.2, 15.1, 55.1]);
+    writeFileSync(join(serveData(), "tiles/terrain.pmtiles"), smaller);
+    const args = { STEPS: "terrain" };
+    const first = await remoteBuild(args, ["tiles"]);
+    expect(first.code, first.out).toBe(0);
+    expect(pmtilesCalls()).toContain("mapterhorn");
+    writeFileSync(join(serveData(), "tiles/.next/terrain.pmtiles"), smaller);
+    writeFileSync(join(root, "pmtiles.log"), "");
+    const again = await remoteBuild(args, ["tiles", "swap"]);
+    expect(again.code, again.out).toBe(0);
+    expect(pmtilesCalls()).toContain("mapterhorn");
+    expect(tile("terrain.pmtiles")).toMatch(/^new from/);
+  });
+
+  it("keeps the previous file if an extract lacks detail or is truncated", async () => {
+    const live = join(serveData(), "tiles/terrain.pmtiles");
+    const previous = archive("z11", bounds, 11);
+    writeFileSync(live, previous);
+    writeFileSync(join(root, "terrain.next"), archive("cut off").subarray(0, 128));
+    const env = { OWM_DATA: serveData() };
+    const invalid = await run("download-terrain.sh", [], env);
+    expect(invalid.code).not.toBe(0);
+    expect(invalid.out).toContain("truncated");
+    expect(readFileSync(live)).toEqual(previous);
+    writeFileSync(join(root, "terrain.next"), archive("z12"));
+    const valid = await run("download-terrain.sh", [], env);
+    expect(valid.code, valid.out).toBe(0);
+    expect(tile("terrain.pmtiles")).toBe("z12");
+    writeFileSync(join(root, "pmtiles.log"), "");
+    expect((await run("download-terrain.sh", [], env)).code).toBe(0);
+    expect(pmtilesCalls()).toBe("");
+  });
+
   it("swaps only its own stage in, and a second swap is a no-op", async () => {
     expect((await remoteBuild({}, ["tiles"])).code).toBe(0);
     const foreign = await remoteBuild({ STEPS: "tiles" }, ["swap"]);
@@ -224,14 +374,85 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(existsSync(join(serveData(), "tiles/.next"))).toBe(false);
   });
 
+  it("installs pmtiles for overlays on a fresh builder with tiles downloaded elsewhere", async () => {
+    const data = join(root, "build/data");
+    const tool = join(data, "bin/pmtiles");
+    mkdirSync(join(data, "osm"));
+    writeFileSync(join(data, "osm/admin-boundaries.osm.pbf"), "boundaries");
+    stub(join(root, "pmtiles"), "echo ready");
+    stub(
+      join(root, "bin/curl"),
+      `[[ "$*" == *"/go-pmtiles_"* ]] || exit 1
+tar -cz - -C "${root}" pmtiles
+exit "$CURL_EXIT"`,
+    );
+    // Stop before filtering the extract. The converter must be ready by then.
+    stub(join(root, "bin/docker"), `[[ "$("${tool}")" == ready ]] && exit 42; exit 1`);
+    const build = (status: string) =>
+      run("build-overlays.sh", [], { OWM_DATA: data, CURL_EXIT: status });
+    expect((await build("22")).code).not.toBe(0);
+    expect(existsSync(tool)).toBe(false);
+    expect((await build("0")).code).toBe(42);
+    expect((await build("22")).code).toBe(42);
+    expect(readdirSync(join(data, "bin"))).toEqual(["pmtiles"]);
+    expect(readdirSync(join(data, "tiles"))).toEqual([]);
+  });
+
+  it("aborts a resumed upload with missing or empty archives before touching the old region", async () => {
+    const src = join(root, "build/data/tiles");
+    const sent = join(root, "uploaded");
+    stub(join(root, "bin/rsync"), `touch "${sent}"`);
+    for (const name of OVERLAYS) {
+      if (name !== "pois.pmtiles") writeFileSync(join(src, name), "complete");
+    }
+    const upload = () => remoteBuild({ STEPS: "overlays" }, ["fetch"]);
+    for (const missing of [true, false]) {
+      if (!missing) writeFileSync(join(src, "pois.pmtiles"), "");
+      const result = await upload();
+      expect(result.code, result.out).not.toBe(0);
+      expect(result.out).toContain("pois.pmtiles");
+      expect(existsSync(sent)).toBe(false);
+    }
+    writeFileSync(join(src, "pois.pmtiles"), "complete");
+    expect((await upload()).code).toBe(0);
+    expect(existsSync(sent)).toBe(true);
+  });
+
   it("TILES_ON=build: no tiles phase, the fetch brings the build host's basemap as before", async () => {
     const r = await remoteBuild({ TILES_ON: "build", DRY_RUN: "1" });
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("tiles: nothing for the serve host to download");
     expect(r.out).toContain("--include=basemap.pmtiles");
+    expect(r.out).toContain("--include=terrain.pmtiles");
+    expect(r.out).not.toContain("--include=overlays.pmtiles");
+    expect(r.out).not.toContain("--include=lez.geojson");
     expect(r.out).toContain("STEPS: tiles terrain");
     // and a stage left by an earlier TILES_ON=serve run is not swapped over the fetched files
     expect(r.out).not.toContain("staged-tiles");
+  });
+
+  it("holds serial uploads for swap and distinguishes a missing file from a completed rename", async () => {
+    const env = { UPDATE_SERIAL: "1", TILES_ON: "build", STEPS: "terrain" };
+    const name = "terrain.pmtiles";
+    writeFileSync(join(root, "build/data/tiles", name), archive("uploaded"));
+    stub(
+      join(root, "bin/rsync"),
+      `set -eu
+dest=\${!#}
+cp "${root}/build/data/tiles/${name}" "\${dest#*:}"`,
+    );
+    const fetched = await remoteBuild(env, ["fetch"]);
+    expect(fetched.code, fetched.out).toBe(0);
+    expect(tile(name)).toBe("old terrain");
+    const stage = join(serveData(), "tiles/.upload", name);
+    rmSync(stage);
+    const missing = await remoteBuild(env, ["swap"]);
+    expect(missing.code).not.toBe(0);
+    expect(missing.out).toContain("missing or changed staged tile");
+    expect(tile(name)).toBe("old terrain");
+    const retry = await remoteBuild(env, ["fetch", "swap", "swap"]);
+    expect(retry.code, retry.out).toBe(0);
+    expect(tile(name)).toBe("uploaded");
   });
 
   it("refuses TILES_REGION, which isn't sent to the serve host", async () => {

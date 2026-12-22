@@ -35,6 +35,11 @@ export const config = {
   maxDirectS: Number(env("TRANSIT_MAX_DIRECT_S", "7200")),
   /** GBFS feed list written by scripts/data/import-transit.sh; empty = no sharing. */
   gbfsFeeds: env("TRANSIT_GBFS_FEEDS_FILE", resolve(repoRoot, "data/transit/live/gbfs-feeds.json")),
+  stationExits: env(
+    "TRANSIT_STATION_EXITS_FILE",
+    resolve(repoRoot, "data/transit/live/station-exits.json"),
+  ),
+  occupancy: env("TRANSIT_OCCUPANCY_FILE", resolve(repoRoot, "data/transit/live/occupancy.sqlite")),
   /** Park-and-ride and hiking car parks written by scripts/data/build-overlays.sh. */
   carParks: env("TRANSIT_CARPARKS_FILE", resolve(repoRoot, "data/tiles/carparks.json")),
   /** The waymarked hiking routes written by scripts/data/build-overlays.sh (hikes.ts). */

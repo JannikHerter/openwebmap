@@ -1,7 +1,8 @@
 import type { FeatureCollection } from "geojson";
 import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useMemo, useState } from "react";
-import { formatDistance, formatDuration } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import { formatDuration } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
@@ -86,6 +87,7 @@ function useStagesLayer(stages: Stage[], active: number | undefined) {
  * route picked on the map (GLOSSARY.md: Stage; #179).
  */
 export function HikesPanel() {
+  const { formatDistance } = useDistances();
   const { hikes, transitTime } = useAppState();
   const dispatch = useDispatch();
   const route = hikes?.route;

@@ -89,12 +89,15 @@ export function ScrollRow({ className, children }: { className: string; children
  */
 export function CategoryChips({
   onSelect,
+  onReach,
   selected,
   extra,
   leading,
   label,
 }: {
   onSelect: (category: CategoryId) => void;
+  /** The pointer or focus is on a chip: a tap may follow. */
+  onReach?: () => void;
   selected?: CategoryId[];
   /** Chips after / before the categories (e.g. traffic, "open now" filter). */
   extra?: ReactNode;
@@ -114,6 +117,8 @@ export function CategoryChips({
               type="button"
               className={`chip-button${active ? " active" : ""}`}
               {...(selected ? { "aria-pressed": active } : {})}
+              onPointerEnter={onReach}
+              onFocus={onReach}
               onClick={() => onSelect(c.id)}
             >
               <Icon name={c.icon} size={16} /> {t(c.label)}

@@ -41,7 +41,6 @@ TRANSIT_RT_FEEDS=(
 # (CC0), esel.ac (CC BY 4.0), JCDecaux Villo/Vel'OH (Licence Ouverte). Left out: Lime (own
 # terms), Dott, Zeus and De Lijn's Blue-bike (no licence stated).
 TRANSIT_GBFS_FEEDS=(
-  "regioradstuttgart|https://api.mobidata-bw.de/sharing/gbfs/v3/regiorad_stuttgart/gbfs|DL-DE-BY-2.0|MobiData BW"
   "callabike|https://api.mobidata-bw.de/sharing/gbfs/v3/callabike/gbfs|DL-DE-BY-2.0|MobiData BW"
   "kvv-nextbike|https://api.mobidata-bw.de/sharing/gbfs/v3/nextbike_fg/gbfs|DL-DE-BY-2.0|MobiData BW"
   "frelofreiburg|https://api.mobidata-bw.de/sharing/gbfs/v3/nextbike_df/gbfs|DL-DE-BY-2.0|MobiData BW"
@@ -65,15 +64,12 @@ TRANSIT_GBFS_FEEDS=(
   "flinkster|https://api.mobidata-bw.de/sharing/gbfs/v3/flinkster_carsharing/gbfs|DL-DE-BY-2.0|MobiData BW"
   "fordcarsharingautohausalbert|https://api.mobidata-bw.de/sharing/gbfs/v3/ford_carsharing_autohausalbert/gbfs|DL-DE-BY-2.0|MobiData BW"
   "fordcarsharingautohausbaur|https://api.mobidata-bw.de/sharing/gbfs/v3/ford_carsharing_autohausbaur/gbfs|DL-DE-BY-2.0|MobiData BW"
-  "fordcarsharingautohausbölz|https://api.mobidata-bw.de/sharing/gbfs/v3/ford_carsharing_autohausboelz/gbfs|DL-DE-BY-2.0|MobiData BW"
   "einfachunterwegs|https://api.mobidata-bw.de/sharing/gbfs/v3/einfach_unterwegs/gbfs|DL-DE-BY-2.0|MobiData BW"
   "seefahrer|https://api.mobidata-bw.de/sharing/gbfs/v3/seefahrer_ecarsharing/gbfs|DL-DE-BY-2.0|MobiData BW"
   "stadtwerkewertheim|https://api.mobidata-bw.de/sharing/gbfs/v3/stadtwerke_wertheim/gbfs|DL-DE-BY-2.0|MobiData BW"
   "hertlein|https://api.mobidata-bw.de/sharing/gbfs/v3/hertlein_carsharing/gbfs|DL-DE-BY-2.0|MobiData BW"
   "laratogo|https://api.mobidata-bw.de/sharing/gbfs/v3/lara_to_go/gbfs|DL-DE-BY-2.0|MobiData BW"
   "car-ship|https://api.mobidata-bw.de/sharing/gbfs/v3/car_ship/gbfs|DL-DE-BY-2.0|MobiData BW"
-  "stella|https://api.mobidata-bw.de/sharing/gbfs/v3/stella/gbfs|DL-DE-BY-2.0|MobiData BW"
-  "frank-e|https://api.mobidata-bw.de/sharing/gbfs/v3/freibe/gbfs|DL-DE-BY-2.0|MobiData BW"
   "dottheidelberg|https://api.mobidata-bw.de/sharing/gbfs/v3/dott_heidelberg/gbfs|DL-DE-BY-2.0|MobiData BW"
   "dottheilbronn|https://api.mobidata-bw.de/sharing/gbfs/v3/dott_heilbronn/gbfs|DL-DE-BY-2.0|MobiData BW"
   "dottstuttgart|https://api.mobidata-bw.de/sharing/gbfs/v3/dott_stuttgart/gbfs|DL-DE-BY-2.0|MobiData BW"

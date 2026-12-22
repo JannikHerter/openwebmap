@@ -18,12 +18,20 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.brotli.BrotliInterceptor
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
+import org.openwebmap.app.core.api.SlowSearch
+import org.openwebmap.app.core.offline.AreaRange
+import org.openwebmap.app.core.offline.AreaRanges
+import org.openwebmap.app.core.offline.RangeRefused
 import org.openwebmap.app.map.ArchiveVersions
 import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
@@ -145,11 +153,16 @@ internal class RequestServer(val url: String) : AbstractCoroutineContextElement(
     companion object Key : CoroutineContext.Key<RequestServer>
 }
 
+/** A Wi-Fi-only region file must use this network, even on a connection retry. */
+internal data class DownloadNetwork(val network: android.net.Network) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<DownloadNetwork>
+}
+
 /**
  * Requests to the configured server. Every request has a deadline, so a hanging backend shows
  * an error with "Try again" instead of a spinner forever (the web app's 15 s).
  */
-class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
+class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRanges {
     private val client = OkHttpClient.Builder()
         .callTimeout(15, TimeUnit.SECONDS)
         // the gateway is one origin: a redirect elsewhere is not ours to follow
@@ -162,6 +175,22 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
     private val foreground by lazy {
         client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
+
+    // For the zones file: the server has a Brotli copy, half the size of gzip. Not for every
+    // request: the interceptor also asks for compression of a Range, which must stay byte-exact.
+    private val brotli by lazy { client.newBuilder().addInterceptor(BrotliInterceptor).build() }
+
+    // A held GET shouldn't take a slot from other calls. The relay can wait 12 s,
+    // longer than OkHttp's default 10 s read timeout. Keep the 15 s call deadline.
+    private val liveViewer by lazy {
+        client.newBuilder().dispatcher(okhttp3.Dispatcher()).readTimeout(15, TimeUnit.SECONDS).build()
+    }
+
+    // Leave room for all route probes and up to two labels. Don't spend their timeouts waiting
+    // behind the primary comparison or label when other requests already occupy the remaining slots.
+    override fun canOverlapAlternatives(probes: Int): Boolean =
+        foreground.dispatcher.run { runningCallsCount() + probes <= maxRequestsPerHost } &&
+            client.dispatcher.run { runningCallsCount() + 2 <= maxRequestsPerHost }
 
     private suspend fun checkServer(base: String) {
         val context = currentCoroutineContext()
@@ -189,27 +218,34 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
             // Only the selected card. A list can request dozens of brief thumbnails.
             "/api/places/v1/media" -> if (query.any { it.first == "brief" }) client else foreground
             "/api/transit/v6/plan" -> planClient
-            else -> client
+            else -> if (path.startsWith("/api/places/v1/live/")) liveViewer else client
         }
         val request = Request.Builder().url(url(path, query, server)).header("Accept", "application/json")
         if (preferAsync) request.header("Prefer", "respond-async")
         return execute(request.build(), via)
     }
 
-    override suspend fun postJson(path: String, body: String): HttpResponse =
-        execute(
-            Request.Builder().url(url(path, emptyList()))
-                .post(body.toRequestBody("application/json".toMediaType()))
-                .build(),
-            if (path == "/api/route/route" || path == "/api/route/optimized_route") foreground else client,
-        )
+    override suspend fun postJson(path: String, body: String): HttpResponse {
+        val request = Request.Builder().url(url(path, emptyList())).post(body.toRequestBody("application/json".toMediaType()))
+        // the gateway's queue for these (infra/caddy/Caddyfile); an older one ignores the header
+        currentCoroutineContext()[BackgroundSearch]?.let { request.header("X-Owm-Lane", it.lane) }
+        return execute(request.build(), clientFor(path))
+    }
+
+    /** The client a POST to `path` goes through: its slots and its deadlines. */
+    internal suspend fun clientFor(path: String): OkHttpClient = when {
+        currentCoroutineContext()[BackgroundSearch] != null -> backgroundSearches
+        path == "/api/route/route" && currentCoroutineContext()[SlowSearch] != null -> slowSearches
+        path == "/api/route/route" || path == "/api/route/optimized_route" -> foreground
+        else -> client
+    }
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
         val builder = Request.Builder().url(url(path, emptyList(), server ?: baseUrl())).header("Accept", "application/json")
             .method(method, body?.toRequestBody("application/json".toMediaType()))
         // (never in a log or an error: it is what lets one write and end a share)
         if (bearer != null) builder.header("Authorization", "Bearer $bearer")
-        return execute(builder.build())
+        return execute(builder.build(), if (path == "/tiles/lez.geojson") brotli else client)
     }
 
     override suspend fun postJsonToServer(path: String, body: String, server: String): HttpResponse =
@@ -306,7 +342,16 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
 
     /** Runs a transfer of `request` on the IO threads; stopping the download ends the transfer at once. */
     private suspend fun transferring(request: Request, transfer: (Call) -> Boolean): Boolean = coroutineScope {
-        val call = downloads.newCall(request)
+        // A pooled connection may still be on mobile data after the default changed to Wi-Fi.
+        val network = coroutineContext[DownloadNetwork]?.network
+        val client = if (network == null) downloads else downloads.newBuilder()
+            .connectionPool(okhttp3.ConnectionPool(0, 1, TimeUnit.SECONDS))
+            .socketFactory(network.socketFactory)
+            .dns(object : okhttp3.Dns {
+                override fun lookup(hostname: String) = network.getAllByName(hostname).toList()
+            })
+            .build()
+        val call = client.newCall(request)
         // stopping the download ends the transfer at once (its blocking read fails); this
         // function still only returns when the file below is closed
         val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
@@ -352,6 +397,50 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
             .apply { if (at.packed > 0) header("Range", "bytes=${at.packed}-") }
             .build()
         return transferring(request) { unpack(it, to, note, at, whole, onProgress) }
+    }
+
+    /** A gap in an offline file. Never accept a whole-file fallback for a partial range:
+     * those bytes may be well beyond what was offered on mobile data. */
+    override suspend fun downloadRange(
+        path: String,
+        server: String,
+        range: AreaRange,
+        out: OutputStream,
+        onMember: (Long, Long) -> Unit,
+    ): Boolean {
+        val url = offlineUrl(path, server) ?: return false
+        val partial = range.start > 0 || range.end != range.total
+        val request = Request.Builder().url(url.newBuilder().addQueryParameter("layout", "1").build())
+            .header("Accept-Encoding", "identity")
+            .apply { if (partial) header("Range", "bytes=${range.start}-${range.end - 1}") }
+            .build()
+        return transferring(request) { call ->
+            try {
+                call.execute().use { response ->
+                    if (response.code >= 500 || server != baseUrl()) return@use false
+                    if (response.header("X-Corridor-Layout") != range.tag) throw RangeRefused()
+                    if (partial) {
+                        val expected = ContentRange(range.start, range.end - 1, range.total)
+                        if (response.code != 206 || contentRange(response.header("Content-Range")) != expected) throw RangeRefused()
+                    } else if (response.code != 200) throw RangeRefused()
+                    val body = response.body ?: throw RangeRefused()
+                    if (body.contentLength() != range.end - range.start ||
+                        !response.header("Content-Encoding", "identity").equals("identity", true)
+                    ) throw RangeRefused()
+                    val input = body.byteStream()
+                    if (!range.packed) return@use input.copyTo(out, 256 * 1024) == range.end - range.start
+                    val from = Unpacked(range.startBytes, range.start)
+                    val end = Unpacked(range.endBytes, range.end)
+                    unpackMembers(input, out, from, end, onMember = { onMember(it.bytes, it.packed) }) == end
+                }
+            } catch (_: BadPack) {
+                throw RangeRefused()
+            } catch (e: RangeRefused) {
+                throw e
+            } catch (_: IOException) {
+                false
+            }
+        }
     }
 
     /** Not the file the list named (another size): nothing of it is kept, the next try starts anew. */
@@ -454,6 +543,17 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
     }
 
     /**
+     * For a far ride or walk ([SlowSearch]): the router sends nothing until it has the whole
+     * answer. The others' 15 s for the call, and OkHttp's 10 s for a read (the wait for the
+     * answer's first byte), would give up on routes the server finds. With slots of their own:
+     * a far ride must not keep a search or a place card waiting that long.
+     */
+    private val slowSearches by lazy {
+        client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 })
+            .callTimeout(SLOW_SEARCH_TIMEOUT_MS, TimeUnit.MILLISECONDS).readTimeout(SLOW_SEARCH_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+    }
+
+    /**
      * For public transport plans: the transit service finds the walks first, then MOTIS has 20 s
      * of its own, then the walks are checked for steps. The others' 15 s for the call (and
      * OkHttp's 10 s for a read, the wait for the answer's first byte among them) would give up
@@ -461,6 +561,11 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads {
      */
     private val planClient by lazy {
         foreground.newBuilder().callTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).build()
+    }
+
+    /** With slots of their own: waiting for the gateway, they must not keep an opened route, near or far, from being asked. */
+    private val backgroundSearches by lazy {
+        slowSearches.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
 
     private suspend fun execute(request: Request, via: OkHttpClient = client): HttpResponse = suspendCancellableCoroutine { cont ->

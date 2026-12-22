@@ -50,6 +50,7 @@ import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.data.ThemeChoice
+import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.update.AppUpdater
 import org.openwebmap.app.update.UpdateState
 
@@ -65,6 +66,10 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         SwitchRow(stringResource(R.string.layerSatellite), prefs.baseLayer == BaseLayer.SATELLITE) {
             vm.setBaseLayer(if (it) BaseLayer.SATELLITE else BaseLayer.MAP)
         }
+        SwitchRow(
+            stringResource(R.string.alwaysShowScale), prefs.alwaysShowScale, Modifier.testTag("alwaysShowScale"),
+            hint = stringResource(R.string.alwaysShowScaleHint), onChange = vm::setAlwaysShowScale,
+        )
 
         Row(
             Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = vm::openOffline).heightIn(min = 52.dp)
@@ -79,14 +84,49 @@ fun SettingsPanel(vm: AppViewModel, prefs: Prefs, requestLocation: () -> Unit = 
         }
 
         Title(stringResource(R.string.navigation))
-        SwitchRow(stringResource(R.string.voiceGuidance), !prefs.voiceMuted) { vm.setMuted(!it) }
+        VoiceMenu(prefs.voiceMode, vm::setVoiceMode) { label, open ->
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).heightIn(min = 52.dp)
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.voiceGuidance))
+                    Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                OwmIcon(R.drawable.ic_chevron_down, null, size = 20.dp)
+            }
+        }
+        SwitchRow(stringResource(R.string.navigationNorthUp), prefs.navigationNorthUp, onChange = vm::setNavigationNorthUp)
         SwitchRow(stringResource(R.string.simulation), prefs.simulate, hint = stringResource(R.string.simulationHint)) { vm.setSimulate(it) }
+
+        Title(stringResource(R.string.distanceUnits))
+        FlowRow(Modifier.selectableGroup()) {
+            for ((units, label) in listOf(
+                DistanceUnits.KILOMETRES to R.string.kilometres,
+                DistanceUnits.MILES to R.string.miles,
+            )) {
+                val selected = prefs.distanceUnits == units
+                Row(
+                    Modifier.selectable(selected, role = Role.RadioButton) { vm.setDistanceUnits(units) }
+                        .heightIn(min = 48.dp).padding(horizontal = 16.dp).testTag("distanceUnits:${units.name}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = selected, onClick = null)
+                    Text(stringResource(label), Modifier.padding(start = 12.dp))
+                }
+            }
+        }
 
         Title(stringResource(R.string.liveShare))
         LiveShareSettings(vm)
         Title(stringResource(R.string.timeline))
         TimelineSettings(vm, prefs, requestLocation)
         Title(stringResource(R.string.yourData))
+        SwitchRow(
+            stringResource(R.string.rememberRecent), prefs.rememberRecent,
+            hint = stringResource(R.string.rememberRecentHint), onChange = vm::setRememberRecent,
+        )
         DataSettings(vm)
 
         Title(stringResource(R.string.theme))

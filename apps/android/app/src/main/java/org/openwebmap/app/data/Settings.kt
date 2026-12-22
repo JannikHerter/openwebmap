@@ -2,6 +2,7 @@ package org.openwebmap.app.data
 
 import android.content.Context
 import org.openwebmap.app.core.nav.ParkedCar
+import org.openwebmap.app.core.nav.VoiceMode
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,9 +12,11 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.BuildConfig
+import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.text.DistanceUnits
 
 enum class ThemeChoice { SYSTEM, LIGHT, DARK }
 
@@ -31,11 +34,15 @@ data class Prefs(
     val deviceColors: Boolean = false,
     val baseLayer: BaseLayer = BaseLayer.MAP,
     val showTraffic: Boolean = true,
+    val alwaysShowScale: Boolean = false,
     /** The rain radar over the map (DWD). */
     val radar: Boolean = false,
     /** Relief, contour lines, routes, indoor maps and the year of the aerial photos. */
     val layers: MapLayers = MapLayers(),
     val voiceMuted: Boolean = false,
+    /** Remember what Android Auto's one-tap mute should restore. */
+    val alertsOnly: Boolean = false,
+    val distanceUnits: DistanceUnits = DistanceUnits.KILOMETRES,
     val mode: TravelMode = TravelMode.CAR,
     /** Directions by public transport (the fourth tab beside the three modes of the router). */
     val transit: Boolean = false,
@@ -43,15 +50,25 @@ data class Prefs(
     val wheelchair: Boolean = false,
     /** Public transport: local and regional transport only (no ICE, IC/EC, long-distance buses). */
     val regionalOnly: Boolean = false,
+    val fewerTransfers: Boolean = false,
     val routeOptions: RouteOptions = RouteOptions(),
+    /** For local estimates only. An electric range takes precedence. */
+    val carFuel: CarFuel = CarFuel.PETROL,
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
+    /** Follow the position from above with north at the top during guidance. */
+    val navigationNorthUp: Boolean = false,
     /** Maps and routes from the regions on the phone, also while there is a connection. */
     val offline: Boolean = false,
+    /** Region downloads and updates, automatic ones too. Areas around routes have their own consent prompt. */
+    val regionWifiOnly: Boolean = true,
+    /** Background updates of installed regions, opted into on this phone for this server. */
+    val autoUpdateRegions: Boolean = false,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
     /** Where the car was parked (the last car trip that arrived), until forgotten. */
     val parked: ParkedCar? = null,
+    val rememberRecent: Boolean = true,
     /** Record a timeline of where the phone was, on this phone only (off until switched on). */
     val timeline: Boolean = false,
     /** Ask about once a day whether a newer app is out (only builds with an update check: `AppUpdater`). */
@@ -59,6 +76,9 @@ data class Prefs(
 ) {
     /** The options a route is asked for with (the step-free setting included). */
     val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
+
+    val unmutedMode: VoiceMode get() = if (alertsOnly) VoiceMode.ALERTS_ONLY else VoiceMode.FULL
+    val voiceMode: VoiceMode get() = if (voiceMuted) VoiceMode.MUTED else unmutedMode
 }
 
 /**
@@ -149,27 +169,37 @@ class Settings(context: Context) {
             ?.let { runCatching { Json.decodeFromString<RouteOptions>(it) }.getOrNull() }
         val camera = store.getString("camera", null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }
             ?.takeIf { it.size == 3 }?.let { Triple(it[0], it[1], it[2]) }
+        val server = store.getString("serverUrl", null)?.let(::normalizeServerUrl)
+            // the build's default goes through the same check as what the user types
+            ?: normalizeServerUrl(BuildConfig.DEFAULT_SERVER_URL).orEmpty()
         return Prefs(
-            serverUrl = store.getString("serverUrl", null)?.let(::normalizeServerUrl)
-                // the build's default goes through the same check as what the user types
-                ?: normalizeServerUrl(BuildConfig.DEFAULT_SERVER_URL).orEmpty(),
+            serverUrl = server,
+            autoUpdateRegions = local.getString("regionUpdateServer", null) == server,
             theme = enumOr(store.getString("theme", null), ThemeChoice.SYSTEM),
             accent = enumOr(store.getString("accent", null), Accent.GREEN),
             deviceColors = store.getBoolean("deviceColors", false),
             baseLayer = enumOr(store.getString("baseLayer", null), BaseLayer.MAP),
             showTraffic = store.getBoolean("showTraffic", true),
+            alwaysShowScale = store.getBoolean("alwaysShowScale", false),
             radar = store.getBoolean("radar", false),
             layers = store.getString("mapLayers", null)?.let { runCatching { Json.decodeFromString<MapLayers>(it) }.getOrNull() }?.checked() ?: MapLayers(),
             voiceMuted = store.getBoolean("voiceMuted", false),
+            alertsOnly = store.getBoolean("alertsOnly", false),
+            distanceUnits = enumOr(store.getString("distanceUnits", null), DistanceUnits.KILOMETRES),
             mode = enumOr(store.getString("mode", null), TravelMode.CAR),
             transit = store.getBoolean("transit", false),
             wheelchair = store.getBoolean("wheelchair", false),
             regionalOnly = store.getBoolean("regionalOnly", false),
+            fewerTransfers = store.getBoolean("fewerTransfers", false),
             routeOptions = options ?: RouteOptions(),
+            carFuel = enumOr(store.getString("carFuel", null), CarFuel.PETROL),
             simulate = store.getBoolean("simulate", false),
+            navigationNorthUp = store.getBoolean("navigationNorthUp", false),
             offline = store.getBoolean("offline", false),
+            regionWifiOnly = store.getBoolean("regionWifiOnly", true),
             camera = camera,
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
+            rememberRecent = store.getBoolean("rememberRecent", true),
             timeline = local.getBoolean("timeline", false),
             updateCheck = local.getBoolean("updateCheck", true),
         )
@@ -179,7 +209,10 @@ class Settings(context: Context) {
         enumValues<T>().firstOrNull { it.name == name } ?: fallback
 
     fun update(change: (Prefs) -> Prefs) {
-        val before = _prefs.getAndUpdate(change)
+        val before = _prefs.getAndUpdate { old ->
+            val next = change(old)
+            if (next.serverUrl == old.serverUrl) next else next.copy(autoUpdateRegions = false)
+        }
         val p = _prefs.value
         if (before == p) return
         // The camera is persisted at every idle, including when following a drive. Avoid
@@ -195,21 +228,30 @@ class Settings(context: Context) {
             putBoolean("deviceColors", p.deviceColors)
             putString("baseLayer", p.baseLayer.name)
             putBoolean("showTraffic", p.showTraffic)
+            putBoolean("alwaysShowScale", p.alwaysShowScale)
             putBoolean("radar", p.radar)
             putString("mapLayers", Json.encodeToString(p.layers))
             putBoolean("voiceMuted", p.voiceMuted)
+            putBoolean("alertsOnly", p.alertsOnly)
+            putString("distanceUnits", p.distanceUnits.name)
             putString("mode", p.mode.name)
             putBoolean("transit", p.transit)
             putBoolean("wheelchair", p.wheelchair)
             putBoolean("regionalOnly", p.regionalOnly)
+            putBoolean("fewerTransfers", p.fewerTransfers)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
+            putString("carFuel", p.carFuel.name)
             putBoolean("simulate", p.simulate)
+            putBoolean("navigationNorthUp", p.navigationNorthUp)
             putBoolean("offline", p.offline)
+            putBoolean("regionWifiOnly", p.regionWifiOnly)
             putString("camera", p.cameraText())
             putString("parked", p.parked?.let { Json.encodeToString(it) })
+            putBoolean("rememberRecent", p.rememberRecent)
         }
         local.edit {
             putBoolean("timeline", p.timeline)
+            putString("regionUpdateServer", p.serverUrl.takeIf { p.autoUpdateRegions })
             putBoolean("updateCheck", p.updateCheck)
         }
     }

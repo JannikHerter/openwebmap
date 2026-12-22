@@ -65,6 +65,14 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a translated result keeps the name on the local sign`() {
+        val hit = ask("/api", "q" to "Petrosawodsk", "lang" to "en").first()
+        assertEquals("Petrosawodsk Monument", hit.s("name"))
+        assertEquals("Petrosawodsk-Denkmal", hit.s("local_name"))
+        assertFalse("local_name" in ask("/api", "q" to "Petrosawodsk", "lang" to "de").first())
+    }
+
+    @Test
     fun `finds an address with its house number`() {
         val hit = ask("/api", "q" to "Münzgasse 32", marktplatz, marktplatzLat).first()
         assertEquals("Münzgasse", hit.s("street"))
@@ -616,6 +624,24 @@ class OfflineSearchTest {
         assertEquals("Stiftskirche (Tübingen)", de.title)
         // another place, far away, is not this one
         assertEquals(null, region.findOsm("W29274390", 13.4, 52.5))
+    }
+
+    @Test
+    fun `a card preview reads one reverse cell without loading the region's records`() {
+        OfflineSearchDb(fixture).use { db ->
+            val queries = mutableListOf<String>()
+            val counted = object : IndexDb {
+                override fun <T> query(sql: String, args: Array<String>, row: (IndexRow) -> T): List<T> {
+                    queries += sql
+                    return db.query(sql, args, row)
+                }
+            }
+            val texts = counted.wikiInCell(9.056, 48.5201) { it.o == "W29274390" }
+            assertEquals("Stiftskirche (Tübingen)", texts["de"]?.title)
+            assertEquals(1, queries.count { "FROM rev " in it })
+            assertEquals(1, queries.count { "FROM doc " in it })
+            assertFalse(queries.any { "FROM rec" in it })
+        }
     }
 
     @Test

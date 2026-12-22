@@ -54,6 +54,13 @@ data class ExcludedSpot(val lon: Double, val lat: Double, val heading: Int? = nu
 /** At most this many routes in the list, Valhalla's own and ours (Valhalla: 1 + 2 alternates). */
 const val MAX_ROUTES = 3
 
+/** Compare final estimates without moving the traffic baseline off route zero (web: routeChoices). */
+fun List<Route>.fastestRouteIndex(): Int =
+    indices.minWith(compareBy({ this[it].timeS }, { this[it].lengthM }))
+
+fun List<Route>.shortestRouteIndex(): Int =
+    indices.minWith(compareBy({ this[it].lengthM }, { this[it].timeS }))
+
 /** Two route shapes this close run on the same road (both come from the same edges). */
 private const val SAME_ROAD_M = 20.0
 
@@ -444,14 +451,14 @@ fun pickAlternatives(listed: List<Route>, candidates: List<Route>, mode: TravelM
  * The same trip weighed another way, for bike and walking alternatives Valhalla didn't give
  * (Router.moreAlternatives; web: alternatives.ts `reweighed`): by bike along main roads (often
  * the quickest, "via B1" from Berlin to Potsdam) and on quiet ways only; on foot along
- * footpaths and parks, and along streets. Merged over the costing options of the bike or walk
+ * footpaths or sidewalks more strongly. Merged over the costing options of the bike or walk
  * chosen. Their times are comparable: these weigh the cost of a way, not the speed on it.
  */
 fun reweighed(mode: TravelMode): List<Map<String, Double>> = when (mode) {
     TravelMode.BIKE -> listOf(mapOf("use_roads" to 1.0), mapOf("use_roads" to 0.0))
     TravelMode.WALK -> listOf(
         mapOf("walkway_factor" to 0.6, "sidewalk_factor" to 0.6, "alley_factor" to 3.0),
-        mapOf("walkway_factor" to 1.5, "use_living_streets" to 0.2),
+        mapOf("sidewalk_factor" to 0.6),
     )
     TravelMode.CAR -> emptyList()
 }

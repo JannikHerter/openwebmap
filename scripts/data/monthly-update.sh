@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # The monthly data update of a serving box, run from your own machine
 # (docs/hosting.md#the-monthly-update):
-#   1. remote-build.sh local <serve-host>: overlays (with the Overture places OSM lacks) and
-#      the routing graph are built here and pushed to the box (~8 GB); meanwhile the box
+#   1. remote-build.sh local <serve-host>: overlays (with the Overture places and the church
+#      names OSM lacks) and the routing graph are built here and pushed to the box (~8 GB);
+#      meanwhile the box
 #      downloads the basemap, the world overview and the terrain itself (its tiles phase) and
 #      builds the search index from the Photon dumps (and the last run's Overture places) at
 #      low priority (its search phase, ~30 min, ≤ 6 GB). Then all are swapped in
@@ -10,8 +11,8 @@
 #      fails). TILES_ON=build / SEARCH_ON=build build those here and push them too (~25 GB
 #      with both), as before. The timetables are left to the box's daily refresh
 #      (install-transit-timer.sh).
-#   2. build-offline.sh on the box, detached: the Android app's offline regions from the new
-#      map, graph and search index, after their swap (1–3 h; log in
+#   2. build-offline.sh on the box, detached: this checkout's builder and list of regions
+#      with the box's new map, graph and search index, after their swap (1–3 h; log in
 #      data/logs/build-offline.log there)
 #
 #   scripts/data/monthly-update.sh owm@maps.example.org
@@ -19,12 +20,16 @@
 #
 # Interrupted (a reboot here)? Run it again: remote-build.sh picks up its detached jobs and
 # rsync resumes. After a finished build, `scripts/data/remote-build.sh local <serve-host>
-# fetch swap` continues at the upload, then `... offline` here.
+# fetch swap` continues at the upload, then `... offline` here. For a serial expansion,
+# resume after the build with `places search tiles fetch swap` and the same STEPS.
 #
-# Env: MIN_FREE_GB (the build's peak: 12, 18 with SEARCH_ON=build; stop the local stack if
+# Env: MIN_FREE_GB (the build's peak: 12, 18 with parallel SEARCH_ON=build; stop the local stack if
 #      short, docker compose -f infra/docker-compose.yml stop), STEPS (default: download tiles
-#      terrain overture search routing overlays), TILES_ON and SEARCH_ON (serve, the default, or
-#      build), FORCE=1 (everything downloaded again here, and the box's terrain, otherwise
+#      terrain overture worship search routing overlays), TILES_ON and SEARCH_ON (serve, the
+#      default, or build), UPDATE_SERIAL=1 (one job at a time, with this build's places and
+#      church names in search), SEARCH_KEEP_DUMPS=0 (release the serve host's new search
+#      downloads after import), BUILD_ENV='OSM_KEEP_EXTRACTS=0' (release new extracts after
+#      merging), FORCE=1 (everything downloaded again here, and the box's terrain, otherwise
 #      kept for 90 days; the box keeps what it downloaded in the last 7 days),
 #      SERVE_DIR (the box's checkout, default openwebmap), WIKI_USER_AGENT (how Wikimedia
 #      reaches the operator; default names https://<OWM_SITE> from the box's infra/.env),
@@ -36,7 +41,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SERVE=$1
 ONLY="${2:-}"
 SERVE_DIR="${SERVE_DIR:-openwebmap}"
-SSH=(ssh -o BatchMode=yes)
+read -r -a ssh_cmd <<<"${SSH:-ssh -o BatchMode=yes}"
 log() { echo "==> $(date +%H:%M:%S) $*"; }
 
 if [[ $ONLY != offline ]]; then
@@ -44,30 +49,63 @@ if [[ $ONLY != offline ]]; then
   free_gb=$(( $(awk '/MemAvailable/ {print $2}' /proc/meminfo) / 1024 / 1024 ))
   # the routing graph's build (~10–12 GB), with the search import next to it ~18 GB
   peak=12
-  [[ ${SEARCH_ON:-serve} == build ]] && peak=18
+  [[ ${SEARCH_ON:-serve} == build && ${UPDATE_SERIAL:-0} != 1 ]] && peak=18
   if (( free_gb < ${MIN_FREE_GB:-$peak} )) && [[ ${DRY_RUN:-0} != 1 ]]; then
     echo "only $free_gb GB of RAM free here; the build needs ~$peak GB. Close something, or stop" \
       "the local stack (docker compose -f infra/docker-compose.yml stop); MIN_FREE_GB=0 to try anyway" >&2
     exit 1
   fi
   log "step 1: build here, upload to $SERVE and swap in"
-  STEPS="${STEPS:-download tiles terrain overture search routing overlays}" \
+  STEPS="${STEPS:-download tiles terrain overture worship search routing overlays}" \
     "$ROOT/scripts/data/remote-build.sh" local "$SERVE"
 fi
 
 log "step 2: the offline regions, on $SERVE"
 ua=""
 [[ -n ${WIKI_USER_AGENT:-} ]] && ua="WIKI_USER_AGENT=$(printf '%q' "$WIKI_USER_AGENT")"
-run_box=("${SSH[@]}" "$SERVE")
-[[ ${DRY_RUN:-0} == 1 ]] && run_box=(echo "[dry-run] on $SERVE:")
-# shellcheck disable=SC2016 # expanded on the box
-"${run_box[@]}" "cd $(printf '%q' "$SERVE_DIR") && mkdir -p data/logs &&
-  if [ -e data/tiles/offline/.build.lock ] && ! flock -n data/tiles/offline/.build.lock true; then
-    echo 'build-offline.sh is already running there:'; tail -n 3 data/logs/build-offline.log; exit 0
-  fi
-  site=\$(sed -n 's/^OWM_SITE=//p' infra/.env | tail -n 1)
-  export WIKI_USER_AGENT=\"OpenWebMap offline-region-builder (https://\${site:-openwebmap})\"
-  $ua setsid nohup nice -n 10 scripts/data/build-offline.sh >data/logs/build-offline.log 2>&1 </dev/null &
-  echo started"
-echo "    follow: ${SSH[*]} $SERVE tail -f $SERVE_DIR/data/logs/build-offline.log"
-echo "    the app lists the new builds once each region is done (regions.json is written last)"
+# As with the tiles and search jobs, the serve host's checkout can predate
+# the expansion. Send only these files and leave its checkout untouched.
+files=(build-offline.sh offline-regions.tsv offline-virtual.py offline-wiki-texts.py pack-routing.py)
+sums="$(cd "$ROOT/scripts/data" && sha256sum "${files[@]}")"
+script="$(cat <<EOF
+set -e
+cd $(printf '%q' "$SERVE_DIR")
+mkdir -p data/logs data/jobs
+# Serialize launches that write this log. The worker inherits fd 8. Its own
+# .build.lock also covers swaps, so a busy .build.lock means it should wait.
+exec 8>>data/logs/build-offline.lock
+if ! flock -n 8; then
+  cat >/dev/null
+  echo 'an offline update is already running on the host. Check data/logs/build-offline.log and retry' >&2
+  exit 1
+fi
+dir=\$(mktemp -d data/jobs/offline.XXXXXXXX)
+trap 'rm -rf -- "\$dir"' EXIT
+# Keep the builder's checkout layout, with the host's data and image config.
+mkdir -p "\$dir/scripts/data"
+ln -s "\$PWD/data" "\$PWD/infra" "\$PWD/apps" "\$dir/"
+tar -xf - -C "\$dir/scripts/data"
+(cd "\$dir/scripts/data" && sha256sum --quiet -c - <<'OFFLINE_SUMS'
+$sums
+OFFLINE_SUMS
+)
+site=\$(sed -n 's/^OWM_SITE=//p' infra/.env | tail -n 1)
+export WIKI_USER_AGENT="OpenWebMap offline-region-builder (https://\${site:-openwebmap})"
+$ua setsid nohup nice -n 10 bash -c '
+  bash "\$1/scripts/data/build-offline.sh"
+  result=\$?
+  rm -r -- "\$1"
+  echo "build-offline.sh exited with \$result"
+  exit "\$result"
+' bash "\$dir" >data/logs/build-offline.log 2>&1 </dev/null &
+trap - EXIT
+echo started
+EOF
+)"
+if [[ ${DRY_RUN:-0} == 1 ]]; then
+  printf '[dry-run] send %s to %s and run:\n%s\n' "${files[*]}" "$SERVE" "$script"
+else
+  tar -C "$ROOT/scripts/data" -cf - "${files[@]}" | "${ssh_cmd[@]}" "$SERVE" "$script"
+fi
+echo "    follow: ${ssh_cmd[*]} $SERVE tail -f $SERVE_DIR/data/logs/build-offline.log"
+echo "    check the log for the exit status and the new regions.json"

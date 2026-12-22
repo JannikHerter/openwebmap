@@ -172,11 +172,10 @@ memory after a job releases its slot.
   headless. T3 Code's device hub takes extra emulator arguments from
   `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu host"` in T3 Code's environment; a later `-gpu`
   wins over its `-gpu auto`. Close the emulators you started when you're done.
-- **The web e2e tests** use the GPU by themselves where there is one (`/dev/dri/renderD128`,
-  not on CI; `OWM_E2E_GPU=1|0` forces it), and run 3 browsers at a time locally
-  (`OWM_E2E_WORKERS`; CI: Playwright's default). A whole run (desktop + mobile) took 11 of
-  12 cores for 6.3 min with SwiftShader and 6 browsers, 9.5 cores for 4 min with the GPU and
-  6, 7 cores for 4.8 min with the GPU and 3.
+- **The web e2e tests** run 3 browsers at a time locally (`OWM_E2E_WORKERS`; CI: Playwright's
+  default). Most don't draw the map ([below](#the-map-in-the-e2e-tests)). Those that do use the
+  GPU by themselves where there is one (`/dev/dri/renderD128`, not on CI; `OWM_E2E_GPU=1|0`
+  forces it).
 - **Heavy jobs share a queue across worktrees.** Run web tests directly. On Linux
   with 12–16 GiB and a systemd user manager enforcing cgroup v2 limits, two bounded
   jobs can overlap. Each reserves up to 4 GiB and four CPUs. Android, Docker and
@@ -282,30 +281,32 @@ memory after a job releases its slot.
 
   For scripted emulator tests take the slot before booting and shut down your emulator
   before releasing it. `light-avd.sh` above does both (choose a free even port).
+  `emulator-test.sh phone|tablet` takes its slot itself and creates the emulator CI uses.
   `connected-test.sh` targets an already running device. Inside a slot, `test:e2e`,
-  `connected-test.sh` and other `heavy-lock.sh` calls run at once (`OWM_HEAVY_LOCKED=1`).
+  `connected-test.sh`, `emulator-test.sh` and other `heavy-lock.sh` calls run at once (`OWM_HEAVY_LOCKED=1`).
   Light checks need no slot, run them while you work (measured
   2026-12-09, CPU time): `pnpm lint` 2 s, Biome on a few files, one Vitest file
   (`pnpm exec vitest run <file>`) 1 s, `pnpm typecheck` 7 s, even the whole `pnpm check`
-  (~45 s, about one core: most of `pnpm test` is tests that wait). Compare an e2e run: 7–9.5
-  cores for 4–5 min.
+  (~45 s, about one core: most of `pnpm test` is tests that wait).
 - Run [Android core tests](android.md#core-tests-without-gradle) directly with
   `apps/android/scripts/core-test.sh`. A cached jar skips the queue. On a cache miss the
   script takes an Android slot automatically. Different worktrees can each need a Kotlin
   compiler with over 1 GiB of resident memory, even for a single test.
 - **Leave to CI what CI runs.** `./gradlew :app:lintDebug :app:testDebugUnitTest
-  :app:assembleDebug` is CI's `android` job, on every PR: push (a draft PR when the change
+  :app:assembleDebug` is CI's `android` job, on every PR that changes the app: push (a draft PR when the change
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
-- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 8
-  runners) when the web app changes, with this commit's app and openwebmap.org as its
+- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 3
+  runners) when the web app changes, on a pull request once it is labelled
+  `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
   backend: the stack's data don't fit a hosted runner. Here run only the specs your change
   touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
   its `web-e2e-report` artifact is the HTML report with a trace of every failure
   (`playwright show-report <unzipped folder>`). A test that needs a backend change of the
   same PR fails there until the change is deployed (on main too): run that one here against
   the local stack. The job isn't required; only the required jobs decide whether main is red.
+  Most of its tests don't draw the map ([below](#the-map-in-the-e2e-tests)).
 - **Run data experiments remotely.** For a development graph, push your branch and run
   `gh workflow run dev-routing.yml --ref "$(git branch --show-current)" -f country=luxembourg`.
   The workflow offers five single-country extracts with a fallback mirror. It builds without elevation, checks
@@ -359,6 +360,12 @@ of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs
 branch merged with main as it was at the push: a push while main is red goes red too, but a
 pull request that passed earlier stays mergeable.
 
+A newer push to a pull request cancels the older push's runs, waiting or running. That doesn't
+block the merge: the required jobs count on the newest commit, which gets runs of its own. Don't
+re-run an older commit's run: it cancels the newest one's if that is still going. If that
+happened, `gh run rerun <id>` the newest commit's run. On main every push gets a CI run that
+finishes.
+
 The branch doesn't have to be up to date with main. With ~40 merges a day that would mean an
 update and another CI run for most pull requests, often several. So two pull requests that
 each pass against an older main can still break it together (#40 and #55 broke `pnpm check`,
@@ -372,8 +379,67 @@ each pass against an older main can still break it together (#40 and #55 broke `
 Never `--admin`. Renaming or removing one of the four jobs needs the ruleset changed with
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
-for that reason: they run only when `apps/android` or their workflow changes. A merge queue would test each combination without these rules, but GitHub offers
+for that reason: they run only when `apps/android` or their workflow changes, and like the web
+e2e suite only with the `ready-to-merge` label. Wait for both before you merge. A merge queue would test each combination without these rules, but GitHub offers
 it only to repositories owned by an organisation.
+
+### CI runners
+
+GitHub runs at most 20 of the account's jobs at once (its Free plan;
+[40 with Pro](https://docs.github.com/en/actions/reference/limits)). The minutes are free, the
+places are not: jobs start in the order they came, so an advisory job makes other pull
+requests' required ones wait. On 2026-12-20 a push to a pull request for the web app and
+`core/` took ~113 runner minutes in 19 jobs, and the required jobs were done after 5.6 hours
+(median; four days before 18 minutes). Hence:
+
+- **The speed jobs** (`web-perf`, `android-perf`) run on a pull request with the `perf` label
+  only. Set it when the change could make something slower or is meant to make it faster:
+  `gh pr edit <n> --add-label perf`.
+- **The UI tests** (`web-e2e`, `android-ui`) run on a pull request with the `ready-to-merge`
+  label only: when it is set, and on every push after that. Set it when the change is finished
+  and reviewed (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
+  They were three quarters of the runner minutes, mostly for commits that were replaced before
+  the merge: from 2026-12-18 to 12-22 the merged pull requests had 134 complete web runs where
+  84 were enough, and 209 Android runs instead of 80.
+- **The Android UI tests on an emulator** (what needs a real map, keyboard or device; the rest
+  runs on the JVM in the `android` job, at a phone's and a tablet's width:
+  [android.md](android.md#where-a-ui-test-runs)) run on the phone in a pull request, on phone
+  and tablet on main. When your change is about the map on a wide screen, run both before merging:
+  `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
+  merge, the fix is yours.
+- **`check`** runs on an arm64 runner, free for public repositories like the x64 ones. Its 4
+  cores are real ones, the x64 runners' are two cores with two threads each (`lscpu`): the same
+  steps took 61, 64 and 66 s there, on x64 81, 90 and 96 s (2026-12-22). A tool it downloads
+  has to exist for arm64 (`scripts/ci/install-test-tools.sh`). `images` and `android` stay on
+  x64: the server is x64, and Android's build tools have no arm64 version for Linux.
+- **`images`** waits for no other job on a pull request, and builds only the images whose
+  inputs it changes (what their Dockerfile copies, read from it). On main `publish-images`
+  builds, checks and pushes all of them after `check` and `geocoder` passed. Both reuse the
+  layers main's last run left in the registry (`<service>:buildcache`,
+  `scripts/ci/build-images.sh`), so unchanged steps, compiling the geocoder's dependencies
+  above all, don't run again. The packages an image installs with `apt-get` are therefore as
+  old as its base image or Dockerfile: a new one of either installs them anew. To build
+  everything from nothing, delete the `buildcache` tags.
+- **`geocoder`, `android` and `images`** end within seconds on a pull request into main that
+  changes nothing they check: they are required, so they always start. `geocoder` and `android`
+  list their paths in `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a
+  file outside them, add it there. On main all of them do their work, so a path missing from a list shows up there.
+- **`android`** continues main's newest build on a pull request (`app/build` from the cache,
+  ~95 MB) and redoes only what the change needs. The unit tests always all run. Main doesn't
+  continue an older build and saves its own (only the newest is kept), so a mistake in Gradle's
+  reuse shows up there.
+  In a pull request the UI tests on an emulator continue the same build, while the emulator boots
+  next to it (`apps/android/scripts/emulator-test.sh`). On main their build continues none either.
+- **On main, `ci.yml`, the web e2e suite and the Android UI tests** run one at a time each, and
+  the next run is for the newest merge. The ones in between show as cancelled, which is no
+  failure. If a run fails and the last green one is several merges back, look at all of them.
+  A commit whose `ci.yml` run was cancelled has no images: `update-stack.sh` goes on with the
+  newer main, a deploy takes the newest commit that has them
+  ([hosting.md](hosting.md#deploying)). (On 2026-12-22 every merge still had a run of its own:
+  42 of the day's 44 were unfinished at 11:00.)
+
+Before adding a job, look at what it takes per push and how often it finds something the
+others don't.
 
 ## Updating the data (new region, fresh OSM)
 
@@ -389,7 +455,7 @@ all steps in parallel (2026-11-20):
 | --- | --- | --- |
 | downloads | 0 min | skipped, younger than 7 days (fresh: ~10 min, ~4 GB) |
 | basemap tiles | 20 min | 9.4 GB PMTiles extract, network-bound |
-| road shields | 13 min | ~190 MB from the basemap (`build-shields.sh`, 8 threads, ~14 CPU minutes, ~2.4 GB RAM); measured 2026-12-10 on a busy machine (load ~55), not with the other steps |
+| road shields | 13 min | Original builder, 2026-12-10, 8 threads, ~190 MB output and ~2.4 GB RAM. The [streaming builder](map-style.md#road-shields) later used 532 MiB peak process memory on a 28.32 GB test map with 3 workers. |
 | terrain | 19 min | 1.5 GB Mapterhorn extract z0–12, network-bound; kept for 90 days |
 | routing graph | 21 min | 8 threads, incl. rebuilding `admins.sqlite` for the new countries |
 | routing graph + elevation | 24 min | 6 threads, alone; first elevation download (94 tiles, 2.3 GB) took 9 of them |
@@ -402,9 +468,10 @@ was ~80 min). The script keeps the machine from suspending while it runs
 before this was added. Speed-ups built in:
 
 - downloads younger than 7 days and an unchanged OSM merge are skipped (`FORCE=1` redoes them),
-- `timezones.sqlite` is always reused, `admins.sqlite` when the extract list is unchanged,
+- `timezones.sqlite` is always reused, `admins.sqlite` when the extracts and country relations
+  match and all country codes are present (local outlines force a rebuild),
   elevation tiles (`data/valhalla-elevation`) are downloaded once and kept across graph swaps,
-- no copy-on-write (`chattr +C`) for the build directories on btrfs,
+- no copy-on-write (`chattr +C`) by default for the build directories on Btrfs,
 - a watchdog aborts and retries a Photon import that stops making progress for 3 minutes.
 
 The geocoder import (≤ 6 GB, container limit `GEOCODER_BUILD_MEMORY`) and the Valhalla build
@@ -465,6 +532,27 @@ node apps/geocoder/eval/landmarks.ts --out data/geocoder-eval/landmarks.jsonl
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/landmarks.jsonl --engine new=http://localhost:2322
 ```
 
+Before expanding the region, sample the local Photon dumps with `zstd` installed.
+The sampler reads each configured file once and samples Switzerland and
+Liechtenstein separately from their shared dump. Compare both indexes on the
+same query file for the existing countries, then sample the expanded region
+to check the new countries.
+
+```bash
+node apps/geocoder/eval/region.ts --dumps data/photon --per-kind 96 --seed 42
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/region.jsonl \
+  --engine live=http://localhost:2322 --engine new=http://localhost:2325 \
+  --by-country --out data/geocoder-eval/region-report.json
+```
+
+Each country gets up to 96 names, their five-character prefixes where possible,
+and up to 96 street addresses inside `TILES_BBOX`. The output shows the actual
+sample counts and fails if a country has no usable samples. Alternate queries
+in each group use a map location 2 km away. Check recall at 1 and 5 for each
+country and category and inspect any losses. Keep the four-country suite above
+for its other categories, including reverse lookup. Keep queries and reports
+local because they include addresses and coordinates.
+
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
 container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 
@@ -498,15 +586,24 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 
 ### Routing graph extras
 
+- **Large builds** — [cache and disk options, measurements and trade-offs](research/2026-12-routing-build-capacity.md).
+  The normal build keeps its 200 MB soft tile cache. `VALHALLA_BUILD_HARD_CACHE=1` evicts
+  older tiles on insertion. `VALHALLA_BUILD_STORAGE=btrfs-zstd` compresses temporary files
+  and removes loose tiles after validation. Both options apply only to the build.
+- **Roads** — `download.sh osm` checks the replication times before merging and tries
+  older cached downloads once more. If they still differ, wait for the publisher to
+  finish updating the extracts. `download.sh merge` checks without downloading.
+  Run `scripts/data/download.sh osm` if `region.inputs` is missing or out of date.
 - **Countries (`admins.sqlite`)** — driving side, country access defaults, border crossings.
   Built from `data/osm/admin-boundaries.osm.pbf` (`scripts/data/download.sh boundaries`):
   the boundaries of the merged extract plus complete copies of the country relations in
   `COUNTRY_RELATIONS` (`regions.sh`), fetched from the OSM API (cached 30 days, ~55 MB).
   Geofabrik extracts cut boundary relations at their edge, and Valhalla drops a country
   whose outline doesn't close: the Netherlands' relation (2323309) includes the Caribbean
-  islands, so NL roads had no country until 2026-11-20. Check:
-  `sqlite3 data/valhalla/admins.sqlite "select name from admins where admin_level=2"` —
-  `build-routing.sh` warns when a country is missing.
+  islands, so NL roads had no country until 2026-11-20. The builder now requires each
+  configured ISO code at level 2. To use the road extract's own borders, set
+  [`OSM_BOUNDARY_OVERPASS`](research/2026-12-routing-build-capacity.md#matching-borders-to-roads)
+  for both the download and the build.
 - **Elevation** — `use_hills` for bike/foot and `elevation_interval` on routes (the
   profiles): the build samples Skadi tiles from the public AWS bucket `elevation-tiles-prod`
   (kept in `data/valhalla-elevation`) and stores the heights in the graph, so the running
@@ -586,11 +683,11 @@ off then, as Chrome can't slow down its requests. The URL can be the live site
 ### On CI: the web-perf job
 
 `.github/workflows/web-perf.yml` (“Web speed”) times a PR's web app against main's and
-fails when it is clearly slower. It is advisory, not a required check. It runs on PRs that
-change the app (`apps/web`, `packages/shared`, the lockfile) once they are ready for review,
-on a draft with the `perf` label, and by hand (Actions → Web speed → Run workflow: a branch
-against its merge base with main). A run takes about 15 minutes on one runner. The repository
-is public, so the minutes are free, and a newer push cancels the older run.
+fails when it is clearly slower. It is advisory, not a required check. It runs on PRs with the
+`perf` label that change the app (`apps/web`, `packages/shared`, the lockfile;
+[why not on all](#ci-runners)), and by hand (Actions → Web speed → Run workflow: a branch
+against its merge base with main). A run takes about 15 minutes on one runner, and a newer
+push cancels the older run.
 
 How it measures (`scripts/ci/bench-ab.sh`):
 
@@ -671,7 +768,8 @@ same numbers on every machine, so it doesn't flake on a busy runner. Each metric
 in `scripts/ci/perf-budgets.json`, and the job fails when one is more than its budget plus the
 tolerance (2 % of the budget unless the metric sets its own; 0 for counts that should only
 change on purpose). Its log and the run's summary list every metric with its value, its
-budget and the change against main's commit the PR builds on.
+budget and the change against main's commit the PR builds on (or the nearest one before it
+that has numbers).
 
 | metric | what |
 |---|---|
@@ -681,14 +779,14 @@ budget and the change against main's commit the PR builds on.
 | `web.embed.initial` | the embedded map's page (`embed.html`), which should load none of the app's UI |
 | `map.style.bytes`, `map.style.android.bytes` | the style MapLibre parses and compiles in every worker, the web map's and the Android app's (docs/map-style.md) |
 | `map.style.layers`, `map.style.layers.all` | the style's layers, by default and with every map layer switched on |
-| `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't) |
+| `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't). Left out on a pull request that doesn't change the app |
 
 The first load is an English visitor's: in another language the app also waits for that
-language's dictionary (about 15 kB more), which grows in step with the English texts.
+language's dictionary (about 11 kB more), which grows in step with the English texts.
 
 The job builds nothing itself: it measures the web build of the `check` job and the APK size
 of the `android` job, so it ends shortly after `android`. Main's numbers come from the cache,
-saved by every push to main; without them the column shows –.
+saved by each CI run on main; without them the column shows –.
 
 To see the web metrics here (seconds, no browser):
 
@@ -732,6 +830,44 @@ build, not the worktree's.
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.
 
+### Web tests
+
+Three kinds, the cheapest that can show the bug:
+
+| Kind | Runs | For |
+|---|---|---|
+| Unit test, `src/**/*.test.ts` | ms | one function |
+| App test, `src/**/*.app.test.ts` | ~0.1 s, in `pnpm check` | what the app asks its services, what it makes of the answers, what it says, the URL, history, saved data, focus, GPS, speech, the data and layers it gives the map |
+| E2e test, `e2e/*.e2e.ts` | 2–10 s per layout, on CI's runners | layout (sizes, what covers what), what the map draws and a real tap hits, touch gestures, workers, the service worker, the production build, and one journey per service that it still answers as the app expects |
+
+**App tests** render the real `<App>` in [happy-dom](https://github.com/capricorn86/happy-dom), with
+MapLibre, the services and the GPS replaced (`src/test/app.tsx`):
+
+```ts
+// @vitest-environment happy-dom
+const { $, asked, device } = await openApp("/?place=…", { mobile: true, routes: { "/api/places/v1/fuel": answer } });
+await click(button("Directions"));
+await waitFor(() => expect($(".route-summary")).not.toBeNull());
+```
+
+A request without an answer in `routes` gets a 503. Hold an answer back with `later()`, move time with
+`openApp(…, { now })` and `tick(ms)`, the device with `device.move()`. `src/test/drive.ts` has a recorded
+drive, `app.map` is the stub map: `map.data(source)`, `map.features` for what a tap finds,
+`map.pointer("click", …)`. CSS isn't loaded and nothing has a real size. To check that something does
+*not* happen, first wait for proof that the app got that far. `OWM_TEST_WAIT=1500` makes a wait that
+can't succeed fail sooner while you write one.
+
+**When an e2e test is justified.** Say in the pull request what only a browser can show. First look
+for a journey that opens the same view and add the check there: most of a test's time is loading the
+app. Until 2026-12-22 the suite had 314 tests, 521 with the phone's copies and ~50 minutes of runners
+for each run. Most checked requests and texts, and nearly all of the failures in 58 runs were
+slow answers of real services or a changed button name. Those tests are app tests now, and the
+suite has 52. A branch that adds to a spec that is gone: port the test to an app test when you merge main.
+
+The e2e tests run in both layouts, desktop and phone, except those tagged `@desktop`
+(`test("…", { tag: "@desktop" }, async …)`). Leave a test untagged only when it is about where
+something is in both layouts; one about the phone alone starts with `test.skip(!isMobile, …)`.
+
 The e2e tests import `test` and `expect` from `apps/web/e2e/fixtures.ts`, not from
 `@playwright/test`. After each `page.goto()`/`reload()` it waits until the dev build has
 loaded all of its lazily loaded code, so an assertion's 5 s only wait for the app, however
@@ -746,12 +882,35 @@ slot, had used up a per-client limit. So on a development machine, put
 `RATE_LIMIT_PRIVATE_CLIENTS=0` in `infra/.env` (and in `.env` for `pnpm dev:traffic` and the
 other services run on the host): then the traffic, places and transit services don't
 rate-limit clients on the local or private network. Never on a server, where that can be
-every visitor (docs/hosting.md). Still limited: live shares, `LIVE_SHARES_PER_HOUR` (10 by
-default; raise it in `infra/.env` when the machine runs the whole suite more than five times
-an hour, all worktrees together: the live-location test starts two shares per run), notes and
-reviews. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
+every visitor (docs/hosting.md). Still limited: live shares, notes and reviews, which no e2e
+test sends. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
 recreate the containers afterwards with the `-f` files the stack runs with
 ([The Docker stack](#the-docker-stack)).
+
+### The map in the e2e tests
+
+**A test sees an empty map unless it is tagged `@draws`.** CI's runners have no GPU, so Chrome
+draws on the CPU, and that was over half of the suite's cost: 36 desktop tests took 105 s and
+418 CPU seconds with it, 44 s and 159 without (2 workers on 4 cores, 2026-12-22). No test CI runs
+looked at the picture. They ask MapLibre (`queryRenderedFeatures`, `project`, `mapIdle`), and it knows
+what it placed where without WebGL, from which it never reads anything back. So
+`e2e/fixtures.ts` (`undrawn`) turns MapLibre's WebGL calls into empty functions. Tiles, labels
+and their collisions, clicks, events and thrown errors are real.
+
+- **What the map looks like** is checked in `e2e/drawing.e2e.ts`: one check for each kind of layer
+  (water, roads, buildings, labels, aerial photos, dots, relief, 3D buildings, globe, route and
+  traffic, the embed) counts the pixels that change when it is hidden, and one compares the
+  water's colour on the screen with the palette's. Add a check there when a feature brings a new kind of layer or
+  a new way to draw one, not for every layer.
+- **Tag a test `@draws`** when it takes a screenshot or reads the canvas (`toDataURL`, the
+  printed route), and let it check the pixels: without the tag it would get an empty
+  picture and could still pass. Such a test costs CI several times as much as another.
+- **Screenshots and traces** of the other tests show an empty map. `OWM_E2E_DRAW=1` draws it in
+  every test, for a look at a failure here.
+- The 360° street photos (WebGL 1) are always drawn.
+- Main draws no more than a pull request: with the map's canvas hidden or its layers transparent,
+  the other tests passed with drawing too (2026-12-22). They would only notice a shader that
+  doesn't compile, which `drawing.e2e.ts` does for each kind of layer.
 
 ### E2e and Docker
 
@@ -775,6 +934,8 @@ host's TCP ports listening on 127.0.0.1 are forwarded in (the gateway on :8080, 
 that runs already: Vite listens there), and the internet works through pasta. Ports that open
 inside aren't forwarded out. Without pasta or
 unprivileged user namespaces the script says so and runs the tests on the machine's network.
+On Fedora it needs util-linux 2.42 (`getino`): the SELinux policy denies pasta watching for the
+end of the tests, so the script does that and stops pasta itself.
 CI needs none: nothing there starts containers during a run. `OWM_OWN_NETWORK=0` turns it off.
 A plain `playwright test` doesn't go through it; the tests warn then.
 

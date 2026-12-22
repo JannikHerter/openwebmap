@@ -23,12 +23,15 @@ import kotlin.math.roundToInt
 internal data class MotisPlace(
     val name: String = "",
     val stopId: String? = null,
+    val parentId: String? = null,
     val lat: Double = 0.0,
     val lon: Double = 0.0,
     val arrival: String? = null,
     val departure: String? = null,
     val scheduledArrival: String? = null,
     val scheduledDeparture: String? = null,
+    val arrivalTimestampReason: String? = null,
+    val departureTimestampReason: String? = null,
     val scheduledTrack: String? = null,
     val track: String? = null,
     val description: String? = null,
@@ -44,8 +47,10 @@ internal data class MotisGeometry(val points: String = "", val precision: Int = 
 
 @Serializable
 internal data class MotisRental(
+    val providerId: String? = null,
     val systemName: String? = null,
     val formFactor: String? = null,
+    val propulsionType: String? = null,
     val fromStationName: String? = null,
     val rentalUriWeb: String? = null,
     val url: String? = null,
@@ -76,6 +81,8 @@ internal data class MotisLeg(
     val routeShortName: String? = null,
     val tripShortName: String? = null,
     val displayName: String? = null,
+    /** Second-class forecast for the section leaving the boarding stop. */
+    val secondClassDepartureForecast: String? = null,
     val cancelled: Boolean? = null,
     val intermediateStops: List<MotisPlace>? = null,
     val legGeometry: MotisGeometry = MotisGeometry(),
@@ -84,6 +91,7 @@ internal data class MotisLeg(
     /** Set by our transit service on walks of a step-free plan (apps/transit/src/plan.ts). */
     val steps: Boolean? = null,
     val stepsUnchecked: Boolean? = null,
+    val nearbyExit: String? = null,
 )
 
 @Serializable
@@ -143,7 +151,11 @@ data class TransitStop(
     val cancelled: Boolean = false,
     /** Departure (or arrival) there, epoch ms. */
     val time: Long? = null,
+    /** Station containing this platform, when the timetable supplies one. */
+    val parentId: String? = null,
 )
+
+enum class SeatForecast { MANY_SEATS, FEW_SEATS, STANDING_ONLY }
 
 data class TransitLeg(
     val kind: LegKind,
@@ -161,6 +173,7 @@ data class TransitLeg(
     val rentalStation: String? = null,
     /** GBFS form factor: BICYCLE, SCOOTER_STANDING, MOPED, CAR … */
     val rentalFormFactor: String? = null,
+    val rentalElectric: Boolean = false,
     /** The operator's page for renting it (https only). */
     val rentalUrl: String? = null,
     val vehicle: VehicleKind? = null,
@@ -184,6 +197,9 @@ data class TransitLeg(
     val steps: Boolean = false,
     /** A walk that couldn't be checked for steps (wheelchair). */
     val stepsUnchecked: Boolean = false,
+    /** A station exit near the final walk, in the timetable's language. */
+    val nearbyExit: String? = null,
+    val secondClassDepartureForecast: SeatForecast? = null,
 )
 
 data class TransitItinerary(
@@ -204,10 +220,13 @@ data class TransitPlan(
     val walk: TransitItinerary? = null,
     val earlierCursor: String? = null,
     val laterCursor: String? = null,
-)
+) {
+    val groups by lazy { departureGroups(itineraries) }
+}
 
 data class Departure(
-    val id: String,
+    val tripId: String,
+    val stationId: String?,
     /** Planned and expected departure (epoch ms). */
     val scheduled: Long,
     val expected: Long,
@@ -363,6 +382,7 @@ private fun stopOf(p: MotisPlace) = TransitStop(
     name = p.name,
     lngLat = LngLat(p.lon, p.lat),
     stopId = p.stopId?.takeIf { it.isNotEmpty() },
+    parentId = p.parentId?.takeIf { it.isNotBlank() },
     track = platformOf(p.track, p.scheduledTrack, p.description),
     trackChanged = !p.track.isNullOrEmpty() && !p.scheduledTrack.isNullOrEmpty() && p.track != p.scheduledTrack,
     cancelled = p.cancelled == true,
@@ -392,6 +412,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         alerts = alertTexts(leg.alerts),
         steps = leg.steps == true,
         stepsUnchecked = leg.steps != true && leg.stepsUnchecked == true,
+        nearbyExit = leg.nearbyExit?.trim()?.takeIf { street == LegKind.WALK && it.isNotEmpty() },
     )
     if (leg.mode == "RENTAL") {
         val r = leg.rental
@@ -399,6 +420,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
             rentalSystem = r?.systemName.orEmpty(),
             rentalStation = r?.fromStationName?.takeIf { it.isNotEmpty() },
             rentalFormFactor = r?.formFactor,
+            rentalElectric = r?.propulsionType == "ELECTRIC_ASSIST" || r?.propulsionType == "ELECTRIC",
             rentalUrl = listOfNotNull(r?.rentalUriWeb, r?.url).firstOrNull { it.startsWith("https://") },
         )
     }
@@ -415,6 +437,12 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
             textColor = lineTextColor(color, cssColor(leg.routeTextColor)),
             departureDelayMin = if (leg.realTime) delayMin(leg.startTime, leg.scheduledStartTime) else null,
             arrivalDelayMin = if (leg.realTime) delayMin(leg.endTime, leg.scheduledEndTime) else null,
+            secondClassDepartureForecast = if (out.cancelled || out.from.cancelled) null else when (leg.secondClassDepartureForecast) {
+                "manySeatsAvailable" -> SeatForecast.MANY_SEATS
+                "fewSeatsAvailable" -> SeatForecast.FEW_SEATS
+                "standingRoomOnly" -> SeatForecast.STANDING_ONLY
+                else -> null
+            },
         )
     }
     return out
@@ -443,8 +471,8 @@ internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
         !(l.kind == LegKind.WALK && l.durationS < 60 && all.size > 1 && i > 0 && sameStop(l.from, l.to, it.legs[i])) || l.steps || l.stepsUnchecked
     }
     return TransitItinerary(
-        // departure + the trips used identify an itinerary well enough for list keys
-        id = (listOf(it.startTime) + it.legs.map { l -> l.tripId ?: l.mode }).joinToString("|"),
+        // Direct rentals from different providers can have the same departure and modes.
+        id = (listOf(it.startTime) + it.legs.map { l -> l.tripId ?: l.rental?.providerId ?: l.mode }).joinToString("|"),
         start = parseTime(it.startTime) ?: 0,
         end = parseTime(it.endTime) ?: 0,
         durationS = it.duration,
@@ -467,12 +495,16 @@ internal fun parsePlan(res: MotisPlanResponse): TransitPlan {
     return TransitPlan(itineraries, walk, res.previousPageCursor?.takeIf { it.isNotEmpty() }, res.nextPageCursor?.takeIf { it.isNotEmpty() })
 }
 
+// Match across real-time platform changes, but never by a potentially shared name.
+private fun MotisPlace.stationId() = parentId?.takeIf { it.isNotBlank() } ?: stopId
+
 internal fun parseDepartures(res: MotisStopTimesResponse): List<Departure> = res.stopTimes.map { st ->
     val p = st.place
     val vehicle = vehicleKind(st.mode)
     val color = cssColor(st.routeColor) ?: DEFAULT_LINE_COLORS.getValue(vehicle)
     Departure(
-        id = "${st.tripId}|${p.scheduledDeparture.orEmpty()}|${p.stopId.orEmpty()}",
+        tripId = st.tripId,
+        stationId = p.stationId(),
         scheduled = parseTime(p.scheduledDeparture ?: p.departure) ?: 0,
         expected = parseTime(p.departure ?: p.scheduledDeparture) ?: 0,
         delayMin = if (st.realTime) delayMin(p.departure, p.scheduledDeparture) else null,
@@ -487,6 +519,42 @@ internal fun parseDepartures(res: MotisStopTimesResponse): List<Departure> = res
         cancelled = st.cancelled || st.tripCancelled,
         stopName = p.name,
     )
+}
+
+data class CallTime(val scheduled: Long?, val updated: Long?, val observed: Boolean)
+
+data class TripCall(val stop: TransitStop, val arrival: CallTime, val departure: CallTime)
+
+data class TripStops(val calls: List<TripCall>, val boarding: Int)
+
+// Each event has its own source. Even on a live trip some times are just the timetable.
+private fun callTime(schedule: String?, time: String?, reason: String?): CallTime {
+    val scheduled = parseTime(schedule)
+    val updated = when (reason) {
+        "OBSERVED", "PREDICTED", "PROPAGATED" -> parseTime(time)
+        "INCONSISTENT_RT" -> parseTime(time)?.takeUnless { it == scheduled }
+        else -> null
+    }
+    return CallTime(scheduled, updated, reason == "OBSERVED")
+}
+
+internal fun tripStops(trip: MotisItinerary, departure: Departure): TripStops? {
+    // MOTIS joins stay-seated legs into one run under the *first* trip id, even when
+    // asked for a later one. Match the precise call, including on loops and delayed trips.
+    val leg = trip.legs.singleOrNull() ?: return null
+    val places = listOf(leg.from) + leg.intermediateStops.orEmpty() + leg.to
+    val boarding = places.indices.singleOrNull { i ->
+        val p = places[i]
+        p.stationId() == departure.stationId && parseTime(p.scheduledDeparture) == departure.scheduled
+    } ?: return null
+    val calls = places.map { p ->
+        TripCall(
+            stopOf(p).copy(cancelled = leg.cancelled == true || p.cancelled == true),
+            callTime(p.scheduledArrival, p.arrival, p.arrivalTimestampReason),
+            callTime(p.scheduledDeparture, p.departure, p.departureTimestampReason),
+        )
+    }
+    return TripStops(calls, boarding)
 }
 
 /**
@@ -576,6 +644,23 @@ internal val REGIONAL_MODES = listOf(
 /** The quickest of the plan's connections, in seconds (web: DirectionsPanel.tsx `shortest`). */
 fun quickestS(plan: TransitPlan): Double? = plan.itineraries.minOfOrNull { it.durationS }
 
+/** Keep the planner's order for paging and for switching the preference off again. */
+data class TransitSearch(val plan: TransitPlan, val time: Long, val arriveBy: Boolean, val fewerTransfers: Boolean) {
+    // MOTIS uses whole minutes. "Leave now" at 14:54:30 includes a trip starting at 14:54.
+    private fun minute(ms: Long) = ms / 60_000
+
+    // Earlier/later pages can include trips outside the requested time. A rental for the
+    // whole way also has zero transfers, but isn't a direct public transport connection.
+    val results = if (!fewerTransfers) plan else plan.copy(
+        itineraries = plan.itineraries.sortedWith(compareBy(
+            { it.cancelled },
+            { if (arriveBy) minute(it.end) > minute(time) else minute(it.start) < minute(time) },
+            { it.legs.none { leg -> leg.kind == LegKind.TRANSIT } },
+            { it.transfers },
+        )),
+    )
+}
+
 /** Marks our cursors of a plan with long walks: its pages need the same limits. */
 private const val LONG_WALK = "long:"
 
@@ -640,12 +725,14 @@ class TransitApi(private val http: Http, private val language: () -> String) {
      * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
      * walk to the train beats "no route".
      */
-    suspend fun plan(q: TransitQuery): TransitPlan {
+    suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit = {}): TransitPlan {
         suspend fun ask(query: TransitQuery) = planOnce(query)
         val plan = ask(q)
         // a page of a plan with long walks: the pages after it need the same limits
         if (q.cursor?.startsWith(LONG_WALK) == true) return plan.copy(earlierCursor = long(plan.earlierCursor), laterCursor = long(plan.laterCursor))
         if (plan.itineraries.isNotEmpty() || q.cursor != null || q.longWalk) return plan
+        // An Outing can hold the expensive retry until it knows the day and destination.
+        beforeLongWalk()
         // the second question failing: the walk the first one found is still a way there
         val far = try {
             ask(q.copy(longWalk = true))
@@ -664,6 +751,28 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
     suspend fun planOnce(q: TransitQuery): TransitPlan =
         parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())))
+
+    /**
+     * Leave now, by shared bike or scooter. Empty access modes skip timetable routing while
+     * the service still routes both walks. Keep each operator's offer, including trips longer
+     * than the 20 minutes we allow for alternatives to a transit connection.
+     */
+    suspend fun directRentals(from: LngLat, to: LngLat): TransitPlan {
+        val answer = get<MotisPlanResponse>(
+            "/api/transit/v6/plan",
+            listOf(
+                "fromPlace" to latLon(from), "toPlace" to latLon(to),
+                "preTransitModes" to "", "postTransitModes" to "",
+                "directModes" to "RENTAL", "maxDirectTime" to "3600",
+            ),
+        )
+        val rides = answer.direct.filter { trip ->
+            val ride = trip.legs.singleOrNull { it.mode == "RENTAL" }
+            ride?.rental?.formFactor in setOf("BICYCLE", "CARGO_BICYCLE", "SCOOTER_STANDING", "SCOOTER_SEATED") &&
+                trip.legs.all { it.mode == "WALK" || it.mode == "RENTAL" }
+        }
+        return TransitPlan(rides.sortedBy { it.duration }.map(::parseItinerary))
+    }
 
     /**
      * Car parks OSM marks for hikers (hiking=yes) within `radiusM`, from the transit service's
@@ -714,5 +823,14 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         )
         val departures = parseDepartures(res)
         return DepartureBoard(departures.firstOrNull()?.stopName.orEmpty(), departures)
+    }
+
+    suspend fun trip(departure: Departure): TripStops? {
+        if (departure.tripId.isBlank() || departure.stationId.isNullOrBlank()) return null
+        val trip = get<MotisItinerary>(
+            "/api/transit/v6/trip",
+            listOf("tripId" to departure.tripId, "language" to language()),
+        )
+        return tripStops(trip, departure)
     }
 }

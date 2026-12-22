@@ -31,9 +31,12 @@ function words(name: string) {
     .filter(Boolean);
 }
 
+/** An automatic update moves the area to a new cache (updates.ts). */
+const cacheId = (area: OfflineArea) => area.cacheId ?? area.id;
+
 /** Reopen the ranges saveArea wrote. Never fetch a missing range or mix archive versions. */
 async function labelsOf(area: OfflineArea): Promise<Label[]> {
-  const key = cacheName(area.id);
+  const key = cacheName(cacheId(area));
   const map = new PMTiles({
     getKey: () => key,
     async getBytes(offset, length) {
@@ -73,7 +76,7 @@ async function labelsOf(area: OfflineArea): Promise<Label[]> {
   return labels;
 }
 
-// Share the first read between keystrokes. Each download has an immutable id.
+// Share the first read between keystrokes. What a cache holds never changes.
 const saved = new Map<string, Promise<Label[]>>();
 
 export async function searchSavedMaps(
@@ -83,19 +86,20 @@ export async function searchSavedMaps(
   signal?: AbortSignal,
 ): Promise<Place[]> {
   const areas = readAreas();
-  for (const id of saved.keys()) if (!areas.some((a) => a.id === id)) saved.delete(id);
+  for (const id of saved.keys()) if (!areas.some((a) => cacheId(a) === id)) saved.delete(id);
   if (!areas.length) throw new Error("No saved maps");
   const wanted = words(query);
   const hits: Label[] = [];
   for (const area of areas) {
     signal?.throwIfAborted();
-    let pending = saved.get(area.id);
+    const id = cacheId(area);
+    let pending = saved.get(id);
     if (!pending) {
       pending = labelsOf(area).catch(() => {
-        saved.delete(area.id);
+        saved.delete(id);
         return [];
       });
-      saved.set(area.id, pending);
+      saved.set(id, pending);
     }
     const labels = await pending;
     signal?.throwIfAborted();

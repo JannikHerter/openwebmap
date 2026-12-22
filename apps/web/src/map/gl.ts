@@ -1,4 +1,8 @@
 import type * as MapLibre from "maplibre-gl";
+// Vite bundles MapLibre's worker and the traffic decoder into one file. MapLibre's own URL
+// detection breaks with bundling.
+import workerUrl from "./maplibre-gl-worker.ts?worker&url";
+import { setSavedTiles } from "./pmtiles.ts";
 
 /**
  * MapLibre (about 300 kB gzipped), loaded next to the app instead of before it: search,
@@ -20,16 +24,12 @@ export function mapWorkerCount(cores: number | undefined): number {
 let loading: Promise<typeof MapLibre> | undefined;
 
 export function loadGl(): Promise<typeof MapLibre> {
-  loading ??= Promise.all([
-    import("maplibre-gl"),
-    // Vite bundles MapLibre's worker and the traffic decoder into one file. MapLibre's
-    // own URL detection breaks with bundling. Import the URL here so it doesn't pull
-    // MapLibre's chunk into the first load.
-    import("./maplibre-gl-worker.ts?worker&url"),
-  ]).then(
-    ([m, worker]) => {
-      m.setWorkerUrl(worker.default);
+  loading ??= import("maplibre-gl").then(
+    (m) => {
+      m.setWorkerUrl(workerUrl);
       m.setWorkerCount(mapWorkerCount(navigator.hardwareConcurrency));
+      // loaded when needed only; saving an area keeps it for offline use with the app's files
+      setSavedTiles(() => import("../offline/savedTiles.ts"));
       gl = m;
       return m;
     },

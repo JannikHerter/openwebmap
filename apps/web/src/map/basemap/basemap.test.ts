@@ -106,6 +106,14 @@ describe("the map style", () => {
   const variants: StyleOptions[] = [
     { dark: false, base: "map", terrain: false, terrain3d: false, origin: "https://owm.test" },
     { dark: true, base: "map", terrain: false, terrain3d: false, origin: "https://owm.test" },
+    {
+      dark: true,
+      base: "map",
+      terrain: true,
+      terrain3d: true,
+      driving3d: true,
+      origin: "https://owm.test",
+    },
     { dark: false, base: "satellite", terrain: true, terrain3d: true, origin: "https://owm.test" },
     // every map layer the user can switch on
     {
@@ -294,6 +302,17 @@ describe("the sprite (public/map-sprites, build-sprites)", () => {
     for (const name of names.toSorted())
       hash.update(name).update(readFileSync(new URL(`${SPRITE_VERSION}/${name}`, SPRITES)));
     expect(hash.digest("hex").slice(0, 10)).toBe(SPRITE_VERSION);
+  });
+
+  it("matches the offline sprite bundled with the Android app", () => {
+    const android = new URL(
+      "../../../../android/app/src/main/assets/offline/sprites/",
+      import.meta.url,
+    );
+    for (const name of names) {
+      const web = readFileSync(new URL(`${SPRITE_VERSION}/${name}`, SPRITES));
+      expect(readFileSync(new URL(name, android)).equals(web), name).toBe(true);
+    }
   });
 
   it("has every image the style uses, and no others", () => {
@@ -592,6 +611,8 @@ describe("which POIs are shown", () => {
     expect(shown({ kind: "toilets" }, 16.9)).toBe(false);
     expect(shown({ kind: "toilets" }, 17)).toBe(true);
     expect(shown({ kind: "drinking_water" }, 18)).toBe(true);
+    expect(shown({ kind: "playground" }, 16.9)).toBe(false);
+    expect(shown({ kind: "playground" }, 17)).toBe(true);
     expect(shown({ kind: "fire_station" }, 18)).toBe(false);
     expect(shown({ kind: "restaurant" }, 18)).toBe(false);
   });
@@ -608,6 +629,11 @@ describe("which POIs are shown", () => {
     expect(extra(lawyer, 16.9)).toBe(false);
     expect(extra(lawyer, 17)).toBe(true);
     expect(extra({ kind: "doctor", name: "Dr. Weber" }, 16)).toBe(true);
+    // toilets and playgrounds mapped as an area, which the basemap leaves out unnamed
+    expect(extra({ kind: "toilets" }, 17)).toBe(true);
+    expect(extra({ kind: "playground" }, 16.9)).toBe(false);
+    expect(extra({ kind: "playground" }, 17)).toBe(true);
+    expect(extra({ kind: "restaurant" }, 18)).toBe(false);
     // a university's office isn't the university (tier 1 in the basemap)
     expect(extra({ kind: "university", name: "Prüfungsamt" }, 15.9)).toBe(false);
     expect(shown({ kind: "university", name: "Universität zu Köln" }, 13)).toBe(true);
@@ -1073,5 +1099,5 @@ describe("road shields", () => {
       "roads_shields_1",
       "roads_shields",
     ]);
-  }, 20_000);
+  });
 });

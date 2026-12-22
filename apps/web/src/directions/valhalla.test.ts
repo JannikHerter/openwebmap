@@ -8,13 +8,17 @@ import {
   costingOptions,
   DEFAULT_ROUTE_OPTIONS,
   distinctVia,
+  fetchDepartureDuration,
+  fetchLiveRoute,
   fetchModeDuration,
+  fetchPlaceDuration,
   fetchRoutes,
   forgetTabRide,
   pickVia,
   type Route,
   type RouteOptions,
   routeLimitM,
+  routeTimeoutMs,
   smoothHeights,
   type TravelMode,
   valhallaDateTime,
@@ -136,18 +140,92 @@ it("a remembered fuel-saving setting leaves the moped's 45 km/h profile alone", 
 });
 
 describe("costingOptions on foot", () => {
-  it("a hike allows mountain paths up to its SAC limit, a walk keeps Valhalla's default", () => {
+  it("walks and hikes favour footways, only a hike raises the SAC limit", () => {
     const hike = { ...DEFAULT_ROUTE_OPTIONS, walkType: "hike" as const, hikeDifficulty: 4 };
+    const walking = {
+      use_ferry: 0.5,
+      walkway_factor: 0.75,
+      sidewalk_factor: 0.85,
+      use_tracks: 0.8,
+    };
     expect(costingOptions("pedestrian", hike, false)).toEqual({
-      pedestrian: { use_ferry: 0.5, max_hiking_difficulty: 4, use_tracks: 0.8, use_hills: 0.8 },
+      pedestrian: { ...walking, max_hiking_difficulty: 4, use_hills: 0.8 },
     });
     expect(costingOptions("pedestrian", DEFAULT_ROUTE_OPTIONS, false)).toEqual({
-      pedestrian: { use_ferry: 0.5 },
+      pedestrian: walking,
     });
     // the wheelchair wins: no mountain paths in a wheelchair
     expect(costingOptions("pedestrian", { ...hike, wheelchair: true }, false)).toEqual({
       pedestrian: { use_ferry: 0.5, type: "wheelchair" },
     });
+  });
+});
+
+describe("walking along a busy road", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("goes round the section without a sidewalk and keeps a way through if necessary", async () => {
+    const from: [number, number] = [9, 48];
+    const to: [number, number] = [9.004, 48];
+    const trip = (time: number, lat = 48) => ({
+      summary: { length: 0.3, time },
+      legs: [
+        {
+          shape: encodePolyline([from, [9.002, lat], to], 6),
+          maneuvers: [{ type: 1, street_names: ["Rue du Moulin"] }],
+        },
+      ],
+    });
+    const road = trip(200);
+    const path = (time: number) => trip(time, 48.001);
+    let edge: Record<string, unknown> = { road_class: "secondary", speed_limit: 90 };
+    let detour = path(225);
+    let alternative = road;
+    const asks: Array<{ exclude_locations?: { lon: number }[] }> = [];
+    let checks = 0;
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      if (input.endsWith("/trace_attributes")) {
+        checks++;
+        const at = { use: "road", length: 0.15, ...edge };
+        return Response.json({
+          edges:
+            body.encoded_polyline === road.legs[0]?.shape
+              ? [
+                  { ...at, sidewalk: "left", begin_shape_index: 0, end_shape_index: 1 },
+                  { ...at, sidewalk: "none", begin_shape_index: 1, end_shape_index: 2 },
+                ]
+              : [{ use: "footway", length: 0.3 }],
+        });
+      }
+      asks.push(body);
+      return Response.json(
+        body.exclude_locations
+          ? { trip: detour, alternates: [{ trip: alternative }] }
+          : { trip: road },
+      );
+    });
+    const walk = async () =>
+      (await fetchRoutes([from, to], "pedestrian", DEFAULT_ROUTE_OPTIONS)).map((r) => r.timeS);
+    expect(await walk()).toEqual([225]);
+    expect(asks[1]?.exclude_locations).toHaveLength(1);
+    expect(asks[1]?.exclude_locations?.[0]?.lon).toBeCloseTo(9.003, 6);
+    // the road, the way round and its alternative: the labels take no request of their own
+    expect(checks).toBe(3);
+    detour = road;
+    expect(await walk()).toEqual([200]);
+    expect(asks).toHaveLength(4);
+    alternative = path(240);
+    expect(await walk()).toEqual([240]);
+    // a town street without the tag, and a quiet lane, are no reason to go round
+    for (const quiet of [
+      { road_class: "primary", speed_limit: 50 },
+      { road_class: "unclassified", speed_limit: 100 },
+    ]) {
+      edge = quiet;
+      asks.length = 0;
+      expect(await walk()).toEqual([200]);
+      expect(asks).toHaveLength(1);
+    }
   });
 });
 
@@ -217,6 +295,99 @@ describe("closureSpots", () => {
   });
 });
 
+describe("routes around planned closures", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const points: [number, number][] = [
+    [7, 51],
+    [7.1, 51],
+  ];
+  const options = { ...DEFAULT_ROUTE_OPTIONS, avoidPlanned: true };
+  const when = { time: Date.parse("2026-12-10T09:00:00Z"), arriveBy: true };
+  const route = (chosen: RouteOptions = options) =>
+    fetchRoutes(points, "auto", chosen, undefined, when);
+
+  // Each number is the new closures along that pass. The detours take one minute
+  // longer per spot, so the timetable lookup must move with the departure.
+  function answer(closures: number[], failure?: "lookup" | "untimed" | "speed" | "no path") {
+    const calls: string[] = [];
+    const times: string[] = [];
+    let id = 0;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.includes("/events/along?")) {
+        times.push(new URL(url, "https://example.org").searchParams.get("at") ?? "");
+        if (failure === "lookup" && times.length === 2) return new Response(null, { status: 503 });
+        const features = Array.from({ length: closures.shift() ?? 0 }, () => ({
+          properties: { id: ++id, routable: true },
+          geometry: { type: "Point", coordinates: [7 + id / 1000, 51] },
+        }));
+        return Response.json({ features });
+      }
+      if (url.endsWith("/trace_attributes") && failure === "speed")
+        return new Response(null, { status: 503 });
+      if (url.endsWith("/trace_attributes"))
+        return Response.json({ edges: [{ names: ["A 57"], length: 7 }] });
+      const body = JSON.parse(String(init.body));
+      const n = body.exclude_locations?.length ?? 0;
+      const full = body.alternates ? "alternates" : `single ${n}`;
+      calls.push(body.directions_type === "none" ? "summary" : full);
+      if (n && failure === "no path") return Response.json({ error_code: 171 }, { status: 400 });
+      if (calls.length === 2 && failure === "untimed")
+        return Response.json({ error_code: 442 }, { status: 400 });
+      const summary = { length: 7, time: 1200 + n * 60, has_highway: failure === "speed" };
+      const turn = {
+        ...summary,
+        type: 1,
+        instruction: `Drive ${calls.length}`,
+        begin_shape_index: 0,
+        end_shape_index: 1,
+      };
+      const leg = {
+        shape: encodePolyline(points, 6),
+        maneuvers: body.directions_type ? undefined : [turn],
+      };
+      return Response.json({ trip: { legs: [leg], summary } });
+    });
+    return { calls, times };
+  }
+
+  it("checks each detour at its own departure and keeps the last directions and labels", async () => {
+    const { calls, times } = answer([3, 3, 0]);
+    const [found] = await route();
+    expect(calls).toEqual(["summary", "single 3", "single 6"]);
+    expect(times.map((t) => t.slice(11, 16))).toEqual(["08:40", "08:37", "08:34"]);
+    expect(found).toMatchObject({
+      departAt: when.time - 1_560_000,
+      plannedAvoided: 6,
+      maneuvers: [{ instruction: "Drive 3" }],
+      via: ["A57"],
+    });
+  });
+
+  it.each([
+    { reports: [0], expected: ["summary", "alternates"] },
+    { reports: [1, 1, 1], expected: ["summary", "single 1", "single 2", "single 3"] },
+    { reports: [1, 20], expected: ["summary", "single 1", "single 20"] },
+  ])("still asks for the final route with $reports new closures", async ({ reports, expected }) => {
+    const { calls } = answer(reports);
+    await route();
+    expect(calls).toEqual(expected);
+  });
+
+  it.each(["lookup", "speed", "untimed", "no path"] as const)(
+    "keeps the normal retry and warnings after a detour problem (%s)",
+    async (failure) => {
+      const { calls } = answer([1, 0], failure);
+      const speeds = failure === "speed" ? { auto: 180 } : {};
+      const [found] = await route({ ...options, speeds });
+      expect(calls).toHaveLength(failure === "untimed" || failure === "no path" ? 4 : 3);
+      expect(found?.maneuvers[0]?.instruction).toBe(`Drive ${calls.length}`);
+      expect(found?.plannedAvoided).toBe(failure === "no path" ? "impossible" : 1);
+      expect(!!found?.plannedIncomplete).toBe(failure === "lookup");
+      expect(found?.timeRestricted).toBeFalsy();
+    },
+  );
+});
+
 describe("smoothHeights", () => {
   it("removes a bridge spike on flat land", () => {
     const flat = [2, 2, 3, 2, 2, -8, -9, 2, 3, 2, 2, 2];
@@ -240,6 +411,62 @@ describe("climb with smoothing on a long flat route", () => {
       (_, i) => 5 + 2 * Math.sin(i * 1.7) + (i % 7 === 0 ? 2 : 0),
     );
     expect(climb(smoothHeights(noisy), 5).ascentM).toBeLessThan(10);
+  });
+});
+
+describe("fetchRoutes: national borders", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("checks all countries, including intermediate ones and stops, but ignores state changes", async () => {
+    const leg = (...codes: string[]) => ({
+      shape: "??okhB?",
+      maneuvers: [],
+      summary: { admins: codes.map((country_code) => ({ country_code })) },
+    });
+    const trip = (...legs: ReturnType<typeof leg>[]) => ({
+      legs,
+      summary: { length: 10, time: 600 },
+    });
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        trip: trip(leg("CH", "CH")),
+        alternates: [{ trip: trip(leg("CH", "DE", "CH")) }, { trip: trip(leg("CH"), leg("DE")) }],
+      }),
+    );
+    const routes = await fetchRoutes(
+      [
+        [8.54, 47.38],
+        [8.63, 47.7],
+      ],
+      "auto",
+      DEFAULT_ROUTE_OPTIONS,
+    );
+    expect(routes.map((r) => r.crossesBorder)).toEqual([false, true, true]);
+  });
+
+  it("checks only unnamed stretches against the outline, even close to the border", async () => {
+    // Simbach to Braunau am Inn. The deployed graph leaves Austria blank.
+    const simbach: [number, number] = [13.022896, 48.265955];
+    const braunau: [number, number] = [13.03513, 48.256019];
+    const summary = {
+      admins: [{ country_code: "DE" }, { country_code: "" }],
+      admin_crossings: [
+        { from_admin_index: 0, to_admin_index: 1, begin_shape_index: 0, end_shape_index: 1 },
+      ],
+    };
+    const trip = (points: [number, number][]) => ({
+      legs: [{ shape: encodePolyline(points, 6), maneuvers: [], summary }],
+      summary: { length: 2.5, time: 300 },
+    });
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        trip: trip([simbach, braunau]),
+        alternates: [{ trip: trip([braunau, simbach]) }],
+      }),
+    );
+    const routes = await fetchRoutes([simbach, braunau], "auto", DEFAULT_ROUTE_OPTIONS);
+    // A named stretch on the wrong side of a simplified outline is not a crossing.
+    expect(routes.map((r) => r.crossesBorder)).toEqual([true, false]);
   });
 });
 
@@ -286,7 +513,7 @@ describe("fetchRoutes: our own alternatives", () => {
     ].map((points) => ({
       shape: encodePolyline(points, 6),
     }));
-    const requests: Array<{ directions_type?: string }> = [];
+    const requests: Array<{ directions_type?: string; admin_crossings?: boolean }> = [];
     vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
       const body = init.body as string;
       requests.push(JSON.parse(body));
@@ -301,6 +528,7 @@ describe("fetchRoutes: our own alternatives", () => {
     const trip = [geisingen, stop, reutlingen];
     const [route] = await fetchRoutes(trip, "auto", DEFAULT_ROUTE_OPTIONS);
     expect(requests.map((r) => r.directions_type)).toEqual([undefined, "none"]);
+    expect(requests.map((r) => r.admin_crossings)).toEqual([true, undefined]);
     expect(route?.baselineTimeS).toBe(2400);
     expect(route?.baselineShape).toEqual(trip);
   });
@@ -487,6 +715,94 @@ describe("fetchRoutes: bike alternatives", () => {
   });
 });
 
+describe("long bike and walking searches nobody is waiting for", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const near: [[number, number], [number, number]] = [
+    [6.9583, 50.9413],
+    [6.7735, 51.2277],
+  ]; // Köln → Düsseldorf, 34 km
+  const far: [[number, number], [number, number]] = [
+    [11.0767, 49.4521],
+    [9.99, 48.4],
+  ]; // Nürnberg → Ulm, 141 km
+  const between: [[number, number], [number, number]] = [
+    [6.9583, 50.9413],
+    [7.6, 50.36],
+  ]; // Köln → Koblenz, 78 km
+
+  /** Answers every route with a short recorded one; says which requests went to the gateway's queue. */
+  function answer() {
+    const asked: Array<{ costing: string; extra: boolean; lane: string | null }> = [];
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (!input.endsWith("/route")) return new Response("{}", { status: 500 }); // road labels
+      const body = JSON.parse(init.body as string) as { costing: string; alternates?: number };
+      const extra = !body.alternates;
+      asked.push({
+        costing: body.costing,
+        extra,
+        lane: new Headers(init.headers).get("x-owm-lane"),
+      });
+      return new Response(JSON.stringify({ trip: muenster.trip }));
+    });
+    return asked;
+  }
+  const times = (points: [[number, number], [number, number]]) =>
+    Promise.all(
+      (["auto", "bicycle", "pedestrian"] as const).map((mode) =>
+        fetchModeDuration(points, mode, DEFAULT_ROUTE_OPTIONS),
+      ),
+    );
+  const routes = (points: [[number, number], [number, number]], mode: "auto" | "bicycle") =>
+    fetchRoutes(points, mode, DEFAULT_ROUTE_OPTIONS, undefined, undefined, { findMore: true });
+
+  it("queues the bike and walking tabs' times on a long trip, never the car's", async () => {
+    const asked = answer();
+    expect((await times(far)).every((s) => s === muenster.trip.summary.time)).toBe(true);
+    expect(asked.map((a) => [a.costing, a.lane])).toEqual([
+      ["auto", null],
+      ["bicycle", "background-far"],
+      ["pedestrian", "background-far"],
+    ]);
+    asked.length = 0;
+    await times(between);
+    expect(asked.map((a) => a.lane)).toEqual([null, "background", "background"]);
+  });
+
+  it("queues nothing on a short trip", async () => {
+    const asked = answer();
+    await times(near);
+    await routes(near, "bicycle");
+    expect(asked).toHaveLength(9);
+    expect(asked.every((a) => a.lane === null)).toBe(true);
+  });
+
+  it("queues the extra searches of a long ride, not the ride itself", async () => {
+    const asked = answer();
+    await routes(far, "bicycle");
+    expect(asked).toHaveLength(6);
+    expect(asked.every((a) => a.lane === (a.extra ? "background-far" : null))).toBe(true);
+  });
+
+  it("queues no long ride somebody waits for: a place card's time, a new route on the way", async () => {
+    const asked = answer();
+    await fetchPlaceDuration(
+      ...far,
+      "bicycle",
+      DEFAULT_ROUTE_OPTIONS,
+      new AbortController().signal,
+    );
+    await fetchLiveRoute(far, "bicycle", DEFAULT_ROUTE_OPTIONS);
+    expect(asked.map((a) => a.lane)).toEqual([null, null]);
+  });
+
+  it("queues nothing for a long drive: not its alternatives, not the time without traffic", async () => {
+    const asked = answer();
+    await routes(far, "auto");
+    expect(asked.length).toBeGreaterThan(2);
+    expect(asked.every((a) => a.lane === null)).toBe(true);
+  });
+});
+
 describe("fetchRoutes: returning to a mode", () => {
   afterEach(() => vi.unstubAllGlobals());
   const points = muenster.locations as [[number, number], [number, number]];
@@ -574,7 +890,7 @@ describe("fetchRoutes: returning to a mode", () => {
       const onReusable = vi.fn();
       const shown = await fetchRoutes(
         points,
-        problem === "driving" ? "auto" : "pedestrian",
+        problem === "driving" ? "auto" : problem === "aborted" ? "bicycle" : "pedestrian",
         DEFAULT_ROUTE_OPTIONS,
         controller.signal,
         undefined,
@@ -632,6 +948,7 @@ describe("opening the Bike tab after its time", () => {
     expect(await time()).toBe(trip.summary.time);
     const opened = await open(fromKey as RouteOptions);
     expect(sent).toHaveLength(1);
+    forgetTabRide();
     const asked = await open();
     expect(sent).toHaveLength(2);
     // the very same question, so the same answer
@@ -656,15 +973,65 @@ describe("opening the Bike tab after its time", () => {
     expect(none.sent).toHaveLength(1);
   });
 
-  it.each(["refreshed or changed trip", "other bike", "over a minute old", "rerouting"])(
+  it.each(["queued", "running", "failing", "done"])(
+    "a long ride's hidden search that is %s doesn't hold up the tap",
+    async (hidden) => {
+      const far: [[number, number], [number, number]] = [cologne, [8.6821, 50.1109]]; // Frankfurt
+      const sent: Array<{ lane: string | null; signal: AbortSignal }> = [];
+      const answer = () => Response.json({ trip, alternates: [{ trip }] });
+      vi.stubGlobal(
+        "fetch",
+        (input: string, init: { headers: HeadersInit; signal: AbortSignal }) => {
+          if (!input.endsWith("/route"))
+            return Promise.resolve(new Response(null, { status: 503 }));
+          const lane = new Headers(init.headers).get("x-owm-lane");
+          sent.push({ lane, signal: init.signal });
+          // the one that has to win answers once both had to be sent, the other never does
+          return new Promise<Response>((resolve, reject) => {
+            init.signal.addEventListener("abort", () => reject(init.signal.reason));
+            if (hidden === "done") resolve(answer());
+            else if (lane === (hidden === "running" ? "background-far" : null))
+              setTimeout(resolve, 0, answer());
+            else if (hidden === "failing") resolve(new Response("busy", { status: 503 }));
+          });
+        },
+      );
+      const tab = new AbortController();
+      const timed = fetchModeDuration(
+        far,
+        "bicycle",
+        DEFAULT_ROUTE_OPTIONS,
+        tab.signal,
+        undefined,
+        "auto",
+      ).catch(() => null);
+      if (hidden === "done") await timed;
+      tab.abort();
+      const routes = await fetchRoutes(
+        far,
+        "bicycle",
+        DEFAULT_ROUTE_OPTIONS,
+        undefined,
+        undefined,
+        { openTab: true },
+      );
+      expect(routes).toHaveLength(2);
+      expect(sent.map((s) => s.lane)).toEqual(
+        hidden === "done" ? ["background-far"] : ["background-far", null],
+      );
+      // whichever is still running is cancelled
+      const loser = { queued: 0, running: 1 }[hidden];
+      if (loser !== undefined) expect(sent[loser]?.signal.aborted).toBe(true);
+    },
+  );
+
+  it.each(["refreshed or changed trip", "other bike", "rerouting"])(
     "asks again: %s",
     async (why) => {
-      vi.useFakeTimers({ toFake: ["Date"] });
       const { sent, release } = router();
       release();
       await time();
       if (why === "refreshed or changed trip") forgetTabRide();
-      if (why === "over a minute old") vi.setSystemTime(Date.now() + 60_000);
       await open(
         { ...DEFAULT_ROUTE_OPTIONS, ...(why === "other bike" && { bikeType: "road" }) },
         why !== "rerouting",
@@ -673,28 +1040,26 @@ describe("opening the Bike tab after its time", () => {
     },
   );
 
-  it("counts the minute from the search, not from opening the tab", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
-    const complete = structuredClone(trip) as typeof trip;
-    for (const leg of complete.legs) {
-      Object.assign(leg, { elevation: [42, 48, 45] });
-      for (const m of leg.maneuvers) Object.assign(m, { instruction: "Turn" });
-    }
-    vi.stubGlobal("fetch", async (input: string) =>
-      Response.json(
-        input.endsWith("/route")
-          ? { trip: complete, alternates: [{ trip: complete }] }
-          : { edges: [{ names: ["Canal"], length: complete.summary.length }] },
-      ),
-    );
+  it("keeps the ride as long as its time: later, after a change for the car, opened again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { sent, release } = router();
+    release();
     await time();
-    vi.setSystemTime(1_040_000);
-    const onReusable = vi.fn();
-    await fetchRoutes([cologne, bonn], "bicycle", DEFAULT_ROUTE_OPTIONS, undefined, undefined, {
-      openTab: true,
-      onReusable,
-    });
-    expect(onReusable).toHaveBeenCalledWith(expect.any(Array), 1_000_000);
+    vi.setSystemTime(Date.now() + 3_600_000);
+    const first = await open();
+    const forCar = { avoidTolls: true, avoidHighways: true, eco: true, vehicle: "truck" } as const;
+    expect(await open({ ...DEFAULT_ROUTE_OPTIONS, ...forCar })).toEqual(first);
+    expect(sent).toHaveLength(1);
+  });
+
+  // A ride that depends on the time or on live traffic could get old while its tab shows it.
+  it("asks for a ride without anything live", async () => {
+    const { sent, release } = router();
+    release();
+    await time();
+    const body = JSON.parse(sent[0] as string);
+    expect(body).not.toHaveProperty("date_time");
+    expect(body.costing_options.bicycle).not.toHaveProperty("speed_types");
   });
 
   it.each([
@@ -742,9 +1107,9 @@ describe("fetchRoutes: wheelchair alternatives", () => {
       const body = JSON.parse(init.body as string) as Body;
       bodies.push(body);
       const factor = body.costing_options.pedestrian.walkway_factor;
-      // along footpaths: step-free; along streets: over steps
+      // favouring footpaths: step-free; favouring sidewalks: over steps
       if (factor === 0.6) return new Response(JSON.stringify({ trip: muenster.weighed[0]?.trip }));
-      if (factor === 1.5)
+      if (body.costing_options.pedestrian.sidewalk_factor === 0.6)
         return new Response(JSON.stringify({ trip: stepped(muenster.weighed[1]?.trip as Trip) }));
       // a spot left out (the route has no steps to go round): an answer that can't be read
       if (body.exclude_locations?.length && main === muenster.trip)
@@ -762,6 +1127,17 @@ describe("fetchRoutes: wheelchair alternatives", () => {
       undefined,
       { findMore: true },
     );
+
+  it("only quotes a step-free trip reaching the place for a wheelchair", async () => {
+    const options = { ...DEFAULT_ROUTE_OPTIONS, wheelchair: true };
+    const time = (end = to) =>
+      fetchPlaceDuration(from, end, "pedestrian", options, new AbortController().signal);
+    answer(muenster.trip);
+    expect(await time()).toBe(muenster.trip.summary.time);
+    expect(await time([to[0] + 0.02, to[1]])).toBeNull();
+    answer(stepped(muenster.trip));
+    expect(await time()).toBeNull();
+  });
 
   it("drops alternatives over steps, and answers that can't be read leave the others", async () => {
     const bodies = answer(muenster.trip);
@@ -835,6 +1211,90 @@ describe("fetchModeDuration: the router's distance limits", () => {
   });
 });
 
+describe("the deadline of a far ride or walk", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    forgetTabRide();
+  });
+  const stuttgart: [number, number] = [9.1829, 48.7758];
+  // 150 km and 11 km in a straight line
+  const frankfurt: [number, number] = [8.6821, 50.1109];
+  const esslingen: [number, number] = [9.3108, 48.7395];
+  /** Answers every request; returns the deadline each route request was sent with, by costing. */
+  function router() {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const deadlines: Array<[string, number | undefined]> = [];
+    vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+      if (!input.endsWith("/route")) return new Response(null, { status: 503 });
+      const { costing } = JSON.parse(init.body as string) as { costing: string };
+      // the request's deadline is made right before it is sent
+      deadlines.push([costing, timeout.mock.calls.at(-1)?.[0]]);
+      return Response.json({ trip: recorded.trip, alternates: [{ trip: recorded.trip }] });
+    });
+    return deadlines;
+  }
+  const times = (to: [number, number]) =>
+    Promise.all(
+      (["auto", "bicycle", "pedestrian"] as const).map((mode) =>
+        fetchModeDuration(
+          [stuttgart, to],
+          mode,
+          DEFAULT_ROUTE_OPTIONS,
+          undefined,
+          undefined,
+          "auto",
+        ),
+      ),
+    );
+
+  it("gives the tabs' times of a far trip 45 s by bike and on foot, 15 s by car", async () => {
+    const deadlines = router();
+    expect(await times(frankfurt)).toEqual(Array(3).fill(recorded.trip.summary.time));
+    expect(deadlines.sort()).toEqual([
+      ["auto", 15_000],
+      ["bicycle", 45_000],
+      ["pedestrian", 45_000],
+    ]);
+  });
+
+  it("gives them 45 s from 40 km on too, as they may queue at the gateway, but not the opened route", async () => {
+    const deadlines = router();
+    const karlsruhe: [number, number] = [8.4037, 49.0069]; // 62 km
+    await times(karlsruhe);
+    expect(deadlines.splice(0).sort()).toEqual([
+      ["auto", 15_000],
+      ["bicycle", 45_000],
+      ["pedestrian", 45_000],
+    ]);
+    await fetchRoutes([stuttgart, karlsruhe], "bicycle", DEFAULT_ROUTE_OPTIONS);
+    expect(deadlines).toEqual([["bicycle", 15_000]]);
+  });
+
+  it("gives the opened route of a far ride 45 s", async () => {
+    const deadlines = router();
+    await fetchRoutes([stuttgart, frankfurt], "bicycle", DEFAULT_ROUTE_OPTIONS);
+    expect(deadlines).toEqual([["bicycle", 45_000]]);
+  });
+
+  it("keeps 15 s for a trip nearby, so a lost connection shows soon", async () => {
+    const deadlines = router();
+    await times(esslingen);
+    await fetchRoutes([stuttgart, esslingen], "pedestrian", DEFAULT_ROUTE_OPTIONS);
+    expect(new Set(deadlines.map(([, ms]) => ms))).toEqual(new Set([15_000]));
+    expect(deadlines).toHaveLength(4);
+  });
+
+  it("starts at 100 km in a straight line", () => {
+    // one degree of latitude is 111 km
+    const north = (deg: number): [number, number][] => [stuttgart, [9.1829, 48.7758 + deg]];
+    expect(routeTimeoutMs("bicycle", north(0.89))).toBe(15_000);
+    expect(routeTimeoutMs("bicycle", north(0.91))).toBe(45_000);
+    expect(routeTimeoutMs("pedestrian", north(0.91))).toBe(45_000);
+    expect(routeTimeoutMs("auto", north(5))).toBe(15_000);
+  });
+});
+
 describe("fetchRoutes: no path to a stop", () => {
   afterEach(() => vi.unstubAllGlobals());
   // Berlin Hbf snaps to its car park (2 m high) and a closed forecourt: no way out for a truck
@@ -891,6 +1351,14 @@ describe("fetchRoutes: no path to a stop", () => {
       },
     ],
   };
+
+  it("doesn't quote a place time by moving the truck stop or ignoring restrictions", async () => {
+    const asked = answer((r) => r.nearby.length > 0 || !!r.through || !r.timed);
+    await expect(
+      fetchPlaceDuration(berlinHbf, potsdamHbf, "auto", truck, new AbortController().signal),
+    ).rejects.toMatchObject({ noRoute: true });
+    expect(asked).toEqual([{ timed: true, nearby: [] }]);
+  });
 
   it("a truck starts and ends on a road nearby it may use", async () => {
     const asked = answer((r) => r.nearby.length === 2);
@@ -992,6 +1460,28 @@ describe("fetchRoutes: no path to a stop", () => {
     const [round] = await fetchRoutes(stops, "auto", avoiding, undefined, when);
     expect(round?.plannedAvoided).toBe(1);
     expect(moved).toEqual([{ timed: true, nearby: [1], excluded: true }]);
+  });
+
+  it("compares later departures from and to the same roads nearby, without retrying", async () => {
+    const asked: Asked[] = [];
+    const later = Date.parse("2030-07-12T08:30:00Z");
+    answer((r) => {
+      asked.push(r);
+      return r.nearby.includes(1);
+    });
+    const stops = [suedtiroler, stephansdom];
+    const [route] = await fetchRoutes(stops, "auto", DEFAULT_ROUTE_OPTIONS);
+    expect(route?.nearbyStops).toEqual([1]);
+    asked.length = 0;
+    const { signal } = new AbortController();
+    const time = (nearby?: number[]) =>
+      fetchDepartureDuration(stops, DEFAULT_ROUTE_OPTIONS, later, signal, nearby);
+    expect(await time(route?.nearbyStops)).toBe(recorded.trip.summary.time);
+    await expect(time()).rejects.toThrow("No path");
+    expect(asked).toEqual([
+      { timed: true, nearby: [1] },
+      { timed: true, nearby: [] },
+    ]);
   });
 
   it("looks for alternatives from and to the same roads nearby", async () => {
@@ -1120,6 +1610,63 @@ describe("personal route speeds", () => {
       expect(unchanged?.timeS).toBe(255);
     }
   });
+  it("overlaps a bounded number of stops and applies late matches to the right turns", async () => {
+    const points: [number, number][] = [0, 1, 2, 3].map((lat) => [0, lat]);
+    const legs = points.slice(1).map((_, i) => ({
+      shape: encodePolyline(points.slice(i, i + 2), 6),
+      maneuvers: [{ length: 111, time: 4000 }],
+    }));
+    const release = new Map<number, () => void>();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/route"))
+        return Response.json({
+          trip: { summary: { has_highway: true, length: 333, time: 12000 }, legs },
+        });
+      const body = JSON.parse(String(init.body));
+      const lat = decodePolyline(body.encoded_polyline, 6)[0]?.[1] ?? -1;
+      if (body.date_time) await new Promise<void>((done) => release.set(lat, done));
+      const speeds = { no_flow: lat === 2 ? 90 : 100, current_flow: lat === 1 ? 50 : undefined };
+      return Response.json({ edges: [{ ...road, length: 111, speeds_non_faded: speeds }] });
+    });
+    const routes = fetchRoutes(points, "auto", options);
+    await vi.waitFor(() => expect([...release.keys()]).toEqual([0, 1]));
+    release.get(1)?.();
+    await vi.waitFor(() => expect(release.has(2)).toBe(true));
+    release.get(2)?.();
+    release.get(0)?.();
+    const [route] = await routes;
+    expect(route?.maneuvers.map((m) => m.timeS)).toEqual([2224, 4000, 1780]);
+    expect(route?.timeS).toBe(8004);
+    expect(route?.baselineTimeS).toBe(6228);
+  });
+
+  it.each([
+    ["a stop preview while driving", undefined, 1],
+    ["a planned trip", { time: Date.UTC(2030, 0, 1), arriveBy: false }, 4],
+  ])("bounds the matches of %s", async (_, when, atOnce) => {
+    const points: [number, number][] = [0, 1, 2, 3, 4, 5, 6].map((lat) => [0, lat]);
+    const legs = points.slice(1).map((_, i) => ({
+      shape: encodePolyline(points.slice(i, i + 2), 6),
+      maneuvers: [{ length: 111, time: 4000 }],
+    }));
+    let running = 0;
+    let most = 0;
+    let asked = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/route"))
+        return Response.json({
+          trip: { summary: { has_highway: true, length: 666, time: 24000 }, legs },
+        });
+      asked++;
+      most = Math.max(most, ++running);
+      await new Promise((done) => setTimeout(done));
+      running--;
+      return Response.json({ edges: [{ ...road, length: 111 }] });
+    });
+    await fetchLiveRoute(points, "auto", options, undefined, when);
+    expect([asked, most]).toEqual([6, atOnce]);
+  });
+
   it.each(["live", "baseline"])(
     "recovers error 443 and skips delay for a partial %s match",
     async (partial) => {

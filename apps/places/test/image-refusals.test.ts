@@ -51,7 +51,7 @@ describe("an image server that refuses us", () => {
     }
     return results;
   }
-  const tile = (n: number, signal?: AbortSignal) => cache.get(`${HOST}/${n}`, signal, true);
+  const tile = (n: number, signal?: AbortSignal) => cache.get(`${HOST}/${n}`, signal, "tile");
 
   it("is left alone as long as it says, then asked once more", async () => {
     refusals = [{ "retry-after": "3" }];
@@ -85,6 +85,24 @@ describe("an image server that refuses us", () => {
     const times = asked.slice(2).map(([, at]) => at);
     for (const [i, at] of times.entries())
       if (i) expect(at - (times[i - 1] as number)).toBeGreaterThanOrEqual(1000);
+  });
+
+  it("isn't asked for files fetched ahead for a while, nor again for one it refused", async () => {
+    const ahead = (name: string) => settled([cache.get(`${HOST}/${name}`, undefined, "ahead")]);
+    await ahead("a");
+    refusals = [{}];
+    const [refused] = await ahead("b");
+    const [next] = await ahead("c");
+    for (const r of [refused, next])
+      expect(r).toMatchObject({ status: "rejected", reason: expect.any(UpstreamBusy) });
+    expect(asked.map(([name]) => name)).toEqual(["a", "b"]);
+    // one that is here already costs it nothing, and the step itself gets its file
+    const [here] = await ahead("a");
+    const [step] = await settled([cache.get(`${HOST}/c`)]);
+    expect([here?.status, step?.status]).toEqual(["fulfilled", "fulfilled"]);
+    await vi.advanceTimersByTimeAsync(70_000);
+    const [later] = await ahead("d");
+    expect(later?.status).toBe("fulfilled");
   });
 
   it("isn't asked a third time, nor while it wants longer than anyone waits", async () => {

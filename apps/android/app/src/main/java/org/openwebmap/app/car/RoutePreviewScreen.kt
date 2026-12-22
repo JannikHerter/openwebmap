@@ -5,6 +5,8 @@ import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.nav.stopsAlong
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.api.rangeCovers
+import org.openwebmap.app.core.api.fastestRouteIndex
+import org.openwebmap.app.core.api.shortestRouteIndex
 import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.alongOf
 import org.openwebmap.app.core.api.ChargingStop
@@ -23,12 +25,15 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
+import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.location.awaitRecentFix
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.api.RoutingException
@@ -37,7 +42,6 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
-import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.nav.Simulation
 import kotlin.math.min
 
@@ -153,31 +157,30 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val limit = min(3, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_ROUTE_LIST))
             val waypoints = listOf(here) + chargers.map { it.location.at } + to.lngLat
             val stops = chargers.map { it.place }
+            val previewScope = CoroutineScope(currentCoroutineContext())
             val preview = container.computeForServer(server) {
                 // Draw the route while its labels are on the way. Only send the host a single
                 // completed list, as adding rows later costs another step of the driver's task.
-                val found = container.router.routes(waypoints, TravelMode.CAR, options, onReady = { ready ->
+                val routes = container.router.routes(waypoints, TravelMode.CAR, options, previewScope = previewScope, findMore = {
+                    container.ensureServer(server)
+                    limit > 1
+                }, awaitShown = if (limit > 1) ::awaitDrawn else null, withinMs = MORE_ALTERNATIVES_WAIT_MS, onReady = { ready ->
                     withContext(Dispatchers.Main.immediate) {
                         container.ensureServer(server)
-                        env.map.showPreview(ready.take(limit), 0, to, stops)
+                        val visible = ready.take(limit)
+                        if (visible.isNotEmpty()) env.map.showPreview(visible, visible.fastestRouteIndex(), to, stops)
                     }
                     // Back on the worker, before the router asks for the road names.
                     container.ensureServer(server)
-                })
-                val more = if (found.size < limit) {
-                    container.ensureServer(server)
-                    container.router.moreAlternatives(found, waypoints, options, withinMs = MORE_ALTERNATIVES_WAIT_MS)
-                } else {
-                    emptyList()
-                }
-                val routes = (found + more).take(limit)
+                }).take(limit)
                 // Measure each alternative once on the worker. The template, the charging
                 // action and Start all use the same leg ends, even after a failed retry.
                 val plans = if (options.electric) routes.map { charging(it, chargers, options.evRangeKm) } else emptyList()
                 State.Ready(routes, options, here, chargers, server, plans)
             }
             if (preview.routes.isEmpty()) return State.Failed(Problem.NO_ROUTE)
-            env.map.showPreview(preview.routes, 0, to, stops)
+            selected = preview.routes.fastestRouteIndex()
+            env.map.showPreview(preview.routes, selected, to, stops)
             preview
         } catch (e: RoutingException) {
             State.Failed(
@@ -251,7 +254,6 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 // a server that can't be reached is not a missing charger
                 is State.Failed -> if (next.problem == Problem.ERROR) failed(R.string.routeError, final = false) else failed(R.string.evNoCharger)
                 else -> {
-                    selected = 0
                     state = next
                     invalidate()
                 }
@@ -273,7 +275,8 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         val s = state as? State.Ready ?: return
         val to = destination ?: return
         val route = s.routes.getOrNull(selected) ?: return
-        container.places.update { it.copy(recent = withRecent(it.recent, to)) }
+        val fastest = s.routes.fastestRouteIndex()
+        container.recordRecent(to)
         val minutes = s.charging.getOrNull(selected)?.minutes.orEmpty()
         val chargers = s.chargers.mapIndexed { i, stop -> stop.waypoint(carContext.getString(R.string.charging), minutes[i]) }
         container.navigation.start(
@@ -281,7 +284,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             waypoints = listOf(env.myLocation(s.from)) + chargers + to,
             options = s.options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
-            fastestTimeS = s.routes.first().timeS.takeIf { selected > 0 },
+            fastestTimeS = s.routes[fastest].timeS.takeIf { selected != fastest },
             simulation = if (env.autoDrive) Simulation(speedup = container.simulationSpeedup) else null,
         )
         env.showNavigation()
@@ -336,7 +339,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         // show their combined time in the trip total, with one short summary underneath.
         val plan = s.charging.getOrNull(index)
         val chargingS = plan?.minutes.orEmpty().sum() * 60.0
-        val row = Row.Builder().setTitle(durationAndDistance(route.timeS + chargingS, route.lengthM))
+        val row = Row.Builder().setTitle(durationAndDistance(route.timeS + chargingS, route.lengthM, env.distanceUnits))
         val delay = route.trafficDelayS?.let { carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString()) }
         val notes = buildList {
             // computed on the phone, and closed at this hour (which takes the second line):
@@ -349,11 +352,16 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
                 add("$count (≈ ${formatDuration(chargingS, container.strings)})")
             }
             if (plan?.needsMore == true) add(carContext.getString(s.note.takeIf { s.noteFor === route } ?: R.string.evNeedsCharging))
+            // With charging stops the host shows a total including charging time.
+            // Keep the summary and traffic delay together, without a driving-time label.
+            if (s.chargers.isEmpty() && s.routes.size > 1) {
+                if (index == s.routes.fastestRouteIndex()) add(carContext.getString(R.string.fastest))
+                if (index == s.routes.shortestRouteIndex()) add(carContext.getString(R.string.shortest))
+            }
             if (s.chargers.isEmpty() && route.via.isNotEmpty()) add("${carContext.getString(R.string.viaRoads)} ${route.via.joinToString(", ")}")
             if (route.hasToll) add(carContext.getString(R.string.routeHasToll))
             if (route.hasFerry) add(carContext.getString(R.string.routeHasFerry))
             if (s.chargers.isNotEmpty() && delay != null) add(delay)
-            if (isEmpty() && index == 0) add(carContext.getString(R.string.fastest))
         }
         if (notes.isNotEmpty()) row.addText(notes.joinToString(" · ").forCar())
         // a row takes two lines of text: that the road is closed (at this hour) matters more

@@ -31,7 +31,6 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.REACH_MINUTES
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.TravelMode
-import org.openwebmap.app.core.text.formatDistance
 import java.util.Locale
 
 /** "Reachable in 15 min" around a place, by car, bike or on foot (web: reach/ReachPanel.tsx). */
@@ -103,7 +102,7 @@ fun MeasurePanel(vm: AppViewModel, points: List<org.openwebmap.app.core.geo.LngL
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text(
-                    formatDistance(lineLength(points), locale),
+                    displayDistance(lineLength(points), locale),
                     Modifier.testTag("measureTotal"),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,

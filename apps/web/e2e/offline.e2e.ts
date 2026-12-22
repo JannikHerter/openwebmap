@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures.ts";
+import { expect, type Page, test } from "./fixtures.ts";
 
 /**
  * The service worker only exists in the production build (test:e2e:prod). Without
@@ -10,10 +10,16 @@ test.use({ serviceWorkers: "allow" });
 // clearing the HTTP cache needs the Chrome DevTools protocol
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium only");
 
-test("a saved area draws and finds named places without a connection, and can be deleted", async ({
-  page,
-  context,
-}) => {
+/** A blank map with the buttons over it is about 50–130 kB as PNG, a city several hundred. */
+const mapSize = (page: Page) =>
+  expect.poll(async () => (await page.locator("canvas.maplibregl-canvas").screenshot()).length, {
+    timeout: 20_000,
+  });
+const drawn = (page: Page) => mapSize(page).toBeGreaterThan(200_000);
+
+test("a saved area opens on a stuck connection and without one, finds places by name, and can be deleted", {
+  tag: ["@desktop", "@draws"],
+}, async ({ page, context }) => {
   test.setTimeout(120_000);
   // saved on the very first visit, before the service worker controlled the page
   await page.goto("/#map=13/48.139/11.566");
@@ -25,6 +31,7 @@ test("a saved area draws and finds named places without a connection, and can be
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
 
   await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("checkbox", { name: /only on detected Wi-Fi/ }).uncheck();
   await page.getByRole("button", { name: /^Save this view/ }).click();
   const saved = page.locator(".offline-areas li");
   await expect(saved).toHaveCount(1, { timeout: 90_000 });
@@ -32,14 +39,43 @@ test("a saved area draws and finds named places without a connection, and can be
   // nothing from the HTTP cache: only what the service worker kept
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.clearBrowserCache");
+  const canvas = page.locator("canvas.maplibregl-canvas");
+  const notice = page.locator(".offline-notice");
+  // The browser says it is online, but no page and no tile gets through. The service worker's
+  // requests stay open until the saved map has been drawn, then the same ones are answered.
+  let release = () => {};
+  const stuck = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const waiting = new Set<string>();
+  await context.route(
+    (url) => url.pathname === "/" || url.pathname.endsWith(".pmtiles"),
+    async (route) => {
+      waiting.add(new URL(route.request().url()).pathname);
+      await stuck;
+      await route.continue();
+    },
+  );
+  try {
+    await page.reload();
+    expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+    await expect(notice).toContainText("Showing a saved map", { timeout: 20_000 });
+    await drawn(page);
+    expect([...waiting]).toEqual(expect.arrayContaining(["/", "/tiles/basemap.pmtiles"]));
+  } finally {
+    release();
+    await context.unrouteAll({ behavior: "wait" });
+  }
+  await expect(notice).toBeHidden({ timeout: 20_000 });
+
+  await cdp.send("Network.clearBrowserCache");
   await cdp.detach();
   await context.setOffline(true);
   try {
     await page.reload();
-    const canvas = page.locator("canvas.maplibregl-canvas");
     await expect(canvas).toBeVisible({ timeout: 20_000 });
     expect(await page.evaluate(() => navigator.onLine)).toBe(false);
-    await expect(page.locator(".offline-notice")).toContainText("You're offline");
+    await expect(notice).toContainText("You're offline");
     // the basemap and the road shields' own tiles (style.ts shieldsFromTiles)
     const status = await page.evaluate(async () =>
       Promise.all(
@@ -50,10 +86,7 @@ test("a saved area draws and finds named places without a connection, and can be
       ),
     );
     expect(status).toEqual([206, 206]);
-    // a blank canvas compresses to almost nothing, a drawn map doesn't
-    await expect
-      .poll(async () => (await canvas.screenshot()).length, { timeout: 20_000 })
-      .toBeGreaterThan(40_000);
+    await drawn(page);
     const search = page.getByRole("combobox", { name: "Search places and addresses" });
     const requests: string[] = [];
     page.on("request", (req) => {
@@ -70,6 +103,7 @@ test("a saved area draws and finds named places without a connection, and can be
   } finally {
     await context.setOffline(false);
   }
+  await expect(notice).toBeHidden({ timeout: 20_000 });
 
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "Settings" }).click();
@@ -80,4 +114,55 @@ test("a saved area draws and finds named places without a connection, and can be
       page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith("owm-area-"))),
     )
     .toEqual([]);
+});
+
+test("two areas saved from different versions of the map both draw offline", {
+  tag: ["@desktop", "@draws"],
+}, async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto("/#map=14/50.9413/6.9583");
+  test.skip(
+    await page.evaluate(() => "__owmLoadAll" in window),
+    "needs the production build's service worker (OWM_BASE_URL is a dev server)",
+  );
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+  const saved = page.locator(".offline-areas li");
+  const wifiOnly = page.getByRole("checkbox", { name: /only on detected Wi-Fi/ });
+  for (const [i, view] of ["14/50.9413/6.9583", "14/50.7374/7.0982"].entries()) {
+    await page.evaluate((hash) => {
+      location.hash = `#map=${hash}`;
+    }, view);
+    await page.getByRole("button", { name: "Settings" }).click();
+    await wifiOnly.uncheck();
+    await page.getByRole("button", { name: /^Save this view/ }).click();
+    await expect(saved).toHaveCount(i + 1, { timeout: 90_000 });
+  }
+  // the second area as if the archives had been rebuilt before it was saved
+  await page.evaluate(async () => {
+    const areas = (await caches.keys()).filter((name) => name.startsWith("owm-area-"));
+    const cache = await caches.open(areas[1] as string);
+    for (const request of await cache.keys()) {
+      if (!request.url.includes(".pmtiles?")) continue;
+      const response = (await cache.match(request)) as Response;
+      const headers = new Headers(response.headers);
+      headers.set("etag", '"rebuilt"');
+      await cache.put(request, new Response(await response.blob(), { headers }));
+    }
+  });
+
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.clearBrowserCache");
+  await cdp.detach();
+  await context.setOffline(true);
+  await page.reload(); // in the second area
+  await drawn(page);
+  // and on to the first one in the same session, across a place that isn't saved
+  await page.evaluate(() => {
+    location.hash = "#map=14/52.52/13.4";
+  });
+  await mapSize(page).toBeLessThan(200_000);
+  await page.evaluate(() => {
+    location.hash = "#map=14/50.9413/6.9583";
+  });
+  await drawn(page);
 });

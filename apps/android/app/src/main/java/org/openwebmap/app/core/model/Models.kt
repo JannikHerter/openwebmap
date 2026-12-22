@@ -34,6 +34,8 @@ data class Place(
     val city: String? = null,
     /** The geocoder's address in parts (the card puts a better one in its place: core/place/CardAddress.kt). */
     val addr: PlaceAddr? = null,
+    /** The map's default name when the displayed name is a translation. */
+    val localName: String? = null,
     /** Only for a waypoint added by the EV planner, never part of a saved place. */
     @Transient val plannedChargingMinutes: Int = 0,
 ) {
@@ -194,6 +196,7 @@ data class Route(
     val hasToll: Boolean = false,
     val hasHighway: Boolean = false,
     val hasFerry: Boolean = false,
+    val crossesBorder: Boolean = false,
     /** The most important street names along the route, for "via ..." labels. */
     val via: List<String> = emptyList(),
     /** Metres along each named road ("B31" → 21000), to tell similar routes apart. */
@@ -208,11 +211,15 @@ data class Route(
      * destination): this route passes it. Shown with a warning, never taken by itself.
      */
     val passesClosure: Boolean = false,
+    /** A live closure on the usual route, confirmed by routing again with closures ignored. */
+    val avoidedClosure: TrafficEvent? = null,
     /**
      * The stops (their indexes) no car gets to, which the route reaches on a road nearby: so do
      * its alternatives.
      */
     val nearbyStops: List<Int> = emptyList(),
+    /** How many stretches of busy road without a sidewalk a walk keeps: its alternatives take no more. */
+    val busyRoads: Int = 0,
     /**
      * The phone's own router answered (a downloaded region, see `RoutingHttp`): the times are
      * without live traffic, and closures are not known to it.
@@ -230,6 +237,8 @@ data class Route(
     val plannedIncomplete: Boolean = false,
     /** Don't compare times if a stretch could not be timed at the personal speed. */
     val speedIncomplete: Boolean = false,
+    /** Before choosing a different road to distinguish this label from an earlier route's. */
+    internal val originalVia: List<String>? = null,
 ) {
     /** Seconds the live traffic costs on this route, if known and worth saying (≥ 1 min). */
     val trafficDelayS: Double?

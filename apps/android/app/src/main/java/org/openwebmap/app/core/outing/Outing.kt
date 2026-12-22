@@ -1,7 +1,9 @@
 package org.openwebmap.app.core.outing
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.core.api.LegKind
 import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.TransitItinerary
@@ -101,6 +103,10 @@ const val PARKING_RADIUS_KM = 1.0
 private const val NO_WALK_M = 50.0
 /** Walking back to the car this much longer than the last bus would have taken is worth a warning. */
 private const val LATE_WALK_EXTRA_S = 30 * 60
+/** Give fast answers (including no nearby stop) time to rule out a needless plan home. */
+private const val LAST_RETURN_DELAY_MS = 400L
+/** Only look ahead when the Tour and up to three hours each way still fit today. */
+private const val TRAVEL_BOTH_WAYS_MS = 6 * 3_600_000L
 
 
 /** The itinerary that arrives first (leaving at a time) or leaves last (arriving by one). */
@@ -115,7 +121,7 @@ fun endOfDay(ms: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
 
 /** The requests an Outing needs (AppViewModel: the transit service, the router, the geocoder). */
 interface OutingDeps {
-    suspend fun plan(q: TransitQuery): TransitPlan
+    suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit = {}): TransitPlan
     suspend fun route(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime? = null): List<Route>
     /** Named car parks near a point, and those OSM marks for hikers (tag hiking=yes). */
     suspend fun parkings(near: LngLat): List<Place>
@@ -162,10 +168,11 @@ private fun leg(it: TransitItinerary) = OutingLeg(it.start, it.end, itinerary = 
 private fun hasRide(leg: OutingLeg?) = leg?.itinerary?.legs?.any { it.kind == LegKind.TRANSIT } == true
 
 /** `latestStart`: leaving later is no way back that day. */
-private suspend fun transitLeg(deps: OutingDeps, input: OutingInput, from: LngLat, to: LngLat, time: Long, arriveBy: Boolean, latestStart: Long = Long.MAX_VALUE, parkRide: Boolean = false): OutingLeg? {
+private suspend fun transitLeg(deps: OutingDeps, input: OutingInput, from: LngLat, to: LngLat, time: Long, arriveBy: Boolean, latestStart: Long = Long.MAX_VALUE, parkRide: Boolean = false, beforeLongWalk: suspend () -> Unit = {}): OutingLeg? {
     val plan = deps.plan(
         // a bike Tour: the bike goes along there and back
         TransitQuery(from, to, time, arriveBy, wheelchair = input.options.wheelchair, regionalOnly = input.regionalOnly, bike = input.tour.mode == TravelMode.BIKE, parkRide = parkRide),
+        beforeLongWalk,
     )
     return (bestItinerary(plan.itineraries.filter { it.start <= latestStart }, arriveBy) ?: plan.walk)?.let(::leg)
 }
@@ -193,7 +200,33 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
     val backOptions = if (bike) input.options else walking
 
     if (input.approach != ApproachMode.CAR) {
-        val approach = transitLeg(deps, input, input.home, tourFrom, time, arriveBy, parkRide = input.approach == ApproachMode.PARK_RIDE) ?: throw OutingException("approach")
+        val parkRide = input.approach == ApproachMode.PARK_RIDE
+        val expectedEnd = endOfDay(time)
+        val firstTry = CompletableDeferred<Unit>()
+        val outward = async {
+            try {
+                transitLeg(deps, input, input.home, tourFrom, time, arriveBy, parkRide = parkRide) { firstTry.complete(Unit) }
+            } finally {
+                firstTry.complete(Unit)
+            }
+        }
+        // On a slow first search the last train can take just as long. Only start its
+        // first request early. The two Returns can share the expensive longer walks
+        // on the server only if they retry together.
+        val firstReturn = CompletableDeferred<Unit>()
+        val pending = if (!parkRide && !arriveBy && expectedEnd - time >= tourMs + TRAVEL_BOTH_WAYS_MS &&
+            withTimeoutOrNull(LAST_RETURN_DELAY_MS) { firstTry.await() } == null
+        ) async {
+            // The Approach can still fail or leave another day.
+            try {
+                Result.success(transitLeg(deps, input, tourTo, input.home, expectedEnd, true) { firstReturn.await() })
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        } else null
+        val approach = outward.await() ?: throw OutingException("approach")
         val tourStart = approach.end
         val tourEnd = tourStart + tourMs
         // park and ride: back to the car park (when the Approach did drive to one), then home
@@ -203,8 +236,20 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
         val backTo = parking?.lngLat ?: input.home
         // the day of the Outing is the day it starts: a connection the next morning is no way back
         val dayEnd = endOfDay(approach.start)
-        val ret = async { transitLeg(deps, input, tourTo, backTo, tourEnd, false, dayEnd) }
-        val lastReturn = async { transitLeg(deps, input, tourTo, backTo, dayEnd, true) }
+        // If this already failed when the Approach arrives, do the ordinary lookup.
+        val failedEarly = pending?.isCompleted == true && pending.await().isFailure
+        val usePending = parking == null && dayEnd == expectedEnd && !failedEarly
+        if (!usePending) pending?.cancel()
+        val ret = async {
+            val leg = transitLeg(deps, input, tourTo, backTo, tourEnd, false, dayEnd) { firstReturn.complete(Unit) }
+            // If the timed Return needs no retry, its first answer is already the final one.
+            firstReturn.complete(Unit)
+            leg
+        }
+        val lastReturn = async {
+            if (pending != null && usePending) pending.await().getOrThrow()
+            else transitLeg(deps, input, tourTo, backTo, dayEnd, true)
+        }
         val toCar = ret.await()
         val back = if (toCar != null && parking != null) {
             val home = firstRoute(deps, listOf(parking.lngLat, input.home), TravelMode.CAR, input.options, PlannedTime(toCar.end))

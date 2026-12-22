@@ -55,6 +55,48 @@ describe("extraPoi", () => {
     expect(extraPoi(node({ railway: "rail", office: "company", name: "Bahn" }))).toBeDefined();
   });
 
+  it("adds toilets and playgrounds mapped as an area without a name", () => {
+    const ring = [
+      [7, 50],
+      [7.001, 50],
+      [7.001, 50.001],
+      [7, 50.001],
+      [7, 50],
+    ];
+    const area = (tags: Record<string, unknown>) => ({
+      geometry: { type: "Polygon", coordinates: [ring] },
+      properties: { "@type": "way", "@id": 7, ...tags },
+    });
+    expect(extraPoi(area({ leisure: "playground" }))).toEqual({
+      type: "Feature",
+      id: 72,
+      geometry: { type: "Point", coordinates: [7.0005, 50.0005] },
+      properties: { kind: "playground" },
+    });
+    expect(extraPoi(area({ amenity: "toilets", building: "yes" }))?.properties.kind).toBe(
+      "toilets",
+    );
+    // the basemap draws the named ones and the points
+    expect(extraPoi(area({ leisure: "playground", name: "Rheinpark" }))).toBeUndefined();
+    expect(extraPoi(node({ leisure: "playground" }))).toBeUndefined();
+    // not for the public, and other areas stay out without a name
+    expect(extraPoi(area({ leisure: "playground", access: "private" }))).toBeUndefined();
+    expect(extraPoi(area({ amenity: "place_of_worship" }))).toBeUndefined();
+  });
+
+  it("adds a place of worship without a name when another source has it", () => {
+    const names = new Map([["N307181210", "Kapelle St. Erhard"]]);
+    const chapel = { amenity: "place_of_worship", religion: "christian" };
+    expect(extraPoi(node(chapel), names)?.properties).toEqual({
+      kind: "place_of_worship",
+      kind_detail: "christian",
+      name: "Kapelle St. Erhard",
+    });
+    // the basemap draws it once OSM has a name, and one no source knows stays out
+    expect(extraPoi(node({ ...chapel, name: "Erhardskapelle" }), names)).toBeUndefined();
+    expect(extraPoi(node({ ...chapel, "@id": 1 }), names)).toBeUndefined();
+  });
+
   it("puts an area's point at the centre of its largest polygon, with a way's id", () => {
     const square = (x: number, y: number, d: number) => [
       [x, y],

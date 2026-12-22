@@ -1,15 +1,32 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { formatDistance, formatDuration, formatPrice, formatTime } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import {
+  formatCount,
+  formatDateTime,
+  formatDuration,
+  formatPrice,
+  formatTime,
+} from "../lib/format.ts";
 import { t, tn } from "../lib/i18n.ts";
-import { routeRequestKey, type TransitTime, useAppState, useDispatch } from "../state.tsx";
+import { writeStored } from "../lib/storage.ts";
+import {
+  routeRequestKey,
+  type TransitTime,
+  transitOrder,
+  useAppState,
+  useDispatch,
+} from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal } from "../ui/layout.ts";
 import { type Fare, itineraryFare } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
+import { type Connection, departureGroups } from "./journeyDepartures.ts";
 import {
+  directRentals,
   optionsQuery,
   planTransit,
+  TransitError,
   type TransitItinerary,
   type TransitLeg,
   type TransitStop,
@@ -166,10 +183,11 @@ export function LineChip({
 
 /** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
 export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
+  const directRental = !firstTransit(itinerary) && itinerary.legs.some((l) => l.rental);
   // short walks left out; a train that changes its number on the way (interlined, "S 41 ›
   // S 41") shown once: it is one ride for the passenger
   const legs = itinerary.legs
-    .filter((l) => l.kind !== "walk" || l.durationS >= 120)
+    .filter((l) => directRental || l.kind !== "walk" || l.durationS >= 120)
     .filter(
       (l, i, all) =>
         !(
@@ -216,7 +234,7 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
                 }
               >
                 <Icon
-                  name={l.kind === "rental" ? "bike" : l.kind === "car" ? "car" : "walk"}
+                  name={l.kind === "rental" ? rentalIcon(l) : l.kind === "car" ? "car" : "walk"}
                   size={14}
                 />
                 <span>{Math.round(l.durationS / 60)}</span>
@@ -276,7 +294,9 @@ function ItineraryOption({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const { formatDistance } = useDistances();
   const first = firstTransit(itinerary);
+  const ride = !first && itinerary.legs.find((l) => l.rental);
   const fare = itineraryFare(itinerary);
   return (
     <button
@@ -291,6 +311,13 @@ function ItineraryOption({
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
       <WalkWarnings itinerary={itinerary} />
+      {ride ? (
+        <span className="itinerary-meta muted">
+          {rentalLabel(ride)}
+          {ride.distanceM ? ` · ${formatDistance(ride.distanceM)}` : ""}
+          {ride.rental?.station ? ` · ${ride.rental.station}` : ""}
+        </span>
+      ) : null}
       {first ? (
         <span className="itinerary-meta muted">
           {t("transitFromStop", { time: formatTime(new Date(first.start)), stop: first.from.name })}
@@ -315,6 +342,130 @@ function ItineraryOption({
         </span>
       ) : null}
     </button>
+  );
+}
+
+/** Keep overnight departures and later pages distinguishable from the selected day. */
+function journeyTime(ms: number, anchor: number) {
+  const date = new Date(ms);
+  return date.toDateString() === new Date(anchor).toDateString()
+    ? formatTime(date)
+    : formatDateTime(date.toISOString());
+}
+
+function DeparturePreview({ group }: { group: Connection }) {
+  const { transitTime } = useAppState();
+  const { departures, index, trip } = group;
+  const pos = departures.findIndex((d) => d.index === index);
+  const deadline = transitTime.arriveBy ? transitTime.time : undefined;
+  const backwards = deadline !== undefined && trip.end <= deadline;
+  const options = backwards
+    ? departures.slice(0, pos + 1).filter((d) => d.trip.end <= deadline)
+    : departures.slice(pos);
+  const preview = backwards ? options.slice(-3) : options.slice(0, 3);
+  const otherLines = new Map(options.map((d) => [d.ride.line, d.ride]));
+  for (const d of preview) otherLines.delete(d.ride.line);
+  return (
+    <span className="leg-chips">
+      {preview.map((d) => (
+        <span className="journey-time" key={d.index}>
+          <LineChip leg={d.ride} /> {journeyTime(d.ride.start, trip.start)}
+        </span>
+      ))}
+      {Array.from(otherLines, ([line, leg]) => (
+        <LineChip key={line} leg={leg} />
+      ))}
+    </span>
+  );
+}
+
+function JourneyDepartures({ group, compact }: { group: Connection; compact?: boolean }) {
+  const dispatch = useDispatch();
+  const [open, setOpen] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const current = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) {
+      dialog.current?.showModal();
+      current.current?.focus();
+    }
+  }, [open]);
+  const { departures, index, trip } = group;
+  const ride = departures.find((d) => d.index === index)?.ride;
+  if (!ride || departures.length < 2) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="journey-departures"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        <strong>
+          {t("departures")} ({formatCount(departures.length)}){" "}
+          <Icon name="chevron-right" size={16} />
+        </strong>
+        {compact ? null : <DeparturePreview group={group} />}
+      </button>
+      {open ? (
+        <dialog
+          ref={dialog}
+          className="journey-dialog"
+          aria-label={t("departures")}
+          onClose={() => setOpen(false)}
+        >
+          <header>
+            <h2 dir="ltr">
+              <bdi>{ride.from.name}</bdi> → <bdi>{ride.to.name}</bdi>
+            </h2>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("close")}
+              onClick={() => dialog.current?.close()}
+            >
+              <Icon name="close" />
+            </button>
+          </header>
+          <div className="journey-choices">
+            {departures.map(({ ride: leg, trip: choice, index: i }) => (
+              <button
+                type="button"
+                key={choice.id}
+                ref={i === index ? current : null}
+                aria-pressed={i === index}
+                onClick={() => {
+                  dialog.current?.close();
+                  dispatch({ type: "selectRoute", index: i });
+                }}
+              >
+                <span className="leg-chips">
+                  <LineChip leg={leg} />
+                  <RtTime
+                    ms={leg.start}
+                    realTime={leg.realTime}
+                    {...(leg.departureDelayMin !== undefined
+                      ? { delayMin: leg.departureDelayMin }
+                      : {})}
+                  />
+                  {leg.from.track ? (
+                    <span className={leg.from.trackChanged ? "track changed" : "track"}>
+                      {trackLabel(leg.from.track, leg.vehicle)}
+                    </span>
+                  ) : null}
+                </span>
+                {leg.headsign ? <bdi>{leg.headsign}</bdi> : null}
+                <span className="muted small">
+                  {t("journeyTimes", {
+                    times: `${journeyTime(choice.start, trip.start)} – ${journeyTime(choice.end, trip.start)}`,
+                  })}
+                </span>
+              </button>
+            ))}
+          </div>
+        </dialog>
+      ) : null}
+    </>
   );
 }
 
@@ -372,6 +523,9 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
           {leg.headsign ? <span className="headsign">{leg.headsign}</span> : null}
         </div>
         {leg.agency ? <div className="muted small">{leg.agency}</div> : null}
+        {leg.secondClassDepartureForecast ? (
+          <div className="small">{t(leg.secondClassDepartureForecast)}</div>
+        ) : null}
         {leg.stayOn ? <div className="hint">{t("stayOnBoard")}</div> : null}
         {leg.alerts.map((a) => (
           <p key={a} className="leg-alert">
@@ -410,17 +564,33 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
   );
 }
 
-/** "Ride a nextbike Berlin bike from Alexanderplatz · 12 min · 2.4 km", and the operator's page. */
+function rentalIcon(leg: TransitLeg) {
+  const type = leg.rental?.formFactor;
+  if (type === "CAR") return "car";
+  return type?.startsWith("SCOOTER") || type === "MOPED" ? "scooter" : "bike";
+}
+
+function rentalLabel(leg: TransitLeg) {
+  const system = leg.rental?.system ?? "";
+  const kind = rentalIcon(leg);
+  if (kind === "car") return t("rentCar", { system });
+  if (kind === "scooter") return t("rentScooter", { system });
+  return t(leg.rental?.electric ? "rentElectricBike" : "rentBike", { system });
+}
+
+/** Pickup, return and operator details supplied by the sharing feed. */
 function RentalLegView({ leg }: { leg: TransitLeg }) {
+  const { formatDistance } = useDistances();
   const r = leg.rental;
-  const scooter = r?.formFactor?.startsWith("SCOOTER") || r?.formFactor === "MOPED";
-  const car = r?.formFactor === "CAR";
   return (
     <li className="leg walk-leg rental-leg">
-      <Icon name={car ? "car" : scooter ? "scooter" : "bike"} size={18} />
+      <Icon name={rentalIcon(leg)} size={18} />
       <span>
-        {t(car ? "rentCar" : scooter ? "rentScooter" : "rentBike", { system: r?.system ?? "" })}
+        {rentalLabel(leg)}
         {r?.station ? <span className="muted"> · {r.station}</span> : null}
+        {r?.returnStation ? (
+          <span className="muted"> · {t("rentalReturn", { station: r.returnStation })}</span>
+        ) : null}
         <span className="muted">
           {" · "}
           {formatDuration(leg.durationS)}
@@ -445,10 +615,21 @@ function RentalLegView({ leg }: { leg: TransitLeg }) {
  * transport only (tickets such as the Deutschlandticket).
  */
 export function TransitOptions() {
-  const { options } = useAppState();
+  const { options, fewerTransfers } = useAppState();
   const dispatch = useDispatch();
   return (
     <>
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={fewerTransfers}
+          onChange={(e) => {
+            writeStored("fewer-transfers", e.target.checked);
+            dispatch({ type: "setFewerTransfers", on: e.target.checked });
+          }}
+        />
+        {t("fewerTransfers")}
+      </label>
       <label className="check-row">
         <input
           type="checkbox"
@@ -514,6 +695,7 @@ export function TransitOptions() {
 }
 
 function WalkLegView({ leg }: { leg: TransitLeg }) {
+  const { formatDistance } = useDistances();
   return (
     <li className="leg walk-leg">
       <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />
@@ -522,6 +704,11 @@ function WalkLegView({ leg }: { leg: TransitLeg }) {
           ? t("driveTo", { duration: formatDuration(leg.durationS), place: leg.to.name })
           : t("walkFor", { duration: formatDuration(leg.durationS) })}
         {leg.distanceM ? <span className="muted"> · {formatDistance(leg.distanceM)}</span> : null}
+        {leg.nearbyExit ? (
+          <span className="station-exit">
+            {t("nearbyStationExit")} · <bdi>{leg.nearbyExit}</bdi>
+          </span>
+        ) : null}
         {leg.steps ? <span className="leg-alert">{t("walkHasSteps")}</span> : null}
         {leg.stepsUnchecked ? <span className="leg-alert">{t("walkStepsUnchecked")}</span> : null}
       </span>
@@ -561,22 +748,29 @@ export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary })
   );
 }
 
-export function TransitAttribution({ sharing = false }: { sharing?: boolean }) {
+export function TransitAttribution({
+  sharing = false,
+  timetable = true,
+}: {
+  sharing?: boolean;
+  timetable?: boolean;
+}) {
   return (
     <p className="transit-attribution muted">
-      {t("timetableData")}{" "}
-      {TRANSIT_SOURCES.map((s, i) => (
-        <Fragment key={s.name}>
-          {i > 0 ? " · " : ""}
-          <a href={s.url} target="_blank" rel="noopener noreferrer">
-            {s.name}
-          </a>{" "}
-          (<LicensedText text={s.licence} />)
-        </Fragment>
-      ))}
+      {timetable ? t("timetableData") : null}{" "}
+      {timetable &&
+        TRANSIT_SOURCES.map((s, i) => (
+          <Fragment key={s.name}>
+            {i > 0 ? " · " : ""}
+            <a href={s.url} target="_blank" rel="noopener noreferrer">
+              {s.name}
+            </a>{" "}
+            (<LicensedText text={s.licence} />)
+          </Fragment>
+        ))}
       {sharing ? (
         <>
-          <br />
+          {timetable ? <br /> : null}
           {t("sharingData")}{" "}
           {SHARING_SOURCES.map((src, k) => (
             <Fragment key={src.name}>
@@ -650,12 +844,68 @@ function usePaging() {
   return { busy, load, cursors: transitCursors };
 }
 
+/** On demand only. The original plan and its selected route stay intact underneath. */
+export function RentalResults() {
+  const { rentals, waypoints } = useAppState();
+  const dispatch = useDispatch();
+  const from = waypoints[0]?.lngLat;
+  const to = waypoints[1]?.lngLat;
+  useEffect(() => {
+    if (rentals?.status !== "loading" || !from || !to) return;
+    const controller = new AbortController();
+    directRentals(from, to, controller.signal).then(
+      (itineraries) => {
+        if (!controller.signal.aborted) dispatch({ type: "rentalsLoaded", itineraries });
+      },
+      (err) => {
+        if (controller.signal.aborted) return;
+        dispatch({
+          type: "rentalsLoaded",
+          ...(err instanceof TransitError && err.noRoute ? { itineraries: [] } : {}),
+        });
+      },
+    );
+    return () => controller.abort();
+  }, [rentals, from, to, dispatch]);
+  if (!rentals || rentals.status === "loading") return <p role="status">{t("routing")}</p>;
+  if (rentals.status === "error") {
+    return (
+      <p className="status error" role="alert">
+        {t(navigator.onLine ? "routeError" : "routeOffline")}{" "}
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => dispatch({ type: "openRentals" })}
+        >
+          {t("tryAgain")}
+        </button>
+      </p>
+    );
+  }
+  if (!rentals.itineraries.length) return <p role="status">{t("noDirectRentals")}</p>;
+  return (
+    <>
+      <p className="hint">{t("rentalAvailability")}</p>
+      <TransitResults />
+    </>
+  );
+}
+
 /** `actions`: shown after the connections, before the timetable credits (the last line). */
 export function TransitResults({ actions }: { actions?: ReactNode }) {
-  const { itineraries, selectedRoute } = useAppState();
+  const state = useAppState();
+  const { rentals, transitTime } = state;
+  const { itineraries, selectedRoute } = rentals ?? state;
   const dispatch = useDispatch();
-  const { busy, load, cursors } = usePaging();
+  const { busy, load, cursors: pages } = usePaging();
+  const cursors = rentals ? undefined : pages;
   const selected = itineraries[selectedRoute];
+  const groups = departureGroups(
+    rentals ? [...itineraries.entries()] : transitOrder(state),
+    selectedRoute,
+    transitTime.arriveBy ? transitTime.time : undefined,
+  );
+  const current = groups.find((group) => group.index === selectedRoute);
   const every = frequencies(itineraries);
   const fare = selected ? itineraryFare(selected) : undefined;
   return (
@@ -673,14 +923,20 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
             </button>
           ) : null}
           <ul className="route-list">
-            {itineraries.map((it, i) => (
-              <li key={it.id}>
+            {groups.map((group) => (
+              <li key={group.departures[0]?.trip.id ?? group.trip.id}>
                 <ItineraryOption
-                  itinerary={it}
-                  everyMin={every.get(it.id)}
-                  selected={i === selectedRoute}
-                  onSelect={() => dispatch({ type: "selectRoute", index: i })}
+                  itinerary={group.trip}
+                  everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
+                  selected={group === current}
+                  onSelect={() =>
+                    dispatch({
+                      type: rentals ? "selectRental" : "selectRoute",
+                      index: group.index,
+                    })
+                  }
                 />
+                <JourneyDepartures group={group} />
               </li>
             ))}
           </ul>
@@ -707,18 +963,20 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               </span>
               <WalkWarnings itinerary={selected} />
             </div>
+            {current ? <JourneyDepartures group={current} compact /> : null}
           </div>
           {fare ? (
             <p className="fare-note muted small">
               <strong>{fareLabel(fare)}</strong> · {fareNote(fare)}
             </p>
           ) : null}
-          <ItineraryDetails itinerary={selected} />
+          <ItineraryDetails key={selected.id} itinerary={selected} />
         </div>
       ) : null}
       {actions}
       {itineraries.length ? (
         <TransitAttribution
+          timetable={!rentals}
           sharing={itineraries.some((it) => it.legs.some((l) => l.kind === "rental"))}
         />
       ) : null}

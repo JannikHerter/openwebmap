@@ -1,11 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { IMAGERY_SOURCES, type ImagerySource } from "../src/imagery.ts";
+import { IMAGERY_SOURCES, type ImagerySource, tileBbox3857 } from "../src/imagery.ts";
 import { TileCache } from "../src/imagery-cache.ts";
 import { PublisherQueue, SharedWork } from "../src/imagery-queue.ts";
-import { encodePng } from "../src/png.ts";
+import { cutJpeg } from "../src/jpeg-crop.ts";
+import { encodePng, isPng } from "../src/png.ts";
 
 describe("publisher queue", () => {
   beforeEach(() => void vi.useFakeTimers());
@@ -13,7 +14,7 @@ describe("publisher queue", () => {
 
   /** A queue whose turns are noted by name once they are answered: "a", or "-a" for a refusal. */
   function queue(options: Partial<ConstructorParameters<typeof PublisherQueue>[0]> = {}) {
-    const q = new PublisherQueue({
+    const q = new PublisherQueue<string>({
       concurrency: 2,
       ratePerSecond: 10,
       burst: 40,
@@ -24,7 +25,7 @@ describe("publisher queue", () => {
     });
     const answers: string[] = [];
     const wait = (name: string) => {
-      const turn = q.wait();
+      const turn = q.wait(name);
       void turn.granted.then((ok) => answers.push(ok ? name : `-${name}`));
       return turn;
     };
@@ -89,6 +90,25 @@ describe("publisher queue", () => {
     wait("9");
     expect(await answered()).toBe("-8 9");
   });
+
+  it("who has a turn takes along others that wait, when there are more than requests", async () => {
+    const { q, wait, answered } = queue();
+    const turns = ["a", "b", "c", "d", "e", "f"].map(wait);
+    expect(await answered()).toBe("a b");
+    q.take((waiting, most) => {
+      expect([waiting.join(" "), most]).toEqual(["c d e f", 5]);
+      return ["d", "f"];
+    });
+    expect(turns[3]?.leave()).toBe(false); // on its way
+    q.done(true);
+    q.done(true);
+    expect(await answered()).toBe("c e"); // d and f get no turn of their own
+    wait("g");
+    q.take((waiting, most) => {
+      expect([waiting.join(" "), most]).toEqual(["g", 1]);
+      return [];
+    });
+  });
 });
 
 describe("shared work", () => {
@@ -116,12 +136,17 @@ describe("tiles nobody waits for any more", { timeout: 60_000 }, () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   afterEach(() => void vi.restoreAllMocks());
   const source = (id: string) => IMAGERY_SOURCES.find((s) => s.id === id) as ImagerySource;
-  const [by, bw] = [source("de-by"), source("de-bw")];
+  const [nw, bw] = [source("de-nw"), source("de-bw")];
+  /** A publisher that is only asked for single tiles. */
+  const by = {
+    ...source("de-by"),
+    upstream: { ...source("de-by").upstream, blocksFrom: undefined },
+  };
   const png = encodePng({ width: 256, height: 256, data: new Uint8Array(256 * 256 * 4) });
 
   /** A cache with one slot per publisher; the publishers hold their answers until `open`. */
-  function setup(now = () => Date.now()) {
-    const asked: string[] = [];
+  function setup(now = () => Date.now(), image: (url: URL) => Buffer = () => png) {
+    const asked: URL[] = [];
     const held: Array<() => void> = [];
     let holding = true;
     let status = 200;
@@ -134,9 +159,12 @@ describe("tiles nobody waits for any more", { timeout: 60_000 }, () => {
       ratePerSecond: 1000,
       now,
       fetch: (async (url: string) => {
-        asked.push(new URL(url).host);
+        const request = new URL(url);
+        asked.push(request);
         if (holding) await new Promise<void>((resolve) => held.push(resolve));
-        return new Response(png, { status, headers: { "content-type": "image/png" } });
+        const body = image(request);
+        const type = isPng(body) ? "image/png" : "image/jpeg";
+        return new Response(new Uint8Array(body), { status, headers: { "content-type": type } });
       }) as unknown as typeof fetch,
     });
     const joins = vi.spyOn(SharedWork.prototype, "join");
@@ -232,5 +260,67 @@ describe("tiles nobody waits for any more", { timeout: 60_000 }, () => {
     const result = await theirs;
     expect(result.status === "ok" && result.stale).toBe(true);
     expect(asked).toHaveLength(3 + 2);
+  });
+
+  /** Sizes asked for in pixels, in no order: which tile is first in the queue isn't fixed. */
+  const sizes = (asked: URL[]) =>
+    asked.map(({ searchParams: p }) => `${p.get("WIDTH")}x${p.get("HEIGHT")}`).sort();
+
+  it("next to each other: one request for those still wanted, each gets its part", async () => {
+    const flat = (tiles: string) =>
+      readFileSync(join(import.meta.dirname, `fixtures/jpeg/flat-${tiles}.jpg`));
+    const parts = cutJpeg(flat("2x2"), 2, 2, 256);
+    const { cache, asked, open, waiting } = setup(undefined, (url) => {
+      const size = sizes([url])[0];
+      if (size === "512x512") return flat("2x2");
+      if (size === "512x256") return flat("2x1");
+      return url.searchParams.get("FORMAT") === "image/png" ? png : (parts[0] as Buffer);
+    });
+    const held = cache.get(nw, 17, 50, 50);
+    await waiting(1);
+    const block = [0, 1, 2, 3].map((i) => cache.get(nw, 17, 4 + (i % 2), 7 + (i >> 1)));
+    // beside them: tiles nobody wants any more, transparent ones, and others further away
+    const gone = new AbortController();
+    const left = [7, 8].map((y) => cache.get(nw, 17, 6, y, false, gone.signal));
+    const others = [
+      ...[7, 8].map((y) => cache.get(nw, 17, 3, y, true)),
+      ...[4, 5].map((x) => cache.get(nw, 16, x, 9)),
+      cache.get(nw, 17, 5, 10),
+    ];
+    await waiting(12);
+    gone.abort();
+    await Promise.all(left);
+    open();
+    const results = await Promise.all(block);
+    expect(results.map((r) => r.status === "ok" && r.tile.body)).toEqual(parts);
+    expect((await Promise.all([held, ...others])).every((r) => r.status === "ok")).toBe(true);
+    expect(sizes(asked)).toEqual([...Array(4).fill("256x256"), "512x256", "512x512"]);
+    const bbox = asked.find((url) => url.searchParams.get("HEIGHT") === "512")?.searchParams;
+    expect(bbox?.get("BBOX")?.split(",").map(Number)).toEqual(
+      tileBbox3857(17, 4, 7, 2, 2).map((v) => Number(v.toFixed(2))),
+    );
+    const later = await cache.get(nw, 17, 5, 8);
+    expect(later.status === "ok" && later.cached && later.tile.body).toEqual(parts[3]);
+  });
+
+  it("next to each other, but the publisher's answer can't be cut: single tiles", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { cache, asked, open, hold, waiting } = setup(); // answers with a PNG
+    const load = async (y: number) => {
+      hold();
+      const before = asked.length;
+      const held = cache.get(nw, 17, 50, y);
+      await vi.waitFor(() => expect(asked).toHaveLength(before + 1), { timeout: 30_000 });
+      const pair = [4, 5].map((x) => cache.get(nw, 17, x, y));
+      await waiting(asked.length + 2);
+      open();
+      const results = await Promise.all([held, ...pair]);
+      expect(results.map((r) => r.status)).toEqual(["ok", "ok", "ok"]);
+      return sizes(asked.slice(before));
+    };
+    expect(await load(1)).toEqual(["256x256", "256x256", "256x256", "512x256"]);
+    vi.mocked(SharedWork.prototype.join).mockClear();
+    asked.length = 0;
+    expect(await load(2)).toEqual(["256x256", "256x256", "256x256"]); // for a while
   });
 });

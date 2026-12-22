@@ -65,7 +65,15 @@ data class OfflineRegion(
      * ascending (`bbox` is the box around them). Empty for a region of the server's list.
      */
     val cells: List<Int> = emptyList(),
+    /** User label in the phone's manifest only. Empty keeps the region or route area's default. */
+    val localName: String = "",
 ) {
+    /** The download as stored on the phone, including the latest name even if edited mid-update. */
+    fun asInstalled(previous: OfflineRegion?) = copy(
+        localName = previous?.localName.orEmpty(),
+        searchBytes = if (searchReadable) searchBytes else 0,
+    )
+
     /** The area around a route, not a region of the server's list. */
     val isArea: Boolean get() = cells.isNotEmpty()
 
@@ -122,6 +130,9 @@ fun poisOf(mapFile: String): String = mapFile.removeSuffix(".pmtiles") + ".pois.
 @Serializable
 internal data class RegionList(val regions: List<OfflineRegion> = emptyList())
 
+/** A list refresh on Download may include layouts for the tapped build only. */
+internal data class RegionOffer(val regions: List<OfflineRegion>, val layouts: JsonArray?)
+
 private val REGION_ID = Regex("^[a-z0-9][a-z0-9-]{0,63}$")
 private val BUILD_STAMP = Regex("^[0-9A-Za-z]{1,32}$")
 private val lenient = Json { ignoreUnknownKeys = true }
@@ -137,24 +148,39 @@ fun isBuildStamp(built: String): Boolean = BUILD_STAMP.matches(built)
  * for what is no list of regions at all (a Wi-Fi's login page, some other JSON): "the server
  * has none" is something else than "nobody could say".
  */
-fun parseRegionList(json: String): List<OfflineRegion>? {
+fun parseRegionList(json: String): List<OfflineRegion>? = regionOffer(json)?.regions
+
+internal fun regionOffer(json: String): RegionOffer? {
     val root = runCatching { lenient.parseToJsonElement(json) }.getOrNull() as? JsonObject ?: return null
     if (root["regions"] !is JsonArray) return null
     // an entry that is no region at all (`null`, a number): not a list to draw conclusions from
-    val list = runCatching { lenient.decodeFromString<RegionList>(json) }.getOrNull() ?: return null
+    val list = runCatching { lenient.decodeFromJsonElement(RegionList.serializer(), root) }.getOrNull() ?: return null
     // … and so is one entry that is no usable region (`{}`): the whole list or nothing; an id
     // listed twice is the first entry of it
-    return usable(list).takeIf { it.size == list.regions.size }?.distinctBy { it.id }
+    // A selected box is local. No entry of the catalogue may replace it or choose its download paths.
+    val regions = usable(list).takeIf { it.size == list.regions.size && it.none { r -> OfflineBox.fromId(r.id) != null } } ?: return null
+    return RegionOffer(regions.distinctBy { it.id }.map { it.copy(localName = "") }, root["layouts"] as? JsonArray)
 }
 
 /** As `parseRegionList`, with nothing for what can't be read (the phone's own list). */
 fun parseRegions(json: String): List<OfflineRegion> =
     runCatching { lenient.decodeFromString<RegionList>(json) }.getOrNull()?.let(::usable).orEmpty()
 
+/** Storage and progress count the full installed files even when most bytes are copied. */
+private fun OfflineRegion.validSizes(): Boolean {
+    if (mapBytes <= 0 || routingBytes <= 0 || routingGzBytes < 0) return false
+    var left = Long.MAX_VALUE
+    for (size in longArrayOf(mapBytes, routingBytes, poisBytes, searchBytes)) {
+        if (size !in 0..left) return false
+        left -= size
+    }
+    return true
+}
+
 private fun usable(list: RegionList): List<OfflineRegion> = list.regions.filter { r ->
     val b = r.bounds
-    isRegionId(r.id) && isBuildStamp(r.built) && b != null && b.west < b.east && b.south < b.north && r.mapBytes > 0 && r.routingBytes > 0 &&
-        r.searchBytes >= 0 && r.searchFormat >= 0 && r.routingGzBytes >= 0
+    isRegionId(r.id) && isBuildStamp(r.built) && b != null && b.west < b.east && b.south < b.north &&
+        r.validSizes() && r.searchFormat >= 0
     // (cells are the phone's own areas': a region of a list is never one)
 }.map { it.copy(name = it.name.take(80).ifBlank { it.id }, cells = emptyList()) }
 
@@ -164,10 +190,10 @@ private fun area(r: OfflineRegion): Double = if (r.isArea) r.cells.size * CELL_D
 else r.bounds?.let { (it.east - it.west) * (it.north - it.south) } ?: Double.MAX_VALUE
 
 /**
- * Regions before the areas around routes (a region has all its roads and its extra POIs, an area
- * only a strip; and a map that changes at every cell's edge would reload), each the smallest first.
+ * Catalogue regions with their extra POIs before picked rectangles, then the strips around
+ * routes (a map that changes at every cell's edge would reload), each the smallest first.
  */
-private val preferred = compareBy<OfflineRegion>({ it.isArea }, ::area)
+private val preferred = compareBy<OfflineRegion>({ it.isArea }, { OfflineBox.fromId(it.id) != null }, ::area)
 
 /** The region to draw the map from at a point: the smallest downloaded one that contains it. */
 fun regionAt(regions: List<OfflineRegion>, at: LngLat): OfflineRegion? = regions.filter { it.contains(at) }.minWithOrNull(preferred)

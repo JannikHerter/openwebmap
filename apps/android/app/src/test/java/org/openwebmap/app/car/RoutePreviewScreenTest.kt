@@ -22,6 +22,9 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.car.RecordingRenderer.Camera
 import org.openwebmap.app.car.RoutePreviewScreen.Target
+import org.openwebmap.app.testing.fixtureJson
+import org.openwebmap.app.testing.ok
+import org.openwebmap.app.testing.withTripTime
 
 class RoutePreviewScreenTest : CarTest() {
     private fun RoutePreviewScreen.template() = onGetTemplate() as RoutePreviewNavigationTemplate
@@ -69,6 +72,28 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
+    fun `the first map line starts the probes and Start waits for one complete list`() {
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        http.routeAnswer = ok(recorded.toString())
+        renderer.ready()
+        val screen = show(RoutePreviewScreen(env, Target.Known(RUDOLFPLATZ)))
+        // One 30 ms gateway round trip. The road lookup and all three probes are in flight.
+        idle(40)
+        val first = renderer.routes.single().shape
+        assertTrue(screen.template().isLoading)
+        assertEquals(5, http.requests.count { it == "POST /api/route/route" })
+        http.routeAnswer = ok(recorded.getValue("holzelfingen").toString())
+        idle(30)
+        assertTrue(screen.template().isLoading) // the extra route's label
+        idle(30)
+        val complete = screen.template()
+        assertEquals("Start", complete.navigateAction!!.title.toString())
+        assertEquals(2, complete.itemList!!.items.size)
+        assertSame(first, renderer.routes.first().shape)
+        assertEquals(listOf("r0", "r1"), renderer.routes.map { it.id })
+    }
+
+    @Test
     fun `switching servers removes an early preview and retry resolves the spoken destination again`() {
         container.settings.update { it.copy(serverUrl = "https://first.example") }
         renderer.ready()
@@ -94,6 +119,8 @@ class RoutePreviewScreenTest : CarTest() {
 
     @Test
     fun `routes with time, distance and their roads, drawn on the map`() {
+        // Same distance, but the second route is faster.
+        http.routeAnswer = HttpResponse(200, withTripTime(http.routes, 510.0))
         val screen = preview()
         val template = screen.template()
         assertEquals("Rudolfplatz", template.title.toString())
@@ -101,12 +128,14 @@ class RoutePreviewScreenTest : CarTest() {
         assertEquals(4, template.mapActionStrip!!.actions.size)
         val rows = template.itemList!!.rows
         assertEquals(2, rows.size)
-        assertEquals(0, template.itemList!!.selectedIndex)
-        val title = rows[0].title!!
+        assertEquals(1, template.itemList!!.selectedIndex)
+        assertEquals(1, renderer.selected)
+        val title = rows[1].title!!
         val spans = title.spans.map { it.carSpan }
         assertEquals(402L, (spans.first { it is DurationSpan } as DurationSpan).durationSeconds)
         assertEquals(carDistance(2043.0), (spans.first { it is DistanceSpan } as DistanceSpan).distance)
         assertTrue(rows[0].texts.first().toString().startsWith("via "))
+        assertTrue(rows[1].texts.first().toString().startsWith("Fastest · Shortest · via "))
 
         assertEquals(2, renderer.routes.size)
         assertEquals(RUDOLFPLATZ, renderer.markers.single().first)
@@ -135,6 +164,16 @@ class RoutePreviewScreenTest : CarTest() {
         assertEquals(RUDOLFPLATZ, container.places.places.value.recent.first())
         assertTrue(screens.top is NavigationScreen)
         assertEquals(2, screens.stackSize)
+    }
+
+    @Test
+    fun `pausing recent places on the phone also applies to a route already previewed in the car`() {
+        val screen = preview()
+        container.settings.update { it.copy(rememberRecent = false) }
+        screen.template().navigateAction!!.click()
+        idle()
+        assertEquals(RUDOLFPLATZ, container.navigation.state.value!!.waypoints.last())
+        assertTrue(container.places.places.value.recent.isEmpty())
     }
 
     @Test

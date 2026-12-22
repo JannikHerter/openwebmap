@@ -7,6 +7,8 @@ import { language, t } from "../lib/i18n.ts";
 export interface Place {
   id: string;
   name: string;
+  /** The map's own name alongside a translation or a shared link's title. */
+  localName?: string;
   lngLat: LngLat;
   /** One-line address / context, e.g. "Hauptstraße 5, 10115 Berlin". */
   address?: string;
@@ -45,6 +47,7 @@ interface PhotonProperties {
   osm_value?: string;
   type?: string;
   name?: string;
+  local_name?: string;
   housenumber?: string;
   street?: string;
   postcode?: string;
@@ -124,6 +127,8 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
     name,
     lngLat: f.geometry.coordinates,
   };
+  const localName = p.local_name ?? p.extra?.name;
+  if (localName) place.localName = localName;
   const address = formatAddress(p);
   if (address) place.address = address;
   const addr = {
@@ -164,6 +169,13 @@ const normalize = (s: string) =>
     .toLocaleLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "");
+
+/** A shared link can keep its own title when the geocoder fills in the details. */
+export function cardLocalName(place: Place): string | undefined {
+  const local = tidyName(place.localName ?? "");
+  const key = (name: string) => normalize(name).replace(/\s+/g, " ");
+  return local && key(local) !== key(tidyName(place.name)) ? local : undefined;
+}
 
 /** `q` as whole word(s) in `text` (both normalized): "kolner zoo" has "zoo", "zoobrucke" not. */
 function wholeWord(text: string, q: string): boolean {
@@ -390,6 +402,41 @@ function brandUrl(query: string, near: LngLat | undefined, limit: number): strin
   return `/api/search/brand?${params}`;
 }
 
+const TOWN_NODES = new Set(["place=city", "place=town", "place=village"]);
+
+/**
+ * A municipality's representative point can be kilometres from town (Oberstdorf).
+ * Keep its card and outline, but use the settlement for directions. The node can be
+ * a "district" and only appear in one of the queries, or in several under the same id.
+ */
+function townCenters(places: Place[], candidates = places): Place[] {
+  const nodes = candidates.filter(
+    (p) => p.osm?.type === "node" && TOWN_NODES.has(p.category ?? ""),
+  );
+  if (!nodes.length) return places;
+  const centers = new Map<string, Place>();
+  for (const p of places) {
+    if (p.kind !== "city" || p.category !== "boundary=administrative" || !p.bbox || !p.country)
+      continue;
+    const [w, s, e, n] = p.bbox;
+    const matches = new Map<string, Place>();
+    for (const node of nodes) {
+      const [lon, lat] = node.lngLat;
+      if (lon < w || lon > e || lat < s || lat > n) continue;
+      // placeFromPhoton keeps city only when it names a different municipality.
+      if (node.country !== p.country || node.name !== p.name || node.city) continue;
+      matches.set(node.id, node);
+    }
+    const [town] = matches.values();
+    if (!town || matches.size !== 1) continue;
+    const centered = { ...p, lngLat: town.lngLat };
+    centers.set(p.id, centered);
+    centers.set(town.id, centered);
+  }
+  // Keep the higher of the two ranks, even when the node came first.
+  return centers.size ? [...new Set(places.map((p) => centers.get(p.id) ?? p))] : places;
+}
+
 export function mergeResults(
   biased: Place[],
   global: Place[],
@@ -496,7 +543,8 @@ export function mergeResults(
   // name (Hamburg Hauptbahnhof, Utrecht Centraal, Rotterdam Centraal): its card has the
   // departures, and it is what people searching a station name mean. A landmark beside the
   // station it named stays itself.
-  const stations = [...global, ...biased, ...native].filter((p) => STATION.has(p.category ?? ""));
+  const candidates = [...global, ...biased, ...native];
+  const stations = candidates.filter((p) => STATION.has(p.category ?? ""));
   const asStation = (p: Place) =>
     STATION.has(p.category ?? "") || !OF_STATION.test(p.category ?? "")
       ? p
@@ -539,7 +587,7 @@ export function mergeResults(
     seen.add(looks);
     out.push(p);
   }
-  return addressFirst(out, query, near).slice(0, limit);
+  return addressFirst(townCenters(out, candidates), query, near).slice(0, limit);
 }
 
 /**
@@ -758,7 +806,7 @@ export async function search(
 async function onlineSearch(query: string, opts: SearchOptions) {
   const { q, urls } = searchRequests(query, opts);
   const nearby = recentPlaces(urls.local, opts.signal);
-  if (!opts.near) return { places: await nearby };
+  if (!opts.near) return { places: townCenters(await nearby) };
   const near = opts.near;
   // Keep the local results even if an optional lookup fails or takes over 1.2 s.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -893,12 +941,13 @@ export async function nearbyPlaces(
 }
 
 /** The geocoder can skip radii with too few raw hits. Older servers just answer
- * `radius`, so the list can still try the next step itself. */
+ * `radius`, so the list can still try the next step itself. `full`: the answer reached its limit
+ * before name filtering and deduplication (Android: nearbyLimitReached). */
 export async function nearbyStep(
   center: LngLat,
   osmTags: string[],
   opts: NearbyOptions & { widen?: { steps: number[]; minimum: number } },
-): Promise<{ answer: Place[]; km?: number }> {
+): Promise<{ answer: Place[]; km?: number; full: boolean }> {
   const limit = opts.limit ?? 50;
   // more tags than one question takes (things to do, restaurants, cafés and hotels together):
   // several questions, nearest of all first
@@ -959,5 +1008,6 @@ export async function nearbyStep(
   return {
     answer: places.filter((p) => p.name && !/^-?\d/.test(p.name)),
     km: km === radius || (km !== undefined && widen?.steps.includes(km)) ? km : undefined,
+    full: places.length >= limit || answers.some((a) => a.features.length >= limit),
   };
 }

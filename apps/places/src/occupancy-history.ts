@@ -1,10 +1,10 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import type { ParkingSite, ParkingTypical } from "@openwebmap/shared";
+import type { ParkingSite, WeeklyOccupancy } from "@openwebmap/shared";
 import { weekHour } from "@openwebmap/shared/week";
 
 /**
- * "Usually busy" for car parks, learnt from the live counts the operators publish (no
- * visitor data). Per site and hour of the week: the mean share of spaces taken on each day
+ * "Usually busy", learnt from the live counts the operators publish (no visitor data).
+ * Per site and hour of the week: the mean reading on each day
  * that hour was counted, the older days weighing less, so the pattern follows the seasons.
  */
 
@@ -32,6 +32,8 @@ interface Hour {
 
 interface Site {
   since: string;
+  /** Skip a repeated sensor snapshot even on the first poll after a restart. */
+  lastReading?: number;
   hours: Array<Hour | undefined>;
 }
 
@@ -45,14 +47,14 @@ export function shareTaken(site: ParkingSite): number | undefined {
 }
 
 /**
- * An hour's typical share. Its last day counts as one more day once it is over; today's
+ * An hour's typical value. Its last day counts as one more day once it is over; today's
  * samples don't, or "usual" would contain the live count it's compared with.
  */
-function typicalOf(h: Hour, today: string): { share: number; days: number } {
-  if (!h.dayN || h.day === today) return { share: h.weight ? h.sum / h.weight : 0, days: h.days };
+function typicalOf(h: Hour, today: string): { mean: number; days: number } {
+  if (!h.dayN || h.day === today) return { mean: h.weight ? h.sum / h.weight : 0, days: h.days };
   const sum = h.sum * DECAY + h.daySum / h.dayN;
   const weight = h.weight * DECAY + 1;
-  return { share: sum / weight, days: h.days + 1 };
+  return { mean: sum / weight, days: h.days + 1 };
 }
 
 export class OccupancyHistory {
@@ -61,57 +63,75 @@ export class OccupancyHistory {
   private dirty = false;
   private log: (msg: string) => void = () => {};
 
-  constructor(file?: string) {
+  private readonly kind: "parking" | "venue";
+
+  constructor(file?: string, kind: "parking" | "venue" = "parking") {
     this.file = file;
+    this.kind = kind;
   }
 
   /** One live count per site (sites without a usable count are skipped). */
   record(sites: ParkingSite[], now = Date.now()): void {
-    const { day, hour, date } = weekHour(now);
-    const slot = day * 24 + hour;
+    const time = weekHour(now);
     for (const site of sites) {
       const share = shareTaken(site);
-      if (share === undefined) continue;
-      let entry = this.sites.get(site.id);
-      if (!entry) {
-        entry = { since: date, hours: [] };
-        this.sites.set(site.id, entry);
-      }
-      let h = entry.hours[slot];
-      if (!h) {
-        h = { sum: 0, weight: 0, days: 0, day: date, daySum: 0, dayN: 0 };
-        entry.hours[slot] = h;
-      }
-      if (h.day !== date) {
-        // the earlier day is complete: its mean joins the pattern
-        if (h.dayN) {
-          h.sum = h.sum * DECAY + h.daySum / h.dayN;
-          h.weight = h.weight * DECAY + 1;
-          h.days = Math.min(h.days + 1, 9999);
-        }
-        h.day = date;
-        h.daySum = 0;
-        h.dayN = 0;
-      }
-      h.daySum += share;
-      h.dayN += 1;
-      this.dirty = true;
+      if (share !== undefined) this.recordValue(site.id, share, time);
     }
   }
 
-  typical(id: string, now = Date.now()): ParkingTypical | undefined {
+  /** A count of people, in the hour it was taken on the venue's own clock. */
+  recordCount(id: string, count: number, timestamp: number, timeZone?: string): void {
+    if ((this.sites.get(id)?.lastReading ?? 0) >= timestamp) return;
+    this.recordValue(id, count, weekHour(timestamp, timeZone), timestamp);
+  }
+
+  private recordValue(
+    id: string,
+    reading: number,
+    { day, hour, date }: ReturnType<typeof weekHour>,
+    timestamp?: number,
+  ): void {
+    const slot = day * 24 + hour;
+    let entry = this.sites.get(id);
+    if (!entry) {
+      entry = { since: date, hours: [] };
+      this.sites.set(id, entry);
+    }
+    if (timestamp !== undefined) entry.lastReading = timestamp;
+    let h = entry.hours[slot];
+    if (!h) {
+      h = { sum: 0, weight: 0, days: 0, day: date, daySum: 0, dayN: 0 };
+      entry.hours[slot] = h;
+    }
+    if (h.day !== date) {
+      // the earlier day is complete: its mean joins the pattern
+      if (h.dayN) {
+        h.sum = h.sum * DECAY + h.daySum / h.dayN;
+        h.weight = h.weight * DECAY + 1;
+        h.days = Math.min(h.days + 1, 9999);
+      }
+      h.day = date;
+      h.daySum = 0;
+      h.dayN = 0;
+    }
+    h.daySum += reading;
+    h.dayN += 1;
+    this.dirty = true;
+  }
+
+  typical(id: string, now = Date.now(), timeZone?: string): WeeklyOccupancy | undefined {
     const entry = this.sites.get(id);
     if (!entry) return undefined;
-    const today = weekHour(now).date;
+    const today = weekHour(now, timeZone).date;
     let any = false;
     const week = Array.from({ length: 7 }, (_, d) =>
       Array.from({ length: 24 }, (_, hr) => {
         const h = entry.hours[d * 24 + hr];
         if (!h) return null;
-        const { share, days } = typicalOf(h, today);
+        const { mean, days } = typicalOf(h, today);
         if (days < MIN_DAYS) return null;
         any = true;
-        return Math.round(share * 100);
+        return Math.round(this.kind === "parking" ? mean * 100 : mean);
       }),
     );
     return any ? { id, week, since: entry.since } : undefined;
@@ -124,13 +144,16 @@ export class OccupancyHistory {
   /** Rows of [slot, sum, weight, days, day, daySum, dayN] per site; numbers rounded. */
   serialize(): string {
     const r = (v: number) => Math.round(v * 1e4) / 1e4;
-    const out: Record<string, { since: string; h: Array<[number, ...unknown[]]> }> = {};
+    const out: Record<
+      string,
+      { since: string; lastReading?: number; h: Array<[number, ...unknown[]]> }
+    > = {};
     for (const [id, site] of this.sites) {
       const h: Array<[number, ...unknown[]]> = [];
       site.hours.forEach((x, slot) => {
         if (x) h.push([slot, r(x.sum), r(x.weight), x.days, x.day, r(x.daySum), x.dayN]);
       });
-      out[id] = { since: site.since, h };
+      out[id] = { since: site.since, lastReading: site.lastReading, h };
     }
     return JSON.stringify({ v: 1, sites: out });
   }
@@ -138,7 +161,7 @@ export class OccupancyHistory {
   load(json: string): void {
     const data = JSON.parse(json) as {
       v?: number;
-      sites?: Record<string, { since: string; h: unknown[][] }>;
+      sites?: Record<string, { since: string; lastReading?: number; h: unknown[][] }>;
     };
     if (data.v !== 1 || !data.sites) return;
     for (const [id, site] of Object.entries(data.sites)) {
@@ -156,7 +179,7 @@ export class OccupancyHistory {
         if (!(slot >= 0 && slot < HOURS)) continue;
         hours[slot] = { sum, weight, days, day, daySum, dayN };
       }
-      this.sites.set(id, { since: site.since, hours });
+      this.sites.set(id, { since: site.since, lastReading: site.lastReading, hours });
     }
   }
 
@@ -168,9 +191,9 @@ export class OccupancyHistory {
     if (existsSync(file))
       try {
         this.load(readFileSync(file, "utf8"));
-        log(`parking history: ${this.sites.size} car parks loaded`);
+        log(`${this.kind} history: ${this.sites.size} sites loaded`);
       } catch (err) {
-        log(`parking history unreadable, starting afresh: ${String(err)}`);
+        log(`${this.kind} history unreadable, starting afresh: ${String(err)}`);
       }
     setInterval(() => this.save(), 15 * 60_000).unref();
   }
@@ -183,7 +206,7 @@ export class OccupancyHistory {
       this.dirty = false;
     } catch (err) {
       // a full disk costs the counts since the last save, not the service
-      this.log(`parking history not saved: ${String(err)}`);
+      this.log(`${this.kind} history not saved: ${String(err)}`);
     }
   }
 }

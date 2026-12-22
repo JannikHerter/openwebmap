@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -341,6 +342,9 @@ const val STREET_TILES_MIN_ZOOM = 10
 /** How often a stop's card asks for its departures while it is on the screen. */
 const val DEPARTURES_REFRESH_MS = 60_000L
 
+/** How long a card waits before it asks again for the rest of its photos (web: loadMedia.ts). */
+private const val MEDIA_RETRY_MS = 2_000L
+
 private const val WEATHER_DIGITS = 4
 private const val AIR_DIGITS = 5
 
@@ -394,10 +398,14 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
         val first = response.decode<PlaceMedia>()?.checked()
         if (response.status != 202 || onPartial == null) return first
         if (first != null) onPartial(first)
-        // The ordinary GET joins the same lookup. Keep what was already confirmed
-        // if the connection drops before the rest of the gallery arrives.
+        // The ordinary GET joins the same lookup. If it fails, ask once more; keep what
+        // was already confirmed if the rest of the gallery doesn't arrive then either.
         currentCoroutineContext().ensureActive()
-        return get<PlaceMedia>(path, query, server)?.checked() ?: first
+        val full = get<PlaceMedia>(path, query, server) ?: run {
+            delay(MEDIA_RETRY_MS)
+            get<PlaceMedia>(path, query, server)
+        }
+        return full?.checked() ?: first
     }
 
     // Both answers: only images of our own proxy, and pages to open only over https.
@@ -475,6 +483,7 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             osmRef(place)?.let { add("osm" to it) }
             // the shown name too, when it is a translation
             if (name != place.name) add("alt" to place.name)
+            place.tags["wikipedia"]?.let { add("wikipedia" to it) }
             place.city?.let { add("city" to it) }
         }
         return get<ReviewsResponse>("/api/places/v1/reviews", query)

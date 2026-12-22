@@ -20,7 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,6 +46,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.text.formatDuration
+import java.util.Locale
 import org.openwebmap.app.core.trip.isLoop
 import org.openwebmap.app.core.trip.loopLengthsKm
 import org.openwebmap.app.data.Prefs
@@ -112,7 +115,8 @@ private fun RoundTrip(vm: AppViewModel, ui: UiState, mode: TravelMode) {
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).semantics { contentDescription = lengthLabel },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            for (c in choices) FilterChip(km == c, { km = c }, { Text("$c km") }, Modifier.testTag("loop$c"))
+            val locale = Locale.forLanguageTag(vm.strings.locale)
+            for (c in choices) FilterChip(km == c, { km = c }, { Text(displayDistance(c * 1000.0, locale)) }, Modifier.testTag("loop$c"))
         }
         OutlinedButton(onClick = { vm.roundTrip(km, stopName) }, Modifier.padding(horizontal = 16.dp).testTag("roundTripPlan")) {
             OwmIcon(R.drawable.ic_directions, null, size = 16.dp)
@@ -126,10 +130,13 @@ private fun RoundTrip(vm: AppViewModel, ui: UiState, mode: TravelMode) {
 
 @Composable
 private fun JunctionRoute(vm: AppViewModel, mode: TravelMode) {
+    val limit = displayDistance(MAX_TRACK_M, Locale.forLanguageTag(vm.strings.locale))
     val resources = LocalResources.current
-    val scope = rememberCoroutineScope()
+    // Keep the text, but cancel any plan for the previous network.
+    val scope = key(mode) { rememberCoroutineScope() }
     var text by rememberSaveable { mutableStateOf("") }
-    var busy by rememberSaveable(mode) { mutableStateOf(false) }
+    // The job is cancelled when this screen is recreated, so don't restore its spinner.
+    var busy by remember(mode) { mutableStateOf(false) }
     var error by rememberSaveable(mode) { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
     fun plan() {
@@ -143,7 +150,7 @@ private fun JunctionRoute(vm: AppViewModel, mode: TravelMode) {
                 JunctionsOutcome.Planned -> null
                 JunctionsOutcome.TooFew -> resources.getString(R.string.junctionsTooFew)
                 JunctionsOutcome.TooMany -> resources.getString(R.string.junctionsTooMany)
-                JunctionsOutcome.TooLong -> resources.getString(R.string.trackTooLong)
+                JunctionsOutcome.TooLong -> resources.getString(R.string.trackTooLong, limit)
                 JunctionsOutcome.Failed -> resources.getString(R.string.junctionsFailed)
                 is JunctionsOutcome.Missing ->
                     if (outcome.after != null) resources.getString(R.string.junctionNotNear, outcome.number, outcome.after)
@@ -225,6 +232,7 @@ private fun FollowTrack(vm: AppViewModel, ui: UiState) {
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var error by rememberSaveable { mutableStateOf<String?>(null) }
+    val limit = displayDistance(MAX_TRACK_M, Locale.forLanguageTag(vm.strings.locale))
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -239,7 +247,7 @@ private fun FollowTrack(vm: AppViewModel, ui: UiState) {
             error = when (vm.followTrack(text, resources.getString(R.string.trackStart), resources.getString(R.string.trackEnd))) {
                 TrackResult.OK -> null
                 TrackResult.INVALID -> resources.getString(R.string.trackInvalid)
-                TrackResult.TOO_LONG -> resources.getString(R.string.trackTooLong)
+                TrackResult.TOO_LONG -> resources.getString(R.string.trackTooLong, limit)
             }
         }
     }

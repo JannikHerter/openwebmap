@@ -8,8 +8,9 @@
  * Run it after changing map/style.ts or map/basemap/. The app replaces
  * `https://owm.invalid` with its server and `name:xx` with the label language at runtime.
  *
- * Leave out the web app's feature-state rules (the app handles building parts itself)
- * and the HTML of the attributions (the app shows credits in its own "About").
+ * Leave out the web app's feature-state rule for the labels behind 3D buildings (the app
+ * doesn't look for them) and the HTML of the attributions (the app shows credits in its own
+ * "About").
  *
  * The layers the user switches on and off (relief, hiking and cycle routes, indoor maps, public
  * transport) are in every file, each tagged with its group in `metadata["owm:layer"]`: the app
@@ -81,17 +82,37 @@ function forNative(style: StyleSpecification): StyleSpecification {
       return [id, rest];
     }),
   ) as StyleSpecification["sources"];
-  const layers = style.layers.map((layer): LayerSpecification => {
-    if (layer.type !== "fill-extrusion") return withoutFeatureState(layer);
-    // The app flattens buildings with parts by id (MapController.scanBuildingParts).
-    return {
-      ...layer,
-      paint: { ...layer.paint, "fill-extrusion-height": ["coalesce", ["get", "height"], 8] },
-    };
-  });
+  const layers = style.layers.map((layer) =>
+    // The app marks the outlines with building parts itself (BuildingParts3d.kt).
+    layer.type === "fill-extrusion" ? layer : withoutFeatureState(layer),
+  );
   // The app ships every glyph range of these fonts for offline use. The same files also
   // let the map place its labels without a network round trip when online.
-  return { ...style, glyphs: "asset://offline/fonts/{fontstack}/{range}.pbf", sources, layers };
+  return {
+    ...style,
+    glyphs: "asset://offline/fonts/{fontstack}/{range}.pbf",
+    sources,
+    layers: listsAsMatch(layers),
+  };
+}
+
+/**
+ * `["in", x, ["literal", ["a", "b"]]]` as `["match", x, ["a", "b"], true, false]`, the same
+ * answer for every value. MapLibre Native copies the whole list twice each time an `in` is
+ * evaluated: for the ground's 17 layers and every area of every tile, a quarter of the tile
+ * workers' time around Köln. A match looks the value up in a hash table. The web map keeps its
+ * `in` (MapLibre GL JS doesn't copy).
+ */
+function listsAsMatch<T>(value: T): T {
+  if (typeof value !== "object" || value === null) return value;
+  if (!Array.isArray(value))
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, listsAsMatch(v)])) as T;
+  if (value[0] === "literal") return value;
+  const list = value[0] === "in" && value[2]?.[0] === "literal" ? value[2][1] : undefined;
+  // not a text searched in a text, and match wants every value once
+  if (Array.isArray(list) && list.length > 0 && list.every((v) => typeof v === "string"))
+    return ["match", value[1], [...new Set(list)], true, false] as T;
+  return value.map(listsAsMatch) as T;
 }
 
 /** Paint values that only feature-state changes (the POIs hidden behind 3D buildings): left out. */

@@ -8,6 +8,8 @@ import org.openwebmap.app.core.offline.search.OfflineSearch
 import org.openwebmap.app.core.offline.search.RegionIndex
 import org.openwebmap.app.core.offline.search.SearchEngines
 import org.openwebmap.app.core.offline.search.UnsupportedIndexException
+import org.openwebmap.app.core.offline.search.WikiText
+import org.openwebmap.app.core.offline.search.wikiInCell
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -159,21 +161,54 @@ class OfflineSearchRegions(
     /** Opens the indexes now (when the app goes offline: not on the first keystroke). */
     fun warmUp() = use { }
 
+    // The index names an object as the server does: "W25074919" (Place says "way").
+    private fun Place.indexId(): String? {
+        val type = when (osmType) {
+            "node" -> 'N'
+            "way" -> 'W'
+            "relation" -> 'R'
+            else -> return null
+        }
+        return osmId?.let { "$type$it" }
+    }
+
+    internal data class Preview(val region: OfflineRegion, val description: PlaceDescription)
+
+    /**
+     * While online, only preview the requested language and the exact object with
+     * the same article tags. A temporary read never opens or retires a search
+     * engine, even if a region is being replaced or its file can't be read.
+     */
+    internal fun preview(place: Place, language: String): Preview? {
+        val id = place.indexId() ?: return null
+        val tags = place.tags.filter { (k, v) -> (k == "wikipedia" || k == "wikidata") && v.isNotBlank() }
+        if (tags.isEmpty()) return null
+        return available().filter { it.contains(place.lngLat) }.firstNotNullOfOrNull { region ->
+            val text = runCatching {
+                OfflineSearchDb(fileOf(region)).use { db ->
+                    db.wikiInCell(place.lngLat.lon, place.lngLat.lat) { doc ->
+                        doc.o == id && tags.all { (key, value) -> doc.x[key] == value }
+                    }[language]
+                }
+            }.getOrNull()
+            text?.takeIf { it.text.isNotBlank() && it.title.isNotBlank() && installed().any { r -> r.id == region.id } }
+                ?.let { Preview(region, it.description(language)) }
+        }
+    }
+
     /**
      * The short Wikipedia text of a place from the indexes of the regions it is in (the place
      * card without a connection): by its OSM object near its position; in the UI language, else
      * English, else the country's (the card names a language that isn't the UI's).
      */
     fun description(place: Place, language: String): PlaceDescription? {
-        // the index names an object as the server does: "W25074919" (Place says "way")
-        val type = place.osmType?.firstOrNull()?.uppercaseChar()?.takeIf { it in "NWR" } ?: return null
-        val id = place.osmId ?: return null
+        val id = place.indexId() ?: return null
         // only the regions it is in: opening another's index costs its memory
         return leased({ it.contains(place.lngLat) }) { opens ->
             opens.firstNotNullOfOrNull { o ->
                 // a damaged region: reported (dropped if it is damage), the next one asked
                 val texts = try {
-                    val doc = o.engine.findOsm("$type$id", place.lngLat.lon, place.lngLat.lat) ?: return@firstNotNullOfOrNull null
+                    val doc = o.engine.findOsm(id, place.lngLat.lon, place.lngLat.lat) ?: return@firstNotNullOfOrNull null
                     o.engine.index.wiki(doc)
                 } catch (e: Exception) {
                     failed(o.engine, e)
@@ -182,17 +217,18 @@ class OfflineSearchRegions(
                 // close to the server's textLanguages() (UI, English, then the tag's): an index
                 // has only the country's languages and English
                 val lang = listOf(language, "en").firstOrNull { it in texts } ?: texts.keys.firstOrNull() ?: return@firstNotNullOfOrNull null
-                val text = texts[lang] ?: return@firstNotNullOfOrNull null
-                PlaceDescription(
-                    text = text.text,
-                    source = "Wikipedia",
-                    url = "https://$lang.wikipedia.org/wiki/" + java.net.URLEncoder.encode(text.title.replace(' ', '_'), "UTF-8").replace("+", "%20"),
-                    license = "CC BY-SA 4.0",
-                    lang = lang,
-                )
+                texts[lang]?.description(lang)
             }
         }
     }
+
+    private fun WikiText.description(lang: String) = PlaceDescription(
+        text = text,
+        source = "Wikipedia",
+        url = "https://$lang.wikipedia.org/wiki/" + java.net.URLEncoder.encode(title.replace(' ', '_'), "UTF-8").replace("+", "%20"),
+        license = "CC BY-SA 4.0",
+        lang = lang,
+    )
 
     private companion object {
         /** When an index that failed to open is tried again (unchanged). */

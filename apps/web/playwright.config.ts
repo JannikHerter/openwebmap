@@ -14,7 +14,8 @@ import { unbundled } from "./scripts/test-bundle.ts";
  */
 const baseURL = process.env.OWM_BASE_URL ?? devUrl.replace(/\/$/, "");
 const devServer = !process.env.OWM_BASE_URL;
-// The map's WebGL on the GPU where there is one (docs/development.md#shared-machine):
+// Most tests don't draw the map (e2e/fixtures.ts). For those that do (`@draws`): on the GPU
+// where there is one (docs/development.md#shared-machine):
 // SwiftShader, headless Chromium's default, renders it on the CPU, ~8 cores per browser
 // while the map moves. CI has no GPU. OWM_E2E_GPU=1/0 forces it on or off.
 const gpu =
@@ -50,7 +51,9 @@ export default defineConfig({
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
-    { name: "mobile", use: { ...devices["Pixel 7"] } },
+    // Without the tests tagged `@desktop`: what they check (requests, the URL, saved data, map
+    // layers, texts) is the same code in both layouts (docs/development.md#tests).
+    { name: "mobile", grepInvert: /@desktop/, use: { ...devices["Pixel 7"] } },
   ],
   // after webServer has started (or found) the server: is it this checkout's? And does the
   // Docker stack run old code (a notice)?

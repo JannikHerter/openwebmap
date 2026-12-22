@@ -1,0 +1,30 @@
+.departure-comparison summary {
+  align-items: center;
+  color: var(--accent);
+  font-weight: 600;
+  min-block-size: 32px;
+}
+
+.departure-comparison dl {
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.departure-comparison dl > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  padding-block: 4px;
+}
+
+.departure-comparison dl > div:first-child {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.departure-comparison dd {
+  margin: 0;
+  margin-inline-start: auto;
+  font-weight: 600;
+}

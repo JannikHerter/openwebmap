@@ -1,11 +1,16 @@
 import { EtagMismatch } from "pmtiles";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { rangeKey } from "../offline/ranges.ts";
 import {
+  InitialRanges,
+  initialRanges,
   pmtilesArchive,
+  pmtilesTile,
   prepareDirectory,
   RangeSource,
   rangeUrl,
   SharedTiles,
+  setSavedTiles,
   type TileData,
 } from "./pmtiles.ts";
 
@@ -121,7 +126,49 @@ describe("SharedTiles", () => {
 });
 
 describe("RangeSource", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    initialRanges.clear();
+    vi.unstubAllGlobals();
+  });
+
+  it("shares the first view whether the worker or MapLibre gets to a range first", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const url = "https://x.org/a.pmtiles";
+    const early = new InitialRanges();
+    initialRanges.set(url, early);
+    const source = new RangeSource(url);
+    const header = { data: new ArrayBuffer(4), etag: '"build"' };
+    early.put(rangeUrl(url, 0, 4), header);
+    expect(await source.getBytes(0, 4)).toEqual(header);
+    const tile = source.getBytes(8, 1, undefined, header.etag);
+    const bytes = { data: new Uint8Array([42]).buffer, etag: header.etag };
+    // A drag leaves this download running but releases requests outside the first view.
+    const other = early.take("outside");
+    early.finish(new Set([rangeUrl(url, 8, 1)]));
+    expect(await other).toBeUndefined();
+    early.put(rangeUrl(url, 8, 1), bytes);
+    early.finish();
+    expect(await tile).toEqual(bytes);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("fetches normally after a worker failure or a different archive version", async () => {
+    const url = "https://x.org/a.pmtiles";
+    const early = new InitialRanges();
+    initialRanges.set(url, early);
+    const source = new RangeSource(url);
+    const fetch = vi.fn(
+      async () => new Response(new Uint8Array([42]), { status: 206, headers: { etag: '"new"' } }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    early.put(rangeUrl(url, 8, 1), { data: new Uint8Array([0]).buffer, etag: '"old"' });
+    const pending = source.getBytes(9, 1, undefined, '"new"');
+    early.finish();
+    for (const result of [await pending, await source.getBytes(8, 1, undefined, '"new"')])
+      expect(new Uint8Array(result.data)).toEqual(new Uint8Array([42]));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 
   it("uses a directory inside the header read, while respecting the range and the version", async () => {
     const fetch = vi.fn(
@@ -158,13 +205,13 @@ describe("RangeSource", () => {
     expect(changes).toBe(1);
     await source.getBytes(0, 4);
     expect(fetches.map((f) => f.cache)).toEqual(["default", "reload"]);
+    // and the service worker offers no saved copy of the old version for it
+    expect(fetches.map((f) => new Headers(f.headers).has("x-owm-newer"))).toEqual([false, true]);
   });
 });
 
 /** Uncompressed PMTiles v3 with a single tile (1/1/0, id 4) and its directory past the header read. */
-function serveArchive(
-  beforeRead?: (start: number, init: RequestInit) => Promise<Response | undefined> | undefined,
-) {
+function archiveBytes() {
   const bytes = new Uint8Array(16390);
   const header = new DataView(bytes.buffer);
   bytes.set(new TextEncoder().encode("PMTiles\x03"));
@@ -179,6 +226,13 @@ function serveArchive(
   bytes.set([1, 4, 0, 5, 1], 127); // one directory at offset 0, length 5
   bytes.set([1, 4, 1, 1, 1], 16384); // one tile at offset 0, length 1
   bytes[16389] = 42;
+  return bytes;
+}
+
+function serveArchive(
+  beforeRead?: (start: number, init: RequestInit) => Promise<Response | undefined> | undefined,
+) {
+  const bytes = archiveBytes();
   const reads: number[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     const range = new Headers(init.headers).get("range") ?? "";
@@ -325,6 +379,141 @@ describe("preparing a view", () => {
     expect(reads).toHaveLength(0);
     // The usual read still reaches the service worker for an offline area.
     expect((await pmtilesArchive(url).getZxy(1, 1, 0))?.data).toEqual(new Uint8Array([42]).buffer);
+  });
+});
+
+describe("areas saved from different versions", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const HEADER = "bytes=0-16383";
+  const DIRECTORY = "bytes=16384-16388";
+  const TILE = "bytes=16389-16389";
+
+  /** Areas with these ranges, by version. As offline, the worker answers with the first one's. */
+  function saveAreas(url: string, areas: Record<string, string[]>) {
+    const bytes = archiveBytes();
+    const [pinned = ""] = Object.keys(areas);
+    const copy = (version: string, range: string | null) => {
+      if (!range || !areas[version]?.includes(range)) return undefined;
+      const [start = 0, end = 0] = range.slice("bytes=".length).split("-").map(Number);
+      return new Response(bytes.slice(start, end + 1), { headers: { etag: `"${version}"` } });
+    };
+    vi.stubGlobal("navigator", { onLine: false });
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      const hit = copy(pinned, new Headers(init.headers).get("range"));
+      if (!hit) throw new TypeError("Failed to fetch");
+      return new Response(hit.body, { status: 206, headers: hit.headers });
+    });
+    vi.stubGlobal("caches", {
+      keys: async () => Object.keys(areas).map((version) => `owm-area-${version}`),
+      match: async (key: string, { cacheName }: { cacheName: string }) =>
+        [HEADER, DIRECTORY, TILE]
+          .filter((range) => rangeKey(url, range) === key)
+          .map((range) => copy(cacheName.slice("owm-area-".length), range))[0],
+    });
+  }
+  const read = (url: string) =>
+    pmtilesTile(
+      { url: `pmtiles://${url}` } as Parameters<typeof pmtilesTile>[0],
+      new AbortController(),
+    );
+
+  setSavedTiles(() => import("../offline/savedTiles.ts"));
+
+  it("draws a tile that only the version the worker didn't pick has", async () => {
+    const url = "https://x.org/two-versions.pmtiles";
+    saveAreas(url, { a: [HEADER, DIRECTORY], b: [HEADER, DIRECTORY, TILE] });
+    expect((await read(`${url}/1/1/0`)).data).toEqual(new Uint8Array([42]));
+    // it may lie outside what the picked version covers
+    expect((await read(url)).data).toMatchObject({ bounds: undefined });
+  });
+
+  it("never completes one version's tile with another's bytes", async () => {
+    const url = "https://x.org/incomplete.pmtiles";
+    saveAreas(url, { a: [HEADER, DIRECTORY], b: [HEADER, TILE] });
+    await expect(read(`${url}/1/1/0`)).rejects.toThrow("Failed to fetch");
+  });
+
+  it("doesn't read an update that is still downloading", async () => {
+    const url = "https://x.org/half-updated.pmtiles";
+    saveAreas(url, { a: [HEADER, DIRECTORY], "update-b": [HEADER, DIRECTORY, TILE] });
+    await expect(read(`${url}/1/1/0`)).rejects.toThrow("Failed to fetch");
+  });
+});
+
+describe("the first view from a worker", () => {
+  const basemap = "https://x.org/tiles/basemap.pmtiles";
+  const view = { center: [6, 50] as [number, number], zoom: 5, pitch: 0, bearing: 0 };
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.useFakeTimers();
+    vi.stubGlobal("location", { origin: "https://x.org", search: "", hash: "#map=5/50/6" });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("the page waits for a slow worker, but not for one that ended without a word", async () => {
+    const workers: FakeWorker[] = [];
+    class FakeWorker {
+      onmessage = (_: { data: unknown }) => {};
+      postMessage = vi.fn();
+      terminate = vi.fn();
+      constructor() {
+        workers.push(this);
+      }
+    }
+    vi.stubGlobal("Worker", FakeWorker);
+    vi.stubGlobal("document", { documentElement: { hasAttribute: () => true } });
+    vi.stubGlobal("innerWidth", 412);
+    vi.stubGlobal("innerHeight", 839);
+    const reads = serveArchive();
+    const { startInitialTiles } = await import("./startup.ts");
+    const { RangeSource } = await import("./pmtiles.ts");
+    startInitialTiles(view);
+    const [worker] = workers;
+    if (!worker) throw new Error("no worker started");
+    expect(worker.postMessage).toHaveBeenCalledTimes(1);
+    const header = new RangeSource(basemap).getBytes(0, 7);
+    for (let i = 0; i < 40; i++) {
+      worker.onmessage({ data: "alive" });
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(reads).toEqual([]);
+    // the browser killed it: no error, no message
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(new TextDecoder().decode((await header).data)).toBe("PMTiles");
+    expect(reads).toEqual([0]);
+    expect(worker.terminate).toHaveBeenCalled();
+    // later ranges don't wait at all
+    await new RangeSource(basemap).getBytes(16389, 1);
+    expect(reads).toEqual([0, 16389]);
+  });
+
+  it("the worker names its downloads once it knows them, so a stalled one holds up no other range", async () => {
+    const { reads, ready, finish } = holdRange(16389);
+    const serve = fetch;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      const result = await serve(url, init);
+      result.headers.set("etag", '"build"');
+      return result;
+    });
+    const messages: unknown[] = [];
+    vi.stubGlobal("postMessage", (message: unknown) => messages.push(structuredClone(message)));
+    const scope = { onmessage: (_: { data: unknown }) => {}, close: vi.fn() };
+    vi.stubGlobal("self", scope);
+    await import("./startup.ts");
+    scope.onmessage({ data: { ...view, width: 10, height: 10 } });
+    await ready;
+    const inFlight = new Set([rangeUrl(basemap, 16389, 1)]);
+    await vi.waitFor(() => expect(messages).toContainEqual({ archive: basemap, inFlight }));
+    expect(messages).not.toContain("done");
+    finish();
+    await vi.waitFor(() => expect(messages.at(-1)).toBe("done"));
+    expect(scope.close).toHaveBeenCalled();
+    expect(reads.filter((start) => start === 16389)).toHaveLength(1);
   });
 });
 

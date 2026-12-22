@@ -11,8 +11,9 @@ how long a live server or a mobile network will take.
 Both builds need the same benchmark code and fixtures. If the original revision
 predates the harness, apply only the test changes to a clean copy of that revision.
 Copy `PerformanceBenchmark.kt`, `NavigationBenchmark.kt`, `OfflineSearchBenchmark.kt`,
-`RouteReplay.kt` and `Fakes.kt` from the candidate's `androidTest` sources. Include the
-`androidTest` asset registration in `app/build.gradle.kts` and the three scripts
+and `RouteReplay.kt` from the candidate's `androidTest` sources, and `Fakes.kt` from its
+`uiTest` sources. Include the `androidTest` asset registration and the `uiTest` source folder
+in `app/build.gradle.kts` and the three scripts
 `light-avd.sh`, `connected-test.sh` and `compare-performance.ts`. Check that the
 recorded responses in `app/src/test/resources` match in both builds. Verify that
 `git diff --exit-code HEAD -- apps/android/app/src/main` is clean on the original.
@@ -141,8 +142,8 @@ with the same JVM settings and takes the same arguments.
 
 `.github/workflows/android-perf.yml` (“Android speed”) times a PR's host benchmarks against
 main's and fails when the PR is clearly slower. It is advisory, not a required check. It
-runs on PRs that change `core/`, `map/StyleLayers.kt`, the benchmarks or the job itself once
-they are ready for review, on a draft with the `perf` label, and by hand (Actions → Android
+runs on PRs with the `perf` label that change `core/`, `map/StyleLayers.kt`, the benchmarks or
+the job itself ([why not on all](development.md#ci-runners)), and by hand (Actions → Android
 speed → Run workflow: a branch against its merge base with main). A Kotlin or library update
 in `libs.versions.toml` doesn't start it: run it by hand for one. A run takes about 18
 minutes on one runner, and a newer push cancels the older run.
