@@ -53,6 +53,6 @@ export function occupancyForCard(venue: VenueOccupancy, hours: string | undefine
   const chart = typical && hourRange(typical) ? typical : undefined;
   if (!live && !chart) return undefined;
   // The latest reading can still be fresh just after the hour changes.
-  const thisHour = weekHour(at, timeZone).hour === weekHour(now, timeZone).hour;
-  return { live, chart, liveCount: live && thisHour ? live.count : undefined };
+  const thisHour = live && weekHour(at, timeZone).hour === weekHour(now, timeZone).hour;
+  return { live, chart, liveCount: thisHour ? live.count : undefined };
 }

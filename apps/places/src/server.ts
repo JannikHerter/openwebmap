@@ -240,7 +240,6 @@ export function createApp(
     "/v1/street",
     "/v1/street/:collection/:id",
     "/v1/parking",
-    "/v1/occupancy",
     "/v1/forecast",
   ])
     app.use(path, limitedLookups);

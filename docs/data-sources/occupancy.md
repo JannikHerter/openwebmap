@@ -18,8 +18,10 @@ or a chart, by OSM object:
 ```
 
 - **All at once, on purpose.** Every card asks the same question and the app picks its place from
-  the answer, so this request doesn't say which card is open. That holds up to a few hundred venues
-  (~1 KB each before compression). With more, split the list by area, not by place.
+  the answer, so this request doesn't say which card is open. (Asking again within ten minutes
+  does say that it is one of the listed venues: their counts are refreshed sooner.) That works up
+  to a few hundred venues (~1 KB each before compression). With more, split the list by area, not
+  by place.
 - **The apps know no publisher.** Credit line, time zone, scale and expiry come with each venue. A
   new publisher needs neither an app release nor new texts.
 - An hour gets a bar after two completed days of counts. Readings expire (`until`) after two of

@@ -107,7 +107,8 @@ test("a venue's card shows its operator's counts, scale and credit without infer
   expect(venue.textContent).toContain("Source: City of Testing (CC0)");
   expect(within(venue).getAllByRole("link", { name: "CC0" })).toHaveLength(1);
   // the same request for every card: it doesn't say which place is open
-  expect(asked("/api/places/v1/occupancy").map((url) => url.search)).toEqual([""]);
+  const queries = asked("/api/places/v1/occupancy").map((url) => url.search);
+  expect(new Set(queries)).toEqual(new Set([""]));
   await change(within(venue).getByRole("combobox", { name: "Day" }), "Monday");
   expect(venue.textContent).toContain("Not counted on this day yet");
   expect($$(".usual-live")).toHaveLength(0);

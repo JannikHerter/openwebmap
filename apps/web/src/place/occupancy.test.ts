@@ -53,6 +53,10 @@ it("masks closed hours on the venue's clock but keeps partly open hours", () => 
   expect(card?.live).toBeUndefined(); // the reading predates opening
   expect(card?.chart?.week[6]?.slice(9, 13)).toEqual([null, 142, 142, null]);
   expect(card?.chart?.week[0]?.[11]).toBeNull();
+  // the feed is down: the chart stays
+  expect(occupancyForCard({ ...venue, live: undefined, typical }, undefined, now)).toEqual({
+    chart: typical,
+  });
   // an hour earlier in London: still closed there, open in Zürich
   expect(occupancyForCard(venue, "Su 10:00-12:00", now)?.live).toBe(live);
   const london = { ...venue, timeZone: "Europe/London" };
