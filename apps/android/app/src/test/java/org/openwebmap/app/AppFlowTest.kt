@@ -223,6 +223,50 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun mapScaleFollowsLatitudeZoomAndUnitsAboveADroppedPinCard() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap("alwaysShowScale")
+        assertTrue(Settings(app).prefs.value.alwaysShowScale)
+        pressBack()
+        waitForTag("mapScale")
+
+        fun move(latitude: Double, zoom: Double) = onMap { map, _ ->
+            val target = org.maplibre.android.geometry.LatLng(latitude, 11.57543)
+            map.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(target, zoom))
+        }
+        fun expectMark(label: String) = compose.waitUntil(20_000) {
+            compose.onNodeWithText(label).isDisplayed()
+        }
+        move(0.0, 16.0)
+        expectMark("100 m")
+        move(48.137, 16.0)
+        expectMark("50 m")
+        // One unit at a time, the one chosen for distances.
+        compose.onNodeWithText("200 ft").assertDoesNotExist()
+        fun choose(units: DistanceUnits) = scenario!!.onActivity {
+            ViewModelProvider(it)[AppViewModel::class.java].setDistanceUnits(units)
+        }
+        choose(DistanceUnits.MILES)
+        expectMark("200 ft")
+        compose.onNodeWithText("50 m").assertDoesNotExist()
+        choose(DistanceUnits.KILOMETRES)
+        move(48.137, 17.0)
+        expectMark("20 m")
+        scenario!!.onActivity {
+            ViewModelProvider(it)[AppViewModel::class.java].onMapLongPress(LngLat(11.57543, 48.137))
+        }
+        waitForText(app.getString(R.string.droppedPin))
+        compose.waitUntil(10_000) {
+            val bar = compose.onNodeWithTag("mapScale").fetchSemanticsNode().boundsInRoot
+            val panel = compose.onNodeWithTag("panel").fetchSemanticsNode().boundsInRoot
+            !bar.overlaps(panel)
+        }
+        compose.onNodeWithText("20 m").assertIsDisplayed()
+        saveScreen("map-scale")
+    }
+
+    @Test
     fun settingsChangeTheAccentColour() {
         // the light scheme, whatever the device's: the colours below are its
         app.container.settings.update { it.copy(theme = ThemeChoice.LIGHT) }

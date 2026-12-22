@@ -124,6 +124,8 @@
     <string name="languageSystem">In den Systemeinstellungen ändern</string>
     <string name="lastKnownTurn">An der letzten Position als Nächstes: %1$s</string>
     <string name="layerSatellite">Satellit</string>
+    <string name="alwaysShowScale">Kartenmaßstab immer anzeigen</string>
+    <string name="alwaysShowScaleHint">Wenn ausgeschaltet, erscheint der Maßstab kurz beim Zoomen.</string>
     <string name="layerTraffic">Live-Verkehr</string>
     <string name="layers">Kartenebenen</string>
     <string name="leaveNow">Jetzt los</string>
