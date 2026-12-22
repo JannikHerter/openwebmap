@@ -59,7 +59,8 @@ test("a station's place card shows the next departures and a service's stops", {
   const stops = page.locator(".trip-stops");
   await expect(stops.locator(".boarding")).toContainText(/Scheduled · .*\d:\d\d/, LIVE);
   expect(await stops.locator("li").count()).toBeGreaterThan(1);
-  expect(await stops.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const body = page.locator(".trip-stops-body");
+  expect(await body.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 test("long notes on a connection and its departures fit a narrow phone", {

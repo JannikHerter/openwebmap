@@ -6,6 +6,7 @@ import { namesOnePlace } from "../place/saved.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { type Departure, fetchDepartures, fetchTripStops } from "./motis.ts";
 import { LineChip, TransitAttribution, trackLabel } from "./TransitPanel.tsx";
+import "./tripStops.css";
 
 const REFRESH_MS = 60_000;
 
@@ -152,7 +153,12 @@ function TripStops({ departure, onClose }: { departure: Departure; onClose: () =
   }, [departure, attempt]);
 
   return (
-    <dialog ref={ref} className="trip-stops" aria-labelledby="trip-title" onClose={onClose}>
+    <dialog
+      ref={ref}
+      className="journey-dialog trip-stops"
+      aria-labelledby="trip-title"
+      onClose={onClose}
+    >
       <header>
         <LineChip leg={departure} />
         <h2 id="trip-title" dir="auto">
@@ -167,79 +173,81 @@ function TripStops({ departure, onClose }: { departure: Departure; onClose: () =
           <Icon name="close" />
         </button>
       </header>
-      {failed ? (
-        <p role="status" className="delay">
-          {trip ? t("tripStopsStale") : t("tripStopsUnavailable")}{" "}
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => {
-              setFailed(false);
-              setAttempt(attempt + 1);
-            }}
-          >
-            {t("tryAgain")}
-          </button>
-        </p>
-      ) : null}
-      {trip ? (
-        <>
-          {trip.boarding > 0 ? (
+      <div className="trip-stops-body">
+        {failed ? (
+          <p role="status" className="delay">
+            {trip ? t("tripStopsStale") : t("tripStopsUnavailable")}{" "}
             <button
               type="button"
               className="link-button"
-              aria-expanded={earlier}
-              onClick={() => setEarlier(!earlier)}
+              onClick={() => {
+                setFailed(false);
+                setAttempt(attempt + 1);
+              }}
             >
-              {t(earlier ? "hidePreviousStops" : "showPreviousStops")}
+              {t("tryAgain")}
             </button>
-          ) : null}
-          <ol>
-            {trip.calls.map((call, i) => {
-              if (!earlier && i < trip.boarding) return null;
-              const boarding = i === trip.boarding;
-              return (
-                <li
-                  key={`${call.stopId}|${call.departure.scheduled ?? call.arrival.scheduled}`}
-                  className={boarding ? "boarding" : undefined}
-                >
-                  {boarding ? <div className="small">{t("boardingStop")}</div> : null}
-                  <strong>
-                    <bdi>{call.name}</bdi>
-                  </strong>
-                  {call.cancelled ? (
-                    <span className="delay"> · {t("cancelled")}</span>
-                  ) : call.track ? (
-                    <span className={call.trackChanged ? "track changed" : "track"}>
-                      {trackLabel(call.track, departure.vehicle)}
-                    </span>
-                  ) : null}
-                  {(["actual", "estimated", "scheduled"] as const).map((kind) => {
-                    if (call.cancelled && kind !== "scheduled") return null;
-                    const arr = call.arrival[kind];
-                    const dep = call.departure[kind];
-                    if (arr === undefined && dep === undefined) return null;
-                    return (
-                      <div key={kind} className="small">
-                        {t(kind)}
-                        {arr !== undefined ? (
-                          <> · {t("tripArrival", { time: formatTime(new Date(arr)) })}</>
-                        ) : null}
-                        {dep !== undefined ? (
-                          <> · {t("tripDeparture", { time: formatTime(new Date(dep)) })}</>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </li>
-              );
-            })}
-          </ol>
-          <TransitAttribution />
-        </>
-      ) : failed ? null : (
-        <p role="status">{t("loading")}</p>
-      )}
+          </p>
+        ) : null}
+        {trip ? (
+          <>
+            {trip.boarding > 0 ? (
+              <button
+                type="button"
+                className="link-button"
+                aria-expanded={earlier}
+                onClick={() => setEarlier(!earlier)}
+              >
+                {t(earlier ? "hidePreviousStops" : "showPreviousStops")}
+              </button>
+            ) : null}
+            <ol>
+              {trip.calls.map((call, i) => {
+                if (!earlier && i < trip.boarding) return null;
+                const boarding = i === trip.boarding;
+                return (
+                  <li
+                    key={`${call.stopId}|${call.departure.scheduled ?? call.arrival.scheduled}`}
+                    className={boarding ? "boarding" : undefined}
+                  >
+                    {boarding ? <div className="small">{t("boardingStop")}</div> : null}
+                    <strong>
+                      <bdi>{call.name}</bdi>
+                    </strong>
+                    {call.cancelled ? (
+                      <span className="delay"> · {t("cancelled")}</span>
+                    ) : call.track ? (
+                      <span className={call.trackChanged ? "track changed" : "track"}>
+                        {trackLabel(call.track, departure.vehicle)}
+                      </span>
+                    ) : null}
+                    {(["actual", "estimated", "scheduled"] as const).map((kind) => {
+                      if (call.cancelled && kind !== "scheduled") return null;
+                      const arr = call.arrival[kind];
+                      const dep = call.departure[kind];
+                      if (arr === undefined && dep === undefined) return null;
+                      return (
+                        <div key={kind} className="small">
+                          {t(kind)}
+                          {arr !== undefined ? (
+                            <> · {t("tripArrival", { time: formatTime(new Date(arr)) })}</>
+                          ) : null}
+                          {dep !== undefined ? (
+                            <> · {t("tripDeparture", { time: formatTime(new Date(dep)) })}</>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </li>
+                );
+              })}
+            </ol>
+            <TransitAttribution />
+          </>
+        ) : failed ? null : (
+          <p role="status">{t("loading")}</p>
+        )}
+      </div>
     </dialog>
   );
 }
