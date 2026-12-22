@@ -91,7 +91,7 @@ apps/android/maplibre/build.sh [version|source|archive]   # our MapLibre: its re
 apps/android/scripts/light-avd.sh                  # prepare the small OWM_Light_API_30 phone for the Device panel
 apps/android/scripts/connected-test.sh <serial>     # its device tests on one device or emulator
 apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head unit for a real phone
-(cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the device tests on CI's two emulators
+apps/android/scripts/emulator-test.sh phone|tablet [<Class>[#<method>]]   # the device tests on an emulator of their own, as CI runs them
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
 scripts/dev/heavy-lock.sh -- <command>   # shared queue, bounded web jobs may overlap (docs/development.md)
@@ -227,7 +227,7 @@ then every thread pays for reruns and a fix of its own.
   a failure CI reported or a UI test you are writing, and then only that task or test class.
   The UI tests on the JVM are part of that job, at a phone's and a tablet's width; its
   `android-ui-screens` artifact has the layouts: look there first. The few that need a device
-  (docs/android.md#where-a-ui-test-runs) run on a managed phone emulator when `apps/android`
+  (docs/android.md#where-a-ui-test-runs) run on a phone emulator when `apps/android`
   changes, once the PR has the `ready-to-merge` label ([Merging](#merging)), and on main on a
   tablet too; use the Android UI workflow's `test` input for a class or method. For the map on
   a wide screen run both on your branch before merging
@@ -298,7 +298,7 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
 - **The machine is shared** with other agent threads (docs/development.md#shared-machine).
   Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
   `scripts/dev/heavy-lock.sh --`, never a `flock` of your own. Run `test:e2e`,
-  `connected-test.sh` and `core-test.sh` directly. They take a slot themselves
+  `connected-test.sh`, `emulator-test.sh` and `core-test.sh` directly. They take a slot themselves
   (`core-test.sh` only when it needs to compile). A job is stopped after 90 min in its slot
   (30 focused, 60 web; web tests also after 20 idle): ask for more with `--max-hold MIN`
   (docs/development.md).

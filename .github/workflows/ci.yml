@@ -92,6 +92,10 @@ jobs:
     runs-on: ubuntu-latest
     # (it takes 5 to 8)
     timeout-minutes: 30
+    # actions: to delete the build that a newer one replaces
+    permissions:
+      contents: read
+      actions: write
     outputs:
       apk-bytes: ${{ steps.apk.outputs.bytes }}
       skipped: ${{ steps.changed.outputs.skip }}
@@ -99,6 +103,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
+          # Gradle and its plugins don't get the token that may delete caches
+          persist-credentials: false
       # the files outside apps/android are what its JVM tests read
       - id: changed
         run: |
@@ -156,7 +162,7 @@ jobs:
       # on every run (app/build.gradle.kts). The -D: a download Central refuses with 429 (Too
       # Many Requests) is tried 6 times over ~2.5 min instead of 3 times over 3 s, as in
       # android-ui.yml (Gradle's ErrorHandlingModuleComponentRepository reads them).
-      - run: ./gradlew :app:lintDebug :app:testDebugUnitTest --rerun :app:assembleDebug :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
+      - run: ./gradlew :app:lintDebug :app:testDebugUnitTest --rerun :app:assembleDebug ${{ github.event_name == 'push' && ':app:assembleDebugAndroidTest' || '' }} :app:resolveUiTestDependencies -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=5000
         if: steps.changed.outputs.skip != 'true'
         working-directory: apps/android
       # the screens as the UI tests on the JVM saw them (docs/android.md#where-a-ui-test-runs)
@@ -185,6 +191,19 @@ jobs:
         with:
           path: *android-build
           key: android-build-${{ steps.tree.outputs.app }}
+      # Pull requests only continue the newest one, and on a day with 34 merges into the app the
+      # builds would take a third of the 10 GB that all caches share.
+      - if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEWEST: android-build-${{ steps.tree.outputs.app }}
+        run: |
+          caches=$(gh cache list --ref refs/heads/main --key android-build- --limit 100 --json id,key)
+          jq -e 'any(.key == env.NEWEST)' <<<"$caches" >/dev/null ||
+            { echo "::warning::$NEWEST was not saved, the older builds stay"; exit 0; }
+          jq '.[] | select(.key != env.NEWEST) | .id' <<<"$caches" | xargs -rn 1 gh cache delete
 
   # Performance budgets: sizes and counts that don't depend on time, so a commit gives the same
   # numbers on every machine (scripts/ci/perf-budgets.json, docs/development.md#performance-budgets).

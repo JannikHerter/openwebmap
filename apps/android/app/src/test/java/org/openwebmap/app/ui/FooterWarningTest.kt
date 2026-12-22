@@ -15,7 +15,8 @@ class FooterWarningTest {
         reports: Int = 0,
         zone: Boolean = false,
         passesClosure: Boolean = false,
-    ) = pickFooterWarning(timeRestricted, passesClosure, steps, plannedImpossible, closure, evLoad, evStops, reports, zone)
+        crossesBorder: Boolean = false,
+    ) = pickFooterWarning(timeRestricted, passesClosure, steps, plannedImpossible, closure, evLoad, evStops, reports, zone, crossesBorder)
 
     @Test
     fun `nothing to say`() {
@@ -56,6 +57,13 @@ class FooterWarningTest {
         assertEquals(FooterKind.EV_CHECKING, pick(evLoad = Load.LOADING))
         assertEquals(FooterKind.EV_UNAVAILABLE, pick(evLoad = Load.ERROR, zone = true))
         assertEquals(FooterKind.REPORTS, pick(evLoad = Load.LOADING, reports = 1))
+    }
+
+    @Test
+    fun `a border is visible beside Start but gives way to closures`() {
+        assertEquals(FooterKind.BORDER, pick(crossesBorder = true))
+        assertEquals(FooterKind.BORDER, pick(reports = 1, crossesBorder = true))
+        assertEquals(FooterKind.CLOSURE, pick(closure = true, crossesBorder = true))
     }
 
     @Test

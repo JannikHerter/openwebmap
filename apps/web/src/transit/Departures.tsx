@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { namesOnePlace } from "../place/saved.ts";
-import { type Departure, fetchDepartures } from "./motis.ts";
+import { Icon } from "../ui/Icon.tsx";
+import { type Departure, fetchDepartures, fetchTripStops } from "./motis.ts";
 import { LineChip, TransitAttribution, trackLabel } from "./TransitPanel.tsx";
+import "./tripStops.css";
 
 const REFRESH_MS = 60_000;
 
@@ -24,11 +26,13 @@ function when(d: Departure, now: number): string {
 /** Next departures at a stop/station (place card), refreshed every minute. */
 export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName?: string }) {
   const [state, setState] = useState<State>({ status: "loading" });
+  const [selected, setSelected] = useState<Departure>();
   const [now, setNow] = useState(Date.now());
   const key = lngLat.join(",");
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for lngLat
   useEffect(() => {
+    setSelected(undefined);
     setState({ status: "loading" });
     let controller = new AbortController();
     const load = () => {
@@ -75,35 +79,31 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
               const late = d.delayMin !== undefined && d.delayMin >= 2;
               return (
                 <li key={d.id} className={d.cancelled ? "cancelled" : undefined}>
-                  <span
-                    className={`departure-time${d.realTime ? (late ? " late" : " on-time") : ""}`}
-                  >
-                    {when(d, now)}
-                    {late ? (
-                      <span className="scheduled muted">{formatTime(new Date(d.scheduled))}</span>
-                    ) : null}
-                  </span>
-                  <LineChip
-                    leg={{
-                      vehicle: d.vehicle,
-                      line: d.line,
-                      color: d.color,
-                      textColor: d.textColor,
-                    }}
-                  />
-                  {/* "S Lichterfelde Süd…" in Arabic too: cut at the name's end, not its start */}
-                  <span className="departure-headsign" dir="auto">
-                    {d.headsign}
-                    {mixed && d.stopName ? <span className="muted"> · {d.stopName}</span> : null}
-                    {d.cancelled ? <span className="delay"> · {t("cancelled")}</span> : null}
-                  </span>
-                  {d.track ? (
-                    <span className={`track${d.trackChanged ? " changed" : ""}`}>
-                      {trackLabel(d.track, d.vehicle)}
+                  <button type="button" aria-haspopup="dialog" onClick={() => setSelected(d)}>
+                    <span
+                      className={`departure-time${d.realTime ? (late ? " late" : " on-time") : ""}`}
+                    >
+                      {when(d, now)}
+                      {late ? (
+                        <span className="scheduled muted">{formatTime(new Date(d.scheduled))}</span>
+                      ) : null}
                     </span>
-                  ) : (
-                    <span />
-                  )}
+                    <LineChip leg={d} />
+                    {/* "S Lichterfelde Süd…" in Arabic too: cut at the name's end, not its start */}
+                    <span className="departure-headsign" dir="auto">
+                      {d.headsign}
+                      {mixed && d.stopName ? <span className="muted"> · {d.stopName}</span> : null}
+                      {d.cancelled ? <span className="delay"> · {t("cancelled")}</span> : null}
+                    </span>
+                    {d.track ? (
+                      <span className={`track${d.trackChanged ? " changed" : ""}`}>
+                        {trackLabel(d.track, d.vehicle)}
+                      </span>
+                    ) : (
+                      <span />
+                    )}
+                    <Icon name="chevron-right" size={16} />
+                  </button>
                 </li>
               );
             })}
@@ -111,6 +111,143 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
           <TransitAttribution />
         </>
       ) : null}
+      {selected ? <TripStops departure={selected} onClose={() => setSelected(undefined)} /> : null}
     </section>
+  );
+}
+
+type Trip = NonNullable<Awaited<ReturnType<typeof fetchTripStops>>>;
+
+function TripStops({ departure, onClose }: { departure: Departure; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [trip, setTrip] = useState<Trip>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [earlier, setEarlier] = useState(false);
+  useEffect(() => {
+    if (!ref.current?.open) ref.current?.showModal();
+  }, []);
+
+  // Keep the selected run even after it leaves the board. Refresh on return to the tab.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Try again restarts the request immediately.
+  useEffect(() => {
+    let controller: AbortController | undefined;
+    const load = async () => {
+      controller?.abort();
+      if (document.hidden) return;
+      controller = new AbortController();
+      const { signal } = controller;
+      const latest = await fetchTripStops(departure, signal).catch(() => null);
+      if (signal.aborted) return;
+      if (latest) setTrip(latest);
+      setFailed(!latest);
+    };
+    void load();
+    const timer = setInterval(load, REFRESH_MS);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      controller?.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [departure, attempt]);
+
+  return (
+    <dialog
+      ref={ref}
+      className="journey-dialog trip-stops"
+      aria-labelledby="trip-title"
+      onClose={onClose}
+    >
+      <header>
+        <LineChip leg={departure} />
+        <h2 id="trip-title" dir="auto">
+          {departure.headsign || departure.line}
+        </h2>
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("close")}
+          onClick={() => ref.current?.close()}
+        >
+          <Icon name="close" />
+        </button>
+      </header>
+      <div className="trip-stops-body">
+        {failed ? (
+          <p role="status" className="delay">
+            {trip ? t("tripStopsStale") : t("tripStopsUnavailable")}{" "}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setFailed(false);
+                setAttempt(attempt + 1);
+              }}
+            >
+              {t("tryAgain")}
+            </button>
+          </p>
+        ) : null}
+        {trip ? (
+          <>
+            {trip.boarding > 0 ? (
+              <button
+                type="button"
+                className="link-button"
+                aria-expanded={earlier}
+                onClick={() => setEarlier(!earlier)}
+              >
+                {t(earlier ? "hidePreviousStops" : "showPreviousStops")}
+              </button>
+            ) : null}
+            <ol>
+              {trip.calls.map((call, i) => {
+                if (!earlier && i < trip.boarding) return null;
+                const boarding = i === trip.boarding;
+                return (
+                  <li
+                    key={`${call.stopId}|${call.departure.scheduled ?? call.arrival.scheduled}`}
+                    className={boarding ? "boarding" : undefined}
+                  >
+                    {boarding ? <div className="small">{t("boardingStop")}</div> : null}
+                    <strong>
+                      <bdi>{call.name}</bdi>
+                    </strong>
+                    {call.cancelled ? (
+                      <span className="delay"> · {t("cancelled")}</span>
+                    ) : call.track ? (
+                      <span className={call.trackChanged ? "track changed" : "track"}>
+                        {trackLabel(call.track, departure.vehicle)}
+                      </span>
+                    ) : null}
+                    {(["actual", "estimated", "scheduled"] as const).map((kind) => {
+                      if (call.cancelled && kind !== "scheduled") return null;
+                      const arr = call.arrival[kind];
+                      const dep = call.departure[kind];
+                      if (arr === undefined && dep === undefined) return null;
+                      return (
+                        <div key={kind} className="small">
+                          {t(kind)}
+                          {arr !== undefined ? (
+                            <> · {t("tripArrival", { time: formatTime(new Date(arr)) })}</>
+                          ) : null}
+                          {dep !== undefined ? (
+                            <> · {t("tripDeparture", { time: formatTime(new Date(dep)) })}</>
+                          ) : null}
+                        </div>
+                      );
+                    })}
+                  </li>
+                );
+              })}
+            </ol>
+            <TransitAttribution />
+          </>
+        ) : failed ? null : (
+          <p role="status">{t("loading")}</p>
+        )}
+      </div>
+    </dialog>
   );
 }

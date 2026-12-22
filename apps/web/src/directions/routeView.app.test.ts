@@ -4,16 +4,19 @@ import type { LngLat } from "../lib/geo.ts";
 import {
   type App,
   act,
+  box,
   button,
   change,
   click,
+  later,
   openApp,
+  option,
   screen,
   waitFor,
   within,
 } from "../test/app.tsx";
 import { catchDownloads } from "../test/downloads.ts";
-import { askedRouter, type Straight, straightRoutes } from "../test/router.ts";
+import { askedRouter, type Straight, straightRoutes, straightTrip } from "../test/router.ts";
 
 const CAR = "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
 const BIKE = "/?dir=6.0839,50.7753;6.2417,50.5556&names=Aachen|Monschau&mode=bicycle";
@@ -141,6 +144,39 @@ test.each<[string, string, Straight["lines"], RegExp]>([
 ])("a hike that %s says so", async (_, url, lines, text) => {
   const app = await openApp(`${url}&sac=1`, { routes: straightRoutes({ lines }) });
   await waitFor(() => expect(app.$(".route-ends-short")?.textContent).toMatch(text));
+});
+
+test("a refreshed walk checks the new GPS fix only against the new route", async () => {
+  const moved: LngLat = [VALLEY[0] + 0.01, VALLEY[1]];
+  const refreshed = later<void>();
+  const app = await openApp(`/?dir=;${SUMMIT}&mode=pedestrian`, {
+    position: VALLEY,
+    // the router starts at the same spot, wherever the device is
+    routes: straightRoutes(async (body) => {
+      if (body.locations[0].lon === moved[0]) await refreshed.promise;
+      return { trip: straightTrip([VALLEY, SUMMIT]) };
+    }),
+  });
+  await click(box("Start"));
+  await click(await option("Your location"));
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  expect(app.$(".route-ends-short")).toBeNull();
+
+  await app.device.move(moved);
+  await click(app.$(".refresh-route"));
+  await waitFor(async () =>
+    expect((await askedRouter(app)).some((b) => b.locations[0].lon === moved[0])).toBe(true),
+  );
+  // the old route is still shown, the new position is already known
+  expect(app.$(".route-summary")).not.toBeNull();
+  expect(app.$(".route-ends-short")).toBeNull();
+
+  await refreshed.resolve();
+  await waitFor(() =>
+    expect(app.$(".route-ends-short")?.textContent).toMatch(
+      /^The route starts 750 m from your start/,
+    ),
+  );
 });
 
 test("a route can be sent to a phone as a QR code and saved as a GPX file", async () => {

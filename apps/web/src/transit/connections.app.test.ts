@@ -197,3 +197,62 @@ test("a station's place card shows its departures, other cards don't ask for the
   expect(pub.$(".departures")).toBeNull();
   expect(pub.asked("/api/transit/*")).toEqual([]);
 });
+
+test("a departure opens its earlier and onward stops, with where each time comes from", async () => {
+  const [row] = board.stopTimes;
+  if (!row) throw new Error("no S 12 in the Köln fixture");
+  // a through service: MOTIS answers with the id of its first trip
+  const trip = {
+    legs: [
+      {
+        tripId: "first-through-service",
+        from: {
+          name: "Köln Hansaring",
+          stopId: "start",
+          scheduledDeparture: "2026-11-20T17:47:00Z",
+        },
+        intermediateStops: [
+          {
+            ...row.place,
+            arrival: "2026-11-20T17:52:00Z",
+            arrivalTimestampReason: "OBSERVED",
+            departure: "2026-11-20T17:53:00Z",
+            departureTimestampReason: "PREDICTED",
+          },
+        ],
+        to: { name: "Hennef Bf", stopId: "end", scheduledArrival: "2026-11-20T18:20:00Z" },
+      },
+    ],
+  };
+  let available = false;
+  const { $, asked } = await openApp("/?place=6.9583,50.943&name=Köln Hbf&cat=railway=station", {
+    now: "2026-11-20T17:45:00Z",
+    routes: {
+      "/api/transit/v6/stoptimes": board,
+      "/api/transit/v6/trip": () => (available ? trip : new Response("", { status: 503 })),
+    },
+  });
+  await click(await screen.findByRole("button", { name: /Hennef Bf/ }));
+  const dialog = within(screen.getByRole("dialog", { name: "Hennef Bf" }));
+  await dialog.findByText(/Stops are unavailable/);
+  available = true;
+  await click(dialog.getByRole("button", { name: "Try again" }));
+  await dialog.findByText("Boarding stop");
+  expect(asked("/api/transit/v6/trip").at(-1)?.searchParams.get("tripId")).toBe(row.tripId);
+
+  const boarding = $(".trip-stops .boarding")?.textContent;
+  expect(boarding).toMatch(/Actual · Arr\. [^·]*:52/);
+  expect(boarding).toMatch(/Estimated · Dep\. [^·]*:53/);
+  expect(boarding).toMatch(/Scheduled · Arr\. [^·]*:49.* Dep\. [^·]*:50/);
+  const stops = () => dialog.getAllByRole("listitem").map((el) => el.textContent);
+  expect(stops()).toEqual([
+    expect.stringContaining("Köln Hbf"),
+    expect.stringMatching(/Hennef Bf.*:20/),
+  ]);
+  await click(dialog.getByRole("button", { name: "Show previous stops" }));
+  expect(stops()).toHaveLength(3);
+  expect(stops()[0]).toMatch(/Köln Hansaring.*:47/);
+  expect($(".trip-stops .transit-attribution")?.textContent).toContain("DELFI");
+  await click(dialog.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
