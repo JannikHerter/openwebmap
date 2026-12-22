@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SavingSource } from "./ranges.ts";
 
 /**
  * The service worker (public/sw.js) run against an in-memory Cache API and network: its
@@ -476,6 +477,109 @@ describe("the service worker on a connection that is up but stuck", () => {
     expect(await settled(response)).toBe(false);
     answer(range ?? url, "live", {});
     expect(await (await response)?.text()).toBe("live");
+  });
+
+  /** An automatic update (updates.ts) of the area, downloaded but not published yet. */
+  const downloadUpdate = () => {
+    const update = new MemoryCache();
+    for (const range of [HEADER, TILE])
+      update.entries.set(
+        `${TILES}?owm-range=${encodeURIComponent(range)}`,
+        new Response(`updated ${range}`, { headers: { etag: '"b"' } }),
+      );
+    // first, so that a lookup without a check would find it
+    caches = new Map([["owm-area-update-1", update], ...caches]);
+    sw = start();
+    return {
+      complete: () => update.entries.set("/__owm/complete", new Response("1")),
+      publish: () => caches.delete("owm-area-1"),
+    };
+  };
+  const stuckHeader = async () => {
+    const header = read(HEADER);
+    await vi.advanceTimersByTimeAsync(1000);
+    return (await header)?.text();
+  };
+
+  it("never reads an update that isn't complete, stuck or not", async () => {
+    const update = downloadUpdate();
+    expect(await stuckHeader()).toBe(`saved ${HEADER}`);
+    expect(await (await read(TILE))?.text()).toBe(`saved ${TILE}`);
+
+    // the server has the update's version: the bytes would be right, but it may yet be deleted
+    const live = read(HEADER, `${TILES}?v=1&r=0-16383`);
+    answer(HEADER, "live", { etag: '"b"' });
+    await live;
+    const tile = read(TILE);
+    expect(await settled(tile)).toBe(false);
+    answer(TILE, "live", { etag: '"b"' });
+    expect(await (await tile)?.text()).toBe("live");
+
+    update.complete();
+    const complete = read(HEADER, `${TILES}?v=1&r=0-16383`);
+    answer(HEADER, "live", { etag: '"b"' });
+    await complete;
+    expect(await (await read(TILE))?.text()).toBe(`updated ${TILE}`);
+  });
+
+  it("waits for the server when an incomplete update is all there is", async () => {
+    downloadUpdate().publish();
+    const header = read(HEADER);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await settled(header)).toBe(false);
+  });
+
+  it("opens the updated area after the one on screen was replaced", async () => {
+    const update = downloadUpdate();
+    await stuckHeader();
+    update.complete();
+    // both there: the page keeps the version it reads
+    expect(await (await read(TILE))?.text()).toBe(`saved ${TILE}`);
+    update.publish();
+    // never bytes of the other version in their place
+    const tile = read(TILE);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await settled(tile)).toBe(false);
+    // opened again, still without a connection
+    expect(await stuckHeader()).toBe(`updated ${HEADER}`);
+    expect(await (await read(TILE))?.text()).toBe(`updated ${TILE}`);
+    expect(messages.at(-1)).toEqual({ archive: ORIGIN + TILES, saved: '"b"' });
+    expect([...caches.keys()]).not.toContain("owm-area-1");
+  });
+
+  it("gives an update's download nothing from the old area, stuck or cut off", async () => {
+    await stuckHeader(); // the worker knows that the connection is stuck
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+      sw.fetch(
+        url,
+        waits,
+        false,
+        new Headers(init.headers).get("range") ?? "",
+        init.signal ?? undefined,
+      ),
+    );
+    try {
+      const update = new MemoryCache();
+      const source = () =>
+        new SavingSource(TILES, update as unknown as Cache, new AbortController().signal, '"b"');
+      const stuck = source().getBytes(0, 16384);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await settled(stuck)).toBe(false);
+      const headers = { etag: '"b"', "content-range": "bytes 0-16383/99999" };
+      held.get(HEADER)?.(new Response(new Uint8Array(16384), { status: 206, headers }));
+      expect((await stuck).etag).toBe('"b"');
+      expect(update.entries.size).toBe(1);
+
+      // a lost connection does get the saved bytes, and the download refuses them
+      serve = async () => {
+        throw new TypeError("no route");
+      };
+      update.entries.clear();
+      await expect(source().getBytes(0, 16384)).rejects.toThrow("archive version");
+      expect(update.entries.size).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("prefers the saved map to a newer header in the browser's cache once the server is stuck", async () => {

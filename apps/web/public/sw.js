@@ -155,7 +155,20 @@ async function promotePage(response) {
   await trim(cache);
 }
 
-const savedAreas = async () => (await caches.keys()).filter((n) => n.startsWith("owm-area-"));
+/**
+ * The caches of the saved areas, without an update that isn't complete yet (updates.ts). Read them
+ * with `cacheName`: `caches.open` would bring back one that an update has just replaced.
+ */
+async function savedAreas() {
+  const names = (await caches.keys()).filter((n) => n.startsWith("owm-area-"));
+  const complete = await Promise.all(
+    names.map(
+      (cacheName) =>
+        !cacheName.startsWith("owm-area-update-") || caches.match("/__owm/complete", { cacheName }),
+    ),
+  );
+  return names.filter((_, i) => complete[i]);
+}
 
 /** The page and the map's headers follow each other: once one is stuck, the next don't wait. */
 const STUCK_MS = 10_000;
@@ -327,21 +340,18 @@ async function savedRange(request, range) {
   const archive = url.origin + url.pathname;
   const key = rangeKey(archive, range);
   const names = await savedAreas();
-  let hit;
-  let pinned = await pinnedVersion(archive);
-  for (const name of names) {
-    const candidate = await (await caches.open(name)).match(key);
-    if (!candidate) continue;
-    const version = candidate.headers.get("etag") ?? "";
-    if (pinned === undefined) {
-      pinned = version;
-      await pinVersion(archive, version);
-    } else if (pinned !== version) continue;
-    hit = candidate;
-    break;
+  const hits = await Promise.all(names.map((cacheName) => caches.match(key, { cacheName })));
+  const versionOf = (hit) => hit.headers.get("etag") ?? "";
+  const pinned = await pinnedVersion(archive);
+  const saved = hits.filter(Boolean);
+  let hit = saved.find((candidate) => versionOf(candidate) === pinned);
+  // Every area has the header: if none has the pinned version's, that one was replaced or deleted
+  if (!hit && (pinned === undefined || range === HEADER)) {
+    hit = saved[0];
+    if (hit) await pinVersion(archive, versionOf(hit));
   }
   if (!hit) return undefined;
-  if (range === HEADER) tellPages(archive, pinned);
+  if (range === HEADER) tellPages(archive, versionOf(hit));
   return partial(hit);
 }
 

@@ -195,6 +195,14 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   (another ETag) replaces the saved one on screen (`savedMap.ts`, which also checks for the
   server while a saved map is shown and says so). Ranges after the header come from an area
   with the same ETag, also on a good connection: they are the same bytes.
+  Automatic updates have their own consent and network rule. With them enabled, a visible
+  tab checks both archives' ETags daily. It skips known mobile, metered and data-saver connections. If the browser can't identify
+  the network, the opt-in warns about mobile data before allowing updates on unknown networks.
+  An update needs estimated browser quota for the changed areas plus 200 MiB. A Web Lock
+  keeps two tabs from refreshing at once. The new caches replace the saved set together
+  because offline reads pin a single version per archive. If the tab closes, becomes hidden
+  or detects a loss of connectivity, it can retry after an hour. Other failures and manual
+  cancellation wait for the next daily check. The next check removes abandoned caches.
 - **Live location** (`src/live`): positions are AES-GCM-encrypted in the browser; the key
   only travels in the link's fragment, the places service relays ciphertext (ADR 0009).
   Saved places move between devices in a link fragment, without a server. Saved places can

@@ -107,3 +107,22 @@ it("replaces it too when the server answers before there is a map", async () => 
   await vi.advanceTimersByTimeAsync(0);
   expect(source.setUrl).toHaveBeenCalledOnce();
 });
+
+it("shows the updated area as saved, without another swap, when the connection goes again", async () => {
+  const { map, source } = fakeMap();
+  savedMap.trackSavedMap(map);
+  tell({ archive: ARCHIVE, saved: '"a"' });
+  await vi.advanceTimersByTimeAsync(0);
+  // the first bytes of an automatic update (updates.ts) arrive: the server is back
+  tell({ archive: ARCHIVE });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(savedMap.showsSavedMap()).toBe(false);
+  expect(source.setUrl).toHaveBeenCalledOnce();
+  // the update has replaced the area, and now the map gets it from there
+  tell({ archive: ARCHIVE, saved: '"b"' });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(savedMap.showsSavedMap()).toBe(true);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(savedMap.showsSavedMap()).toBe(false);
+  expect(source.setUrl).toHaveBeenCalledOnce();
+});

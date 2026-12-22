@@ -26,6 +26,7 @@ import {
   renameArea,
 } from "./offline.ts";
 import { showsSavedMap, subscribeSavedMap } from "./savedMap.ts";
+import { updateNetwork, updatesKey, watchUpdates } from "./updates.ts";
 
 function formatBytes(bytes: number): string {
   const number = (n: number, digits: number) =>
@@ -37,6 +38,38 @@ function formatBytes(bytes: number): string {
 function widthOf(bbox: Bbox): number {
   const mid = (bbox[1] + bbox[3]) / 2;
   return (bbox[2] - bbox[0]) * 111_320 * Math.cos((mid * Math.PI) / 180);
+}
+
+function supportsUpdates() {
+  return (
+    "caches" in window &&
+    "serviceWorker" in navigator &&
+    !!navigator.locks &&
+    !!navigator.storage?.estimate
+  );
+}
+
+function MapUpdates() {
+  const [updates, setUpdates] = useStored<false | "fixed" | "unknown">(updatesKey, false);
+  const unknown = updates === "unknown" || updateNetwork() === "unknown";
+  return (
+    <>
+      <label className="settings-option">
+        <input
+          type="checkbox"
+          checked={!!updates}
+          aria-describedby="map-updates-hint"
+          onChange={(event) =>
+            setUpdates(event.target.checked ? (unknown ? "unknown" : "fixed") : false)
+          }
+        />
+        {t("offlineAutoUpdate")}
+      </label>
+      <p className="dialog-note" id="map-updates-hint">
+        {t("offlineUpdateHint")} {unknown && t("offlineUnknownNetwork")}
+      </p>
+    </>
+  );
 }
 
 /** The current view as a saved area, for reading the map without a connection. */
@@ -159,6 +192,7 @@ export function OfflineMaps() {
           ))}
         </ul>
       ) : null}
+      {supportsUpdates() && <MapUpdates />}
     </fieldset>
   );
 }
@@ -223,6 +257,10 @@ function RenameArea({ area }: { area: OfflineArea }) {
 
 /** Says what still works when the connection is gone. */
 export function OfflineNotice() {
+  const [updates] = useStored<false | "fixed" | "unknown">(updatesKey, false);
+  const [areas] = useStored<OfflineArea[]>(areasKey, []);
+  const selection = updates && areas.map((a) => a.id).join(",");
+  useEffect(() => (selection && supportsUpdates() ? watchUpdates() : undefined), [selection]);
   const [online, setOnline] = useState(() => navigator.onLine);
   const saved = useSyncExternalStore(subscribeSavedMap, showsSavedMap);
   useEffect(() => {
