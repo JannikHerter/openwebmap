@@ -139,6 +139,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/traffic/v1/flow/shapes" -> """{"epoch":"test","precision":5,"sources":[],"features":[]}"""
             path == "/api/traffic/v1/flow/speeds" -> """{"epoch":"test","speeds":[],"measuredAt":{}}"""
             path == "/api/traffic/v1/events" -> trafficEvents ?: empty
+            path == "/api/traffic/v1/events/along" && query.contains("closing" to "1") -> comparisonClosures ?: empty
             // one of them in full (not the ones along a route: none, the routes stay as recorded)
             path.startsWith("/api/traffic/v1/events/") && path != "/api/traffic/v1/events/along" -> {
                 val id = path.substringAfterLast('/')
@@ -167,6 +168,7 @@ class FakeHttp(private val context: Context) : Http {
                 """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},
                    {"rating":75,"license":"CC BY 4.0"}],"count":2,"average":75,"source":"Mangrove Reviews","license":"CC BY-SA 3.0, CC BY 4.0"}"""
             path == "/api/places/v1/reviews" -> reviews ?: return HttpResponse(404, "")
+            path == "/api/places/v1/street" -> """{"picture":null}"""
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
@@ -239,6 +241,12 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var limitsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** A drive that takes another road only when the router respects live closures. */
+    @Volatile
+    var withoutClosures: String? = null
+    @Volatile
+    var comparisonClosures: String? = null
+
     /** Optional road labels can be much slower than the actual directions. */
     @Volatile
     var labelsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -308,7 +316,10 @@ class FakeHttp(private val context: Context) : Http {
             return HttpResponse(200, """{"edges":[{"names":["Teststraße"],"length":1.0}]}""")
         }
         return when (path) {
-            "/api/route/route" -> HttpResponse(200, fixture(routeFixture))
+            "/api/route/route" -> {
+                val comparison = "\"current\"" !in body || "\"ignore_closures\":true" in body
+                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: fixture(routeFixture))
+            }
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
                 else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")

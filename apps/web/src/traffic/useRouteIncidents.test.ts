@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
-import { routeEventMatcher } from "./useRouteIncidents.ts";
+import { routeEventMatcher } from "./routeEvents.ts";
 
 describe("matching traffic reports to the route", () => {
   const road: LngLat[] = [

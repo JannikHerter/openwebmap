@@ -294,7 +294,8 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   const fit = useCallback(
     (duration: number) => {
       const b = fittedBounds.current;
-      if (!map || !b) return;
+      // Sheet resizes and late alternatives must leave the camera on the previewed turn.
+      if (!map || !b || document.querySelector(".turn-preview")) return;
       fitTrip(map, b, { duration });
     },
     [map],

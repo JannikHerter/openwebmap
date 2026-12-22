@@ -12,7 +12,7 @@ import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../l
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
-import { routeEventMatcher } from "../traffic/useRouteIncidents.ts";
+import { routeEventMatcher } from "../traffic/routeEvents.ts";
 import {
   type ExcludedSpot,
   exclusionSpots,
@@ -185,6 +185,12 @@ export interface Route {
   speedIncomplete?: boolean;
   /** Shape of the best route *without* live traffic (to tell which closures we avoid). */
   baselineShape?: LngLat[];
+  /** Repeat this drive with live speeds and only the closure constraint lifted. */
+  closureComparison?: {
+    waypoints: LngLat[];
+    options: RouteOptions;
+    nearby?: number[] | undefined;
+  };
   hasToll: boolean;
   /**
    * Part of the route is closed to cars at the chosen time (a pedestrian zone with delivery
@@ -676,7 +682,10 @@ async function request(
       : {}),
     ...(exclude.length ? { exclude_locations: exclude } : {}),
     // Only supported for routes without intermediate stops
-    ...(waypoints.length === 2 && detail === "alternates" ? { alternates: 2 } : {}),
+    ...(waypoints.length === 2 &&
+    (detail === "alternates" || (detail === "summary" && extra.throughClosures))
+      ? { alternates: 2 }
+      : {}),
     ...(mode === "auto" && timed ? { date_time: dateTime(when) } : {}),
     // hills matter for bikes and on foot: elevation profile in the route details
     ...(mode !== "auto" && (detail === "alternates" || extra.elevation)
@@ -1242,6 +1251,29 @@ interface RouteUpdates {
   openTab?: boolean;
 }
 
+export async function fetchThroughClosures(
+  { waypoints, options, nearby }: NonNullable<Route["closureComparison"]>,
+  signal: AbortSignal,
+) {
+  const data = await request(
+    waypoints,
+    "auto",
+    // Only the path matters. Skip retiming motorways for a personal driving speed.
+    { ...options, speeds: {} },
+    true,
+    "summary",
+    signal,
+    undefined,
+    [],
+    true,
+    false,
+    // the same trip: from and to the same roads nearby
+    { nearby, throughClosures: true },
+  );
+  const probe = data.trip && routeSummary(data.trip);
+  return probe && readable(probe) ? probe.shape : undefined;
+}
+
 export async function fetchRoutes(
   waypoints: LngLat[],
   mode: StreetMode,
@@ -1341,6 +1373,13 @@ export async function fetchRoutes(
       return {
         ...route,
         baselineShape: base.shape,
+        ...(!route.timeRestricted &&
+          !route.passesClosure &&
+          !baseline?.ignoredTime &&
+          !route.speedIncomplete &&
+          !base.speedIncomplete && {
+            closureComparison: { waypoints, options, nearby: live.nearby },
+          }),
         ...(!route.speedIncomplete && !base.speedIncomplete && { baselineTimeS: base.timeS }),
       };
     });

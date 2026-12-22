@@ -302,9 +302,9 @@ export type Action =
   | { type: "routesLoaded"; routes: Route[] }
   /**
    * The same routes with their extras (time without traffic, road labels), maybe followed by
-   * alternatives we found ourselves.
+   * alternatives we found ourselves. `inspecting`: a turn of the shown route is open on the map.
    */
-  | { type: "routesEnriched"; routes: Route[] }
+  | { type: "routesEnriched"; routes: Route[]; inspecting?: boolean }
   | { type: "routesFailed"; noRoute: boolean; tooFar?: boolean }
   | {
       type: "itinerariesLoaded";
@@ -914,9 +914,13 @@ export function reducer(state: AppState, action: Action): AppState {
         routes:
           state.view === "navigating" ? action.routes.slice(0, state.routes.length) : action.routes,
         // Only the first transition from one route to a choice. Later labels and
-        // traffic details must leave a route picked on the map or in the list alone.
+        // traffic details must leave a route picked on the map or in the list alone, and a
+        // faster one found late mustn't take away the turn someone is looking at.
         selectedRoute:
-          state.mode === "auto" && state.view === "directions" && state.routes.length === 1
+          state.mode === "auto" &&
+          state.view === "directions" &&
+          state.routes.length === 1 &&
+          !action.inspecting
             ? routeChoices(action.routes).fastest
             : state.selectedRoute,
       };

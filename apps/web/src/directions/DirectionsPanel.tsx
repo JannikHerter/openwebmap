@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDateTime, formatDuration, formatTime } from "../lib/format.ts";
@@ -16,12 +17,13 @@ import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
+import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, type TransitTime, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { fetchSources } from "../traffic/api.ts";
-import { eventTitle } from "../traffic/labels.ts";
+import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { outsideTransitCoverage } from "../transit/coverage.ts";
 import { optionsQuery, planTransit } from "../transit/motis.ts";
@@ -48,6 +50,7 @@ import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
 import { missedStop } from "./routeDetails.ts";
+import { TurnPreview } from "./TurnPreview.tsx";
 import {
   type BikeType,
   costingOptions,
@@ -712,7 +715,18 @@ function useTrafficCountries(): Set<string> | undefined {
   return countries;
 }
 
-function TrafficSummary({ route }: { route: Route }) {
+function AvoidedClosure({ event }: { event: TrafficEvent }) {
+  const road = event.road?.trim();
+  return (
+    <span>
+      {road ? t("avoidsClosure", { road }) : t("avoidsAClosure")}
+      {event.cause ? ` · ${causeLabel(event.cause)}` : null}
+      {event.direction ? <span className="muted"> · {event.direction}</span> : null}
+    </span>
+  );
+}
+
+function TrafficSummary({ route, detour }: { route: Route; detour: boolean }) {
   const covered = useTrafficCountries();
   const uncovered = useMemo(() => {
     if (!covered) return false;
@@ -733,6 +747,7 @@ function TrafficSummary({ route }: { route: Route }) {
         <span>{t("trafficPartlyUnknown")}</span>
       </p>
     );
+  if (delayMin < 1 && detour) return null;
   if (delayMin < 1)
     return (
       <p className="fact traffic-summary ok">
@@ -960,6 +975,7 @@ export function DirectionsPanel() {
   const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
   const fastest = choices?.fastest ?? fastestIndex(routes);
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
+  const detour = selectedRoute === 0 ? avoided[0] : undefined;
   const simulated = new URLSearchParams(window.location.search).has("simulate");
   const { itineraries } = state;
   const shape = route?.shape;
@@ -1185,6 +1201,11 @@ export function DirectionsPanel() {
                   {t("viaRoads", { roads: route.via.join(", ") })}
                 </span>
               ) : null}
+              {detour ? (
+                <span className="route-detour">
+                  <AvoidedClosure event={detour} />
+                </span>
+              ) : null}
               {/* a trip planned from elsewhere: Start guides from where the device is, not from
                   there (a simulated drive does start there). Beside Start, also while it sticks */}
               {waypoints[0] && !waypoints[0].isMyLocation && !simulated ? (
@@ -1234,7 +1255,7 @@ export function DirectionsPanel() {
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />
             <div className="route-facts">
-              {selectedRoute === 0 ? <TrafficSummary route={route} /> : null}
+              {selectedRoute === 0 ? <TrafficSummary route={route} detour={!!detour} /> : null}
               {mode === "auto" && options.vehicle !== "truck" ? (
                 <EnergyLine
                   route={route}
@@ -1283,19 +1304,12 @@ export function DirectionsPanel() {
                   <span>{t("usesMotorwayAnyway")}</span>
                 </p>
               ) : null}
-              {selectedRoute === 0 && avoided.length ? (
+              {detour && avoided.length > 1 ? (
                 <ul className="avoided-closures">
-                  {avoided.slice(0, 3).map((e) => (
+                  {avoided.slice(1, 3).map((e) => (
                     <li key={e.id}>
                       <Icon name="warning" size={16} />
-                      <span>
-                        {e.road || !e.measure
-                          ? t("avoidsClosure", {
-                              road: e.road ?? e.title.split("|")[0]?.trim() ?? "",
-                            })
-                          : `${t("avoidsAClosure")}: ${eventTitle(e)}`}
-                        {e.direction ? <span className="muted"> · {e.direction}</span> : null}
-                      </span>
+                      <AvoidedClosure event={e} />
                     </li>
                   ))}
                 </ul>
@@ -1338,7 +1352,7 @@ export function DirectionsPanel() {
               }
             />
             <AlongRoute route={route} />
-            <Maneuvers maneuvers={route.maneuvers} />
+            <Maneuvers maneuvers={route.maneuvers} shape={route.shape} />
           </div>
         </>
       ) : null}
@@ -1346,39 +1360,91 @@ export function DirectionsPanel() {
   );
 }
 
+/** How far below the top of the panel's scrolled part an element is. */
+function topInList(el: Element): number {
+  const list = el.closest(".panel-body");
+  return el.getBoundingClientRect().top - (list?.getBoundingClientRect().top ?? 0);
+}
+
 // Road labels, traffic and mode times update separately. The instructions stay the same.
-const Maneuvers = memo(function Maneuvers({ maneuvers }: Pick<Route, "maneuvers">) {
+const Maneuvers = memo(function Maneuvers({
+  maneuvers,
+  shape,
+}: Pick<Route, "maneuvers" | "shape">) {
   const { formatManeuverDistance } = useDistances();
+  const map = useMap();
+  const [preview, setPreview] = useState<{
+    index: number;
+    button: HTMLButtonElement;
+    top: number;
+    panel: Element;
+    maneuvers: Route["maneuvers"];
+  }>();
+  if (preview && preview.maneuvers !== maneuvers) setPreview(undefined);
   return (
-    <ol className="maneuvers">
-      {maneuvers.map((m) => (
-        <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
-          <Icon name={maneuverIcon(m.type)} />
-          <div>
-            {/* Valhalla's language, English in an Arabic UI: its own direction */}
-            <div>
-              <bdi lang={speechLanguage}>
-                {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
-              </bdi>
-            </div>
-            {m.sign?.exitNumber || m.sign?.branch.length ? (
-              <div className="maneuver-sign">
-                {m.sign.exitNumber ? (
-                  <span className="exit-number">{t("exitNumber", { n: m.sign.exitNumber })}</span>
-                ) : null}
-                {m.sign.branch.map((b) => (
-                  <span key={b} className="road-shield">
-                    {b}
+    <>
+      <ol className="maneuvers">
+        {maneuvers.map((m, index) => (
+          <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
+            <button
+              type="button"
+              disabled={!map || !shape[m.beginShapeIndex]}
+              onClick={(event) => {
+                const button = event.currentTarget;
+                const panel = button.closest(".directions-panel");
+                const top = topInList(button);
+                if (panel) setPreview({ index, button, top, panel, maneuvers });
+              }}
+            >
+              <Icon name={maneuverIcon(m.type)} />
+              <span>
+                {/* Valhalla's language, English in an Arabic UI: its own direction */}
+                <bdi lang={speechLanguage}>
+                  {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
+                </bdi>
+                {m.sign?.exitNumber || m.sign?.branch.length ? (
+                  <span className="maneuver-sign">
+                    {m.sign.exitNumber ? (
+                      <span className="exit-number">
+                        {t("exitNumber", { n: m.sign.exitNumber })}
+                      </span>
+                    ) : null}
+                    {m.sign.branch.map((b) => (
+                      <span key={b} className="road-shield">
+                        {b}
+                      </span>
+                    ))}
                   </span>
-                ))}
-              </div>
-            ) : null}
-            {m.lengthM > 0 ? (
-              <div className="muted">{formatManeuverDistance(m.lengthM)}</div>
-            ) : null}
-          </div>
-        </li>
-      ))}
-    </ol>
+                ) : null}
+                {m.lengthM > 0 ? (
+                  <span className="muted">{formatManeuverDistance(m.lengthM)}</span>
+                ) : null}
+              </span>
+              <Icon name="chevron-right" size={16} />
+            </button>
+          </li>
+        ))}
+      </ol>
+      {preview &&
+        map &&
+        createPortal(
+          <TurnPreview
+            map={map}
+            shape={shape}
+            maneuvers={maneuvers}
+            initial={preview.index}
+            onClose={() => {
+              setPreview(undefined);
+              requestAnimationFrame(() => {
+                // Alternatives found meanwhile push the hidden list down: put the row back.
+                const { button, top } = preview;
+                button.closest(".panel-body")?.scrollBy(0, topInList(button) - top);
+                button.focus({ preventScroll: true });
+              });
+            }}
+          />,
+          preview.panel,
+        )}
+    </>
   );
 });

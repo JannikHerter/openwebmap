@@ -234,6 +234,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   The first tap within 30 seconds of the request uses the answer only if it is complete and
   the request is identical. A tap while it is pending asks for directions immediately.
   Road labels and any extra detours wait for the tap.
+- **Avoided closures**. When the live drive differs from the usual route, the phone checks
+  for an active, blocking closure along the usual route and off the live one. Only if keeping
+  live speeds and lifting closures (`ignore_closures`) puts the drive back on that stretch in
+  the same direction does its card explain the detour and any known cause. Point reports alone
+  cannot establish direction. The footer gives warnings and restrictions priority.
 - **A car trip planned ahead** (leave at or arrive by a time, as in public transport): the
   usual traffic of that time instead of today's (Valhalla's `date_time`), the roadworks and
   closures scheduled then on the route, and "route around planned closures" (the closures the

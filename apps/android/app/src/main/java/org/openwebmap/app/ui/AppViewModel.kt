@@ -4354,7 +4354,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val bike = if (mode == TravelMode.BIKE) comparison?.takeBike(requestedAt) else null
                 lateinit var bounds: BBox
                 val preview = c.computeForServer(server) {
-                    c.router.preview(waypoints, mode, options, planned, previewScope = this@launch, findMore = { primary ->
+                    c.router.preview(waypoints, mode, options, planned, previewScope = this@launch, explainClosures = true, findMore = { primary ->
                         c.ensureServer(server)
                         nav.value == null && _ui.value.routes.firstOrNull()?.shape === primary.shape
                     }, awaitShown = ::awaitDrawn, onProgress = { choices ->

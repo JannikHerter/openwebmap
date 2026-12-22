@@ -1727,9 +1727,15 @@ details[open] > summary:not(.plain)::after {
   overflow: hidden;
 }
 
-.start-from-here {
+.start-from-here,
+.route-detour {
   font-size: 0.85em;
   line-height: 1.3;
+}
+
+.route-detour {
+  color: var(--ok);
+  overflow-wrap: anywhere;
 }
 
 /* one line: the bar stays low when it waits at the panel's edge (the route's roads are in
@@ -1979,10 +1985,22 @@ details[open] > summary:not(.plain)::after {
   border-top: 1px solid var(--border);
 }
 
-.maneuvers li {
+.maneuvers button {
+  width: 100%;
   display: flex;
   gap: 12px;
   padding: 10px 0;
+  text-align: start;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.maneuvers button:enabled:hover {
+  background: var(--bg-hover);
+}
+
+.maneuvers li {
   border-bottom: 1px solid var(--border);
 }
 
@@ -1996,9 +2014,50 @@ details[open] > summary:not(.plain)::after {
 }
 
 /* a long sign ("Magdeburg/Leipzig/Wilmersdorf/Flughafen") wraps instead of sticking out */
-.maneuvers li > div {
+.maneuvers button > span {
+  flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.maneuvers .muted {
+  display: block;
+}
+
+.maneuvers button > .icon:last-child {
+  align-self: center;
+}
+
+@media screen {
+  .directions-panel:has(> .turn-preview) > :is(.panel-header, .panel-body) {
+    display: none;
+  }
+}
+
+.turn-preview {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.turn-preview button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.turn-details {
+  display: flex;
+  gap: 14px;
+  padding: 10px 16px 16px;
+  overflow-wrap: anywhere;
+}
+
+.turn-details > .icon {
+  color: var(--accent);
+}
+
+.turn-details .action {
+  margin-block-start: 12px;
+  white-space: normal;
 }
 
 /* --- settings panel --------------------------------------------------------- */
@@ -3172,7 +3231,8 @@ details[open] > summary:not(.plain)::after {
     background: var(--border);
   }
 
-  .panel.collapsed .panel-body {
+  .panel.collapsed .panel-body,
+  .panel.collapsed .turn-preview {
     display: none;
   }
 
@@ -3422,7 +3482,8 @@ details[open] > summary:not(.plain)::after {
   padding-inline-start: 46px;
 }
 
-.elevation-marker {
+.elevation-marker,
+.turn-marker {
   width: 14px;
   height: 14px;
   border-radius: 50%;
@@ -4751,6 +4812,8 @@ details[open] > summary:not(.plain)::after {
   .search-chips,
   .sheet-handle,
   .sheet-toggle,
+  .turn-preview,
+  .maneuvers button > .icon:last-child,
   .modes,
   .route-extras,
   .route-details > .route-extra,

@@ -63,6 +63,39 @@ test("a route from a shared place fits clear of the directions panel", async ({
   }
 });
 
+test("a previewed turn is clear of the panel, and Back finds its row below late choices", async ({
+  page,
+  devBuild,
+}) => {
+  const { trip, trochtelfingen } = recorded;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/route/route", async (route) => {
+    if (!route.request().postDataJSON().exclude_locations)
+      return route.fulfill({
+        json: { trip: { ...trip, summary: { ...trip.summary, time: 3900 } } },
+      });
+    await held;
+    return route.fulfill({ json: trochtelfingen });
+  });
+  await page.goto(
+    "/?dir=9.402225,48.234986;9.211414,48.491951&names=Geisingen|Reutlingen&mode=auto",
+  );
+  const row = page.locator(".maneuvers button").nth(2);
+  await row.click();
+  await expect(page.locator(".maneuvers")).toBeHidden();
+  if (devBuild) await mapIdle(page);
+  await page.locator(".turn-marker").click({ trial: true, timeout: 10_000 });
+  // The new choices push the hidden list down.
+  release();
+  await expect(page.locator(".route-option")).toHaveCount(2);
+  await page.locator(".turn-preview").getByRole("button", { name: "Back" }).click();
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
+});
+
 test("a stop halfway along a route leaves the travel time visible", { tag: "@desktop" }, async ({
   page,
   devBuild,
