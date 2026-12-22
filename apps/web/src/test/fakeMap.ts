@@ -300,7 +300,11 @@ export class FakeMap extends Evented {
     return this;
   }
   getSource = (id: string) => this.sources.get(id);
+  // What MapLibre refuses, with an error only the console shows, fails the test here.
   removeSource(id: string) {
+    if (!this.sources.has(id)) throw new Error(`There is no source with this ID=${id}`);
+    const user = this.layers.find((l) => l.source === id);
+    if (user) throw new Error(`Source "${id}" is still used by layer "${user.id}".`);
     this.sources.delete(id);
     return this;
   }
@@ -308,9 +312,11 @@ export class FakeMap extends Evented {
     if (this.getLayer(layer.id)) throw new Error(`Layer "${layer.id}" already exists.`);
     if (layer.source && typeof layer.source === "string" && !this.sources.has(layer.source))
       throw new Error(`Source "${layer.source}" not found.`);
+    if (before && !this.getLayer(before))
+      throw new Error(`Cannot add layer "${layer.id}" before non-existing layer "${before}".`);
     this.checkLayer(layer);
-    const at = before ? this.layers.findIndex((l) => l.id === before) : -1;
-    this.layers.splice(at < 0 ? this.layers.length : at, 0, { ...layer });
+    const at = before ? this.layers.findIndex((l) => l.id === before) : this.layers.length;
+    this.layers.splice(at, 0, { ...layer });
     return this;
   }
   getLayer = (id: string) => this.layers.find((l) => l.id === id);

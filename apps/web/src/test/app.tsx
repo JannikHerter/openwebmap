@@ -105,11 +105,16 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     if (!answer) return new Response("", { status: 503 });
     return answer instanceof Response ? answer.clone() : Response.json(answer);
   });
-  // an answer may arrive between two steps of a test, as in a browser: no news
+  // Errors that React or the app only log (a handler or a view that throws) fail the test at its
+  // end. But an answer may arrive between two steps of a test, as in a browser: no news.
   const { error } = console;
+  const logged: string[] = [];
   vi.spyOn(console, "error").mockImplementation((...args) => {
-    if (!/not wrapped in act|act\(\.\.\.\)/.test(String(args[0]))) error(...args);
+    if (/not wrapped in act|act\(\.\.\.\)/.test(String(args[0]))) return;
+    error(...args);
+    logged.push(args.map(String).join(" "));
   });
+  onTestFinished(() => expect(logged, "errors in the console").toEqual([]));
   const device = stubDevice(position);
   const speech = stubSpeech();
   if (now !== undefined) {
@@ -169,7 +174,11 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     vi.restoreAllMocks();
     vi.useRealTimers();
   };
-  onTestFinished(() => closeApp?.());
+  onTestFinished(async () => {
+    closeApp?.();
+    // what React has scheduled still runs, and after a file's last test the window is gone
+    await new Promise((done) => setImmediate(done));
+  });
   await waitFor(() => expect(FakeMap.made.some((m) => !m.removed)).toBe(true));
   await act(async () => {});
 
