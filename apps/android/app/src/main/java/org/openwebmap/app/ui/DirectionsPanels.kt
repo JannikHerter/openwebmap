@@ -136,6 +136,7 @@ import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.energyEstimate
 import org.openwebmap.app.core.model.trafficSummary
 import org.openwebmap.app.core.text.AppStrings
+import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.data.Prefs
@@ -1272,6 +1273,14 @@ private fun RouteCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            route.avoidedClosure?.let {
+                Text(
+                    avoidedClosureText(it),
+                    Modifier.testTag("avoidedClosure"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             // computed on the phone: nothing known of the traffic
             if (!route.onPhone) {
                 when (traffic) {
@@ -1281,7 +1290,7 @@ private fun RouteCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    TrafficSummary.NoDelay -> Text(
+                    TrafficSummary.NoDelay -> if (route.avoidedClosure == null) Text(
                         stringResource(R.string.noTrafficDelay),
                         Modifier.testTag("noTrafficDelay"),
                         style = MaterialTheme.typography.bodyMedium,
@@ -1505,6 +1514,14 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
 internal fun distinctPlanned(planned: List<TrafficEvent>, strings: AppStrings): List<TrafficEvent> =
     planned.distinctBy { "${eventTitle(it, strings)}|${it.direction.orEmpty()}|${it.endsAt.orEmpty()}" }
 
+@Composable
+private fun avoidedClosureText(event: TrafficEvent): String {
+    val road = event.road?.takeIf { it.isNotBlank() }
+    val label = if (road == null) stringResource(R.string.avoidsAClosure) else stringResource(R.string.avoidsClosure, road)
+    val cause = event.cause?.let(::eventCause) ?: return label
+    return "$label · ${stringResource(causeLabel(cause))}"
+}
+
 /** One line of the footer: shown short, said in full. */
 private data class FooterNote(val icon: Int, val text: String, val said: String, val serious: Boolean)
 
@@ -1577,7 +1594,10 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
                 serious = false,
             )
         }
-        null -> null
+        null -> route.avoidedClosure?.let {
+            val text = avoidedClosureText(it)
+            FooterNote(R.drawable.ic_route, text, text, serious = false)
+        }
     }
     // (the zones and reports come a moment after the route: faded in, not jumping in)
     var shown by remember { mutableStateOf(note) }

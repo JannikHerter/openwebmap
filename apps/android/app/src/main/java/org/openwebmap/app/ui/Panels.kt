@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -163,7 +164,7 @@ import org.openwebmap.app.location.ageMs
 
 /** The panel's content for the current view; the same on a phone's sheet and a tablet's side panel. */
 @Composable
-fun PanelContent(
+internal fun PanelContent(
     vm: AppViewModel,
     ui: UiState,
     prefs: Prefs,
@@ -171,6 +172,7 @@ fun PanelContent(
     fix: Fix?,
     layout: PaneLayout,
     requestLocation: () -> Unit,
+    steps: StepsState?,
 ) {
     when (ui.panel) {
         Panel.HOME -> HomePanel(vm, saved)
@@ -187,7 +189,7 @@ fun PanelContent(
         }
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
-        Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
+        Panel.STEPS -> steps?.let { StepsPanel(vm, it, !ui.offline && prefs.serverUrl.isNotEmpty()) }
         Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
             key(trip) { TransitTripPanel(vm, trip, ui) }
         }
@@ -1270,21 +1272,78 @@ private fun NearbyFilterChips(vm: AppViewModel, ui: UiState) {
     }
 }
 
+/** The list keeps its scroll position while a preview takes its place on the map. */
+internal class StepsState(val route: Route) {
+    val list = LazyListState()
+    var index by mutableStateOf<Int?>(null)
+    val step get() = index?.let { route.maneuvers[it] }
+    val point get() = step?.let { route.shape.getOrNull(it.beginShapeIndex) }
+}
+
 @Composable
-private fun StepsPanel(vm: AppViewModel, route: Route) {
+private fun StepsPanel(vm: AppViewModel, steps: StepsState, photos: Boolean) {
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
+    val route = steps.route
+    val index = steps.index
+    val step = steps.step
+    val at = steps.point
+    if (index != null && step != null && at != null) {
+        Column(Modifier.verticalScroll(rememberScrollState()).testTag("stepPreview")) {
+            PanelHeader(stringResource(R.string.stepNumber, index + 1, route.maneuvers.size), onBack = { steps.index = null }) {
+                for (delta in listOf(-1, 1)) {
+                    val next = route.maneuvers.getOrNull(index + delta)
+                    IconButton(
+                        onClick = { steps.index = index + delta },
+                        enabled = next != null && next.beginShapeIndex in route.shape.indices,
+                    ) {
+                        if (delta < 0) OwmIcon(R.drawable.ic_chevron_left, stringResource(R.string.previousStep))
+                        else OwmIcon(R.drawable.ic_chevron_right, stringResource(R.string.nextStep))
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OwmIcon(maneuverIcon(step.type), null, size = 40.dp, tint = MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        tidyInstruction(withOneLanguage(step.instruction, step.streetNames, strings.language), strings.language),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (step.lengthM > 0) Text(
+                        stringResource(R.string.stepLength, displayDistance(step.lengthM, locale)),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (photos) AssistChip(
+                        onClick = { vm.openStreetPhotos(at) },
+                        label = { Text(stringResource(R.string.streetPhotos)) },
+                        leadingIcon = { OwmIcon(R.drawable.ic_camera, null, size = 18.dp) },
+                        modifier = Modifier.testTag("streetChip"),
+                    )
+                }
+            }
+        }
+        return
+    }
     Column {
         PanelHeader(stringResource(R.string.steps), onBack = { vm.back() })
-        LazyColumn(Modifier.testTag("steps")) {
-            itemsIndexed(route.maneuvers) { _, m ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        LazyColumn(Modifier.testTag("steps"), state = steps.list) {
+            itemsIndexed(route.maneuvers) { i, m ->
+                val mapped = m.beginShapeIndex in route.shape.indices
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = mapped, role = Role.Button, onClickLabel = stringResource(R.string.previewStep)) {
+                        vm.onMapMovedByUser()
+                        vm.setCollapsed(false)
+                        steps.index = i
+                    }.heightIn(min = 48.dp).padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     OwmIcon(maneuverIcon(m.type), null, size = 26.dp)
                     Text(
                         tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language),
                         Modifier.weight(1f).padding(horizontal = 16.dp),
                     )
                     if (m.lengthM > 0) Text(displayDistance(m.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    if (mapped) OwmIcon(R.drawable.ic_chevron_right, null, Modifier.padding(start = 4.dp), size = 18.dp)
                 }
                 HorizontalDivider(Modifier.padding(start = 58.dp))
             }
@@ -1354,7 +1413,7 @@ internal fun EventDetails(event: TrafficEvent, load: Load, strings: AppStrings, 
     }
 }
 
-private fun causeLabel(cause: EventCause): Int = when (cause) {
+internal fun causeLabel(cause: EventCause): Int = when (cause) {
     EventCause.MAINTENANCE -> R.string.causeMaintenance
     EventCause.CONSTRUCTION -> R.string.causeConstruction
     EventCause.ACCIDENT -> R.string.causeAccident

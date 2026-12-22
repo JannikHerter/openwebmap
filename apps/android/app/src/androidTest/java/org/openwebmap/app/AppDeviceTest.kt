@@ -2,12 +2,14 @@ package org.openwebmap.app
 
 import android.app.Instrumentation
 import android.content.Intent
+import android.net.Uri
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -561,6 +563,23 @@ class AppDeviceTest : AppTest() {
         // and tapped away from that dot, on the line, it opens the closure's card
         tapScreen(dotOnScreen(org.maplibre.android.geometry.LatLng(middle.lat, middle.lon), LAYER_EVENT_LINES))
         waitForTag("eventPanel")
+    }
+
+    @Test
+    fun aTurnPreviewedFromStepsIsMarkedOnTheMap() {
+        org.junit.Assume.assumeFalse("the recorded route", live)
+        val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        tap("stepsButton")
+        waitForTag("steps")
+        tap(hasText("Komödienstraße", substring = true))
+        waitForTag("stepPreview")
+        val route = vm().ui.value.route!!
+        val at = route.shape[route.maneuvers[1].beginShapeIndex]
+        val dot = dotOnScreen(org.maplibre.android.geometry.LatLng(at.lat, at.lon), "owm-sketch-dots")
+        val panel = compose.onNodeWithTag("stepPreview").fetchSemanticsNode().boundsInWindow
+        assertFalse("the panel covers the marker: $dot in $panel", panel.contains(Offset(dot.x, dot.y)))
+        saveScreen("turn-preview")
     }
 
     @Test

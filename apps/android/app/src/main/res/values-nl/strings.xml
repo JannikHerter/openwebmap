@@ -327,6 +327,11 @@
     <string name="fewerTransfers">Minder overstappen</string>
     <string name="regionalOnlyNote">Geen ICE, IC/EC, nachttreinen of langeafstandsbussen, bijv. voor het Deutschlandticket. Welke treinen daaronder vallen, staat in de dienstregelingen: controleer de voorwaarden van je kaartje.</string>
     <string name="steps">Stappen</string>
+    <string name="previewStep">Op de kaart bekijken</string>
+    <string name="stepNumber">Stap %1$d van %2$d</string>
+    <string name="previousStep">Vorige stap</string>
+    <string name="nextStep">Volgende stap</string>
+    <string name="stepLength">Ga %1$s verder</string>
     <string name="stopNavigation">Stoppen</string>
     <string name="stopNumber">Tussenstop %1$s</string>
     <string name="stopReached">Tussenstop bereikt: %1$s</string>
@@ -910,6 +915,8 @@
     <string name="streetPhotosHint">Blauwe lijnen tonen waar straatfoto’s zijn: tik op een lijn om rond te kijken.</string>
     <string name="layerContours">Hoogtelijnen</string>
     <string name="noTrafficDelay">Geen vertraging bekend uit live verkeersgegevens</string>
+    <string name="avoidsAClosure">Vermijdt een wegafsluiting</string>
+    <string name="avoidsClosure">Vermijdt een afsluiting op %1$s</string>
     <string name="trafficPartlyUnknown">Voor een deel van deze route zijn er geen live verkeersgegevens.</string>
     <string name="transitNotInBelgium">Openbaar vervoer in België is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
     <string name="transitPartlyBelgium">Belgische bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.</string>

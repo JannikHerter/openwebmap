@@ -741,6 +741,49 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun previewTurnsFromSteps() {
+        val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        tap("stepsButton")
+        waitForTag("steps")
+        val model = vm()
+        val route = model.ui.value.route!!
+        fun checkTurn(index: Int, road: String) {
+            val at = route.shape[route.maneuvers[index].beginShapeIndex]
+            compose.onNodeWithText(road, substring = true).assertIsDisplayed()
+            compose.waitUntil(15_000) {
+                onMap { map, _ ->
+                    val target = map.cameraPosition.target ?: return@onMap false
+                    map.cameraPosition.zoom >= 17 && distanceM(at, LngLat(target.longitude, target.latitude)) < 1
+                }
+            }
+            // (that its marker is drawn there: AppDeviceTest.aTurnPreviewedFromStepsIsMarkedOnTheMap)
+            val turn = onMap { map, _ -> map.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(at.lat, at.lon)) }
+            val panel = compose.onNodeWithTag("stepPreview").fetchSemanticsNode().boundsInWindow
+            assertFalse("the panel covers the turn: $turn in $panel", panel.contains(Offset(turn.x, turn.y)))
+        }
+        tap(hasText("Komödienstraße", substring = true))
+        waitForTag("stepPreview")
+        checkTurn(1, "Komödienstraße")
+        compose.onNodeWithText(app.getString(R.string.stepLength, "20 m")).assertIsDisplayed()
+        saveScreen("turn-preview")
+        tap(hasContentDescription(app.getString(R.string.nextStep)))
+        checkTurn(2, "Tunisstraße")
+        tap("streetChip")
+        waitForTag("streetNone")
+        assertEquals(route.shape[route.maneuvers[2].beginShapeIndex], model.ui.value.street?.at)
+        // Not the back key: the viewer's window may not have the focus yet.
+        compose.onNodeWithContentDescription(app.getString(R.string.close)).performClick()
+        waitForTag("stepPreview")
+        pressBack()
+        waitForTag("steps")
+        compose.onNodeWithText("Komödienstraße", substring = true).assertIsDisplayed()
+        pressBack()
+        waitForTag("startButton")
+        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom <= 16 } }
+    }
+
+    @Test
     fun planFromTheMapBeforeChoosingADestination() {
         launch()
         compose.onNodeWithTag("locate").performClick()
@@ -821,6 +864,27 @@ open class AppFlowTest : AppTest() {
         assertEquals(other, vm.ui.value.selectedRoute)
         scenario!!.onActivity { vm.setCollapsed(true) }
         saveScreen("route-times")
+    }
+
+    @Test
+    @RecordedOnly("compares the recorded drive with a closed road")
+    fun directionsExplainAClosureEvenWhenTheDetourCostsNoTime() {
+        val line = org.openwebmap.app.core.geo.encodePolyline(
+            listOf(COLOGNE, LngLat(6.955, 50.945), LngLat(6.945, 50.945), TRAM_STOP), 6,
+        )
+        fakeHttp().withoutClosures = """{"trip":{"summary":{"length":2,"time":402},"legs":[{"shape":${org.json.JSONObject.quote(line)}}]}}"""
+        fakeHttp().comparisonClosures = """{"features":[{"properties":{"id":"a","kind":"closure","active":true,
+            "blocking":true,"road":"K1","cause":"constructionWork"},
+            "geometry":{"type":"LineString","coordinates":[[6.954,50.945],[6.946,50.945]]}}]}"""
+        launch()
+        val vm = vm()
+        scenario!!.onActivity { vm.directionsTo(Place("test", "Rudolfplatz", TRAM_STOP)) }
+        val text = app.getString(R.string.avoidsClosure, "K1") + " · " + app.getString(R.string.causeConstruction)
+        // The card's top can be visible while the phone sheet clips its last line.
+        waitForTag("avoidedClosure")
+        scrollToInSheet("avoidedClosure").assertTextEquals(text)
+        compose.onNodeWithTag("noTrafficDelay", useUnmergedTree = true).assertDoesNotExist()
+        saveScreen("avoided-closure")
     }
 
     @Test
