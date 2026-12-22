@@ -100,7 +100,10 @@ export interface AppState {
   /** A town label has a name and a spot, but no destination or bounds yet. */
   pendingLabel?: Place;
   /** What the pending label covers: dismissing it shows this again. */
-  underLabel?: Pick<AppState, "view" | "place" | "fromAlongRoute" | "nearbyList">;
+  underLabel?: Pick<
+    AppState,
+    "view" | "place" | "fromAlongRoute" | "nearbyList" | "directory" | "fromDirectory"
+  >;
   /** This card was opened from an along-route result. Back resumes the trip. */
   fromAlongRoute?: boolean;
   /** The list being resumed, or the one immediately behind a result's card in history. */
@@ -585,12 +588,12 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     case "showLabel": {
       const { place, ...rest } = labelPending(state) ? dismissLabel(state) : state;
-      const { view, fromAlongRoute, nearbyList } = rest;
+      const { view, fromAlongRoute, nearbyList, directory, fromDirectory } = rest;
       return {
         ...rest,
         view: "place",
         pendingLabel: action.label,
-        underLabel: { view, place, fromAlongRoute, nearbyList },
+        underLabel: { view, place, fromAlongRoute, nearbyList, directory, fromDirectory },
         fromAlongRoute: false,
         nearbyList: undefined,
         directory: undefined,
