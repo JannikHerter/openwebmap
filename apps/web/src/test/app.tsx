@@ -155,6 +155,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   const [
     { App },
     { AppStateProvider, reducer, restoredTrack },
+    { DistanceSettings },
     { takeShare },
     { stateFromUrl },
     { languageReady },
@@ -162,6 +163,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   ] = await Promise.all([
     import("../App.tsx"),
     import("../state.tsx"),
+    import("../lib/DistanceSettings.tsx"),
     import("../lib/shareTarget.ts"),
     import("../lib/url.ts"),
     import("../lib/i18n.ts"),
@@ -177,7 +179,9 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   const view = render(
     <StrictMode>
       <AppStateProvider initial={link ? reducer(state, { type: "openNavigation", link }) : state}>
-        <App />
+        <DistanceSettings>
+          <App />
+        </DistanceSettings>
       </AppStateProvider>
     </StrictMode>,
   );

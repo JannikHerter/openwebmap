@@ -221,9 +221,19 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   "Optimise stop order" (Valhalla's `optimized_route`).
 - **Time to the first route**. The app asks for the selected route first. It can show
   the route with its turns and start guidance while the extra road labels and usual
-  travel time are still loading. The other modes' times and the traffic comparison use
+  travel time are still loading. The other modes' times and the traffic comparison normally use
   Valhalla's `directions_type: "none"`, which keeps the line, length and time. A custom
   motorway speed still needs the individual turns to adjust their times.
+  When comparing a drive of at least 20 km as the crow flies, the Bike tab can ask for
+  the whole ride with its time. If the tab stays closed, this costs
+  extra data that grows with the distance: about 35 KB for 40 km and 65 KB for 150 km.
+  Android must report a validated, unmetered connection of at least 10 Mbit/s with
+  Data Saver off. Trips from “Your location” keep the small request because each new
+  GPS position changes the start. So do trips with stops, a planned time or a
+  downloaded region or route area covering the trip.
+  The first tap within 30 seconds of the request uses the answer only if it is complete and
+  the request is identical. A tap while it is pending asks for directions immediately.
+  Road labels and any extra detours wait for the tap.
 - **A car trip planned ahead** (leave at or arrive by a time, as in public transport): the
   usual traffic of that time instead of today's (Valhalla's `date_time`), the roadworks and
   closures scheduled then on the route, and "route around planned closures" (the closures the
@@ -783,6 +793,8 @@ their symbols, for `ndk-stack` and simpleperf.
 
 ## Tests
 
+New UI tests go into `AppFlowTest`, on the JVM ([why, and which don't](#where-a-ui-test-runs)).
+
 | What | Where | Needs |
 |---|---|---|
 | Core logic, clients against recorded answers, navigation scenarios on virtual time | `app/src/test/…/core` | JVM |
@@ -792,12 +804,13 @@ their symbols, for `ndk-stack` and simpleperf.
 | Offline search: names, addresses, typos, reverse, categories, Wikipedia texts over a real region file (`fixtures/offline/tuebingen-mitte.search.sqlite`); when search asks the server or the phone | `app/src/test/…/core/offline/search/OfflineSearchTest`, `…/core/offline/SearchHttpTest` | JVM (Robolectric) |
 | The compass: the phone's direction in each posture and screen rotation, smoothing | `app/src/test/…/location/HeadingTest` | JVM (Robolectric) |
 | Timeline: visits, trips, gaps and modes from synthetic days, the recording policy, GPX/GeoJSON export, visit names; the store (positions, names asked for) | `app/src/test/…/core/timeline`, `…/data/TimelineStoreTest` | JVM (Robolectric for the store) |
-| Main journeys: search, save, directions (stops, public transport, a changed option), place cards, the offline screen, simulated drive to arrival, links from other apps, back, rotation, panel placement, the first start's card | `app/src/androidTest/…/AppFlowTest` | a device or emulator (CI: managed emulators) |
-| The navigation banner in each state (turn, no position, new route on its way, the question after arrival) | `app/src/androidTest/…/NavigationBannerTest` | a device or emulator (CI: managed emulators) |
+| Main journeys: search, save, directions (stops, public transport, a changed option), place cards, the offline screen, simulated drive to arrival, links from other apps, back, panel placement (phone, tablet, folded), the first start's card | `app/src/test/…/AppFlowTest`, again at a tablet's width in `AppFlowTabletTest` | JVM (Robolectric) |
+| The navigation banner in each state (turn, no position, new route on its way, the question after arrival), and other single parts of a screen | `app/src/test/…/NavigationBannerTest`, `SheetTest`, `WeatherLegendTest`, … | JVM (Robolectric) |
+| What only a device shows: taps on what the map draws, its layers, a real keyboard, turning the phone, one trip to its arrival | `app/src/androidTest/…/AppDeviceTest`, `MapOverlaysTest` | a device or emulator (CI: managed emulators) |
 | The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator (CI: managed emulators) |
 
 Fixtures are real answers of a local stack, trimmed (`app/src/test/resources/fixtures` with
-a README, `app/src/androidTest/assets/fixtures`).
+a README, `app/src/androidTest/assets/fixtures`, which the UI tests on the JVM read too).
 
 For repeatable map frame timings, search, routing, loading and navigation replays, see
 [Measuring Android performance](android-performance.md).
@@ -835,6 +848,49 @@ It doesn't replace the full check: `./gradlew :app:lintDebug :app:testDebugUnitT
 tests above). CI's `android` job runs it on every PR that changes the app; on the shared machine don't queue it
 yourself (docs/development.md#shared-machine).
 
+### Where a UI test runs
+
+On the JVM, unless it needs one of the things below. There a test of the whole app takes about
+a third of a second, on CI's emulator 6 to 10 s, and it is part of the required `android` job.
+`AppFlowTest` runs the real activity, view models, screens and services under Robolectric, with
+the server's answers from recorded files (`FakeHttp`). `AppFlowTabletTest` runs the same tests in
+a 960 × 600 dp window. A test for another window: `resizeMap(width, height, fold = …)`.
+
+On a device (`AppDeviceTest`, `MapOverlaysTest`, `BuildingParts3dTest`, `CarMapSurfaceTest`)
+belongs what the JVM leaves out:
+
+- **What the map draws.** On the JVM MapLibre's Java half runs, and `uitest/FakeMapLibre.kt`
+  stands in for its native one: a camera, sources and layers, but no tiles, no pixels, and no
+  feature under a tap. To test what a tap on the map leads to, call the view model
+  (`vm().onMapTapped(…)`).
+- **A real keyboard**, and touches that go through Android's input.
+- **A WebView** (the terrain viewer): on the JVM it opens and loads nothing.
+- **Android itself**: turning the phone, recreating the activity, and older versions (the JVM
+  tests run on the newest one only, CI's phone has Android 11).
+- **Native routing** (`OfflineRoutingTest`, `PackedRoutingTest`).
+
+To run one test: `../../scripts/dev/heavy-lock.sh -- ./gradlew :app:testDebugUnitTest --tests
+'*AppFlowTest.aGeoLinkOpensThePlace'` in `apps/android`.
+
+Things to know when writing one:
+
+- **Time stands still until the test waits.** `waitForTag`, `compose.waitUntil` and `settle` move
+  the app's clock (animations, every `delay`) as fast as the computer can, so a 90 s drive takes
+  half a second, and the test does the same on a busy machine. The test runs on the main thread:
+  whatever blocks it (`Thread.sleep`, a `CountDownLatch`) stops the app. `runBlocking` in these
+  tests is `AppTest`'s own, which keeps the app going.
+- **Exceptions the app only logs fail the test** (`nothingUnexpected`).
+- **Pictures.** `saveScreen("name")` (or `keepPicture`, for a part of the screen) writes to
+  `app/build/outputs/ui-screens/<class>/`, with real fonts and colours and a blank map. In CI they are the `android-ui-screens` artifact
+  of the `CI` run: look there first for a changed layout. Pixels are drawn only for
+  `captureToImage` (`uitest/ShadowScreen.kt`). The ripple of a click stays on the JVM and tints
+  the colours of what was clicked.
+- **A timeout says what was on the screen instead**: the tags and texts, in the failure's message.
+- **A test that takes over 3 minutes ends its whole process.** The log then has the test's name and
+  where it was stuck, and Gradle says that a test process ended early (`uitest/JvmComposeRule.kt`).
+
+### On a device or emulator
+
 The device tests answer the server from recorded files, so they need no stack. Two tests,
 the landmarks at a turn (the basemap's and ours), need the gateway's map tiles and run only
 with `live`.
@@ -844,7 +900,7 @@ devices in `app/build.gradle.kts`): a small phone on Android 11 and a small tabl
 (960 × 600 dp) on the target Android, with Google APIs images and software rendering. The
 workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
 phone on a pull request with the `ready-to-merge` label, both on main ([why](development.md#ci-runners)). To run both on a
-branch, for a change to a wide layout or outside `apps/android`, start it under Actions →
+branch, for a change to the map on a wide screen or outside `apps/android`, start it under Actions →
 Android UI tests. The same works locally, and can't reach a connected phone:
 
 ```bash
@@ -853,7 +909,7 @@ cd apps/android && ./gradlew :app:phoneDebugAndroidTest    # or tabletDebugAndro
 
 The first run downloads the system image into the SDK (3 GB for the phone, 5 GB for the tablet, unpacked). The report is in
 `app/build/reports/androidTests/managedDevice/`; in CI it is the run's `android-ui-<device>`
-artifact, with layout and car map screenshots. Look there before queueing a local emulator.
+artifact, with car map screenshots. Look there before queueing a local emulator.
 The phone job also publishes `android-debug-apks` for three days. Its app and test APKs
 share a debug signing key for that run. Use a disposable emulator for installation, since
 a different run or local install may use a different key.
@@ -863,12 +919,11 @@ Actions → Android UI tests → Run workflow, or use
 
 ```bash
 gh workflow run android-ui.yml --ref "$(git branch --show-current)" \
-  -f 'test=AppFlowTest#planFromTheMapBeforeChoosingADestination'
+  -f 'test=AppDeviceTest#tappingTheBlueDotSharesOnlyTheFixAtTheTap'
 ```
 
 Omit the package prefix `org.openwebmap.app.`. A filtered job checks that its test ran.
-Leave the field empty to run the full suite. For new UI states, capture the layout in
-the relevant test with `AppFlowTest.saveScreen` or the same additional-output directory.
+Leave the field empty to run the full suite.
 
 For a smaller local phone run `apps/android/scripts/light-avd.sh` from the repository root.
 It needs `ANDROID_HOME`, the SDK command-line tools and the API 30 Google APIs x86_64 image.
@@ -889,16 +944,20 @@ apps/android/scripts/connected-test.sh <serial> live   # against the local stack
 ```
 
 Never run `./gradlew connectedDebugAndroidTest` without `ANDROID_SERIAL`: it runs on every
-connected device, a personal phone included. On a foldable emulator, run the suite once per
-posture (`adb emu posture 1|2|3`: closed, half-opened, opened).
+connected device, a personal phone included.
+
+The JVM tests give the screen its fold themselves, so none reads a real hinge from Android
+(`MainActivity`). After a change there, open the app on a foldable emulator in each posture
+(`adb emu posture 1|2|3`: closed, half-opened, opened): the panel must stay clear of the hinge.
 
 Emulators without GPS (the Pixel Tablet profile has `hw.gps=no`) never get a position: the app
 then asks for a start. That is the behaviour of a Wi-Fi tablet, not a bug.
 
 ### Writing a device test
 
-`AppFlowTest` failed now and then for three reasons, fixed one test at a time until they were
-fixed where every test goes through (the helpers at the top of the class):
+Most UI tests don't need one ([where a UI test runs](#where-a-ui-test-runs)). The app's tests on
+a device failed now and then for three reasons, fixed one test at a time until they were fixed
+where every test goes through (the helpers in `AppTest`, `src/uiTest`, which the JVM tests share):
 
 - **No keyboard.** A real keyboard is another app: on an emulator drawing in software it opens
   seconds late and resizes the window under a tap the test aimed elsewhere, or takes the tap
@@ -1293,7 +1352,26 @@ its length and turns, a stretch's time, a route's edges or a router's error code
 first for a minute for that kind of request of that server (`RoutingHttp`; another server set
 is asked at once; a failed lookup of a route's road
 names does not send routes to the phone). What the phone has no way for during that minute is
-still asked of the server. A route the phone computed by car says so on the directions panel and in the car's route preview
+still asked of the server.
+
+For a route the phone computed, the preview looks up the road names of each alternative
+on the same downloaded graph first. This saves a second 5 s wait in a dead zone before
+Android Auto can offer Start with the completed list. If the file is gone or the match
+gives no usable names, the app still tries the server when online and can fall back to
+another region covering the line. A complete match on unnamed roads respects the same
+one-minute pause after a failed request. A walk's check for busy roads without a sidewalk
+asks that graph first too: it runs before the first route is shown, and the walk's road
+names come from its answer.
+
+Road names and posted speed limits use the same endpoint. For the first car route, the
+preview keeps its usual server request running alongside the phone lookup while the
+driver chooses. A usable phone match can fill the list immediately. If the server times
+out before Start, navigation knows to look up limits on the phone for the next minute.
+Closing the preview cancels a pending request. A route failure alone says nothing about
+the speed-limit endpoint, so it can still supply fresh limits. Server routes, live
+traffic and lane guidance keep their usual behavior.
+
+A route the phone computed by car says so on the directions panel and in the car's route preview
 ("without live traffic and closures", `Route.onPhone`; by bike and on foot, where live
 traffic plays no part, nothing is said), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never

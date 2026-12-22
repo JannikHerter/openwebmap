@@ -41,11 +41,11 @@ import org.openwebmap.app.core.model.SpeedLimitSpan
 import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
-import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.core.text.distanceReading
+import org.openwebmap.app.core.text.spokenInstruction
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withDistance
 import org.openwebmap.app.core.text.withOneLanguage
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -893,7 +893,7 @@ class NavigationSession(
         if (d < max(60.0, speed * 7) && spoken.add("$key:pre")) {
             spoken.add("$key:alert")
             val text = withOneLanguage(next.verbalPre ?: next.instruction, next.streetNames, strings.language)
-            say(withLandmark(tidyInstruction(text, strings.language), landmark, strings::landmarkSpoken), interrupt)
+            say(withLandmark(spokenInstruction(tidyInstruction(text, strings.language), strings), landmark, strings::landmarkSpoken), interrupt)
         } else if (d < earlyPromptM(speed) && d > 150 && spoken.add("$key:alert")) {
             // the early prompt says how far: the same words as at the turn could make drivers
             // turn into an earlier street
@@ -928,7 +928,7 @@ class NavigationSession(
         say(
             strings.trafficAhead(
                 eventTitle(next.event, strings),
-                formatDistance(next.aheadM, Locale.forLanguageTag(strings.locale)),
+                strings.spokenDistance(distanceReading(next.aheadM, strings.distanceUnits)),
             ),
             alert = true,
         )

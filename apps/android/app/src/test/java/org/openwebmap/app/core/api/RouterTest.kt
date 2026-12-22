@@ -1574,6 +1574,67 @@ class RouterTest {
     }
 
     @Test
+    fun `the ride behind a time is the same request as opening Bike, with labels and detours only on opening`() = runTest {
+        val points = listOf(dom, duesseldorf)
+        val options = RouteOptions(bikeType = BikeType.EBIKE, speeds = mapOf(TravelMode.BIKE to 21.0), avoidFerries = true)
+        val bike = BikeTab(0)
+        val answer = ok(fixture("route/koeln-bike.json"))
+        http.on("/api/route/route") { answer }
+        http.on("/api/route/trace_attributes") { ok("""{"edges":[{"names":["B 55"],"length":2.0}]}""") }
+        val times = router.modeDurations(points, options, TravelMode.CAR, bikeTab = bike)
+        val sent = routeRequests().single { it.json["costing"].text == "bicycle" }
+        assertEquals(2, routeRequests().size)
+        assertEquals("none", routeRequests().single { it !== sent }.json["directions_type"].text)
+        assertTrue(traceRequests().isEmpty())
+
+        val opened = router.preview(points, TravelMode.BIKE, options, bikeTab = bike)
+        assertEquals(2, routeRequests().size)
+        assertEquals(times[TravelMode.BIKE], opened.routes.single().timeS)
+        assertEquals(listOf("B55"), opened.routes.single().via)
+        assertEquals(1, traceRequests().size)
+        assertFalse(opened.reusable)
+        router.moreAlternatives(opened.routes, points, options)
+        val detours = routeRequests().drop(2).map { it.body }
+        assertTrue(detours.isNotEmpty())
+
+        http.requests.clear()
+        val fresh = router.routes(points, TravelMode.BIKE, options)
+        assertEquals(sent.body, routeRequests().single().body)
+        assertEquals(fresh, opened.routes)
+        router.moreAlternatives(fresh, points, options)
+        assertEquals(detours, routeRequests().drop(1).map { it.body })
+    }
+
+    @Test
+    fun `a bike time cannot supply different, incomplete or local directions`() = runTest {
+        val points = listOf(dom, duesseldorf)
+        val ride = fixture("route/koeln-bike.json")
+        val broken = JsonObject(fixtureJson("route/koeln-bike.json") + ("alternates" to JsonArray(listOf(JsonObject(emptyMap())))))
+        var answer = ok(ride)
+        http.on("/api/route/route") { answer }
+        suspend fun open(estimate: HttpResponse, options: RouteOptions = RouteOptions(), language: String = "en-US") {
+            http.requests.clear()
+            val bike = BikeTab(0)
+            locale = "en-US"
+            answer = estimate
+            router.modeDurations(points, RouteOptions(), TravelMode.CAR, bikeTab = bike)
+            answer = ok(ride)
+            locale = language
+            val opened = router.preview(points, TravelMode.BIKE, options, bikeTab = bike)
+            assertEquals(3, routeRequests().size)
+            assertNotNull(opened.routes.single().elevation)
+            assertFalse(opened.routes.single().onPhone)
+        }
+        open(ok(ride), RouteOptions(bikeType = BikeType.MOUNTAIN))
+        open(ok(ride), language = "nl-NL")
+        open(ok(summary))
+        open(ok(broken.toString()))
+        open(HttpResponse(200, ride, local = true))
+        open(PhoneRouteResponse(ok(ride), trace = { null }) { error("the phone has no names for the server's ride") })
+        open(HttpResponse(503, "{}"))
+    }
+
+    @Test
     fun `a bike trip is one request, without traffic and departure time`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-bike.json")) }
         val route = router.routes(listOf(dom, rheinpark), TravelMode.BIKE, RouteOptions(avoidFerries = true)).single()

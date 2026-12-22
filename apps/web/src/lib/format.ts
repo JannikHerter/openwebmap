@@ -30,35 +30,61 @@ const dateTimeFmt = new Intl.DateTimeFormat(locale, {
   minute: "2-digit",
 });
 
-/** "km" and "m" as the language writes them: the same in Latin-script languages, "كم" in Arabic. */
-function unitsOf(tag: string): { km: string; m: string } {
-  const unit = (name: string, fallback: string) =>
-    new Intl.NumberFormat(tag, { style: "unit", unit: name, unitDisplay: "short" })
+export type DistanceUnits = "kilometres" | "miles";
+
+/** Match Android's distance rounding. Route data, thresholds and shared links stay metric. */
+function distances(units: DistanceUnits) {
+  const miles = units === "miles";
+  const kmPerUnit = miles ? 1.609344 : 1;
+  const small = miles ? "foot" : "meter";
+  const large = miles ? "mile" : "kilometer";
+  // Keep the number even in languages where the singular unit can stand alone.
+  const symbol = (unit: string, fallback: string) =>
+    new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "short" })
       .formatToParts(1)
       .find((p) => p.type === "unit")?.value ?? fallback;
-  return { km: unit("kilometer", "km"), m: unit("meter", "m") };
-}
-const UNITS = unitsOf(locale);
-const SPEECH_UNITS = unitsOf(speechLocale);
+  const short = symbol(small, miles ? "ft" : "m");
+  const long = symbol(large, miles ? "mi" : "km");
+  const spoken = (unit: string) =>
+    new Intl.NumberFormat(speechLocale, {
+      style: "unit",
+      unit,
+      unitDisplay: "long",
+      maximumFractionDigits: 1,
+      useGrouping: false,
+    });
+  const spokenSmall = spoken(small);
+  const spokenLarge = spoken(large);
 
-export function formatDistance(meters: number, units = UNITS): string {
-  // from 975 m on, "1 km" (not "1000 m")
-  if (meters < 975) {
-    const rounded = meters < 100 ? Math.round(meters / 10) * 10 : Math.round(meters / 50) * 50;
-    return `${rounded} ${units.m}`;
+  function format(meters: number, voice: boolean) {
+    // Feet up to a quarter mile, metres until rounding would show "1000 m".
+    if (meters < (miles ? 402.336 : 975)) {
+      const value = miles ? meters / 0.3048 : meters;
+      const step = value < 100 ? 10 : 50;
+      const rounded = Math.round(value / step) * step;
+      return voice ? spokenSmall.format(rounded) : `${rounded} ${short}`;
+    }
+    const value = meters / (kmPerUnit * 1000);
+    if (voice) return spokenLarge.format(value < 10 ? value : Math.round(value));
+    return `${value < 10 ? numberFmt.format(value) : Math.round(value)} ${long}`;
   }
-  const km = meters / 1000;
-  return `${km < 10 ? numberFmt.format(km) : Math.round(km)} ${units.km}`;
+
+  const precise = (meters: number) => `${miles ? Math.round(meters / 0.3048) : meters} ${short}`;
+  return {
+    units,
+    kmPerUnit,
+    symbol: long,
+    formatShortDistance: precise,
+    formatDistance: (meters: number) => format(meters, false),
+    formatSpokenDistance: (meters: number) => format(meters, true),
+    // Keep single metres between close turns so a short stretch never reads "0 m".
+    formatManeuverDistance: (meters: number) =>
+      meters < 10 ? precise(meters) : format(meters, false),
+  };
 }
 
-/** Keep Valhalla's single metres between close turns so a short stretch never reads "0 m". */
-export function formatManeuverDistance(meters: number): string {
-  return meters < 10 ? `${meters} ${UNITS.m}` : formatDistance(meters);
-}
-
-/** `formatDistance` for what the voice says (in `speechLanguage`, English for Arabic). */
-export const formatSpokenDistance = (meters: number): string =>
-  formatDistance(meters, SPEECH_UNITS);
+export const kilometres = distances("kilometres");
+export const miles = distances("miles");
 
 export function formatDuration(seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60));

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { formatDistance } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { locale, t } from "../lib/i18n.ts";
 import { lazyNamed } from "../lib/lazy.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
@@ -77,6 +77,7 @@ function MapUpdates() {
 
 /** The current view as a saved area, for reading the map without a connection. */
 export function OfflineMaps() {
+  const { formatDistance } = useDistances();
   const map = useMap();
   const [areas] = useStored<OfflineArea[]>(areasKey, []);
   const [previewId, setPreviewId] = useState<string>();

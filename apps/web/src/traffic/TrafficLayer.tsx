@@ -404,8 +404,10 @@ function contains(
   );
 }
 
-export function TrafficLayer({ visible }: { visible: boolean }) {
+export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving3d: boolean }) {
   const map = useMap();
+  const driving = useRef(driving3d);
+  driving.current = driving3d;
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const populated = useRef(new Set<keyof typeof layers>());
@@ -504,6 +506,16 @@ export function TrafficLayer({ visible }: { visible: boolean }) {
         b.getEast(),
         b.getNorth(),
       ];
+      // The pitched driving camera sees to the horizon. A turn would throw away
+      // even an in-flight request. Keep the nearest kilometre in every direction
+      // covered by the padded 4 km box below, independent of heading.
+      if (driving.current && zoom >= 15 && map.getPitch() > 60) {
+        const { lng, lat } = map.getCenter();
+        view[0] = lng - 0.015;
+        view[1] = lat - 0.009;
+        view[2] = lng + 0.015;
+        view[3] = lat + 0.009;
+      }
       // Skip when the view is still inside what we loaded (e.g. the navigation camera moving
       // every second) and the data is fresh; refetch on leaving it or crossing a zoom band.
       const inLoaded = loaded && loaded.band === band && contains(loaded.bbox, view);
