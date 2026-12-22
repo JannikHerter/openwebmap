@@ -1166,6 +1166,9 @@ install it from the track's opt-in link on the phone.
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
   backup, so nothing moves there). Requests go only to the configured server; map tiles too.
+- Settings → Your data → “Remember recent places” is on by default. Turn it off to stop
+  adding search selections and navigation destinations to Recent, including on Android Auto.
+  Earlier entries stay until cleared. Saving places and recording a timeline work independently.
 - Voices that need the network are not used for spoken directions (they would send street
   names to their maker). Without an on-device voice for the language there is no speech, and
   the navigation banner (and the car screen) says so.

@@ -682,6 +682,8 @@
   "androidAppHint": "Maps, directions and navigation, also offline and with Android Auto. For Android 8.0 or newer; the download comes from GitHub.",
   "androidDownload": "Download the app (APK)",
   "yourData": "Your data",
+  "rememberRecent": "Remember recent places",
+  "rememberRecentHint": "Keep a list in this browser of places you choose in search. Turning this off keeps earlier entries.",
   "dataHint": "Saved places only live in this browser. Export them as a backup or to move them to another device or app.",
   "exportGeoJSON": "Export saved places (GeoJSON)",
   "exportGPX": "Export saved places (GPX)",

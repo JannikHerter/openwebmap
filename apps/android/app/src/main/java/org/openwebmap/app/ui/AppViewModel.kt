@@ -164,7 +164,6 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.withLabel
-import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.model.withSaved
 import org.openwebmap.app.core.model.withoutSaved
 import org.openwebmap.app.core.nav.Simulation
@@ -1621,7 +1620,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A search result (or saved or recent place) was chosen. */
     fun choose(place: Place) {
         val target = _ui.value.searchTarget.takeIf { _ui.value.panel == Panel.SEARCH } ?: SearchTarget.EXPLORE
-        if (!place.isPin) c.places.update { it.copy(recent = withRecent(it.recent, place)) }
+        if (!place.isPin) c.recordRecent(place)
         when (target) {
             SearchTarget.EXPLORE -> showPlace(place, replaceSearch = true)
             SearchTarget.FROM -> {
@@ -4428,7 +4427,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val options = routing
         val fastest = if (route.mode == TravelMode.CAR) s.routes.fastestRouteIndex() else 0
         home()
-        c.places.update { it.copy(recent = withRecent(it.recent, to)) }
+        c.recordRecent(to)
         c.navigation.start(
             route = route,
             waypoints = listOf(start) + s.via + to,
@@ -4482,6 +4481,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (layers.air != air) syncAir()
     }
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
+    fun setRememberRecent(on: Boolean) = c.settings.update { it.copy(rememberRecent = on) }
 
     fun setNavigationNorthUp(on: Boolean) = c.settings.update { it.copy(navigationNorthUp = on) }
 
