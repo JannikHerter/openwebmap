@@ -6,12 +6,13 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 
 | File | Request |
 |---|---|
+| `route/zuerich-bregenz.json` | OpenWebMap gateway, 2026-12-20, Zürich HB → Bregenz Bahnhof by car with `admin_crossings: true`. Austria has a blank country code. Shape simplified to 500 m, turns and canton changes trimmed and indices adjusted for the preview. |
 | `route/koeln-car.json` | `POST /api/route/route`, car, Köln-Ehrenfeld (6.9183, 50.9512) → Koelnmesse, Deutz (6.9805, 50.9423), live traffic, English. The route of the navigation scenarios. The request without live traffic gave the same answer. |
 | `route/koeln-car-reroute.json` | the same destination from where the simulated car is after leaving that route (6.921276, 50.952444) |
 | `route/koeln-car-via-innenstadt.json` | the same trip from 30 m along the route through the city centre (a `through` point at 6.9620, 50.9360): another way to the same destination |
 | `route/koeln-car-stop.json` | the same trip with a stop at the main station (6.9573, 50.9430): two legs |
 | `route/koeln-duesseldorf-alternatives.json` | car, Köln-Ehrenfeld → Düsseldorf (6.7735, 51.2277), `alternates: 2`, **without** `date_time`: with `date_time: {type: 0}`, as the apps send it, this Valhalla answers one route and no alternatives |
-| `route/koeln-bike.json`, `route/koeln-walk-de.json` | bicycle (English) and pedestrian (German, with alternatives), Kölner Dom → Rheinpark |
+| `route/koeln-bike.json`, `route/koeln-walk-de.json` | bicycle (English) and pedestrian (German, with alternatives), Kölner Dom → Rheinpark. Elevation samples recorded on 2026-12-20 at 30 m intervals on the same four shapes. |
 | `route/geisingen-reutlingen-alternatives.json` | the web app's fixture (`apps/web/src/directions/fixtures`, recorded on 2026-12-04): car, Geisingen (9.402225, 48.234986) → Reutlingen (9.211414, 48.491951), live traffic, English. `trip`: the one route Valhalla gives (`alternates: 2`); `holzelfingen`, `loop`, `trochtelfingen`: the same request with one spot of it in `exclude_locations` (no `alternates`), as `exclusionSpots` picks them |
 | `route/error-154.json` | walking Köln → Amsterdam |
 | `route/error-171.json` | car to a point in the North Sea |

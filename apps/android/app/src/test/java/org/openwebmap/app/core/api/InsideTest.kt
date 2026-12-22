@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.FakeHttp
@@ -49,6 +50,27 @@ class InsideTest {
             listOf("-1" to listOf("bakery"), "0" to listOf("shop", "books"), "1" to listOf("café"), "2.5" to listOf("x"), null to listOf("kiosk")),
             groups.map { g -> g.level to g.places.map { it.id } },
         )
+    }
+
+    @Test
+    fun searchesTheWholeDirectoryWithinTheSelectedKindAndKeepsFloors() {
+        val places = listOf(
+            place("Garden", category = "tourism=artwork"),
+            place("Garden café", "1", "amenity=cafe"),
+            place("Bakery", "0", "shop=bakery"),
+            place("Garden gifts", "0", "shop=gift"),
+            place("Garden Grill", "0;1", "amenity=restaurant"),
+            place("Garden Pub", category = "amenity=pub"),
+        )
+        val inside = Inside(BBox(4.88, 52.35, 4.89, 52.37), places)
+        assertEquals(
+            listOf("0" to "Garden Grill", "1" to "Garden café", null to "Garden Pub"),
+            inside.filteredFloors(" GARDEN ", InsideKind.FOOD).map { it.level to it.places.single().name },
+        )
+        assertEquals("Garden café", inside.filteredFloors("cafe", null).single().places.single().name)
+        assertTrue(inside.filteredFloors("grill", InsideKind.SHOPS).isEmpty())
+        assertEquals(listOf("Bakery", "Garden Grill"), inside.filteredFloors("", InsideKind.FOOD).first().places.map { it.name })
+        assertEquals(groupByFloor(places), inside.filteredFloors("", null))
     }
 
     @Test

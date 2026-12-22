@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -50,6 +51,8 @@ class MapOverlaysTest {
 
     private lateinit var root: View
     private var controller: MapController? = null
+    /** Null until a gesture moves the camera, then whether it has come to rest, animations included. */
+    private var settled: Boolean? = null
 
     private fun waitFor(condition: MapController.() -> Boolean) {
         compose.waitUntil(20_000) { compose.runOnUiThread { controller?.condition() == true } }
@@ -72,8 +75,12 @@ class MapOverlaysTest {
             }
             override fun onTap(tap: MapTap, at: LngLat) = Unit
             override fun onLongPress(at: LngLat) = Unit
-            override fun onMovedByUser() = Unit
-            override fun onIdle(controller: MapController) = Unit
+            override fun onMovedByUser() {
+                settled = false
+            }
+            override fun onIdle(controller: MapController) {
+                if (settled != null) settled = true
+            }
         }
         compose.setContent {
             root = LocalView.current
@@ -195,7 +202,23 @@ class MapOverlaysTest {
         }
         waitFor { map.style?.getLayer("owm-route") != null }
         twoFingers(4, interval = 8) { i -> 50f + 1.6f * i to 0f }
-        waitFor { zoom > 12.01 }
+        // Taken for a two-finger tap, it zooms in first and then out by a whole level.
+        waitFor { settled == true }
+        val zoom = compose.runOnIdle { checkNotNull(controller).zoom }
+        assertTrue("zoom $zoom", zoom > 12.01)
+    }
+
+    @Test
+    fun aTwoFingerTapStillZoomsOut() {
+        showMap {
+            jumpTo(COLOGNE, 12.0)
+            setStyle(MapStyleKind.LIGHT, "", "en")
+        }
+        waitFor { map.style?.getLayer("owm-route") != null }
+        // Fingers never lift exactly where they landed: these end up 4 dp further apart.
+        twoFingers(4) { i -> 50f + 0.5f * i to 0f }
+        waitFor { settled == true }
+        assertEquals(11.0, compose.runOnIdle { checkNotNull(controller).zoom }, 0.01)
     }
 
     @Test

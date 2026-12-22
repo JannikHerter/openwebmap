@@ -25,8 +25,10 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -40,7 +42,6 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
-import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.nav.Simulation
 import kotlin.math.min
 
@@ -156,10 +157,11 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
             val limit = min(3, carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_ROUTE_LIST))
             val waypoints = listOf(here) + chargers.map { it.location.at } + to.lngLat
             val stops = chargers.map { it.place }
+            val previewScope = CoroutineScope(currentCoroutineContext())
             val preview = container.computeForServer(server) {
                 // Draw the route while its labels are on the way. Only send the host a single
                 // completed list, as adding rows later costs another step of the driver's task.
-                val routes = container.router.routes(waypoints, TravelMode.CAR, options, findMore = {
+                val routes = container.router.routes(waypoints, TravelMode.CAR, options, previewScope = previewScope, findMore = {
                     container.ensureServer(server)
                     limit > 1
                 }, awaitShown = if (limit > 1) ::awaitDrawn else null, withinMs = MORE_ALTERNATIVES_WAIT_MS, onReady = { ready ->
@@ -274,7 +276,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         val to = destination ?: return
         val route = s.routes.getOrNull(selected) ?: return
         val fastest = s.routes.fastestRouteIndex()
-        container.places.update { it.copy(recent = withRecent(it.recent, to)) }
+        container.recordRecent(to)
         val minutes = s.charging.getOrNull(selected)?.minutes.orEmpty()
         val chargers = s.chargers.mapIndexed { i, stop -> stop.waypoint(carContext.getString(R.string.charging), minutes[i]) }
         container.navigation.start(
@@ -337,7 +339,7 @@ class RoutePreviewScreen(private val env: CarEnv, private val target: Target) : 
         // show their combined time in the trip total, with one short summary underneath.
         val plan = s.charging.getOrNull(index)
         val chargingS = plan?.minutes.orEmpty().sum() * 60.0
-        val row = Row.Builder().setTitle(durationAndDistance(route.timeS + chargingS, route.lengthM))
+        val row = Row.Builder().setTitle(durationAndDistance(route.timeS + chargingS, route.lengthM, env.distanceUnits))
         val delay = route.trafficDelayS?.let { carContext.getString(R.string.trafficDelay, Math.round(it / 60).toString()) }
         val notes = buildList {
             // computed on the phone, and closed at this hour (which takes the second line):

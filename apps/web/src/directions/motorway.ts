@@ -27,11 +27,27 @@ export async function adjustMotorwayTime(
   speed: number,
   live: boolean,
   signal?: AbortSignal,
+  parallel = 1,
 ): Promise<void> {
   if (!trip.summary.has_highway) return;
-  for (const leg of trip.legs) {
-    const parts = await Promise.all(
-      chunkShape(decodePolyline(leg.shape, 6)).map(async ({ points }) => {
+  const legs = trip.legs.map((leg) => ({
+    leg,
+    parts: chunkShape(decodePolyline(leg.shape, 6)).map(({ points }) => ({
+      points,
+      edges: [] as Edge[],
+    })),
+  }));
+  // Share a few requests across stops. When one leg already needs more, keep
+  // the old one-leg-at-a-time batches so those requests don't jump the queue.
+  const jobs = legs.map(({ parts }) => parts);
+  const byLeg = jobs.some((leg) => leg.length > parallel);
+  for (const batch of byLeg ? jobs : [jobs.flat()]) {
+    const pending = batch.values();
+    const width = byLeg ? batch.length : Math.min(parallel, batch.length);
+    const match = async () => {
+      for (const part of pending) {
+        signal?.throwIfAborted();
+        const { points } = part;
         const trace = await post<{ edges: Edge[] }>(
           "trace_attributes",
           {
@@ -60,16 +76,23 @@ export async function adjustMotorwayTime(
         const km = lineLength(points) / 1000;
         const edges = trace?.edges ?? [];
         const matched = edges.reduce((sum, e) => sum + e.length, 0);
-        if (edges.length && Math.abs(matched - km) <= Math.max(0.01, km * 0.01)) return edges;
-        trip.speedIncomplete = true;
-        return [{ length: km }];
-      }),
-    );
+        if (edges.length && Math.abs(matched - km) <= Math.max(0.01, km * 0.01)) part.edges = edges;
+        else {
+          trip.speedIncomplete = true;
+          part.edges = [{ length: km }];
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: width }, match));
+  }
+  signal?.throwIfAborted();
+  // Apply every delta in route order, regardless of which request completed first.
+  for (const { leg, parts } of legs) {
     // Edge and maneuver lengths are in km. Use the midpoint to tolerate rounding at turns.
     let along = 0;
     let i = 0;
     let end = leg.maneuvers?.[0]?.length ?? 0;
-    for (const edge of parts.flat()) {
+    for (const edge of parts.flatMap((part) => part.edges)) {
       along += edge.length;
       const normal = edge.speeds_non_faded?.no_flow;
       if (

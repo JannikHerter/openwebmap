@@ -26,7 +26,6 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.outing.STAGE_LENGTHS
 import org.openwebmap.app.core.outing.TRAVEL_TIMES
 import org.openwebmap.app.core.outing.stageLine
-import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.map.Sketch
 import java.util.Locale
@@ -110,13 +109,13 @@ internal fun HikesPanel(vm: AppViewModel, hikes: HikesUi) {
                             stringResource(
                                 R.string.hikesStage,
                                 formatDuration(s.hikeS, vm.strings),
-                                formatDistance(s.lengthM, locale),
+                                displayDistance(s.lengthM, locale),
                                 up.roundToInt(),
                                 down.roundToInt(),
                             )
                         } else {
                             // no heights: not "↑ 0 m", and the time is the one on the flat
-                            stringResource(R.string.hikesStageFlat, formatDuration(s.hikeS, vm.strings), formatDistance(s.lengthM, locale))
+                            stringResource(R.string.hikesStageFlat, formatDuration(s.hikeS, vm.strings), displayDistance(s.lengthM, locale))
                         }
                         val there = s.from.travelS?.let { stringResource(R.string.hikesThere, formatDuration(it, vm.strings)) }
                         Text(listOfNotNull(facts, there).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = muted)

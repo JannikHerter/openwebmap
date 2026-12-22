@@ -172,7 +172,7 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
         // the distance as the crow flies, written by the host; the address after it
         val address = place.address?.forCar().orEmpty()
         val detail = SpannableString(if (address.isEmpty()) " " else "  ·  $address")
-        detail.setSpan(DistanceSpan.create(carDistance(distanceM(from, place.lngLat))), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        detail.setSpan(DistanceSpan.create(carDistance(distanceM(from, place.lngLat), env.distanceUnits)), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return Row.Builder()
             .setTitle(place.name.forCar().ifEmpty { "?" })
             .addText(detail)

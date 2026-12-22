@@ -7,7 +7,7 @@
 # and the main buildings of Frankfurt, München and Köln Hbf are unnamed building=train_station
 # ways next to a station node. Writes data/geocoder/venues.geojsonl (one polygon per line,
 # GeoJSON with @type, @id and a few tags; ~19 MB, ~24k venues for DE+NL+BE+LU in 2026-12),
-# then restarts the geocoder, which reads it on start.
+# then restarts the geocoder, which reads it on start (SWAP=0 on a separate builder).
 # Licence: OpenStreetMap contributors, ODbL.
 #
 #   scripts/data/build-venues.sh        (~4 min; needs data/valhalla/region.osm.pbf)
@@ -33,16 +33,16 @@ run osmium tags-filter /data/valhalla/region.osm.pbf \
   -o filtered.osm.pbf --overwrite
 
 echo "==> outlines"
-# region.osm.pbf joins four country extracts: border objects come twice (the geocoder keeps one)
+# Country extracts can overlap along borders (the geocoder keeps one copy).
 run osmium export filtered.osm.pbf -c /scripts/venues-export.json --geometry-types=polygon \
   -f geojsonseq -x print_record_separator=false -o venues.geojsonl --overwrite
-lines=$(wc -l <"$OUT/venues.geojsonl")
-((lines > 1000)) || { echo "only $lines venues: not swapped in" >&2; exit 1; }
+venue_count=$(wc -l <"$OUT/venues.geojsonl")
+((venue_count > 1000)) || { echo "only $venue_count venues: not swapped in" >&2; exit 1; }
 mv "$OUT/venues.geojsonl" "$DATA/geocoder/venues.geojsonl"
 rm -f "$OUT"/*.osm.pbf
 ls -la "$DATA/geocoder/venues.geojsonl"
 
-if [[ -n "$("${COMPOSE[@]}" ps -q geocoder 2>/dev/null)" ]]; then
+if [[ ${SWAP:-1} != 0 && -n "$("${COMPOSE[@]}" ps -q geocoder 2>/dev/null)" ]]; then
   echo "==> restarting the geocoder"
   "${COMPOSE[@]}" restart geocoder
 fi

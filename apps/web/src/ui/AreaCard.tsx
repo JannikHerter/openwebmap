@@ -1,6 +1,7 @@
 import type { ForecastResponse, TrafficSummaryResponse, WeatherWarning } from "@openwebmap/shared";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useState } from "react";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDateTime, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
@@ -368,6 +369,7 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
  * country and outside the region (no data there).
  */
 export function AreaCard() {
+  const { formatDistance } = useDistances();
   const map = useMap();
   // watching someone's live location: no request may name the area in view (ADR 0009), also
   // not the sharer's area just after closing it
@@ -413,7 +415,7 @@ export function AreaCard() {
           <LicensedText
             text={t("forecastSource", {
               station: stationName(forecast.station.name),
-              distance: forecast.station.distanceKm,
+              distance: formatDistance(forecast.station.distanceKm * 1000),
             })}
           />
         </p>

@@ -1,6 +1,6 @@
 import type { GeoJSONSource, MapMovementEvent } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatMeasuredDistance } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { distanceM, type LngLat, lineLength } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { visibleCentre } from "../map/MapKeyboard.tsx";
@@ -18,6 +18,7 @@ interface Preview {
 
 /** Leave committed points in MapLibre. Only the provisional segment moves with the camera. */
 export function MeasureTool() {
+  const { formatMeasuredDistance } = useDistances();
   const map = useMap();
   const { measure } = useAppState();
   const dispatch = useDispatch();

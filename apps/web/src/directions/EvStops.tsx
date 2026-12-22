@@ -1,7 +1,8 @@
 import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useMemo, useState } from "react";
 import { chargingSourcesLine, isChargingStation } from "../charging/ChargingInfo.tsx";
-import { formatDecimal, formatDistance, formatDuration } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import { formatDecimal, formatDuration } from "../lib/format.ts";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -19,7 +20,7 @@ import {
 import { type CarFuel, energyEstimate } from "./fuel.ts";
 import type { Route } from "./valhalla.ts";
 
-/** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19 kWh" for the selected car route. */
+/** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19.1 kWh" for the selected car route. */
 export function EnergyLine({
   route,
   electric,
@@ -38,7 +39,7 @@ export function EnergyLine({
       <Icon name="eco" size={16} />
       <span>
         {electric
-          ? t("energyKwh", { n: Math.round(e.amount) })
+          ? t("energyKwh", { n: formatDecimal(e.amount) })
           : t(label, {
               n: formatDecimal(e.amount),
               co2: Math.round(e.co2Kg ?? 0),
@@ -120,6 +121,7 @@ function useStopsLayer(stops: ChargingStop[] | null | undefined) {
 
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them. */
 export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
+  const { formatDistance } = useDistances();
   const { waypoints } = useAppState();
   const dispatch = useDispatch();
   const [stops, setStops] = useState<ChargingStop[] | null | undefined>();

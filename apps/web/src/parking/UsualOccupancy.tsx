@@ -36,32 +36,39 @@ export function UsualOccupancy({ site }: { site: ParkingSite }) {
     return () => controller.abort();
   }, [site.id]);
 
-  return typical?.id === site.id ? <OccupancyChart site={site} typical={typical} /> : null;
+  if (typical?.id !== site.id) return null;
+  const compare = nowVsUsual(site, typical);
+  return (
+    <OccupancyChart typical={typical} live={compare?.now} verdict={compare?.verdict} percent />
+  );
 }
 
-/** Car parks report percentages. Pools report sensor counts, on one scale across all days. */
+/**
+ * A bar per hour, with the live value on the current one. `percent`: of all spaces taken.
+ * Otherwise counts without a maximum, on one scale across all days.
+ */
 export function OccupancyChart({
   typical,
-  site,
-  liveCount,
+  live,
+  verdict,
+  percent = false,
+  timeZone,
 }: {
   typical: WeeklyOccupancy;
-  site?: ParkingSite;
-  liveCount?: number;
+  live?: number;
+  verdict?: "fuller" | "emptier" | "usual";
+  percent?: boolean;
+  /** The place's, the region's by default. */
+  timeZone?: string;
 }) {
-  const now = Date.now();
-  const today = weekHour(now);
+  const today = weekHour(Date.now(), timeZone);
   const [day, setDay] = useState(today.day);
   const range = hourRange(typical);
   if (!range) return null;
   const usual = typical.week[today.day]?.[today.hour];
-  const compare = site
-    ? nowVsUsual(site, typical, now)
-    : liveCount !== undefined && usual != null
-      ? { now: liveCount, usual, verdict: undefined }
-      : undefined;
-  const format = site ? pct : count;
-  const scale = site ? 100 : Math.max(1, liveCount ?? 0, ...typical.week.flat().map((n) => n ?? 0));
+  const compare = live !== undefined && usual != null ? { now: live, usual, verdict } : undefined;
+  const format = percent ? pct : count;
+  const scale = percent ? 100 : Math.max(1, live ?? 0, ...typical.week.flat().map((n) => n ?? 0));
   const height = (v: number) => `${Math.max((100 * v) / scale, 2)}%`;
   const hours = Array.from({ length: range[1] - range[0] + 1 }, (_, i) => range[0] + i);
   const values = typical.week[day] ?? [];
@@ -76,7 +83,7 @@ export function OccupancyChart({
   return (
     <div className="usual-occupancy">
       <div className="usual-head">
-        <h4>{t(site ? "parkingUsual" : "poolUsual")}</h4>
+        <h4>{t(percent ? "parkingUsual" : "venueUsual")}</h4>
         <label>
           <span className="visually-hidden">{t("parkingUsualDay")}</span>
           <select value={day} onChange={(e) => setDay(Number(e.target.value))}>
@@ -128,9 +135,9 @@ export function OccupancyChart({
                   title={
                     v === null || v === undefined
                       ? undefined
-                      : site
+                      : percent
                         ? t("parkingUsualAt", { hour: hourName(h), pct: pct(v) })
-                        : t("poolUsualAt", { hour: hourName(h), count: count(v) })
+                        : t("venueUsualAt", { hour: hourName(h), count: count(v) })
                   }
                 >
                   {v === null || v === undefined ? null : (

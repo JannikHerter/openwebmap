@@ -151,7 +151,12 @@ export function RouteController() {
         .catch(failed);
     } else {
       fetchRoutes(pts, m, opts, controller.signal, when ?? undefined, {
-        onEnriched: (routes) => commit({ type: "routesEnriched", routes }),
+        onEnriched: (routes) =>
+          commit({
+            type: "routesEnriched",
+            routes,
+            inspecting: !!document.querySelector(".turn-preview"),
+          }),
         findMore: !navigating.current,
         openTab: tab !== undefined,
         onReusable: tab

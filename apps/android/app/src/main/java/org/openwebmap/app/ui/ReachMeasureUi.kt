@@ -48,10 +48,9 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.text.formatMeasuredDistance
 import org.openwebmap.app.map.MapController
-import java.text.NumberFormat
 import java.util.Locale
-import kotlin.math.roundToLong
 
 /** "Reachable in 15 min" around a place, by car, bike or on foot (web: reach/ReachPanel.tsx). */
 @OptIn(ExperimentalLayoutApi::class)
@@ -166,22 +165,15 @@ fun MeasureOverlay(controller: MapController, last: LngLat, target: MutableState
 @Composable
 fun MeasurePanel(vm: AppViewModel, points: List<LngLat>, target: State<LngLat?>) {
     val committed = remember(points) { lineLength(points) }
-    val format = remember(vm.strings.locale) {
-        NumberFormat.getNumberInstance(Locale.forLanguageTag(vm.strings.locale)).apply {
-            minimumFractionDigits = 3
-            maximumFractionDigits = 3
-        }
-    }
     val at = target.value
-    // Keep metre precision while aiming and after adding, including across the kilometre mark.
-    val metres = (committed + (at?.let { distanceM(points.last(), it) } ?: 0.0)).roundToLong()
+    val metres = committed + (at?.let { distanceM(points.last(), it) } ?: 0.0)
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("measurePanel")) {
         PanelHeader(stringResource(R.string.measureDistance), onBack = { vm.back() }) {
             TextButton(onClick = { vm.back() }, Modifier.testTag("measureDone")) { Text(stringResource(R.string.done)) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                if (metres < 1000) "$metres m" else "${format.format(metres / 1000.0)} km",
+                formatMeasuredDistance(metres, Locale.forLanguageTag(vm.strings.locale), LocalDistanceUnits.current),
                 Modifier.weight(1f).testTag("measureTotal").semantics { if (at == null) liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,

@@ -17,6 +17,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +53,7 @@ import org.openwebmap.app.data.resolvesToLan
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
+import org.openwebmap.app.ui.LocalDistanceUnits
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.ui.ROUTE_SHORTCUT
 import org.openwebmap.app.ui.isDark
@@ -166,7 +168,7 @@ class MainActivity : ComponentActivity() {
     private var askedForNotifications = false
 
     private val offline get() = (application as OwmApp).container.offline
-    private fun isDownloading(download: OfflineDownload?) = download != null && download.problem == null
+    private fun isDownloading(download: OfflineDownload?) = download?.showsNotification == true
 
     /** Whether a region is downloading (the service shows it in a notification). */
     private fun downloading() = offline.download.map(::isDownloading).distinctUntilChanged()
@@ -291,11 +293,13 @@ class MainActivity : ComponentActivity() {
                 if (prefs.timeline) askForNotifications()
             }
             OwmTheme(prefs.theme, prefs.accent, prefs.deviceColors) {
-                OwmScreen(
-                    vm = vm,
-                    fold = fold,
-                    requestLocation = ::askForLocation,
-                )
+                CompositionLocalProvider(LocalDistanceUnits provides prefs.distanceUnits) {
+                    OwmScreen(
+                        vm = vm,
+                        fold = fold,
+                        requestLocation = ::askForLocation,
+                    )
+                }
             }
             if (coveredAfterTrip.value) Box(Modifier.fillMaxSize().background(Color.Black))
         }
