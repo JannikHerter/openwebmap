@@ -786,6 +786,7 @@
     <string name="lezGreenSticker">green sticker required</string>
     <string name="lezZeroEmission">zero-emission zone for vans and trucks</string>
     <string name="lezCheckVehicle">check whether your vehicle may enter</string>
+    <string name="lezCarRules">without a permit, cars need at least %1$s (diesel) or %2$s (petrol). Check registration and exemptions. Rules from OpenStreetMap, last edited %3$s</string>
     <string name="lezInfo">Rules</string>
     <string name="exportRouteGpx">GPX file</string>
     <string name="pinRoute">Add route to home screen</string>

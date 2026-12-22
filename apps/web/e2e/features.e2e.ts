@@ -1274,6 +1274,24 @@ test("a wheelchair walk from a hike's link can still be switched off", async ({ 
   await expect(page.getByLabel("Hardest paths")).toHaveValue("3");
 });
 
+test("a low-emission zone with known rules shows the Euro classes cars need", async ({ page }) => {
+  // the zones' real file, with the field a zone has once it is built with its rules
+  await page.route("**/tiles/lez.geojson", async (route) => {
+    const response = await route.fetch();
+    const zones = await response.json();
+    for (const { properties: p } of zones.features)
+      if (/Bruxelles/.test(p.name)) p.car = { diesel: 6, petrol: 3, edited: "2026-01-21" };
+    await route.fulfill({ response, json: zones });
+  });
+  await page.goto("/?dir=4.3525,50.8467;4.3415,50.895&names=Brussels|Atomium&mode=auto");
+  const zones = page.getByRole("list", { name: "Low-emission zones" });
+  await expect(zones).toContainText("at least Euro 6 (diesel) or Euro 3 (petrol)", {
+    timeout: 20_000,
+  });
+  await expect(zones).toContainText("OpenStreetMap, last edited Jan 21, 2026");
+  await expect(zones.getByRole("link", { name: "Rules" })).toBeVisible();
+});
+
 test("car routes warn about low-emission zones (Umweltzone, ZE zones for trucks)", {
   tag: "@desktop",
 }, async ({ page }) => {

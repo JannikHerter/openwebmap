@@ -703,6 +703,7 @@
   "lezGreenSticker": "green sticker required",
   "lezZeroEmission": "zero-emission zone for vans and trucks",
   "lezCheckVehicle": "check whether your vehicle may enter",
+  "lezCarRules": "without a permit, cars need at least {diesel} (diesel) or {petrol} (petrol). Check registration and exemptions. Rules from OpenStreetMap, last edited {date}",
   "lezInfo": "Rules",
   "chargingLive": "Charging points",
   "chargingFree": "{n} of {total} free",

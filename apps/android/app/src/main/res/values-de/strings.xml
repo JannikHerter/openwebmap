@@ -773,6 +773,7 @@
     <string name="lezGreenSticker">grüne Plakette nötig</string>
     <string name="lezZeroEmission">Null-Emissions-Zone für Transporter und Lkw</string>
     <string name="lezCheckVehicle">prüfen Sie, ob Ihr Fahrzeug einfahren darf</string>
+    <string name="lezCarRules">ohne Genehmigung brauchen Pkw mindestens %1$s (Diesel) oder %2$s (Benzin). Prüfen Sie Registrierung und Ausnahmen. Regeln aus OpenStreetMap, zuletzt bearbeitet am %3$s</string>
     <string name="lezInfo">Regeln</string>
     <string name="exportRouteGpx">GPX-Datei</string>
     <string name="pinRoute">Route zum Startbildschirm hinzufügen</string>

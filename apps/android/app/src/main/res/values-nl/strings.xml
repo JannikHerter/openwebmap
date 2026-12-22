@@ -773,6 +773,7 @@
     <string name="lezGreenSticker">groene milieusticker nodig</string>
     <string name="lezZeroEmission">zero-emissiezone voor bestel- en vrachtauto\'s</string>
     <string name="lezCheckVehicle">controleer of je voertuig erin mag</string>
+    <string name="lezCarRules">zonder toelating hebben auto’s minimaal %1$s (diesel) of %2$s (benzine) nodig. Controleer registratie en vrijstellingen. Regels uit OpenStreetMap, laatst bewerkt op %3$s</string>
     <string name="lezInfo">Regels</string>
     <string name="exportRouteGpx">GPX-bestand</string>
     <string name="pinRoute">Route toevoegen aan startscherm</string>

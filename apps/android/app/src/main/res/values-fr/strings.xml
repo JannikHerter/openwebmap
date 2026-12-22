@@ -774,6 +774,7 @@
     <string name="lezGreenSticker">vignette verte obligatoire</string>
     <string name="lezZeroEmission">zone zéro émission pour camionnettes et camions</string>
     <string name="lezCheckVehicle">vérifiez si votre véhicule peut y entrer</string>
+    <string name="lezCarRules">sans autorisation, les voitures doivent respecter au minimum %1$s (diesel) ou %2$s (essence). Vérifiez l’enregistrement et les dérogations. Règles issues d’OpenStreetMap, dernière modification le %3$s</string>
     <string name="lezInfo">Règles</string>
     <string name="exportRouteGpx">Fichier GPX</string>
     <string name="pinRoute">Ajouter l’itinéraire à l’écran d’accueil</string>
