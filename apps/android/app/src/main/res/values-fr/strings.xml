@@ -246,6 +246,7 @@
     <string name="busBay">Quai %1$s</string>
     <string name="busBayChanged">Quai %1$s (modifié)</string>
     <string name="readMoreAt">Plus sur %1$s</string>
+    <string name="downloadedCopy">Copie téléchargée</string>
     <string name="recent">Récents</string>
     <string name="recentCleared">Lieux récents effacés</string>
     <string name="recenter">Recentrer</string>

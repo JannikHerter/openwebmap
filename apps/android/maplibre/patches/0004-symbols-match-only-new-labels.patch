@@ -1,0 +1,724 @@
+Symbols: match only the labels that come near the screen
+
+A tile shown above its own zoom (our tiles from zoom 16 on) can be much larger than the screen.
+Its labels far outside the screen were left out of the index that recognises labels across tiles.
+As long as one was left out, each frame matched all labels of the tile again and reported them as
+new, so all opacities were also computed and uploaded again. Now a frame only checks which labels
+have come near the screen or left it. The others keep their ids, and only a change that can be
+seen updates the opacities.
+
+With `symbol-z-order: viewport-y` and overlapping labels, their order while the map turns is now
+updated with each placement (every 300 ms), as it always was for tiles at their own zoom.
+
+diff --git a/src/mln/renderer/bucket.hpp b/src/mln/renderer/bucket.hpp
+index 981ad9f..4f1adc2 100644
+--- a/src/mln/renderer/bucket.hpp
++++ b/src/mln/renderer/bucket.hpp
+@@ -17,6 +17,7 @@ class UploadPass;
+ 
+ class RenderLayer;
+ class CrossTileSymbolLayerIndex;
++enum class CrossTileSymbolChanges : uint8_t;
+ class OverscaledTileID;
+ class PatternDependency;
+ using PatternLayerMap = mln::unordered_map<std::string, PatternDependency>;
+@@ -62,10 +63,11 @@ public:
+     // The following methods are implemented by buckets that require cross-tile indexing and placement.
+ 
+     // Returns a pair, the first element of which is a bucket cross-tile id
+-    // on success call; `0` otherwise. The second element is `true` if
+-    // the bucket was originally registered; `false` otherwise.
+-    virtual std::pair<uint32_t, bool> registerAtCrossTileIndex(CrossTileSymbolLayerIndex&, const RenderTile&) {
+-        return std::make_pair(0u, false);
++    // on success call; `0` otherwise. The second element says what has
++    // changed in the index.
++    virtual std::pair<uint32_t, CrossTileSymbolChanges> registerAtCrossTileIndex(CrossTileSymbolLayerIndex&,
++                                                                                 const RenderTile&) {
++        return {0u, CrossTileSymbolChanges{}};
+     }
+     // Places this bucket to the given placement.
+     virtual void place(Placement&, const BucketPlacementData&, std::set<uint32_t>&) {}
+diff --git a/src/mln/renderer/buckets/symbol_bucket.cpp b/src/mln/renderer/buckets/symbol_bucket.cpp
+index 84be26f..b63540d 100644
+--- a/src/mln/renderer/buckets/symbol_bucket.cpp
++++ b/src/mln/renderer/buckets/symbol_bucket.cpp
+@@ -62,7 +62,6 @@ SymbolBucket::SymbolBucket(Immutable<style::SymbolLayoutProperties::PossiblyEval
+       iconsInText(iconsInText_),
+       justReloaded(false),
+       hasVariablePlacement(false),
+-      hasUninitializedSymbols(false),
+       symbolInstances(symbolInstances_),
+       sortKeyRanges(sortKeyRanges_),
+       textSizeBinder(SymbolSizeBinder::create(zoom, textSize, TextSize::defaultValue())),
+@@ -347,10 +346,9 @@ bool SymbolBucket::hasVariableTextAnchors() const {
+     return hasTextVariableAnchorOffset() || !layout->get<TextVariableAnchor>().empty();
+ }
+ 
+-std::pair<uint32_t, bool> SymbolBucket::registerAtCrossTileIndex(CrossTileSymbolLayerIndex& index,
+-                                                                 const RenderTile& renderTile) {
+-    bool firstTimeAdded = index.addBucket(renderTile.getOverscaledTileID(), renderTile.matrix, *this);
+-    return std::make_pair(bucketInstanceId, firstTimeAdded);
++std::pair<uint32_t, CrossTileSymbolChanges> SymbolBucket::registerAtCrossTileIndex(CrossTileSymbolLayerIndex& index,
++                                                                                   const RenderTile& renderTile) {
++    return {bucketInstanceId, index.addBucket(renderTile.getOverscaledTileID(), renderTile.matrix, *this)};
+ }
+ 
+ void SymbolBucket::place(Placement& placement, const BucketPlacementData& data, std::set<uint32_t>& seenIds) {
+diff --git a/src/mln/renderer/buckets/symbol_bucket.hpp b/src/mln/renderer/buckets/symbol_bucket.hpp
+index ca96094..f43450e 100644
+--- a/src/mln/renderer/buckets/symbol_bucket.hpp
++++ b/src/mln/renderer/buckets/symbol_bucket.hpp
+@@ -278,7 +278,8 @@ public:
+     void upload(gfx::UploadPass&) override;
+     bool hasData() const override;
+     void update(const FeatureStates&, const GeometryTileLayer&, const std::string&, const ImagePositions&) override;
+-    std::pair<uint32_t, bool> registerAtCrossTileIndex(CrossTileSymbolLayerIndex&, const RenderTile&) override;
++    std::pair<uint32_t, CrossTileSymbolChanges> registerAtCrossTileIndex(CrossTileSymbolLayerIndex&,
++                                                                         const RenderTile&) override;
+     void place(Placement&, const BucketPlacementData&, std::set<uint32_t>&) override;
+     void updateVertices(
+         const Placement&, bool updateOpacities, const TransformState&, const RenderTile&, std::set<uint32_t>&) override;
+@@ -393,7 +394,6 @@ public:
+     // Set and used by placement.
+     mutable bool justReloaded : 1;
+     bool hasVariablePlacement : 1;
+-    bool hasUninitializedSymbols : 1;
+ 
+     std::vector<SymbolInstance> symbolInstances;
+     const std::vector<SortKeyRange> sortKeyRanges;
+diff --git a/src/mln/renderer/render_orchestrator.cpp b/src/mln/renderer/render_orchestrator.cpp
+index 7f6fe14..20c3475 100644
+--- a/src/mln/renderer/render_orchestrator.cpp
++++ b/src/mln/renderer/render_orchestrator.cpp
+@@ -535,8 +535,13 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
+         auto result = crossTileSymbolIndex.addLayer(layer, longitude);
+         if (isMapModeContinuous) {
+             usedSymbolLayers.insert(layer.getID());
+-            symbolBucketsAdded = symbolBucketsAdded || (result & CrossTileSymbolIndex::AddLayerResult::BucketsAdded);
+-            symbolBucketsChanged = symbolBucketsChanged || (result != CrossTileSymbolIndex::AddLayerResult::NoChanges);
++            using AddLayerResult = CrossTileSymbolIndex::AddLayerResult;
++            // The symbols that were left out come near the viewport as it moves.
++            symbolBucketsAdded = symbolBucketsAdded ||
++                                 (result & (AddLayerResult::BucketsAdded | AddLayerResult::SymbolsLeftOut));
++            symbolBucketsChanged = symbolBucketsChanged ||
++                                   (result & (AddLayerResult::BucketsAdded | AddLayerResult::BucketsRemoved |
++                                              AddLayerResult::SymbolsChanged));
+         }
+     }
+ 
+diff --git a/src/mln/text/cross_tile_symbol_index.cpp b/src/mln/text/cross_tile_symbol_index.cpp
+index 5a3d0e2..c41c59a 100644
+--- a/src/mln/text/cross_tile_symbol_index.cpp
++++ b/src/mln/text/cross_tile_symbol_index.cpp
+@@ -6,23 +6,45 @@
+ #include <mln/tile/tile.hpp>
+ #include <mln/util/instrumentation.hpp>
+ 
++#include <algorithm>
++#include <functional>
++
+ namespace mln {
+ 
+-TileLayerIndex::TileLayerIndex(OverscaledTileID coord_,
+-                               std::vector<SymbolInstance>& symbolInstances,
+-                               uint32_t bucketInstanceId_,
+-                               std::string bucketLeaderId_)
++TileLayerIndex::TileLayerIndex(OverscaledTileID coord_, uint32_t bucketInstanceId_, std::string bucketLeaderId_)
+     : coord(coord_),
+       bucketInstanceId(bucketInstanceId_),
+-      bucketLeaderId(std::move(bucketLeaderId_)) {
+-    for (const SymbolInstance& symbolInstance : symbolInstances) {
+-        if (!symbolInstance.check(SYM_GUARD_LOC) ||
+-            symbolInstance.getCrossTileID() == SymbolInstance::invalidCrossTileID) {
++      bucketLeaderId(std::move(bucketLeaderId_)) {}
++
++void TileLayerIndex::add(const std::vector<SymbolInstance>& symbolInstances, const SymbolIndices& symbols) {
++    for (const uint32_t symbolIndex : symbols) {
++        const SymbolInstance& symbolInstance = symbolInstances[symbolIndex];
++        if (!symbolInstance.check(SYM_GUARD_LOC)) {
+             continue;
+         }
+-        indexedSymbolInstances[symbolInstance.getKey()].emplace_back(symbolInstance.getCrossTileID(),
+-                                                                     getScaledCoordinates(symbolInstance, coord));
++        auto& sameKey = indexedSymbolInstances[symbolInstance.getKey()];
++        // Keep the order of the bucket, so that the index doesn't depend on the order in which symbols came near.
++        const auto position = std::ranges::upper_bound(sameKey, symbolIndex, {}, &IndexedSymbolInstance::symbolIndex);
++        sameKey.emplace(
++            position, symbolInstance.getCrossTileID(), symbolIndex, getScaledCoordinates(symbolInstance, coord));
++    }
++}
++
++uint32_t TileLayerIndex::remove(const SymbolInstance& symbolInstance, uint32_t symbolIndex) {
++    const auto sameKey = indexedSymbolInstances.find(symbolInstance.getKey());
++    if (sameKey == indexedSymbolInstances.end()) {
++        return SymbolInstance::invalidCrossTileID;
+     }
++    const auto found = std::ranges::find(sameKey->second, symbolIndex, &IndexedSymbolInstance::symbolIndex);
++    if (found == sameKey->second.end()) {
++        return SymbolInstance::invalidCrossTileID;
++    }
++    const uint32_t crossTileID = found->crossTileID;
++    sameKey->second.erase(found);
++    if (sameKey->second.empty()) {
++        indexedSymbolInstances.erase(sameKey);
++    }
++    return crossTileID;
+ }
+ 
+ Point<int64_t> TileLayerIndex::getScaledCoordinates(const SymbolInstance& symbolInstance,
+@@ -37,6 +59,7 @@ Point<int64_t> TileLayerIndex::getScaledCoordinates(const SymbolInstance& symbol
+ }
+ 
+ void TileLayerIndex::findMatches(SymbolBucket& bucket,
++                                 const SymbolIndices& symbols,
+                                  const OverscaledTileID& newCoord,
+                                  std::set<uint32_t>& zoomCrossTileIDs) const {
+     auto& symbolInstances = bucket.symbolInstances;
+@@ -46,7 +69,8 @@ void TileLayerIndex::findMatches(SymbolBucket& bucket,
+ 
+     if (bucket.bucketLeaderID != bucketLeaderId) return;
+ 
+-    for (auto& symbolInstance : symbolInstances) {
++    for (const uint32_t symbolIndex : symbols) {
++        auto& symbolInstance = symbolInstances[symbolIndex];
+         if (symbolInstance.getCrossTileID() || !symbolInstance.check(SYM_GUARD_LOC)) {
+             // already has a match, skip
+             continue;
+@@ -107,28 +131,41 @@ void CrossTileSymbolLayerIndex::handleWrapJump(float newLng) {
+ 
+ namespace {
+ 
+-bool isInVewport(const mat4& posMatrix, const Point<float>& point) {
+-    vec4 p = {{point.x, point.y, 0, 1}};
+-    matrix::transformMat4(p, p, posMatrix);
++bool isNearViewport(const mat4& posMatrix, const Point<float>& point) {
++    const double x = posMatrix[0] * point.x + posMatrix[4] * point.y + posMatrix[12];
++    const double y = posMatrix[1] * point.x + posMatrix[5] * point.y + posMatrix[13];
++    const double w = posMatrix[3] * point.x + posMatrix[7] * point.y + posMatrix[15];
+ 
+     // buffer covers area of the next zoom level (current zoom - 1 covered area).
+     constexpr double buffer = 1.0;
+     constexpr double edge = 1.0 + buffer;
+-    const double x = p[0] / p[3];
+-    const double y = p[1] / p[3];
+-    return (x > -edge && y > -edge && x < edge && y < edge);
++    return std::abs(x) < edge * std::abs(w) && std::abs(y) < edge * std::abs(w);
++}
++
++// Whether the last placement left the symbol invisible.
++bool isHidden(const SymbolBucket& bucket, const SymbolInstance& symbolInstance) {
++    const auto hidden = [](const SymbolBucket::Buffer& buffer, const std::optional<std::size_t>& index) {
++        return !index || *index >= buffer.placedSymbols.size() || buffer.placedSymbols[*index].hidden;
++    };
++    const auto& iconBuffer = symbolInstance.hasSdfIcon() ? bucket.sdfIcon : bucket.icon;
++    return hidden(bucket.text, symbolInstance.getPlacedRightTextIndex()) &&
++           hidden(bucket.text, symbolInstance.getPlacedCenterTextIndex()) &&
++           hidden(bucket.text, symbolInstance.getPlacedLeftTextIndex()) &&
++           hidden(bucket.text, symbolInstance.getPlacedVerticalTextIndex()) &&
++           hidden(iconBuffer, symbolInstance.getPlacedIconIndex()) &&
++           hidden(iconBuffer, symbolInstance.getPlacedVerticalIconIndex());
+ }
+ 
+ } // namespace
+ 
+-bool CrossTileSymbolLayerIndex::addBucket(const OverscaledTileID& tileID,
+-                                          const mat4& tileMatrix,
+-                                          SymbolBucket& bucket) {
++CrossTileSymbolChanges CrossTileSymbolLayerIndex::addBucket(const OverscaledTileID& tileID,
++                                                            const mat4& tileMatrix,
++                                                            SymbolBucket& bucket) {
+     auto& thisZoomIndexes = indexes[tileID.overscaledZ];
+     auto previousIndex = thisZoomIndexes.find(tileID);
+     if (previousIndex != thisZoomIndexes.end()) {
+-        if (previousIndex->second.bucketInstanceId == bucket.bucketInstanceId && !bucket.hasUninitializedSymbols) {
+-            return false;
++        if (previousIndex->second.bucketInstanceId == bucket.bucketInstanceId) {
++            return updateBucket(tileMatrix, bucket, previousIndex->second);
+         } else {
+             // We're replacing this bucket with an updated version
+             // Remove the old bucket's "used crossTileIDs" now so that the new
+@@ -139,25 +176,92 @@ bool CrossTileSymbolLayerIndex::addBucket(const OverscaledTileID& tileID,
+         }
+     }
+ 
+-    bucket.hasUninitializedSymbols = false;
++    TileLayerIndex newIndex(tileID, bucket.bucketInstanceId, bucket.bucketLeaderID);
++    TileLayerIndex::SymbolIndices symbols;
++    symbols.reserve(bucket.symbolInstances.size());
++    // For overscaled tiles the viewport might be showing only a small part of the tile,
++    // so we filter out the off-screen symbols to improve the performance.
++    const bool filter = tileID.overscaleFactor() > 1u;
++    for (uint32_t i = 0; i < bucket.symbolInstances.size(); ++i) {
++        auto& symbolInstance = bucket.symbolInstances[i];
++        if (!filter ||
++            (symbolInstance.check(SYM_GUARD_LOC) && isNearViewport(tileMatrix, symbolInstance.getAnchor().point))) {
++            symbolInstance.setCrossTileID(0u);
++            symbols.push_back(i);
++        } else {
++            symbolInstance.setCrossTileID(SymbolInstance::invalidCrossTileID);
++        }
++    }
+ 
+-    if (tileID.overscaleFactor() > 1u) {
+-        // For overscaled tiles the viewport might be showing only a small part of the tile,
+-        // so we filter out the off-screen symbols to improve the performance.
+-        for (auto& symbolInstance : bucket.symbolInstances) {
+-            if (symbolInstance.check(SYM_GUARD_LOC) && isInVewport(tileMatrix, symbolInstance.getAnchor().point)) {
+-                symbolInstance.setCrossTileID(0u);
+-            } else {
+-                symbolInstance.setCrossTileID(SymbolInstance::invalidCrossTileID);
+-                bucket.hasUninitializedSymbols = true;
+-            }
++    assignCrossTileIDs(tileID, bucket, symbols);
++    newIndex.add(bucket.symbolInstances, symbols);
++
++    if (symbols.size() < bucket.symbolInstances.size()) {
++        newIndex.nearbySymbols.reserve(bucket.symbolInstances.size());
++        for (const auto& symbolInstance : bucket.symbolInstances) {
++            newIndex.nearbySymbols.push_back(
++                {.anchor = symbolInstance.getAnchor().point,
++                 .registered = symbolInstance.getCrossTileID() != SymbolInstance::invalidCrossTileID});
+         }
+-    } else {
+-        for (auto& symbolInstance : bucket.symbolInstances) {
++    }
++
++    thisZoomIndexes.insert_or_assign(tileID, std::move(newIndex));
++    return CrossTileSymbolChanges::BucketsAdded;
++}
++
++CrossTileSymbolChanges CrossTileSymbolLayerIndex::updateBucket(const mat4& tileMatrix,
++                                                               SymbolBucket& bucket,
++                                                               TileLayerIndex& index) {
++    auto& nearbySymbols = index.nearbySymbols;
++    if (nearbySymbols.empty() || nearbySymbols.size() != bucket.symbolInstances.size()) {
++        return CrossTileSymbolChanges::NoChanges;
++    }
++
++    auto changes = CrossTileSymbolChanges::SymbolsLeftOut;
++    bool allRegistered = true;
++    TileLayerIndex::SymbolIndices symbols;
++    for (uint32_t i = 0; i < nearbySymbols.size(); ++i) {
++        auto& symbol = nearbySymbols[i];
++        const bool nearby = isNearViewport(tileMatrix, symbol.anchor);
++        allRegistered &= nearby;
++        if (nearby == symbol.registered) {
++            continue;
++        }
++        auto& symbolInstance = bucket.symbolInstances[i];
++        if (!symbolInstance.check(SYM_GUARD_LOC)) {
++            allRegistered = false;
++            continue;
++        }
++        symbol.registered = nearby;
++        if (nearby) {
+             symbolInstance.setCrossTileID(0u);
++            symbols.push_back(i);
++        } else {
++            usedCrossTileIDs[index.coord.overscaledZ].erase(index.remove(symbolInstance, i));
++            symbolInstance.setCrossTileID(SymbolInstance::invalidCrossTileID);
++            if (!isHidden(bucket, symbolInstance)) {
++                changes |= CrossTileSymbolChanges::SymbolsChanged;
++            }
+         }
+     }
+ 
++    if (!symbols.empty()) {
++        const bool matched = assignCrossTileIDs(index.coord, bucket, symbols);
++        index.add(bucket.symbolInstances, symbols);
++        // A symbol with a new id stays invisible until the next placement, unless it is drawn without one.
++        if (matched || bucket.justReloaded || bucket.layout->get<style::SymbolScreenSpace>()) {
++            changes |= CrossTileSymbolChanges::SymbolsChanged;
++        }
++    }
++    if (allRegistered) {
++        nearbySymbols = {};
++    }
++    return changes;
++}
++
++bool CrossTileSymbolLayerIndex::assignCrossTileIDs(const OverscaledTileID& tileID,
++                                                   SymbolBucket& bucket,
++                                                   const TileLayerIndex::SymbolIndices& symbols) {
+     auto& thisZoomUsedCrossTileIDs = usedCrossTileIDs[tileID.overscaledZ];
+ 
+     for (auto& it : indexes) {
+@@ -166,32 +270,33 @@ bool CrossTileSymbolLayerIndex::addBucket(const OverscaledTileID& tileID,
+         if (zoom > tileID.overscaledZ) {
+             for (auto& childIndex : zoomIndexes) {
+                 if (childIndex.second.coord.isChildOf(tileID)) {
+-                    childIndex.second.findMatches(bucket, tileID, thisZoomUsedCrossTileIDs);
++                    childIndex.second.findMatches(bucket, symbols, tileID, thisZoomUsedCrossTileIDs);
+                 }
+             }
+         } else {
+             auto parentTileID = tileID.scaledTo(zoom);
+             auto parentIndex = zoomIndexes.find(parentTileID);
+             if (parentIndex != zoomIndexes.end()) {
+-                parentIndex->second.findMatches(bucket, tileID, thisZoomUsedCrossTileIDs);
++                parentIndex->second.findMatches(bucket, symbols, tileID, thisZoomUsedCrossTileIDs);
+             }
+         }
+     }
+ 
+-    for (auto& symbolInstance : bucket.symbolInstances) {
+-        if (symbolInstance.check(SYM_GUARD_LOC) && !symbolInstance.getCrossTileID()) {
++    bool matched = false;
++    for (const uint32_t symbolIndex : symbols) {
++        auto& symbolInstance = bucket.symbolInstances[symbolIndex];
++        if (!symbolInstance.check(SYM_GUARD_LOC)) {
++            continue;
++        }
++        if (symbolInstance.getCrossTileID()) {
++            matched = true;
++        } else {
+             // symbol did not match any known symbol, assign a new id
+             symbolInstance.setCrossTileID(++maxCrossTileID);
+             thisZoomUsedCrossTileIDs.insert(symbolInstance.getCrossTileID());
+         }
+     }
+-
+-    thisZoomIndexes.erase(tileID);
+-    thisZoomIndexes.emplace(
+-        std::piecewise_construct,
+-        std::forward_as_tuple(tileID),
+-        std::forward_as_tuple(tileID, bucket.symbolInstances, bucket.bucketInstanceId, bucket.bucketLeaderID));
+-    return true;
++    return matched;
+ }
+ 
+ void CrossTileSymbolLayerIndex::removeBucketCrossTileIDs(uint8_t zoom, const TileLayerIndex& removedBucket) {
+@@ -244,7 +349,7 @@ auto CrossTileSymbolIndex::addLayer(const RenderLayer& layer, float lng) -> AddL
+         Bucket& bucket = item.bucket;
+         auto pair = bucket.registerAtCrossTileIndex(layerIndex, renderTile);
+         assert(pair.first != 0u);
+-        if (pair.second) result |= AddLayerResult::BucketsAdded;
++        result |= pair.second;
+         currentBucketIDs.insert(pair.first);
+     }
+ 
+diff --git a/src/mln/text/cross_tile_symbol_index.hpp b/src/mln/text/cross_tile_symbol_index.hpp
+index 6712db7..bf887c3 100644
+--- a/src/mln/text/cross_tile_symbol_index.hpp
++++ b/src/mln/text/cross_tile_symbol_index.hpp
+@@ -20,40 +20,70 @@ class SymbolInstance;
+ class RenderLayer;
+ class SymbolBucket;
+ 
++/// What registering a layer's buckets changed.
++enum class CrossTileSymbolChanges : uint8_t {
++    NoChanges = 0,
++    BucketsAdded = 1 << 0,
++    BucketsRemoved = 1 << 1,
++    /// The drawn opacities of a known bucket's symbols are out of date.
++    SymbolsChanged = 1 << 2,
++    /// A known bucket has symbols that were left out because they are far outside the viewport.
++    SymbolsLeftOut = 1 << 3
++};
++
+ class IndexedSymbolInstance {
+ public:
+-    IndexedSymbolInstance(uint32_t crossTileID_, Point<int64_t> coord_)
++    IndexedSymbolInstance(uint32_t crossTileID_, uint32_t symbolIndex_, Point<int64_t> coord_)
+         : crossTileID(crossTileID_),
++          symbolIndex(symbolIndex_),
+           coord(coord_) {}
+ 
+     uint32_t crossTileID;
++    uint32_t symbolIndex; // in the bucket's symbolInstances
+     Point<int64_t> coord;
+ };
+ 
+ class TileLayerIndex {
+ public:
+-    TileLayerIndex(OverscaledTileID coord,
+-                   std::vector<SymbolInstance>&,
+-                   uint32_t bucketInstanceId,
+-                   std::string bucketLeaderId);
++    /// Indices into a bucket's symbolInstances, in ascending order.
++    using SymbolIndices = std::vector<uint32_t>;
++
++    TileLayerIndex(OverscaledTileID coord, uint32_t bucketInstanceId, std::string bucketLeaderId);
+ 
+     Point<int64_t> getScaledCoordinates(const SymbolInstance&, const OverscaledTileID&) const;
+-    void findMatches(SymbolBucket&, const OverscaledTileID&, std::set<uint32_t>&) const;
++    /// Gives those of the symbols that have no id yet the id of the same symbol in this tile.
++    void findMatches(SymbolBucket&, const SymbolIndices&, const OverscaledTileID&, std::set<uint32_t>&) const;
++
++    void add(const std::vector<SymbolInstance>&, const SymbolIndices&);
++    /// Returns the id the symbol was registered with.
++    uint32_t remove(const SymbolInstance&, uint32_t symbolIndex);
+ 
+     OverscaledTileID coord;
+     uint32_t bucketInstanceId;
+     std::string bucketLeaderId;
+     std::map<std::u16string, std::vector<IndexedSymbolInstance>> indexedSymbolInstances;
++
++    struct NearbySymbol {
++        Point<float> anchor;
++        bool registered;
++    };
++    /// All symbols of the bucket, if some of them are left out because they are far outside the viewport.
++    /// Empty if all are registered, and then they stay so.
++    std::vector<NearbySymbol> nearbySymbols;
+ };
+ 
+ class CrossTileSymbolLayerIndex {
+ public:
+     CrossTileSymbolLayerIndex(uint32_t& maxCrossTileID);
+-    bool addBucket(const OverscaledTileID&, const mat4& tileMatrix, SymbolBucket&);
++    CrossTileSymbolChanges addBucket(const OverscaledTileID&, const mat4& tileMatrix, SymbolBucket&);
+     bool removeStaleBuckets(const std::unordered_set<uint32_t>& currentIDs);
+     void handleWrapJump(float newLng);
+ 
+ private:
++    /// Registers the symbols of a known bucket that have come near the viewport, and removes those that have left it.
++    CrossTileSymbolChanges updateBucket(const mat4& tileMatrix, SymbolBucket&, TileLayerIndex&);
++    /// Returns whether any of the symbols got the id of a symbol in another tile.
++    bool assignCrossTileIDs(const OverscaledTileID&, SymbolBucket&, const TileLayerIndex::SymbolIndices&);
+     void removeBucketCrossTileIDs(uint8_t zoom, const TileLayerIndex& removedBucket);
+ 
+     std::map<uint8_t, std::map<OverscaledTileID, TileLayerIndex>> indexes;
+@@ -66,11 +96,7 @@ class CrossTileSymbolIndex {
+ public:
+     CrossTileSymbolIndex();
+ 
+-    enum class AddLayerResult : uint8_t {
+-        NoChanges = 0,
+-        BucketsAdded = 1 << 0,
+-        BucketsRemoved = 1 << 1
+-    };
++    using AddLayerResult = CrossTileSymbolChanges;
+ 
+     AddLayerResult addLayer(const RenderLayer& layer, float lng);
+     void pruneUnusedLayers(const std::set<std::string>&);
+diff --git a/src/mln/text/placement.cpp b/src/mln/text/placement.cpp
+index f52bb84..46201d6 100644
+--- a/src/mln/text/placement.cpp
++++ b/src/mln/text/placement.cpp
+@@ -995,18 +995,17 @@ void Placement::updateBucketOpacities(SymbolBucket& bucket,
+ 
+     for (SymbolInstance& symbolInstance : bucket.symbolInstances) {
+         if (!symbolInstance.check(SYM_GUARD_LOC)) continue;
+-        bool isDuplicate = seenCrossTileIDs.contains(symbolInstance.getCrossTileID());
++        // The symbols far outside the viewport have no id, and stay hidden like duplicates.
++        const bool hasCrossTileID = symbolInstance.getCrossTileID() != SymbolInstance::invalidCrossTileID;
++        const bool isDuplicate = !hasCrossTileID || !seenCrossTileIDs.insert(symbolInstance.getCrossTileID()).second;
+ 
+-        auto it = opacities.find(symbolInstance.getCrossTileID());
+         auto opacityState = defaultOpacityState;
+         if (isDuplicate) {
+             opacityState = duplicateOpacityState;
+-        } else if (it != opacities.end()) {
++        } else if (auto it = opacities.find(symbolInstance.getCrossTileID()); it != opacities.end()) {
+             opacityState = it->second;
+         }
+ 
+-        seenCrossTileIDs.insert(symbolInstance.getCrossTileID());
+-
+         if (symbolInstance.hasText() || symbolInstance.hasIcon()) {
+             if (!symbolInstance.checkIndexes(bucket.text.placedSymbols.size(),
+                                              bucket.icon.placedSymbols.size(),
+diff --git a/test/text/cross_tile_symbol_index.test.cpp b/test/text/cross_tile_symbol_index.test.cpp
+index 281eeac..7aa5ada 100644
+--- a/test/text/cross_tile_symbol_index.test.cpp
++++ b/test/text/cross_tile_symbol_index.test.cpp
+@@ -441,3 +441,198 @@ TEST(CrossTileSymbolLayerIndex, offscreenSymbols) {
+     EXPECT_EQ(symbolBucket.symbolInstances.at(0).getCrossTileID(), 1u);
+     EXPECT_EQ(symbolBucket.symbolInstances.at(1).getCrossTileID(), 2u);
+ }
++
++namespace {
++
++// Looks at a square of 2000 tile units around a point. Symbols count as near the viewport up to 2000 units from it.
++mat4 viewAround(double x, double y) {
++    mat4 matrix{};
++    matrix[0] = matrix[5] = 1.0 / 1000;
++    matrix[12] = -x / 1000;
++    matrix[13] = -y / 1000;
++    matrix[15] = 1.0;
++    return matrix;
++}
++
++std::unique_ptr<SymbolBucket> makeSymbolBucket(uint32_t bucketInstanceId, std::vector<SymbolInstance> instances) {
++    auto bucket = std::make_unique<SymbolBucket>(makeMutable<style::SymbolLayoutProperties::PossiblyEvaluated>(),
++                                                 std::map<std::string, Immutable<style::LayerProperties>>{},
++                                                 16.0f,
++                                                 1.0f,
++                                                 0,
++                                                 false,
++                                                 false,
++                                                 "test",
++                                                 std::move(instances),
++                                                 std::vector<SortKeyRange>{},
++                                                 1.0f,
++                                                 false,
++                                                 std::vector<style::TextWritingModeType>{},
++                                                 false);
++    bucket->bucketInstanceId = bucketInstanceId;
++    return bucket;
++}
++
++std::vector<uint32_t> getIDs(const SymbolBucket& bucket) {
++    std::vector<uint32_t> ids;
++    for (const auto& symbolInstance : bucket.symbolInstances) {
++        ids.push_back(symbolInstance.getCrossTileID());
++    }
++    return ids;
++}
++
++constexpr uint32_t none = SymbolInstance::invalidCrossTileID;
++using Changes = CrossTileSymbolChanges;
++using IDs = std::vector<uint32_t>;
++
++} // namespace
++
++TEST(CrossTileSymbolLayerIndex, SymbolsComeIntoView) {
++    uint32_t maxCrossTileID = 0;
++    CrossTileSymbolLayerIndex index(maxCrossTileID);
++
++    const OverscaledTileID tileID(17, 0, 15, 8, 8);
++    auto bucket = makeSymbolBucket(1,
++                                   {makeSymbolInstance(6000, 1000, u"Far"),
++                                    makeSymbolInstance(1000, 1000, u"Near"),
++                                    makeSymbolInstance(4000, 1000, u"Next")});
++
++    EXPECT_EQ(Changes::BucketsAdded, index.addBucket(tileID, viewAround(1000, 1000), *bucket));
++    EXPECT_EQ((IDs{none, 1, none}), getIDs(*bucket));
++
++    // Nothing comes near: the symbols that are left out are still reported.
++    EXPECT_EQ(Changes::SymbolsLeftOut, index.addBucket(tileID, viewAround(1900, 1000), *bucket));
++    EXPECT_EQ((IDs{none, 1, none}), getIDs(*bucket));
++
++    // A symbol that comes near gets a new id, and the others keep theirs. Its opacity waits for the next placement.
++    EXPECT_EQ(Changes::SymbolsLeftOut, index.addBucket(tileID, viewAround(2500, 1000), *bucket));
++    EXPECT_EQ((IDs{none, 1, 2}), getIDs(*bucket));
++
++    // Once all symbols have been near at the same time, they stay registered.
++    bucket = makeSymbolBucket(2,
++                              {makeSymbolInstance(6000, 1000, u"Far"),
++                               makeSymbolInstance(1000, 1000, u"Near"),
++                               makeSymbolInstance(4000, 1000, u"Next")});
++    mat4 wide = viewAround(3500, 1000);
++    wide[0] /= 2;
++    wide[12] /= 2;
++    EXPECT_EQ(Changes::BucketsAdded, index.addBucket(tileID, viewAround(2500, 1000), *bucket));
++    EXPECT_EQ((IDs{none, 1, 2}), getIDs(*bucket));
++    EXPECT_EQ(Changes::SymbolsLeftOut, index.addBucket(tileID, wide, *bucket));
++    EXPECT_EQ((IDs{3, 1, 2}), getIDs(*bucket));
++    EXPECT_EQ(Changes::NoChanges, index.addBucket(tileID, viewAround(1000, 1000), *bucket));
++    EXPECT_EQ((IDs{3, 1, 2}), getIDs(*bucket));
++}
++
++TEST(CrossTileSymbolLayerIndex, SymbolsLeaveViewAndComeBack) {
++    uint32_t maxCrossTileID = 0;
++    CrossTileSymbolLayerIndex index(maxCrossTileID);
++
++    const OverscaledTileID tileID(17, 0, 15, 8, 8);
++    auto bucket = makeSymbolBucket(1,
++                                   {makeSymbolInstance(1000, 1000, u"Start"),
++                                    makeSymbolInstance(3000, 1000, u"Middle"),
++                                    makeSymbolInstance(6000, 1000, u"End")});
++
++    EXPECT_EQ(Changes::BucketsAdded, index.addBucket(tileID, viewAround(2000, 1000), *bucket));
++    EXPECT_EQ((IDs{1, 2, none}), getIDs(*bucket));
++
++    // Symbols without a visible text or icon can leave without new opacities.
++    EXPECT_EQ(Changes::SymbolsLeftOut, index.addBucket(tileID, viewAround(4500, 1000), *bucket));
++    EXPECT_EQ((IDs{none, 2, 3}), getIDs(*bucket));
++
++    EXPECT_EQ(Changes::SymbolsLeftOut, index.addBucket(tileID, viewAround(2000, 1000), *bucket));
++    EXPECT_EQ((IDs{4, 2, none}), getIDs(*bucket));
++}
++
++TEST(CrossTileSymbolLayerIndex, VisibleSymbolLeavesView) {
++    uint32_t maxCrossTileID = 0;
++    CrossTileSymbolLayerIndex index(maxCrossTileID);
++
++    const OverscaledTileID tileID(17, 0, 15, 8, 8);
++    auto bucket = makeSymbolBucket(1,
++                                   {makeSymbolInstance(1000, 1000, u"Start"), makeSymbolInstance(6000, 1000, u"End")});
++    bucket->text.placedSymbols.emplace_back(Point<float>{1000, 1000},
++                                            0,
++                                            0.0f,
++                                            0.0f,
++                                            std::array<float, 2>{{0.0f, 0.0f}},
++                                            WritingModeType::Horizontal,
++                                            GeometryCoordinates{},
++                                            std::vector<float>{},
++                                            std::optional<std::string>{});
++    bucket->symbolInstances[0].setPlacedRightTextIndex(0);
++
++    for (const bool hidden : {true, false}) {
++        index.addBucket(tileID, viewAround(1000, 1000), *bucket);
++        bucket->text.placedSymbols[0].hidden = hidden;
++        EXPECT_EQ(hidden ? Changes::SymbolsLeftOut : (Changes::SymbolsLeftOut | Changes::SymbolsChanged),
++                  index.addBucket(tileID, viewAround(6000, 1000), *bucket));
++        EXPECT_EQ(none, getIDs(*bucket)[0]);
++    }
++}
++
++TEST(CrossTileSymbolLayerIndex, SymbolComingIntoViewMatchesOtherTile) {
++    uint32_t maxCrossTileID = 0;
++    CrossTileSymbolLayerIndex index(maxCrossTileID);
++
++    // The tile of the zoom level before has all its symbols registered, two of them in the same place.
++    const OverscaledTileID previousID(15, 0, 15, 8, 8);
++    auto previous = makeSymbolBucket(1,
++                                     {makeSymbolInstance(1000, 1000, u"Street"),
++                                      makeSymbolInstance(6000, 1000, u"Street"),
++                                      makeSymbolInstance(6001, 1000, u"Street")});
++    EXPECT_EQ(Changes::BucketsAdded, index.addBucket(previousID, viewAround(1000, 1000), *previous));
++    EXPECT_EQ((IDs{1, 2, 3}), getIDs(*previous));
++    EXPECT_EQ(Changes::NoChanges, index.addBucket(previousID, viewAround(1000, 1000), *previous));
++
++    const OverscaledTileID tileID(16, 0, 15, 8, 8);
++    auto bucket = makeSymbolBucket(2,
++                                   {makeSymbolInstance(6001, 1000, u"Street"),
++                                    makeSymbolInstance(6000, 1000, u"Street"),
++                                    makeSymbolInstance(6000, 1001, u"Street"),
++                                    makeSymbolInstance(1000, 1000, u"Street")});
++    EXPECT_EQ(Changes::BucketsAdded, index.addBucket(tileID, viewAround(1000, 1000), *bucket));
++    EXPECT_EQ((IDs{none, none, none, 1}), getIDs(*bucket));
++
++    // They take over the ids, each of them once, and need the opacities that go with them.
++    EXPECT_EQ(Changes::SymbolsLeftOut | Changes::SymbolsChanged,
++              index.addBucket(tileID, viewAround(6000, 1000), *bucket));
++    EXPECT_EQ((IDs{2, 3, 4, none}), getIDs(*bucket));
++
++    // An id is free again for the symbol that comes back.
++    EXPECT_EQ(Changes::SymbolsLeftOut | Changes::SymbolsChanged,
++              index.addBucket(tileID, viewAround(1000, 1000), *bucket));
++    EXPECT_EQ((IDs{none, none, none, 1}), getIDs(*bucket));
++    EXPECT_EQ(Changes::SymbolsLeftOut | Changes::SymbolsChanged,
++              index.addBucket(tileID, viewAround(6000, 1000), *bucket));
++    EXPECT_EQ((IDs{2, 3, 5, none}), getIDs(*bucket));
++
++    // The next zoom level finds the symbols that came into view, and not those that have left it.
++    auto next = makeSymbolBucket(
++        3, {makeSymbolInstance(1000, 1000, u"Street"), makeSymbolInstance(6000, 1001, u"Street")});
++    index.removeStaleBuckets({2u});
++    index.addBucket(OverscaledTileID(17, 0, 15, 8, 8), viewAround(3500, 1000), *next);
++    EXPECT_EQ((IDs{none, none}), getIDs(*next));
++    index.addBucket(OverscaledTileID(17, 0, 15, 8, 8), viewAround(2900, 1000), *next);
++    EXPECT_EQ((IDs{6, none}), getIDs(*next));
++    index.addBucket(OverscaledTileID(17, 0, 15, 8, 8), viewAround(6000, 1000), *next);
++    EXPECT_EQ((IDs{none, 2}), getIDs(*next));
++}
++
++TEST(CrossTileSymbolLayerIndex, SymbolsComeIntoViewAfterWrapJump) {
++    uint32_t maxCrossTileID = 0;
++    CrossTileSymbolLayerIndex index(maxCrossTileID);
++
++    auto bucket = makeSymbolBucket(
++        1, {makeSymbolInstance(1000, 1000, u"Taveuni"), makeSymbolInstance(4000, 1000, u"Rabi")});
++    index.handleWrapJump(179.9f);
++    index.addBucket(OverscaledTileID(17, 0, 15, 32767, 8), viewAround(1000, 1000), *bucket);
++    EXPECT_EQ((IDs{1, none}), getIDs(*bucket));
++
++    // The map has crossed the date line: the same tile is now one world further west.
++    index.handleWrapJump(-179.9f);
++    EXPECT_EQ(Changes::SymbolsLeftOut,
++              index.addBucket(OverscaledTileID(17, -1, 15, 32767, 8), viewAround(2500, 1000), *bucket));
++    EXPECT_EQ((IDs{1, 2}), getIDs(*bucket));
++}

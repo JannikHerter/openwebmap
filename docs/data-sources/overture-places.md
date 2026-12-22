@@ -114,13 +114,15 @@ draws them, from tier 3's zoom at the earliest (a supermarket only Overture know
 OSM's: 15). Small shops stay at zoom 17.
 
 A failed build (S3 down, a new schema) doesn't fail the update: tiles and search take the
-last places, if any, and `update-region.sh`'s summary says STALE for the step.
+last places, if any, and `update-region.sh`'s summary says STALE for the step. With
+`UPDATE_SERIAL=1` the update stops instead
+([hosting.md](../hosting.md#using-less-disk-during-the-update)).
 
 With `remote-build.sh` the search index is built on the serve host before the build host
 has built this month's places: it takes those of the run before (fetched to
 `data/overture/search/`), so for a month a new place is on the map but not yet found, and a
 click on it opens a card from the map label (name, kind and the source's credit).
-`SEARCH_ON=build` keeps them in step.
+`UPDATE_SERIAL=1` or `SEARCH_ON=build` keeps them in step.
 
 ## Firms and trades
 

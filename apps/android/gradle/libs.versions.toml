@@ -7,7 +7,9 @@ coreKtx = "1.19.1"
 lifecycle = "2.11.1"
 window = "1.5.1"
 carApp = "1.7.0"
-maplibre = "13.8.0"
+# our build: MapLibre 13.8.0 with maplibre/patches (docs/android.md#our-maplibre). The name comes from
+# `maplibre/build.sh version`, the archive's checksum is in maplibre/archive.sha256
+maplibre = "13.8.0-owm.9541d4ff"
 maplibreGlJs = "6.19.0"
 # the version MapLibre itself brings: one HTTP stack in the app
 okhttp = "4.12.0"

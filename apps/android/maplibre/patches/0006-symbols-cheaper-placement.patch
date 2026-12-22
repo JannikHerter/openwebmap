@@ -1,0 +1,1079 @@
+Symbols: place labels with less work
+
+Every 300 ms all labels are placed anew within one frame, which took that frame over the screen's
+refresh time. The result is the same, with less work for it: labels far outside the screen are
+skipped at once, the previous result is kept in flat hash tables (as in the OpenGL and Metal
+builds), the collision grid is one allocation instead of one per cell and doesn't record what it
+has seen in every query, and labels are ordered in one pass instead of a sort with lookups.
+
+The switch to flat hash tables is one definition for the whole Vulkan build.
+
+diff --git a/cmake/vulkan.cmake b/cmake/vulkan.cmake
+index a9a6afd..39487da 100644
+--- a/cmake/vulkan.cmake
++++ b/cmake/vulkan.cmake
+@@ -8,6 +8,7 @@ target_compile_definitions(
+         mbgl-core
+         PUBLIC
+         MLN_RENDER_BACKEND_VULKAN=1
++        "MLN_USE_UNORDERED_DENSE=$<BOOL:${MLN_USE_UNORDERED_DENSE}>"
+ )
+ 
+ list(APPEND
+diff --git a/src/mln/geometry/feature_index.hpp b/src/mln/geometry/feature_index.hpp
+index 7cf4f7f..eeac7da 100644
+--- a/src/mln/geometry/feature_index.hpp
++++ b/src/mln/geometry/feature_index.hpp
+@@ -11,6 +11,7 @@
+ #include <vector>
+ #include <string>
+ #include <unordered_map>
++#include <unordered_set>
+ 
+ namespace mln {
+ 
+diff --git a/src/mln/layout/symbol_instance.hpp b/src/mln/layout/symbol_instance.hpp
+index 8086a0b..b828f6c 100644
+--- a/src/mln/layout/symbol_instance.hpp
++++ b/src/mln/layout/symbol_instance.hpp
+@@ -159,7 +159,7 @@ public:
+     std::optional<size_t> getPlacedIconIndex() const { return placedIconIndex; }
+     std::optional<size_t> getPlacedVerticalIconIndex() const { return placedVerticalIconIndex; }
+     float getTextBoxScale() const { return textBoxScale; }
+-    std::optional<VariableAnchorOffsetCollection> getTextVariableAnchorOffset() const {
++    const std::optional<VariableAnchorOffsetCollection>& getTextVariableAnchorOffset() const {
+         return textVariableAnchorOffset;
+     }
+     bool getSingleLine() const { return singleLine; }
+diff --git a/src/mln/renderer/bucket.hpp b/src/mln/renderer/bucket.hpp
+index 4f1adc2..45ca1d1 100644
+--- a/src/mln/renderer/bucket.hpp
++++ b/src/mln/renderer/bucket.hpp
+@@ -4,6 +4,7 @@
+ #include <mln/style/image_impl.hpp>
+ #include <mln/style/layer_impl.hpp>
+ #include <mln/tile/geometry_tile_data.hpp>
++#include <mln/util/containers.hpp>
+ #include <mln/util/identity.hpp>
+ 
+ #include <atomic>
+@@ -70,9 +71,12 @@ public:
+         return {0u, CrossTileSymbolChanges{}};
+     }
+     // Places this bucket to the given placement.
+-    virtual void place(Placement&, const BucketPlacementData&, std::set<uint32_t>&) {}
+-    virtual void updateVertices(
+-        const Placement&, bool /*updateOpacities*/, const TransformState&, const RenderTile&, std::set<uint32_t>&) {}
++    virtual void place(Placement&, const BucketPlacementData&, mln::unordered_set<uint32_t>&) {}
++    virtual void updateVertices(const Placement&,
++                                bool /*updateOpacities*/,
++                                const TransformState&,
++                                const RenderTile&,
++                                mln::unordered_set<uint32_t>&) {}
+ 
+     const util::SimpleIdentity& getID() const { return bucketID; }
+ 
+diff --git a/src/mln/renderer/buckets/symbol_bucket.cpp b/src/mln/renderer/buckets/symbol_bucket.cpp
+index b63540d..0fc057e 100644
+--- a/src/mln/renderer/buckets/symbol_bucket.cpp
++++ b/src/mln/renderer/buckets/symbol_bucket.cpp
+@@ -351,7 +351,7 @@ std::pair<uint32_t, CrossTileSymbolChanges> SymbolBucket::registerAtCrossTileInd
+     return {bucketInstanceId, index.addBucket(renderTile.getOverscaledTileID(), renderTile.matrix, *this)};
+ }
+ 
+-void SymbolBucket::place(Placement& placement, const BucketPlacementData& data, std::set<uint32_t>& seenIds) {
++void SymbolBucket::place(Placement& placement, const BucketPlacementData& data, mln::unordered_set<uint32_t>& seenIds) {
+     placement.placeSymbolBucket(data, seenIds);
+ }
+ 
+@@ -359,7 +359,7 @@ void SymbolBucket::updateVertices(const Placement& placement,
+                                   bool updateOpacities,
+                                   const TransformState& state,
+                                   const RenderTile& tile,
+-                                  std::set<uint32_t>& seenIds) {
++                                  mln::unordered_set<uint32_t>& seenIds) {
+     if (updateOpacities) {
+         placement.updateBucketOpacities(*this, state, seenIds);
+         placementChangesUploaded = false;
+diff --git a/src/mln/renderer/buckets/symbol_bucket.hpp b/src/mln/renderer/buckets/symbol_bucket.hpp
+index 8b0c416..29fa3d1 100644
+--- a/src/mln/renderer/buckets/symbol_bucket.hpp
++++ b/src/mln/renderer/buckets/symbol_bucket.hpp
+@@ -280,9 +280,12 @@ public:
+     void update(const FeatureStates&, const GeometryTileLayer&, const std::string&, const ImagePositions&) override;
+     std::pair<uint32_t, CrossTileSymbolChanges> registerAtCrossTileIndex(CrossTileSymbolLayerIndex&,
+                                                                          const RenderTile&) override;
+-    void place(Placement&, const BucketPlacementData&, std::set<uint32_t>&) override;
+-    void updateVertices(
+-        const Placement&, bool updateOpacities, const TransformState&, const RenderTile&, std::set<uint32_t>&) override;
++    void place(Placement&, const BucketPlacementData&, mln::unordered_set<uint32_t>&) override;
++    void updateVertices(const Placement&,
++                        bool updateOpacities,
++                        const TransformState&,
++                        const RenderTile&,
++                        mln::unordered_set<uint32_t>&) override;
+     bool hasTextData() const;
+     bool hasIconData() const;
+     bool hasSdfIconData() const;
+diff --git a/src/mln/text/collision_index.cpp b/src/mln/text/collision_index.cpp
+index 570c51a..cb4ac46 100644
+--- a/src/mln/text/collision_index.cpp
++++ b/src/mln/text/collision_index.cpp
+@@ -146,6 +146,16 @@ IntersectStatus CollisionIndex::intersectsTileEdges(const CollisionBox& box,
+     return result;
+ }
+ 
++template <class Shape>
++bool CollisionIndex::hitTest(const Shape& shape,
++                             const std::optional<std::function<bool(const RefIndexedSubfeature&)>>& predicate) const {
++    if (!predicate) {
++        return collisionGrid.hitTest(shape);
++    }
++    return collisionGrid.hitTest(
++        shape, [&](const uint32_t& featureIndex) { return (*predicate)(placedFeatures[featureIndex]); });
++}
++
+ std::pair<bool, bool> CollisionIndex::placeFeature(
+     const CollisionFeature& feature,
+     Point<float> shift,
+@@ -168,7 +178,7 @@ std::pair<bool, bool> CollisionIndex::placeFeature(
+         projectedBoxes.emplace_back(
+             collisionBoundaries[0], collisionBoundaries[1], collisionBoundaries[2], collisionBoundaries[3]);
+         if ((avoidEdges && !isInsideTile(collisionBoundaries, *avoidEdges)) || !isInsideGrid(collisionBoundaries) ||
+-            (!allowOverlap && collisionGrid.hitTest(projectedBoxes.back().box(), collisionGroupPredicate))) {
++            (!allowOverlap && hitTest(projectedBoxes.back().box(), collisionGroupPredicate))) {
+             return {false, false};
+         }
+ 
+@@ -314,7 +324,7 @@ std::pair<bool, bool> CollisionIndex::placeLineFeature(
+         inGrid |= isInsideGrid(collisionBoundaries);
+ 
+         if ((avoidEdges && !isInsideTile(collisionBoundaries, *avoidEdges)) ||
+-            (!allowOverlap && collisionGrid.hitTest(projectedBoxes[i].circle(), collisionGroupPredicate))) {
++            (!allowOverlap && hitTest(projectedBoxes[i].circle(), collisionGroupPredicate))) {
+             if (!collisionDebug) {
+                 return {false, false};
+             } else {
+@@ -333,35 +343,28 @@ void CollisionIndex::insertFeature(const CollisionFeature& feature,
+                                    bool ignorePlacement,
+                                    uint32_t bucketInstanceId,
+                                    uint16_t collisionGroupId) {
++    if (projectedBoxes.empty()) {
++        return;
++    }
++    const auto featureIndex = static_cast<uint32_t>(placedFeatures.size());
++    placedFeatures.emplace_back(feature.indexedFeature, bucketInstanceId, collisionGroupId);
++
++    auto& grid = ignorePlacement ? ignoredGrid : collisionGrid;
+     if (feature.alongLine) {
+         for (auto& circle : projectedBoxes) {
+-            if (!circle.isCircle()) {
+-                continue;
+-            }
+-
+-            if (ignorePlacement) {
+-                ignoredGrid.insert(IndexedSubfeature{feature.indexedFeature, bucketInstanceId, collisionGroupId},
+-                                   circle.circle());
+-            } else {
+-                collisionGrid.insert(IndexedSubfeature{feature.indexedFeature, bucketInstanceId, collisionGroupId},
+-                                     circle.circle());
++            if (circle.isCircle()) {
++                grid.insert(uint32_t{featureIndex}, circle.circle());
+             }
+         }
+-    } else if (!projectedBoxes.empty()) {
++    } else {
+         assert(projectedBoxes.size() == 1);
+         auto& box = projectedBoxes[0];
+         assert(box.isBox());
+-        if (ignorePlacement) {
+-            ignoredGrid.insert(IndexedSubfeature{feature.indexedFeature, bucketInstanceId, collisionGroupId},
+-                               box.box());
+-        } else {
+-            collisionGrid.insert(IndexedSubfeature{feature.indexedFeature, bucketInstanceId, collisionGroupId},
+-                                 box.box());
+-        }
++        grid.insert(uint32_t{featureIndex}, box.box());
+     }
+ }
+ 
+-bool polygonIntersectsBox(const LineString<float>& polygon, const GridIndex<IndexedSubfeature>::BBox& bbox) {
++bool polygonIntersectsBox(const LineString<float>& polygon, const mapbox::geometry::box<float>& bbox) {
+     // This is just a wrapper that allows us to use the integer-based
+     // util::polygonIntersectsPolygon Conversion limits our query accuracy to
+     // single-pixel resolution
+@@ -394,7 +397,7 @@ std::unordered_map<uint32_t, std::vector<IndexedSubfeature>> CollisionIndex::que
+ 
+     auto envelope = mapbox::geometry::envelope(gridQuery);
+ 
+-    using QueryResult = std::pair<IndexedSubfeature, GridIndex<IndexedSubfeature>::BBox>;
++    using QueryResult = std::pair<uint32_t, CollisionGrid::BBox>;
+ 
+     std::vector<QueryResult> features = collisionGrid.queryWithBoxes(envelope);
+     std::vector<QueryResult> ignoredFeatures = ignoredGrid.queryWithBoxes(envelope);
+@@ -404,7 +407,7 @@ std::unordered_map<uint32_t, std::vector<IndexedSubfeature>> CollisionIndex::que
+ 
+     mln::unordered_map<uint32_t, mln::unordered_set<size_t>> seenBuckets;
+     for (auto& queryResult : features) {
+-        auto& feature = queryResult.first;
++        const auto& feature = placedFeatures[queryResult.first];
+         auto& bbox = queryResult.second;
+ 
+         // Skip already seen features.
+diff --git a/src/mln/text/collision_index.hpp b/src/mln/text/collision_index.hpp
+index 5d0cd8c..00ef199 100644
+--- a/src/mln/text/collision_index.hpp
++++ b/src/mln/text/collision_index.hpp
+@@ -7,6 +7,10 @@
+ #include <mln/map/transform_state.hpp>
+ 
+ #include <array>
++#include <cstdint>
++#include <deque>
++#include <functional>
++#include <optional>
+ 
+ namespace mln {
+ 
+@@ -27,8 +31,6 @@ struct IntersectStatus {
+ };
+ class CollisionIndex {
+ public:
+-    using CollisionGrid = GridIndex<IndexedSubfeature>;
+-
+     explicit CollisionIndex(const TransformState&, MapMode);
+     IntersectStatus intersectsTileEdges(const CollisionBox&,
+                                         Point<float> shift,
+@@ -67,6 +69,12 @@ public:
+     float getViewportPadding() const { return viewportPadding; }
+ 
+ private:
++    /// Holds indices into `placedFeatures`: a label along a line has many circles, but one feature.
++    using CollisionGrid = GridIndex<uint32_t>;
++
++    template <class Shape>
++    bool hitTest(const Shape&, const std::optional<std::function<bool(const RefIndexedSubfeature&)>>&) const;
++
+     bool isOffscreen(const CollisionBoundaries&) const;
+     bool isInsideGrid(const CollisionBoundaries&) const;
+     bool isInsideTile(const CollisionBoundaries& boundaries, const CollisionBoundaries& tileBoundaries) const;
+@@ -106,6 +114,7 @@ private:
+     const TransformState transformState;
+ 
+     const float viewportPadding;
++    std::deque<IndexedSubfeature> placedFeatures;
+     CollisionGrid collisionGrid;
+     CollisionGrid ignoredGrid;
+ 
+diff --git a/src/mln/text/placement.cpp b/src/mln/text/placement.cpp
+index af32665..988c434 100644
+--- a/src/mln/text/placement.cpp
++++ b/src/mln/text/placement.cpp
+@@ -189,6 +189,8 @@ Placement::Placement(std::shared_ptr<const UpdateParameters> updateParameters_,
+       showCollisionBoxes(updateParameters->debugOptions & MapDebugOptions::Collision) {
+     if (prevPlacement) {
+         prevPlacement->get()->prevPlacement = std::nullopt; // Only hold on to one placement back
++        placements.reserve(prevPlacement->get()->placements.size());
++        opacities.reserve(prevPlacement->get()->opacities.size());
+     }
+ }
+ 
+@@ -200,13 +202,13 @@ Placement::~Placement() = default;
+ 
+ void Placement::placeLayers(const RenderLayerReferences& layers) {
+     for (auto it = layers.crbegin(); it != layers.crend(); ++it) {
+-        std::set<uint32_t> seenCrossTileIDs;
++        mln::unordered_set<uint32_t> seenCrossTileIDs;
+         placeLayer(*it, seenCrossTileIDs);
+     }
+     commit();
+ }
+ 
+-void Placement::placeLayer(const RenderLayer& layer, std::set<uint32_t>& seenCrossTileIDs) {
++void Placement::placeLayer(const RenderLayer& layer, mln::unordered_set<uint32_t>& seenCrossTileIDs) {
+     for (const BucketPlacementData& data : layer.getPlacementData()) {
+         Bucket& bucket = data.bucket;
+         bucket.place(*this, data, seenCrossTileIDs);
+@@ -233,7 +235,7 @@ Point<float> calculateVariableLayoutOffset(style::SymbolAnchorType anchor,
+ }
+ } // namespace
+ 
+-void Placement::placeSymbolBucket(const BucketPlacementData& params, std::set<uint32_t>& seenCrossTileIDs) {
++void Placement::placeSymbolBucket(const BucketPlacementData& params, mln::unordered_set<uint32_t>& seenCrossTileIDs) {
+     assert(updateParameters);
+     const auto& symbolBucket = static_cast<const SymbolBucket&>(params.bucket.get());
+     const RenderTile& renderTile = params.tile;
+@@ -243,14 +245,14 @@ void Placement::placeSymbolBucket(const BucketPlacementData& params, std::set<ui
+                          placementZoom,
+                          collisionGroups.get(params.sourceId),
+                          getAvoidEdges(symbolBucket, renderTile.matrix)};
+-    for (const SymbolInstance& symbol : getSortedSymbols(params, ctx.pixelRatio)) {
+-        if (!symbol.check(SYM_GUARD_LOC)) continue;
+-        if (seenCrossTileIDs.contains(symbol.getCrossTileID())) continue;
+-        placeSymbol(symbol, ctx);
+-
+-        // Prevent a flickering issue while zooming out.
+-        if (symbol.getCrossTileID() != SymbolInstance::invalidCrossTileID && !ctx.getRenderTile().holdForFade()) {
+-            seenCrossTileIDs.insert(symbol.getCrossTileID());
++    // The symbols of a tile that is fading out aren't placed. They aren't marked as seen either, to prevent a
++    // flickering issue while zooming out: we don't know yet if there is a duplicate in a parent tile that _should_ be
++    // placed.
++    if (!renderTile.holdForFade()) {
++        for (const SymbolInstance& symbol : getSortedSymbols(params, ctx.pixelRatio)) {
++            if (!symbol.check(SYM_GUARD_LOC)) continue;
++            if (!seenCrossTileIDs.insert(symbol.getCrossTileID()).second) continue;
++            placeSymbol(symbol, ctx);
+         }
+     }
+ 
+@@ -279,7 +281,12 @@ JointPlacement Placement::placeSymbol(const SymbolInstance& symbolInstance, cons
+     const SymbolBucket& bucket = ctx.getBucket();
+     const mat4& posMatrix = ctx.getRenderTile().matrix;
+     const auto& collisionGroup = ctx.collisionGroup;
+-    auto variableTextAnchors = symbolInstance.getTextAnchors();
++    variableTextAnchors.clear();
++    if (const auto& anchorOffsets = symbolInstance.getTextVariableAnchorOffset()) {
++        for (const auto& anchorOffset : *anchorOffsets) {
++            variableTextAnchors.push_back(anchorOffset.anchorType);
++        }
++    }
+     textBoxes.clear();
+     iconBoxes.clear();
+ 
+@@ -376,15 +383,10 @@ JointPlacement Placement::placeSymbol(const SymbolInstance& symbolInstance, cons
+                     const auto prevAnchor = prevOffset->second.anchor;
+                     auto found = std::find(variableTextAnchors.begin(), variableTextAnchors.end(), prevAnchor);
+                     if (found != variableTextAnchors.begin() && found != variableTextAnchors.end()) {
+-                        std::vector<style::TextVariableAnchorType> filtered{prevAnchor};
+-                        if (!isTiltedView()) {
+-                            for (auto anchor : variableTextAnchors) {
+-                                if (anchor != prevAnchor) {
+-                                    filtered.push_back(anchor);
+-                                }
+-                            }
++                        std::rotate(variableTextAnchors.begin(), found, std::next(found));
++                        if (isTiltedView()) {
++                            variableTextAnchors.resize(1);
+                         }
+-                        variableTextAnchors = std::move(filtered);
+                     }
+                 }
+             }
+@@ -621,14 +623,7 @@ JointPlacement Placement::placeSymbol(const SymbolInstance& symbolInstance, cons
+         return kUnplaced;
+     }
+ 
+-    if (symbolInstance.getCrossTileID() != 0) {
+-        const auto hit = placements.find(symbolInstance.getCrossTileID());
+-        if (hit != placements.end()) {
+-            // If there's a previous placement with this ID, it comes from a tile that's fading out
+-            // Erase it so that the placement result from the non-fading tile supersedes it
+-            placements.erase(hit);
+-        }
+-    } else {
++    if (symbolInstance.getCrossTileID() == 0) {
+         assert(false);
+         // We skipped some setup, don't use this one or we might run into inconsistencies
+         symbolInstance.forceFail();
+@@ -637,7 +632,9 @@ JointPlacement Placement::placeSymbol(const SymbolInstance& symbolInstance, cons
+ 
+     JointPlacement result(
+         placeText || ctx.alwaysShowText, placeIcon || ctx.alwaysShowIcon, offscreen || bucket.justReloaded);
+-    placements.emplace(symbolInstance.getCrossTileID(), result);
++    // If there's a previous placement with this ID, it comes from a tile that's fading out. The placement result from
++    // the non-fading tile supersedes it.
++    placements.insert_or_assign(symbolInstance.getCrossTileID(), result);
+     newSymbolPlaced(symbolInstance, ctx, result, ctx.placementType, textBoxes, iconBoxes);
+     return result;
+ }
+@@ -660,27 +657,28 @@ SymbolInstanceReferences getBucketSymbols(const SymbolBucket& bucket,
+ 
+ SymbolInstanceReferences Placement::getSortedSymbols(const BucketPlacementData& params, float) {
+     const auto& bucket = static_cast<const SymbolBucket&>(params.bucket.get());
+-    SymbolInstanceReferences sortedSymbols = getBucketSymbols(
++    SymbolInstanceReferences symbols = getBucketSymbols(
+         bucket, params.sortKeyRange, collisionIndex.getTransformState().getBearing());
++    // The symbols far outside the viewport have no id, and can't be placed.
++    std::erase_if(symbols, [](const SymbolInstance& symbol) {
++        return symbol.getCrossTileID() == SymbolInstance::invalidCrossTileID;
++    });
+     auto* previousPlacement = getPrevPlacement();
+-    if (previousPlacement && isTiltedView()) {
+-        std::stable_sort(sortedSymbols.begin(),
+-                         sortedSymbols.end(),
+-                         [previousPlacement](const SymbolInstance& a, const SymbolInstance& b) noexcept {
+-                             auto* aPlacement = previousPlacement->getSymbolPlacement(a);
+-                             auto* bPlacement = previousPlacement->getSymbolPlacement(b);
+-                             if (!aPlacement) {
+-                                 // a < b, if 'a' is new and if 'b' was previously hidden.
+-                                 return bPlacement && !bPlacement->placed();
+-                             }
+-                             if (!bPlacement) {
+-                                 // a < b, if 'b' is new and 'a' was previously shown.
+-                                 return aPlacement->placed();
+-                             }
+-                             // a < b, if 'a' was shown and 'b' was hidden.
+-                             return aPlacement->placed() && !bPlacement->placed();
+-                         });
++    if (!previousPlacement || !isTiltedView()) {
++        return symbols;
+     }
++
++    // First the symbols that were shown, then the new ones, then those that were hidden.
++    SymbolInstanceReferences sortedSymbols;
++    SymbolInstanceReferences newSymbols;
++    SymbolInstanceReferences hiddenSymbols;
++    sortedSymbols.reserve(symbols.size());
++    for (const SymbolInstance& symbol : symbols) {
++        const auto* previous = previousPlacement->getSymbolPlacement(symbol);
++        (!previous ? newSymbols : previous->placed() ? sortedSymbols : hiddenSymbols).emplace_back(symbol);
++    }
++    sortedSymbols.insert(sortedSymbols.end(), newSymbols.begin(), newSymbols.end());
++    sortedSymbols.insert(sortedSymbols.end(), hiddenSymbols.begin(), hiddenSymbols.end());
+     return sortedSymbols;
+ }
+ 
+@@ -750,7 +748,7 @@ void Placement::commit() {
+ }
+ 
+ void Placement::updateLayerBuckets(const RenderLayer& layer, const TransformState& state, bool updateOpacities) const {
+-    std::set<uint32_t> seenCrossTileIDs;
++    mln::unordered_set<uint32_t> seenCrossTileIDs;
+     for (const auto& item : layer.getPlacementData()) {
+         if (!item.sortKeyRange || item.sortKeyRange->isFirstRange()) {
+             item.bucket.get().updateVertices(*this, updateOpacities, state, item.tile, seenCrossTileIDs);
+@@ -981,7 +979,7 @@ bool Placement::updateBucketDynamicAttributeData(SymbolBucket& bucket,
+ 
+ void Placement::updateBucketOpacities(SymbolBucket& bucket,
+                                       const TransformState& state,
+-                                      std::set<uint32_t>& seenCrossTileIDs) const {
++                                      mln::unordered_set<uint32_t>& seenCrossTileIDs) const {
+     // Most opacities stay as they are from one placement to the next.
+     SymbolBucket::OpacityAttributeWriter textOpacities(bucket.text.opacityAttributeData());
+     SymbolBucket::OpacityAttributeWriter iconOpacities(bucket.icon.opacityAttributeData());
+@@ -1069,7 +1067,7 @@ void Placement::updateBucketOpacities(SymbolBucket& bucket,
+             bucket.text.hasVisibleSymbols |= !opacityState.isHidden();
+ 
+             style::TextWritingModeType previousOrientation = style::TextWritingModeType::Horizontal;
+-            if (bucket.allowVerticalPlacement) {
++            if (bucket.allowVerticalPlacement && hasCrossTileID) {
+                 auto prevOrientation = placedOrientations.find(symbolInstance.getCrossTileID());
+                 if (prevOrientation != placedOrientations.end()) {
+                     previousOrientation = prevOrientation->second;
+@@ -1077,9 +1075,11 @@ void Placement::updateBucketOpacities(SymbolBucket& bucket,
+                 }
+             }
+ 
+-            auto prevOffset = variableOffsets.find(symbolInstance.getCrossTileID());
+-            if (prevOffset != variableOffsets.end()) {
+-                markUsedJustification(bucket, prevOffset->second.anchor, symbolInstance, previousOrientation);
++            if (variablePlacement && hasCrossTileID) {
++                auto prevOffset = variableOffsets.find(symbolInstance.getCrossTileID());
++                if (prevOffset != variableOffsets.end()) {
++                    markUsedJustification(bucket, prevOffset->second.anchor, symbolInstance, previousOrientation);
++                }
+             }
+         }
+         if (symbolInstance.hasIcon()) {
+@@ -1406,7 +1406,7 @@ public:
+ 
+ private:
+     void placeLayers(const RenderLayerReferences&) override;
+-    void placeSymbolBucket(const BucketPlacementData&, std::set<uint32_t>&) override;
++    void placeSymbolBucket(const BucketPlacementData&, mln::unordered_set<uint32_t>&) override;
+     void collectPlacedSymbolData(bool enable) override { collectData = enable; }
+     const std::vector<PlacedSymbolData>& getPlacedSymbolsData() const override { return placedSymbolsData; }
+ 
+@@ -1428,7 +1428,7 @@ private:
+ 
+     std::unordered_map<uint32_t, bool> locationCache;
+     std::optional<CollisionBoundaries> tileBorders;
+-    std::set<uint32_t> seenCrossTileIDs;
++    mln::unordered_set<uint32_t> seenCrossTileIDs;
+     std::vector<PlacedSymbolData> placedSymbolsData;
+     std::vector<Intersection> intersections;
+     bool populateIntersections = false;
+@@ -1497,7 +1497,7 @@ std::optional<CollisionBoundaries> TilePlacement::getAvoidEdges(const SymbolBuck
+     return std::nullopt;
+ }
+ 
+-void TilePlacement::placeSymbolBucket(const BucketPlacementData& params, std::set<uint32_t>& seen) {
++void TilePlacement::placeSymbolBucket(const BucketPlacementData& params, mln::unordered_set<uint32_t>& seen) {
+     assert(updateParameters);
+     const auto& bucket = static_cast<const SymbolBucket&>(params.bucket.get());
+     const auto& layout = *bucket.layout;
+diff --git a/src/mln/text/placement.hpp b/src/mln/text/placement.hpp
+index 48e295d..881d214 100644
+--- a/src/mln/text/placement.hpp
++++ b/src/mln/text/placement.hpp
+@@ -5,6 +5,7 @@
+ #include <mln/style/transition_options.hpp>
+ #include <mln/text/collision_index.hpp>
+ #include <mln/util/chrono.hpp>
++#include <mln/util/containers.hpp>
+ #include <string>
+ #include <unordered_map>
+ #include <unordered_set>
+@@ -54,13 +55,13 @@ public:
+ 
+     bool placed() const { return text || icon; }
+ 
+-    const bool text;
+-    const bool icon;
++    bool text;
++    bool icon;
+     // skipFade = outside viewport, but within CollisionIndex::viewportPadding
+     // px of the edge Because these symbols aren't onscreen yet, we can skip the
+     // "fade in" animation, and if a subsequent viewport change brings them into
+     // view, they'll be fully visible right away.
+-    const bool skipFade;
++    bool skipFade;
+ };
+ 
+ struct RetainedQueryData {
+@@ -144,9 +145,9 @@ public:
+ 
+ protected:
+     friend SymbolBucket;
+-    virtual void placeSymbolBucket(const BucketPlacementData&, std::set<uint32_t>& seenCrossTileIDs);
++    virtual void placeSymbolBucket(const BucketPlacementData&, mln::unordered_set<uint32_t>& seenCrossTileIDs);
+     JointPlacement placeSymbol(const SymbolInstance& symbolInstance, const PlacementContext&);
+-    void placeLayer(const RenderLayer&, std::set<uint32_t>&);
++    void placeLayer(const RenderLayer&, mln::unordered_set<uint32_t>&);
+     virtual void commit();
+     virtual void newSymbolPlaced(const SymbolInstance&,
+                                  const PlacementContext&,
+@@ -172,7 +173,7 @@ protected:
+ 
+     // Returns `true` if bucket vertices were updated; returns `false` otherwise.
+     bool updateBucketDynamicAttributeData(SymbolBucket&, const TransformState&, const RenderTile& tile) const;
+-    void updateBucketOpacities(SymbolBucket&, const TransformState&, std::set<uint32_t>&) const;
++    void updateBucketOpacities(SymbolBucket&, const TransformState&, mln::unordered_set<uint32_t>&) const;
+     void markUsedJustification(SymbolBucket&,
+                                style::TextVariableAnchorType,
+                                const SymbolInstance&,
+@@ -191,10 +192,10 @@ protected:
+     float placementZoom = 0.0f;
+     float prevZoomAdjustment = 0.0f;
+ 
+-    std::unordered_map<uint32_t, JointPlacement> placements;
+-    std::unordered_map<uint32_t, JointOpacityState> opacities;
+-    std::unordered_map<uint32_t, VariableOffset> variableOffsets;
+-    std::unordered_map<uint32_t, style::TextWritingModeType> placedOrientations;
++    mln::unordered_map<uint32_t, JointPlacement> placements;
++    mln::unordered_map<uint32_t, JointOpacityState> opacities;
++    mln::unordered_map<uint32_t, VariableOffset> variableOffsets;
++    mln::unordered_map<uint32_t, style::TextWritingModeType> placedOrientations;
+ 
+     std::unordered_map<uint32_t, RetainedQueryData> retainedQueryData;
+     CollisionGroups collisionGroups;
+@@ -204,6 +205,7 @@ protected:
+     // Cache being used by placeSymbol()
+     std::vector<ProjectedCollisionBox> textBoxes;
+     std::vector<ProjectedCollisionBox> iconBoxes;
++    std::vector<style::TextVariableAnchorType> variableTextAnchors;
+     // Used for debug purposes.
+     std::unordered_map<const CollisionFeature*, std::vector<ProjectedCollisionBox>> collisionCircles;
+ };
+diff --git a/src/mln/util/grid_index.hpp b/src/mln/util/grid_index.hpp
+index c463e61..e25f8eb 100644
+--- a/src/mln/util/grid_index.hpp
++++ b/src/mln/util/grid_index.hpp
+@@ -4,13 +4,15 @@
+ #include <mapbox/geometry/box.hpp>
+ #include <mln/math/minmax.hpp>
+ 
++#include <algorithm>
+ #include <cassert>
+ #include <cmath>
+ #include <cstddef>
+ #include <cstdint>
+ #include <functional>
++#include <limits>
+ #include <optional>
+-#include <unordered_set>
++#include <utility>
+ #include <vector>
+ 
+ namespace mln {
+@@ -70,8 +72,8 @@ public:
+     std::vector<T> query(const BBox&) const;
+     std::vector<std::pair<T, BBox>> queryWithBoxes(const BBox&) const;
+ 
+-    bool hitTest(const BBox&, std::optional<std::function<bool(const T&)>> predicate = std::nullopt) const;
+-    bool hitTest(const BCircle&, std::optional<std::function<bool(const T&)>> predicate = std::nullopt) const;
++    bool hitTest(const BBox&, const std::optional<std::function<bool(const T&)>>& predicate = std::nullopt) const;
++    bool hitTest(const BCircle&, const std::optional<std::function<bool(const T&)>>& predicate = std::nullopt) const;
+ 
+     bool empty() const;
+ 
+@@ -80,19 +82,54 @@ private:
+     bool completeIntersection(const BBox& queryBBox) const;
+     BBox convertToBox(const BCircle& circle) const;
+ 
+-    void query(const BBox&, std::function<bool(const T&, const BBox&)>) const;
+-    void query(const BCircle&, std::function<bool(const T&, const BBox&)>) const;
++    /// Calls `resultFn` for each element that collides with the shape, until it returns true.
++    template <class Shape, class ResultFn>
++    void query(const Shape&, const BBox& shapeBBox, const ResultFn&) const;
+ 
+     std::size_t convertToXCellCoord(float x) const;
+     std::size_t convertToYCellCoord(float y) const;
+ 
+-    bool boxesCollide(const BBox&, const BBox&) const;
+-    bool circlesCollide(const BCircle&, const BCircle&) const;
+-    bool circleAndBoxCollide(const BCircle&, const BBox&) const;
++    bool collide(const BBox&, const BBox&) const;
++    bool collide(const BCircle&, const BCircle&) const;
++    bool collide(const BCircle&, const BBox&) const;
++    bool collide(const BBox& box, const BCircle& circle) const { return collide(circle, box); }
+ 
+     const float width;
+     const float height;
+ 
++    /// The elements of each cell, as linked lists in one vector. A placement builds a new index several times a second,
++    /// which would otherwise allocate and free a vector for each of its cells.
++    class Cells {
++    public:
++        static constexpr uint32_t none = std::numeric_limits<uint32_t>::max();
++        struct Entry {
++            uint32_t uid;
++            uint32_t next;
++        };
++
++        bool empty() const { return cells.empty(); }
++        void create(std::size_t cellCount, std::size_t entriesPerCell) {
++            cells.resize(cellCount, {none, none});
++            entries.reserve(cellCount * entriesPerCell);
++        }
++        void add(std::size_t cellIndex, uint32_t uid) {
++            auto& [first, last] = cells[cellIndex];
++            const auto index = static_cast<uint32_t>(entries.size());
++            entries.push_back({uid, none});
++            (first == none ? first : entries[last].next) = index;
++            last = index;
++        }
++        /// The cell's first entry, or null. The entries are in the order they were added in.
++        const Entry* first(std::size_t cellIndex) const { return at(cells[cellIndex].first); }
++        const Entry* next(const Entry& entry) const { return at(entry.next); }
++
++    private:
++        const Entry* at(uint32_t index) const { return index == none ? nullptr : &entries[index]; }
++
++        std::vector<std::pair<uint32_t, uint32_t>> cells;
++        std::vector<Entry> entries;
++    };
++
+     std::size_t estimatedElementsPerCell = 0;
+ 
+     const std::size_t xCellCount;
+@@ -103,8 +140,9 @@ private:
+     std::vector<std::pair<T, BBox>> boxElements;
+     std::vector<std::pair<T, BCircle>> circleElements;
+ 
+-    std::vector<std::vector<uint32_t>> boxCells;
+-    std::vector<std::vector<uint32_t>> circleCells;
++    // Created for the first element of their kind
++    Cells boxCells;
++    Cells circleCells;
+ };
+ 
+ template <class T>
+@@ -117,14 +155,13 @@ GridIndex<T>::GridIndex(const float width_, const float height_, const uint32_t
+       yScale(yCellCount / height) {
+     assert(width > 0.0f);
+     assert(height > 0.0f);
+-    boxCells.resize(xCellCount * yCellCount);
+-    circleCells.resize(xCellCount * yCellCount);
+ }
+ 
+ template <class T>
+ void GridIndex<T>::insert(T&& t, const BBox& bbox) {
+     assert(boxElements.size() < std::numeric_limits<uint32_t>::max());
+     const auto uid = static_cast<uint32_t>(boxElements.size());
++    if (boxCells.empty()) boxCells.create(xCellCount * yCellCount, estimatedElementsPerCell);
+ 
+     const auto cx1 = convertToXCellCoord(bbox.min.x);
+     const auto cy1 = convertToYCellCoord(bbox.min.y);
+@@ -133,11 +170,7 @@ void GridIndex<T>::insert(T&& t, const BBox& bbox) {
+ 
+     for (std::size_t x = cx1; x <= cx2; ++x) {
+         for (std::size_t y = cy1; y <= cy2; ++y) {
+-            auto& cell = boxCells[xCellCount * y + x];
+-            if (estimatedElementsPerCell && cell.empty()) {
+-                cell.reserve(estimatedElementsPerCell);
+-            }
+-            cell.push_back(uid);
++            boxCells.add(xCellCount * y + x, uid);
+         }
+     }
+ 
+@@ -148,6 +181,7 @@ template <class T>
+ void GridIndex<T>::insert(T&& t, const BCircle& bcircle) {
+     assert(circleElements.size() < std::numeric_limits<uint32_t>::max());
+     const auto uid = static_cast<uint32_t>(circleElements.size());
++    if (circleCells.empty()) circleCells.create(xCellCount * yCellCount, estimatedElementsPerCell);
+ 
+     const auto cx1 = convertToXCellCoord(bcircle.center.x - bcircle.radius);
+     const auto cy1 = convertToYCellCoord(bcircle.center.y - bcircle.radius);
+@@ -156,11 +190,7 @@ void GridIndex<T>::insert(T&& t, const BCircle& bcircle) {
+ 
+     for (std::size_t x = cx1; x <= cx2; ++x) {
+         for (std::size_t y = cy1; y <= cy2; ++y) {
+-            auto& cell = circleCells[xCellCount * y + x];
+-            if (estimatedElementsPerCell && cell.empty()) {
+-                cell.reserve(estimatedElementsPerCell);
+-            }
+-            cell.push_back(uid);
++            circleCells.add(xCellCount * y + x, uid);
+         }
+     }
+ 
+@@ -170,7 +200,7 @@ void GridIndex<T>::insert(T&& t, const BCircle& bcircle) {
+ template <class T>
+ std::vector<T> GridIndex<T>::query(const BBox& queryBBox) const {
+     std::vector<T> result;
+-    query(queryBBox, [&](const T& t, const BBox&) -> bool {
++    query(queryBBox, queryBBox, [&](const T& t, const BBox&) -> bool {
+         result.push_back(t);
+         return false;
+     });
+@@ -180,7 +210,7 @@ std::vector<T> GridIndex<T>::query(const BBox& queryBBox) const {
+ template <class T>
+ std::vector<std::pair<T, typename GridIndex<T>::BBox>> GridIndex<T>::queryWithBoxes(const BBox& queryBBox) const {
+     std::vector<std::pair<T, BBox>> result;
+-    query(queryBBox, [&](const T& t, const BBox& bbox) -> bool {
++    query(queryBBox, queryBBox, [&](const T& t, const BBox& bbox) -> bool {
+         result.push_back(std::make_pair(t, bbox));
+         return false;
+     });
+@@ -188,9 +218,9 @@ std::vector<std::pair<T, typename GridIndex<T>::BBox>> GridIndex<T>::queryWithBo
+ }
+ 
+ template <class T>
+-bool GridIndex<T>::hitTest(const BBox& queryBBox, std::optional<std::function<bool(const T&)>> predicate) const {
++bool GridIndex<T>::hitTest(const BBox& queryBBox, const std::optional<std::function<bool(const T&)>>& predicate) const {
+     bool hit = false;
+-    query(queryBBox, [&](const T& t, const BBox&) -> bool {
++    query(queryBBox, queryBBox, [&](const T& t, const BBox&) -> bool {
+         if (!predicate || (*predicate)(t)) {
+             hit = true;
+             return true;
+@@ -202,9 +232,10 @@ bool GridIndex<T>::hitTest(const BBox& queryBBox, std::optional<std::function<bo
+ }
+ 
+ template <class T>
+-bool GridIndex<T>::hitTest(const BCircle& queryBCircle, std::optional<std::function<bool(const T&)>> predicate) const {
++bool GridIndex<T>::hitTest(const BCircle& queryBCircle,
++                           const std::optional<std::function<bool(const T&)>>& predicate) const {
+     bool hit = false;
+-    query(queryBCircle, [&](const T& t, const BBox&) -> bool {
++    query(queryBCircle, convertToBox(queryBCircle), [&](const T& t, const BBox&) -> bool {
+         if (!predicate || (*predicate)(t)) {
+             hit = true;
+             return true;
+@@ -232,128 +263,55 @@ typename GridIndex<T>::BBox GridIndex<T>::convertToBox(const BCircle& circle) co
+ }
+ 
+ template <class T>
+-void GridIndex<T>::query(const BBox& queryBBox, std::function<bool(const T&, const BBox&)> resultFn) const {
+-    std::unordered_set<uint32_t> seenBoxes;
+-    std::unordered_set<uint32_t> seenCircles;
+-
+-    if (noIntersection(queryBBox)) {
++template <class Shape, class ResultFn>
++void GridIndex<T>::query(const Shape& shape, const BBox& shapeBBox, const ResultFn& resultFn) const {
++    if (noIntersection(shapeBBox)) {
+         return;
+-    } else if (completeIntersection(queryBBox)) {
+-        for (auto& element : boxElements) {
+-            if (resultFn(element.first, element.second)) {
++    } else if (completeIntersection(shapeBBox)) {
++        for (const auto& [element, bbox] : boxElements) {
++            if (resultFn(element, bbox)) {
+                 return;
+             }
+         }
+-        for (auto& element : circleElements) {
+-            if (resultFn(element.first, convertToBox(element.second))) {
++        for (const auto& [element, bcircle] : circleElements) {
++            if (resultFn(element, convertToBox(bcircle))) {
+                 return;
+             }
+         }
+         return;
+     }
+ 
+-    auto cx1 = convertToXCellCoord(queryBBox.min.x);
+-    auto cy1 = convertToYCellCoord(queryBBox.min.y);
+-    auto cx2 = convertToXCellCoord(queryBBox.max.x);
+-    auto cy2 = convertToYCellCoord(queryBBox.max.y);
+-
+-    std::size_t x;
+-    std::size_t y;
+-    std::size_t cellIndex;
+-    for (x = cx1; x <= cx2; ++x) {
+-        for (y = cy1; y <= cy2; ++y) {
+-            cellIndex = xCellCount * y + x;
+-            // Look up other boxes
+-            for (auto uid : boxCells[cellIndex]) {
+-                if (!seenBoxes.contains(uid)) {
+-                    seenBoxes.insert(uid);
+-
+-                    auto& pair = boxElements.at(uid);
+-                    auto& bbox = pair.second;
+-                    if (boxesCollide(queryBBox, bbox)) {
+-                        if (resultFn(pair.first, bbox)) {
+-                            return;
+-                        }
+-                    }
+-                }
+-            }
+-
+-            // Look up circles
+-            for (auto uid : circleCells[cellIndex]) {
+-                if (!seenCircles.contains(uid)) {
+-                    seenCircles.insert(uid);
+-
+-                    auto& pair = circleElements.at(uid);
+-                    auto& bcircle = pair.second;
+-                    if (circleAndBoxCollide(bcircle, queryBBox)) {
+-                        if (resultFn(pair.first, convertToBox(bcircle))) {
+-                            return;
+-                        }
+-                    }
+-                }
+-            }
+-        }
+-    }
+-}
+-
+-template <class T>
+-void GridIndex<T>::query(const BCircle& queryBCircle, std::function<bool(const T&, const BBox&)> resultFn) const {
+-    std::unordered_set<size_t> seenBoxes;
+-    std::unordered_set<size_t> seenCircles;
++    const auto cx1 = convertToXCellCoord(shapeBBox.min.x);
++    const auto cy1 = convertToYCellCoord(shapeBBox.min.y);
++    const auto cx2 = convertToXCellCoord(shapeBBox.max.x);
++    const auto cy2 = convertToYCellCoord(shapeBBox.max.y);
+ 
+-    BBox queryBBox = convertToBox(queryBCircle);
+-    if (noIntersection(queryBBox)) {
+-        return;
+-    } else if (completeIntersection(queryBBox)) {
+-        for (auto& element : boxElements) {
+-            if (resultFn(element.first, element.second)) {
+-                return;
+-            }
+-        }
+-        for (auto& element : circleElements) {
+-            if (resultFn(element.first, convertToBox(element.second))) {
+-                return;
+-            }
+-        }
+-    }
++    // An element is in all the cells it touches, but must be reported only once: in the first one visited.
++    const auto isFirstVisit = [&](const BBox& bbox, std::size_t x, std::size_t y) {
++        return x == std::max(cx1, convertToXCellCoord(bbox.min.x)) &&
++               y == std::max(cy1, convertToYCellCoord(bbox.min.y));
++    };
+ 
+-    auto cx1 = convertToXCellCoord(queryBCircle.center.x - queryBCircle.radius);
+-    auto cy1 = convertToYCellCoord(queryBCircle.center.y - queryBCircle.radius);
+-    auto cx2 = convertToXCellCoord(queryBCircle.center.x + queryBCircle.radius);
+-    auto cy2 = convertToYCellCoord(queryBCircle.center.y + queryBCircle.radius);
+-
+-    std::size_t x;
+-    std::size_t y;
+-    std::size_t cellIndex;
+-    for (x = cx1; x <= cx2; ++x) {
+-        for (y = cy1; y <= cy2; ++y) {
+-            cellIndex = xCellCount * y + x;
+-            // Look up boxes
+-            for (auto uid : boxCells[cellIndex]) {
+-                if (!seenBoxes.contains(uid)) {
+-                    seenBoxes.insert(uid);
+-
+-                    auto& pair = boxElements.at(uid);
+-                    auto& bbox = pair.second;
+-                    if (circleAndBoxCollide(queryBCircle, bbox)) {
+-                        if (resultFn(pair.first, bbox)) {
+-                            return;
+-                        }
++    for (std::size_t x = cx1; x <= cx2; ++x) {
++        for (std::size_t y = cy1; y <= cy2; ++y) {
++            const std::size_t cellIndex = xCellCount * y + x;
++            if (!boxCells.empty()) {
++                for (auto* entry = boxCells.first(cellIndex); entry; entry = boxCells.next(*entry)) {
++                    const auto& [element, bbox] = boxElements[entry->uid];
++                    if (collide(shape, bbox) && isFirstVisit(bbox, x, y) && resultFn(element, bbox)) {
++                        return;
+                     }
+                 }
+             }
+-
+-            // Look up other circles
+-            for (auto uid : circleCells[cellIndex]) {
+-                if (!seenCircles.contains(uid)) {
+-                    seenCircles.insert(uid);
+-
+-                    auto& pair = circleElements.at(uid);
+-                    auto& bcircle = pair.second;
+-                    if (circlesCollide(queryBCircle, bcircle)) {
+-                        if (resultFn(pair.first, convertToBox(bcircle))) {
+-                            return;
+-                        }
++            if (!circleCells.empty()) {
++                for (auto* entry = circleCells.first(cellIndex); entry; entry = circleCells.next(*entry)) {
++                    const auto& [element, bcircle] = circleElements[entry->uid];
++                    if (!collide(shape, bcircle)) {
++                        continue;
++                    }
++                    const BBox bbox = convertToBox(bcircle);
++                    if (isFirstVisit(bbox, x, y) && resultFn(element, bbox)) {
++                        return;
+                     }
+                 }
+             }
+@@ -372,13 +330,13 @@ std::size_t GridIndex<T>::convertToYCellCoord(const float y) const {
+ }
+ 
+ template <class T>
+-bool GridIndex<T>::boxesCollide(const BBox& first, const BBox& second) const {
++bool GridIndex<T>::collide(const BBox& first, const BBox& second) const {
+     return first.min.x <= second.max.x && first.min.y <= second.max.y && first.max.x >= second.min.x &&
+            first.max.y >= second.min.y;
+ }
+ 
+ template <class T>
+-bool GridIndex<T>::circlesCollide(const BCircle& first, const BCircle& second) const {
++bool GridIndex<T>::collide(const BCircle& first, const BCircle& second) const {
+     auto dx = second.center.x - first.center.x;
+     auto dy = second.center.y - first.center.y;
+     auto bothRadii = first.radius + second.radius;
+@@ -386,7 +344,7 @@ bool GridIndex<T>::circlesCollide(const BCircle& first, const BCircle& second) c
+ }
+ 
+ template <class T>
+-bool GridIndex<T>::circleAndBoxCollide(const BCircle& circle, const BBox& box) const {
++bool GridIndex<T>::collide(const BCircle& circle, const BBox& box) const {
+     auto halfRectWidth = (box.max.x - box.min.x) / 2;
+     auto distX = std::abs(circle.center.x - (box.min.x + halfRectWidth));
+     if (distX > (halfRectWidth + circle.radius)) {
+diff --git a/test/util/grid_index.test.cpp b/test/util/grid_index.test.cpp
+index a58a00c..c752774 100644
+--- a/test/util/grid_index.test.cpp
++++ b/test/util/grid_index.test.cpp
+@@ -2,6 +2,9 @@
+ 
+ #include <mln/test/util.hpp>
+ 
++#include <algorithm>
++#include <random>
++
+ using namespace mln;
+ 
+ TEST(GridIndex, IndexesFeatures) {
+@@ -55,3 +58,102 @@ TEST(GridIndex, IndexesFeaturesOverflow) {
+     grid.insert(0, {{4500, 4500}, {4900, 4900}});
+     EXPECT_EQ(grid.query({{4000, 4000}, {5000, 5000}}), (std::vector<int16_t>{0}));
+ }
++
++TEST(GridIndex, FindsEachElementOnce) {
++    // Elements and queries of all sizes, inside, across and beyond the edges of the grid.
++    using Grid = GridIndex<int16_t>;
++    constexpr float width = 300;
++    constexpr float height = 200;
++    std::mt19937 random(1); // NOLINT(bugprone-random-generator-seed)
++    const auto number = [&](int from, int to) {
++        return static_cast<float>(from + static_cast<int>(random() % static_cast<uint32_t>(to - from)));
++    };
++    const auto randomBox = [&] {
++        const Point<float> min{number(-80, 340), number(-80, 240)};
++        const float size = number(1, 5) * number(1, 30);
++        return Grid::BBox{min, {min.x + size, min.y + number(0, 60)}};
++    };
++    const auto randomCircle = [&] {
++        return Grid::BCircle{{number(-80, 380), number(-80, 280)}, number(1, 40)};
++    };
++    const auto boxesCollide = [](const Grid::BBox& a, const Grid::BBox& b) {
++        return a.min.x <= b.max.x && a.min.y <= b.max.y && a.max.x >= b.min.x && a.max.y >= b.min.y;
++    };
++    const auto circlesCollide = [](const Grid::BCircle& a, const Grid::BCircle& b) {
++        const float dx = a.center.x - b.center.x;
++        const float dy = a.center.y - b.center.y;
++        return (a.radius + b.radius) * (a.radius + b.radius) > dx * dx + dy * dy;
++    };
++    const auto circleAndBoxCollide = [](const Grid::BCircle& circle, const Grid::BBox& box) {
++        const float dx = circle.center.x - std::clamp(circle.center.x, box.min.x, box.max.x);
++        const float dy = circle.center.y - std::clamp(circle.center.y, box.min.y, box.max.y);
++        return dx * dx + dy * dy <= circle.radius * circle.radius;
++    };
++    const auto inGrid = [](const Grid::BBox& box) {
++        return box.max.x >= 0 && box.min.x < width && box.max.y >= 0 && box.min.y < height;
++    };
++    const auto around = [](const Grid::BCircle& circle) {
++        return Grid::BBox{{circle.center.x - circle.radius, circle.center.y - circle.radius},
++                          {circle.center.x + circle.radius, circle.center.y + circle.radius}};
++    };
++
++    Grid grid(width, height, 25);
++    std::vector<std::pair<int16_t, Grid::BBox>> boxes;
++    std::vector<std::pair<int16_t, Grid::BCircle>> circles;
++    for (int16_t i = 0; i < 60; ++i) {
++        if (i % 2) {
++            boxes.emplace_back(i, randomBox());
++            grid.insert(int16_t{i}, boxes.back().second);
++        } else {
++            circles.emplace_back(i, randomCircle());
++            grid.insert(int16_t{i}, circles.back().second);
++        }
++    }
++
++    size_t hits = 0;
++    for (int i = 0; i < 500; ++i) {
++        const auto queryBox = randomBox();
++        std::vector<int16_t> expected;
++        if (inGrid(queryBox)) {
++            const bool everything = queryBox.min.x <= 0 && queryBox.min.y <= 0 && width <= queryBox.max.x &&
++                                    height <= queryBox.max.y;
++            for (const auto& [key, box] : boxes) {
++                if (everything || boxesCollide(queryBox, box)) expected.push_back(key);
++            }
++            for (const auto& [key, circle] : circles) {
++                if (everything || circleAndBoxCollide(circle, queryBox)) expected.push_back(key);
++            }
++        }
++        const auto hitTest = [&](const auto& shape, const std::vector<int16_t>& keys) {
++            for (int16_t key = 0; key < 60; key += 7) {
++                EXPECT_EQ(std::ranges::find(keys, key) != keys.end(),
++                          grid.hitTest(shape, [&](const int16_t& other) { return other == key; }));
++            }
++            return grid.hitTest(shape);
++        };
++        auto found = grid.query(queryBox);
++        std::ranges::sort(found);
++        std::ranges::sort(expected);
++        // Cells at the edge of the grid also hold what is beyond it, so only what is in the same cells is found there.
++        if (queryBox.min.x >= 0 && queryBox.min.y >= 0 && queryBox.max.x < width && queryBox.max.y < height) {
++            EXPECT_EQ(expected, found);
++        }
++        EXPECT_TRUE(std::ranges::adjacent_find(found) == found.end());
++        EXPECT_EQ(!found.empty(), hitTest(queryBox, found));
++        hits += found.size();
++
++        const auto queryCircle = randomCircle();
++        const auto bounds = around(queryCircle);
++        if (bounds.min.x >= 0 && bounds.min.y >= 0 && bounds.max.x < width && bounds.max.y < height) {
++            expected.clear();
++            for (const auto& [key, box] : boxes) {
++                if (circleAndBoxCollide(queryCircle, box)) expected.push_back(key);
++            }
++            for (const auto& [key, circle] : circles) {
++                if (circlesCollide(queryCircle, circle)) expected.push_back(key);
++            }
++            EXPECT_EQ(!expected.empty(), hitTest(queryCircle, expected));
++        }
++    }
++    EXPECT_GT(hits, 300u);
++}

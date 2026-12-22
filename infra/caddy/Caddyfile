@@ -267,6 +267,16 @@ http://:8080 {$OWM_SITE} {
 			not file
 		}
 		header @missingCell Cache-Control "public, max-age=300"
+		# A tap on Download also asks for that region's file layouts. Ordinary list
+		# requests (including older apps) still read the static file.
+		@regionLayout {
+			path /offline/regions.json
+			query layout=*
+		}
+		handle @regionLayout {
+			rewrite * /v1{path}
+			reverse_proxy {$PLACES_UPSTREAM}
+		}
 		# low-emission zones: the Brotli copy build-lez.ts writes (97 instead of 203 kB), if there
 		@zones path /lez.geojson
 		handle @zones {

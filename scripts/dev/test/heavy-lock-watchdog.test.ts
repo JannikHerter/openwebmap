@@ -59,7 +59,11 @@ describe.concurrent.each(modes)("heavy-lock.sh, the watchdog (%s)", (mode) => {
       "only reads and writes",
       "exec 3<>fifo; for i in {1..20}; do printf '%131072s' x >/dev/null; read -t 0.25 -u 3; done; exit 0",
     ],
-    ["only computes", "end=$((SECONDS + 5)); while ((SECONDS < end)); do :; done"],
+    // (a fraction of a core: the limit is 1%, and a whole one slows down the other tests)
+    [
+      "only computes",
+      "exec 3<>fifo; for i in {1..20}; do for j in {1..50000}; do :; done; read -t 0.25 -u 3; done; exit 0",
+    ],
   ])("lets a job run that %s", async (_, job) => {
     const { dir, e, metrics } = setUp(mode);
     spawnSync("mkfifo", [join(dir, "fifo")]);
