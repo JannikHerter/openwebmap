@@ -518,6 +518,14 @@ test("navigation keeps a long turn in its banner and the map buttons above the t
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(0);
+  // The list of turns shares its rows' look with Directions: the arrow beside the text, not above.
+  await page.locator(".nav-steps").click();
+  const steps = page.locator(".nav-steps-dialog");
+  const arrow = await steps.locator("li > .icon").first().boundingBox();
+  const words = await steps.locator("li > div").first().boundingBox();
+  if (!arrow || !words) throw new Error("no turn in Steps");
+  expect(arrow.y + arrow.height).toBeGreaterThan(words.y);
+  expect(await steps.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 
   await page.evaluate(() => localStorage.setItem("owm:language", '"en"'));
   // Start on a phone's width so the map credits are collapsed, leaving room for both zoom buttons.

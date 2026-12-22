@@ -37,6 +37,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { MapControls } from "../ui/MapControls.tsx";
 import { DriveSearch } from "./DriveSearch.tsx";
 import "./drive3d.css";
+import "./steps.css";
 import { driveCamera, turnExtent, useTurnArrow } from "./drive3d.ts";
 import { gpsLost, usablePosition } from "./gps.ts";
 import { positionIcons } from "./positionIcons.ts";
@@ -385,6 +386,80 @@ function SignLine({ sign }: { sign: ManeuverSign }) {
       ))}
       {sign.toward.length ? <span className="toward">{sign.toward.join(" / ")}</span> : null}
     </div>
+  );
+}
+
+/** Keep guidance mounted. The dialog leaves with its button when the turn is no longer live. */
+function NavigationSteps({
+  maneuvers,
+  nextIndex,
+  distanceToNext,
+  eta,
+}: Pick<Route, "maneuvers"> & { nextIndex: number; distanceToNext: number; eta: string }) {
+  const { formatDistance, formatManeuverDistance } = useDistances();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open) ref.current?.showModal();
+  }, [open]);
+  // Like progress.next, fall back to the last maneuver at the end of the shape.
+  const first = nextIndex < 0 ? maneuvers.length - 1 : nextIndex;
+  return (
+    <>
+      <button
+        type="button"
+        className="nav-steps"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        {t("navSteps")}
+      </button>
+      {/* Keep the list out of the banner's live region. Only the next turn is announced. */}
+      {open &&
+        createPortal(
+          <dialog
+            ref={ref}
+            className="nav-steps-dialog"
+            aria-labelledby="nav-steps-title"
+            onClose={() => setOpen(false)}
+          >
+            <header>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("back")}
+                onClick={() => ref.current?.close()}
+              >
+                <Icon name="back" />
+              </button>
+              <h2 id="nav-steps-title">{t("navSteps")}</h2>
+              <strong>{eta}</strong>
+            </header>
+            <ol className="maneuvers">
+              {maneuvers.slice(first).map((m, offset) => {
+                // Valhalla lengths run from a maneuver to the one after it.
+                const previous = offset > 0 ? maneuvers[first + offset - 1] : undefined;
+                return (
+                  <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
+                    <Icon name={maneuverIcon(m.type)} />
+                    <div>
+                      <strong>
+                        {previous
+                          ? formatManeuverDistance(previous.lengthM)
+                          : formatDistance(distanceToNext)}
+                      </strong>
+                      <bdi lang={speechLanguage}>
+                        {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
+                      </bdi>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </dialog>,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -1191,6 +1266,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   }, [arrived]);
 
   const next = progress?.next;
+  const eta = progress ? formatTime(new Date(Date.now() + progress.remainingS * 1000)) : "";
   const destination = waypoints[waypoints.length - 1];
   const limit =
     details && progress && !gps.problem && progress.snap.distanceM <= OFF_ROUTE_M
@@ -1318,6 +1394,15 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           <div className="nav-instruction">
             <Icon name={maneuverIcon(next.type)} size={40} />
             <div>
+              {routeStatus === "ready" && progress && progress.snap.distanceM <= OFF_ROUTE_M ? (
+                <NavigationSteps
+                  key={route.id}
+                  maneuvers={route.maneuvers}
+                  nextIndex={progress.nextIndex}
+                  distanceToNext={progress.distanceToNext}
+                  eta={eta}
+                />
+              ) : null}
               <div className="nav-distance">{formatDistance(progress?.distanceToNext ?? 0)}</div>
               {/* Valhalla's language, English in an Arabic UI: its own direction */}
               <div className="nav-main">
@@ -1378,7 +1463,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       <div className="nav-footer">
         {progress ? (
           <div className="nav-eta">
-            <strong>{formatTime(new Date(Date.now() + progress.remainingS * 1000))}</strong>
+            <strong>{eta}</strong>
             <span>
               {formatDuration(progress.remainingS)} · {formatDistance(progress.remainingM)}
             </span>
