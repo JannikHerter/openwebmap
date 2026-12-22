@@ -182,7 +182,7 @@ private val ATTRIBUTES: Map<String, Map<String, String>> = mapOf(
     "noCash" to mapOf("en" to "No cash", "de" to "Keine Barzahlung", "nl" to "Geen contant geld", "fr" to "Pas d'espèces"),
     "nonSmoking" to mapOf("en" to "Non-smoking", "de" to "Nichtraucher", "nl" to "Rookvrij", "fr" to "Non-fumeur"),
     "toilets" to mapOf("en" to "Toilets", "de" to "Toiletten", "nl" to "Toiletten", "fr" to "Toilettes"),
-    "reservation" to mapOf("en" to "Reservations", "de" to "Reservierung möglich", "nl" to "Reserveren mogelijk", "fr" to "Réservation possible"),
+    "reservation" to mapOf("en" to "Reservations accepted", "de" to "Reservierung möglich", "nl" to "Reserveren mogelijk", "fr" to "Réservation possible"),
     "reservationRecommended" to mapOf("en" to "Reservation recommended", "de" to "Reservierung empfohlen", "nl" to "Reserveren aanbevolen", "fr" to "Réservation conseillée"),
     "reservationRequired" to mapOf("en" to "Reservation required", "de" to "Reservierung nötig", "nl" to "Reserveren verplicht", "fr" to "Réservation obligatoire"),
     "noReservation" to mapOf("en" to "No reservations", "de" to "Keine Reservierung", "nl" to "Niet reserveren", "fr" to "Sans réservation"),
@@ -217,7 +217,7 @@ fun cuisineLabel(cuisine: String?, language: String): String? {
 data class Attribute(val key: String, val icon: String, val label: String)
 
 /** Notable features of a place from its OSM tags, most useful first. */
-fun placeAttributes(tags: Map<String, String>, language: String): List<Attribute> {
+fun placeAttributes(tags: Map<String, String>, language: String, hasReservationLink: Boolean = false): List<Attribute> {
     val out = ArrayList<Attribute>()
     fun add(key: String, icon: String) {
         out += Attribute(key, icon, ATTRIBUTES.getValue(key).getValue(lang(language)))
@@ -241,6 +241,7 @@ fun placeAttributes(tags: Map<String, String>, language: String): List<Attribute
         "recommended" -> add("reservationRecommended", "calendar")
         "yes" -> add("reservation", "calendar")
         "no" -> add("noReservation", "calendar")
+        null -> if (hasReservationLink) add("reservation", "calendar")
     }
     if (tags["internet_access"] in setOf("wlan", "yes", "wifi")) add(if (tags["internet_access:fee"] == "no") "wifiFree" else "wifi", "wifi")
     val cards = yes(tags["payment:credit_cards"]) || yes(tags["payment:debit_cards"]) || yes(tags["payment:contactless"])

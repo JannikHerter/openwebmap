@@ -1997,6 +1997,37 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun restaurantHandsOffToItsReservationFormOnlyOnTap() {
+        launch()
+        val restaurant = Place(
+            "N291364468", "Tattenbach", LngLat(11.5899248, 48.13995), address = "Tattenbachstraße 6, 80538 München",
+            category = "amenity=restaurant", osmType = "node", osmId = 291364468L,
+            tags = mapOf(
+                "website" to "https://www.tattenbach.de/", "cuisine" to "bavarian", "reservation" to "recommended",
+                "website:reservation" to "https://www.tattenbach.de/reservierungen",
+            ),
+        )
+        val model = vm()
+        val sent = mutableListOf<Intent>()
+        IntentStubberRegistry.load { intent ->
+            sent.add(intent)
+            Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+        }
+        try {
+            compose.runOnIdle { model.showPlace(restaurant) }
+            waitForTag("reserveTable")
+            scrollToInSheet("reserveTable").assertTextEquals(app.getString(R.string.reserveTable, "www.tattenbach.de"))
+            saveScreen("restaurant-reservations")
+            assertTrue(sent.isEmpty())
+            tap("reserveTable")
+            assertEquals(Intent.ACTION_VIEW, sent.single().action)
+            assertEquals("https://www.tattenbach.de/reservierungen", sent.single().dataString)
+        } finally {
+            IntentStubberRegistry.reset()
+        }
+    }
+
+    @Test
     fun aRideOnlySharesThePointsThatWereShownAfterChoosingAnApp() {
         val phone = app.container.location as FakeLocation
         runBlocking { phone.moveTo(LngLat(11.5581, 48.1402)) }

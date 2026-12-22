@@ -148,6 +148,7 @@ import org.openwebmap.app.core.place.admission
 import org.openwebmap.app.core.place.cardAddress
 import org.openwebmap.app.core.place.cardPhones
 import org.openwebmap.app.core.place.dialDigits
+import org.openwebmap.app.core.place.reservationUrl
 import org.openwebmap.app.core.text.menuUrl
 import org.openwebmap.app.core.text.servesFood
 import org.openwebmap.app.core.text.AppStrings
@@ -655,7 +656,8 @@ private fun PlacePanel(
             }
         }
         // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
-        PlaceKind(place, language)
+        val reservation = remember(place) { reservationUrl(place) }
+        PlaceKind(place, language, hasReservationLink = reservation != null)
         PlaceActions(vm, place, entry, tour != null, serverUrl)
         // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
         if (tour != null) DesignTourCard(vm, tour)
@@ -719,6 +721,12 @@ private fun PlacePanel(
                 onClick = if (simple) ({ showWeek = !showWeek }) else null,
             )
             if (simple && showWeek) WeekHours(value)
+        }
+        reservation?.let { url ->
+            val label = stringResource(R.string.reserveTable, url.host)
+            DetailRow(R.drawable.ic_calendar, label, label, Modifier.testTag("reserveTable")) {
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toString().toUri())) }
+            }
         }
         for (number in phones.numbers) {
             val formatted = remember(number, locale) { displayPhone(number, locale.country.ifEmpty { "DE" }) }
