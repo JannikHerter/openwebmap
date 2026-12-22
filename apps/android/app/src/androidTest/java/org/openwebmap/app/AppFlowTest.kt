@@ -489,6 +489,44 @@ class AppFlowTest {
     private fun fakeHttp() = app.container.http as FakeHttp
 
     @Test
+    @RecordedOnly("uses a place with a match beyond the three-review preview")
+    fun searchReviewsBySubject() {
+        fakeHttp().reviews = """
+            {"count":4,"average":75,"source":"Mangrove Reviews","license":"CC BY 4.0","reviews":[
+                {"rating":75,"opinion":"Quiet courtyard."},
+                {"rating":50,"nickname":"Café Kim"},
+                {"opinion":"Short queue."},
+                {"rating":100,"opinion":"The café has a terrace.","license":"CC BY-SA 3.0","url":"https://mangrove.reviews/list?signature=terrace"}
+            ]}
+        """.trimIndent()
+        launch()
+        val model = vm()
+        val museum = Place("museum", "Museum", COLOGNE, category = "tourism=museum")
+        compose.runOnIdle { model.showPlace(museum, lookupAddress = false) }
+        waitForTag("reviewSearch")
+        val first = compose.onNodeWithText("Quiet courtyard.")
+        val last = compose.onNodeWithText("The café has a terrace.")
+        val nickname = compose.onNodeWithText("Café Kim", substring = true)
+        first.assertExists()
+        nickname.assertExists()
+        last.assertDoesNotExist()
+        enterText("reviewSearch", "cafe")
+        first.assertDoesNotExist()
+        nickname.assertDoesNotExist()
+        last.assertExists()
+        assertTrue("https://mangrove.reviews/list?signature=terrace" in licenceLinks("CC BY-SA 3.0"))
+        scrollToInSheet("placeReviews")
+        saveScreen("reviews-filtered")
+
+        enterText("reviewSearch", "parking", replace = true)
+        last.assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.noMatchingReviews)).assertExists()
+        tap(hasContentDescription(app.getString(R.string.clearSearch)))
+        first.assertExists()
+        last.assertDoesNotExist()
+    }
+
+    @Test
     fun searchKeepsFocusWhenResultsArriveAndLetsYouClearTheField() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()
@@ -2312,6 +2350,27 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("the zoo and its mapped facilities")
+    fun zooCardOpensAnAccessibleToiletWithoutPromisingFullAccessToTheZoo() {
+        launch()
+        val zoo = Place(
+            "W9393789", "Berlin Zoo", LngLat(13.3392306, 52.5084494), address = "Hardenbergplatz 8, Berlin",
+            category = "tourism=zoo", osmType = "way", osmId = 9393789, tags = mapOf("wheelchair" to "limited"),
+        )
+        val model = vm()
+        compose.runOnIdle { model.showPlace(zoo) }
+        val restroom = app.getString(R.string.accessibleToiletAt, "Elephant House Restroom")
+        waitForText(restroom)
+        compose.onNodeWithText(app.getString(R.string.wheelchairLimited)).assertExists()
+        compose.onNodeWithText(app.getString(R.string.wheelchairYes)).assertDoesNotExist()
+        scrollToInSheet(hasText(app.getString(R.string.accessibleToiletAt, "Kolibri")))
+        saveScreen("place-accessibility")
+        tap(hasText(restroom))
+        waitForText(app.getString(R.string.toiletAccessYes))
+        assertEquals("N690485727", model.ui.value.place?.id)
+    }
+
+    @Test
     fun aStopsCardShowsItsDeparturesAndAPlacesCardWhatIsKnownAboutIt() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()
@@ -2335,6 +2394,7 @@ class AppFlowTest {
         assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
         // The imported review links to this review and its licence, even in a mixed list.
         waitForText(app.getString(R.string.reviewModified))
+        compose.onNodeWithTag("reviewSearch").assertDoesNotExist()
         assertEquals(
             listOf("https://mangrove.reviews/list?signature=import-1", "https://creativecommons.org/licenses/by-sa/3.0/"),
             licenceLinks(app.getString(R.string.reviewModified)),
@@ -2467,6 +2527,15 @@ class AppFlowTest {
         tap("measureDone")
         waitForTag("placePanel")
         assertNull(vm.ui.value.measure)
+    }
+
+    @Test
+    fun terrainAnd3dOpenTheViewerWhileBrowsing() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        tap("layerTerrain")
+        tap("layer3d")
+        waitForTag("terrainViewer")
     }
 
     @Test

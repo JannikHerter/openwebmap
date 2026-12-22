@@ -414,12 +414,13 @@ test("reachable within: switches minutes and plans from the place in the shown m
   });
   await page.goto("/?reach=6.958300,50.941300&name=K%C3%B6lner%20Dom&mode=bicycle&min=15");
   await expect(page.getByRole("heading", { name: "Reachable in 15 min" })).toBeVisible();
-  await expect.poll(() => isochrones).toContain(200);
+  // Both calculations can outlast Playwright's 5 s default. The app allows 15 s per request.
+  await expect.poll(() => isochrones, { timeout: 20_000 }).toContain(200);
   await expect(page.locator(".reach .status")).toBeHidden({ timeout: 20_000 });
   await page.getByRole("button", { name: "30 min" }).click();
   await expect(page.getByRole("heading", { name: "Reachable in 30 min" })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("min")).toBe("30");
-  await expect.poll(() => isochrones.length).toBeGreaterThan(1);
+  await expect.poll(() => isochrones.length, { timeout: 20_000 }).toBeGreaterThan(1);
   expect(isochrones.every((s) => s === 200)).toBe(true);
 
   await page.getByRole("button", { name: "Directions from here" }).click();
@@ -563,13 +564,17 @@ test("the settings show the Android app version and link to that exact APK", asy
   );
 });
 
-test("the settings keep the Android download when no release is known", async ({ page }) => {
+test("the Android download fits narrow settings when no release is known", async ({ page }) => {
+  await page.setViewportSize({ width: 280, height: 480 });
+  await page.addInitScript(() => localStorage.setItem("owm:language", '"fr"'));
   await page.route("**/api/places/v1/android/release", (route) => route.fulfill({ status: 404 }));
   await page.goto("/");
-  await page.getByRole("button", { name: "Settings" }).click();
-  const link = page.getByRole("link", { name: "Download the app (APK)" });
+  await page.getByRole("button", { name: "Paramètres" }).click();
+  const link = page.getByRole("link", { name: "Télécharger l'application (APK)" });
   await link.scrollIntoViewIfNeeded();
   await expect(link).toBeVisible();
+  const panel = page.locator(".settings-panel");
+  expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
   const href = await link.getAttribute("href");
   expect(href).toBe("/api/places/v1/android/latest");
   // the places service sends the browser on to the APK (or GitHub's releases page)
@@ -1546,6 +1551,7 @@ const FRA = {
 };
 
 test("an airport is found by its code and lists its terminals (intercepted)", async ({ page }) => {
+  await page.route("**/api/search/brand?*", (route) => route.fulfill({ json: { features: [] } }));
   await page.route("**/api/search/api?*", (route) => {
     const aerodromes = new URL(route.request().url()).searchParams.get("osm_tag");
     const city = {
@@ -1571,11 +1577,15 @@ test("an airport is found by its code and lists its terminals (intercepted)", as
       ]),
     });
   });
+  await page.clock.install({ time: new Date("2026-03-10T12:00:00Z") });
   await page.goto("/");
+  // Hold the 1.2 s deadline for optional results while Playwright delivers the airport.
+  await page.clock.pauseAt(new Date("2026-03-10T12:02:00Z"));
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("FRA");
   const options = page.getByRole("option");
   await expect(options.first()).toContainText("Frankfurt Airport");
   await expect(options.nth(1)).toContainText("Frankfurt am Main");
+  await page.clock.resume();
   await options.first().click();
   const card = page.locator(".place-card");
   await expect(card.getByRole("heading", { name: "Frankfurt Airport" })).toBeVisible();
@@ -2094,9 +2104,15 @@ test("place card shows open reviews, the description and travel guide as plain t
             nickname: "Ann",
             date: "2026-05-01T00:00:00Z",
           },
-          { rating: 75, license: "CC BY 4.0" },
+          { rating: 75, nickname: "Café", license: "CC BY 4.0" },
+          { opinion: "Short queue.", license: "CC BY-SA 4.0" },
+          {
+            opinion: "The café has a terrace.",
+            license: "CC BY 4.0",
+            url: "https://mangrove.reviews/list?signature=terrace",
+          },
         ],
-        count: 2,
+        count: 4,
         average: 75,
         source: "Mangrove Reviews",
         license: "CC BY-SA 4.0, CC BY 4.0",
@@ -2158,6 +2174,27 @@ test("place card shows open reviews, the description and travel guide as plain t
   );
   // screen readers read it as German
   await expect(about.locator('[lang="de"]')).toHaveText(/^Der Kölner Dom/);
+
+  // The fourth review matches, the nickname in the preview doesn't.
+  const search = reviews.getByRole("searchbox", { name: "Search reviews (3)" });
+  await expect(reviews).not.toContainText("terrace");
+  await search.fill("cafe");
+  await expect(reviews.getByRole("listitem")).toHaveCount(1);
+  await expect(first).toContainText("The café has a terrace.");
+  await expect(first.getByRole("link", { name: /Mangrove Reviews/ })).toHaveAttribute(
+    "href",
+    "https://mangrove.reviews/list?signature=terrace",
+  );
+  await expect(first.getByRole("link", { name: "CC BY 4.0" })).toBeVisible();
+  if (process.env.OWM_SHOTS)
+    await reviews.screenshot({
+      path: `${process.env.OWM_SHOTS}/reviews-${test.info().project.name}.png`,
+    });
+  await search.fill("parking");
+  await expect(reviews.getByRole("status")).toHaveText("No matching reviews.");
+  await search.clear();
+  await expect(reviews.getByRole("listitem")).toHaveCount(3);
+  await expect(first).toContainText("<b>Lovely</b> beer");
 });
 
 test("place card asks for photos by the place's name and shows where they come from", async ({

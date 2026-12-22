@@ -181,7 +181,6 @@ private val ATTRIBUTES: Map<String, Map<String, String>> = mapOf(
     "cashOnly" to mapOf("en" to "Cash only", "de" to "Nur Barzahlung", "nl" to "Alleen contant", "fr" to "Espèces uniquement"),
     "noCash" to mapOf("en" to "No cash", "de" to "Keine Barzahlung", "nl" to "Geen contant geld", "fr" to "Pas d'espèces"),
     "nonSmoking" to mapOf("en" to "Non-smoking", "de" to "Nichtraucher", "nl" to "Rookvrij", "fr" to "Non-fumeur"),
-    "accessibleToilet" to mapOf("en" to "Accessible toilet", "de" to "Rollstuhlgerechtes WC", "nl" to "Aangepast toilet", "fr" to "Toilettes accessibles"),
     "toilets" to mapOf("en" to "Toilets", "de" to "Toiletten", "nl" to "Toiletten", "fr" to "Toilettes"),
     "reservation" to mapOf("en" to "Reservations", "de" to "Reservierung möglich", "nl" to "Reserveren mogelijk", "fr" to "Réservation possible"),
     "reservationRecommended" to mapOf("en" to "Reservation recommended", "de" to "Reservierung empfohlen", "nl" to "Reserveren aanbevolen", "fr" to "Réservation conseillée"),
@@ -252,7 +251,6 @@ fun placeAttributes(tags: Map<String, String>, language: String): List<Attribute
         add("cashOnly", "card")
     }
     if (tags["smoking"] == "no") add("nonSmoking", "info")
-    if (yes(tags["toilets:wheelchair"])) add("accessibleToilet", "wheelchair")
     return out
 }
 

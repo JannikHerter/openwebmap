@@ -677,6 +677,8 @@
     <!-- The source of a place's text in another language than the UI's: "Wikipedia (in German)" -->
     <string name="sourceInLanguage">%1$s (in %2$s)</string>
     <string name="reviews">Reviews</string>
+    <string name="searchReviews">Search reviews (%1$d)</string>
+    <string name="noMatchingReviews">No matching reviews.</string>
     <string name="writeReview">Write a review</string>
     <string name="reviewThanks">Thanks – your review is published.</string>
     <string name="reviewModified">Edited for display</string>
@@ -739,6 +741,14 @@
     <string name="editOsm">Improve this place on OpenStreetMap</string>
     <string name="addPhoto">Add a photo on MapComplete</string>
     <string name="features">Features</string>
+    <string name="accessibility">Accessibility</string>
+    <string name="wheelchairYes">Wheelchair accessible</string>
+    <string name="wheelchairLimited">Limited wheelchair access</string>
+    <string name="wheelchairNo">No wheelchair access</string>
+    <string name="toiletAccessYes">Wheelchair-accessible toilet</string>
+    <string name="toiletAccessLimited">Limited wheelchair access to toilets</string>
+    <string name="toiletAccessNo">No wheelchair-accessible toilet</string>
+    <string name="accessibleToiletAt">Accessible toilet at %1$s</string>
     <string name="reportPlaceholder">e.g. \"The café closed in 2026\" or \"The path continues to the river\"</string>
     <string name="surfacePaved">Paved</string>
     <string name="surfaceCompacted">Gravel / compacted</string>
