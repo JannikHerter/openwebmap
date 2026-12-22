@@ -100,8 +100,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -607,6 +610,62 @@ class AppFlowTest {
         val onCard = hasAnyAncestor(hasTestTag("placePanel"))
         compose.onNode(hasText("Berlin Zoo") and onCard).assertIsDisplayed()
         compose.onNode(hasText("Zoo Berlin") and onCard).assertIsDisplayed()
+    }
+
+    @Test
+    @RecordedOnly("holds the search reply until the finger is on a downloaded result")
+    fun aDownloadedPlaceCanBeChosenAsTheServerReplies() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val dir = File(app.cacheDir, "region-search").apply { mkdirs() }
+        val region = OfflineRegion("tuebingen", "Tübingen", listOf(9.0, 48.5, 9.1, 48.6), 5, 7, "1")
+        val index = File(dir, "${region.files}.search.sqlite")
+        instrumentation.context.assets.open("fixtures/offline/tuebingen-mitte.search.sqlite").use { input ->
+            index.outputStream().use { input.copyTo(it) }
+        }
+        File(dir, "${region.files}.pmtiles").writeText("map!!")
+        File(dir, "${region.files}.routing.tar").writeText("routing")
+        File(dir, "installed.json").writeText(encodeRegions(listOf(region.copy(searchBytes = index.length(), searchFormat = 2))))
+
+        val reply = CompletableDeferred<Unit>()
+        val recorded = fakeHttp()
+        val server = object : Http by recorded {
+            override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
+                if (path != "/api/search/api") return recorded.get(path, query)
+                // Keep the gate even if the device takes longer than the search timeout to draw.
+                withContext(NonCancellable) { reply.await() }
+                return HttpResponse(200, """{"type":"FeatureCollection","features":[]}""")
+            }
+        }
+        instrumentation.runOnMainSync {
+            app.containerOverride = AppContainer(app, server, FakeLocation(LngLat(9.0536, 48.5203)), onlineOverride = true, offlineDirOverride = dir)
+        }
+        try {
+            launch()
+            compose.onNodeWithTag("searchBar").performClick()
+            enterText("searchField", "Stiftskirche")
+            waitForText(app.getString(R.string.searchRegionsPending))
+            compose.onNodeWithText(app.getString(R.string.noResults)).assertDoesNotExist()
+            // a letter deleted and typed again: the rows never go
+            val model = vm()
+            instrumentation.runOnMainSync {
+                for (text in listOf("Stiftskirch", "Stiftskirche")) {
+                    model.onQueryChange(text)
+                    assertEquals(text, model.regionSuggestions.preview.value?.key?.text)
+                }
+            }
+            val rows = checkNotNull(model.regionSuggestions.preview.value)
+            assertEquals("W29274390", rows.places.first().id)
+            val row = scrollToInSheet(hasText(rows.places.first().name))
+            saveScreen("search-regions")
+            row.performTouchInput { down(center) }
+            reply.complete(Unit)
+            compose.waitUntil("the reply is waiting for the touch to end", 10_000) { rows.touched.subscriptionCount.value > 0 }
+            row.performTouchInput { up() }
+            waitForTag("placePanel")
+            assertEquals("W29274390", vm().ui.value.place?.id)
+        } finally {
+            reply.complete(Unit)
+        }
     }
 
     @Test
@@ -3447,6 +3506,11 @@ class AppFlowTest {
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.regionWifiOnly }
         assertFalse(org.openwebmap.app.data.Settings(app).prefs.value.regionWifiOnly)
         saveScreen("offline-downloads")
+        tap("regionUpdates")
+        compose.waitUntil(5_000) { app.container.settings.prefs.value.autoUpdateRegions }
+        saveScreen("offline-region-updates")
+        tap("regionUpdates")
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.autoUpdateRegions }
         // offline mode: kept, and said on the map (here: no region is on the phone)
         assertEquals(0, shown("offlineBadge"))
         tap(hasText(app.getString(R.string.offlineMode)))

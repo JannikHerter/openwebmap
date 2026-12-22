@@ -13,6 +13,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +73,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -94,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
 import java.util.Locale
@@ -227,9 +232,9 @@ fun StatusRow(text: String, loading: Boolean = false, onRetry: (() -> Unit)? = n
 
 /** Results that came from the phone's downloaded regions, not from the server. */
 @Composable
-private fun OfflineHint() {
+private fun OfflineHint(searchingOnline: Boolean = false) {
     Text(
-        stringResource(R.string.searchOfflineHint),
+        stringResource(if (searchingOnline) R.string.searchRegionsPending else R.string.searchOfflineHint),
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("searchOfflineHint"),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -374,6 +379,22 @@ private fun SearchField(vm: AppViewModel, query: String, target: SearchTarget, n
 @Composable
 private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?) {
     val locale = Locale.forLanguageTag(vm.strings.locale)
+    val preview by vm.regionSuggestions.preview.collectAsStateWithLifecycle()
+    val downloaded = preview?.takeIf { it.key.text == ui.query && ui.searchLoad == Load.LOADING && ui.results.isEmpty() }
+    val holdRows = if (downloaded == null) Modifier else Modifier.pointerInput(downloaded.touched) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            downloaded.touched.value = true
+            try {
+                // Observe without consuming. The row handles the click before the final pass.
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                downloaded.touched.value = false
+            }
+        }
+    }
     val intent = remember(ui.query, ui.searchTarget) {
         if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query).intent else null
     }
@@ -399,7 +420,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
             if (!list.canScrollBackward) list.requestScrollToItem(0)
             onDispose {}
         }
-        LazyColumn(Modifier.fillMaxWidth().testTag("searchResults"), state = list) {
+        LazyColumn(Modifier.fillMaxWidth().testTag("searchResults").then(holdRows), state = list) {
             if (ui.query.isBlank()) {
                 if (ui.searchTarget == SearchTarget.FROM) {
                     item {
@@ -457,6 +478,18 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                             testTag = "searchCategory",
                         )
                     }
+                }
+                if (downloaded != null) {
+                    item(key = "regionHint") { OfflineHint(searchingOnline = true) }
+                    items(downloaded.places, key = { "region-${it.id}" }) { place ->
+                        PlaceRow(
+                            place,
+                            placeIcon(place),
+                            onClick = { if (vm.regionSuggestions.canChoose(downloaded)) choose(place) },
+                            trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
+                        )
+                    }
+                    return@LazyColumn
                 }
                 when {
                     ui.searchLoad == Load.ERROR -> item {

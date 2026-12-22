@@ -73,6 +73,11 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         )
         SwitchRow(stringResource(R.string.offlineMode), prefs.offline, hint = stringResource(R.string.offlineModeHint)) { vm.setOfflineMode(it) }
 
+        SwitchRow(
+            stringResource(R.string.regionUpdates), prefs.autoUpdateRegions, Modifier.testTag("regionUpdates"),
+            hint = stringResource(R.string.regionUpdatesHint), onChange = vm::setRegionUpdates,
+        )
+
         // A download can be tapped far down the list. Show the reason it stopped beside the switch.
         val controls = remember { BringIntoViewRequester() }
         val scope = rememberCoroutineScope()

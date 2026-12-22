@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
     private var askedForNotifications = false
 
     private val offline get() = (application as OwmApp).container.offline
-    private fun isDownloading(download: OfflineDownload?) = download != null && download.problem == null
+    private fun isDownloading(download: OfflineDownload?) = download?.showsNotification == true
 
     /** Whether a region is downloading (the service shows it in a notification). */
     private fun downloading() = offline.download.map(::isDownloading).distinctUntilChanged()
