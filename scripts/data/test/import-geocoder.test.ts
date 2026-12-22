@@ -56,13 +56,14 @@ beforeAll(async () => {
 });
 afterAll(() => new Promise<void>((r) => server.close(() => r())));
 
-/** The dumps regions.sh lists ("europe/luxemburg" → "luxemburg"): the script wants each one. */
-const PHOTON_DUMPS = [
-  ...(
-    /^PHOTON_COUNTRIES=\(([^)]*)\)/m.exec(readFileSync(join(SCRIPTS, "regions.sh"), "utf8"))?.[1] ??
-    ""
-  ).matchAll(/"[^"]*\/([^"/]+)"/g),
-].map((m) => m[1]);
+const candidate = {
+  build: "new",
+  docs: 100,
+  housenumbers: 100,
+  country_codes: ["de", "ch", "li"],
+  country_docs: [80, 10, 10],
+  country_housenumbers: [80, 10, 10],
+};
 
 const stub = (path: string, body: string) => {
   writeFileSync(path, `#!/bin/sh\n${body}`);
@@ -73,11 +74,17 @@ beforeEach(() => {
   rejectNew = false;
   root = mkdtempSync(join(tmpdir(), "owm-import-geocoder-"));
   mkdirSync(join(root, "scripts/data"), { recursive: true });
-  for (const f of ["import-geocoder.sh", "regions.sh"]) {
+  for (const f of ["import-geocoder.sh", "check-search-index.py"]) {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   }
+  // Two files cover three countries. A successful download can still miss Liechtenstein.
+  writeFileSync(
+    join(root, "scripts/data/regions.sh"),
+    "PHOTON_COUNTRIES=(europe/germany europe/switzerland-liechtenstein)\nOVERTURE_COUNTRIES=(DE CH LI)\n",
+  );
   mkdirSync(join(root, "data/photon"), { recursive: true });
-  for (const c of PHOTON_DUMPS) writeFileSync(join(root, `data/photon/${c}.jsonl.zst`), "");
+  for (const c of ["germany", "switzerland-liechtenstein"])
+    writeFileSync(join(root, `data/photon/${c}.jsonl.zst`), "");
   // the live index: format 1, served by the image that reads format 1
   mkdirSync(join(G(), "index"), { recursive: true });
   writeFileSync(
@@ -114,7 +121,8 @@ case "$1" in
         geo=$(echo "$*" | sed -n 's/.* -v \\([^ ]*\\):\\/data .*/\\1/p')
         format=$(resolve "\${STUB_IMAGE:-openwebmap/geocoder:local}" | sed 's/sha256:v//')
         mkdir -p "$geo/new"
-        printf '{\\n  "version": %s,\\n  "docs": 100,\\n  "build": "new"\\n}\\n' "$format" >"$geo/new/meta.json" ;;
+        # Insert the version just after the opening brace.
+        printf '{"version": %s, %s\\n' "$format" "\${STUB_META#?}" >"$geo/new/meta.json" ;;
       *) echo '{"features":[{"type":"Feature"}]}' ;;
     esac ;;
 esac
@@ -153,6 +161,7 @@ function importGeocoder(env: Record<string, string> = {}): Promise<{ code: numbe
           COMPOSE: join(root, "compose"),
           GEOCODER_URL: `http://127.0.0.1:${port}`,
           HEALTH_TIMEOUT: "0",
+          STUB_META: JSON.stringify(candidate),
           ...env,
         },
         timeout: 30_000,
@@ -164,6 +173,46 @@ function importGeocoder(env: Record<string, string> = {}): Promise<{ code: numbe
 }
 
 describe("import-geocoder.sh", () => {
+  it("requires every country even with a growing total and shrink allowed", async () => {
+    const r = await importGeocoder({
+      GEOCODER_ALLOW_SHRINK: "1",
+      STUB_META: JSON.stringify({ docs: 110, country_codes: ["de", "ch"] }),
+    });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("no documents for li");
+    expect(build("index")).toBe("old");
+  });
+
+  it("checks each country's documents and houses by code before staging", async () => {
+    // The builder assigns codes in document order, which can change between builds.
+    const live = {
+      ...candidate,
+      build: "old",
+      country_codes: ["li", "de", "ch"],
+      country_docs: [10, 80, 10],
+      country_housenumbers: [10, 80, 10],
+    };
+    writeFileSync(join(G(), "index/meta.json"), JSON.stringify(live));
+    const stage = (changes: Partial<typeof candidate>) =>
+      importGeocoder({
+        GEOCODER_STAGE: "1",
+        STUB_META: JSON.stringify({ ...candidate, ...changes }),
+      });
+    const failures: [Partial<typeof candidate>, string][] = [
+      [{ country_docs: [82, 10, 8] }, "li has 8 documents"],
+      [{ country_housenumbers: [82, 10, 8] }, "li has 8 house numbers"],
+    ];
+    for (const [changes, error] of failures) {
+      const r = await stage(changes);
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain(error);
+      expect(build("index.next")).toBeUndefined();
+    }
+    const ok = await stage({ country_docs: [81, 10, 9], country_housenumbers: [81, 10, 9] });
+    expect(ok.code, ok.out).toBe(0);
+    expect(build("index.next")).toBe("new");
+  });
+
   it("swaps the new index in and recreates the geocoder on the new image", async () => {
     const r = await importGeocoder();
     expect(r.code, r.out).toBe(0);

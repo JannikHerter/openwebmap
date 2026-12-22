@@ -280,6 +280,7 @@
     <string name="serverSaved">Server gespeichert.</string>
     <string name="settings">Einstellungen</string>
     <string name="share">Teilen</string>
+    <string name="navigationNorthUp">Norden immer oben</string>
     <string name="simulation">Simulierte Fahrt</string>
     <string name="simulationHint">Die Navigation fährt die Route von selbst ab, ohne GPS: zum Ausprobieren am Schreibtisch.</string>
     <string name="skyClear">klar</string>
@@ -464,11 +465,17 @@
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyPetrol">≈ %1$s l Benzin · %2$s kg CO₂</string>
+    <string name="energyDiesel">≈ %1$s l Diesel · %2$s kg CO₂</string>
+    <string name="energyHybrid">≈ %1$s l Benzin (Hybrid) · %2$s kg CO₂</string>
+    <string name="carEngine">Antrieb: %1$s</string>
+    <string name="enginePetrol">Benzin</string>
+    <string name="engineDiesel">Diesel</string>
+    <string name="engineHybrid">Benzin-Hybrid</string>
+    <string name="engineElectric">Elektro</string>
     <string name="optimizeStops">Stopps optimieren</string>
     <string name="optimizing">Wird optimiert …</string>
     <string name="optimizeFailed">Die Stopps konnten nicht optimiert werden.</string>
     <string name="evRange">Elektroauto: Reichweite (km)</string>
-    <string name="evRangeNone">kein E-Auto</string>
     <string name="evStops">Ladestopps</string>
     <string name="evNeedsCharging">Länger als die Reichweite</string>
     <string name="evStopsN">Ladestopps: %1$s</string>
@@ -556,6 +563,10 @@
     <string name="chargingAdHoc">Ohne Vertrag</string>
     <string name="chargingPerSession">%1$s pro Ladevorgang</string>
     <string name="chargingChecked">abgerufen %1$s</string>
+    <string name="poolBusyness">Auslastung des Bads</string>
+    <string name="poolLevel">Stufe %1$d von 4 · Sensorzählung %2$d</string>
+    <string name="poolUsual">Übliche Anzahl pro Stunde</string>
+    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Sensoren können Personen mehrfach zählen, auch außerhalb der öffentlichen Badezeiten.</string>
     <string name="parkingLive">Freie Plätze jetzt</string>
     <string name="parkingFreeOneOf">1 von %1$s Plätzen frei</string>
     <string name="parkingFreeOf">%1$s von %2$s Plätzen frei</string>
@@ -1035,4 +1046,14 @@
     <string name="updateCheckHint">Fragt %1$s etwa einmal am Tag, ob es eine neuere Version gibt</string>
     <string name="updateInstall">Auf %1$s aktualisieren</string>
     <string name="updateInstallReady">%1$s installieren</string>
+    <string name="offlinePickArea">Gebiet auswählen</string>
+    <string name="offlineBoxName">Gebiet · %1$.3f°, %2$.3f°</string>
+    <string name="offlineBoxHint">Verschiebe die Karte unter dem Rahmen. Die Größe ändert sich in ganzen Rasterzellen.</string>
+    <string name="offlineBoxWidth">Breite · %1$d km</string>
+    <string name="offlineBoxHeight">Höhe · %1$d km</string>
+    <string name="offlineBoxIncludes">Karte, Navigation und Routen mit Auto, Rad und zu Fuß im Gebiet. Keine Offline-Suche, zusätzlichen Orte, ÖPNV- oder Live-Verkehrsdaten.</string>
+    <string name="offlineBoxCost">Bis zu %1$s Download\n%2$s auf dem Gerät</string>
+    <string name="offlineBoxUnavailable">Gebiet nicht verfügbar. Prüfe die Verbindung oder verschiebe den Rahmen.</string>
+    <string name="offlineBoxSaved">Dieses Gebiet ist bereits auf dem Gerät.</string>
+    <string name="offlineBoxStored">%1$s · Karte und Routen, ohne Suche</string>
 </resources>

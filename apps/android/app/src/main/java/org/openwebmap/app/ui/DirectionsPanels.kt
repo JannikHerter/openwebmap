@@ -123,6 +123,7 @@ import org.openwebmap.app.core.api.missedStop
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
+import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.WalkType
@@ -344,7 +345,11 @@ private fun activeOptions(prefs: Prefs): Int {
         ).count { it }
     }
     return when (prefs.mode) {
-        TravelMode.CAR -> listOf(o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways, o.vehicle == Vehicle.CAR && o.electric, o.vehicle.supportsEco && o.eco)
+        TravelMode.CAR -> listOf(
+            o.vehicle != Vehicle.CAR, o.avoidTolls, o.avoidHighways,
+            o.vehicle == Vehicle.CAR && (o.electric || prefs.carFuel != CarFuel.PETROL),
+            o.vehicle.supportsEco && o.eco,
+        )
         TravelMode.BIKE -> listOf(o.bikeType != BikeType.CITY)
         TravelMode.WALK -> listOf(prefs.wheelchair, !prefs.wheelchair && o.walkType == WalkType.HIKE)
     }.count { it } + listOf(o.avoidFerries, prefs.routing.routeSpeed(prefs.mode) != null).count { it }
@@ -603,6 +608,13 @@ internal val BikeType.label: Int
         BikeType.EBIKE -> R.string.bikeEbike
     }
 
+private val CarFuel.label: Int
+    get() = when (this) {
+        CarFuel.PETROL -> R.string.enginePetrol
+        CarFuel.DIESEL -> R.string.engineDiesel
+        CarFuel.HYBRID -> R.string.engineHybrid
+    }
+
 /** A number of the options being typed in: a truck's height or weight, an electric car's range. */
 private enum class OptionField { HEIGHT, WEIGHT, EV_RANGE, SPEED }
 
@@ -640,10 +652,19 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                 FilterChip(o.avoidTolls, { vm.setOptions(o.copy(avoidTolls = !o.avoidTolls)) }, { Text(stringResource(R.string.avoidTolls)) })
                 FilterChip(o.avoidHighways, { vm.setOptions(o.copy(avoidHighways = !o.avoidHighways)) }, { Text(stringResource(R.string.avoidHighways)) })
                 if (o.vehicle == Vehicle.CAR) {
-                    FilterChip(
-                        o.electric,
+                    val engine = stringResource(if (o.electric) R.string.engineElectric else prefs.carFuel.label)
+                    ChoiceChip<CarFuel?>(
+                        stringResource(R.string.carEngine, engine),
+                        o.electric || prefs.carFuel != CarFuel.PETROL,
+                        CarFuel.entries.map { it to stringResource(it.label) } + (null to stringResource(R.string.engineElectric)),
+                        "carEngine",
+                    ) { fuel ->
+                        if (fuel == null) editing = OptionField.EV_RANGE else vm.setCarFuel(fuel)
+                    }
+                    if (o.electric) FilterChip(
+                        true,
                         { editing = OptionField.EV_RANGE },
-                        { Text(if (o.electric) "${stringResource(R.string.evRange)}: ${o.evRangeKm}" else "${stringResource(R.string.evRange)}: ${stringResource(R.string.evRangeNone)}") },
+                        { Text("${stringResource(R.string.evRange)}: ${o.evRangeKm}") },
                         Modifier.testTag("evRange"),
                         leadingIcon = { OwmIcon(R.drawable.ic_charging, null, size = 16.dp) },
                     )
@@ -712,11 +733,14 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
         OptionField.EV_RANGE -> NumberDialog(
             title = stringResource(R.string.evRange),
             initial = if (o.electric) o.evRangeKm.toString() else "",
-            placeholder = stringResource(R.string.evRangeNone),
-            // empty or under 50 km: not electric (as the web app's field)
-            parse = { t -> if (t.isBlank()) 0.0 else t.trim().toIntOrNull()?.takeIf { it >= 0 }?.toDouble() },
+            hint = "50–1000",
+            // Clearing an existing range restores the last fuel. A new EV needs a range.
+            parse = { t ->
+                if (o.electric && t.isBlank()) 0.0
+                else t.trim().toIntOrNull()?.takeIf { it in 50..1000 }?.toDouble()
+            },
             onDismiss = { editing = null },
-        ) { v -> vm.setOptions(o.copy(evRangeKm = if (v >= 50) v.toInt().coerceAtMost(1000) else 0)) }
+        ) { v -> vm.setOptions(o.copy(evRangeKm = v.toInt())) }
         else -> {
             val height = editing == OptionField.HEIGHT
             NumberDialog(
@@ -787,14 +811,19 @@ private fun NumberDialog(title: String, initial: String, parse: (String) -> Doub
 
 /** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19 kWh" for the selected car route (web: EvStops.tsx `EnergyLine`). */
 @Composable
-private fun EnergyLine(route: Route, electric: Boolean, locale: Locale) {
-    val e = energyEstimate(route.maneuvers, electric)
+private fun EnergyLine(route: Route, electric: Boolean, fuel: CarFuel, locale: Locale) {
+    val e = energyEstimate(route.maneuvers, electric, fuel)
     if (e.amount <= 0) return
+    val label = when (fuel) {
+        CarFuel.PETROL -> R.string.energyPetrol
+        CarFuel.DIESEL -> R.string.energyDiesel
+        CarFuel.HYBRID -> R.string.energyHybrid
+    }
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("energyLine"), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(R.drawable.ic_eco, null, size = 16.dp)
         Text(
             if (electric) stringResource(R.string.energyKwh, Math.round(e.amount).toString())
-            else stringResource(R.string.energyPetrol, String.format(locale, "%.1f", e.amount), Math.round(e.co2Kg ?: 0.0).toString()),
+            else stringResource(label, String.format(locale, "%.1f", e.amount), Math.round(e.co2Kg ?: 0.0).toString()),
             Modifier.padding(start = 6.dp),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1033,7 +1062,9 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         }
         ui.route?.let { route ->
             val o = prefs.routing
-            if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) EnergyLine(route, o.electric, locale)
+            if (route.mode == TravelMode.CAR && o.vehicle != Vehicle.TRUCK) {
+                EnergyLine(route, o.electric, if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL, locale)
+            }
             ui.ev?.takeIf { it.route === route }?.let { EvStops(vm, it, ui.via.size, o.evRangeKm, strings, locale) }
             MissedStopLine(
                 route,

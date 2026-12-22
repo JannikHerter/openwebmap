@@ -91,6 +91,10 @@ class FakeHttp(private val context: Context) : Http {
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
+            path == "/api/search/api" && q == "berlin zoo" ->
+                """{"features":[{"geometry":{"coordinates":[13.3392306,52.5084494]},"properties":{
+                    "osm_type":"W","osm_id":9393789,"name":"Berlin Zoo","local_name":"Zoo Berlin",
+                    "street":"Hardenbergplatz","housenumber":"8","postcode":"10787","city":"Berlin"}}]}"""
             // the tram stop of that name alone
             path == "/api/search/api" && q.startsWith("tram") -> fixture("search-tramstop.json")
             // the second of Rudolfplatz's results alone
@@ -172,6 +176,11 @@ class FakeHttp(private val context: Context) : Http {
             // prices for the same Total (the example in MTS-K's structure, marked as such)
             path == "/api/places/v1/fuel" ->
                 """{"stations":[{"id":"mtsk:0e2a1c3b-0000-4000-8000-000000000009","name":"TotalEnergies Köln","brand":"TotalEnergies","address":"Luxemburger Str. 1, 50674 Köln","lngLat":[6.96215,50.93139],"prices":{"e5":1.789,"e10":1.729,"diesel":1.659},"source":"example"}],"max":[]}"""
+            // Munich, then the same area widened one cell to the east.
+            path == "/tiles/offline/corridor/h1xa.json" ->
+                """{"built":"20499b179c1f53b7","bbox":[11.5,48,11.75,48.25],"cells":1,"mapBytes":11263549,"routingBytes":114493440,"routingGzBytes":45116701}"""
+            path == "/tiles/offline/corridor/h1xa-h1xb.json" ->
+                """{"built":"20499b179c1f53b7","bbox":[11.5,48,12,48.25],"cells":2,"mapBytes":15872957,"routingBytes":124753920,"routingGzBytes":49263887}"""
             path == "/tiles/offline/regions.json" ->
                 """{"regions":[
                     {"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"},

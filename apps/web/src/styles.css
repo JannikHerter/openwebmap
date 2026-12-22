@@ -725,9 +725,15 @@ details[open] > summary:not(.plain)::after {
   color: var(--accent);
 }
 
-.result-open {
+.result-open,
+.pending-hours {
   display: block;
   font-size: 0.85em;
+}
+
+/* Keep the row under the pointer while the opening hours parser loads. */
+.pending-hours {
+  block-size: 1lh;
 }
 
 .result-open.open {
@@ -990,6 +996,7 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   gap: 12px;
   align-items: flex-start;
+  overflow-wrap: anywhere;
 }
 
 .place-header h2 {

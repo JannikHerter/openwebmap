@@ -437,9 +437,10 @@ was ~80 min). The script keeps the machine from suspending while it runs
 before this was added. Speed-ups built in:
 
 - downloads younger than 7 days and an unchanged OSM merge are skipped (`FORCE=1` redoes them),
-- `timezones.sqlite` is always reused, `admins.sqlite` when the extract list is unchanged,
+- `timezones.sqlite` is always reused, `admins.sqlite` when the extracts and country relations
+  match and all country codes are present (local outlines force a rebuild),
   elevation tiles (`data/valhalla-elevation`) are downloaded once and kept across graph swaps,
-- no copy-on-write (`chattr +C`) for the build directories on btrfs,
+- no copy-on-write (`chattr +C`) by default for the build directories on Btrfs,
 - a watchdog aborts and retries a Photon import that stops making progress for 3 minutes.
 
 The geocoder import (≤ 6 GB, container limit `GEOCODER_BUILD_MEMORY`) and the Valhalla build
@@ -500,6 +501,27 @@ node apps/geocoder/eval/landmarks.ts --out data/geocoder-eval/landmarks.jsonl
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/landmarks.jsonl --engine new=http://localhost:2322
 ```
 
+Before expanding the region, sample the local Photon dumps with `zstd` installed.
+The sampler reads each configured file once and samples Switzerland and
+Liechtenstein separately from their shared dump. Compare both indexes on the
+same query file for the existing countries, then sample the expanded region
+to check the new countries.
+
+```bash
+node apps/geocoder/eval/region.ts --dumps data/photon --per-kind 96 --seed 42
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/region.jsonl \
+  --engine live=http://localhost:2322 --engine new=http://localhost:2325 \
+  --by-country --out data/geocoder-eval/region-report.json
+```
+
+Each country gets up to 96 names, their five-character prefixes where possible,
+and up to 96 street addresses inside `TILES_BBOX`. The output shows the actual
+sample counts and fails if a country has no usable samples. Alternate queries
+in each group use a map location 2 km away. Check recall at 1 and 5 for each
+country and category and inspect any losses. Keep the four-country suite above
+for its other categories, including reverse lookup. Keep queries and reports
+local because they include addresses and coordinates.
+
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
 container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 
@@ -533,15 +555,24 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 
 ### Routing graph extras
 
+- **Large builds** — [cache and disk options, measurements and trade-offs](research/2026-12-routing-build-capacity.md).
+  The normal build keeps its 200 MB soft tile cache. `VALHALLA_BUILD_HARD_CACHE=1` evicts
+  older tiles on insertion. `VALHALLA_BUILD_STORAGE=btrfs-zstd` compresses temporary files
+  and removes loose tiles after validation. Both options apply only to the build.
+- **Roads** — `download.sh osm` checks the replication times before merging and tries
+  older cached downloads once more. If they still differ, wait for the publisher to
+  finish updating the extracts. `download.sh merge` checks without downloading.
+  Run `scripts/data/download.sh osm` if `region.inputs` is missing or out of date.
 - **Countries (`admins.sqlite`)** — driving side, country access defaults, border crossings.
   Built from `data/osm/admin-boundaries.osm.pbf` (`scripts/data/download.sh boundaries`):
   the boundaries of the merged extract plus complete copies of the country relations in
   `COUNTRY_RELATIONS` (`regions.sh`), fetched from the OSM API (cached 30 days, ~55 MB).
   Geofabrik extracts cut boundary relations at their edge, and Valhalla drops a country
   whose outline doesn't close: the Netherlands' relation (2323309) includes the Caribbean
-  islands, so NL roads had no country until 2026-11-20. Check:
-  `sqlite3 data/valhalla/admins.sqlite "select name from admins where admin_level=2"` —
-  `build-routing.sh` warns when a country is missing.
+  islands, so NL roads had no country until 2026-11-20. The builder now requires each
+  configured ISO code at level 2. To use the road extract's own borders, set
+  [`OSM_BOUNDARY_OVERPASS`](research/2026-12-routing-build-capacity.md#matching-borders-to-roads)
+  for both the download and the build.
 - **Elevation** — `use_hills` for bike/foot and `elevation_interval` on routes (the
   profiles): the build samples Skadi tiles from the public AWS bucket `elevation-tiles-prod`
   (kept in `data/valhalla-elevation`) and stores the heights in the graph, so the running

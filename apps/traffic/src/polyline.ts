@@ -65,15 +65,76 @@ export function hasGap(shape: Position[], input: Position[], hopM = 800, offM = 
 // --- compact lines ----------------------------------------------------------------------------
 
 /**
- * A line as `[lon0, lat0, lon1, lat1, …]`. What the service keeps for minutes (flow segments,
- * events) is stored like this: 16 bytes per point instead of ~75 for a `Position[]` (an array
- * object per point), with the same doubles, so everything computed from it is unchanged.
+ * A line as `[lon0, lat0, lon1, lat1, …]`. Events and lines that need full precision keep
+ * the original doubles in 16 bytes per point. A `Position[]` uses about 75 bytes per point
+ * because each pair has its own array.
  */
 export type Coords = Float64Array;
 
+/**
+ * Most matched lines come from Valhalla's polyline6 and fit exactly in millionths of a
+ * degree. A detector may also have an interpolated endpoint, or a feed more precision.
+ * Those lines keep their original doubles. Read either form through the helpers below.
+ */
+export type StoredCoords = Coords | Int32Array;
+const SHAPE_FACTOR = 1e6;
+const scale = (coords: StoredCoords) => (coords instanceof Int32Array ? SHAPE_FACTOR : 1);
+
+/** Writes only exact polyline6 coordinates. Discard the output on failure. */
+export function packShape(line: readonly Position[], out: Int32Array): boolean {
+  if (out.length !== line.length * 2) return false;
+  for (let i = 0; i < line.length; i++) {
+    const p = line[i] as Position;
+    if (p.length !== 2) return false;
+    out[2 * i] = Math.round(p[0] * SHAPE_FACTOR);
+    out[2 * i + 1] = Math.round(p[1] * SHAPE_FACTOR);
+    // Checking the stored integers also catches overflow and negative zero.
+    if (
+      !Object.is((out[2 * i] as number) / SHAPE_FACTOR, p[0]) ||
+      !Object.is((out[2 * i + 1] as number) / SHAPE_FACTOR, p[1])
+    )
+      return false;
+  }
+  return true;
+}
+
+/**
+ * Lines that expire together (one snapshot or site table) share 64 KiB buffers. A view
+ * retains its block until the last line in it is gone. Never reuse a pool across polls.
+ */
+export class CoordPool {
+  private packed = new Int32Array(0);
+  private doubles = new Float64Array(0);
+  private packedEnd = 0;
+  private doublesEnd = 0;
+
+  add(line: readonly Position[]): StoredCoords {
+    const n = line.length * 2;
+    if (this.packedEnd + n > this.packed.length) {
+      this.packed = new Int32Array(Math.max(16_384, n));
+      this.packedEnd = 0;
+    }
+    const packed = this.packed.subarray(this.packedEnd, this.packedEnd + n);
+    if (packShape(line, packed)) {
+      this.packedEnd += n;
+      return packed;
+    }
+    if (this.doublesEnd + n > this.doubles.length) {
+      this.doubles = new Float64Array(Math.max(8192, n));
+      this.doublesEnd = 0;
+    }
+    const out = this.doubles.subarray(this.doublesEnd, this.doublesEnd + n);
+    this.doublesEnd += n;
+    return writeCoords(line, out);
+  }
+}
+
 /** 2D only: `[lon, lat]` of each point (a third value would be dropped). */
 export function toCoords(line: readonly Position[]): Coords {
-  const out = new Float64Array(line.length * 2);
+  return writeCoords(line, new Float64Array(line.length * 2));
+}
+
+function writeCoords(line: readonly Position[], out: Coords): Coords {
   for (let i = 0; i < line.length; i++) {
     const p = line[i] as Position;
     out[2 * i] = p[0];
@@ -82,23 +143,24 @@ export function toCoords(line: readonly Position[]): Coords {
   return out;
 }
 
-export function toPositions(coords: Coords): Position[] {
+export function toPositions(coords: StoredCoords): Position[] {
+  const d = scale(coords);
   const out: Position[] = new Array(coords.length / 2);
   for (let i = 0; i < out.length; i++)
-    out[i] = [coords[2 * i] as number, coords[2 * i + 1] as number];
+    out[i] = [(coords[2 * i] as number) / d, (coords[2 * i + 1] as number) / d];
   return out;
 }
 
-export const pointCount = (coords: Coords) => coords.length / 2;
+export const pointCount = (coords: StoredCoords) => coords.length / 2;
 
 /** Point `i` of a compact line. */
-export const pointAt = (coords: Coords, i: number): Position => [
-  coords[2 * i] as number,
-  coords[2 * i + 1] as number,
-];
+export function pointAt(coords: StoredCoords, i: number): Position {
+  const d = scale(coords);
+  return [(coords[2 * i] as number) / d, (coords[2 * i + 1] as number) / d];
+}
 
 /** Same as `bboxOfCoordinates(toPositions(coords))`. */
-export function coordsBBox(coords: Coords): [number, number, number, number] {
+export function coordsBBox(coords: StoredCoords): [number, number, number, number] {
   let w = Number.POSITIVE_INFINITY;
   let s = Number.POSITIVE_INFINITY;
   let e = Number.NEGATIVE_INFINITY;
@@ -111,28 +173,32 @@ export function coordsBBox(coords: Coords): [number, number, number, number] {
     if (y < s) s = y;
     if (y > n) n = y;
   }
-  return [w, s, e, n];
+  const d = scale(coords);
+  return [w / d, s / d, e / d, n / d];
 }
 
 /** Total length in metres, like `lineLengthM`. */
-export function coordsLengthM(coords: Coords): number {
+export function coordsLengthM(coords: StoredCoords): number {
+  const d = scale(coords);
   let total = 0;
   for (let i = 2; i < coords.length; i += 2)
     total += distanceLonLatM(
-      coords[i - 2] as number,
-      coords[i - 1] as number,
-      coords[i] as number,
-      coords[i + 1] as number,
+      (coords[i - 2] as number) / d,
+      (coords[i - 1] as number) / d,
+      (coords[i] as number) / d,
+      (coords[i + 1] as number) / d,
     );
   return total;
 }
 
 /** Whether two lines have the same points (as JSON would compare them). */
-export function sameCoords(a: Coords, b: Coords): boolean {
+export function sameCoords(a: StoredCoords, b: StoredCoords): boolean {
   if (a.length !== b.length) return false;
+  const da = scale(a);
+  const db = scale(b);
   for (let i = 0; i < a.length; i++) {
-    const x = a[i] as number;
-    const y = b[i] as number;
+    const x = (a[i] as number) / da;
+    const y = (b[i] as number) / db;
     // JSON writes NaN and ±Infinity as null
     if (x !== y && (Number.isFinite(x) || Number.isFinite(y))) return false;
   }
@@ -144,29 +210,30 @@ export function sameCoords(a: Coords, b: Coords): boolean {
  * intermediate arrays: the points of a stored line as they go out in a response.
  */
 export function thinCoords(
-  coords: Coords,
+  coords: StoredCoords,
   minM: number,
   round: (lon: number, lat: number) => Position,
 ): Position[] {
+  const d = scale(coords);
   const n = coords.length / 2;
   const out: Position[] = [];
   if (n <= 2 || !(minM > 0)) {
     for (let i = 0; i < n; i++)
-      out.push(round(coords[2 * i] as number, coords[2 * i + 1] as number));
+      out.push(round((coords[2 * i] as number) / d, (coords[2 * i + 1] as number) / d));
     return out;
   }
-  let lastX = coords[0] as number;
-  let lastY = coords[1] as number;
+  let lastX = (coords[0] as number) / d;
+  let lastY = (coords[1] as number) / d;
   out.push(round(lastX, lastY));
   for (let i = 1; i < n - 1; i++) {
-    const x = coords[2 * i] as number;
-    const y = coords[2 * i + 1] as number;
+    const x = (coords[2 * i] as number) / d;
+    const y = (coords[2 * i + 1] as number) / d;
     if (distanceLonLatM(lastX, lastY, x, y) >= minM) {
       out.push(round(x, y));
       lastX = x;
       lastY = y;
     }
   }
-  out.push(round(coords[2 * n - 2] as number, coords[2 * n - 1] as number));
+  out.push(round((coords[2 * n - 2] as number) / d, (coords[2 * n - 1] as number) / d));
   return out;
 }

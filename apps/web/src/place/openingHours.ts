@@ -113,6 +113,15 @@ function simpleInfo(week: WeekSchedule, now: Date): OpeningInfo {
   return info;
 }
 
+// Once loaded, a new list can go straight to the complete answer. In particular a
+// change of filters shouldn't briefly blank the hours of places that stay on screen.
+let parser: typeof import("opening_hours") | undefined;
+
+async function loadParser() {
+  parser ??= await import("opening_hours");
+  return parser.default;
+}
+
 /**
  * Evaluates an OSM `opening_hours` value. Simple values are read here; for the rest the parser
  * library (~1 MB, with holiday calendars) is loaded, only when a place needs it.
@@ -124,7 +133,7 @@ export async function evaluateOpeningHours(
 ): Promise<OpeningInfo | undefined> {
   const simple = simpleSchedule(value);
   if (simple) return simpleInfo(simple, placeNow());
-  const { default: OpeningHours } = await import("opening_hours");
+  const OpeningHours = await loadParser();
   let oh: InstanceType<typeof OpeningHours>;
   try {
     oh = new OpeningHours(
@@ -175,10 +184,14 @@ export interface OpenState {
   nextChange?: Date;
 }
 
-/** Open/closed + next change for many places at once (lists). Loads the parser once. */
+/**
+ * Open/closed + next change for a list, all at the same instant. If we need the parser,
+ * give the caller a snapshot of the answers we already have before waiting for it.
+ */
 export async function evaluateOpenStates(
   items: Array<{ id: string; value: string; lngLat: LngLat; region?: HolidayRegion }>,
   at = new Date(),
+  onPending?: (known: Map<string, OpenState>) => void,
 ): Promise<Map<string, OpenState>> {
   const now = placeNow(at);
   const out = new Map<string, OpenState>();
@@ -196,7 +209,10 @@ export async function evaluateOpenStates(
     out.set(item.id, state);
   }
   if (!rest.length) return out;
-  const { default: OpeningHours } = await import("opening_hours");
+  if (!parser) onPending?.(new Map(out));
+  // Offline or an old tab after a deploy: the simple schedules still hold.
+  const OpeningHours = await loadParser().catch(() => undefined);
+  if (!OpeningHours) return out;
   const horizon = new Date(now.getTime() + 8 * 86_400_000);
   for (const item of rest) {
     try {
