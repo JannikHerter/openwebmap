@@ -35,6 +35,8 @@ export interface SourceSnapshot {
 export interface SourceContext {
   userAgent: string;
   matcher: Matcher;
+  /** Aborted when the graph this poll started on is replaced. */
+  graphSignal: AbortSignal;
   log: (msg: string) => void;
   now: () => number;
 }

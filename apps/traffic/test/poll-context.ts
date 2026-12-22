@@ -9,14 +9,17 @@ import type { SourceContext } from "../src/sources/types.ts";
 export function pollContext(start: string) {
   let now = Date.parse(start);
   const logs: string[] = [];
+  const graph = new AbortController();
   const ctx = {
     userAgent: "test",
     matcher: { cached: () => undefined, match: async () => undefined },
+    graphSignal: graph.signal,
     log: (msg: string) => logs.push(msg),
     now: () => now,
   } as unknown as SourceContext;
   return {
     ctx,
+    graph,
     logs,
     /** Moves the clock forward. */
     advance: (ms: number) => {

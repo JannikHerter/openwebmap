@@ -111,8 +111,14 @@ export class Matcher {
     return key;
   }
 
-  /** Returns a cached result without contacting Valhalla (undefined = not cached / failed). */
-  cached(req: MatchRequest): MatchResult | undefined | null {
+  /**
+   * Without contacting Valhalla. null = miss, undefined = cached failure.
+   * A specialised decoder can read the packed buffer directly. Never modify it.
+   */
+  cached<T = never>(
+    req: MatchRequest,
+    decode?: (packed: PackedMatch) => T,
+  ): MatchResult | T | undefined | null {
     const now = Date.now();
     if (now - this.lastSweep > SWEEP_EVERY_MS) this.sweep(now);
     const key = this.key(req);
@@ -123,7 +129,7 @@ export class Matcher {
       this.memory.set(key, entry);
     }
     entry.usedAt = now;
-    if ("packed" in entry) return unpackMatch(entry.packed);
+    if ("packed" in entry) return decode ? decode(entry.packed) : unpackMatch(entry.packed);
     // a copy each time, as unpacking gives: callers may keep or change what they get
     if ("result" in entry) return structuredClone(entry.result);
     return now - entry.failedAt > FAILED_TTL_MS ? null : undefined;

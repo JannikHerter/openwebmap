@@ -1,4 +1,5 @@
 import type { Position } from "@openwebmap/shared";
+import type { Coords } from "./polyline.ts";
 import type { MatchedEdge, MatchResult } from "./valhalla.ts";
 
 /**
@@ -101,6 +102,42 @@ const EDGE_KEYS = new Set([
   "beginShapeIndex",
   "endShapeIndex",
 ]);
+
+/** A whole matched line for a flow snapshot. Only slow roads need the edge speeds. */
+export interface FlowLine {
+  coords: Coords;
+  roadClass?: string;
+  forEachEdge(visit: (id: number, speedKph: number) => void): void;
+}
+
+/**
+ * Decode straight into the snapshot's coordinates, without a temporary object for
+ * each point and edge. When the edges cover the whole line and share each endpoint,
+ * connectedParts would rebuild the original shape and splitFlow keeps a single part
+ * even below 20 m. Leave all other cases to the normal splitting logic.
+ */
+export function unpackFlowLine(p: PackedMatch): FlowLine | MatchResult {
+  const i32 = new Int32Array(p.buf, p.edges * 40);
+  let end = 0;
+  for (let k = 0; k < p.edges; k++) {
+    const next = i32[4 * k + 3] as number;
+    if (i32[4 * k + 2] !== end || next < end) return unpackMatch(p);
+    end = next;
+  }
+  if (p.points < 2 || end !== p.points - 1) return unpackMatch(p);
+
+  const coords = new Float64Array(p.points * 2);
+  const s = p.edges * 4;
+  for (let k = 0; k < coords.length; k++) coords[k] = (i32[s + k] as number) / SHAPE_FACTOR;
+  return {
+    coords,
+    roadClass: names[i32[0] as number],
+    forEachEdge(visit) {
+      const f = new Float64Array(p.buf, 0, p.edges * 5);
+      for (let k = 0; k < p.edges; k++) visit(f[5 * k] as number, f[5 * k + 3] as number);
+    },
+  };
+}
 
 /** A fresh `MatchResult` (callers may keep or change it). Same key order as the client's. */
 export function unpackMatch(p: PackedMatch): MatchResult {

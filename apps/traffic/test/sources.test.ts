@@ -13,6 +13,7 @@ import {
   parseTravelTime,
 } from "../src/sources/ndw.ts";
 import { streamRecords, type XmlNode } from "../src/xml.ts";
+import { pollContext } from "./poll-context.ts";
 
 const fixture = (name: string) => join(import.meta.dirname, "fixtures", name);
 
@@ -437,13 +438,7 @@ describe("NDW flow polls", () => {
     try {
       // the fixtures were measured at 14:31 (speeds) and 14:32 (travel times)
       const poll = async (source: ReturnType<typeof createNdwSpeedSource>, now: string) => {
-        const logs: string[] = [];
-        const ctx = {
-          userAgent: "test",
-          matcher: { cached: () => undefined, match: async () => undefined },
-          log: (msg: string) => logs.push(msg),
-          now: () => Date.parse(now),
-        } as never;
+        const { ctx, logs } = pollContext(now);
         return { snapshot: await source.poll(ctx), logs };
       };
       const speed = createNdwSpeedSource();

@@ -1,6 +1,7 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
-import { packMatch, unpackMatch } from "../src/packed-match.ts";
+import { packMatch, unpackFlowLine, unpackMatch } from "../src/packed-match.ts";
+import { toCoords } from "../src/polyline.ts";
 import type { MatchResult } from "../src/valhalla.ts";
 
 const match: MatchResult = {
@@ -46,6 +47,18 @@ describe("packed matches", () => {
   it("take much less memory than the objects", () => {
     const packed = packMatch(match);
     expect(packed?.buf.byteLength).toBe(3 * 56 + match.shape.length * 8);
+  });
+
+  it("reads a whole flow line with the same points, road class and ordered edge speeds", () => {
+    const packed = packMatch(match);
+    if (!packed) throw Error("expected a packed match");
+    const line = unpackFlowLine(packed);
+    if (!("coords" in line)) throw Error("expected a compact line");
+    expect(line.coords).toStrictEqual(toCoords(match.shape));
+    expect(line.roadClass).toBe("motorway");
+    const edges: number[][] = [];
+    line.forEachEdge((id, speed) => edges.push([id, speed]));
+    expect(edges).toEqual(match.edges.map((e) => [e.id, e.speedKph]));
   });
 
   it("refuse what they couldn't give back exactly", () => {

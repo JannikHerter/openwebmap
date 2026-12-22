@@ -1,4 +1,6 @@
+import { setImmediate } from "node:timers/promises";
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
+import { type FlowLine, type PackedMatch, unpackFlowLine } from "../packed-match.ts";
 import { connectedParts, type MatchResult, splitFlow } from "../valhalla.ts";
 import {
   childrenNamed,
@@ -251,7 +253,12 @@ interface Budget {
 }
 
 /** Matches a site, spending budget only on cache misses. Returns undefined when skipped. */
-async function matchSite(ctx: SourceContext, site: NdwSite, budget: Budget) {
+async function matchSite<T = never>(
+  ctx: SourceContext,
+  site: NdwSite,
+  budget: Budget,
+  decode?: (packed: PackedMatch) => T,
+) {
   const req =
     site.kind === "point"
       ? { coords: site.line, options: { searchRadiusM: 30, breakageDistanceM: 8000 } }
@@ -260,7 +267,7 @@ async function matchSite(ctx: SourceContext, site: NdwSite, budget: Budget) {
           options: { searchRadiusM: 30, breakageDistanceM: 8000 },
           expectedLengthM: site.lengthM,
         };
-  const cached = ctx.matcher.cached(req);
+  const cached = ctx.matcher.cached(req, decode);
   if (cached === null) {
     if (budget.remaining <= 0) return undefined;
     budget.remaining--;
@@ -376,48 +383,70 @@ export function createNdwTravelTimeSource(): TrafficSource {
       const budget = { remaining: MATCH_BUDGET_PER_POLL };
       let matchErrors = 0;
 
-      await mapConcurrent(measurements, 8, async (m) => {
+      // On a warm cache all ~60k awaits run as microtasks, blocking the HTTP server.
+      // Pause all workers together: a later site mustn't overtake an earlier one on
+      // the same edge. Once there's a miss, keep the original completion order.
+      let pause: Promise<void> | undefined;
+      await mapConcurrent(measurements, 8, async (m, i) => {
+        if (i > 0 && i % 1024 === 0 && budget.remaining === MATCH_BUDGET_PER_POLL) {
+          pause = setImmediate().then(() => {
+            pause = undefined;
+          });
+        }
+        if (pause) await pause;
+        if (ctx.graphSignal.aborted) return;
         const site = sites.get(m.siteId);
         if (site?.kind !== "itinerary") return;
         // Ignore very low-quality estimates
         if (m.quality !== undefined && m.quality < 25) return;
-        let match: MatchResult | undefined;
+        let match: MatchResult | FlowLine | undefined;
         try {
-          match = await matchSite(ctx, site, budget);
+          match = await matchSite(ctx, site, budget, unpackFlowLine);
         } catch {
           matchErrors++;
           return;
         }
-        if (!match || match.shape.length < 2) return;
+        if (!match || ("shape" in match && match.shape.length < 2)) return;
         snapshot.matchedCount++;
 
         const speedKph = (site.lengthM / m.durationS) * 3.6;
         const freeFlowKph = m.referenceS ? (site.lengthM / m.referenceS) * 3.6 : undefined;
-        const segment: FlowSegment = {
+        const segment: Omit<FlowSegment, "geometry"> = {
           id: `ndw-traveltime:${site.id}`,
           source: "ndw-traveltime",
           speedKph: Math.round(speedKph),
           level: flowLevel(speedKph, freeFlowKph),
           measuredAt: m.measuredAt,
-          geometry: { type: "LineString", coordinates: match.shape },
         };
         if (freeFlowKph) segment.freeFlowKph = Math.round(freeFlowKph);
-        if (match.edges[0]?.roadClass) segment.roadClass = match.edges[0].roadClass;
-        for (const part of splitFlow(segment, connectedParts(match)))
-          snapshot.flow.push(compactFlow(part));
+        const roadClass = "coords" in match ? match.roadClass : match.edges[0]?.roadClass;
+        if (roadClass) segment.roadClass = roadClass;
+        if ("coords" in match) {
+          snapshot.flow.push({ ...segment, coords: match.coords });
+        } else {
+          const line: FlowSegment = {
+            ...segment,
+            geometry: { type: "LineString", coordinates: match.shape },
+          };
+          for (const part of splitFlow(line, connectedParts(match)))
+            snapshot.flow.push(compactFlow(part));
+        }
 
         // Travel times include waiting at junctions, which Valhalla models separately. So we
         // don't write the raw speed; we scale Valhalla's own edge speed by the slow-down ratio.
         const ratio = m.referenceS ? m.referenceS / m.durationS : undefined;
         if (ratio === undefined || ratio >= 0.85) return;
-        for (const edge of match.edges) {
-          snapshot.edgeSpeeds.set(edge.id, {
-            speedKph: Math.max(3, edge.speedKph * ratio),
-            freeFlowKph: edge.speedKph,
+        const addSpeed = (id: number, speed: number) => {
+          snapshot.edgeSpeeds.set(id, {
+            speedKph: Math.max(3, speed * ratio),
+            freeFlowKph: speed,
             origin: segment.id,
           });
-        }
+        };
+        if ("coords" in match) match.forEachEdge(addSpeed);
+        else for (const edge of match.edges) addSpeed(edge.id, edge.speedKph);
       });
+      ctx.graphSignal.throwIfAborted();
       if (matchErrors) ctx.log(`ndw-traveltime: ${matchErrors} map-matching requests failed`);
       if (budget.remaining <= 0)
         ctx.log("ndw-traveltime: match budget used up, more sites next poll");

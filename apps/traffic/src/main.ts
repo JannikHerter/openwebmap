@@ -16,7 +16,7 @@ import { createMivSource } from "./sources/miv.ts";
 import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.ts";
 import { createNdwBridgesSource } from "./sources/ndw-bridges.ts";
 import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
-import type { SourceContext, TrafficSource } from "./sources/types.ts";
+import type { TrafficSource } from "./sources/types.ts";
 import { createVerkeerscentrumSource } from "./sources/verkeerscentrum.ts";
 import { TrafficState } from "./state.ts";
 import { ValhallaClient } from "./valhalla.ts";
@@ -53,7 +53,7 @@ const live = new LiveTrafficWriter(config.trafficTar, config.valhallaTiles);
 const state = new TrafficState();
 for (const source of enabled) state.register(source);
 
-const ctx: SourceContext = { userAgent: config.userAgent, matcher, log, now: Date.now };
+const ctx = { userAgent: config.userAgent, matcher, log, now: Date.now };
 
 // Take the writer lock and reset the archive *before* anything else, so leftovers of a
 // crashed previous run are gone even if no feed can be polled right now.
@@ -100,7 +100,7 @@ function scheduleLiveWrite() {
  * Edge ids of the old graph are meaningless then: drop cached matches and current edge
  * speeds, reset the new archive, and re-poll every source so it is matched again.
  */
-let graphGeneration = 0;
+let graph = new AbortController();
 
 async function checkGraph(): Promise<void> {
   let build: string | undefined;
@@ -123,7 +123,8 @@ async function checkGraph(): Promise<void> {
   // Valhalla down while the archive was swapped: invalidate the cache now, so the build
   // that comes up next counts as a change (and triggers a re-poll)
   if (build === undefined) matcher.setGraphVersion(`pending-${Date.now()}`);
-  graphGeneration++;
+  graph.abort();
+  graph = new AbortController();
   state.dropEdgeSpeeds();
   live.reopen();
   if (changed) for (const source of enabled) repoll(source);
@@ -150,13 +151,13 @@ function repoll(source: TrafficSource) {
 async function runSource(source: TrafficSource) {
   running.add(source.info.id);
   const started = Date.now();
-  const generation = graphGeneration;
+  const graphSignal = graph.signal;
   state.markAttempt(source.info.id, started);
   let stale = false;
   try {
-    const snapshot = await source.poll(ctx);
+    const snapshot = await source.poll({ ...ctx, graphSignal });
     // matched against a graph that was replaced meanwhile: keep the events, not the edges
-    stale = generation !== graphGeneration;
+    stale = graphSignal.aborted;
     if (stale) snapshot.edgeSpeeds = new Map();
     state.update(source.info.id, snapshot, Date.now());
     log(
@@ -165,6 +166,10 @@ async function runSource(source: TrafficSource) {
     );
     scheduleLiveWrite();
   } catch (err) {
+    if (graphSignal.aborted && err === graphSignal.reason) {
+      stale = true;
+      return;
+    }
     state.markError(source.info.id, err as Error);
     log(`${source.info.id}: poll failed: ${(err as Error).message}`);
   } finally {
