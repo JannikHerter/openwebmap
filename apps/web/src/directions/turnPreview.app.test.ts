@@ -24,6 +24,7 @@ async function openStep({ $$ }: App, step: number) {
 
 test("a turn from the list opens on the map with its photos, and Back returns to its row", async () => {
   const app = await openApp(DRIVE, {
+    stored: { distanceUnits: "miles" },
     routes: { ...driveRoutes, "/api/places/v1/street": { picture: null } },
   });
   const { $, $$, asked } = app;
@@ -35,6 +36,7 @@ test("a turn from the list opens on the map with its photos, and Back returns to
   expect($(".turn-preview h1")?.textContent).toBe(`Step 3 of ${total}`);
   expect($(".turn-details bdi")?.textContent).toBe(row.querySelector("bdi")?.textContent);
   const distance = row.querySelector(".muted")?.textContent;
+  expect(distance).toMatch(/\d (ft|mi)$/);
   expect($(".turn-details")?.textContent).toContain(`Continue for ${distance}`);
   expect(app.map.getCenter().toArray()).toEqual(startOf(2));
 
