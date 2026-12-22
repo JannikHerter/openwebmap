@@ -843,8 +843,8 @@ recreate the containers afterwards with the `-f` files the stack runs with
 
 **A test sees an empty map unless it is tagged `@draws`.** CI's runners have no GPU, so Chrome
 draws on the CPU, and that was over half of the suite's cost: 36 desktop tests took 105 s and
-418 CPU seconds with it, 44 s and 159 without (2 workers on 4 cores, 2026-12-22). No test looked at
-the picture. They ask MapLibre (`queryRenderedFeatures`, `project`, `mapIdle`), and it knows
+418 CPU seconds with it, 44 s and 159 without (2 workers on 4 cores, 2026-12-22). No test CI runs
+looked at the picture. They ask MapLibre (`queryRenderedFeatures`, `project`, `mapIdle`), and it knows
 what it placed where without WebGL, from which it never reads anything back. So
 `e2e/fixtures.ts` (`undrawn`) turns MapLibre's WebGL calls into empty functions. Tiles, labels
 and their collisions, clicks, events and thrown errors are real.

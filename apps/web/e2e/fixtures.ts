@@ -64,7 +64,10 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
   ],
   settled: [
     async ({ page }, use, testInfo) => {
-      drawn = testInfo.tags.includes("@draws") || process.env.OWM_E2E_DRAW === "1";
+      drawn =
+        testInfo.tags.includes("@draws") ||
+        process.env.OWM_E2E_DRAW === "1" ||
+        Boolean(process.env.OWM_SHOTS); // some tests save pictures there
       // on the prototype: also the pages a test opens itself (browser.newPage(), a context)
       const proto = Object.getPrototypeOf(page) as Page & { [PATCHED]?: true };
       if (!proto[PATCHED]) {
@@ -128,7 +131,7 @@ const UNDRAWN = new WeakSet<BrowserContext>();
 /**
  * Lets MapLibre do all its work except the drawing: its WebGL calls do nothing. Without a GPU,
  * as on CI, Chrome draws on the CPU, and that took over half of the suite's time, for pictures
- * no test looked at (docs/development.md#the-map-in-the-e2e-tests). MapLibre never reads
+ * no test there looked at (docs/development.md#the-map-in-the-e2e-tests). MapLibre never reads
  * anything back from WebGL: what `queryRenderedFeatures`, `project`, events, tiles and `idle` say
  * is the same. The canvas stays empty, in screenshots and traces too: a test that looks at it
  * (a screenshot, `toDataURL`) needs `@draws`. OWM_E2E_DRAW=1 draws in every test.
