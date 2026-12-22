@@ -574,7 +574,7 @@ class Geocoder(
     internal suspend fun preview(key: SuggestionKey): List<Place> {
         val q = expandAbbreviations(key.text)
         val base = listOf("q" to q, "limit" to key.limit.toString(), "lang" to lang)
-        val near = key.center ?: return search(base, via = serverOnly).places
+        val near = key.center ?: return townCenters(search(base, via = serverOnly).places)
         val local = search(base + bias(near, key.zoom), via = serverOnly)
         return mergeResults(local.places, emptyList(), q, key.limit, searchView(near, key.zoom))
     }

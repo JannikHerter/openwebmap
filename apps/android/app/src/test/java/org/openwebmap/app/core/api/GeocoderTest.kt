@@ -745,6 +745,20 @@ class GeocoderTest {
     }
 
     @Test
+    fun `without a map position the preview and the search both offer the town, not a remote point`() = runTest {
+        fun feature(type: String, id: Long, tag: String, kind: String, lon: Double, lat: Double, extent: String = "") =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[$lon,$lat]},"properties":{"osm_type":"$type","osm_id":$id,
+            ${tag.split("=").let { (k, v) -> """"osm_key":"$k","osm_value":"$v"""" }},"type":"$kind","name":"Oberstdorf","countrycode":"DE"$extent}}"""
+        val area = feature("R", 958128, "boundary=administrative", "city", 10.3119292, 47.3708539, ""","extent":[10.0829,47.4716,10.3893,47.2701]""")
+        val town = feature("N", 1580312096, "place=town", "district", 10.2774409, 47.4104347)
+        http.on("/api/search/api") { ok("""{"type":"FeatureCollection","features":[$area,$town]}""") }
+        val key = SuggestionKey("Oberstdorf", null, 12.0, "de", "https://example.org")
+        for (places in listOf(geocoder.preview(key), geocoder.searchPlaces(key.text))) {
+            assertEquals(listOf("R958128" to LngLat(10.2774409, 47.4104347)), places.map { it.id to it.lngLat })
+        }
+    }
+
+    @Test
     fun `the far and own-language questions are asked from three letters, the airport from five`() = runTest {
         http.on("/api/search/api", ::koelnerDom)
         suspend fun asked(query: String): List<String> {
