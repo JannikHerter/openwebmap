@@ -327,6 +327,11 @@
     <string name="fewerTransfers">Weniger Umstiege</string>
     <string name="regionalOnlyNote">Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.</string>
     <string name="steps">Schritte</string>
+    <string name="previewStep">Auf der Karte ansehen</string>
+    <string name="stepNumber">Schritt %1$d von %2$d</string>
+    <string name="previousStep">Vorheriger Schritt</string>
+    <string name="nextStep">Nächster Schritt</string>
+    <string name="stepLength">%1$s weiter</string>
     <string name="stopNavigation">Beenden</string>
     <string name="stopNumber">Zwischenstopp %1$s</string>
     <string name="stopReached">Zwischenziel erreicht: %1$s</string>

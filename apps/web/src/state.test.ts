@@ -632,6 +632,10 @@ describe("routes and their extras", () => {
     const single = reducer(state, { type: "routesLoaded", routes: [first] });
     const more = reducer(single, { type: "routesEnriched", routes });
     expect(more.selectedRoute).toBe(2);
+    // a turn of the first route is open: the choice comes, the route stays
+    const inspected = reducer(single, { type: "routesEnriched", routes, inspecting: true });
+    expect(inspected.routes).toHaveLength(3);
+    expect(inspected.selectedRoute).toBe(0);
     const picked = reducer(more, { type: "selectRoute", index: 0 });
     expect(reducer(picked, { type: "routesEnriched", routes }).selectedRoute).toBe(0);
     expect(

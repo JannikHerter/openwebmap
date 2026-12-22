@@ -339,6 +339,11 @@
     <string name="fewerTransfers">Fewer transfers</string>
     <string name="regionalOnlyNote">No ICE, IC/EC, night trains or long-distance buses, e.g. for the Deutschlandticket. Which trains count comes from the timetables: check your ticket\'s conditions.</string>
     <string name="steps">Steps</string>
+    <string name="previewStep">Preview on map</string>
+    <string name="stepNumber">Step %1$d of %2$d</string>
+    <string name="previousStep">Previous step</string>
+    <string name="nextStep">Next step</string>
+    <string name="stepLength">Continue for %1$s</string>
     <string name="stopNavigation">End</string>
     <string name="stopNumber">Stop %1$s</string>
     <string name="stopReached">Stop reached: %1$s</string>

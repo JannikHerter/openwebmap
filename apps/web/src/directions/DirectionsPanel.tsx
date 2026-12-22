@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDateTime, formatDuration, formatTime } from "../lib/format.ts";
@@ -16,6 +17,7 @@ import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
+import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
 import type { Place } from "../search/photon.ts";
@@ -47,6 +49,7 @@ import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
 import { missedStop } from "./routeDetails.ts";
+import { TurnPreview } from "./TurnPreview.tsx";
 import {
   type BikeType,
   costingOptions,
@@ -1311,7 +1314,7 @@ export function DirectionsPanel() {
               }
             />
             <AlongRoute route={route} />
-            <Maneuvers maneuvers={route.maneuvers} />
+            <Maneuvers maneuvers={route.maneuvers} shape={route.shape} />
           </div>
         </>
       ) : null}
@@ -1319,39 +1322,91 @@ export function DirectionsPanel() {
   );
 }
 
+/** How far below the top of the panel's scrolled part an element is. */
+function topInList(el: Element): number {
+  const list = el.closest(".panel-body");
+  return el.getBoundingClientRect().top - (list?.getBoundingClientRect().top ?? 0);
+}
+
 // Road labels, traffic and mode times update separately. The instructions stay the same.
-const Maneuvers = memo(function Maneuvers({ maneuvers }: Pick<Route, "maneuvers">) {
+const Maneuvers = memo(function Maneuvers({
+  maneuvers,
+  shape,
+}: Pick<Route, "maneuvers" | "shape">) {
   const { formatManeuverDistance } = useDistances();
+  const map = useMap();
+  const [preview, setPreview] = useState<{
+    index: number;
+    button: HTMLButtonElement;
+    top: number;
+    panel: Element;
+    maneuvers: Route["maneuvers"];
+  }>();
+  if (preview && preview.maneuvers !== maneuvers) setPreview(undefined);
   return (
-    <ol className="maneuvers">
-      {maneuvers.map((m) => (
-        <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
-          <Icon name={maneuverIcon(m.type)} />
-          <div>
-            {/* Valhalla's language, English in an Arabic UI: its own direction */}
-            <div>
-              <bdi lang={speechLanguage}>
-                {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
-              </bdi>
-            </div>
-            {m.sign?.exitNumber || m.sign?.branch.length ? (
-              <div className="maneuver-sign">
-                {m.sign.exitNumber ? (
-                  <span className="exit-number">{t("exitNumber", { n: m.sign.exitNumber })}</span>
-                ) : null}
-                {m.sign.branch.map((b) => (
-                  <span key={b} className="road-shield">
-                    {b}
+    <>
+      <ol className="maneuvers">
+        {maneuvers.map((m, index) => (
+          <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
+            <button
+              type="button"
+              disabled={!map || !shape[m.beginShapeIndex]}
+              onClick={(event) => {
+                const button = event.currentTarget;
+                const panel = button.closest(".directions-panel");
+                const top = topInList(button);
+                if (panel) setPreview({ index, button, top, panel, maneuvers });
+              }}
+            >
+              <Icon name={maneuverIcon(m.type)} />
+              <span>
+                {/* Valhalla's language, English in an Arabic UI: its own direction */}
+                <bdi lang={speechLanguage}>
+                  {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
+                </bdi>
+                {m.sign?.exitNumber || m.sign?.branch.length ? (
+                  <span className="maneuver-sign">
+                    {m.sign.exitNumber ? (
+                      <span className="exit-number">
+                        {t("exitNumber", { n: m.sign.exitNumber })}
+                      </span>
+                    ) : null}
+                    {m.sign.branch.map((b) => (
+                      <span key={b} className="road-shield">
+                        {b}
+                      </span>
+                    ))}
                   </span>
-                ))}
-              </div>
-            ) : null}
-            {m.lengthM > 0 ? (
-              <div className="muted">{formatManeuverDistance(m.lengthM)}</div>
-            ) : null}
-          </div>
-        </li>
-      ))}
-    </ol>
+                ) : null}
+                {m.lengthM > 0 ? (
+                  <span className="muted">{formatManeuverDistance(m.lengthM)}</span>
+                ) : null}
+              </span>
+              <Icon name="chevron-right" size={16} />
+            </button>
+          </li>
+        ))}
+      </ol>
+      {preview &&
+        map &&
+        createPortal(
+          <TurnPreview
+            map={map}
+            shape={shape}
+            maneuvers={maneuvers}
+            initial={preview.index}
+            onClose={() => {
+              setPreview(undefined);
+              requestAnimationFrame(() => {
+                // Alternatives found meanwhile push the hidden list down: put the row back.
+                const { button, top } = preview;
+                button.closest(".panel-body")?.scrollBy(0, topInList(button) - top);
+                button.focus({ preventScroll: true });
+              });
+            }}
+          />,
+          preview.panel,
+        )}
+    </>
   );
 });
