@@ -55,7 +55,9 @@ import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.nearbyPlaces
 import org.openwebmap.app.core.api.SuggestionKey
 import org.openwebmap.app.core.api.PhoneSuggestions
+import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.DepartureBoard
+import org.openwebmap.app.core.api.TripStops
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.Found
 import org.openwebmap.app.core.api.Inside
@@ -2012,6 +2014,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departures = board, departuresStale = false)) else it }
+    }
+
+    suspend fun tripStops(departure: Departure, server: String): TripStops? = try {
+        c.computeForServer(server) { c.transit.trip(departure) }
+    } catch (_: TransitException) {
+        null
     }
 
     /** The time of day (see `AppContainer.clock`). */

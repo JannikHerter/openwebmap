@@ -28,6 +28,7 @@ import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx
 import { AtThisPlace, usePlacesInside } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
+import { admission } from "./admission.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import {
   cuisineLabel,
@@ -219,6 +220,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const addPhoto = addPhotoUrl(place);
   const address = cardAddress(place, media?.contact);
   const localName = !place.isPin && cardLocalName(place);
+  const entry = admission(place);
   const phones = cardPhones(place, media?.contact);
   const words = pronunciation(place, media?.contact);
   const reservation = reservationUrl(place);
@@ -444,6 +446,39 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
           </span>
           <CopyButton text={plusCode} label={t("copyPlusCode")} />
         </li>
+        {entry ? (
+          <li>
+            <Icon name="info" />
+            <div>
+              {entry.label ? (
+                <div>
+                  {t(entry.label)}
+                  {entry.charge ? (
+                    <>
+                      {" · "}
+                      <bdi dir="ltr">{entry.charge}</bdi>
+                    </>
+                  ) : null}
+                  {" · "}
+                  <a
+                    className="muted"
+                    href={osmUrl(place)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    OpenStreetMap
+                  </a>
+                </div>
+              ) : null}
+              {entry.charge ? <div className="muted">{t("admissionPriceHint")}</div> : null}
+              {entry.link ? (
+                <a href={entry.link.url} target="_blank" rel="noopener noreferrer">
+                  {t(entry.link.label, { site: entry.link.site })}
+                </a>
+              ) : null}
+            </div>
+          </li>
+        ) : null}
         {tags.opening_hours ? (
           <li>
             <Icon name="clock" />

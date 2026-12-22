@@ -36,6 +36,37 @@ test("a translated card shows the local name below the heading, also from a link
   }
 });
 
+test("a museum's card shows its mapped price and links the venue's website for the current ones", async () => {
+  const { $ } = await openApp(
+    "/?place=6.366284,49.470858&name=European+Museum+Schengen&osm=n869314749",
+    {
+      routes: {
+        "/api/search/api": found({
+          at: [6.3662837, 49.4708581],
+          properties: {
+            osm_type: "N",
+            osm_id: 869314749,
+            osm_key: "tourism",
+            osm_value: "museum",
+            name: "European Museum Schengen",
+            extra: {
+              fee: "yes",
+              charge: "5 EUR",
+              website: "https://www.visitschengen.lu/the-museum/",
+            },
+          },
+        }),
+      },
+    },
+  );
+  const details = within($(".place-card") as HTMLElement);
+  const prices = await details.findByRole("link", { name: "Check prices at visitschengen.lu" });
+  expect(prices.getAttribute("href")).toBe("https://www.visitschengen.lu/the-museum/");
+  const row = prices.closest("li");
+  expect(row?.textContent).toContain("Paid admission · 5 EUR · OpenStreetMap");
+  expect(row?.textContent).toContain("Prices and discounts may vary.");
+});
+
 test("a card asks for the pictures of all of an object's panoramax keys", async () => {
   // Lintbos (Belgium): MapComplete put its pictures under panoramax:0 … only
   const { asked } = await openApp("/?place=4.384989,50.947976&name=Lintbos&osm=w5", {

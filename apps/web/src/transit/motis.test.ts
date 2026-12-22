@@ -10,12 +10,14 @@ import {
   cssColor,
   headsignOf,
   lineLabel,
+  type MotisItinerary,
   type MotisPlanResponse,
   type MotisStopTimesResponse,
   optionsQuery,
   parseDepartures,
   parseLeg,
   parsePlan,
+  parseTripStops,
   planTransit,
   planUrl,
   platformOf,
@@ -213,6 +215,30 @@ describe("parseDepartures", () => {
     expect(deps.some((d) => d.cancelled)).toBe(true);
     const ferry = deps.find((d) => d.vehicle === "ferry");
     expect(ferry?.line).toBe("F 2");
+  });
+
+  it("finds the scheduled visit on a loop after a platform change, or declines an ambiguous match", () => {
+    const board = departuresAmsterdam as unknown as MotisStopTimesResponse;
+    const row = parseDepartures(board)[0];
+    const place = board.stopTimes[0]?.place;
+    const sample = (amsterdam as unknown as MotisPlanResponse).itineraries[0];
+    const leg = sample?.legs.find((l) => l.tripId);
+    if (!row || !place || !sample || !leg) throw new Error("Missing Amsterdam fixture");
+    const earlier = { ...place, scheduledDeparture: "2026-11-20T17:10:00Z" };
+    const moved = { ...place, stopId: "other-platform", track: "B3" };
+    const trip: MotisItinerary = {
+      ...sample,
+      legs: [{ ...leg, from: earlier, intermediateStops: [moved] }],
+    };
+    const stops = parseTripStops(trip, row);
+    expect(stops?.boarding).toBe(1);
+    expect(stops?.calls[1]).toMatchObject({
+      trackChanged: true,
+      departure: { scheduled: row.scheduled, estimated: row.expected, actual: undefined },
+    });
+    expect(parseTripStops(trip, { ...row, stationId: "elsewhere" })).toBeNull();
+    earlier.scheduledDeparture = moved.scheduledDeparture ?? "";
+    expect(parseTripStops(trip, row)).toBeNull();
   });
 });
 
