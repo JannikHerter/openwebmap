@@ -1,0 +1,113 @@
+// @vitest-environment happy-dom
+import { expect, onTestFinished, test, vi } from "vitest";
+import { act, button, change, click, openApp, screen, waitFor, within } from "../test/app.tsx";
+
+const HOURS = [
+  "Mo-Fr 09:00-13:00",
+  "Mo-Fr 13:00-17:00",
+  // for these two the opening_hours library is loaded
+  "Mo-Fr 09:00-13:00; PH off",
+  "Mo-Fr 09:00-17:00; Dec-Feb Mo-Fr 14:00-17:00",
+];
+
+/** Four shops with hours and one without, while the hours library is held back. */
+async function supermarkets() {
+  let settle: (loads: boolean) => void = () => {};
+  const loads = new Promise<boolean>((resolve) => {
+    settle = resolve;
+  });
+  const asked = vi.fn();
+  vi.doMock("opening_hours", async (original) => {
+    asked();
+    if (!(await loads)) throw new Error("the download failed");
+    return original();
+  });
+  onTestFinished(() => void vi.doUnmock("opening_hours"));
+  const features = [...HOURS, undefined].map((opening_hours, i) => ({
+    geometry: { type: "Point", coordinates: [6.958 + i * 0.0001, 50.941] },
+    properties: {
+      osm_type: "N",
+      osm_id: i + 1,
+      osm_key: "shop",
+      osm_value: "supermarket",
+      name: `Market ${i + 1}`,
+      countrycode: "DE",
+      extra: { opening_hours },
+    },
+  }));
+  const app = await openApp("/#map=15/50.941/6.958", {
+    now: "2026-12-21T11:59:59Z", // a Monday, 12:59:59 in Cologne
+    routes: {
+      "/api/search/reverse": (_, url) => ({
+        features: url.searchParams.has("osm_tag") ? features : [],
+      }),
+    },
+  });
+  await click(button("Supermarkets"));
+  await waitFor(() => expect(asked).toHaveBeenCalled());
+  const texts = (selector: string) =>
+    app.$$(`.category ${selector}`).map((el) => el.textContent.trim());
+  return {
+    ...app,
+    names: () => texts(".result-name"),
+    lines: () => texts(".result-open"),
+    /** Room kept for a line that isn't known yet. */
+    waiting: () => app.$$(".category .pending-hours").length,
+    library: (result: "loaded" | "failed") => act(async () => settle(result === "loaded")),
+  };
+}
+
+const ALL = [1, 2, 3, 4, 5].map((n) => `Market ${n}`);
+const EARLY = ["Open now · closes 1:00 PM", "Closed · opens 1:00 PM"];
+
+test("nearby shows known hours with the rows, the rest when the library has loaded", async () => {
+  const { names, lines, waiting, library } = await supermarkets();
+  await waitFor(() => expect(names()).toEqual(ALL));
+  expect(lines()).toEqual(EARLY);
+  expect(waiting()).toBe(2);
+  // All lines are for the same moment, also when it is past one by now.
+  vi.setSystemTime(new Date("2026-12-21T12:01:00Z"));
+  await library("loaded");
+  await waitFor(() =>
+    expect(lines()).toEqual([
+      ...EARLY,
+      "Open now · closes 1:00 PM",
+      "Closed · opens 2:00 PM", // its winter hours
+    ]),
+  );
+  expect(waiting()).toBe(0);
+});
+
+test("Open now waits for all the hours even if enabled during the download", async () => {
+  const { names, library, $ } = await supermarkets();
+  await waitFor(() => expect(names()).toEqual(ALL));
+  await click(button("Open now"));
+  expect($(".category")?.textContent).toContain("Searching…");
+  expect(names()).toEqual([]);
+  await library("loaded");
+  await waitFor(() => expect(names()).toEqual(["Market 1", "Market 3"]));
+});
+
+test("a chosen hour waits for all the hours and never shows those of now", async () => {
+  const { names, lines, library, $ } = await supermarkets();
+  await waitFor(() => expect(names()).toEqual(ALL));
+  await click(button("Open at…"));
+  const dialog = within(await screen.findByRole("dialog", { name: "Opening hours" }));
+  await change(dialog.getByLabelText("Time"), "3:00 PM");
+  await click(dialog.getByRole("button", { name: "Done" }));
+  expect($(".category")?.textContent).toContain("Searching…");
+  expect(names()).toEqual([]);
+  await library("loaded");
+  await waitFor(() => expect(names()).toEqual(["Market 2", "Market 4"]));
+  expect(lines()).toEqual([]);
+});
+
+test("a failed library download keeps known hours and leaves the other shops undecided", async () => {
+  const { names, lines, waiting, library } = await supermarkets();
+  await library("failed");
+  await waitFor(() => expect(waiting()).toBe(0));
+  expect(names()).toEqual(ALL);
+  expect(lines()).toEqual(EARLY);
+  await click(button("Open now"));
+  await waitFor(() => expect(names()).toEqual(["Market 1"]));
+});

@@ -10,10 +10,9 @@ test.use({ serviceWorkers: "allow" });
 // clearing the HTTP cache needs the Chrome DevTools protocol
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium only");
 
-test("a saved area opens and draws without a connection, and can be deleted", async ({
-  page,
-  context,
-}) => {
+test("a saved area opens and draws without a connection, and can be deleted", {
+  tag: "@desktop",
+}, async ({ page, context }) => {
   test.setTimeout(120_000);
   // saved on the very first visit, before the service worker controlled the page
   await page.goto("/#map=14/50.9413/6.9583");

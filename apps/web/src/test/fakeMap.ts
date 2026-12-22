@@ -4,6 +4,8 @@
  * that, and answers feature queries with what the test put into `features`. How the map looks,
  * and whether a click hits what is drawn, only the e2e tests can tell.
  */
+import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+
 // biome-ignore lint/suspicious/noExplicitAny: stands in for MapLibre's many types
 type Any = any;
 type Listener = (event: Any) => void;
@@ -36,6 +38,19 @@ class Evented {
     for (const listener of [...(this.listeners.get(type) ?? [])]) listener.call(this, full);
     return this;
   }
+}
+
+const EMPTY = { type: "FeatureCollection", features: [] };
+
+/** Throws on what MapLibre's style spec doesn't allow: a typo in a layer draws nothing. */
+function check(style: Any) {
+  const [error] = validateStyleMin({
+    version: 8,
+    glyphs: "https://localhost/{fontstack}/{range}.pbf",
+    sprite: "https://localhost/sprite",
+    ...style,
+  });
+  if (error) throw new Error(`not in MapLibre's style spec: ${error.message}`);
 }
 
 const keys = (type: string, layers: string | string[] | undefined) =>
@@ -138,8 +153,16 @@ export class FakeMap extends Evented {
   constructor(options: Any) {
     super();
     this.container = options.container;
-    this.center = LngLat.convert(options.center);
-    this.zoom = options.zoom;
+    // as large as the map, or the app takes every pin for hidden and centres on it
+    Object.defineProperties(this.container, {
+      clientWidth: { configurable: true, get: () => this.width },
+      clientHeight: { configurable: true, get: () => this.height },
+    });
+    const start = options.bounds
+      ? this.cameraForBounds(options.bounds, options.fitBoundsOptions)
+      : options;
+    this.center = LngLat.convert(start.center);
+    this.zoom = start.zoom;
     this.bearing = options.bearing ?? 0;
     this.pitch = options.pitch ?? 0;
     this.canvas.className = "maplibregl-canvas";
@@ -152,22 +175,42 @@ export class FakeMap extends Evented {
     }
     FakeMap.made.push(this);
     if (options.hash) {
-      window.addEventListener("hashchange", this.onHash);
-      this.on("moveend", () => this.writeHash());
+      this._hash = {
+        addTo: () => {
+          window.addEventListener("hashchange", this.onHash);
+          this.on("moveend", this.writeHash);
+        },
+        remove: () => {
+          window.removeEventListener("hashchange", this.onHash);
+          this.off("moveend", this.writeHash);
+        },
+      };
+      this._hash.addTo();
     }
   }
 
+  /** MapLibre's own, which live/LiveShare.tsx takes off the map for a while. */
+  _hash?: { addTo(): void; remove(): void };
+
   private onHash = () => {
     const view = /(?:^#|&)map=([^&]+)/.exec(location.hash)?.[1]?.split("/").map(Number);
-    if (!view) return;
+    if (!view || view.length < 3 || view.some(Number.isNaN)) return;
+    // happy-dom tells of its own replaceState too, a browser doesn't
+    if (location.hash === this.hash()) return;
     const [zoom, lat, lng] = view as [number, number, number];
     this.jumpTo({ center: [lng, lat], zoom });
   };
-  private writeHash() {
+  private hash() {
     const { lng, lat } = this.center;
-    const hash = `#map=${+this.zoom.toFixed(2)}/${+lat.toFixed(5)}/${+lng.toFixed(5)}`;
-    history.replaceState(history.state, "", hash);
+    // like MapLibre's, next to what else is there
+    const others = location.hash
+      .slice(1)
+      .split("&")
+      .filter((p) => p && !p.startsWith("map="));
+    const view = `map=${+this.zoom.toFixed(2)}/${+lat.toFixed(5)}/${+lng.toFixed(5)}`;
+    return `#${[...others, view].join("&")}`;
   }
+  private writeHash = () => history.replaceState(history.state, "", this.hash());
 
   // style, sources, layers
   setStyle(style: Any, options?: Any) {
@@ -175,10 +218,12 @@ export class FakeMap extends Evented {
     const next = options?.transformStyle ? options.transformStyle(previous, style) : style;
     this.style = Object.assign(new Style(), next);
     this.sources = new Map(
-      Object.entries(next.sources ?? {}).map(([id, source]) => [
-        id,
-        this.sources.get(id) ?? this.source(id, source),
-      ]),
+      Object.entries<Any>(next.sources ?? {}).map(([id, source]) => {
+        const now = this.sources.get(id);
+        // other tiles under the same name: MapLibre takes the old source away
+        const same = now && String(now.tiles) === String(source.tiles);
+        return [id, same ? now : this.source(id, source)];
+      }),
     );
     this.layers = [...(next.layers ?? [])];
     // MapLibre tells it later too: the app listens only after setStyle
@@ -211,6 +256,7 @@ export class FakeMap extends Evented {
       id,
       // MapLibre's worker, for traffic/flowTransfer.ts
       actorPromise: Promise.resolve({ sendAsync: async () => {} }),
+      loaded: () => true,
       serialize: () => ({ ...spec, ...(source.data !== undefined ? { data: source.data } : {}) }),
       setData(data: Any) {
         source.data = data;
@@ -221,7 +267,12 @@ export class FakeMap extends Evented {
         const kept = (change.removeAll ? [] : (source.data?.features ?? [])).filter(
           (f: Any) => !change.remove?.includes(f.id),
         );
-        source.setData({ type: "FeatureCollection", features: [...kept, ...(change.add ?? [])] });
+        const features = [...kept, ...(change.add ?? [])].map((f: Any) => {
+          const update = change.update?.find((u: Any) => u.id === f.id);
+          const set = (update?.addOrUpdateProperties ?? []).map((p: Any) => [p.key, p.value]);
+          return update ? { ...f, properties: { ...f.properties, ...Object.fromEntries(set) } } : f;
+        });
+        source.setData({ type: "FeatureCollection", features });
       },
       updateImage(options: Any) {
         Object.assign(source, options);
@@ -244,6 +295,7 @@ export class FakeMap extends Evented {
   }
   addSource(id: string, spec: Any) {
     if (this.sources.has(id)) throw new Error(`Source "${id}" already exists.`);
+    check({ sources: { [id]: spec }, layers: [] });
     this.sources.set(id, this.source(id, spec));
     return this;
   }
@@ -256,6 +308,7 @@ export class FakeMap extends Evented {
     if (this.getLayer(layer.id)) throw new Error(`Layer "${layer.id}" already exists.`);
     if (layer.source && typeof layer.source === "string" && !this.sources.has(layer.source))
       throw new Error(`Source "${layer.source}" not found.`);
+    this.checkLayer(layer);
     const at = before ? this.layers.findIndex((l) => l.id === before) : -1;
     this.layers.splice(at < 0 ? this.layers.length : at, 0, { ...layer });
     return this;
@@ -271,9 +324,19 @@ export class FakeMap extends Evented {
     this.removeLayer(id);
     return this.addLayer(layer, before);
   }
+  /** The app adds its layers without MapLibre's own check (MapView.tsx addWithoutValidation). */
+  private checkLayer(layer: Any) {
+    const id = typeof layer.source === "string" ? layer.source : undefined;
+    const source = id && this.sources.get(id)?.serialize();
+    const { data, ...spec } = source ?? {};
+    const sources = source ? { [id as string]: data ? { ...spec, data: EMPTY } : spec } : {};
+    check({ sources, layers: [layer] });
+  }
   private set(id: string, part: "layout" | "paint", name: string, value: Any) {
     const layer = this.getLayer(id);
-    if (layer) layer[part] = { ...layer[part], [name]: value };
+    if (!layer) return this;
+    layer[part] = { ...layer[part], [name]: value };
+    this.checkLayer(layer);
     return this;
   }
   setLayoutProperty = (id: string, name: string, value: Any) => this.set(id, "layout", name, value);
@@ -282,7 +345,9 @@ export class FakeMap extends Evented {
   getPaintProperty = (id: string, name: string) => this.getLayer(id)?.paint?.[name];
   setFilter(id: string, filter: Any) {
     const layer = this.getLayer(id);
-    if (layer) layer.filter = filter;
+    if (!layer) return this;
+    layer.filter = filter ?? undefined;
+    if (filter) this.checkLayer(layer);
     return this;
   }
   getFilter = (id: string) => this.getLayer(id)?.filter;
@@ -328,35 +393,35 @@ export class FakeMap extends Evented {
     );
   }
 
-  // camera: every move arrives at once
-  private move(kind: string, options: Any) {
+  // camera: every move arrives at once (`data`: what the app adds to its events)
+  private move(kind: string, options: Any, data?: Any) {
     this.moves.push({ kind, options });
-    this.fire("movestart");
+    this.fire("movestart", data);
     if (options.center) this.center = LngLat.convert(options.center);
     if (options.zoom !== undefined) this.zoom = options.zoom;
     if (options.bearing !== undefined) this.bearing = options.bearing;
     const pitched = options.pitch !== undefined && options.pitch !== this.pitch;
     if (options.pitch !== undefined) this.pitch = options.pitch;
     if (options.padding) this.padding = { ...this.padding, ...options.padding };
-    this.fire("move");
-    this.fire("zoom");
+    this.fire("move", data);
+    this.fire("zoom", data);
     if (options.bearing !== undefined) this.fire("rotate");
     if (pitched) {
       this.fire("pitch");
       this.fire("pitchend");
     }
-    this.fire("zoomend");
-    this.fire("moveend");
+    this.fire("zoomend", data);
+    this.fire("moveend", data);
     this.settle();
     return this;
   }
-  jumpTo = (options: Any) => this.move("jumpTo", options);
-  easeTo = (options: Any) => this.move("easeTo", options);
-  flyTo = (options: Any) => this.move("flyTo", options);
+  jumpTo = (options: Any, data?: Any) => this.move("jumpTo", options, data);
+  easeTo = (options: Any, data?: Any) => this.move("easeTo", options, data);
+  flyTo = (options: Any, data?: Any) => this.move("flyTo", options, data);
   panBy = () => this;
   stop = () => this;
-  zoomIn = () => this.move("zoomIn", { zoom: this.zoom + 1 });
-  zoomOut = () => this.move("zoomOut", { zoom: this.zoom - 1 });
+  zoomIn = (_?: Any, data?: Any) => this.move("zoomIn", { zoom: this.zoom + 1 }, data);
+  zoomOut = (_?: Any, data?: Any) => this.move("zoomOut", { zoom: this.zoom - 1 }, data);
   setCenter = (center: Any) => this.move("jumpTo", { center });
   setZoom = (zoom: number) => this.move("jumpTo", { zoom });
   setPitch = (pitch: number) => this.move("jumpTo", { pitch });
@@ -424,7 +489,7 @@ export class FakeMap extends Evented {
   getCanvas = () => this.canvas;
   getPixelRatio = () => this.pixelRatio;
   setPixelRatio(ratio: number | null) {
-    this.pixelRatio = ratio ?? 1;
+    this.pixelRatio = ratio ?? window.devicePixelRatio;
   }
   _requestRenderFrame(run: () => void) {
     queueMicrotask(run);
@@ -454,9 +519,15 @@ export class FakeMap extends Evented {
   touchPitch = this.handler;
   remove() {
     this.removed = true;
-    window.removeEventListener("hashchange", this.onHash);
+    this._hash?.remove();
     this.container.replaceChildren();
     this.fire("remove");
+  }
+
+  override fire(event: Any, data: Any = {}) {
+    if (!(event instanceof MapMouseEvent)) return super.fire(event, data);
+    this.pointer(event.type, event.lngLat.toArray());
+    return this;
   }
 
   // for the tests
@@ -538,8 +609,10 @@ class Popup extends Evented {
   private content = document.createElement("div");
   private at = new LngLat(0, 0);
   private map: FakeMap | undefined;
+  private focusAfterOpen: boolean;
   constructor(options: Any = {}) {
     super();
+    this.focusAfterOpen = options.focusAfterOpen ?? true;
     this.element.className = `maplibregl-popup ${options.className ?? ""}`;
     this.content.className = "maplibregl-popup-content";
     this.element.append(this.content);
@@ -557,7 +630,13 @@ class Popup extends Evented {
   getLngLat = () => this.at;
   setDOMContent(node: Node) {
     this.content.replaceChildren(node);
+    this.focusFirst();
     return this;
+  }
+  /** As MapLibre does when a popup opens, and when an open one gets new content. */
+  private focusFirst() {
+    if (this.map && this.focusAfterOpen)
+      this.element.querySelector<HTMLElement>("a[href], button, input, select")?.focus();
   }
   setText(text: string) {
     this.content.textContent = text;
@@ -573,6 +652,7 @@ class Popup extends Evented {
   addTo(map: FakeMap) {
     this.map = map;
     map.getContainer().append(this.element);
+    this.focusFirst();
     this.fire("open");
     return this;
   }
@@ -601,6 +681,45 @@ class Control extends Evented {
   trigger = () => true;
 }
 
+/** The device's position on the map: a dot from the first fix on (its accuracy isn't drawn). */
+class GeolocateControl extends Control {
+  private map: FakeMap | undefined;
+  private watch: number | undefined;
+  private dot = document.createElement("div");
+  override onAdd(map?: FakeMap) {
+    this.map = map;
+    return super.onAdd();
+  }
+  override onRemove() {
+    if (this.watch !== undefined) navigator.geolocation.clearWatch(this.watch);
+    this.watch = undefined;
+    this.dot.remove();
+    super.onRemove();
+  }
+  override trigger = () => {
+    this.watch ??= navigator.geolocation.watchPosition(
+      (fix) => {
+        this.dot.className = "maplibregl-user-location-dot";
+        this.map?.getContainer().append(this.dot);
+        this.fire("geolocate", { coords: fix.coords, timestamp: fix.timestamp });
+      },
+      (error) => this.fire("error", { code: error.code }),
+    );
+    return true;
+  };
+}
+
+/** A click the app makes itself (map/MapKeyboard.tsx): `fire` runs it like a real one. */
+class MapMouseEvent {
+  type: string;
+  lngLat: LngLat;
+  constructor(type: string, map: FakeMap, original: MouseEvent) {
+    const { left, top } = map.getCanvas().getBoundingClientRect();
+    this.type = type;
+    this.lngLat = map.unproject([original.clientX - left, original.clientY - top]);
+  }
+}
+
 /** What `import("maplibre-gl")` gives the app in these tests. */
 export const fakeMapLibre = {
   Map: FakeMap,
@@ -610,9 +729,9 @@ export const fakeMapLibre = {
   LngLatBounds,
   ScaleControl: Control,
   NavigationControl: Control,
-  GeolocateControl: Control,
+  GeolocateControl,
   AttributionControl: Control,
-  MapMouseEvent: class {},
+  MapMouseEvent,
   MercatorCoordinate: class {},
   addProtocol() {},
   removeProtocol() {},
@@ -620,5 +739,5 @@ export const fakeMapLibre = {
   setWorkerCount() {},
   getWorkerCount: () => 1,
   setMaxParallelImageRequests() {},
-  getGlobalDispatcher: () => ({ broadcast: async () => [] }),
+  getGlobalDispatcher: () => ({ broadcast: async () => [], on() {} }),
 };

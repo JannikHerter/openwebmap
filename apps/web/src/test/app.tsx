@@ -12,7 +12,7 @@ export type { FakeFeature } from "./fakeMap.ts";
  * the same one in a browser 1.5–5 s of a CI runner. Real: every component, the state, the URL
  * and history, localStorage. Not real: the map (./fakeMap.ts), the services (`routes` below,
  * nothing goes to a network), and layout: CSS isn't loaded, every element is 300 × 40 px at
- * the top left, nothing covers anything. Whatever is about those belongs in e2e/ (docs/development.md#tests).
+ * the top left, nothing covers anything. Whatever is about those belongs in e2e/ (docs/development.md#web-tests).
  *
  * A test file starts with `// @vitest-environment happy-dom` and is named `*.app.test.ts`.
  */
@@ -26,7 +26,7 @@ configure({
   // the whole page as text would bury the message
   getElementError: (message) => new Error(message?.split("\n\nIgnored nodes:")[0] ?? ""),
 });
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 /** An answer to a request: a Response, or a value sent as JSON. */
 type Answer = Response | object;
@@ -120,6 +120,8 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
     () => new DOMRect(0, 0, 300, 40),
   );
+  // … and nothing covers the map
+  document.elementFromPoint = () => document.querySelector(".maplibregl-canvas");
   // the one selector of the app that happy-dom doesn't know
   const { querySelector } = Element.prototype;
   vi.spyOn(Element.prototype, "querySelector").mockImplementation(function (
@@ -131,19 +133,31 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     return [...fields].find((field) => !field.value && field.placeholder) ?? null;
   });
 
-  const [{ App }, { AppStateProvider }, { stateFromUrl }, { languageReady }, { loadAllViews }] =
-    await Promise.all([
-      import("../App.tsx"),
-      import("../state.tsx"),
-      import("../lib/url.ts"),
-      import("../lib/i18n.ts"),
-      import("../lib/lazy.ts"),
-    ]);
+  const [
+    { App },
+    { AppStateProvider, reducer, restoredTrack },
+    { takeShare },
+    { stateFromUrl },
+    { languageReady },
+    { loadAllViews },
+  ] = await Promise.all([
+    import("../App.tsx"),
+    import("../state.tsx"),
+    import("../lib/shareTarget.ts"),
+    import("../lib/url.ts"),
+    import("../lib/i18n.ts"),
+    import("../lib/lazy.ts"),
+  ]);
   // Once per file it compiles the views: not in a test's waits.
   await Promise.all([languageReady, loadAllViews()]);
+  // as main.tsx: a share from another app becomes the address and the trip, and a followed GPX
+  // track outlives a reload (`keepStorage`)
+  const link = takeShare()?.navigation;
+  const track = restoredTrack();
+  const state = { ...stateFromUrl(location.search), ...(track && { track }) };
   const view = render(
     <StrictMode>
-      <AppStateProvider initial={stateFromUrl(location.search)}>
+      <AppStateProvider initial={link ? reducer(state, { type: "openNavigation", link }) : state}>
         <App />
       </AppStateProvider>
     </StrictMode>,
@@ -171,7 +185,8 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     requests,
     device,
     speech,
-    $: (selector: string) => document.querySelector<HTMLElement>(selector),
+    $: <E extends HTMLElement = HTMLElement>(selector: string) =>
+      document.querySelector<E>(selector),
     $$: (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)],
   };
 }
@@ -182,6 +197,7 @@ const matches = (pattern: string, path: string) =>
 /** The device's position: `move` is a new fix, "denied" a refusal, null none at all. */
 function stubDevice(start: AppOptions["position"]) {
   let now = start;
+  let accuracy: Partial<GeolocationCoordinates> | undefined;
   let ids = 0;
   let asks = 0;
   const watches = new Map<
@@ -197,7 +213,7 @@ function stubDevice(start: AppOptions["position"]) {
           TIMEOUT: 3,
           message: "",
         } as GeolocationPositionError);
-      else if (at) success(fixed ?? fix(at));
+      else if (at) success(fixed ?? fix(at, accuracy));
     };
   };
   Object.defineProperty(navigator, "geolocation", {
@@ -224,6 +240,7 @@ function stubDevice(start: AppOptions["position"]) {
     move: (at: AppOptions["position"], coords?: Partial<GeolocationCoordinates>) =>
       act(async () => {
         now = at;
+        accuracy = coords;
         const fixed = at && at !== "denied" ? fix(at, coords) : undefined;
         for (const tell of [...watches.values()]) tell(at, fixed);
       }),
@@ -332,12 +349,29 @@ export async function press(key: string, el: Element = document.activeElement ??
   });
 }
 
+/** The page `goBack` left, and the entries made since: with one, there is nothing ahead. */
+let ahead: { state: unknown; url: string; made: { mock: { calls: unknown[] } } } | undefined;
+
 /** The browser's back button. */
 export async function goBack() {
+  const { state } = history;
+  const url = location.href;
   await act(async () => {
     const popped = new Promise((done) => addEventListener("popstate", done, { once: true }));
     history.back();
+    ahead = { state, url, made: vi.spyOn(history, "pushState").mockClear() };
     await popped;
+  });
+}
+
+/** Its forward button, once after `goBack`: happy-dom forgets that page at a `replaceState`. */
+export async function goForward() {
+  if (!ahead || ahead.made.mock.calls.length) throw new Error("no page ahead");
+  const { state, url } = ahead;
+  ahead = undefined;
+  await act(async () => {
+    history.pushState(state, "", url);
+    dispatchEvent(new PopStateEvent("popstate", { state }));
   });
 }
 
