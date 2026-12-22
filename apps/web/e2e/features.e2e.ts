@@ -64,11 +64,13 @@ test("short landscape screens keep both turns, speed and position in view", asyn
   // `?simulate=1` drives 4 m a second here (4× the trip's pace), and the exit's sign goes
   // once it is passed. So that a slow, CPU-rendered browser (CI) can't get there during the
   // viewports below, the page's time stops here and goes on by a second (one step of the
-  // drive, 4 m) for the map to follow each size.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
-  // The sign used to cover the last line of the traffic warning on narrow phones.
+  // drive, 4 m) for the map to follow each size. It stops 10 s ahead (40 m): a time that has
+  // passed by when the command arrives is an error.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
+  // The sign used to cover the last line of the traffic warning on narrow phones. The panels
+  // don't need the map to follow: one frame, not the 60 of a second (10 s without a GPU).
   await page.setViewportSize({ width: 338, height: 750 });
-  await page.clock.runFor(1000);
+  await page.clock.fastForward(1000);
   const warning = await alert.boundingBox();
   const sign = await page.locator(".nav-speed").boundingBox();
   expect(warning && sign && warning.y + warning.height <= sign.y).toBe(true);
@@ -414,7 +416,9 @@ test("navigation keeps a long turn in its banner and the map buttons above the t
   const drive = async () => {
     await page.goto("/?dir=6.958,50.943;6.946,50.947&names=Start|End&mode=auto");
     await page.locator(".start-button").click({ timeout: 20_000 });
-    await expect(page.locator(".nav-instruction .nav-main")).toContainText("Charlottenburg");
+    await expect(page.locator(".nav-instruction .nav-main")).toContainText("Charlottenburg", {
+      timeout: 20_000,
+    });
   };
 
   await page.setViewportSize({ width: 412, height: 839 });
