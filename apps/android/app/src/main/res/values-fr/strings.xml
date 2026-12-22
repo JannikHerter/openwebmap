@@ -253,6 +253,7 @@
     <string name="options">Options</string>
     <string name="optionsOn">actives : %1$s</string>
     <string name="outsideRegion">Pas d\'itinéraire : OpenWebMap couvre l\'Allemagne, l\'Autriche, la Suisse, le Liechtenstein et le Benelux.</string>
+    <string name="outsideRoutingArea">Une étape se trouve hors de la zone de calcul d’itinéraires d’OpenWebMap.</string>
     <string name="parking">Parkings</string>
     <string name="pharmacy">Pharmacies</string>
     <string name="phone">Téléphone</string>
@@ -269,6 +270,7 @@
     <string name="recent">Récents</string>
     <string name="recentCleared">Lieux récents effacés</string>
     <string name="recenter">Recentrer</string>
+    <string name="routeOverview">Afficher le reste de l’itinéraire</string>
     <string name="removePlace">Supprimer %1$s</string>
     <string name="removeStop">Supprimer l\'étape</string>
     <string name="reportedBy">Source : %1$s</string>
@@ -420,6 +422,7 @@
     <string name="walkOnly">Tout à pied : %1$s</string>
     <string name="walkStepsUnchecked">L\'accessibilité sans marches de ce trajet à pied n\'a pas pu être vérifiée.</string>
     <string name="website">Site web</string>
+    <string name="reserveTable">Réserver une table · %1$s</string>
     <string name="menuLink">Menu</string>
     <string name="admission">Entrée</string>
     <string name="admissionFree">Entrée généralement gratuite · OpenStreetMap</string>
@@ -843,6 +846,7 @@
     <string name="lezGreenSticker">vignette verte obligatoire</string>
     <string name="lezZeroEmission">zone zéro émission pour camionnettes et camions</string>
     <string name="lezCheckVehicle">vérifiez si votre véhicule peut y entrer</string>
+    <string name="lezCarRules">sans autorisation, les voitures doivent respecter au minimum %1$s (diesel) ou %2$s (essence). Vérifiez l’enregistrement et les dérogations. Règles issues d’OpenStreetMap, dernière modification le %3$s</string>
     <string name="lezInfo">Règles</string>
     <string name="exportRouteGpx">Fichier GPX</string>
     <string name="pinRoute">Ajouter l’itinéraire à l’écran d’accueil</string>
@@ -956,6 +960,7 @@
     <string name="transitPartlyBelgium">Les bus, trams et trains belges ne sont pas encore inclus : seuls les trains transfrontaliers sont affichés ici.</string>
     <string name="transitNotInAustria">Les transports en commun en Autriche ne sont pas encore disponibles : leurs horaires ne sont pas dans OpenWebMap.</string>
     <string name="transitPartlyAustria">Les bus, trams et trains autrichiens ne sont pas encore inclus : seules les lignes transfrontalières sont affichées ici.</string>
+    <string name="transitTimetablesMissing">Il manque des horaires locaux pour ce trajet. Certaines liaisons transfrontalières peuvent tout de même apparaître.</string>
     <string name="networkInternational">Itinéraire international</string>
     <string name="networkNational">Itinéraire national</string>
     <string name="networkRegional">Itinéraire régional</string>

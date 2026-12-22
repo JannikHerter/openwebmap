@@ -423,7 +423,13 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
     for (const id of ["owm-route-alt", "owm-route-time"]) {
       map.setLayoutProperty(id, "visibility", driving3d ? "none" : "visible");
     }
-  }, [map, routes, selectedRoute, driving3d, active]);
+    // On the way, the trip bar has the time left. The whole trip's would contradict it.
+    const label: maplibregl.FilterSpecification = ["has", "label"];
+    map.setFilter(
+      "owm-route-time",
+      view === "navigating" ? ["all", label, ["!", ["get", "selected"]]] : label,
+    );
+  }, [map, routes, selectedRoute, driving3d, active, view]);
 
   // Keep the casing, congestion and travelled line in register as the camera moves
   // in for the turn. Reuse the route tiles, including when switching back to 2D.

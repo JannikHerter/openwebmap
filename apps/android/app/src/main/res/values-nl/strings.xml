@@ -253,6 +253,7 @@
     <string name="options">Opties</string>
     <string name="optionsOn">%1$s actief</string>
     <string name="outsideRegion">Geen route: OpenWebMap dekt Duitsland, Oostenrijk, Zwitserland, Liechtenstein en de Benelux.</string>
+    <string name="outsideRoutingArea">Een tussenstop of eindpunt valt buiten het gebied waar OpenWebMap routes kan plannen.</string>
     <string name="parking">Parkeren</string>
     <string name="pharmacy">Apotheken</string>
     <string name="phone">Telefoon</string>
@@ -269,6 +270,7 @@
     <string name="recent">Recent</string>
     <string name="recentCleared">Recente plaatsen gewist</string>
     <string name="recenter">Centreren</string>
+    <string name="routeOverview">Resterende route tonen</string>
     <string name="removePlace">%1$s verwijderen</string>
     <string name="removeStop">Tussenstop verwijderen</string>
     <string name="reportedBy">Bron: %1$s</string>
@@ -420,6 +422,7 @@
     <string name="walkOnly">Helemaal lopen: %1$s</string>
     <string name="walkStepsUnchecked">Of deze looproute drempelvrij is, kon niet worden gecontroleerd.</string>
     <string name="website">Website</string>
+    <string name="reserveTable">Tafel reserveren · %1$s</string>
     <string name="menuLink">Menukaart</string>
     <string name="admission">Toegang</string>
     <string name="admissionFree">Meestal gratis toegang · OpenStreetMap</string>
@@ -842,6 +845,7 @@
     <string name="lezGreenSticker">groene milieusticker nodig</string>
     <string name="lezZeroEmission">zero-emissiezone voor bestel- en vrachtauto\'s</string>
     <string name="lezCheckVehicle">controleer of je voertuig erin mag</string>
+    <string name="lezCarRules">zonder toelating hebben auto’s minimaal %1$s (diesel) of %2$s (benzine) nodig. Controleer registratie en vrijstellingen. Regels uit OpenStreetMap, laatst bewerkt op %3$s</string>
     <string name="lezInfo">Regels</string>
     <string name="exportRouteGpx">GPX-bestand</string>
     <string name="pinRoute">Route toevoegen aan startscherm</string>
@@ -955,6 +959,7 @@
     <string name="transitPartlyBelgium">Belgische bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.</string>
     <string name="transitNotInAustria">Openbaar vervoer in Oostenrijk is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
     <string name="transitPartlyAustria">Oostenrijkse bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende lijnen.</string>
+    <string name="transitTimetablesMissing">Voor deze reis ontbreken lokale dienstregelingen. Sommige internationale verbindingen kunnen wel zichtbaar zijn.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>

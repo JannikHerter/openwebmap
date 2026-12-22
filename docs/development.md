@@ -398,7 +398,9 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
 - **The UI tests** (`web-e2e`, `android-ui`) run on a pull request with the `ready-to-merge`
   label only: when it is set, and on every push after that. Set it when the change is finished
   and reviewed (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
-  They were three quarters of the runner minutes, mostly for commits that were replaced before
+  A push without the label leaves an older run alone. So if you take the label off to go on
+  working, cancel the run yourself (`gh run cancel <id>`).
+  These tests were three quarters of the runner minutes, mostly for commits that were replaced before
   the merge: from 2026-12-18 to 12-22 the merged pull requests had 134 complete web runs where
   84 were enough, and 209 Android runs instead of 80.
 - **The Android UI tests on an emulator** (what needs a real map, keyboard or device; the rest

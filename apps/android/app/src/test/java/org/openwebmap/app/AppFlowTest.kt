@@ -1293,6 +1293,51 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("moves the phone along the recorded drive")
+    fun routeOverviewFitsOnlyTheWayAheadAndRecentersOnTheLatestPosition() {
+        launch()
+        startGuidanceFromSearch()
+        val trip = app.container.navigation.state
+        val shape = trip.value!!.route.shape
+        val phone = app.container.location as FakeLocation
+        fun driveTo(point: LngLat) {
+            runBlocking { phone.moveTo(point) }
+            compose.waitUntil(15_000) { trip.value?.position?.let { distanceM(it, point) < 5 } == true }
+        }
+        fun waitForFollow(point: LngLat) {
+            compose.waitUntil(15_000) {
+                onMap { map, _ ->
+                    val camera = map.cameraPosition
+                    camera.tilt >= 49.9 && camera.zoom >= 16.9 &&
+                        camera.target?.let { distanceM(LngLat(it.longitude, it.latitude), point) < 10 } == true
+                }
+            }
+        }
+
+        val half = shape[shape.size / 2]
+        driveTo(half)
+        waitForFollow(half)
+        compose.onNodeWithTag("navOverview").performClick()
+        waitForTag("navRecenter")
+        // The second half of this drive runs west. Including the start would put
+        // the centre hundreds of metres east of the midpoint of the remaining leg.
+        val middle = (half.lon + trip.value!!.destination!!.lngLat.lon) / 2
+        compose.waitUntil(15_000) {
+            onMap { map, _ ->
+                val camera = map.cameraPosition
+                camera.tilt < 0.1 && camera.zoom <= 16.1 &&
+                    camera.target?.let { abs(it.longitude - middle) < 0.001 } == true
+            }
+        }
+        saveScreen("route-overview")
+        val later = shape[shape.size * 3 / 4]
+        driveTo(later)
+        compose.onNodeWithTag("navRecenter").performClick()
+        waitForFollow(later)
+        compose.onNodeWithTag("navOverview").assertIsDisplayed()
+    }
+
+    @Test
     fun resizingDuringGuidanceUpdatesTheCameraEvenWhenTheSidePanelStaysTheSame() {
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605")).setClass(app, MainActivity::class.java))
         val dp = compose.onNodeWithTag("root").fetchSemanticsNode().layoutInfo.density.density
@@ -1992,6 +2037,37 @@ open class AppFlowTest : AppTest() {
             scrollToInSheet("pinRoute").assertIsEnabled()
         } else {
             compose.onNodeWithTag("pinRoute").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun restaurantHandsOffToItsReservationFormOnlyOnTap() {
+        launch()
+        val restaurant = Place(
+            "N291364468", "Tattenbach", LngLat(11.5899248, 48.13995), address = "Tattenbachstraße 6, 80538 München",
+            category = "amenity=restaurant", osmType = "node", osmId = 291364468L,
+            tags = mapOf(
+                "website" to "https://www.tattenbach.de/", "cuisine" to "bavarian", "reservation" to "recommended",
+                "website:reservation" to "https://www.tattenbach.de/reservierungen",
+            ),
+        )
+        val model = vm()
+        val sent = mutableListOf<Intent>()
+        IntentStubberRegistry.load { intent ->
+            sent.add(intent)
+            Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+        }
+        try {
+            compose.runOnIdle { model.showPlace(restaurant) }
+            waitForTag("reserveTable")
+            scrollToInSheet("reserveTable").assertTextEquals(app.getString(R.string.reserveTable, "www.tattenbach.de"))
+            saveScreen("restaurant-reservations")
+            assertTrue(sent.isEmpty())
+            tap("reserveTable")
+            assertEquals(Intent.ACTION_VIEW, sent.single().action)
+            assertEquals("https://www.tattenbach.de/reservierungen", sent.single().dataString)
+        } finally {
+            IntentStubberRegistry.reset()
         }
     }
 

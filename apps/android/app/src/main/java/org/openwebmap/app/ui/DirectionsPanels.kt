@@ -123,6 +123,7 @@ import org.openwebmap.app.core.api.routeEnergy
 import org.openwebmap.app.core.api.routeLimitM
 import org.openwebmap.app.core.api.missedStop
 import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.expandedRegion
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CarFuel
@@ -162,9 +163,6 @@ internal fun clockSpan(context: Context, start: Long, end: Long? = null, now: Lo
     val far = kotlin.math.abs(start - now) > 6 * 24 * 3_600_000L
     return if (far) "${DateFormat.getMediumDateFormat(context).format(Date(start))} $span" else "$weekday $span"
 }
-
-/** Transit only requests the two endpoints, even if the road trip has intermediate stops. */
-private fun UiState.uncoveredTransitCountry() = outsideTransitCoverage(listOfNotNull(transitFrom, to?.lngLat))
 
 @Composable
 internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, requestLocation: () -> Unit) {
@@ -285,10 +283,16 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         when {
             ui.routeLoad == RouteLoad.READY && prefs.transit -> {
                 // some trains of the neighbours' feeds may show: the country's own lines are missing
-                val uncovered = ui.uncoveredTransitCountry()
+                val uncovered = outsideTransitCoverage(vm.transitEndpoints())
                 if (uncovered != null) {
                     Text(
-                        stringResource(if (uncovered == "be") R.string.transitPartlyBelgium else R.string.transitPartlyAustria),
+                        stringResource(
+                            when (uncovered) {
+                                "be" -> R.string.transitPartlyBelgium
+                                "at" -> R.string.transitPartlyAustria
+                                else -> R.string.transitTimetablesMissing
+                            },
+                        ),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transitPartlyUncovered"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -304,13 +308,13 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             ui.routeLoad == RouteLoad.LOADING ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitSearching else R.string.routing), loading = true)
             ui.routeLoad == RouteLoad.NO_ROUTE -> {
-                // (web: transit/coverage.ts: no Belgian or Austrian timetables yet)
-                val uncovered = if (prefs.transit) ui.uncoveredTransitCountry() else null
+                val uncovered = if (prefs.transit) outsideTransitCoverage(vm.transitEndpoints()) else null
                 StatusRow(
                     stringResource(
                         when {
                             uncovered == "be" -> R.string.transitNotInBelgium
-                            uncovered != null -> R.string.transitNotInAustria
+                            uncovered == "at" -> R.string.transitNotInAustria
+                            uncovered != null -> R.string.transitTimetablesMissing
                             prefs.transit -> R.string.transitNone
                             else -> R.string.noRoute
                         },
@@ -319,7 +323,8 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             }
             ui.routeLoad == RouteLoad.TOO_FAR ->
                 StatusRow(stringResource(R.string.routeTooFar, displayDistance(routeLimitM(prefs.mode, prefs.routeOptions), locale)))
-            ui.routeLoad == RouteLoad.OUTSIDE_REGION -> StatusRow(stringResource(R.string.outsideRegion))
+            ui.routeLoad == RouteLoad.OUTSIDE_REGION ->
+                StatusRow(stringResource(if (expandedRegion) R.string.outsideRoutingArea else R.string.outsideRegion))
             ui.routeLoad == RouteLoad.ERROR ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
             else -> StatusRow(
@@ -1115,7 +1120,9 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             EnergySwitch(saving, ui.routes[saving.index], options.electric, locale) { vm.selectRoute(saving.index) }
         }
         if (withOuting(ui, prefs)) OutingCard(vm, ui)
-        if (ui.route?.mode == TravelMode.CAR && !ui.offline) RouteZones(vm)
+        ui.route?.takeIf { it.mode == TravelMode.CAR && !ui.offline }?.let { route ->
+            RouteZones(vm.routeZones.collectAsStateWithLifecycle().value, route, locale)
+        }
         ui.route?.let { route -> route.elevation?.let { ElevationChart(vm, route, it, locale) } }
         ui.route?.let { route ->
             val o = prefs.routing

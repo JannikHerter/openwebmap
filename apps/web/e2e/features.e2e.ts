@@ -74,6 +74,27 @@ test("short landscape screens keep both turns, speed and position in view", asyn
   const warning = await alert.boundingBox();
   const sign = await page.locator(".nav-speed").boundingBox();
   expect(warning && sign && warning.y + warning.height <= sign.y).toBe(true);
+  // Nor may the trip bar grow into the sign: the arrival time has a line of its own.
+  const bar = await page.locator(".nav-footer").boundingBox();
+  expect(bar && sign && sign.y + sign.height <= bar.y).toBe(true);
+  // The overview shows the car and the destination between the panels.
+  const overviewFits = async () => {
+    await page.getByRole("button", { name: "Verbleibende Route anzeigen" }).click();
+    await page.clock.fastForward(1000);
+    for (const selector of [".marker.end", ".nav-position"]) {
+      await expect(page.locator(selector)).toBeInViewport({ ratio: 1 });
+      const pin = await page.locator(selector).boundingBox();
+      for (const panel of [".nav-banner", ".nav-speed", ".nav-footer"]) {
+        const over = await page.locator(panel).boundingBox();
+        if (!pin || !over) throw new Error("Missing navigation overlay");
+        const beside = pin.x + pin.width <= over.x || pin.x >= over.x + over.width;
+        const apart = beside || pin.y + pin.height <= over.y || pin.y >= over.y + over.height;
+        expect(apart, `${selector} behind ${panel}`).toBe(true);
+      }
+    }
+  };
+  await overviewFits();
+  await page.getByRole("button", { name: "Zentrieren" }).click();
   for (const viewport of [
     { width: 320, height: 256 },
     { width: 568, height: 320 },
@@ -104,6 +125,7 @@ test("short landscape screens keep both turns, speed and position in view", asyn
     await alert.getByRole("button").click({ trial: true });
     await page.getByText("Straßenfotos können gerade nicht geladen werden.").click({ trial: true });
   }
+  await overviewFits();
 });
 
 test("the settings' long buttons fit a narrow panel", { tag: "@desktop" }, async ({ page }) => {
@@ -454,6 +476,14 @@ test("navigation keeps a long turn in its banner and the map buttons above the t
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
   ).toBeLessThanOrEqual(0);
+  // The list of turns shares its rows' look with Directions: the arrow beside the text, not above.
+  await page.locator(".nav-steps").click();
+  const steps = page.locator(".nav-steps-dialog");
+  const arrow = await steps.locator("li > .icon").first().boundingBox();
+  const words = await steps.locator("li > div").first().boundingBox();
+  if (!arrow || !words) throw new Error("no turn in Steps");
+  expect(arrow.y + arrow.height).toBeGreaterThan(words.y);
+  expect(await steps.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 
   await page.evaluate(() => localStorage.setItem("owm:language", '"en"'));
   // Start on a phone's width so the map credits are collapsed, leaving room for both zoom buttons.

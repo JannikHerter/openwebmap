@@ -353,7 +353,8 @@ download_lez() {
   osmium_run -v "$DATA/valhalla:/in:ro" -v "$DATA/lez:/out" -- sh -c '
     osmium tags-filter /in/region.osm.pbf r/boundary=low_emission_zone w/boundary=low_emission_zone \
       -o /out/osm-lez.osm.pbf --overwrite &&
-    osmium export /out/osm-lez.osm.pbf -o /out/osm-lez.geojson -f geojson --overwrite --geometry-types=polygon'
+    osmium export /out/osm-lez.osm.pbf -o /out/osm-lez.geojson -f geojson --overwrite --geometry-types=polygon \
+      --attributes=timestamp'
   echo "==> Emission zones from NDW (NL)"
   curl -fsS --retry 3 -A "OpenWebMap data pipeline" -o "$DATA/lez/ndw.json.part" \
     "https://data.ndw.nu/api/rest/static-road-data/emission-zones/v1/map"

@@ -390,6 +390,8 @@ data class ModeTimeTrip(
     val phoneGraphs: List<String>,
 )
 
+enum class NavCamera { FOLLOW, OVERVIEW, FREE }
+
 data class UiState(
     /** The panels opened on top of each other; the last is shown, "back" drops it. */
     val stack: List<Panel> = listOf(Panel.HOME),
@@ -460,8 +462,6 @@ data class UiState(
     val routeLoad: RouteLoad = RouteLoad.IDLE,
     /** Public transport: the connections found. */
     val transitSearch: TransitSearch? = null,
-    /** Requested origin of the transit result, including when no connection was found. */
-    val transitFrom: LngLat? = null,
     /** Direct shared rides, kept separate so Back restores the bike routes or connections. */
     val rentals: TransitPlan? = null,
     val rentalLoad: Load = Load.IDLE,
@@ -531,8 +531,8 @@ data class UiState(
     val navEventLoad: Load = Load.IDLE,
     /** The map keeps the device's position in the middle. */
     val following: Boolean = false,
-    /** While navigating: the camera follows the trip (false after the user moved the map). */
-    val navFollowing: Boolean = true,
+    /** A gesture takes the camera out of both following and route overview. */
+    val navCamera: NavCamera = NavCamera.FOLLOW,
     /** Directions opened after arrival, waiting for permission to end the trip on screen. */
     val nextTrip: Incoming.Directions? = null,
     /** The sheet is folded down to its title, to see more map (phones). */
@@ -1265,12 +1265,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         movedByUser = nav.value == null
         userGestures += 1
         _ui.update {
-            if (nav.value != null) it.copy(navFollowing = false, liveView = it.liveView?.copy(following = false))
+            if (nav.value != null) it.copy(navCamera = NavCamera.FREE, liveView = it.liveView?.copy(following = false))
             else it.copy(following = false, liveView = it.liveView?.copy(following = false))
         }
     }
 
-    fun recenter() = _ui.update { it.copy(navFollowing = true) }
+    fun toggleNavCamera() = _ui.update {
+        it.copy(navCamera = if (it.navCamera == NavCamera.FOLLOW) NavCamera.OVERVIEW else NavCamera.FOLLOW)
+    }
 
     /** "Show my location": centre on it and keep following until the map is moved. */
     fun locate() {
@@ -3942,7 +3944,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun showRentals() {
         val s = _ui.value
         val server = s.routeServer ?: return
-        val start = (if (s.transit != null) s.transitFrom else s.routesFrom) ?: return
+        val start = (if (s.transit != null) transitFrom else s.routesFrom) ?: return
         val to = s.to ?: return
         rentalJob?.cancel()
         _ui.update { it.copy(rentals = null, rentalLoad = Load.LOADING) }
@@ -3978,7 +3980,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val plan = s.transit ?: return
         val server = s.routeServer ?: return
         val cursor = (if (earlier) plan.earlierCursor else plan.laterCursor) ?: return
-        val from = s.transitFrom ?: return
+        val from = transitFrom ?: return
         val to = s.to ?: return
         if (s.transitPaging) return
         _ui.update { it.copy(transitPaging = true) }
@@ -4006,7 +4008,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The requested start (position or chosen place), even when there was no connection. */
+    private var transitFrom: LngLat? = null
+
+    /** MOTIS ignores any intermediate stops left over from driving. */
+    fun transitEndpoints(): List<LngLat> = listOfNotNull(transitFrom, _ui.value.to?.lngLat)
+
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
+        transitFrom = start
         try {
             val time = s.tripTime ?: now()
             val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide)
@@ -4016,18 +4025,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update {
                 it.copy(
                     transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers),
-                    transitFrom = start, routeServer = server, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
+                    routeServer = server, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )
             }
             if (found) fitTransit()
         } catch (e: TransitException) {
-            _ui.update {
-                it.copy(
-                    transitSearch = null, transitFrom = start, routeLoad = if (e.noRoute) RouteLoad.NO_ROUTE else RouteLoad.ERROR,
-                    modeTimes = it.modeTimes + (TRANSIT_TAB to null),
-                )
-            }
+            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) RouteLoad.NO_ROUTE else RouteLoad.ERROR, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
         }
     }
 
@@ -4278,7 +4282,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else it.copy(
                 routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList(), along = null,
                 optimizeLoad = Load.IDLE, ev = null,
-                transitSearch = null, transitFrom = null, itinerary = null, transitPaging = false,
+                transitSearch = null, itinerary = null, transitPaging = false,
             )
         }
         val mode = prefs.value.mode
@@ -4294,7 +4298,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val from = if (here != null && s.from?.isMyLocation == true) s.from.copy(lngLat = here) else s.from
             if (from != s.from || to != destination) _ui.update { it.copy(from = from, to = to) }
             val previous = if (refreshLocation && s.routeLoad == RouteLoad.READY) {
-                if (transit) s.transitFrom else s.routesFrom
+                if (transit) transitFrom else s.routesFrom
             } else null
             val start = from?.lngLat ?: here ?: previous ?: run {
                 if (!c.location.hasPermission) null
@@ -4606,6 +4610,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Android Auto can start guidance while the phone still has its planner.
                 if (arrived != null) modeComparison = null
                 if (arrived != true) dismissNextTrip()
+                // Trips ended by the notification or car don't pass through home().
+                if (arrived == null) _ui.update { it.copy(navCamera = NavCamera.FOLLOW) }
             }
         }
     }
