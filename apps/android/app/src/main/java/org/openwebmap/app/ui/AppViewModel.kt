@@ -4292,7 +4292,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 lateinit var bounds: BBox
                 val preview = c.computeForServer(server) {
-                    c.router.preview(waypoints, mode, options, planned, findMore = { primary ->
+                    c.router.preview(waypoints, mode, options, planned, previewScope = this@launch, findMore = { primary ->
                         c.ensureServer(server)
                         nav.value == null && _ui.value.routes.firstOrNull()?.shape === primary.shape
                     }, awaitShown = ::awaitDrawn, onProgress = { choices ->
