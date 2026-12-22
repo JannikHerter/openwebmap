@@ -1840,6 +1840,28 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("needs the recorded route from the cathedral to Rudolfplatz")
+    fun walkingAndCyclingCheckTheRequestedLocationAgainstTheRouteStart() {
+        val trip = "http://localhost:8080/?dir=;6.940605,50.936596&names=|Rudolfplatz&mode=pedestrian"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        val model = vm()
+        waitForTag("route-0")
+        assertNull(model.ui.value.from)
+        assertEquals(TravelMode.WALK, model.ui.value.route?.mode)
+        compose.onNodeWithTag("routeEndsShort").assertDoesNotExist()
+
+        tap("mode-BIKE")
+        compose.waitUntil(10_000) { model.ui.value.route?.mode == TravelMode.BIKE }
+        compose.onNodeWithTag("routeEndsShort").assertDoesNotExist()
+
+        // The router still starts at the cathedral, but the new request starts well west of it.
+        runBlocking { (app.container.location as FakeLocation).moveTo(LngLat(6.9531, COLOGNE.lat)) }
+        compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute)).performClick()
+        waitForTag("routeEndsShort")
+        compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeStartsFar, "350 m"))
+    }
+
+    @Test
     fun refreshUsesANewPositionAndKeepsTheRestOfTheTrip() {
         val trip = "http://localhost:8080/?dir=;6.95,50.94;6.9399,50.9362&names=|Neumarkt|Rudolfplatz" +
             "&mode=auto&avoid=tolls&at=2030-07-12T08:30:00Z&arrive=1"
