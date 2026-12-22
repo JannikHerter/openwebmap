@@ -34,10 +34,12 @@ import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.chunkShape
+import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
+import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
@@ -103,6 +105,9 @@ internal data class VLeg(
     // The offline fallback checks the shape before accepting a reply. The route and the
     // wheelchair check can then use the exact same points, decoded once.
     val points by lazy { decodePolyline(shape, 6) }
+
+    /** Set by us: the roads of a walk's leg (`busyRoads`), which its labels need too. */
+    @Transient var edges: List<VEdge>? = null
 }
 
 @Serializable
@@ -134,6 +139,10 @@ internal data class VResponse(
     @kotlinx.serialization.Transient val passesClosure: Boolean = false,
     /** Set by us: a car's stops (their indexes) that only a road nearby can stand in for. */
     @kotlinx.serialization.Transient val nearby: List<Int> = emptyList(),
+    /** Set by us: how many stretches of busy road without a sidewalk the walk keeps. */
+    @kotlinx.serialization.Transient val busyRoads: Int = 0,
+    /** Set by us: a walk's roads, or the way round them, got no answer: shown, but not kept for later. */
+    @kotlinx.serialization.Transient val unchecked: Boolean = false,
     /** Set by us: the phone's own router answered (`HttpResponse.local`). */
     @kotlinx.serialization.Transient val local: Boolean = false,
     val trip: VTrip? = null,
@@ -361,7 +370,6 @@ private fun JsonObjectBuilder.bike(type: BikeType) {
  */
 private fun JsonObjectBuilder.hiking(difficulty: Int) {
     put("max_hiking_difficulty", difficulty.coerceIn(SAC_LEVELS))
-    put("use_tracks", 0.8)
     put("use_hills", 0.8)
 }
 
@@ -392,6 +400,10 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
                 TravelMode.WALK -> when {
                     options.wheelchair -> put("type", "wheelchair")
                     else -> {
+                        // Valhalla otherwise weighs the road and the parallel footway equally.
+                        put("walkway_factor", 0.75)
+                        put("sidewalk_factor", 0.85)
+                        put("use_tracks", 0.8)
                         if (options.walkType == WalkType.HIKE) hiking(options.hikeDifficulty)
                         options.routeSpeed(mode)?.let { put("walking_speed", it) }
                     }
@@ -403,6 +415,7 @@ internal fun costingOptions(mode: TravelMode, options: RouteOptions, live: Boole
 
 private val REF = Regex("^(A|B|E|N|L|K|S|St|R|M) ?\\d+[a-z]?$")
 private val EUROPEAN_REF = Regex("^E ?\\d")
+private val BUSY = setOf("trunk", "primary", "secondary")
 
 /** A road's name as the labels write it: "B 31" → "B31". */
 internal fun labelName(name: String): String = if (REF.matches(name)) name.replaceFirst(" ", "") else name
@@ -482,6 +495,7 @@ internal data class VEdge(
     val speed_limit: JsonElement? = null,
     val use: String? = null,
     val road_class: String? = null,
+    val sidewalk: String? = null,
 )
 
 @Serializable
@@ -787,6 +801,8 @@ class Router(
         nearby: List<Int> = emptyList(),
         /** Live closures don't stop the route (it still keeps the jams). */
         throughClosures: Boolean = false,
+        /** Only walks with at most this many stretches of busy road (`busyRoads`). */
+        maxBusyRoads: Int? = null,
         /** On "no path now" (closures, opening hours, a stop no car gets to), ask in other ways. */
         retries: Boolean = purpose != Purpose.ALTERNATIVE,
     ): VResponse {
@@ -955,6 +971,44 @@ class Router(
                 tooFar = data.error_code == 154,
             )
         }
+        // (not for estimates of the time, nor a long walk: a second search takes seconds there,
+        // and never came out clean)
+        if (mode == TravelMode.WALK && !purpose.estimate && lineLength(waypoints) <= LONG_SEARCH_M && (exclude.isEmpty() || maxBusyRoads != null)) {
+            // no answer must not cost anyone a route: it counts as fine
+            val checks = coroutineScope {
+                (listOf(data.trip) + data.alternates.orEmpty().map { it.trip }).map { trip ->
+                    async { trip?.let { routeDetail(res.local) { busyRoads(it, res.local) } } }
+                }.awaitAll()
+            }
+            val spots = checks.first().orEmpty()
+            fun upTo(most: Int) = data.alternates?.filterIndexed { i, _ -> checks[i + 1].orEmpty().size <= most }
+            var original = data.copy(local = res.local, unchecked = null in checks, busyRoads = spots.size, alternates = upTo(maxBusyRoads ?: spots.size))
+            if (maxBusyRoads != null && spots.size > maxBusyRoads) return original.copy(trip = null)
+            // One attempt. With more than this none ever came out clean: only MAX_EXCLUDED can be left out.
+            if (maxBusyRoads == null && spots.size in 1..3 * MAX_EXCLUDED) {
+                val limit = maxAlternativeTimeS(data.trip.summary.time)
+                val next = routeDetail(res.local) {
+                    try {
+                        request(waypoints, mode, options, live, alternates, headingDeg = headingDeg,
+                            exclude = spots.take(MAX_EXCLUDED), planned = planned, elevation = elevation, maxBusyRoads = 0)
+                    } catch (e: RoutingException) {
+                        // no way round is an answer too
+                        if (e.noRoute) VResponse() else throw e
+                    }
+                }
+                original = original.copy(unchecked = original.unchecked || next == null || next.unchecked || next.local != res.local)
+                // Keep the original if this cuts off a stop or makes a long detour.
+                val ways = next?.copy(unchecked = original.unchecked, busyRoads = 0, alternates = listOf(VAlternate(next.trip)) + next.alternates.orEmpty())
+                for (response in listOfNotNull(ways, original.copy(busyRoads = 0, alternates = upTo(0)))) {
+                    val choices = response.alternates.orEmpty().filter { it.trip != null }
+                    val found = choices.firstOrNull {
+                        it.trip!!.summary.time <= limit && !(options.wheelchair && tripHasSteps(it.trip))
+                    } ?: continue
+                    return response.copy(trip = found.trip, alternates = choices.filter { it !== found })
+                }
+            }
+            return original
+        }
         if (speed == null) return if (res.local) data.copy(local = true) else data
         // Native alternatives (no stops) must all be ready to drive together.
         // Share the HTTP client's five slots instead of queuing every trip at once.
@@ -980,6 +1034,46 @@ class Router(
             // Only phone alternatives remain here. Keep them in order on the single offline router.
             alternates = data.alternates?.map { VAlternate(it.trip?.let { t -> adjustMotorwayTime(t, speed, live, serverOnly = !res.local) }) },
         )
+    }
+
+    /**
+     * The middle of each stretch where a walk follows a busy road without a mapped sidewalk.
+     * Not where the limit is 50 or less: in towns a missing tag says little about the pavement
+     * (web: valhalla.ts `busyRoads`). Null: no answer.
+     */
+    private suspend fun busyRoads(trip: VTrip, onPhone: Boolean): List<ExcludedSpot>? = coroutineScope {
+        val legs = trip.legs.map { leg -> async { busyRoads(leg, onPhone) } }.awaitAll()
+        if (null in legs) null else legs.filterNotNull().flatten()
+    }
+
+    private suspend fun busyRoads(leg: VLeg, onPhone: Boolean): List<ExcludedSpot>? {
+        val spots = ArrayList<ExcludedSpot>()
+        val edges = trace("trace_attributes", buildJsonObject {
+            put("encoded_polyline", leg.shape)
+            put("costing", "pedestrian")
+            put("shape_match", "walk_or_snap")
+            filters(
+                "edge.names", "edge.use", "edge.sidewalk", "edge.road_class", "edge.speed_limit", "edge.length",
+                "edge.begin_shape_index", "edge.end_shape_index",
+            )
+        }, serverOnly = !onPhone)?.edges
+        if (edges.isNullOrEmpty()) return null
+        leg.edges = edges
+        for (e in edges) {
+            // Leave short links at crossings alone. Exclude inside each edge, away from junctions.
+            if (e.use != "road" || e.sidewalk != "none" || (e.length ?: 0.0) < 0.04) continue
+            if (e.road_class !in BUSY) continue
+            val limit = (e.speed_limit as? JsonPrimitive)?.doubleOrNull ?: 0.0
+            if (limit > 0 && limit <= 50) continue
+            val start = e.begin_shape_index ?: continue
+            val end = e.end_shape_index?.coerceAtMost(leg.points.lastIndex) ?: continue
+            if (end <= start) continue
+            val line = leg.points.subList(start, end + 1)
+            val cum = cumulative(line)
+            val point = pointAlong(line, cum, cum.last() / 2).point
+            spots += ExcludedSpot(point.lon, point.lat)
+        }
+        return spots
     }
 
     /**
@@ -1127,6 +1221,7 @@ class Router(
                 timeRestricted = live.ignoredTime,
                 passesClosure = live.passesClosure,
                 nearbyStops = live.nearby,
+                busyRoads = live.busyRoads,
                 onPhone = live.local,
                 departAt = plannedCar?.let { if (it.arriveBy) it.atMs - (route.timeS * 1000).toLong() else it.atMs },
                 plannedAvoided = if (plannedCar != null && options.avoidPlanned && !avoidFailed) avoid.closures else null,
@@ -1155,7 +1250,7 @@ class Router(
             }.let(::distinctVia)
             // A lone route's alternatives are still being looked for. A failed road lookup can
             // leave convincing labels from the turns. Neither should prevent a retry on return.
-            val reusable = !mode.motorised && planned == null && !live.local && waypoints.size == 2 &&
+            val reusable = !mode.motorised && planned == null && !live.local && !live.unchecked && waypoints.size == 2 &&
                 !(mode == TravelMode.WALK && options.wheelchair) && routes.size in 2..MAX_ROUTES &&
                 live.alternates.orEmpty().all { it.trip != null } &&
                 vias.all { it != null && !it.local && it.via.isNotEmpty() } &&
@@ -1368,6 +1463,8 @@ class Router(
                     request(
                         waypoints, mode, options, live = planned == null, alternates = 0, exclude = exclude, purpose = Purpose.ALTERNATIVE,
                         planned = planned, weights = weights, elevation = true, nearby = best.nearbyStops,
+                        // an alternative to a walk takes no more busy roads than the best route does
+                        maxBusyRoads = best.busyRoads,
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -1498,27 +1595,28 @@ class Router(
         val leg = trip.legs.singleOrNull() ?: return null
         // trace_attributes is limited to 200 km: longer routes keep the maneuver labels
         if (trip.summary.length > 195) return null
-        return routeDetail(onPhone) { roadsAlong(leg.shape, costing) }
+        return routeDetail(onPhone) { roadsAlong(leg, costing) }
     }
 
     /**
      * The main roads along a route shape. Maneuver street names are not enough: Valhalla folds
      * long "stay on" stretches into one maneuver named after the street where it begins.
      */
-    private suspend fun roadsAlong(encodedShape: String, costing: String): RoadsAlong? {
-        val response = traceResponse(
+    private suspend fun roadsAlong(leg: VLeg, costing: String): RoadsAlong? {
+        // a walk's roads are known from `busyRoads`, from the server unless the route is the phone's
+        val response = if (leg.edges != null) null else traceResponse(
             "trace_attributes",
             buildJsonObject {
-                put("encoded_polyline", encodedShape)
+                put("encoded_polyline", leg.shape)
                 put("shape_match", "walk_or_snap")
                 put("costing", costing)
                 filters("edge.names", "edge.length")
             },
         ) ?: return null
-        val data = lenientJson.decodeFromString<VTrace>(response.body)
+        val edges = leg.edges ?: response?.let { lenientJson.decodeFromString<VTrace>(it.body) }?.edges
         val byName = LinkedHashMap<String, Double>()
         var total = 0.0
-        for (e in data.edges.orEmpty()) {
+        for (e in edges.orEmpty()) {
             val len = e.length ?: 0.0
             total += len
             // prefer the road number (A 57) over a street name when an edge has both
@@ -1532,7 +1630,7 @@ class Router(
             val label = labelName(name)
             roads[label] = (roads[label] ?: 0.0) + km * 1000
         }
-        return RoadsAlong(pickVia(byName, total), roads, response.local)
+        return RoadsAlong(pickVia(byName, total), roads, local = response?.local == true)
     }
 
     /**
