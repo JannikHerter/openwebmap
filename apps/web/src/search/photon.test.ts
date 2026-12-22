@@ -70,6 +70,45 @@ describe("mergeResults (search bias)", () => {
     expect(mergeResults([], [a, b], "Amsterdam", 8)).toHaveLength(1);
   });
 
+  it("uses the town node for a municipality without losing its extent or a namesake station", () => {
+    const area: Place = {
+      ...place("R958128", "Oberstdorf", "city"),
+      category: "boundary=administrative",
+      country: "de",
+      lngLat: [10.3119292, 47.3708539],
+      bbox: [10.0829025, 47.2701114, 10.3892998, 47.4715831],
+    };
+    const town: Place = {
+      ...place("N1580312096", area.name, "district"),
+      category: "place=town",
+      osm: { type: "node", id: 1580312096 },
+      country: "de",
+      address: "87561 Oberstdorf",
+      lngLat: [10.2774409, 47.4104347],
+    };
+    const station: Place = {
+      ...town,
+      id: "N2878674660",
+      osm: { type: "node", id: 2878674660 },
+      category: "railway=station",
+      address: "Bahnhofstraße",
+      lngLat: [10.27825, 47.4112728],
+    };
+    const expected = [{ ...area, lngLat: town.lngLat }, station];
+    expect(mergeResults([station, town], [area, town], area.name, 8)).toEqual(expected);
+    expect(mergeResults([town, station, area], [], area.name, 8)).toEqual(expected);
+    const other: Place = { ...town, id: "N2", address: "Elsewhere" };
+    for (const local of [
+      [station],
+      [{ ...town, country: "at" }],
+      [{ ...town, city: "Another town" }],
+      [{ ...town, lngLat: [11, 48] as LngLat }],
+      [town, other],
+    ]) {
+      expect(mergeResults(local, [area], area.name, 8)).toEqual([area, ...local]);
+    }
+  });
+
   it("trusts Photon's global ranking for cities even when the localized name differs", () => {
     // en: "München" → Munich (city) first, villages named München are type district
     const global = [

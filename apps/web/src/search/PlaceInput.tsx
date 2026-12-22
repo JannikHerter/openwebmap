@@ -386,6 +386,7 @@ export function PlaceInput({
   const plusOption = plus && plusSpot ? plusCodePlace(plus.code, plusSpot) : undefined;
   // typed text that matches a saved or recent place puts it first
   const query = text.trim().toLocaleLowerCase();
+  const fresh = resultsFor.current === text.trim();
   // the name of one of the user's lists: all of its places (phones show lists only here)
   const listMatches = empty
     ? []
@@ -401,8 +402,19 @@ export function PlaceInput({
               listOf(p)?.toLocaleLowerCase().includes(query),
           )
           .slice(0, 3);
+  // An old municipality can still point far outside town. Refresh it in place so
+  // its station doesn't move ahead of it, even on Enter before the answer arrives.
+  if (!listMatches.length) {
+    for (const [i, p] of ownMatches.entries()) {
+      if (p.isPin || p.kind !== "city" || p.category !== "boundary=administrative") continue;
+      if (fresh) ownMatches[i] = results.find((r) => r.id === p.id) ?? p;
+      else if (!matchesValue && status !== "error" && p.name.toLocaleLowerCase() === query) {
+        ownMatches.length = i;
+        break;
+      }
+    }
+  }
   // what is typed now, or of an earlier query what still fits it (asYouType.ts)
-  const fresh = resultsFor.current === text.trim();
   const shownResults = fresh ? results : stillMatching(results, resultsFor.current, text.trim());
   const shownStores = fresh ? stores : stillMatching(stores, resultsFor.current, text.trim());
   const options: Place[] = dedupe(
