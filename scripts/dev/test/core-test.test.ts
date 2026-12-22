@@ -72,12 +72,12 @@ it("a temporary checkout change during compilation cannot enter the shared class
   const { root, run } = checkout(`case "$*" in
     *JUnitCore*)
       while [[ $1 != -cp ]]; do shift; done
-      cat "\${2%%:*}/tests" ;;
+      cat "\${2%%:*}" ;;
     *K2JVMCompiler*)
       while [[ $1 != -d ]]; do shift; done
       mv "$SOURCE" "$SOURCE.saved"
       head -n 2 "$SOURCE.saved" > "$SOURCE"
-      grep -h @Test "\${@:3}" > "$2/tests"
+      grep -h @Test "\${@:3}" > "$2"
       mv "$SOURCE.saved" "$SOURCE" ;;
     *) exit 1 ;;
   esac`);
@@ -90,22 +90,24 @@ it("a temporary checkout change during compilation cannot enter the shared class
 });
 
 it("continues from the classes that differ least, and leaves those as they were", () => {
-  // A class file per source, of the changed sources only when it continues. Like the real
-  // compiler it writes into the folder it was given.
+  // A line per source as its class, new ones only for the changed sources when it continues.
   const { root, write, run } = checkout(`case "$*" in
     *JUnitCore*)
       while [[ $1 != -cp ]]; do shift; done
-      cd "\${2%%:*}" && grep -r . . | sort ;;
+      sort "\${2%%:*}" ;;
     *CoreCompile*)
       while [[ $1 != CoreCompile ]]; do shift; done
       cd "$2"
-      [[ $# == 6 ]] || rm -rf build/classes/*
-      if [[ $# == 6 ]]; then
-        while read -r f; do rm "build/classes/$(basename "$f")"; done < "$6"
+      list=sources
+      : > classes
+      if [[ -d seed ]]; then
+        list=changed
+        grep -vFf <(cat changed removed) seed/classes.jar > classes || true
       fi
-      while read -r f; do cat "$f" > "build/classes/$(basename "$f")"; done < "\${5:-$4}"
-      mkdir -p build/ic
-      [[ \${BROKEN:-} != 1 || $# != 6 ]] || exit 2
+      while read -r f; do sed "s|^|./$f:|" "$f"; done < $list >> classes
+      mv classes state/classes.jar
+      : > state/ic.zip
+      [[ \${BROKEN:-} != 1 || ! -d seed ]] || exit 2
       ! grep -rq "syntax error" app || exit 1 ;;
     *) exit 1 ;;
   esac`);

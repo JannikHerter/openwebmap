@@ -1,8 +1,14 @@
+import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
 import java.util.List;
+import java.util.zip.Deflater;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
 import org.jetbrains.kotlin.buildtools.api.BaseIncrementalCompilationConfiguration;
 import org.jetbrains.kotlin.buildtools.api.CompilationResult;
 import org.jetbrains.kotlin.buildtools.api.KotlinLogger;
@@ -16,27 +22,33 @@ import org.jetbrains.kotlin.buildtools.api.jvm.operations.JvmCompilationOperatio
  * Kotlin's incremental compiler for core-test.sh, through the Build Tools API (what Gradle's
  * Kotlin plugin uses too). In Java: javac builds it in a second, once per toolchain.
  *
- * <p>CoreCompile {@code <root> <arguments file> <sources file> [<changed file> <removed file>]}:
- * compiles the sources (paths relative to root, one per line) into root/build/classes and keeps
- * what the next compile needs in root/build/ic. With the last two, only what those files affect,
- * on top of the classes that are there. The paths in build/ic are relative to root, so another
- * folder can continue from a copy of build/.
+ * <p>CoreCompile {@code <folder>}: compiles the sources that folder/sources lists (paths in the
+ * folder, one per line) with the options in folder/args into folder/state: classes.jar, and
+ * ic.zip with what the next compile needs. With a folder/seed (an earlier state) it compiles
+ * only what the files in folder/changed and folder/removed affect. The paths in ic.zip are
+ * relative, so another folder can continue from it. A state is two archives and not thousands
+ * of small files: those fill up a file system's metadata (btrfs) when many are kept.
  *
  * <p>Exit status: 0 compiled, 1 errors in the sources, 2 anything else (out of memory, a bug).
  */
 public final class CoreCompile {
   public static void main(String[] args) throws Exception {
     Path root = Path.of(args[0]).toRealPath();
-    List<String> arguments = Files.readAllLines(Path.of(args[1]));
-    List<Path> sources = paths(root, args[2]);
-    boolean full = args.length == 3;
-    SourcesChanges changes =
-        full
-            ? SourcesChanges.Unknown.INSTANCE
-            : new SourcesChanges.Known(files(root, args[3]), files(root, args[4]));
+    List<String> arguments = Files.readAllLines(root.resolve("args"));
+    List<Path> sources = paths(root, "sources");
     Path build = root.resolve("build");
     Path classes = Files.createDirectories(build.resolve("classes"));
     Path ic = Files.createDirectories(build.resolve("ic"));
+    Path seed = root.resolve("seed");
+    boolean full = !Files.exists(seed);
+    if (!full) {
+      unpack(seed.resolve("classes.jar"), classes);
+      unpack(seed.resolve("ic.zip"), ic);
+    }
+    SourcesChanges changes =
+        full
+            ? SourcesChanges.Unknown.INSTANCE
+            : new SourcesChanges.Known(files(root, "changed"), files(root, "removed"));
 
     KotlinToolchains kotlin =
         KotlinToolchains.loadImplementation(CoreCompile.class.getClassLoader());
@@ -62,6 +74,11 @@ public final class CoreCompile {
           session.executeOperation(
               operation.build(), kotlin.createInProcessExecutionPolicy(), new Errors());
     }
+    if (result == CompilationResult.COMPILATION_SUCCESS) {
+      Path state = Files.createDirectories(root.resolve("state"));
+      pack(classes, state.resolve("classes.jar"));
+      pack(ic, state.resolve("ic.zip"));
+    }
     System.exit(
         switch (result) {
           case COMPILATION_SUCCESS -> 0;
@@ -71,11 +88,37 @@ public final class CoreCompile {
   }
 
   private static List<Path> paths(Path root, String list) throws IOException {
-    return Files.readAllLines(Path.of(list)).stream().map(root::resolve).toList();
+    return Files.readAllLines(root.resolve(list)).stream().map(root::resolve).toList();
   }
 
   private static List<File> files(Path root, String list) throws IOException {
     return paths(root, list).stream().map(Path::toFile).toList();
+  }
+
+  private static void pack(Path folder, Path archive) throws IOException {
+    try (var zip = new ZipOutputStream(new BufferedOutputStream(Files.newOutputStream(archive)));
+        var walk = Files.walk(folder)) {
+      zip.setLevel(Deflater.BEST_SPEED);
+      for (Path file : (Iterable<Path>) walk.filter(Files::isRegularFile).sorted()::iterator) {
+        zip.putNextEntry(new ZipEntry(folder.relativize(file).toString()));
+        Files.copy(file, zip);
+      }
+    }
+  }
+
+  private static void unpack(Path archive, Path folder) throws IOException {
+    try (var zip = new ZipFile(archive.toFile())) {
+      Path parent = null;
+      for (ZipEntry entry : Collections.list(zip.entries())) {
+        Path file = folder.resolve(entry.getName());
+        if (!file.getParent().equals(parent)) {
+          parent = Files.createDirectories(file.getParent());
+        }
+        try (var content = zip.getInputStream(entry)) {
+          Files.write(file, content.readAllBytes());
+        }
+      }
+    }
   }
 
   /** Prints errors, and with OWM_CORE_TEST_DEBUG=1 why the compiler looks at which file. */

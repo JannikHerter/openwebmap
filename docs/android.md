@@ -891,11 +891,12 @@ tests of a class.
 
 - **What it continues from.** Worktrees of one clone share compiled classes in the common Git
   directory under `owm-cache/core-test-classes`, one folder per set of sources. When yours
-  aren't there, the script copies the folder that differs least (in a new worktree that is
-  mostly main's), with the data Kotlin's incremental compiler keeps in it, and compiles the
-  difference on top. `scripts/core-test/CoreCompile.java` does that through Kotlin's Build
-  Tools API, as Gradle does. The finished folder is never written to again, and a failed
-  compile keeps nothing.
+  aren't there, the script starts from a copy of the one that differs least (in a new
+  worktree that is mostly main's) and compiles only the difference on top, through Kotlin's
+  Build Tools API as Gradle does (`scripts/core-test/CoreCompile.java`). A finished folder is
+  never written to again, and a failed compile keeps nothing. A folder holds two archives,
+  about 5 MB. Unpacked they are 2500 small files, too many to keep for each set of sources
+  (they fill up btrfs' metadata), so the script unpacks them in `/tmp` while it compiles.
 - **What it never mixes.** Compiler, libraries, options, Java version and the script itself
   are part of the folder's name. After a change to one of them the first run compiles
   everything.
@@ -905,7 +906,7 @@ tests of a class.
   when it gets its slot.
 - **In doubt**, `OWM_CORE_TEST_FULL=1` compiles everything from scratch and replaces the kept
   classes. `OWM_CORE_TEST_DEBUG=1` prints why the compiler looks at which file.
-- The 60 folders used last are kept, a folder of an older compiler for a week.
+- The 60 folders used last are kept, those of an older compiler or script for a week.
 
 On CI (`CI` is set) and without `kotlin-build-tools-impl` in Gradle's cache or a `javac`, it
 compiles everything with the plain compiler.
