@@ -2861,7 +2861,9 @@ open class AppFlowTest : AppTest() {
         val view = onMap { _, view -> view }
         val downTime = android.os.SystemClock.uptimeMillis()
         var time = downTime
-        fun touch(action: Int, step: Int) {
+        // Each touch is an event of its own, as from a finger. On the tablet the map is still flying to
+        // the place: MapLibre ends that at one touch, and says at a later one that a finger moves it.
+        fun touch(action: Int, step: Int) = compose.runOnIdle {
             val x = view.width * 0.75f - step * 6f * view.resources.displayMetrics.density
             val event = MotionEvent.obtain(downTime, time, action, x, view.height * 0.25f, 0)
             view.dispatchTouchEvent(event)
@@ -2869,19 +2871,15 @@ open class AppFlowTest : AppTest() {
             time += 16
         }
         // Keep the finger down across two moves. Waiting for camera idle would miss both.
-        compose.runOnIdle {
-            touch(MotionEvent.ACTION_DOWN, 0)
-            for (step in 1..8) touch(MotionEvent.ACTION_MOVE, step)
-        }
+        touch(MotionEvent.ACTION_DOWN, 0)
+        for (step in 1..8) touch(MotionEvent.ACTION_MOVE, step)
         compose.waitUntil(5_000) { reading() != "0 m" }
         val first = reading()
-        compose.runOnIdle { for (step in 9..16) touch(MotionEvent.ACTION_MOVE, step) }
+        for (step in 9..16) touch(MotionEvent.ACTION_MOVE, step)
         compose.waitUntil(5_000) { reading() != first }
-        compose.runOnIdle {
-            // End the gesture at rest, without a fling.
-            repeat(10) { touch(MotionEvent.ACTION_MOVE, 16) }
-            touch(MotionEvent.ACTION_UP, 16)
-        }
+        // End the gesture at rest, without a fling.
+        repeat(10) { touch(MotionEvent.ACTION_MOVE, 16) }
+        touch(MotionEvent.ACTION_UP, 16)
         assertEquals(1, vm.ui.value.measure?.size)
         compose.onNodeWithTag("measureUndo").assertIsNotEnabled()
         saveScreen("measure-preview")
