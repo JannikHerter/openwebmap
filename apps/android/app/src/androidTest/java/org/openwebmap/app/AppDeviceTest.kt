@@ -1,5 +1,7 @@
 package org.openwebmap.app
 
+import android.app.Instrumentation
+import android.content.Intent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
