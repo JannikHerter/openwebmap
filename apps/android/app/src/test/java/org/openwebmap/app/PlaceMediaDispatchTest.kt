@@ -11,6 +11,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.fixture
@@ -111,7 +112,7 @@ class PlaceMediaDispatchTest : ViewModelTestBase() {
         assertEquals("1", request.query.toMap()["brief"])
     }
 
-    private fun tapWhileBusy() {
+    private fun tapWhileBusy(expectedRequests: Int = 1) {
         val answer = File("src/androidTest/assets/fixtures/search-tramstop.json").readText()
         http.on("/api/search/api") { ok(answer) }
         vm.onPoiTapped("Tram Rudolfplatz", LngLat(6.9399482, 50.9361799))
@@ -120,7 +121,39 @@ class PlaceMediaDispatchTest : ViewModelTestBase() {
         // the worker's queued tasks on a separate thread, without a timing limit.
         runBlocking(Dispatchers.Default) { worker.scheduler.runCurrent() }
         assertTrue(checkNotNull(vm.ui.value.place).id.startsWith("poi:"))
-        assertEquals(1, http.to("/api/places/v1/media").size)
+        assertEquals(expectedRequests, http.to("/api/places/v1/media").size)
+    }
+
+    @Test
+    fun `a preloaded photo reaches the resolved card and a new tap cancels the rest`() {
+        val path = "/api/places/v1/media"
+        val first = File("src/androidTest/assets/fixtures/place-media.json").readText()
+        val gallery = CompletableDeferred<Unit>()
+        var cancelled = false
+        http.on(path) {
+            if (it.preferAsync) return@on HttpResponse(202, first)
+            try {
+                gallery.await()
+            } finally {
+                cancelled = !gallery.isCompleted
+            }
+            ok("{}")
+        }
+        tapWhileBusy(expectedRequests = 2)
+        assertNull(vm.ui.value.placeExtras.media)
+        idle()
+        val resolved = checkNotNull(vm.ui.value.place)
+        assertNotNull(resolved.osmId)
+        assertEquals("A. Author", vm.ui.value.placeExtras.media?.photos?.single()?.author)
+        vm.showPlace(resolved)
+        vm.onMapLongPress(LngLat(6.96, 50.94))
+        idle()
+        worker.scheduler.runCurrent()
+        idle()
+        assertTrue(cancelled)
+        assertTrue(vm.ui.value.place!!.isPin)
+        assertNull(vm.ui.value.placeExtras.media)
+        assertEquals(2, http.to(path).size)
     }
 
     @Test

@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { download, mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
+import { withTimeout } from "../lib/http.ts";
 import {
   LANGUAGES,
   type LanguageId,
@@ -15,6 +16,7 @@ import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
+import { useVoiceMode, voiceModes } from "../nav/voice.ts";
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
 import { MAX_SAVED } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
@@ -109,6 +111,45 @@ function DataSettings() {
   );
 }
 
+function AndroidDownload() {
+  const [release, setRelease] = useState<{ version: string; url: string } | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/places/v1/android/release", { signal: withTimeout(controller.signal) })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((apk) => {
+        // Keep the displayed version and the download together, even across a new release.
+        const valid =
+          typeof apk?.version === "string" &&
+          apk.version &&
+          apk.url?.startsWith("https://github.com/");
+        setRelease(valid ? apk : null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setRelease(null);
+      });
+    return () => controller.abort();
+  }, []);
+
+  return (
+    <fieldset className="settings-group settings-android">
+      <legend>
+        {t("androidApp")} {release && <bdi dir="ltr">{release.version}</bdi>}
+      </legend>
+      <p className="hint">{t("androidAppHint")}</p>
+      {release === undefined ? (
+        <button type="button" className="action primary" disabled>
+          {t("loading")}
+        </button>
+      ) : (
+        <a className="action primary" href={release?.url ?? "/api/places/v1/android/latest"}>
+          {t("androidDownload")}
+        </a>
+      )}
+    </fieldset>
+  );
+}
+
 /** App settings, stored on this device only (no accounts). */
 const details: Array<{ id: MapDetail; label: MessageKey }> = [
   { id: "auto", label: "mapDetailAuto" },
@@ -132,6 +173,7 @@ export function SettingsPanel() {
   const current = languagePreference();
   const [detail, setDetail] = useMapDetail();
   const [theme, setTheme] = useTheme();
+  const [voiceMode, setVoiceMode] = useVoiceMode();
   const options: Array<{ id: LanguageId | "auto"; name: string }> = [
     { id: "auto", name: t("languageAuto") },
     ...LANGUAGES,
@@ -189,20 +231,28 @@ export function SettingsPanel() {
           <p className="dialog-note">{t("softwareRendering")}</p>
         ) : null}
       </fieldset>
+      <fieldset className="settings-group">
+        <legend>{t("voiceGuidance")}</legend>
+        {voiceModes.map(({ id, label }) => (
+          <label key={id} className="settings-option">
+            <input
+              type="radio"
+              name="voice-mode"
+              value={id}
+              checked={voiceMode.id === id}
+              onChange={() => setVoiceMode(id)}
+            />
+            <span>{t(label)}</span>
+          </label>
+        ))}
+      </fieldset>
       <fieldset className="settings-group settings-live">
         <legend>{t("liveShare")}</legend>
         <LiveShare />
       </fieldset>
       <OfflineMaps />
       <DataSettings />
-      <fieldset className="settings-group settings-android">
-        <legend>{t("androidApp")}</legend>
-        <p className="hint">{t("androidAppHint")}</p>
-        {/* the places service redirects to the newest release's APK on GitHub */}
-        <a className="action primary" href="/api/places/v1/android/latest">
-          {t("androidDownload")}
-        </a>
-      </fieldset>
+      <AndroidDownload />
       <nav className="settings-about" aria-label={t("about")}>
         {/* static pages of the gateway (apps/web/public), in the UI language */}
         <a href={legalPage("legal-notice")}>{t("legalNotice")}</a>

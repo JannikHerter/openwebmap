@@ -41,6 +41,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
 import { samplesAlong, WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AlongRoute } from "./AlongRoute.tsx";
+import { routeChoices } from "./alternatives.ts";
 import { ElevationChart } from "./ElevationChart.tsx";
 import { EnergyLine, EvStops } from "./EvStops.tsx";
 import { EV_USABLE } from "./ev.ts";
@@ -342,12 +343,13 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
 }
 
 /** How many of the options that change the route are on (for the Options button). */
-function activeOptions(mode: TravelMode, options: RouteOptions): number {
+function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: boolean): number {
   if (mode === "transit")
     return [
       options.wheelchair,
       options.sharing && !options.wheelchair && !options.bikeOnBoard,
       options.regionalOnly,
+      fewerTransfers,
       options.bikeOnBoard,
       options.parkRide && !options.wheelchair,
     ].filter(Boolean).length;
@@ -413,7 +415,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   const [open, setOpen] = useState<Extra>();
   const panelId = useId();
   const tools = mode !== "transit";
-  const { outing } = useAppState();
+  const { outing, fewerTransfers } = useAppState();
   // the clock matters for public transport, for traffic on the road and for an Outing
   const timed = mode === "transit" || mode === "auto" || outing !== undefined;
   const shown = open === "tools" && !tools ? undefined : open;
@@ -421,7 +423,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   // a look at the options
   const [toolsMounted, setToolsMounted] = useState(false);
   if (shown === "tools" && !toolsMounted) setToolsMounted(true);
-  const count = activeOptions(mode, options);
+  const count = activeOptions(mode, options, fewerTransfers);
   // an opened card comes into view with its buttons (on a phone it can open below the
   // visible part); taller than the panel, the buttons stay at the top
   useEffect(() => {
@@ -761,7 +763,9 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
       if (!transit) return;
       time = planTransit(transit, signal).then((plan) => shortest(plan.itineraries) ?? null);
     } else {
-      time = fetchModeDuration(points, tab, options, signal, when);
+      // The tab open now decides how much to ask for. Opening another one doesn't start over:
+      // that would throw away seconds of searching.
+      time = fetchModeDuration(points, tab, options, signal, when, mode);
     }
     time
       .catch(() => null)
@@ -901,6 +905,8 @@ export function DirectionsPanel() {
   const dispatch = useDispatch();
   const { refresh } = useRefreshRoute();
   const route = routes[selectedRoute];
+  const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
+  const fastest = choices?.fastest ?? fastestIndex(routes);
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
   const simulated = new URLSearchParams(window.location.search).has("simulate");
   const { itineraries } = state;
@@ -917,7 +923,7 @@ export function DirectionsPanel() {
       ? undefined
       : mode === "transit"
         ? shortest(itineraries)
-        : routes[0]?.timeS,
+        : routes[choices?.fastest ?? 0]?.timeS,
     state.routeAttempt,
   );
   // a transit trip from or to a country without timetables of its own
@@ -1045,11 +1051,12 @@ export function DirectionsPanel() {
       {/* one route: its summary below says it all */}
       {routes.length > 1 ? (
         <ul className="route-list">
-          {routes.map((r, i, all) => (
+          {routes.map((r, i) => (
             <li key={r.id}>
               <button
                 type="button"
                 className={`route-option${i === selectedRoute ? " selected" : ""}`}
+                aria-pressed={i === selectedRoute}
                 onClick={() => dispatch({ type: "selectRoute", index: i })}
               >
                 <span className="route-time">{formatDuration(r.timeS)}</span>
@@ -1057,9 +1064,12 @@ export function DirectionsPanel() {
                 {r.via.length ? (
                   <span className="route-via">{t("viaRoads", { roads: r.via.join(", ") })}</span>
                 ) : null}
-                {i === fastestIndex(all) || r.hasToll || r.hasFerry ? (
+                {i === fastest || i === choices?.shortest || r.hasToll || r.hasFerry ? (
                   <span className="route-badges">
-                    {i === fastestIndex(all) ? <span className="badge">{t("fastest")}</span> : null}
+                    {i === fastest ? <span className="badge">{t("fastest")}</span> : null}
+                    {i === choices?.shortest ? (
+                      <span className="badge">{t("shortest")}</span>
+                    ) : null}
                     {r.hasToll ? <span className="badge neutral">{t("routeHasToll")}</span> : null}
                     {r.hasFerry ? (
                       <span className="badge neutral">{t("routeHasFerry")}</span>
@@ -1151,7 +1161,7 @@ export function DirectionsPanel() {
           <div className="route-details">
             <RouteActions
               route={route}
-              alternative={selectedRoute !== 0}
+              alternative={selectedRoute !== (choices?.fastest ?? 0)}
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />
             <div className="route-facts">

@@ -1,18 +1,15 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-app>
   <head>
     <meta charset="UTF-8" />
     <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
-    <meta name="description" content="OpenWebMap — open-source maps, search, directions and live traffic based on OpenStreetMap." />
+    <meta name="description" content="OpenWebMap is an open-source map built on OpenStreetMap. Find places, plan routes and get turn-by-turn directions with live traffic from road authorities." />
     <meta name="theme-color" content="#16a34a" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>OpenWebMap</title>
-  </head>
-  <body>
-    <!-- shown until the app has loaded (replaced by React): not a blank page on a slow line -->
     <style>
       .boot {
         position: fixed;
@@ -25,6 +22,13 @@
         color: #475569;
         background: #f1f5f4;
       }
+      .boot h1 {
+        margin: 0;
+        font: inherit;
+      }
+      .boot article {
+        display: none;
+      }
       @media (prefers-color-scheme: dark) {
         .boot {
           color: #cbd5e1;
@@ -32,8 +36,52 @@
         }
       }
     </style>
+    <!-- Keep the text outside noscript so readers that skip that element can find it. -->
+    <noscript>
+      <style>
+        .boot {
+          align-content: start;
+          overflow: auto;
+          padding: 1.5rem;
+        }
+        .boot article {
+          display: block;
+          max-inline-size: 60ch;
+          font: 400 1rem/1.5 system-ui, sans-serif;
+        }
+        .boot a {
+          color: inherit;
+        }
+      </style>
+    </noscript>
+  </head>
+  <body>
+    <!-- React replaces the loading screen and overview when the app is ready. -->
     <div id="root">
-      <div class="boot"><img src="/icon.svg" width="56" height="56" alt="" /><span>OpenWebMap</span></div>
+      <main class="boot">
+        <img src="/icon.svg" width="56" height="56" alt="" />
+        <h1>OpenWebMap</h1>
+        <article>
+          <p>
+            OpenWebMap is an open-source map and route planner built on OpenStreetMap.
+            Search for places and addresses, check opening hours and get turn-by-turn
+            directions on foot, by bike or by car.
+          </p>
+          <p>
+            The map covers Germany, the Netherlands, Belgium, Luxembourg, Austria,
+            Switzerland and Liechtenstein. Public transport and live traffic coverage
+            vary by region. Where available, OpenWebMap uses reports from road authorities
+            to route drivers around closures and traffic jams.
+          </p>
+          <p>
+            You can use OpenWebMap without an account. Saved places and search history
+            stay in your browser.
+          </p>
+          <p>Enable JavaScript to use the interactive map.</p>
+          <a href="https://github.com/JannikHerter/openwebmap">Source code</a> ·
+          <a href="/privacy">Privacy</a> · <a href="/legal-notice">Legal notice</a>
+        </article>
+      </main>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

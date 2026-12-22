@@ -4,6 +4,7 @@ import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
 import androidx.car.app.testing.TestAppManager
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -18,6 +19,8 @@ import org.openwebmap.app.core.nav.EventAhead
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.VoiceMode
+import org.openwebmap.app.data.Settings
 import androidx.car.app.navigation.model.Maneuver as CarManeuver
 
 class NavigationScreenTest : CarTest() {
@@ -30,6 +33,24 @@ class NavigationScreenTest : CarTest() {
     private fun navigating(): NavigationScreen {
         startTrip()
         return show(NavigationScreen(env))
+    }
+
+    @Test
+    fun `a speed sign arriving on the phone does not send the same step to the car again`() {
+        http.speedLimits = """{"edges":[{"length":1,"speed_limit":30}]}"""
+        val screen = navigating()
+        var updates = 0
+        val job = container.scope.launch { env.drives.collect { updates++ } }
+        idle()
+        assertNull(state.speedLimit)
+        assertEquals(1, updates)
+        idle(30) // the gateway's answer on the test clock
+        assertEquals(30, state.speedLimit?.kph)
+        assertEquals(1, updates)
+        driveTo(state.route.shape[36])
+        assertTrue(updates > 1)
+        assertEquals("Take the exit.", screen.routing().currentStep!!.cue.toString())
+        job.cancel()
     }
 
     @Test
@@ -230,6 +251,19 @@ class NavigationScreenTest : CarTest() {
     fun `notices of the trip make valid alerts`() {
         assertEquals("Faster route found: 6 min quicker", noticeAlert(carContext, NavNotice.Faster(350.0)).title.toString())
         assertEquals("Road closed ahead: new route", noticeAlert(carContext, NavNotice.ClosedAhead).title.toString())
+    }
+
+    @Test
+    fun `the car unmutes back to alerts only and remembers the choice`() {
+        val screen = navigating()
+        container.navigation.setVoiceMode(VoiceMode.ALERTS_ONLY)
+        screen.template().actionStrip!!.actions[1].click()
+        idle()
+        assertTrue(state.muted)
+        screen.template().actionStrip!!.actions[1].click()
+        idle()
+        assertEquals(VoiceMode.ALERTS_ONLY, state.voiceMode)
+        assertEquals(VoiceMode.ALERTS_ONLY, Settings(app).prefs.value.voiceMode)
     }
 
     @Test

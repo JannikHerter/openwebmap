@@ -4,6 +4,7 @@
 # one of them. An offline trip needs one region that contains all of it: two neighbours
 # downloaded do not make a trip across both (docs/android.md#offline). Add a line to offer
 # another region.
+# For a whole country, also map its id in OfflineRegions.kt (offlineRegionName) for translated names.
 baden-wuerttemberg	Baden-Württemberg	7.4,47.5,10.6,49.9
 bayern	Bayern	8.9,47.2,13.9,50.6
 berlin-brandenburg	Berlin & Brandenburg	11.2,51.3,14.8,53.6

@@ -1,5 +1,7 @@
 package org.openwebmap.app
 
+import android.os.Looper
+import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -15,9 +17,13 @@ import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.fixture
+import org.openwebmap.app.testing.fixtureJson
 import org.openwebmap.app.testing.ok
+import org.openwebmap.app.testing.withTripTime
 import org.openwebmap.app.ui.Load
 import org.openwebmap.app.ui.RouteLoad
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowChoreographer
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class QueuedRouteServerTest : ViewModelTestBase() {
@@ -131,6 +137,94 @@ class RouteServerTest : ViewModelTestBase() {
     private val route = "/api/route/route"
     private val labels = "/api/route/trace_attributes"
     private val stations = "/api/places/v1/charging/along"
+
+    @Test
+    fun `the first route is drawn before the app looks for others`() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        http.on(route) { ok((if ("exclude_locations" in it.json) recorded.getValue("holzelfingen") else recorded).toString()) }
+        fun probes() = http.to(route).count { "exclude_locations" in it.json }
+        vm.directionsTo(to)
+        idle()
+        assertEquals(1, vm.ui.value.routes.size)
+        assertEquals(1, http.to(labels).size)
+        assertEquals(0, probes())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
+        assertEquals(3, probes())
+        assertEquals(2, vm.ui.value.routes.size)
+    }
+
+    @Test
+    fun `the app looks for others after a second without a frame`() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMinutes(1))
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        http.on(route) { ok((if ("exclude_locations" in it.json) recorded.getValue("holzelfingen") else recorded).toString()) }
+        vm.directionsTo(to)
+        idle()
+        assertEquals(1, vm.ui.value.routes.size)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
+        assertEquals(2, vm.ui.value.routes.size)
+    }
+
+    @Test
+    fun `a faster route found later is selected until the driver picks another`() {
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        http.on(route) {
+            ok(if ("exclude_locations" in it.json) recorded.getValue("holzelfingen").toString() else withTripTime(recorded.toString(), 3_600.0))
+        }
+        val primary = CompletableDeferred<Unit>()
+        http.on(labels) {
+            if (http.to(labels).size == 1) primary.await()
+            ok("""{"edges":[{"names":["B 312"],"length":36}]}""")
+        }
+        vm.directionsTo(to)
+        idle()
+        val shown = vm.ui.value
+        assertEquals(2, shown.routes.size)
+        assertEquals(1, shown.selectedRoute)
+        assertEquals(shown.routes[1].timeS, shown.modeTimes["CAR"])
+        vm.selectRoute(0)
+        primary.complete(Unit)
+        idle()
+        assertEquals(listOf("B312"), vm.ui.value.routes.first().via)
+        assertEquals(0, vm.ui.value.selectedRoute)
+    }
+
+    @Test
+    fun `choosing an alternative while the primary roads load keeps that trip and its charging plan`() {
+        container.settings.update { it.copy(routeOptions = it.routeOptions.copy(evRangeKm = 200)) }
+        idle()
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        http.on(route) {
+            val answer = if ("exclude_locations" in it.json) recorded.getValue("holzelfingen") else recorded
+            ok(answer.toString())
+        }
+        val primary = CompletableDeferred<Unit>()
+        http.on(labels) {
+            if (http.to(labels).size == 1) {
+                primary.await()
+                ok("""{"edges":[{"names":["B 312"],"length":36}]}""")
+            } else ok("""{"edges":[{"names":["B 312"],"length":35},{"names":["L 387"],"length":3}]}""")
+        }
+        vm.directionsTo(to)
+        idle()
+        assertEquals(2, vm.ui.value.routes.size)
+        vm.selectRoute(1)
+        val chosen = checkNotNull(vm.ui.value.route)
+        assertEquals(listOf("B312"), chosen.via)
+        assertNull(vm.ui.value.routes.first().baselineTimeS)
+        primary.complete(Unit)
+        idle()
+        val shown = vm.ui.value
+        assertEquals(listOf("B312"), shown.routes.first().via)
+        assertEquals(shown.routes.first().timeS, shown.routes.first().baselineTimeS)
+        assertEquals(1, shown.selectedRoute)
+        assertEquals(listOf("L387", "B312"), shown.route?.via)
+        assertSame(chosen.shape, shown.route?.shape)
+        assertSame(shown.route, shown.ev?.route)
+    }
 
     @Test
     fun `a switch clears weather already shown and ignores a late warning for the same route`() {

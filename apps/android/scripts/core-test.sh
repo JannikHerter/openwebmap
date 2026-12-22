@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs unit tests of the app's pure Kotlin code (core/) without Gradle: compiles core/ and the
-# chosen tests with the Kotlin compiler from Gradle's cache, then runs them with JUnit. Takes
-# about half a minute and no heavy-job slot, for the inner loop of "change a line, run its
-# test". Gradle stays the check before a commit (docs/android.md#core-tests-without-gradle).
+# chosen tests with the Kotlin compiler from Gradle's cache, then runs them with JUnit.
+# A cold run queues for an Android slot and takes about half a minute once started.
+# Cached runs skip the queue (docs/android.md#core-tests-without-gradle).
 #
 #   apps/android/scripts/core-test.sh [<test> …]
 #   apps/android/scripts/core-test.sh --bench [<scenario prefix> …]   # host timings, not device tests
@@ -41,6 +41,7 @@ die() {
 
 android="$(cd "$(dirname "$0")/.." && pwd -P)"
 here="$PWD"
+original=("$@")
 cd "$android"
 cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 main_src=app/src/main/java/org/openwebmap/app
@@ -245,6 +246,14 @@ if [[ -f $jar ]]; then
   [[ $(input_key) == "$key" ]] || die "sources changed while waiting, run again"
   echo "core-test: reusing compiled Kotlin from this clone"
   touch "$jar"
+elif [[ ${OWM_HEAVY_LOCKED:-} != 1 ]]; then
+  # Different jars can otherwise start a compiler each across all worktrees. Drop both
+  # locks before queueing: a job already in a slot may need this checkout or jar.
+  # Restart with the original paths and options to pick up edits and newly cached jars.
+  exec 8>&- 9>&-
+  cd "$here"
+  exec "$android/../../scripts/dev/heavy-lock.sh" --profile android -- \
+    "$android/scripts/core-test.sh" "${original[@]}"
 else
   echo "core-test: compiling ${#main_files[@]} files of core/ and ${#test_files[@]} test files (Kotlin $kotlin)"
   tmp="$(mktemp -d "$store/.building-XXXXXXXX")"
@@ -287,4 +296,6 @@ fi
 if ((${#bench[@]})); then
   exec java "${bench_jvm[@]}" -cp "$jar:src/test/resources:src/main/assets:$libs_cp" "${bench[@]}"
 fi
-exec java -cp "$jar:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"
+# assertions on, as in Gradle's test task: they also turn on kotlinx.coroutines' debug mode,
+# which rethrows a copy of an exception that crosses withContext
+exec java -ea -cp "$jar:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"

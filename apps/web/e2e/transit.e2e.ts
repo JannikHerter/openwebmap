@@ -54,6 +54,32 @@ test("Köln Hbf → Düsseldorf Hbf by public transport lists itineraries with l
   await expect.poll(drawn).toEqual([false, false]);
 });
 
+test("fewer transfers puts direct trains first without losing the earlier arrival", async ({
+  page,
+}) => {
+  const plans = planRequests(page);
+  await page.route("**/api/transit/v6/plan?*", (route) => route.fulfill({ json: connections }));
+  await page.goto(`${KOELN_DUESSELDORF}&at=2026-11-20T17:45:00Z`);
+  const rows = page.locator(".itinerary-option");
+  await expect(rows.first()).toContainText("RB 48");
+  const asked = plans.length;
+  await page.locator(".options-toggle").click();
+  const preference = page.getByLabel("Fewer transfers");
+  await preference.check();
+  await expect(page.locator(".options-toggle .chip-value")).toHaveText("1");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText("direct");
+  await expect(rows.first()).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".legs .transit-leg")).toHaveCount(1);
+  await expect(rows.last()).toContainText("RB 48");
+  await rows.last().click();
+  await expect(page.locator(".legs .transit-leg")).toHaveCount(2);
+  await preference.uncheck();
+  await expect(rows.first()).toContainText("RB 48");
+  await expect(rows.first()).toHaveAttribute("aria-pressed", "true");
+  expect(plans).toHaveLength(asked);
+});
+
 test("only the regional connection shows the Deutschlandticket", async ({ page }) => {
   // Live results can all include an ICE. Keep the RB + ICE and direct ICE, and make
   // the fixture's third connection a regional train.
@@ -184,7 +210,7 @@ test("a station's place card shows the next departures", async ({ page }) => {
   await expect(rows.first().locator(".departure-headsign")).toHaveText(/\S/);
 });
 
-test("other place cards don't ask for departures", async ({ page }) => {
+test("other place cards don't ask for departures", { tag: "@desktop" }, async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (r) => {
     if (r.url().includes("/api/transit/")) requests.push(r.url());
@@ -195,9 +221,9 @@ test("other place cards don't ask for departures", async ({ page }) => {
   expect(requests).toEqual([]);
 });
 
-test("a bike along asks only for trips that carry bikes and says how that is known", async ({
-  page,
-}) => {
+test("a bike along asks only for trips that carry bikes and says how that is known", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const plans = planRequests(page);
   await page.goto(KOELN_DUESSELDORF);
   await expect(page.locator(".itinerary-option, .route-error, .status").first()).toBeVisible({
@@ -213,7 +239,9 @@ test("a bike along asks only for trips that carry bikes and says how that is kno
   expect(plans.slice(asked).filter((u) => !bike(u))).toEqual([]);
 });
 
-test("park and ride asks for a drive at the start only, not in a wheelchair", async ({ page }) => {
+test("park and ride asks for a drive at the start only, not in a wheelchair", {
+  tag: "@desktop",
+}, async ({ page }) => {
   const plans = planRequests(page);
   await page.goto(KOELN_DUESSELDORF);
   await expect(page.locator(".itinerary-option, .route-error, .status").first()).toBeVisible({
@@ -237,7 +265,10 @@ test("park and ride asks for a drive at the start only, not in a wheelchair", as
   expect(plans.slice(wc).filter(drives)).toEqual([]);
 });
 
-test("local and regional transport only leaves out ICE, IC and Flix", async ({ page, browser }) => {
+test("local and regional transport only leaves out ICE, IC and Flix", { tag: "@desktop" }, async ({
+  page,
+  browser,
+}) => {
   const plans = planRequests(page);
   await page.goto(KOELN_DUESSELDORF);
   await expect(page.locator(".itinerary-option").first()).toBeVisible({ timeout: 30_000 });

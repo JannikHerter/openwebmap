@@ -22,6 +22,18 @@ export interface View {
   fov: number;
 }
 
+/** How far a picture is: the sharp tiles come first, then whatever else there is to load. */
+export interface Rest {
+  id: string;
+  /** Drawn, and the view rests (at `yaw`). */
+  still: boolean;
+  yaw: number;
+  /** The sharp tiles of the view are here, as far as there are any. */
+  sharp: boolean;
+  /** The server was too busy for one of the picture's tiles (which may come later). */
+  refused: boolean;
+}
+
 const VERT = `attribute vec2 p; varying vec2 v; void main() { v = p; gl_Position = vec4(p, 0.0, 1.0); }`;
 const FRAG = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -127,6 +139,15 @@ function loadImage(src: string, signal: AbortSignal): Promise<HTMLImageElement> 
   });
 }
 
+/** A sharp tile; a number if the server is too busy for it: ask again in that many ms. */
+async function loadTile(src: string, signal: AbortSignal): Promise<ImageBitmap | number> {
+  const res = await fetch(src, { signal });
+  if (res.status === 503 || res.status === 429)
+    return (Number(res.headers.get("retry-after")) || 5) * 1000;
+  if (!res.ok) throw new Error(`tile ${src}: HTTP ${res.status}`);
+  return createImageBitmap(await res.blob());
+}
+
 export default function SphereView({
   picture,
   view,
@@ -135,6 +156,7 @@ export default function SphereView({
   onUnsupported,
   onError,
   onKey,
+  onRest,
 }: {
   picture: StreetPicture;
   view: View;
@@ -145,6 +167,8 @@ export default function SphereView({
   /** The picture didn't load. */
   onError: () => void;
   onKey?: (e: React.KeyboardEvent) => void;
+  /** The picture is drawn (a moment later), the view turns or rests, its tiles are here. */
+  onRest?: (rest: Rest) => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const glRef = useRef<Gl | undefined>(undefined);
@@ -155,6 +179,8 @@ export default function SphereView({
   const frame = useRef(0);
   const onViewRef = useRef(onView);
   onViewRef.current = onView;
+  const onRestRef = useRef(onRest);
+  onRestRef.current = onRest;
   /** Set while a picture is shown: loads the full-resolution tiles of a new view. */
   const viewTurned = useRef<(() => void) | undefined>(undefined);
 
@@ -293,10 +319,26 @@ export default function SphereView({
     const heading = picture.azimuth ?? 0;
     let hd: { tex: WebGLTexture | null; width: number; height: number } | undefined;
     const loaded = new Set<string>();
+    const askedAgain = new Set<string>();
     let active = 0;
     const queue: Array<[number, number]> = [];
+    /** Drawn, and its sharp tiles asked for (a moment later). */
+    let settled = false;
+    let turning = false;
+    let refused = false;
+    const report = () => {
+      if (!settled || abort.signal.aborted) return;
+      onRestRef.current?.({
+        id: picture.id,
+        still: !turning,
+        yaw: viewRef.current.yaw,
+        sharp: !active && !queue.length && !refused,
+        refused,
+      });
+    };
 
-    const loadTiles = () => {
+    /** The tiles in view that aren't here yet, or only that one of them. */
+    const loadTiles = (only?: string) => {
       if (!hd || !picture.tiles || abort.signal.aborted) return;
       const grid = picture.tiles;
       const canvas = canvasRef.current;
@@ -305,7 +347,7 @@ export default function SphereView({
       const hfov = (2 * Math.atan(Math.tan((v.fov * rad) / 2) * aspect)) / rad;
       for (const [col, row] of visibleTiles({ ...v, hfov, vfov: v.fov }, heading, grid)) {
         const key = `${col},${row}`;
-        if (loaded.has(key)) continue;
+        if (loaded.has(key) || (only && key !== only)) continue;
         loaded.add(key);
         queue.push([col, row]);
       }
@@ -323,11 +365,23 @@ export default function SphereView({
         const target = hd;
         const grid = picture.tiles;
         active += 1;
-        loadImage(
+        loadTile(
           `/api/places/v1/street/${picture.collection}/${picture.id}/tiles/${col}/${row}`,
           abort.signal,
         )
           .then((img) => {
+            if (typeof img === "number") {
+              refused = true;
+              // later it may be asked for again: once by itself, then when the view turns
+              const key = `${col},${row}`;
+              setTimeout(() => {
+                loaded.delete(key);
+                if (askedAgain.has(key)) return;
+                askedAgain.add(key);
+                loadTiles(key);
+              }, img);
+              return;
+            }
             if (abort.signal.aborted || glRef.current?.gl !== gl) return;
             const w = Math.round(target.width / grid.cols);
             const h = Math.round(target.height / grid.rows);
@@ -335,6 +389,7 @@ export default function SphereView({
             cell.width = w;
             cell.height = h;
             cell.getContext("2d")?.drawImage(img, 0, 0, w, h);
+            img.close();
             gl.bindTexture(gl.TEXTURE_2D, target.tex);
             gl.texSubImage2D(gl.TEXTURE_2D, 0, col * w, row * h, gl.RGB, gl.UNSIGNED_BYTE, cell);
             draw();
@@ -343,6 +398,7 @@ export default function SphereView({
           .finally(() => {
             active -= 1;
             pump();
+            if (!active) report();
           });
       }
     };
@@ -366,9 +422,10 @@ export default function SphereView({
         shown.current = { tex: texture(gl, source), heading, vspan };
         if (previous) gl.deleteTexture(previous);
         draw();
-        if (!picture.tiles || ctx.maxTexture < HD_WIDTH) return;
         timer = setTimeout(() => {
           if (abort.signal.aborted || !shown.current) return;
+          settled = true;
+          if (!picture.tiles || ctx.maxTexture < HD_WIDTH) return report();
           const width = HD_WIDTH;
           const height = Math.round((HD_WIDTH * img.naturalHeight) / img.naturalWidth);
           // start from the small picture, scaled up: tiles replace it where they arrive
@@ -382,6 +439,7 @@ export default function SphereView({
           shown.current = { ...shown.current, tex };
           hd = { tex, width, height };
           loadTiles();
+          report();
         }, HD_DELAY_MS);
       })
       .catch((err: Error) => {
@@ -396,7 +454,13 @@ export default function SphereView({
     let viewTimer: ReturnType<typeof setTimeout> | undefined;
     viewTurned.current = () => {
       clearTimeout(viewTimer);
-      viewTimer = setTimeout(loadTiles, 150);
+      turning = true;
+      report();
+      viewTimer = setTimeout(() => {
+        turning = false;
+        loadTiles();
+        report();
+      }, 150);
     };
     return () => {
       abort.abort();
