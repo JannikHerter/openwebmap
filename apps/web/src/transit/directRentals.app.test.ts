@@ -26,6 +26,7 @@ const offer = (systemName: string, formFactor: string, minutes: number) => ({
       to: drop,
       duration: (minutes - 4) * 60,
       startTime: time(1),
+      distance: 1500,
       rental: {
         providerId: systemName,
         systemName,
@@ -55,6 +56,7 @@ const offer = (systemName: string, formFactor: string, minutes: number) => ({
 test("direct rentals from Transit and Bike keep the walks, provider and original trip", async () => {
   const direct = [offer("Demo", "BICYCLE", 21), offer("City", "SCOOTER_STANDING", 25)];
   const app = await openApp("/?dir=13.3694,52.5251;13.4132,52.5219&mode=transit", {
+    stored: { distanceUnits: "miles" },
     routes: {
       ...driveRoutes,
       [PLAN]: (_request, url) =>
@@ -76,7 +78,7 @@ test("direct rentals from Transit and Bike keep the walks, provider and original
 
   await rent();
   // only the rentals, not the connections underneath
-  expect(choices()[0]?.textContent).toContain("Demo e-bike");
+  expect(choices()[0]?.textContent).toContain("Demo e-bike · 0.9 mi");
   expect(choices()[0]?.querySelectorAll(".walk-chip")).toHaveLength(3);
   expect(Object.fromEntries(asked()[0]?.searchParams ?? [])).toMatchObject({
     fromPlace: "52.525100,13.369400",

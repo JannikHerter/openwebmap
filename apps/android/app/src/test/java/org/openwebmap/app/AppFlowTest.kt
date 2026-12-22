@@ -2331,6 +2331,10 @@ open class AppFlowTest : AppTest() {
         waitForText("DemoRad")
         waitForTag("transitAttribution")
         saveScreen("direct-rentals")
+        waitForText("1.5 km")
+        val model = vm()
+        compose.runOnIdle { model.setDistanceUnits(DistanceUnits.MILES) }
+        waitForText("0.9 mi")
         tap("itinerary-0")
         waitForTag("rentalLeg")
         waitForText("Domplatz")
@@ -2351,7 +2355,6 @@ open class AppFlowTest : AppTest() {
         // A map place can cover the preview. Only starting a new trip replaces it.
         tap("directRentals")
         waitForText("DemoRad")
-        val model = vm()
         compose.runOnIdle { model.onPoiTapped("Tram Rudolfplatz", TRAM_STOP) }
         waitForTag("placePanel")
         assertEquals("DemoRad", model.ui.value.visiblePlan?.itineraries?.singleOrNull()?.legs?.getOrNull(1)?.rentalSystem)
