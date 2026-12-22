@@ -105,6 +105,8 @@ import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.feedSourceOf
 import org.openwebmap.app.core.api.freeLabel
+import org.openwebmap.app.core.api.forCard
+import org.openwebmap.app.core.api.zurichPoolId
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.upcoming
@@ -180,7 +182,9 @@ fun PanelContent(
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
         Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
-        Panel.TRANSIT_TRIP -> ui.itinerary?.let { TransitTripPanel(vm, it) }
+        Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
+            key(trip) { TransitTripPanel(vm, trip, ui) }
+        }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
@@ -287,21 +291,11 @@ private fun HomePanel(vm: AppViewModel, saved: Places) {
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
             Surface(
-                Modifier.padding(12.dp).fillMaxWidth().testTag("searchBar"),
+                Modifier.padding(12.dp).fillMaxWidth(),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.weight(1f).clickable(role = Role.Button, onClick = { vm.openSearch() }).heightIn(min = 52.dp).padding(start = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OwmIcon(R.drawable.ic_search, null)
-                        Text(stringResource(R.string.searchPlaceholder), Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
-                    IconButton(onClick = vm::openSettings, Modifier.padding(end = 4.dp)) { OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings)) }
-                }
+                HomeSearchRow(vm)
             }
         }
         item { LiveBanners(vm) }
@@ -572,6 +566,14 @@ private fun PlacePanel(
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("placePanel")) {
         PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() })
         Column(Modifier.padding(horizontal = 16.dp)) {
+            place.localName?.let {
+                Text(
+                    it,
+                    Modifier.padding(bottom = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
             // the place's own address, else its Wikidata item's, else "near" the nearest street
             // (web: place/address.ts); long-pressed, it can be selected and copied
             val country = LocalConfiguration.current.locales[0].country
@@ -630,6 +632,7 @@ private fun PlacePanel(
         val canAddMenu = place.osmId != null && place.tags.isNotEmpty() && place.tags["website:menu"] == null &&
             servesFood(place.category)
         HorizontalDivider(Modifier.padding(top = 12.dp))
+        PlaceAccessibilitySection(place, extras?.inside) { vm.showPlace(it) }
         hours?.let { value ->
             // "open now" where the hours are simple enough to work out; the value itself always
             openState(value)?.let { (open, text) ->
@@ -720,10 +723,10 @@ private fun PlacePanel(
             DepartureRows(departures, place.name)
             TransitAttribution()
         }
-        // a charging station's live state, a car park's free spaces, asked for again while the card is looked at
-        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place))) {
+        // Refresh live readings only while their card is visible.
+        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || zurichPoolId(place) != null)) {
             val owner = LocalLifecycleOwner.current
-            LaunchedEffect(place.id, owner) {
+            LaunchedEffect(place.id, owner, zurichPoolId(place)) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
                         vm.refreshLive(place)
@@ -732,6 +735,11 @@ private fun PlacePanel(
                     }
                 }
             }
+        }
+        val pool = extras?.live?.pool
+        remember(pool, place, boardNow) { pool?.forCard(place, boardNow) }?.let {
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+            PoolInfo(it, boardNow)
         }
         extras?.live?.charger?.let { loc ->
             HorizontalDivider(Modifier.padding(top = 12.dp))

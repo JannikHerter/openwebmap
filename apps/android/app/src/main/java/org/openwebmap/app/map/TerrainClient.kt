@@ -12,11 +12,7 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 import org.openwebmap.app.AppContainer
-import org.openwebmap.app.core.geo.PmTilesReader
 import org.openwebmap.app.core.model.MapLayers
-import org.openwebmap.app.data.ARCHIVE_TOKEN
-import org.openwebmap.app.data.contentRange
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A local origin for MapLibre GL JS. Only scripts from the APK can run, and the WebView
@@ -34,7 +30,7 @@ internal class TerrainClient(
     private val onView: (String) -> Unit,
     private val onFailure: () -> Unit,
 ) : WebViewClient() {
-    private val archives = ConcurrentHashMap<String, PmTilesReader>()
+    private val archives = TerrainTiles(server, app.archiveVersions, app.mapHttp) { app.settings.serverUrl }
     private val tiles = Regex("/tiles/([a-z-]+\\.pmtiles)(?:/(\\d+)/(\\d+)/(\\d+))?")
     private val imagery = Regex("/api/places/v1/imagery/(?:history/\\d+/)?\\d+/\\d+/\\d+")
 
@@ -56,6 +52,7 @@ internal class TerrainClient(
     fun zoomBy(delta: Double) = port?.postMessage(WebMessage(delta.toString()))
 
     fun close() {
+        archives.close()
         port?.close()
         port = null
     }
@@ -106,24 +103,11 @@ internal class TerrainClient(
     // protocol. Reuse the reader the contour lines use, including decompression of vector tiles.
     private fun tile(parts: List<String>): WebResourceResponse = runBlocking {
         val (_, name, z, x, y) = parts
-        val archive = archives.computeIfAbsent(name) {
-            val url = "$server/tiles/$name"
-            val token = app.archiveVersions.token(url)
-            PmTilesReader { offset, length ->
-                if (length !in 1..16 * 1024 * 1024) return@PmTilesReader null
-                val request = Request.Builder().url("$url?$ARCHIVE_TOKEN=$token")
-                    .header("Range", "bytes=$offset-${offset + length - 1}").build()
-                app.mapHttp.newCall(request).execute().use {
-                    if (it.code != 206 || contentRange(it.header("Content-Range"))?.start != offset) null
-                    else it.body?.source()?.readByteArray(length.toLong())
-                }
-            }
-        }
         if (z.isEmpty()) {
-            val h = archive.header()
+            val h = archives.header(name) ?: return@runBlocking missing()
             json("""{"tiles":["$STYLE_ORIGIN/tiles/$name/{z}/{x}/{y}"],"minzoom":${h.minZoom},"maxzoom":${h.maxZoom}}""")
         } else {
-            val bytes = archive.tile(z.toInt(), x.toInt(), y.toInt()) ?: return@runBlocking missing()
+            val bytes = archives.tile(name, z.toInt(), x.toInt(), y.toInt()) ?: return@runBlocking missing()
             val type = if (name == "terrain.pmtiles") "image/webp" else "application/x-protobuf"
             WebResourceResponse(type, null, bytes.inputStream())
         }

@@ -20,6 +20,8 @@
 # (check each extract's size first and keep that much disk free: extract_fits in regions.sh).
 # OSM_KEEP_EXTRACTS=0: release this run's country downloads after merging them. Keeps the
 # merged file and any pre-existing cache. Re-run "osm" to resume an interrupted update.
+# OSM_BOUNDARY_OVERPASS: complete the local country outlines with one historical query
+# for missing members only. Set to a suitable HTTPS endpoint, or "offline" to forbid it.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -78,8 +80,9 @@ download_osm() {
       mkdir -p "$dir" ;;
     *) echo "OSM_KEEP_EXTRACTS must be 0 or 1" >&2; return 1 ;;
   esac
-  if [[ $dir != "$DATA/osm" ]] && fresh "$DATA/valhalla/region.inputs" &&
-    region_current "$dir" && region_current "$DATA/osm"; then
+  # A stamp newer than its merge is from a version that may have mixed two snapshots.
+  if [[ $dir != "$DATA/osm" && ! $DATA/valhalla/region.inputs -nt $DATA/valhalla/region.osm.pbf ]] &&
+    fresh "$DATA/valhalla/region.inputs" && region_current "$dir" && region_current "$DATA/osm"; then
     echo "==> OSM region (fresh, kept)"
   else
     download_and_merge "$dir"
@@ -167,20 +170,25 @@ check_snapshots() {
 # Valhalla should be built from a single extract (separate extracts break routing across
 # their borders), so the region's extracts are merged with osmium (run in a container).
 merge_osm() {
-  local dir="${1:-$DATA/osm}" out="$DATA/valhalla/region.osm.pbf" stamp="$DATA/valhalla/region.inputs" merge_options=()
+  local dir="${1:-$DATA/osm}" out="$DATA/valhalla/region.osm.pbf" stamp="$DATA/valhalla/region.inputs" merge_options=() f
+  for f in "${OSM_INPUTS[@]}"; do
+    [[ -s $dir/$f ]] || { echo "no $dir/$f — run: $0 osm" >&2; return 1; }
+  done
+  # Older merges have the same input stamp even if they mixed two snapshots.
+  # Check first so a refreshed neighbour also participates in the mtime test.
+  if ((${#OSM_INPUTS[@]} > 1)); then check_snapshots "$dir" "${@:2}"; fi
   if region_current "$dir"; then echo "==> region.osm.pbf is up to date (kept)"; return; fi
   echo "==> Merging OSM extracts into data/valhalla/region.osm.pbf"
   rm -f "$out.part"
   if [[ ${#OSM_INPUTS[@]} -eq 1 ]]; then
     ln "$dir/${OSM_INPUTS[0]}" "$out.part"
   else
-    check_snapshots "$dir" "${@:2}"
     osmium_run -v "$dir:/osm:ro" -v "$DATA/valhalla:/out" -- \
       osmium merge "${merge_options[@]}" "${OSM_INPUTS[@]/#//osm/}" -o /out/region.osm.pbf.part -f pbf --overwrite
   fi
   [[ -s $out.part ]] || { echo "no merged OSM extract" >&2; return 1; }
   # With no downloads left, freshness is measured from the oldest input.
-  local oldest="$dir/${OSM_INPUTS[0]}" f
+  local oldest="$dir/${OSM_INPUTS[0]}"
   for f in "${OSM_INPUTS[@]}"; do [[ $dir/$f -ot $oldest ]] && oldest="$dir/$f"; done
   echo "${OSM_INPUTS[*]}" >"$stamp.part"
   touch -r "$oldest" "$stamp.part"
@@ -201,6 +209,10 @@ download_boundaries() {
   local dir="$DATA/osm/boundaries" out="$DATA/osm/admin-boundaries.osm.pbf"
   local region="$DATA/valhalla/region.osm.pbf"
   [[ -s "$region" ]] || { echo "no $region — run: $0 osm" >&2; exit 1; }
+  if [[ -n ${OSM_BOUNDARY_OVERPASS:-} ]]; then
+    complete_boundaries "$region" "$out"
+    return
+  fi
   mkdir -p "$dir"
   local rebuild=0 files=() id f
   for id in "${COUNTRY_RELATIONS[@]}"; do
@@ -221,7 +233,7 @@ download_boundaries() {
       return 1
     fi
   done
-  if [[ "${FORCE:-0}" != 1 && -s "$out" && "$out" -nt "$region" ]]; then
+  if [[ "${FORCE:-0}" != 1 && -s "$out" && ! -e $out.local && "$out" -nt "$region" ]]; then
     for f in "${files[@]}"; do [[ "$DATA/osm$f" -nt "$out" ]] && rebuild=1; done
     [[ $rebuild == 0 ]] && { echo "==> admin-boundaries.osm.pbf is up to date (kept)"; return; }
   fi
@@ -235,7 +247,45 @@ download_boundaries() {
       -f pbf --overwrite
     rm /osm/.admin-extract.osm.pbf' sh "${files[@]}"
   mv "$out.part" "$out"
+  rm -f "$out.local"
 }
+
+# Start with the small administrative extract we need anyway. Selecting just
+# direct ways and nodes avoids following subarea relations into whole provinces.
+complete_boundaries() (
+  local region=$1 out=$2 stamp="$2.local" helper="$ROOT/scripts/data/complete-boundaries.py"
+  local tmp i countries=()
+  for i in "${!COUNTRY_RELATIONS[@]}"; do countries+=("${OVERTURE_COUNTRIES[i]}:${COUNTRY_RELATIONS[i]}"); done
+  inputs() { echo "v2 ${countries[*]}"; stat -Lc '%d %i %s %y' "$region"; }
+  local before
+  before=$(inputs)
+  if [[ ${FORCE:-0} != 1 && -s $out && -f $stamp && $(<"$stamp") == "$before"$'\n'"$(stat -Lc '%d %i %s %y' "$out")" ]]; then
+    echo "==> Local admin boundaries are up to date (kept)"
+    return
+  fi
+  tmp=$(mktemp -d "$DATA/osm/.admin.XXXXXXXX")
+  trap 'rm -rf "$tmp"' EXIT
+  echo "==> Checking ${#countries[@]} country outlines in region.osm.pbf"
+  osmium_run -v "$DATA/valhalla:/in:ro" -v "$tmp:/osm" -- sh -ec '
+    osmium fileinfo -g header.option.osmosis_replication_timestamp /in/region.osm.pbf >/osm/date
+    osmium tags-filter /in/region.osm.pbf r/boundary=administrative,political -o /osm/local.osm.pbf
+    osmium getid /osm/local.osm.pbf "$@" -o /osm/roots.osm' sh "${COUNTRY_RELATIONS[@]/#/r}"
+  python3 -I "$helper" members "$tmp" "${countries[@]}"
+  # With --with-history getid succeeds for a subset. The checker below accounts
+  # for every missing ID, including any missing nodes of the ways we do have.
+  osmium_run -v "$tmp:/osm" -- osmium getid -H -r --id-file /osm/members.ids \
+    /osm/local.osm.pbf -o /osm/geometry.osm
+  python3 -I "$helper" complete "$tmp" "${countries[@]}"
+  if [[ -s $tmp/patch.osm ]]; then
+    osmium_run -v "$tmp:/osm" -- osmium apply-changes /osm/local.osm.pbf /osm/patch.osm -o /osm/complete.osm.pbf
+  else
+    mv "$tmp/local.osm.pbf" "$tmp/complete.osm.pbf"
+  fi
+  [[ -s $tmp/complete.osm.pbf && $before == "$(inputs)" ]] || { echo "missing or changed boundary inputs" >&2; return 1; }
+  mv "$tmp/complete.osm.pbf" "$out"
+  { echo "$before"; stat -Lc '%d %i %s %y' "$out"; } >"$tmp/stamp"
+  mv "$tmp/stamp" "$stamp"
+)
 
 download_photon() {
   local dir=${GEOCODER_DUMPS:-$DATA/photon} country name file

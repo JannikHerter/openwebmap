@@ -287,7 +287,8 @@ back_from_old() {
 }
 
 # The import may have compared with another host's live index or run while
-# ours was in index.old. Apply its 90% guard again after repairing renames.
+# ours was in index.old. Compare the totals again after repairing renames
+# (the counts per country are check-search-index.py's, before staging).
 check_search_size() {
   python3 -I - "$1/meta.json" "$2/meta.json" <<'PY'
 import json, os, sys
@@ -464,7 +465,7 @@ swap_staged_tiles() {
     return 1
   fi
   while read -r f identity; do
-    [[ $f =~ ^([a-z-]+\.(pmtiles|geojson|json)|junctions/[a-z0-9-]+\.json)$ ]] || return 1
+    [[ $f =~ ^([a-z-]+\.(pmtiles|geojson|json)|lez\.geojson\.br|junctions/[a-z0-9-]+\.json)$ ]] || return 1
     file="$next/$f"
     [[ -f $file ]] || file="$DATA/tiles/$f"
     if [[ ! -s $file || $(stat -c '%i %s' "$file") != "$identity" ]]; then
@@ -475,6 +476,8 @@ swap_staged_tiles() {
     # (over a thousand small junction cells: not a line each)
     if [[ $f == junctions/* ]]; then [[ -d $DATA/tiles/junctions ]] || run mkdir "$DATA/tiles/junctions" || return 1
     else log "data/tiles/$1/$f → data/tiles/$f ($(du -h "$next/$f" | cut -f1))"; fi
+    # The zones' Brotli copy goes with the old file. Its own, if any, comes later in .done.
+    if [[ $f == lez.geojson ]]; then run rm -f "$DATA/tiles/lez.geojson.br" || return 1; fi
     run mv -fT "$next/$f" "$DATA/tiles/$f" || return 1
   done <"$next/.done"
   # The build writes the junction cells after the full files. Older ones are from a build

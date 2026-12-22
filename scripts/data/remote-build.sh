@@ -583,10 +583,8 @@ wait_tiles() {
 # (sent to data/jobs/search-scripts) and the geocoder image it serves with, and stages it as
 # data/geocoder/index.next for swap-staged.sh
 SEARCH_INPUTS=(scripts/data/import-geocoder.sh
-  scripts/data/download.sh scripts/data/download-addresses.sh
+  scripts/data/check-search-index.py scripts/data/download.sh scripts/data/download-addresses.sh
   scripts/data/regions.sh apps/geocoder/addresses/convert.ts apps/geocoder/addresses/registers.ts)
-# Some versions of import-geocoder.sh also call the country checker next to it.
-[[ ! -f $ROOT/scripts/data/check-search-index.py ]] || SEARCH_INPUTS+=(scripts/data/check-search-index.py)
 SEARCH_FILES=("${SEARCH_INPUTS[@]}"
   apps/web/public/{,ar/,fr/,nl/,tr/}legal-notice.html apps/web/public/impressum.html
   apps/android/app/src/main/res/values{,-de,-fr,-nl}/strings.xml)
@@ -1004,10 +1002,17 @@ target 'exec 6>>.region-stage.lock; flock -s 6'"
     local inc=() f dest=tiles
     for f in "${TILE_FILES[@]}"; do inc+=("--include=$f"); done
     if built overlays; then inc+=("--include=/junctions/" "--include=/junctions/*.json"); fi
+    if built download; then inc+=("--include=lez.geojson.br"); fi
     if [[ $serial == 1 ]]; then
       dest=tiles/.upload
       script+="
 target 'mkdir -p $dest; rm -f $dest/.done; echo $(upload_request) >$dest/.request'"
+    fi
+    # the zones' Brotli copy must be of the zones that arrive now, and a build from before it
+    # brings none: without a copy the gateway compresses the file itself
+    if built download; then
+      script+="
+target 'rm -f $dest/lez.geojson.br'"
     fi
     script+="
 echo '==> tiles → data/$dest'
@@ -1045,11 +1050,12 @@ target 'mkdir -p $dst'; \"\${RS[@]}\" --delay-updates \"\$(from $src)/\" \"\$(to
   done < <(transfers)
   if has_tiles && [[ $serial == 1 ]]; then
     # (cells left by an abandoned upload are not this one's)
-    local cells=:
+    local cells=: zones=:
     if built overlays; then cells='if [ -d junctions ]; then find junctions -name "*.json" -printf "%p %i %s\n" >>.done.tmp; fi'; fi
+    if built download; then zones='if [ -f lez.geojson.br ]; then stat -c "%n %i %s" lez.geojson.br >>.done.tmp; fi'; fi
     script+="
 target '(cd $dest; stat -c \"%n %i %s\" ${TILE_FILES[*]} >.done.tmp
-  $cells; mv .done.tmp .done)'"
+  $cells; $zones; mv .done.tmp .done)'"
   fi
   script+="
 echo exit >&\"\${WRITER[1]}\"

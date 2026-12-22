@@ -44,6 +44,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   during a trip by GPS until the arrival, and for as long as a car screen is connected
   (Android counts an app that is only on the car's screen as in the background, where it gets
   no positions without such a service). A simulated drive needs none.
+- **Map orientation during guidance.** By default the camera looks along the route.
+  Settings → Navigation → "Keep north at the top" switches the phone and Android Auto
+  to a flat map centred on the position. The vehicle still points along the road.
+  Moving the map pauses following. Recentring resumes it with the saved orientation.
 - **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
   screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
   app shows nothing but the navigation, and ending the trip brings the lock back), and the
@@ -201,7 +205,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   route for what is asked about it after), fuel-saving (at most 100 km/h), the kind of bike, a
   route for a wheelchair on foot (asked again around steps and escalators, said when there is
   no way round; the same setting as step-free walks in public transport). A car route shows a
-  rough fuel estimate (`core/model/Fuel.kt`, the web app's `directions/fuel.ts`), or the
+  rough [fuel and CO₂ estimate](#car-energy-estimates) for petrol, diesel or a petrol hybrid, or the
   energy of an electric car with its range: then fast chargers to stop at when the range
   doesn't cover the trip (numbered on the map in the order they come), added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
   the web app's `directions/ev.ts` and `charging/charging.ts`). With two stops or more,
@@ -326,7 +330,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Gradle packs the web app's MapLibre GL JS version and its worker from Maven Central into
   the APK. `ui/TerrainViewer.kt` runs them in a WebView with network and file access turned
   off. `map/TerrainClient.kt` serves the app's styles, sprites and fonts and answers tile
-  requests via the app's map HTTP client and PMTiles reader. The viewer uses the same
+  requests via the app's map HTTP client and PMTiles reader. Hillshade and elevation
+  can request the same tile, as can successive zoom levels. `map/TerrainTiles.kt` shares
+  those reads within one viewer. It keeps up to 4 MiB (64 tiles at most) and reuses
+  fresh, public tiles for up to a minute. Closing the viewer drops the tiles. A change of server
+  or archive version invalidates them even before the view closes. The viewer uses the same
   Terrarium elevations and 1.3× height scale as the web map. On devices without usable
   WebGL the app falls back to native tilt.
 - **Contour lines** (layers menu; `core/contours/`, `core/geo/PmTiles.kt`, `map/ContourSource.kt`):
@@ -463,6 +471,35 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
   the right; half-opened like a laptop the map above the fold and the panel below.
 
+### Car energy estimates
+
+Under **Car → Options → Engine**, petrol is the default. Each device remembers the fuel
+locally. Changing between fuels updates the selected route without requesting a new route,
+changing its speed cap or reordering alternatives. Shared links still carry an electric
+range when set. Electric takes precedence over the stored fuel and uses the existing kWh
+estimate and charging planner.
+
+Android's `core/model/Fuel.kt` and the web app's `directions/fuel.ts` use each manoeuvre's
+distance and time to look up consumption at its average speed, then sum the amounts.
+They model a typical mid-size car. For diesel and hybrid engines we estimate
+litres relative to that petrol curve.
+
+- **Diesel** uses 20% fewer litres, within the 15–30% reduction described by
+  [Natural Resources Canada](https://natural-resources.canada.ca/energy-efficiency/transportation-energy-efficiency/personal-vehicles/factors-affect-fuel-efficiency).
+- **Petrol hybrid** assumes a full hybrid without plug-in charging. We use 35% less fuel
+  at 30 km/h and below and 10% less at 90 km/h and above, interpolating in between.
+  Slow traffic is a proxy for more opportunities to recover braking energy and avoid
+  idling. As a scale check, the [US DOE/EPA 2023 Corolla ratings](https://fueleconomy.gov/feg/bymodel/2023_Toyota_Corolla.shtml)
+  include 32/41 mpg city/highway for petrol and 53/46 for the hybrid. That works out
+  to about 40% and 11% fewer litres per kilometre. The factors and speed thresholds
+  are modelling choices. Average speed alone cannot tell how often a driver brakes.
+
+Tailpipe CO₂ uses 2.31 kg per litre for both petrol engines and 2.64 for diesel, consistent
+with the premium petrol and diesel CO₂ column in [New Zealand's Ministry for the Environment
+guide, table 4](https://environment.govt.nz/assets/publications/Measuring-emissions_Detailed-guide_2024_ME1829.pdf#page=29).
+The estimate excludes fuel production, electricity generation and vehicle manufacture.
+Fuel blends, terrain, weather and the individual car can change actual results.
+
 ## Server
 
 The app talks to one OpenWebMap server (the gateway), set under Settings → Server. https, or
@@ -580,7 +617,16 @@ The web app's links open in the app: places (`/?place=…`), trips (`/?dir=…&m
 their route options and time; the options are the trip's, not stored as the phone's, as in
 the web app), live locations (`/?live=…#k=…`), saved places from another device
 (`/#import=…`) and shared lists (`/#list=…`). The directions panel shares its trip as such a link and saves the route as a
-GPX file (`core/text/Share.kt` `directionsLink`, the web app's `RouteActions`). Two ways in:
+GPX file (`core/text/Share.kt` `directionsLink`, the web app's `RouteActions`).
+
+On supported launchers, **Add route to home screen** asks Android to pin the trip. The
+launcher gets the destination label, mode icon and a random ID. The trip link stays in private
+preferences excluded from backup. OpenWebMap plans the trip again with the saved mode and
+stops, leaving now. “Your location” as the start stays empty in the link, so the phone uses its
+location when the shortcut opens. A track's exact path and “Your location” as the destination
+can't be represented by a trip link, so those trips have no shortcut.
+
+Links from other apps arrive in two ways:
 
 - **Opened** (a tap on a link): an intent filter for the server the build is made for (its
   host from `-Powm.serverUrl`; debug builds: `localhost`, for `adb shell am start -d
@@ -1066,6 +1112,12 @@ caches if needed): "Not enough space" rather than a download that fails halfway.
 that turns out to be of another size than `regions.json` says is not written beyond that
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
+
+Region downloads and manual updates default to unmetered Wi-Fi. Turn off “Download regions
+over Wi-Fi only” in Offline maps to allow mobile data and metered Wi-Fi. If the connection
+or setting changes during a download, the app stops a transfer that is no longer allowed.
+Tap Download again to resume. The list of regions and the separate consent rules for areas
+around routes are unchanged.
 
 A download goes on with the app in the background: `offline/OfflineDownloadService`, a
 foreground service of type `dataSync`, runs while it does (started by the tap on the app's

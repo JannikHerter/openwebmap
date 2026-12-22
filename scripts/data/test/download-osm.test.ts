@@ -80,6 +80,7 @@ if [[ $* != *"osmium merge"* ]]; then
 fi
 for arg in "$@"; do
   case $arg in
+    --output-header=*) echo "$arg" >>"${path("headers")}" ;;
     *:/osm:ro) dir=\${arg%:/osm:ro} ;;
     /osm/*) cat "$dir/\${arg#/osm/}" >>"${path(`${region}.part`)}" ;;
   esac
@@ -107,6 +108,9 @@ describe("download.sh osm", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(contents("downloads")).toBe(`${second}\n${first}\n`);
     expect(contents(region)).toBe(`${first}\n${second}\n`);
+    expect(contents("headers")).toBe(
+      "--output-header=osmosis_replication_timestamp=2026-12-15T21:21:14Z\n",
+    );
     expect(contents(`osm/${first}`)).toBe(`old-${first}\n`);
     expect(readdirSync(path("osm/.merge"))).toEqual([]);
   });
@@ -127,6 +131,28 @@ describe("download.sh osm", () => {
     expect(contents(region)).toBe(`${first}\n${second}\n`);
   });
 
+  it.each(["0", "1"])(
+    "detects mixed snapshots in a merge from before the check (OSM_KEEP_EXTRACTS=%s)",
+    (OSM_KEEP_EXTRACTS) => {
+      writeFileSync(path(`osm/${first}`), `old-${first}\n`);
+      writeFileSync(path(`osm/${second}`), `${second}\n`);
+      mkdirSync(path("valhalla"));
+      writeFileSync(path(region), "mixed\n");
+      // That version wrote its list of inputs after the merge.
+      const merged = Date.now() / 1000 - 1;
+      for (const f of [`osm/${first}`, `osm/${second}`]) utimesSync(path(f), merged, merged);
+      utimesSync(path(region), merged, merged);
+      writeFileSync(path("valhalla/region.inputs"), `${first} ${second}\n`);
+      expect(run({}, "a b", "merge").stderr).toContain("mixed OSM snapshots");
+      expect(existsSync(path("downloads"))).toBe(false);
+      expect(run({ OSM_KEEP_EXTRACTS, VERSION: "old-" }).stderr).toContain("mixed OSM snapshots");
+      expect(contents(region)).toBe("mixed\n");
+      expect(contents("valhalla/region.inputs")).toBe(`${first} ${second}\n`);
+      expect(run({ OSM_KEEP_EXTRACTS }).status).toBe(0);
+      expect(contents(region)).toBe(`${first}\n${second}\n`);
+    },
+  );
+
   it("never cleans a linked staging directory", () => {
     writeFileSync(path(`osm/${first}`), "cached\n");
     symlinkSync(path("osm"), path("osm/.merge"));
@@ -146,6 +172,7 @@ describe("download.sh osm", () => {
     expect(statSync(path("valhalla/region.inputs")).mtimeMs).toBe(old * 1000);
     expect(contents(`osm/${first}`)).toBe("cached\n");
     expect(existsSync(path(`osm/${second}`))).toBe(false);
+    expect(run({}, "a b", "merge").stderr).toContain(`osm/${second} — run:`);
     expect(readdirSync(path("osm/.merge"))).toEqual([]);
     expect(run(compact).status).toBe(0);
     expect(contents("downloads")).toBe(`${second}\n`);

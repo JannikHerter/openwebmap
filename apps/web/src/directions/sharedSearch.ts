@@ -20,10 +20,10 @@ export class SharedSearch<T> {
     return this.wait(this.find(key) ?? this.begin(key, start), signal);
   }
 
-  /** The answer of the search already made for `key`, running or done. */
-  take(key: string, signal?: AbortSignal): Promise<T> | undefined {
+  /** The search already made for `key`, running or done. */
+  take(key: string, signal?: AbortSignal): { done: boolean; answer: Promise<T> } | undefined {
     const search = this.find(key);
-    return search && this.wait(search, signal);
+    return search && { done: search.done, answer: this.wait(search, signal) };
   }
 
   /** Nobody can join or take the search any more. Those already waiting still get their answer. */

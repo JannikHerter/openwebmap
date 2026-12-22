@@ -19,6 +19,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.fixtureJson
 import org.openwebmap.app.testing.ok
+import org.openwebmap.app.testing.withTripTime
 import org.openwebmap.app.ui.Load
 import org.openwebmap.app.ui.RouteLoad
 import org.robolectric.Shadows.shadowOf
@@ -165,6 +166,30 @@ class RouteServerTest : ViewModelTestBase() {
         assertEquals(1, vm.ui.value.routes.size)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
         assertEquals(2, vm.ui.value.routes.size)
+    }
+
+    @Test
+    fun `a faster route found later is selected until the driver picks another`() {
+        val recorded = fixtureJson("route/geisingen-reutlingen-alternatives.json")
+        http.on(route) {
+            ok(if ("exclude_locations" in it.json) recorded.getValue("holzelfingen").toString() else withTripTime(recorded.toString(), 3_600.0))
+        }
+        val primary = CompletableDeferred<Unit>()
+        http.on(labels) {
+            if (http.to(labels).size == 1) primary.await()
+            ok("""{"edges":[{"names":["B 312"],"length":36}]}""")
+        }
+        vm.directionsTo(to)
+        idle()
+        val shown = vm.ui.value
+        assertEquals(2, shown.routes.size)
+        assertEquals(1, shown.selectedRoute)
+        assertEquals(shown.routes[1].timeS, shown.modeTimes["CAR"])
+        vm.selectRoute(0)
+        primary.complete(Unit)
+        idle()
+        assertEquals(listOf("B312"), vm.ui.value.routes.first().via)
+        assertEquals(0, vm.ui.value.selectedRoute)
     }
 
     @Test

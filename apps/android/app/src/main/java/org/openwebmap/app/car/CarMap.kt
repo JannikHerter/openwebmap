@@ -272,8 +272,8 @@ class CarMap(
         var top = area.top.coerceAtLeast(0)
         val right = (width - area.right).coerceAtLeast(0)
         val bottom = (height - area.bottom).coerceAtLeast(0)
-        // while navigating the position sits in the lower part of what is free: more road ahead
-        if (shownNav != null) top += ((height - top - bottom) * 0.3).roundToInt()
+        // Leave extra space ahead only when the camera looks along the route.
+        if (shownNav != null && !settings.prefs.value.navigationNorthUp) top += ((height - top - bottom) * 0.3).roundToInt()
         // never so much that nothing of the map is left to aim at
         if (left + right > width * 0.8 || top + bottom > height * 0.8) return
         renderer.setPadding(left, top, right, bottom)
@@ -333,8 +333,10 @@ class CarMap(
                 if (!following || nav.arrived) return true
                 // further out at motorway speed: the next junction comes sooner
                 val fast = (nav.fix?.speedMps ?: 0.0) > 22
-                val bearing = nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0
-                renderer.follow(at, bearing, (if (fast) 15.5 else 17.0) + navZoomDelta, 50.0, animate)
+                val northUp = settings.prefs.value.navigationNorthUp
+                val bearing = if (northUp) 0.0 else nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0
+                val zoom = (if (fast) 15.5 else 17.0) + navZoomDelta
+                renderer.follow(at, bearing, zoom, if (northUp) 0.0 else 50.0, animate)
             }
             preview != null && preview.routes.isNotEmpty() -> {
                 // Road labels and the usual-time comparison can arrive after the line.

@@ -92,13 +92,14 @@ export function AlongRoute({ route }: { route: Route }) {
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   useAlongLayer(category ? places : undefined);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: new route or mode = start over
+  // Keep the search when a faster route arrives. Only a new mode changes the categories.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on mode change
   useEffect(() => {
     setCategory(undefined);
-    setPlaces([]);
-  }, [route.id, route.shape, mode]);
+  }, [mode]);
 
   useEffect(() => {
+    setPlaces([]);
     if (!category) return;
     const def = CATEGORIES.find((c) => c.id === category);
     if (!def) return;

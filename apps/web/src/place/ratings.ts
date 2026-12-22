@@ -109,6 +109,7 @@ export async function fetchReviewSummaries(
           lat: Number(p.lngLat[1].toFixed(6)),
           lon: Number(p.lngLat[0].toFixed(6)),
           ...(p.osm ? { osm: osmRef(p) } : {}),
+          wikipedia: p.tags?.wikipedia,
           ...(p.city ? { city: p.city } : {}),
         })),
       }),

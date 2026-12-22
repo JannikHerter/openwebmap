@@ -16,12 +16,22 @@ import {
   EV_USABLE,
   planChargingStops,
 } from "./ev.ts";
-import { energyEstimate } from "./fuel.ts";
+import { type CarFuel, energyEstimate } from "./fuel.ts";
 import type { Route } from "./valhalla.ts";
 
 /** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19 kWh" for the selected car route. */
-export function EnergyLine({ route, electric }: { route: Route; electric: boolean }) {
-  const e = energyEstimate(route.maneuvers, electric);
+export function EnergyLine({
+  route,
+  electric,
+  fuel,
+}: {
+  route: Route;
+  electric: boolean;
+  fuel: CarFuel;
+}) {
+  const e = energyEstimate(route.maneuvers, electric, fuel);
+  const label =
+    fuel === "diesel" ? "energyDiesel" : fuel === "hybrid" ? "energyHybrid" : "energyPetrol";
   if (e.amount <= 0) return null;
   return (
     <p className="fact">
@@ -29,7 +39,7 @@ export function EnergyLine({ route, electric }: { route: Route; electric: boolea
       <span>
         {electric
           ? t("energyKwh", { n: Math.round(e.amount) })
-          : t("energyPetrol", {
+          : t(label, {
               n: formatDecimal(e.amount),
               co2: Math.round(e.co2Kg ?? 0),
             })}

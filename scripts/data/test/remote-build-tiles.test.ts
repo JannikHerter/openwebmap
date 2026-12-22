@@ -200,6 +200,31 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     },
   );
 
+  it.each(["0", "1"])(
+    "publishes the zones' Brotli copy, but never keeps one of other zones (UPDATE_SERIAL=%s)",
+    async (UPDATE_SERIAL) => {
+      const env = { STEPS: "download", UPDATE_SERIAL };
+      const dir = join(root, "build/data/tiles");
+      writeFileSync(join(dir, "lez.geojson"), "zones");
+      writeFileSync(join(dir, "lez.geojson.br"), "copy");
+      const r = await remoteBuild(env, ["fetch", "swap"]);
+      expect(r.code, r.out).toBe(0);
+      expect([tile("lez.geojson"), tile("lez.geojson.br")]).toEqual(["zones", "copy"]);
+
+      // the copy of an upload that never went live
+      writeFileSync(join(dir, "lez.geojson.br"), "abandoned");
+      if (UPDATE_SERIAL === "1") expect((await remoteBuild(env, ["fetch"])).code).toBe(0);
+
+      // a build host without the copy, its zones older than the served ones: rsync replaces them
+      rmSync(join(dir, "lez.geojson.br"));
+      writeFileSync(join(dir, "lez.geojson"), "other zones");
+      daysAgo(join(dir, "lez.geojson"), 10);
+      const without = await remoteBuild(env, ["fetch", "swap"]);
+      expect(without.code, without.out).toBe(0);
+      expect([tile("lez.geojson"), tile("lez.geojson.br")]).toEqual(["other zones", undefined]);
+    },
+  );
+
   it("downloads the basemap, world overview and terrain on the serve host and renames them in", async () => {
     daysAgo(join(serveData(), "tiles/terrain.pmtiles"), 100);
     // a request that is being served keeps its file: a rename, not an overwrite

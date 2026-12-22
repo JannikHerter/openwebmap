@@ -144,9 +144,9 @@ export type EventsResponse = FeatureCollection<
   Omit<TrafficEvent, "geometry">
 >;
 /**
- * Road shapes of the measured segments, without speeds. They change only when a source adds or
- * drops measuring sites, so clients keep them and refresh only the speeds. Feature ids are the
- * numbers used in `FlowSpeedsResponse`, valid for one `epoch` (one run of the service).
+ * Clients can keep the road shapes and refresh only the speeds. Join feature ids to
+ * `FlowSpeedsResponse` only when both answers have the same opaque `epoch`. Fetch new
+ * shapes when it changes, after a restart or when the service recycles expired ids.
  */
 export type FlowShapesResponse = FeatureCollection<LineStringGeometry, { source: SourceId }> & {
   epoch: string;
@@ -527,15 +527,23 @@ export interface ParkingResponse {
  * from the operator's own live counts: no visitor data. Hours in the region's local time
  * (`@openwebmap/shared/week`).
  */
-export interface ParkingTypical {
+export type ParkingTypical = WeeklyOccupancy;
+
+export interface WeeklyOccupancy {
   id: string;
   /**
-   * Usual share of spaces taken in percent, per weekday (0 = Monday) and hour; null where
-   * too few days were counted (or the car park was closed).
+   * Mean per weekday (0 = Monday) and hour, null where too few days were counted.
+   * Car parks use percent taken, Zürich pools use sensor counts.
    */
   week: Array<Array<number | null>>;
   /** The first day counted ("2026-11-22"): how much there is behind the chart. */
   since: string;
+}
+
+/** /v1/zurich-pools, keyed by city sensor uid. Level is the city's 1–4 scale. */
+export interface PoolOccupancy {
+  live?: { updated: string; count: number; level: number };
+  typical?: WeeklyOccupancy;
 }
 
 // --- Fuel prices (apps/places /v1/fuel) ---------------------------------------------------

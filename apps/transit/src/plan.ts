@@ -1,6 +1,7 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
 import { TtlCache } from "./cache.ts";
+import { nearbyExit, type StationExits } from "./exits.ts";
 import { distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import type {
   Motis,
@@ -37,6 +38,7 @@ export interface AccessSide {
 export interface PlanDeps {
   motis: Motis;
   valhalla: Valhalla;
+  stationExits?: StationExits;
   /** Shared vehicles (GBFS); none: plans with sharing are plans on foot. */
   rental?: RentalPlanner;
   /** Park-and-ride car parks (parkride.ts); none: `preTransitModes=CAR` plans on foot. */
@@ -123,7 +125,7 @@ export function streetLeg(
 }
 
 /** The walking side: offsets to every stop in reach, and the walk legs from the tree. */
-export function walkSide(access: WalkAccess | undefined): AccessSide {
+export function walkSide(access: WalkAccess | undefined, exits?: StationExits): AccessSide {
   return {
     offsets: walkOffsets(access),
     legsFor(leg) {
@@ -134,9 +136,11 @@ export function walkSide(access: WalkAccess | undefined): AccessSide {
       const reach = known?.reach ?? access.tree.snap(stopPlace.lat, stopPlace.lon);
       if (!reach) return [leg];
       const shape = access.tree.path(reach, stopPlace);
+      const exit = stopPlace.stopId && nearbyExit(exits?.get(stopPlace.stopId), shape);
       return [
         {
           ...leg,
+          ...(exit ? { nearbyExit: exit } : {}),
           distance: Math.round(reach.distM),
           legGeometry: {
             points: encodePolyline(shape.map(swapLatLon), 6),
@@ -470,7 +474,8 @@ export async function plan(
   const startSides: AccessSide[] = [];
   const destSides: AccessSide[] = [];
   if (preModes.has("WALK") || preModes.has("RENTAL")) startSides.push(walkSide(walkFrom));
-  if (postModes.has("WALK") || postModes.has("RENTAL")) destSides.push(walkSide(walkTo));
+  if (postModes.has("WALK") || postModes.has("RENTAL"))
+    destSides.push(walkSide(walkTo, wheelchair ? undefined : deps.stationExits));
   if (rent?.start) startSides.push(rent.start);
   if (parked) startSides.push(parked);
   if (rent?.dest) destSides.push(rent.dest);

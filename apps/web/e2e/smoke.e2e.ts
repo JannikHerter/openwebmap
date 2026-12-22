@@ -35,6 +35,7 @@ test("map loads and shows the search box", async ({ page }) => {
 test("the map downloads alongside the app and slow map code doesn't hold up search", async ({
   page,
   devBuild,
+  isMobile,
 }) => {
   test.skip(devBuild, "the production build splits the app and map into bundles");
   let releaseApp = () => {};
@@ -49,7 +50,9 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   let mapRequested = false;
   let dictionaryRequested = false;
   let cardRequested = false;
+  let overviewRequested = false;
   page.on("request", (request) => {
+    if (/\/tiles\/basemap\.pmtiles\?r=[1-9]/.test(request.url())) overviewRequested = true;
     if (/\/assets\/de-.*\.js$/.test(request.url())) dictionaryRequested = true;
     if (/\/assets\/PlaceCard-.*\.js$/.test(request.url())) cardRequested = true;
   });
@@ -71,9 +74,46 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   await search.fill("Amsterdam");
   await expect(page.getByRole("option").filter({ hasText: "Amsterdam" }).first()).toBeVisible();
   await expect(page.locator(".maplibregl-canvas")).toHaveCount(0);
+  // The phone's first tile requests should already be under way with MapLibre held back.
+  if (isMobile) await expect.poll(() => overviewRequested).toBe(true);
   releaseMap();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
   await expect(search).toHaveValue("Amsterdam");
+});
+
+test("the first map still draws when the browser ends its startup worker", async ({
+  page,
+  devBuild,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "only phones load the first map in a worker");
+  // iOS ends the workers of hidden pages without any event: do it on the first range
+  await page.addInitScript(() => {
+    const Original = Worker;
+    window.Worker = class extends Original {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        this.addEventListener("message", ({ data }) => {
+          if (!data?.archive) return;
+          this.terminate();
+          document.documentElement.dataset.workerEnded = "";
+        });
+      }
+    };
+  });
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-worker-ended", "");
+  // the page's own requests: its resource timing leaves out those of workers
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .some(({ name }) => /\/tiles\/basemap\.pmtiles\?r=[1-9]/.test(name)),
+      ),
+    )
+    .toBe(true);
+  if (devBuild) await mapIdle(page);
 });
 
 test("a shared place looks up its details while the card downloads", async ({ page, devBuild }) => {

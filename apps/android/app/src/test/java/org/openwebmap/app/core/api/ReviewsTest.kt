@@ -3,6 +3,7 @@ package org.openwebmap.app.core.api
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -136,6 +137,19 @@ class ReviewsTest {
         // the town, when the search named it ("Rijksmuseum Amsterdam")
         PlacesApi(http) { "en" }.reviews(dom.copy(city = "Köln"))
         assertEquals("Köln", http.requests.last().param("city"))
+    }
+
+    @Test
+    fun `card and summary send the tagged article without changing the name used to publish`() = runTest {
+        val tag = "de:Zoologischer Garten Berlin"
+        val zoo = Place("W9393789", "Berlin Zoo", LngLat(13.339231, 52.508449), osmType = "way", osmId = 9393789, tags = mapOf("wikipedia" to tag))
+        val http = FakeHttp()
+        http.on("/api/places/v1/reviews") { ok("""{"count":0}""") }
+        PlacesApi(http) { "en" }.reviews(zoo)
+        assertEquals(tag, http.requests.single().param("wikipedia"))
+        val row = Json.parseToJsonElement(summaryBody(listOf(zoo))).jsonObject.getValue("places").jsonArray.single()
+        assertEquals(tag, row.jsonObject["wikipedia"].text)
+        assertEquals("Berlin Zoo", reviewName(zoo))
     }
 
     @Test
