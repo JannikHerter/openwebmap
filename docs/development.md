@@ -860,8 +860,9 @@ and their collisions, clicks, events and thrown errors are real.
 - **Screenshots and traces** of the other tests show an empty map. `OWM_E2E_DRAW=1` draws it in
   every test, for a look at a failure here.
 - The 360° street photos (WebGL 1) are always drawn.
-- Main doesn't draw more than a pull request: the other tests can't see a broken picture, with
-  or without drawing.
+- Main draws no more than a pull request: with the map's canvas hidden or its layers transparent,
+  the other tests passed with drawing too (2026-12-22). They would only notice a shader that
+  doesn't compile, which `drawing.e2e.ts` does for each kind of layer.
 
 ### E2e and Docker
 
