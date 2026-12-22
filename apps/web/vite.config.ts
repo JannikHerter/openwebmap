@@ -9,6 +9,7 @@ import react from "@vitejs/plugin-react";
 import { Features } from "lightningcss";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
+import { compactDictionaries } from "./dictionaries.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
 import { thirdPartyLicenses } from "./third-party-licenses.ts";
 
@@ -214,6 +215,7 @@ export default defineConfig({
   test: { setupFiles: "./scripts/vitest-setup.ts" },
   plugins: [
     react(),
+    compactDictionaries(),
     parallelDownloads(),
     listAppFiles(),
     thirdPartyLicenses(),
@@ -318,7 +320,11 @@ export default defineConfig({
             // The tiles module also runs in a short-lived worker. Keep the
             // polyfill (which needs document) in the page's language module.
             { name: "language", test: /src[\\/]lib[\\/]i18n\.ts$|modulepreload-polyfill/ },
-            { name: "tiles", test: /src[\\/](map[\\/](pmtiles|startup)|lib[\\/]http)\.ts$/ },
+            // (offline/ranges: offline/savedTiles needs it, in the embed too, without the shell)
+            {
+              name: "tiles",
+              test: /src[\\/](map[\\/](pmtiles|startup)|lib[\\/]http|offline[\\/]ranges)\.ts$/,
+            },
             // Group the static imports of App together. Otherwise every different set of
             // lazy views that shares a helper with App makes another file at startup.
             // The map and its helpers come first so the embed never pulls in the React UI.

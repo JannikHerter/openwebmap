@@ -159,7 +159,16 @@ function toGeometry(trip: Trip): RouteGeometry & { names: string } {
 function costingOptions(weights: Record<string, unknown> = {}) {
   if (mode === "bicycle")
     return { bicycle: { use_ferry: 0.5, bicycle_type: "Hybrid", ...weights } };
-  if (mode === "pedestrian") return { pedestrian: { use_ferry: 0.5, ...weights } };
+  if (mode === "pedestrian")
+    return {
+      pedestrian: {
+        use_ferry: 0.5,
+        walkway_factor: 0.75,
+        sidewalk_factor: 0.85,
+        use_tracks: 0.8,
+        ...weights,
+      },
+    };
   return {
     auto: {
       use_tolls: 0.5,

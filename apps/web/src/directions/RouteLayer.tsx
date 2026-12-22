@@ -16,10 +16,11 @@ import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
 const SOURCE = "owm-routes";
+// First a layer that 3D driving leaves visible: `updateOverlay` goes by the first one.
 const ROUTE_LAYERS = [
-  "owm-route-alt",
-  "owm-route-casing",
   "owm-route",
+  "owm-route-casing",
+  "owm-route-alt",
   "owm-walk-alt-casing",
   "owm-walk-alt",
   "owm-walk-casing",
@@ -274,7 +275,7 @@ function useRouteTraffic(route: Route | undefined, refreshMs?: number): Congesti
 }
 
 /** Draws the routes and fits the map to them when new routes arrive. */
-export function RouteLayer() {
+export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   const map = useMap();
   const { routes, selectedRoute, view, routeStatus, waypoints, rentals } = useAppState();
   const dispatch = useDispatch();
@@ -411,8 +412,51 @@ export function RouteLayer() {
         });
       }
     }
-    updateOverlay(map, LABELS, ["owm-route-time", "owm-route-stops"], labels);
+    updateOverlay(map, LABELS, ["owm-route-stops", "owm-route-time"], labels);
   }, [map, routes, selectedRoute, visible, active, stopsKey]);
+
+  // A new route can also make the layers visible again via updateOverlay.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: after each redraw above
+  useEffect(() => {
+    if (!map || !active) return;
+    for (const id of ["owm-route-alt", "owm-route-time"]) {
+      map.setLayoutProperty(id, "visibility", driving3d ? "none" : "visible");
+    }
+  }, [map, routes, selectedRoute, driving3d, active]);
+
+  // Keep the casing, congestion and travelled line in register as the camera moves
+  // in for the turn. Reuse the route tiles, including when switching back to 2D.
+  useEffect(() => {
+    if (!map || !active || !driving3d) return;
+    const widths = new Map<string, maplibregl.DataDrivenPropertyValueSpecification<number>>();
+    for (const id of [
+      "owm-route",
+      "owm-route-casing",
+      "owm-route-traffic",
+      "owm-route-traveled",
+      "owm-route-traveled-casing",
+      "owm-route-traveled-prefix",
+      "owm-route-traveled-prefix-casing",
+    ]) {
+      const rim = id.endsWith("-casing") ? 2 : 0;
+      const width = map.getPaintProperty(id, "line-width");
+      if (width !== undefined) widths.set(id, width);
+      map.setPaintProperty(id, "line-width", [
+        "interpolate",
+        ["exponential", 2],
+        ["zoom"],
+        16,
+        5 + rim,
+        18,
+        10 + rim,
+        19,
+        19 + rim,
+      ]);
+    }
+    return () => {
+      for (const [id, width] of widths) map.setPaintProperty(id, "line-width", width);
+    };
+  }, [map, active, driving3d]);
 
   useEffect(() => {
     if (!map) return;

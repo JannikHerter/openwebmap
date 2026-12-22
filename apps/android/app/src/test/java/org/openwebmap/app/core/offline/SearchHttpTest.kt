@@ -3,6 +3,8 @@ package org.openwebmap.app.core.offline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +17,10 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.offline.search.GeocoderAnswer
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.CoroutineContext
 
 /** When search asks the server, and when the phone's regions answer (ADR 0014). */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -277,6 +283,36 @@ class SearchHttpTest {
         assertTrue(found.fromPhone)
         assertEquals(emptyList<String>(), found.places.map { it.name })
         assertEquals(0L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `searches nobody waits for any more do not hold up the one that takes over from the server`() {
+        val reading = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val heldUp = AtomicBoolean()
+        fun phone(offline: Boolean, context: CoroutineContext?, read: () -> Unit): SearchHttp {
+            val engine = SearchEngine { _, _ -> read().let { GeocoderAnswer(200, PHONE) } }
+            return if (context == null) SearchHttp(http, engine, { true }, { offline }) else SearchHttp(http, engine, { true }, { offline }, phoneContext = context)
+        }
+        val spare = phone(offline = true, context = SearchHttp.spareThread) {
+            reading.countDown()
+            // (gives up in the end: a cancelled search still waits for its thread, the test would hang)
+            if (!release.await(20, TimeUnit.SECONDS)) heldUp.set(true)
+        }
+        val normal = phone(offline = false, context = null) {}
+        http.on("/api/search/api") { throw ApiException("no connection") }
+        runBlocking {
+            // a read can't be interrupted: it goes on after its search was cancelled
+            val abandoned = List(3) { launch(Dispatchers.IO) { spare.get("/api/search/api", q) } }
+            try {
+                reading.await()
+                abandoned.forEach { it.cancel() }
+                assertTrue(normal.get("/api/search/api", q).local)
+                assertFalse(heldUp.get())
+            } finally {
+                release.countDown()
+            }
+        }
     }
 
     private companion object {

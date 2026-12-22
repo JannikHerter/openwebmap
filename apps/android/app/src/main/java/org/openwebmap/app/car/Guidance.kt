@@ -23,6 +23,7 @@ import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.Progress
 import org.openwebmap.app.core.nav.TurnShown
 import org.openwebmap.app.core.text.oneLanguage
+import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.ui.laneIcon
@@ -162,9 +163,9 @@ fun carStep(carContext: CarContext, maneuver: Maneuver, language: String, lanes:
 }
 
 /** How far and how long to somewhere, with the time of arrival there by the car's clock. */
-fun travelEstimate(meters: Double, seconds: Double, tripText: String? = null, tripIcon: CarIcon? = null): TravelEstimate {
+fun travelEstimate(meters: Double, seconds: Double, units: DistanceUnits, tripText: String? = null, tripIcon: CarIcon? = null): TravelEstimate {
     val s = max(0.0, seconds).roundToLong()
-    val estimate = TravelEstimate.Builder(carDistance(meters), DateTimeWithZone.create(ZonedDateTime.now().plusSeconds(s)))
+    val estimate = TravelEstimate.Builder(carDistance(meters, units), DateTimeWithZone.create(ZonedDateTime.now().plusSeconds(s)))
         .setRemainingTimeSeconds(s)
     tripText?.let { estimate.setTripText(CarText.create(it)) }
     tripIcon?.let { estimate.setTripIcon(it) }
@@ -189,7 +190,7 @@ fun showsNextStep(progress: Progress): Boolean {
  * and the destination with what is left to drive. Without a position, or while a new route is
  * looked for, it is "loading": the library allows no steps then.
  */
-fun carTrip(carContext: CarContext, state: NavState, language: String): Trip {
+fun carTrip(carContext: CarContext, state: NavState, language: String, units: DistanceUnits = DistanceUnits.KILOMETRES): Trip {
     val trip = Trip.Builder()
     val progress = state.progress
     // without a position the last step and its distance are where the car was, not where it
@@ -201,8 +202,8 @@ fun carTrip(carContext: CarContext, state: NavState, language: String): Trip {
         val place = Destination.Builder().setName(destination.name.forCar().ifEmpty { "?" })
         destination.address?.forCar()?.takeIf { it.isNotEmpty() }?.let { place.setAddress(it) }
         val estimate = when {
-            state.arrived -> travelEstimate(0.0, 0.0)
-            else -> travelEstimate(progress?.remainingM ?: state.route.lengthM, state.remainingS)
+            state.arrived -> travelEstimate(0.0, 0.0, units)
+            else -> travelEstimate(progress?.remainingM ?: state.route.lengthM, state.remainingS, units)
         }
         trip.addDestination(place.build(), estimate)
     }
@@ -210,12 +211,12 @@ fun carTrip(carContext: CarContext, state: NavState, language: String): Trip {
         val next = progress.next
         if (next != null) {
             val toNext = secondsToNext(state, progress)
-            trip.addStep(carStep(carContext, next, language, state.lanes), travelEstimate(progress.distanceToNextM, toNext))
+            trip.addStep(carStep(carContext, next, language, state.lanes), travelEstimate(progress.distanceToNextM, toNext, units))
             val after = progress.after
             if (after != null && !next.isArrival) {
                 trip.addStep(
                     carStep(carContext, after, language),
-                    travelEstimate(progress.distanceToNextM + next.lengthM, toNext + next.timeS),
+                    travelEstimate(progress.distanceToNextM + next.lengthM, toNext + next.timeS, units),
                 )
             }
         }

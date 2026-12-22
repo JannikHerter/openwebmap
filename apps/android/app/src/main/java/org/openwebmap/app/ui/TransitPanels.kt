@@ -64,7 +64,6 @@ import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.TransitStop
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.model.namesOnePlace
-import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import java.text.NumberFormat
 import java.util.Currency
@@ -251,7 +250,7 @@ private fun ItineraryCard(
                 if (first != null) add(transfersText(itinerary.transfers))
                 else itinerary.legs.firstOrNull { it.kind == LegKind.RENTAL }?.let { leg ->
                     add(rentalLabel(leg))
-                    leg.distanceM?.let { add(formatDistance(it, locale)) }
+                    leg.distanceM?.let { add(displayDistance(it, locale)) }
                     leg.rentalStation?.let { add(it.forDisplay(60)) }
                 }
                 fare?.let { add(fareText(it, locale)) }
@@ -457,7 +456,7 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
                         LegKind.WALK -> stringResource(R.string.walkFor, duration(leg.durationS))
                         else -> stringResource(R.string.rideLeg, duration(leg.durationS))
                     },
-                    leg.distanceM?.let { formatDistance(it, locale) },
+                    leg.distanceM?.let { displayDistance(it, locale) },
                 ).joinToString(" · "),
             )
             leg.rentalUrl?.let { url ->

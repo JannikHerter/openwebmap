@@ -10,13 +10,8 @@ import {
   useState,
 } from "react";
 import { RouteZones } from "../lez/RouteZones.tsx";
-import {
-  formatDateTime,
-  formatDistance,
-  formatDuration,
-  formatManeuverDistance,
-  formatTime,
-} from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import { formatDateTime, formatDuration, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
@@ -112,6 +107,10 @@ function avoidKeys(
  */
 function CarEngineField({ options }: { options: RouteOptions }) {
   const dispatch = useDispatch();
+  const { kmPerUnit, symbol } = useDistances();
+  const range = Math.round(options.evRangeKm / kmPerUnit);
+  const min = Math.round(50 / kmPerUnit);
+  const max = Math.round(1000 / kmPerUnit);
   const [draft, setDraft] = useState<string | null>(null);
   const electric = options.evRangeKm > 0 || draft !== null;
   return (
@@ -140,22 +139,25 @@ function CarEngineField({ options }: { options: RouteOptions }) {
       </label>
       {electric ? (
         <label className="select-row">
-          {t("evRange")}
+          {t("evRange", { unit: symbol })}
           <input
             type="number"
             inputMode="numeric"
-            min={50}
-            max={1000}
-            placeholder="50–1000"
+            min={min}
+            max={max}
+            placeholder={`${min}–${max}`}
             // biome-ignore lint/a11y/noAutofocus: just chosen Electric, which needs a range; leaving the field empty goes back to the saved fuel
             autoFocus={draft !== null}
-            value={draft ?? options.evRangeKm}
+            value={draft ?? range}
             onChange={({ currentTarget: field }) => {
               setDraft(field.value);
               if (!field.validity.valid) return;
+              const value = field.value === "" ? 0 : field.valueAsNumber;
+              // typing the shown, rounded miles again keeps the exact range
+              if (value === range) return;
               dispatch({
                 type: "setOptions",
-                options: { evRangeKm: field.value === "" ? 0 : field.valueAsNumber },
+                options: { evRangeKm: Math.round(value * kmPerUnit) },
               });
             }}
             onBlur={() => setDraft(null)}
@@ -410,6 +412,7 @@ function MissedStop({
   waypoints: Place[];
   hike: boolean;
 }) {
+  const { formatDistance } = useDistances();
   // a round trip's stops are points on a circle: any path near them will do
   const roundTripPoint = t("roundTripPoint");
   const missed = missedStop(
@@ -945,6 +948,7 @@ function fastestIndex(routes: Array<{ timeS: number }>): number {
 }
 
 export function DirectionsPanel() {
+  const { formatDistance } = useDistances();
   // from the start: a control focused before the first route arrives counts too
   useEffect(trackActivity, []);
   const state = useAppState();
@@ -1239,7 +1243,8 @@ export function DirectionsPanel() {
                 />
               ) : null}
               {electric ? <EvStops route={route} rangeKm={options.evRangeKm} /> : null}
-              {mode === "pedestrian" || mode === "bicycle" ? (
+              {/* On refresh the new GPS fix can arrive while the old route is still shown. */}
+              {routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") ? (
                 <MissedStop
                   route={route}
                   waypoints={waypoints.filter((w): w is Place => !!w)}
@@ -1343,6 +1348,7 @@ export function DirectionsPanel() {
 
 // Road labels, traffic and mode times update separately. The instructions stay the same.
 const Maneuvers = memo(function Maneuvers({ maneuvers }: Pick<Route, "maneuvers">) {
+  const { formatManeuverDistance } = useDistances();
   return (
     <ol className="maneuvers">
       {maneuvers.map((m) => (

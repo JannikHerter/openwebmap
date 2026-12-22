@@ -13,6 +13,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +73,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -94,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
 import java.util.Locale
@@ -106,7 +111,7 @@ import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.feedSourceOf
 import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.api.forCard
-import org.openwebmap.app.core.api.zurichPoolId
+import org.openwebmap.app.core.api.osmKey
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.upcoming
@@ -144,7 +149,6 @@ import org.openwebmap.app.core.text.EventCause
 import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
-import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.humanizeCode
 import org.openwebmap.app.core.text.kindLabel
@@ -228,9 +232,9 @@ fun StatusRow(text: String, loading: Boolean = false, onRetry: (() -> Unit)? = n
 
 /** Results that came from the phone's downloaded regions, not from the server. */
 @Composable
-private fun OfflineHint() {
+private fun OfflineHint(searchingOnline: Boolean = false) {
     Text(
-        stringResource(R.string.searchOfflineHint),
+        stringResource(if (searchingOnline) R.string.searchRegionsPending else R.string.searchOfflineHint),
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("searchOfflineHint"),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -375,6 +379,22 @@ private fun SearchField(vm: AppViewModel, query: String, target: SearchTarget, n
 @Composable
 private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?) {
     val locale = Locale.forLanguageTag(vm.strings.locale)
+    val preview by vm.regionSuggestions.preview.collectAsStateWithLifecycle()
+    val downloaded = preview?.takeIf { it.key.text == ui.query && ui.searchLoad == Load.LOADING && ui.results.isEmpty() }
+    val holdRows = if (downloaded == null) Modifier else Modifier.pointerInput(downloaded.touched) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            downloaded.touched.value = true
+            try {
+                // Observe without consuming. The row handles the click before the final pass.
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                downloaded.touched.value = false
+            }
+        }
+    }
     val intent = remember(ui.query, ui.searchTarget) {
         if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query).intent else null
     }
@@ -400,7 +420,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
             if (!list.canScrollBackward) list.requestScrollToItem(0)
             onDispose {}
         }
-        LazyColumn(Modifier.fillMaxWidth().testTag("searchResults"), state = list) {
+        LazyColumn(Modifier.fillMaxWidth().testTag("searchResults").then(holdRows), state = list) {
             if (ui.query.isBlank()) {
                 if (ui.searchTarget == SearchTarget.FROM) {
                     item {
@@ -459,6 +479,18 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         )
                     }
                 }
+                if (downloaded != null) {
+                    item(key = "regionHint") { OfflineHint(searchingOnline = true) }
+                    items(downloaded.places, key = { "region-${it.id}" }) { place ->
+                        PlaceRow(
+                            place,
+                            placeIcon(place),
+                            onClick = { if (vm.regionSuggestions.canChoose(downloaded)) choose(place) },
+                            trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { displayDistance(distanceM(it, place.lngLat), locale) },
+                        )
+                    }
+                    return@LazyColumn
+                }
                 when {
                     ui.searchLoad == Load.ERROR -> item {
                         StatusRow(stringResource(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
@@ -475,7 +507,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         placeIcon(place),
                         onClick = { choose(place) },
                         // (from the place searched around, if it was)
-                        trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
+                        trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { displayDistance(distanceM(it, place.lngLat), locale) },
                     )
                 }
                 // the one searched for may be missing from the map: easy to tell OpenStreetMap
@@ -566,7 +598,9 @@ private fun PlacePanel(
     val entry = remember(saved.saved, place.id) { saved.saved.firstOrNull { it.place.id == place.id } }
     val contact = extras?.media?.contact
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("placePanel")) {
-        PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() })
+        PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() }) {
+            PronunciationAction(place, contact, locale)
+        }
         Column(Modifier.padding(horizontal = 16.dp)) {
             place.localName?.let {
                 Text(
@@ -600,7 +634,7 @@ private fun PlacePanel(
                 }
             }
             val here = fix?.takeIf { !expired && vm.hasLocationPermission }
-            val distance = here?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) }
+            val distance = here?.let { displayDistance(distanceM(it.lngLat, place.lngLat), locale) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(
                     listOfNotNull(distance, coordinates).joinToString(" · "),
@@ -726,9 +760,9 @@ private fun PlacePanel(
             TransitAttribution()
         }
         // Refresh live readings only while their card is visible.
-        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || zurichPoolId(place) != null)) {
+        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || osmKey(place) != null)) {
             val owner = LocalLifecycleOwner.current
-            LaunchedEffect(place.id, owner, zurichPoolId(place)) {
+            LaunchedEffect(place.id, owner, osmKey(place)) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
                         vm.refreshLive(place)
@@ -738,10 +772,10 @@ private fun PlacePanel(
                 }
             }
         }
-        val pool = extras?.live?.pool
-        remember(pool, place, boardNow) { pool?.forCard(place, boardNow) }?.let {
+        val occupancy = extras?.live?.occupancy
+        remember(occupancy, place, boardNow) { occupancy?.forCard(place, boardNow) }?.let {
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            PoolInfo(it, boardNow)
+            VenueBusyness(it, boardNow)
         }
         extras?.live?.charger?.let { loc ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
@@ -757,7 +791,7 @@ private fun PlacePanel(
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null || it.travel != null }?.let { media ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            PlaceMediaSection(vm, media, place.name, extras.server)
+            PlaceMediaSection(vm, media, place, extras.server, extras.downloaded != null)
         }
         if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)
@@ -1016,7 +1050,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                         placeIcon(place, (categoryOf(place, ui.categories) ?: ui.categories.firstOrNull())?.icon ?: R.drawable.ic_pin),
                         onClick = { vm.showPlace(place) },
                         // from where the list was searched, as it is ordered (web: the search centre)
-                        trailing = (near?.lngLat ?: ui.categoryAt ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
+                        trailing = (near?.lngLat ?: ui.categoryAt ?: fix?.lngLat)?.let { displayDistance(distanceM(it, place.lngLat), locale) },
                         action = extra?.thumb?.let { path -> { RowThumb(vm, path, server) } },
                         extra = {
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
@@ -1249,7 +1283,7 @@ private fun StepsPanel(vm: AppViewModel, route: Route) {
                         tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language),
                         Modifier.weight(1f).padding(horizontal = 16.dp),
                     )
-                    if (m.lengthM > 0) Text(formatDistance(m.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    if (m.lengthM > 0) Text(displayDistance(m.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
                 HorizontalDivider(Modifier.padding(start = 58.dp))
             }

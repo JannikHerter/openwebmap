@@ -181,6 +181,14 @@
             "travel_mode": "bicycle"
           }
         ],
+        "elevation_interval": 30,
+        "elevation": [
+          63, 61.3, 60.2, 59.7, 59.8, 59, 56.6, 54.1, 52.5, 50.9, 48.5, 47.1, 46.9, 46.7, 46.4,
+          46.2, 46, 45.8, 45.6, 45.4, 45.1, 44.9, 44.7, 44.5, 44.3, 48.8, 50.4, 50.4, 49.9, 49.4,
+          48.6, 48.7, 49.4, 49, 49.6, 49.6, 49.8, 50.3, 49.8, 49.1, 47.7, 48, 48.2, 47.4, 47.1,
+          48.1, 49, 48.8, 48.3, 48.1, 48.1, 47.1, 48.1, 49.1, 50.7, 52.4, 53.2, 52.7, 52.7, 51.2,
+          49.3, 50, 49.2, 48.1, 48.7, 50.6, 51, 51
+        ],
         "shape": "m}dd`BozugLSkp@AuAyDuAoF_FI}HCaH_@erAg@eBi@cAm@_AYc@[cB?s\\JsHR}THaH}@}FgA}G?i@|@_qJBgTZgf@hAgF~@iEd@oN|AcSrFs_@xBkJxJya@jGuStAsEwCuIcAoFgByRSyDQoDQgEl@kDaGDag@`@iFDF{D?aABgG@kA@gAByDoFzCmJhD{AR}CZ_D\\cFdAmK`BuL|@aI?aN[}EUuJqAoK{DqGuEeJqDuJqF_MiGgLqHeJsGeDkByB{BcAsAwFkDk@o@wGyHoI{HoCsBmKaIy@w@qPsOiA|D}AvEcBzFgElNaB|BuIlDwAiA_CuDKIoC{ByCiAsOhBgMdI{AhAa@gC}@iBqAaA{AOyAb@iArAs@xBUlCmHF}BsG_PmOmClD_Cd@??"
       }
     ],

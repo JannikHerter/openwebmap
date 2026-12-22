@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { chromium, type Page } from "@playwright/test";
+import { decodePng, encodePng } from "../../places/src/png.ts";
 import {
   DARK,
   type Palette,
@@ -180,7 +181,10 @@ async function render(
     },
     { width, height, parts },
   );
-  return Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  const png = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+  // Chromium filters each row against the one above and compresses fast. Compressing these
+  // flat-colour icons' rows again, unfiltered, saves over 40% and keeps every pixel.
+  return encodePng(decodePng(png));
 }
 
 async function sheet(page: Page, out: string): Promise<void> {

@@ -1,8 +1,8 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
   formatDateTime,
-  formatDistance,
   formatDuration,
   formatPrice,
   formatTime,
@@ -294,6 +294,7 @@ function ItineraryOption({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const { formatDistance } = useDistances();
   const first = firstTransit(itinerary);
   const ride = !first && itinerary.legs.find((l) => l.rental);
   const fare = itineraryFare(itinerary);
@@ -579,6 +580,7 @@ function rentalLabel(leg: TransitLeg) {
 
 /** Pickup, return and operator details supplied by the sharing feed. */
 function RentalLegView({ leg }: { leg: TransitLeg }) {
+  const { formatDistance } = useDistances();
   const r = leg.rental;
   return (
     <li className="leg walk-leg rental-leg">
@@ -693,6 +695,7 @@ export function TransitOptions() {
 }
 
 function WalkLegView({ leg }: { leg: TransitLeg }) {
+  const { formatDistance } = useDistances();
   return (
     <li className="leg walk-leg">
       <Icon name={leg.kind === "bike" ? "bike" : leg.kind === "car" ? "car" : "walk"} size={18} />

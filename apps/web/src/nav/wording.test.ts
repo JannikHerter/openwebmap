@@ -1,6 +1,12 @@
 import { featureFilter, latest, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
-import { describe, expect, it } from "vitest";
-import { LANDMARK_FILTER, oneLanguage, withLandmark, withOneLanguage } from "./wording.ts";
+import { describe, expect, it, vi } from "vitest";
+import {
+  LANDMARK_FILTER,
+  oneLanguage,
+  spokenInstruction,
+  withLandmark,
+  withOneLanguage,
+} from "./wording.ts";
 
 describe("oneLanguage", () => {
   it("keeps the part of a Brussels street name in the UI language", () => {
@@ -31,7 +37,32 @@ describe("withDistance", () => {
       "In 400 metres, turn right onto Heumarkt.",
     );
     expect(withDistance("Turn left.", 238)).toBe("In 250 metres, turn left.");
+    expect(withDistance("Turn left.", 245, "miles")).toBe("In 800 feet, turn left.");
+    expect(withDistance("Turn left.", 805, "miles")).toBe("In 0.5 miles, turn left.");
   });
+  it("also converts distances between two spoken turns", () => {
+    const text = "Turn right. Then, in less than 10 meters, turn left.";
+    expect(spokenInstruction(text, "kilometres")).toBe(text);
+    expect(spokenInstruction(text, "miles")).toBe(
+      "Turn right. Then, in less than 30 feet, turn left.",
+    );
+  });
+});
+
+it("handles the Turkish router's short-distance wording between turns", async () => {
+  vi.resetModules();
+  vi.stubGlobal("navigator", { languages: ["tr"] });
+  try {
+    const { spokenInstruction } = await import("./wording.ts");
+    await (await import("../lib/i18n.ts")).languageReady;
+    expect(spokenInstruction("Sonra, 30 metre sonunda,", "miles")).toBe("Sonra, 100 fit sonunda,");
+    expect(spokenInstruction("Sonra, 10 kilometreden az sonunda,", "miles")).toBe(
+      "Sonra, 30 fitten az sonunda,",
+    );
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
 });
 
 describe("withLandmark", () => {

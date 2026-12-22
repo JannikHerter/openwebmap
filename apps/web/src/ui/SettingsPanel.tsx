@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useDistances, useSetDistanceUnits } from "../lib/DistanceSettings.tsx";
 import { download, mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
 import { withTimeout } from "../lib/http.ts";
 import {
@@ -172,9 +173,12 @@ function legalPage(page: "legal-notice" | "privacy"): string {
 export function SettingsPanel() {
   const current = languagePreference();
   const [detail, setDetail] = useMapDetail();
+  const [alwaysShowScale, setAlwaysShowScale] = useStored("always-show-scale", true);
   const [theme, setTheme] = useTheme();
   const [voiceMode, setVoiceMode] = useVoiceMode();
   const [northUp, setNorthUp] = useStored("navigation-north-up", false);
+  const { units } = useDistances();
+  const setUnits = useSetDistanceUnits();
   const options: Array<{ id: LanguageId | "auto"; name: string }> = [
     { id: "auto", name: t("languageAuto") },
     ...LANGUAGES,
@@ -196,6 +200,21 @@ export function SettingsPanel() {
             <span lang={o.id === "auto" ? undefined : o.id} dir="auto">
               {o.name}
             </span>
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="settings-group">
+        <legend>{t("distanceUnits")}</legend>
+        {(["kilometres", "miles"] as const).map((choice) => (
+          <label key={choice} className="settings-option">
+            <input
+              type="radio"
+              name="distance-units"
+              value={choice}
+              checked={units === choice}
+              onChange={() => setUnits(choice)}
+            />
+            <span>{t(choice)}</span>
           </label>
         ))}
       </fieldset>
@@ -231,6 +250,20 @@ export function SettingsPanel() {
         {detail === "auto" && usesSoftwareRendering() ? (
           <p className="dialog-note">{t("softwareRendering")}</p>
         ) : null}
+      </fieldset>
+      <fieldset className="settings-group">
+        <legend>{t("mapScale")}</legend>
+        {[true, false].map((always) => (
+          <label key={String(always)} className="settings-option">
+            <input
+              type="radio"
+              name="map-scale"
+              checked={alwaysShowScale === always}
+              onChange={() => setAlwaysShowScale(always)}
+            />
+            <span>{t(always ? "mapScaleAlways" : "mapScaleZoom")}</span>
+          </label>
+        ))}
       </fieldset>
       <fieldset className="settings-group">
         <legend>{t("voiceGuidance")}</legend>

@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
+import { DistanceSettings } from "./lib/DistanceSettings.tsx";
 import { direction, language, languageReady } from "./lib/i18n.ts";
 import { loadAllViews } from "./lib/lazy.ts";
 import { takeShare } from "./lib/shareTarget.ts";
@@ -54,7 +55,9 @@ if (!share?.own) {
     createRoot(root).render(
       <StrictMode>
         <AppStateProvider initial={initial}>
-          <App />
+          <DistanceSettings>
+            <App />
+          </DistanceSettings>
         </AppStateProvider>
       </StrictMode>,
     );

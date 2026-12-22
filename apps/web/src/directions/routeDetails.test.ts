@@ -10,6 +10,7 @@ import {
   signalPositions,
   speedLimitAt,
   speedLimitSpans,
+  traceDistances,
 } from "./routeDetails.ts";
 import { costingFor, costingOptions, DEFAULT_ROUTE_OPTIONS } from "./valhalla.ts";
 
@@ -65,6 +66,16 @@ describe("chunkShape", () => {
       if (prev) expect(distanceM(prev, p)).toBeLessThanOrEqual(1_000);
     }
     expect(lineLength(points)).toBeCloseTo(lineLength(shape), 3);
+    // The router drops the extra points and can repeat a stop. Its edge
+    // indices still give us the correct junctions on the original line.
+    const matched = [shape[0] as LngLat, ...shape];
+    expect(traceDistances(points, matched)).toEqual(cumulative(matched));
+    expect(
+      traceDistances(
+        points,
+        matched.map(([x, y]) => [x, y + 0.0001]),
+      ),
+    ).toBeUndefined();
   });
 
   it("keeps `start` an index into the shape it was given", () => {
