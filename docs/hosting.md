@@ -432,6 +432,14 @@ openwebmap.org's slower cores (2 runs each, times in its seconds). Four people l
 A lone cyclist's alternatives (Nürnberg–Ulm, 141 km) don't come later with three places than with
 four.
 
+The queue matters more since rides over 100 km may take 45 s
+([architecture.md](architecture.md), "A far ride or walk gets more time"): the opened ride is never
+queued, but its up to five extra searches run three at a time. Measured the same way, one person
+opens Basel–Frankfurt by bike (294 km), 3 and 4 runs: somebody else's 3 km car route waits up to
+21.6–23.9 s without the queue (four threads) and 0.3 s with it (six). The ride's last alternative
+comes after 63.4–67.8 s instead of 61.6–62.9 s. With two such rides opened within four seconds and
+four long drives, the car route waits up to 2.3–6.1 s instead of 32 s.
+
 **What it costs:** the router does the same work, so when several people search long trips at the
 same moment, some of what nobody waits for comes later: a Bike tab's time by 1–4 s. On four
 cores the cyclist's alternatives also take longer while others ask for routes all the time (10.6
