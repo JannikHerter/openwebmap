@@ -859,7 +859,6 @@ open class AppFlowTest : AppTest() {
 
     @Test
     fun internationalRouteShowsTheBorderBesideStartAndWithTheToll() {
-        org.junit.Assume.assumeFalse("replays Zürich to Bregenz", live)
         fakeHttp().routeFixture = "route/zuerich-bregenz.json"
         app.container.settings.update { it.copy(simulate = true) }
         val link = "https://openwebmap.org/?dir=8.5402,47.3782;9.7394332,47.5020688&names=Zürich%20HB%7CBregenz%20Bahnhof&mode=auto"
