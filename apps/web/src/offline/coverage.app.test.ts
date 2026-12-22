@@ -23,7 +23,8 @@ const save = (areas: object[]) =>
 
 test("an open preview starts over only when an update replaced its own tiles", async () => {
   vi.stubGlobal("caches", { match: async () => undefined });
-  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: {} });
+  const serviceWorker = new EventTarget(); // savedMap.ts listens to it
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: serviceWorker });
   onTestFinished(() => void Reflect.deleteProperty(navigator, "serviceWorker"));
   const town = area("town", "Old town");
   await openApp("/#map=12/52.52/13.405", { stored: { "offline-areas": [town] } });
