@@ -97,6 +97,7 @@ const ICONS: Record<string, string> = {
   history: "history",
   trash: "trash-2",
   volume: "volume-2",
+  bell: "bell",
   volume_off: "volume-x",
   traffic: "custom:traffic",
   // maneuvers (directions/maneuvers.ts)

@@ -41,6 +41,8 @@
     <string name="aboutOvertureTitle">Lieux pas encore dans OpenStreetMap</string>
     <string name="aboutOvertureIntro">Là où OpenStreetMap n\'a pas encore un commerce, un cabinet ou un bureau, OpenWebMap montre le lieu d\'après Overture Maps. Cette sélection, sans les lieux qu\'OpenStreetMap a déjà, est sous ODbL.</string>
     <string name="aboutOvertureNotice">Avis de Foursquare</string>
+    <string name="aboutChurchesTitle">Noms des églises</string>
+    <string name="aboutChurchesIntro">Lorsqu\'une église ou une chapelle n\'a pas de nom dans OpenStreetMap, OpenWebMap montre celui de Wikidata ou d\'une liste officielle de monuments, réduit au nom du bâtiment. Les noms associés sont sous ODbL.</string>
     <string name="addStop">Ajouter une étape</string>
     <string name="arriveAtStop">Arrivée à l\'étape %1$s</string>
     <string name="arriveBy">Arrivée avant %1$s</string>
@@ -152,7 +154,6 @@
     <string name="moveDown">Descendre</string>
     <string name="movePoint">Déplacer %1$s</string>
     <string name="moveUp">Monter</string>
-    <string name="mute">Couper le guidage vocal</string>
     <string name="myLocation">Votre position</string>
     <string name="plusCode">Plus Code</string>
     <string name="copyPlusCode">Copier le Plus Code</string>
@@ -213,6 +214,11 @@
     <string name="routeAreaDelete">Supprimer la zone autour d\'un itinéraire</string>
     <string name="openingHours">Horaires d\'ouverture</string>
     <string name="openNow">Ouvert</string>
+    <string name="openAt">Ouvert à…</string>
+    <string name="openAtTime">Ouvert %1$s à %2$s</string>
+    <string name="openAtHint">Choisissez le jour et l’heure locale du lieu. Seuls les lieux dont les horaires correspondent sont affichés.</string>
+    <string name="clearHours">Effacer le filtre horaire</string>
+    <string name="noKnownOpen">Aucun lieu correspondant n’est indiqué comme ouvert à cette heure.</string>
     <string name="opensAt">ouvre à %1$s</string>
     <string name="options">Options</string>
     <string name="optionsOn">actives : %1$s</string>
@@ -287,6 +293,7 @@
     <string name="stayOn">Restez à bord</string>
     <string name="stepFree">Sans marches</string>
     <string name="regionalOnly">Régional uniquement</string>
+    <string name="fewerTransfers">Moins de correspondances</string>
     <string name="regionalOnlyNote">Sans ICE, IC/EC, trains de nuit ni cars longue distance, p. ex. pour le Deutschlandticket. La catégorie des trains vient des horaires : vérifiez les conditions de votre billet.</string>
     <string name="steps">Étapes</string>
     <string name="stopNavigation">Terminer</string>
@@ -348,9 +355,11 @@
     <string name="openNextTrip">Terminer la navigation et ouvrir le nouvel itinéraire ?</string>
     <string name="endAndOpen">Terminer et ouvrir</string>
     <string name="tryAgain">Réessayer</string>
-    <string name="unmute">Activer le guidage vocal</string>
     <string name="viaRoads">par</string>
     <string name="voiceGuidance">Guidage vocal</string>
+    <string name="voiceFull">Instructions et alertes</string>
+    <string name="voiceAlertsOnly">Alertes uniquement</string>
+    <string name="voiceMuted">Son coupé</string>
     <string name="walk">À pied</string>
     <string name="walkFor">%1$s à pied</string>
     <string name="driveTo">%1$s en voiture jusqu’à %2$s</string>
@@ -400,6 +409,7 @@
     <string name="search">Rechercher</string>
     <string name="lanes">Voies</string>
     <string name="alongRoute">Le long de l\'itinéraire</string>
+    <string name="searchAlongDrive">Rechercher sur le trajet</string>
     <string name="searchingAlong">Recherche le long de l\'itinéraire…</string>
     <string name="nothingAlong">Rien trouvé près de cet itinéraire.</string>
     <string name="alongAt">après %1$s</string>
@@ -650,6 +660,7 @@
     <string name="showFewer">Afficher moins</string>
     <string name="floorUnknown">Étage non renseigné</string>
     <string name="floorPlan">Plan de l’étage</string>
+    <string name="placeTime">Durée depuis ma position</string>
     <string name="travelGuide">Guide de voyage</string>
     <string name="sourceInLanguage">%1$s (en %2$s)</string>
     <string name="reviews">Avis</string>

@@ -1,13 +1,17 @@
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WARM_LIGHT } from "../../web/src/map/basemap/palette.ts";
 import { decodePng, encodeIndexedPng } from "../src/png.ts";
-import { decodeGlyphs, drawText } from "../src/preview/glyphs.ts";
+import { decodeGlyphs, drawText, Font } from "../src/preview/glyphs.ts";
 import {
   COLORS,
   drawMap,
   IMAGE_HEIGHT,
   IMAGE_WIDTH,
   interpolate,
+  mapPng,
   project,
   type TileSource,
 } from "../src/preview/map-image.ts";
@@ -21,7 +25,7 @@ import {
 } from "../src/preview/page.ts";
 import { quantize } from "../src/preview/quantize.ts";
 import { Canvas, dashed, hex } from "../src/preview/raster.ts";
-import { PreviewBusy } from "../src/preview/service.ts";
+import { LinkPreviews, PreviewBusy } from "../src/preview/service.ts";
 import { createApp, previewLang, requestOrigin } from "../src/server.ts";
 
 /** A protobuf writer, just enough to build vector tiles and glyph files for the tests. */
@@ -308,26 +312,26 @@ describe("palette PNG", () => {
   });
 });
 
-describe("glyphs", () => {
-  /** A font file with one glyph: a 4 × 6 px block (its distance field: 255 inside, 0 out). */
-  function font(): Uint8Array {
-    const w = 4;
-    const h = 6;
-    const bitmap = new Uint8Array((w + 6) * (h + 6));
-    for (let y = 3; y < 3 + h; y++) for (let x = 3; x < 3 + w; x++) bitmap[y * (w + 6) + x] = 255;
-    const glyph = new Pb()
-      .uint(1, 65)
-      .raw(2, bitmap)
-      .uint(3, w)
-      .uint(4, h)
-      .sint(5, 1)
-      .sint(6, -19)
-      .uint(7, 6);
-    return Uint8Array.from(
-      new Pb().msg(1, new Pb().str(1, "Test").str(2, "0-255").msg(3, glyph)).bytes,
-    );
-  }
+/** A font file with one glyph: a 4 × 6 px block (its distance field: 255 inside, 0 out). */
+function font(): Uint8Array {
+  const w = 4;
+  const h = 6;
+  const bitmap = new Uint8Array((w + 6) * (h + 6));
+  for (let y = 3; y < 3 + h; y++) for (let x = 3; x < 3 + w; x++) bitmap[y * (w + 6) + x] = 255;
+  const glyph = new Pb()
+    .uint(1, 65)
+    .raw(2, bitmap)
+    .uint(3, w)
+    .uint(4, h)
+    .sint(5, 1)
+    .sint(6, -19)
+    .uint(7, 6);
+  return Uint8Array.from(
+    new Pb().msg(1, new Pb().str(1, "Test").str(2, "0-255").msg(3, glyph)).bytes,
+  );
+}
 
+describe("glyphs", () => {
   it("decodes a range file and draws a glyph on its baseline", () => {
     const glyphs = decodeGlyphs(font());
     const a = glyphs.get(65);
@@ -343,6 +347,98 @@ describe("glyphs", () => {
 });
 
 describe("map image", () => {
+  it("starts all reads together and paints overlapping rails in the same order", async () => {
+    // At 0,0 four tiles meet. Two rail strokes overlap in the northern tiles'
+    // buffer, where painting the translucent one first rounds differently.
+    function rail(x: number, y: number, props: TestFeature["props"]) {
+      const line: TestFeature = {
+        type: 2,
+        props: { kind: "rail", ...props },
+        parts: [
+          [
+            [x - 64, y],
+            [x + 64, y],
+          ],
+        ],
+      };
+      return tile({ roads: [line] });
+    }
+    const west = rail(4096, 3072, { kind_detail: "rail" });
+    const east = rail(0, 3076, { kind_detail: "tram", is_tunnel: 1 });
+    const render = (reverse: boolean) => {
+      const finish: Array<() => void> = [];
+      const source: TileSource = {
+        header: { maxZoom: 16 },
+        tile: (_, x, y) =>
+          new Promise((resolve) => {
+            finish.push(() => resolve(y !== 32767 ? undefined : x === 32767 ? west : east));
+          }),
+      };
+      const drawing = drawMap(source, { lon: 0, lat: 0, zoom: 16 });
+      expect(finish).toHaveLength(4);
+      for (const done of reverse ? finish.reverse() : finish) done();
+      return drawing;
+    };
+    const a = await render(false);
+    const b = await render(true);
+    expect(pixel(a, 600, 61)).not.toEqual(hex(COLORS.earth));
+    expect(Buffer.from(a.data).equals(b.data)).toBe(true);
+  });
+
+  it("draws the same labelled PNG in a worker and notices a replaced archive", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "owm-preview-"));
+    const basemap = join(dir, "map.pmtiles");
+    const service = new LinkPreviews({ basemap, fontDir: dir, geocoderUrl: "" });
+    const draw = () => service.image(0, 0, 12, "A");
+    // A PMTiles v3 archive with one uncompressed zoom-zero tile.
+    function replace(bytes: Uint8Array) {
+      const header = Buffer.alloc(127);
+      header.write("PMTiles");
+      header[7] = 3;
+      const root = new Pb().varint(1).varint(0).varint(1).varint(bytes.length).varint(1).bytes;
+      header.writeBigUInt64LE(127n, 8);
+      header.writeBigUInt64LE(BigInt(root.length), 16);
+      header.writeBigUInt64LE(BigInt(127 + root.length), 56);
+      header[97] = header[98] = header[99] = 1;
+      writeFileSync(`${basemap}.next`, Buffer.concat([header, Buffer.from(root), bytes]));
+      renameSync(`${basemap}.next`, basemap);
+    }
+    try {
+      writeFileSync(join(dir, "0-255.pbf"), font());
+      const lake: TestFeature = {
+        type: 3,
+        props: {},
+        parts: [
+          [
+            [2047, 2047],
+            [2049, 2047],
+            [2049, 2049],
+            [2047, 2049],
+          ],
+        ],
+      };
+      const water = tile({ water: [lake] });
+      replace(water);
+      const expected = await mapPng(
+        { header: { maxZoom: 0 }, tile: async () => water },
+        { lon: 0, lat: 0, zoom: 12, name: "A", font: new Font(dir) },
+      );
+      const [a, b] = await Promise.all([draw(), draw()]);
+      expect(a.equals(expected)).toBe(true);
+      expect(b).toBe(a);
+      expect(await draw()).toBe(a);
+      replace(Uint8Array.of(0xff));
+      await expect(draw()).rejects.toThrow("truncated tile");
+      replace(tile({}));
+      const next = await draw();
+      expect(next.equals(a)).toBe(false);
+      expect(await draw()).toBe(next);
+    } finally {
+      service.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it("uses the web style's colours", () => {
     const p = WARM_LIGHT;
     expect(COLORS).toEqual({

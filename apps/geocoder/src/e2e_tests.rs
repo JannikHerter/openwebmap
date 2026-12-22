@@ -1,6 +1,7 @@
 //! End to end: build an index from a small dump (testdata/fixture.jsonl), open it and query
 //! it through the same handlers the server uses.
 
+use std::fs;
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -34,6 +35,7 @@ fn options(dir: &TempDir) -> build::Options {
         languages: vec!["de".into(), "nl".into(), "en".into(), "fr".into()],
         extra_tags: Vec::new(),
         max_bad_ratio: 0.001,
+        names: None,
     }
 }
 
@@ -140,6 +142,20 @@ fn builds_and_answers_queries() {
     assert_eq!(p["name"], "Hauptstraße");
     assert!(server::handle_reverse(&e, "lat=50.9401&lon=6.951&layer=nonsense").is_err());
     assert!(server::handle_reverse(&e, "lat=91&lon=6.951").is_err());
+    // Café Krone is just over 2 km away. Stop at the first sufficient radius,
+    // or return the widest one even when it still has only one café.
+    let cafes = "lat=50.96&lon=6.951&osm_tag=amenity:cafe&limit=50";
+    for (start, minimum, expected) in [(1, 1, 3), (3, 1, 3), (1, 2, 20)] {
+        let steps = if start == 1 { "3,8,20" } else { "8,20" };
+        let query = format!("{cafes}&radius={start}&radius_steps={steps}&min_results={minimum}");
+        let answer: Value = serde_json::from_str(&server::handle_reverse(&e, &query).unwrap()).unwrap();
+        assert_eq!(answer["radius_km"].as_f64(), Some(expected as f64));
+        let single = features(&e, &format!("{cafes}&radius={expected}"), true);
+        assert_eq!(answer["features"], Value::Array(single));
+    }
+    for steps in ["3,8,20,40", "3,2", "NaN", "51"] {
+        assert!(server::handle_reverse(&e, &format!("{cafes}&radius_steps={steps}")).is_err());
+    }
     assert!(server::handle_search(&e, "q=").is_err());
 }
 
@@ -182,6 +198,40 @@ fn refuses_bad_input_and_existing_index() {
     );
     build::build(&bytes[..], &build::Options { max_bad_ratio: 0.1, ..options(&dir) }).unwrap();
     assert!(build::build(FIXTURE.as_bytes(), &opts).is_err(), "existing index");
+}
+
+#[test]
+fn offline_grid_matches_a_full_scan() {
+    use crate::offline::{Options, write};
+    let dir = TempDir::new("offline-grid");
+    let opts = options(&dir);
+    // At z12 the meridian at 6.943359375 separates the café from its street centre.
+    // The café's number is deliberately absent from the reverse grid. The other point
+    // rounds onto the prime meridian in docs.bin from the cell just west of it.
+    let dump = FIXTURE
+        .replace("[6.951,50.9401]", "[6.94,50.9401]")
+        .replace("[13.3889,52.517]", "[-0.00000004,52.517]");
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let mut e = Engine::open(&opts.out).unwrap();
+    assert_eq!(e.meta.offline_zoom, crate::store::OFFLINE_ZOOM);
+    let indexed = dir.0.join("indexed.sqlite");
+    let scan = dir.0.join("scan.sqlite");
+    for (bbox, houses) in [
+        ([6.939, 50.94, 6.941, 50.941], 1), // café and street across the cell boundary
+        ([6.93, 50.93, 6.96, 50.95], 4),  // same street via both cells, only once
+        ([0.0, 52.51, 0.01, 52.52], 0),   // rounded point on the edge
+    ] {
+        let region = Options { bbox, region: "test".into() };
+        let stats = write(&e, &indexed, &region).unwrap();
+        assert_eq!(stats.housenumbers, houses);
+        e.meta.offline_zoom = 0; // the path for indexes built before the extra terms existed
+        write(&e, &scan, &region).unwrap();
+        assert!(
+            std::fs::read(&indexed).unwrap() == std::fs::read(&scan).unwrap(),
+            "different SQLite files for {bbox:?}"
+        );
+        e.meta.offline_zoom = crate::store::OFFLINE_ZOOM;
+    }
 }
 
 /// An offline region cut from the fixture's index (offline.rs): only the places in its box, and
@@ -678,6 +728,36 @@ fn hidden_street_takes_the_first_address_in_the_dump() {
     // both houses are found by it
     let p = first(&e, "q=Bahnhofstra%C3%9Fe+2+Wiltz&lang=de", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(2), Some("2")), "{p}");
+}
+
+/// Names from other sources (`--names`): for a chapel the dump has without one, and for one it
+/// doesn't have, which gets the town of the nearest place in the dump.
+#[test]
+fn names_churches_from_other_sources() {
+    let dir = TempDir::new("names");
+    fs::create_dir_all(&dir.0).unwrap();
+    let file = dir.0.join("names.jsonl");
+    let names = r#"{"osm":"W50","name":"Kapelle St. Erhard","source":"de-bw","lon":6.953,"lat":50.9401}
+{"osm":"W51","name":"Kapelle St. Wendelin","source":"wikidata","lon":6.9512,"lat":50.9403,"wikidata":"Q1"}
+{"osm":"N42","name":"Not the café's name","source":"wikidata","lon":6.951,"lat":50.9401}
+{"osm":"W52","name":"Kapelle St. Nirgends","source":"wikidata","lon":3.0,"lat":54.0}
+"#;
+    fs::write(&file, names).unwrap();
+    let chapel = r#"{"type":"Place","content":[{"object_type":"W","object_id":50,"name":{"old_name":"Alte Kapelle"},"osm_key":"amenity","osm_value":"place_of_worship","categories":["osm.amenity.place_of_worship"],"address_type":"house","importance":0.0001,"housenumber":"9","address":{"street":"Hauptstraße","city":"Köln"},"postcode":"50667","country_code":"de","centroid":[6.953,50.9401]}]}"#;
+    let opts = build::Options { names: Some(file), extra_tags: vec!["wikidata".into()], ..options(&dir) };
+    build::build(format!("{FIXTURE}\n{chapel}\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+
+    let p = first(&e, "q=Kapelle+St.+Erhard", false);
+    assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(50), Some("9")), "{p}");
+    let p = first(&e, "q=Kapelle+St.+Wendelin+K%C3%B6ln", false);
+    assert_eq!((p["osm_type"].as_str(), p["osm_id"].as_u64()), (Some("W"), Some(51)), "{p}");
+    assert_eq!((p["osm_value"].as_str(), p["city"].as_str()), (Some("place_of_worship"), Some("Köln")));
+    assert_eq!((p["postcode"].as_str(), p["street"].as_str()), (Some("50667"), None));
+    assert_eq!(p["extra"]["wikidata"], "Q1");
+    // OSM's own name stays, and what is far from everything in the dump stays out
+    assert_eq!(first(&e, "q=Cafe+Krone", false)["osm_id"], 42);
+    assert!(features(&e, "q=Kapelle+St.+Nirgends", false).iter().all(|f| f["properties"]["osm_id"] != 52));
 }
 
 #[test]

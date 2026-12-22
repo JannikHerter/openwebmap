@@ -100,6 +100,10 @@ pub fn feature(e: &Engine, h: &Hit, lang: &str) -> Value {
 }
 
 pub fn collection(e: &Engine, hits: &[Hit], lang: &str) -> String {
+    collection_value(e, hits, lang).to_string()
+}
+
+pub fn collection_value(e: &Engine, hits: &[Hit], lang: &str) -> Value {
     let features: Vec<Value> = hits.iter().map(|h| feature(e, h, lang)).filter(|f| !f.is_null()).collect();
-    json!({ "type": "FeatureCollection", "features": features }).to_string()
+    json!({ "type": "FeatureCollection", "features": features })
 }

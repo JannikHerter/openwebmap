@@ -84,12 +84,14 @@ data class AreaInfo(
     val mapBytes: Long = 0,
     val routingBytes: Long = 0,
     val routingGzBytes: Long = 0,
+    val layout: AreaLayout? = null,
 )
 
 /** The area of `cells` as a region on the phone; null for an answer that is none. */
 fun areaRegion(cells: List<Int>, info: AreaInfo): OfflineRegion? {
     if (cells.isEmpty() || !isBuildStamp(info.built) || info.bbox.size != 4 || info.mapBytes <= 0 ||
-        info.routingBytes <= 0 || info.routingGzBytes <= 0
+        info.routingBytes <= 0 || info.routingGzBytes <= 0 ||
+        info.mapBytes > Long.MAX_VALUE / 2 || maxOf(info.routingBytes, info.routingGzBytes) > Long.MAX_VALUE / 2
     ) {
         return null
     }
@@ -106,7 +108,7 @@ fun areaRegion(cells: List<Int>, info: AreaInfo): OfflineRegion? {
 
 /** An area on the phone, and when a trip last used it. */
 @Serializable
-data class RouteArea(val region: OfflineRegion, val usedAtMs: Long)
+data class RouteArea(val region: OfflineRegion, val usedAtMs: Long, val indexHash: String? = null)
 
 /**
  * The region or area on the phone that holds the whole route (the router on the phone needs

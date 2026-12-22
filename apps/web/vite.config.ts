@@ -106,12 +106,15 @@ function localTiles(dir: string | undefined): Plugin {
       if (!dir) return;
       // added before Vite's own middlewares, so before the proxy to the gateway
       server.middlewares.use((req, res, next) => {
-        const match = /^\/tiles\/([^/?]+)/.exec(req.url ?? "");
-        if (!match?.[1]) return next();
-        const file = join(dir, basename(decodeURIComponent(match[1])));
+        // The junction planner also has one directory of smaller files.
+        const match = /^\/tiles\/(junctions\/)?([^/?]+)(?:\?|$)/.exec(req.url ?? "");
+        if (!match?.[2]) return next();
+        const file = join(dir, match[1] ?? "", basename(decodeURIComponent(match[2])));
         let size: number;
         try {
-          size = statSync(file).size;
+          const stat = statSync(file);
+          if (!stat.isFile()) return next();
+          size = stat.size;
         } catch {
           return next();
         }

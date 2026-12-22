@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { dutchAddress, parseChargy, parseDotNl } from "../src/charging/parse.ts";
 import { ChargingStore } from "../src/charging/store.ts";
 
@@ -67,6 +67,36 @@ describe("charging feeds (real, trimmed samples)", () => {
       "near",
       "far",
     ]);
+  });
+
+  it("uses the nearest pass on a loop and breaks ties by first cell visit, then feed order", () => {
+    const store = new ChargingStore("test");
+    const line: Array<[number, number]> = [
+      [5.22, 52.005], // visit the eastern cell before the westbound segment covers both
+      [5.22, 52.01],
+      [5.02, 52.01],
+      [5.02, 52.03],
+      [5.22, 52.03],
+    ];
+    store.set("ndw", [
+      { id: "turn", lngLat: [5.02, 52.01], source: "ndw", connectors: [] },
+      { id: "end", lngLat: [5.22, 52.03], source: "ndw", connectors: [] },
+      { id: "start", lngLat: [5.22, 52.005], source: "ndw", connectors: [] },
+    ]);
+    expect(store.along(line, 500, 0, 2).locations.map((l) => l.id)).toEqual(["end", "start"]);
+  });
+
+  it("does not scan the whole route for every charger", () => {
+    const store = new ChargingStore("test");
+    const line = Array.from({ length: 100 }, (_, i): [number, number] => [5 + i * 0.02, 52]);
+    store.set(
+      "ndw",
+      line.map((lngLat, i) => ({ id: String(i), lngLat, source: "ndw", connectors: [] })),
+    );
+    using distances = vi.spyOn(Math, "hypot");
+    expect(store.along(line, 2000).locations).toHaveLength(line.length);
+    // A handful of nearby segments per charger, versus 10,000 distances for a full scan.
+    expect(distances.mock.calls.length).toBeLessThan(10 * line.length);
   });
 
   it("keeps the last good download and loads it after a restart", async () => {

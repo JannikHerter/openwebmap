@@ -1,8 +1,8 @@
 import type { ParkingSite } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
-import { boxAround } from "../charging/charging.ts";
 import { formatAgo } from "../lib/format.ts";
 import { t, tn } from "../lib/i18n.ts";
+import { cardFeed } from "../place/nearbyFeed.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
@@ -25,7 +25,7 @@ export function ParkingInfo({ place }: { place: Place }) {
     setSite(undefined);
     const controller = new AbortController();
     const load = () =>
-      fetchParking(boxAround(place.lngLat, 200), controller.signal)
+      cardFeed(place.lngLat, fetchParking, 200, controller.signal)
         // with its name: "P2" takes P2's count, not the closer P3's
         .then((res) => setSite(assignSites([place], res.sites).get(place.id)))
         .catch(() => {});

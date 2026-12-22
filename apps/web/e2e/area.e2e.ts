@@ -166,13 +166,17 @@ test("counts the speeds of the place's own country: Hamburg, not Aachen", async 
   if (!isMobile) await expect(page.locator(".area-traffic")).toContainText("No live speeds");
 });
 
-test("asks once per area: panning within a town reuses the name", async ({ page }) => {
+test("asks once per area: panning within a town reuses the name", { tag: "@desktop" }, async ({
+  page,
+}) => {
   test.slow(); // three settled moves after the first view: past 60 s on a busy machine
   await stub(page, summary());
   // the geocoder answered here: the first test asks the real one, which a busy machine slows
-  const reverse: string[] = [];
+  const reverse: Request[] = [];
+  // The dev build's StrictMode mounts the card twice and aborts the first copy's lookup.
+  const asked = () => reverse.filter((request) => !request.failure());
   await page.route("**/api/search/reverse?*", (route) => {
-    reverse.push(route.request().url());
+    reverse.push(route.request());
     const lon = Number(new URL(route.request().url()).searchParams.get("lon"));
     const city = lon > 9.6 ? "Ehingen (Donau)" : "Riedlingen";
     return route.fulfill({
@@ -182,7 +186,7 @@ test("asks once per area: panning within a town reuses the name", async ({ page 
   await page.goto("/#map=12/48.1547/9.4737");
   await mapReady(page);
   await expect(page.locator(".area-name")).toHaveText("Riedlingen", { timeout: 20_000 });
-  expect(reverse).toHaveLength(1);
+  expect(asked()).toHaveLength(1);
   for (const [lon, lat] of [
     [9.476, 48.155],
     [9.471, 48.152],
@@ -191,14 +195,16 @@ test("asks once per area: panning within a town reuses the name", async ({ page 
     // past the settle delay; on a slow machine a late settle only makes this check weaker
     await page.waitForTimeout(1000);
   }
-  expect(reverse).toHaveLength(1);
+  expect(asked()).toHaveLength(1);
   // the next town is a new cell: one more question, and the card follows
   await jumpTo(page, { center: [9.7255, 48.2836], zoom: 12 });
   await expect(page.locator(".area-name")).toHaveText("Ehingen (Donau)", { timeout: 20_000 });
-  expect(reverse).toHaveLength(2);
+  expect(asked()).toHaveLength(2);
 });
 
-test("a failed name lookup hides the card instead of showing the last town", async ({ page }) => {
+test("a failed name lookup hides the card instead of showing the last town", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await stub(page, summary());
   let down = false;
   await page.route("**/api/search/reverse?*", (route) =>
@@ -255,9 +261,9 @@ async function twoTowns(page: Page, slow: "forecast" | "name") {
   };
 }
 
-test("while a new place's weather loads, the last place's is not shown under its name", async ({
-  page,
-}) => {
+test("while a new place's weather loads, the last place's is not shown under its name", {
+  tag: "@desktop",
+}, async ({ page }) => {
   test.slow(); // five settled moves
   const { hold, release } = await twoTowns(page, "forecast");
   const asked = () => page.waitForRequest("**/api/places/v1/forecast?*");
@@ -291,9 +297,9 @@ test("while a new place's weather loads, the last place's is not shown under its
   await expect(card.locator(".area-weather")).toContainText("7°");
 });
 
-test("while a far place's name loads, the last place's doesn't stand over its weather", async ({
-  page,
-}) => {
+test("while a far place's name loads, the last place's doesn't stand over its weather", {
+  tag: "@desktop",
+}, async ({ page }) => {
   test.slow(); // three settled moves
   const { hold, release } = await twoTowns(page, "name");
   const asked = () => page.waitForRequest("**/api/search/reverse?*");
@@ -326,9 +332,9 @@ test("while a far place's name loads, the last place's doesn't stand over its we
   await expect(card.locator(".area-weather")).toContainText("7°");
 });
 
-test("a state's name without a district's warning, no card for a whole country", async ({
-  page,
-}) => {
+test("a state's name without a district's warning, no card for a whole country", {
+  tag: "@desktop",
+}, async ({ page }) => {
   await stub(page, summary());
   await page.goto("/#map=13/48.1547/9.4737");
   await mapReady(page);
@@ -342,9 +348,9 @@ test("a state's name without a district's warning, no card for a whole country",
   await expect(page.locator(".area-card")).toHaveCount(0);
 });
 
-test("while a new place's traffic loads, the last place's is not shown under its name", async ({
-  page,
-}) => {
+test("while a new place's traffic loads, the last place's is not shown under its name", {
+  tag: "@desktop",
+}, async ({ page }) => {
   test.slow(); // five settled moves
   await stub(page, summary());
   await page.route("**/api/search/reverse?*", (route) => {
