@@ -318,6 +318,14 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (`ui/AddPlaceUi.kt`, `core/text/MissingPlace.kt`, the web app's `ui/AddPlacePanel.tsx`); a
   tap on the map moves its pin. Directions show the warnings
   along the route (60 points of it, as the web app's `samplesAlong`).
+- **Admission** on attraction cards comes from OpenStreetMap (ODbL) via Photon
+  (`core/place/Admission.kt`, web: `place/admission.ts`, change both). A single mapped EUR or CHF
+  amount is a guide. Conditional fees show as variable. The row links to the mapped tickets
+  (`website:booking`, `reservation:website`), or else to the venue's own website for its prices.
+  Mappers add both links, so the text names the site instead of calling it official. Existing
+  indexes have `fee` and `website`. The next search import and offline export also keep `charge`,
+  the `:conditional` tags and the ticket links. Saved and recent places keep the tags they had
+  when stored, so their prices can be older than a fresh search result.
 - **Rain radar** (layers menu): DWD's frames of the last hour and two hours of forecast, one
   image over the radar's area (an `ImageSource` under the labels), with a time bar to pick or
   play the frames; asked again every five minutes (web: `weather/RadarLayer.tsx`).
@@ -1170,6 +1178,9 @@ install it from the track's opt-in link on the phone.
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
   backup, so nothing moves there). Requests go only to the configured server; map tiles too.
+- Settings → Your data → “Remember recent places” is on by default. Turn it off to stop
+  adding search selections and navigation destinations to Recent, including on Android Auto.
+  Earlier entries stay until cleared. Saving places and recording a timeline work independently.
 - Voices that need the network are not used for spoken directions (they would send street
   names to their maker). Without an on-device voice for the language there is no speech, and
   the navigation banner (and the car screen) says so.

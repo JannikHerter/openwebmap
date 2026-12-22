@@ -108,6 +108,7 @@ import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.outing.isTourGoal
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
+import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.feedSourceOf
 import org.openwebmap.app.core.api.freeLabel
@@ -140,6 +141,8 @@ import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.rowMediaWanted
+import org.openwebmap.app.core.place.AdmissionFee
+import org.openwebmap.app.core.place.admission
 import org.openwebmap.app.core.place.cardAddress
 import org.openwebmap.app.core.place.cardPhones
 import org.openwebmap.app.core.place.dialDigits
@@ -671,6 +674,24 @@ private fun PlacePanel(
             servesFood(place.category)
         HorizontalDivider(Modifier.padding(top = 12.dp))
         PlaceAccessibilitySection(place, extras?.inside) { vm.showPlace(it) }
+        remember(place) { admission(place) }?.let { details ->
+            val fee = when (details.fee) {
+                AdmissionFee.FREE -> stringResource(R.string.admissionFree)
+                AdmissionFee.VARIABLE -> stringResource(R.string.admissionVariable)
+                AdmissionFee.PAID -> details.charge?.let { stringResource(R.string.admissionPrice, it) }
+                    ?: stringResource(R.string.admissionPaid)
+                null -> null
+            }
+            val to = details.link
+            val toLabel = to?.let { stringResource(if (it.tickets) R.string.ticketsAt else R.string.checkPrices, it.site) }
+            DetailRow(
+                R.drawable.ic_info,
+                stringResource(R.string.admission),
+                listOfNotNull(fee, toLabel).joinToString("\n"),
+                actionLabel = toLabel ?: stringResource(R.string.admission),
+                onClick = if (to == null) null else ({ runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, to.url.toUri())) } }),
+            )
+        }
         hours?.let { value ->
             // "open now" where the hours are simple enough to work out; the value itself always
             openState(value)?.let { (open, text) ->
@@ -741,6 +762,11 @@ private fun PlacePanel(
                 }
             }
         }
+        // Keep the selected run open even when its row ages off the board.
+        var selectedDeparture by remember(place.id, serverUrl) { mutableStateOf<Departure?>(null) }
+        selectedDeparture?.let { departure ->
+            TripStopsDialog(vm, departure, serverUrl) { selectedDeparture = null }
+        }
         // only what is still to come: a board that could not be asked for again loses its rows
         // as they leave, and says that it is of a while ago
         extras?.departures?.let { upcoming(it.departures, boardNow) }?.takeIf { it.isNotEmpty() }?.let { departures ->
@@ -758,7 +784,7 @@ private fun PlacePanel(
                     color = MaterialTheme.colorScheme.error,
                 )
             }
-            DepartureRows(departures, place.name)
+            DepartureRows(departures, place.name) { selectedDeparture = it }
             TransitAttribution()
         }
         // Refresh live readings only while their card is visible.

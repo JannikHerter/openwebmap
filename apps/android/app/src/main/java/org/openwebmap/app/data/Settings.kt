@@ -68,6 +68,7 @@ data class Prefs(
     val camera: Triple<Double, Double, Double>? = null,
     /** Where the car was parked (the last car trip that arrived), until forgotten. */
     val parked: ParkedCar? = null,
+    val rememberRecent: Boolean = true,
     /** Record a timeline of where the phone was, on this phone only (off until switched on). */
     val timeline: Boolean = false,
     /** Ask about once a day whether a newer app is out (only builds with an update check: `AppUpdater`). */
@@ -198,6 +199,7 @@ class Settings(context: Context) {
             regionWifiOnly = store.getBoolean("regionWifiOnly", true),
             camera = camera,
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
+            rememberRecent = store.getBoolean("rememberRecent", true),
             timeline = local.getBoolean("timeline", false),
             updateCheck = local.getBoolean("updateCheck", true),
         )
@@ -245,6 +247,7 @@ class Settings(context: Context) {
             putBoolean("regionWifiOnly", p.regionWifiOnly)
             putString("camera", p.cameraText())
             putString("parked", p.parked?.let { Json.encodeToString(it) })
+            putBoolean("rememberRecent", p.rememberRecent)
         }
         local.edit {
             putBoolean("timeline", p.timeline)

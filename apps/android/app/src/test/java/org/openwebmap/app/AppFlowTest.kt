@@ -521,6 +521,22 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun anAttractionShowsItsAdmissionAndLinksToThePrices() {
+        launch()
+        val model = vm()
+        val zoo = Place(
+            "W9393789", "Berlin Zoo", LngLat(13.3392306, 52.5084494), address = "Hardenbergplatz 8, 10787 Berlin",
+            category = "tourism=zoo", osmType = "way", osmId = 9393789,
+            tags = mapOf("fee" to "yes", "website" to "https://www.zoo-berlin.de/"),
+        )
+        compose.runOnIdle { model.showPlace(zoo) }
+        waitForTag("placePanel")
+        scrollToInSheet(hasText(app.getString(R.string.checkPrices, "zoo-berlin.de"), substring = true))
+            .assert(hasText(app.getString(R.string.admissionPaid), substring = true)).assertHasClickAction()
+        saveScreen("admission")
+    }
+
+    @Test
     fun seasonalHoursShowTheStatusAndOpenTheWeekOnThePlaceCard() {
         launch()
         val model = vm()
@@ -536,6 +552,29 @@ open class AppFlowTest : AppTest() {
         saveScreen("seasonal-hours")
         tap(hasText("Oct 28-Feb 25", substring = true))
         waitForTag("weekHours")
+    }
+
+    @Test
+    fun pausingRecentPlacesKeepsEarlierEntriesAndStillLetsYouSave() {
+        val dom = Place("node/2", "Kölner Dom", LngLat(6.9583, 50.9413))
+        val places = app.container.places
+        places.update { it.copy(recent = listOf(dom)) }
+        app.container.settings.update { it.copy(simulate = true) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap(hasText(app.getString(R.string.rememberRecent)))
+        assertFalse(Settings(app).prefs.value.rememberRecent)
+        pressBack()
+        waitForTag("searchBar")
+
+        searchAndChoose("Rudolfplatz")
+        tap("saveButton")
+        compose.waitUntil(5_000) { places.places.value.saved.singleOrNull()?.place?.name == "Rudolfplatz" }
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("startButton")
+        waitForTag("navFooter")
+        assertEquals(listOf(dom), places.places.value.recent)
     }
 
     @Test
@@ -2480,6 +2519,18 @@ open class AppFlowTest : AppTest() {
             listOf("https://mangrove.reviews/list?signature=import-1", "https://creativecommons.org/licenses/by-sa/3.0/"),
             licenceLinks(app.getString(R.string.reviewModified)),
         )
+        tap("departure-0")
+        waitForTag("tripStops")
+        val inTrip = hasAnyAncestor(hasTestTag("tripStops"))
+        compose.onNode(inTrip and hasText(app.getString(R.string.boardingStop))).assertIsDisplayed()
+        val time = android.text.format.DateFormat.getTimeFormat(app).format(java.util.Date.from(java.time.Instant.parse("2026-11-20T17:50:00Z")))
+        compose.onNode(inTrip and hasText(app.getString(R.string.scheduled), substring = true) and hasText(time, substring = true)).assertIsDisplayed()
+        compose.onNode(inTrip and hasText("Hennef Bf")).assertIsDisplayed()
+        compose.onNodeWithText("Köln Hansaring").assertDoesNotExist()
+        tap("previousStops")
+        compose.onNodeWithText("Köln Hansaring").assertIsDisplayed()
+        tap("closeTripStops")
+        compose.onNodeWithTag("departure-0").assertIsDisplayed()
     }
 
     /** The URLs the texts containing `text` link to. */

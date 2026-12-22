@@ -158,6 +158,12 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
             path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json")
+            // A short test run for the board's first S 12, with a call on each side of Köln Hbf.
+            path == "/api/transit/v6/trip" && query.toMap()["tripId"] == "20261120_18:29_de_3485715792" ->
+                """{"legs":[{"tripId":"20261120_18:29_de_3485715792",
+                  "from":{"name":"Köln Hansaring","scheduledDeparture":"2026-11-20T17:47:00Z"},
+                  "intermediateStops":[{"name":"Köln Hbf","stopId":"de_de:05315:11201","scheduledArrival":"2026-11-20T17:49:00Z","scheduledDeparture":"2026-11-20T17:50:00Z"}],
+                  "to":{"name":"Hennef Bf","scheduledArrival":"2026-11-20T18:20:00Z"}}]}"""
             // hikes by public transport: a Stage of 3.5 km between two stops, and one the service
             // had no heights for (no ascentM/descentM: the climb is unknown, not 0 m)
             path == "/api/transit/v1/hikes" ->
