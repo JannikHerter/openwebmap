@@ -1,7 +1,16 @@
 # Our MapLibre for the Android app: MapLibre Native's release with apps/android/maplibre/patches
-# on top (ADR 0021, docs/android.md#our-maplibre). Builds it once per set of patches, about
-# half an hour, and publishes it as the pre-release `maplibre-<version>`, whose version is a hash
-# of them. A version that is published already isn't built again.
+# on top (ADR 0021, docs/android.md#our-maplibre). Builds it once per set of patches and publishes
+# it as the pre-release `maplibre-<version>`, whose version is a hash of them. A version that is
+# published already isn't built again.
+#
+# Compiling everything takes 30 to 55 minutes, so each release also carries the compiled files
+# (ccache.tar), and a build takes over those that its patches don't change. They only save time:
+# without them the same library comes out. Not in GitHub's Actions cache: that one is full, and a
+# branch doesn't see another's.
+#
+# Started by hand it builds a published version again and fails if another library comes out;
+# with `cache` off it compiles everything:
+#   gh workflow run maplibre.yml --ref <branch> -f cache=false
 #
 # After a change of the patches: put the new version into gradle/libs.versions.toml and the
 # checksum from this job's summary into maplibre/archive.sha256. The app only takes an archive
@@ -16,6 +25,11 @@ on:
       - apps/android/maplibre/patches/**
       - .github/workflows/maplibre.yml
   workflow_dispatch:
+    inputs:
+      cache:
+        description: Reuse the compiled files of an earlier build
+        type: boolean
+        default: true
 
 # to publish the release
 permissions:
@@ -36,6 +50,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0 # to find the versions this branch had before
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,17 +60,66 @@ jobs:
           if gh release view "maplibre-$version" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx "maplibre-$version.zip"; then
             echo "MapLibre $version is published already" | tee -a "$GITHUB_STEP_SUMMARY"
             echo "published=true" >> "$GITHUB_OUTPUT"
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: ${{ !steps.version.outputs.published }}
+      - if: ${{ !steps.version.outputs.skip }}
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
-      - if: ${{ !steps.version.outputs.published }}
+      # If this or the next step fails, the build compiles everything itself.
+      - name: Set up the compiler cache
+        id: ccache
+        if: ${{ !steps.version.outputs.skip }}
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          mkdir -p "$CACHE/files"
+          curl -sSfL --retry 3 -o "$CACHE/ccache.tar.xz" \
+            https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-linux-x86_64-musl-static.tar.xz
+          echo "fd8e69ccb112308b60e4d2af96dab4f862f92118d115a10510bd6bfd8f52285b  $CACHE/ccache.tar.xz" | sha256sum -c
+          tar -xJf "$CACHE/ccache.tar.xz" -C "$CACHE" --strip-components=1 --wildcards '*/ccache'
+          # build.sh gives clang some of its flags in this variable, which ccache doesn't look at
+          printf '#!/bin/sh\nCCACHE_NAMESPACE="$CCC_OVERRIDE_OPTIONS" exec "%s" "$@"\n' "$CACHE/ccache" > "$CACHE/launcher"
+          chmod +x "$CACHE/launcher"
+          {
+            echo "CCACHE_DIR=$CACHE/files"
+            echo "CCACHE_MAXSIZE=1500M" # a release takes files up to 2 GB
+            echo "CCACHE_COMPILERCHECK=content"
+            echo "CCACHE_DEPEND=1" # no extra preprocessor run for a file that isn't in the cache
+            # Not a `ccache` on the PATH: MapLibre's build would pass it to CMake as an argument,
+            # which changes a folder's name and with it the library's debug info and build id
+            echo "CMAKE_C_COMPILER_LAUNCHER=$CACHE/launcher"
+            echo "CMAKE_CXX_COMPILER_LAUNCHER=$CACHE/launcher"
+            # compiled files only fit the same paths, and the version is part of the usual one
+            echo "OWM_MAPLIBRE_SOURCE=source"
+          } >> "$GITHUB_ENV"
+        env:
+          CACHE: ${{ runner.temp }}/ccache
+      - name: Get the compiled files of an earlier build
+        if: ${{ steps.ccache.outcome == 'success' && (github.event_name != 'workflow_dispatch' || inputs.cache) }}
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq 'sort_by(.published_at) | reverse | .[] | select(any(.assets[]; .name == "ccache.tar" and .state == "uploaded")) | .tag_name')
+          # the last version this branch (or main before it) used, else the newest of all
+          tag=$(git log -p --format= -- ../gradle/libs.versions.toml | sed -n 's/^+maplibre = "\(.*\)"$/maplibre-\1/p' |
+            grep -xF -m 1 -e "$releases" || true)
+          tag=${tag:-$(head -n 1 <<< "$releases")}
+          echo "Compiled files from: ${tag:-nowhere, no release has any}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ -n "$tag" ]]; then
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern ccache.tar --output - | tar -x -C "$CCACHE_DIR"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: ${{ !steps.version.outputs.skip }}
         run: |
           ./build.sh archive
           # the libraries before they were stripped, to read native crash reports and profiles
-          tar -czf "build/symbols-$VERSION.tar.gz" -C "build/source-$VERSION/platform/android/MapLibreAndroid/build/intermediates/merged_native_libs/vulkanRelease/"*/out/lib .
+          tar -czf "build/symbols-$VERSION.tar.gz" -C "build/${OWM_MAPLIBRE_SOURCE:-source-$VERSION}/platform/android/MapLibreAndroid/build/intermediates/merged_native_libs/vulkanRelease/"*/out/lib .
           { echo '`maplibre/archive.sha256`:'; echo '```'; (cd build && sha256sum "maplibre-$VERSION.zip"); echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -68,3 +132,24 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "MapLibre $VERSION for the Android app" \
             --notes "Not an app: the map library OpenWebMap's Android build uses. MapLibre Native ${VERSION%%-*} (BSD-2-Clause) with the patches in \`apps/android/maplibre/patches\`, built by CI from this tag."
+      - name: Compare with the published library
+        if: ${{ !steps.version.outputs.skip && steps.version.outputs.published }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release download "maplibre-$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "maplibre-$VERSION.zip" --output published.zip
+          cmp published.zip "build/maplibre-$VERSION.zip"
+          echo "The same library as the published one" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the compiled files for later builds
+        if: ${{ steps.ccache.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          { echo '```'; "$RUNNER_TEMP/ccache/ccache" --show-stats; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          "$RUNNER_TEMP/ccache/ccache" --zero-stats
+          tar -cf "$RUNNER_TEMP/ccache.tar" -C "$CCACHE_DIR" .
+          gh release upload "maplibre-$VERSION" "$RUNNER_TEMP/ccache.tar" --repo "$GITHUB_REPOSITORY" --clobber

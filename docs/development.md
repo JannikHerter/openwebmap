@@ -281,8 +281,9 @@ memory after a job releases its slot.
 
   For scripted emulator tests take the slot before booting and shut down your emulator
   before releasing it. `light-avd.sh` above does both (choose a free even port).
+  `emulator-test.sh phone|tablet` takes its slot itself and creates the emulator CI uses.
   `connected-test.sh` targets an already running device. Inside a slot, `test:e2e`,
-  `connected-test.sh` and other `heavy-lock.sh` calls run at once (`OWM_HEAVY_LOCKED=1`).
+  `connected-test.sh`, `emulator-test.sh` and other `heavy-lock.sh` calls run at once (`OWM_HEAVY_LOCKED=1`).
   Light checks need no slot, run them while you work (measured
   2026-12-09, CPU time): `pnpm lint` 2 s, Biome on a few files, one Vitest file
   (`pnpm exec vitest run <file>`) 1 s, `pnpm typecheck` 7 s, even the whole `pnpm check`
@@ -426,6 +427,8 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
 - **`android`** continues main's newest build on a pull request (`app/build` from the cache,
   ~95 MB) and redoes only what the change needs. The unit tests always all run. Main doesn't
   continue an older build and saves its own, so a mistake in Gradle's reuse shows up there.
+  In a pull request the UI tests on an emulator continue the same build, while the emulator boots
+  next to it (`apps/android/scripts/emulator-test.sh`). On main their build continues none either.
 - **On main, `ci.yml`, the web e2e suite and the Android UI tests** run one at a time each, and
   the next run is for the newest merge. The ones in between show as cancelled, which is no
   failure. If a run fails and the last green one is several merges back, look at all of them.

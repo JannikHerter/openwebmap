@@ -380,6 +380,26 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 RouteTimeLabels(c.map, ui, area, vm.strings, vm::selectRoute)
             }
         }
+        // Independent of the button column: a place sheet can leave room only for the scale.
+        // Keep clear of the browsing buttons and, in navigation, the speed and recenter controls.
+        val scaleBottom = maxOf(windowHeightPx - freeMap.bottom, insetBottomPx.toFloat())
+        val scaleRoom = windowHeightPx - scaleBottom - maxOf(freeMap.top, insetTopPx.toFloat())
+        if (!mapCovered && scaleRoom >= with(density) { 72.dp.toPx() }) {
+            controller?.let { map ->
+                val corner = if (layout is PaneLayout.Side) {
+                    val compact = layout.compactNavigation
+                    Modifier.align(if (compact) Alignment.BottomStart else Alignment.TopStart)
+                        .padding(start = layout.mapStartDp.dp, bottom = if (compact) 56.dp else 0.dp)
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                } else {
+                    val tabletopTrip = navigating && layout is PaneLayout.Tabletop
+                    Modifier.align(if (tabletopTrip) Alignment.BottomCenter else Alignment.BottomStart)
+                        .padding(bottom = with(density) { scaleBottom.toDp() })
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                }
+                MapScaleBar(map, prefs.alwaysShowScale, corner.padding(12.dp))
+            }
+        }
         // the levels come with the tiles, which go on loading after the map stopped moving (and
         // anew at once when a panel changes what is free)
         LaunchedEffect(controller, prefs.layers.indoor, zoom >= INDOOR_MIN_ZOOM, freeMap) {

@@ -446,6 +446,8 @@ data class UiState(
     /** "Optimise stop order": being asked (`LOADING`), or it failed (`ERROR`). */
     val optimizeLoad: Load = Load.IDLE,
     val routes: List<Route> = emptyList(),
+    /** Where the displayed routes were requested from, before the router snapped the start. */
+    val routesFrom: LngLat? = null,
     /** A retained preview loses its server on a switch. Don't send its shape or paging cursor again. */
     val routeServer: String? = null,
     val selectedRoute: Int = 0,
@@ -1310,6 +1312,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ---- live traffic on the map --------------------------------------------------------------
 
     fun setShowTraffic(show: Boolean) = c.settings.update { it.copy(showTraffic = show) }
+    fun setAlwaysShowScale(always: Boolean) = c.settings.update { it.copy(alwaysShowScale = always) }
 
     private fun syncTraffic() {
         trafficFeed.setEnabled(prefs.value.showTraffic && !c.offlineActive && _ui.value.liveView == null)
@@ -2787,7 +2790,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The trip's places as far as they are known (my location: where the routes were asked from). */
     fun tripPoints(): List<LngLat> {
         val s = _ui.value
-        return listOfNotNull(s.from?.lngLat ?: routesFrom) + s.via.map { it.lngLat } + listOfNotNull(s.to?.lngLat)
+        return listOfNotNull(s.from?.lngLat ?: s.routesFrom) + s.via.map { it.lngLat } + listOfNotNull(s.to?.lngLat)
     }
 
     // ---- directions ---------------------------------------------------------------------------
@@ -3859,7 +3862,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _ui.value
         val to = s.to ?: return
         if (s.via.size < 2 || prefs.value.transit || s.optimizeLoad == Load.LOADING) return
-        val start = s.from?.lngLat ?: routesFrom ?: s.route?.shape?.firstOrNull() ?: return
+        val start = s.from?.lngLat ?: s.routesFrom ?: s.route?.shape?.firstOrNull() ?: return
         _ui.update { it.copy(optimizeLoad = Load.LOADING) }
         viewModelScope.launch {
             val order = try {
@@ -4137,7 +4140,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val route = s.route ?: return
         val to = s.to ?: return
         if (s.via.size >= MAX_STOPS) return
-        val start = routesFrom ?: s.from?.lngLat ?: route.shape.first()
+        val start = s.routesFrom ?: s.from?.lngLat ?: route.shape.first()
         val at = insertIndex(route.shape, listOf(start) + s.via.map { it.lngLat } + to.lngLat, found.alongM)
         alongJob?.cancel()
         _ui.update { it.copy(via = it.via.toMutableList().apply { add((at - 1).coerceIn(0, size), found.place) }, along = null) }
@@ -4211,7 +4214,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val from = if (here != null && s.from?.isMyLocation == true) s.from.copy(lngLat = here) else s.from
             if (from != s.from || to != destination) _ui.update { it.copy(from = from, to = to) }
             val previous = if (refreshLocation && s.routeLoad == RouteLoad.READY) {
-                if (transit) transitFrom else routesFrom
+                if (transit) transitFrom else s.routesFrom
             } else null
             val start = from?.lngLat ?: here ?: previous ?: run {
                 if (!c.location.hasPermission) null
@@ -4265,10 +4268,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             fun showRoutes(routes: List<Route>, bounds: BBox, selected: Int = 0) {
                 // Don't start follow-up requests for an old route on the new server.
                 if (generation != trafficServerGeneration) throw RoutingException("Server changed while routing")
-                routesFrom = start
                 _ui.update {
                     it.copy(
-                        routes = routes, routeServer = server, selectedRoute = selected, routeLoad = RouteLoad.READY,
+                        routes = routes, routesFrom = start, routeServer = server, selectedRoute = selected, routeLoad = RouteLoad.READY,
                         incidents = emptyList(), modeTimes = it.modeTimes + (currentMode to routes[selected].timeS),
                     )
                 }
@@ -4408,9 +4410,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- navigation ---------------------------------------------------------------------------
 
-    /** Where the routes on the screen were asked from (the position, or the chosen start). */
-    private var routesFrom: LngLat? = null
-
     /** Starts turn-by-turn navigation on the selected route. */
     fun startNavigation(simulate: Boolean = prefs.value.simulate) {
         val s = _ui.value
@@ -4422,7 +4421,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // router put its first point (the nearest road): the session knows the spot it need not
         // ask again from
         val start = s.from
-            ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = routesFrom ?: route.shape.first(), isMyLocation = true)
+            ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = s.routesFrom ?: route.shape.first(), isMyLocation = true)
         // Keep the link's route options before clearing the preview. Its requests
         // can stop now, and ending guidance from the car or notification won't
         // bring back a panel waiting for those cancelled requests.

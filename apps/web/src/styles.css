@@ -2380,6 +2380,10 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.map[data-hide-scale="true"] .maplibregl-ctrl-scale {
+  display: none;
+}
+
 /* the scale sits beside the side panel and above the attribution, which can get wide */
 @media (min-width: 768px) {
   .maplibregl-ctrl-bottom-left {

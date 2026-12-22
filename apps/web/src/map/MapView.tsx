@@ -4,7 +4,9 @@ import { gl, glLoaded, loadGl } from "./gl.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { CAMERA_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { t } from "../lib/i18n.ts";
+import { useStored } from "../lib/storage.ts";
 import { isDark, useDark } from "../lib/theme.ts";
 import { trackSavedMap } from "../offline/savedMap.ts";
 import { desktopQuery, isMobile } from "../ui/layout.ts";
@@ -351,6 +353,29 @@ export function MapFailure() {
 export function MapView({ children, driving3d }: { children?: ReactNode; driving3d: boolean }) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
+  const scale = useRef<maplibregl.ScaleControl>(null);
+  const { units } = useDistances();
+  const [alwaysShowScale] = useStored("always-show-scale", true);
+  const [recentZoom, setRecentZoom] = useState(false);
+  useEffect(() => {
+    if (!map || alwaysShowScale) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const show = () => {
+      clearTimeout(timer);
+      setRecentZoom(true);
+    };
+    const hideLater = () => {
+      timer = setTimeout(() => setRecentZoom(false), 2500);
+    };
+    map.on("zoomstart", show);
+    map.on("zoomend", hideLater);
+    return () => {
+      clearTimeout(timer);
+      map.off("zoomstart", show);
+      map.off("zoomend", hideLater);
+      setRecentZoom(false);
+    };
+  }, [map, alwaysShowScale]);
   const [failed, setFailed] = useState(false);
   const [tilesFailed, setTilesFailed] = useState(false);
   /** The basemap has drawn: until then (and after a second) say that it's coming. */
@@ -464,7 +489,8 @@ export function MapView({ children, driving3d }: { children?: ReactNode; driving
       drawn.current = true;
       setTilesLoaded(true);
     });
-    instance.addControl(new gl.ScaleControl({ unit: "metric" }), "bottom-left");
+    scale.current = new gl.ScaleControl();
+    instance.addControl(scale.current, "bottom-left");
     // not "load": that waits for every tile in view, and one slow aerial photo publisher
     // would keep the layer picker, traffic and routes off the map until it answers
     instance.once("style.load", () => setMap(instance));
@@ -511,10 +537,15 @@ export function MapView({ children, driving3d }: { children?: ReactNode; driving
     };
   }, [glReady]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: glReady is when the map above, and with it a new scale, is made
+  useEffect(() => {
+    scale.current?.setUnit(units === "miles" ? "imperial" : "metric");
+  }, [glReady, units]);
+
   const failure = failed ? "map" : tilesFailed ? "tiles" : null;
   return (
     <MapContext.Provider value={map}>
-      <div ref={container} className="map" />
+      <div ref={container} className="map" data-hide-scale={!alwaysShowScale && !recentZoom} />
       {!failure && slow && !tilesLoaded ? (
         <p className="map-failed map-loading" aria-live="polite">
           {t("mapLoading")}

@@ -1234,7 +1234,8 @@ export function DirectionsPanel() {
                 />
               ) : null}
               {electric ? <EvStops route={route} rangeKm={options.evRangeKm} /> : null}
-              {mode === "pedestrian" || mode === "bicycle" ? (
+              {/* On refresh the new GPS fix can arrive while the old route is still shown. */}
+              {routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") ? (
                 <MissedStop
                   route={route}
                   waypoints={waypoints.filter((w): w is Place => !!w)}

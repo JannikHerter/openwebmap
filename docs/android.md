@@ -785,9 +785,28 @@ Building the app needs none of this: Gradle downloads the finished library from 
    `maplibre/build/repository`. Delete that folder afterwards: it wins over the published one.
    To compare without one of the patches, copy the others into a folder and set
    `OWM_MAPLIBRE_PATCHES` to it.
-3. Push. The job "MapLibre for Android" builds all processors (about half an hour), publishes the release and
+3. Push. The job "MapLibre for Android" builds all processors, publishes the release and
    shows the checksum in its summary: that line goes into `maplibre/archive.sha256`. Until then the
    other Android jobs fail, because the library they need isn't there yet.
+
+**How long CI's build takes:** about 10 minutes for a small patch, about 20 for one that changes the headers of
+the labels, 30 to 55 if everything has to be compiled (GitHub's machines differ in speed). Each release also has
+`ccache.tar`, the compiled files of its build ([ccache](https://ccache.dev)). The next build takes over those
+whose source, headers and compiler flags are the same, from the last version in the history of the branch's
+`libs.versions.toml` (its own or main's), or else from the newest release. The job's summary says from which one,
+and how many files it could take over.
+
+The files only save time: if they are missing or damaged, everything is compiled again, and the same library
+comes out. The one gap ccache documents: it doesn't notice a new header that hides another one of the same name.
+So check the library without the cache after an upgrade of MapLibre, or whenever you suspect the cache: started
+by hand, the job builds a published version again too, and fails if the result differs from the published
+library. If it does, delete that release and its tag, start the job again with `cache=false` and update
+`archive.sha256`.
+
+```bash
+gh workflow run maplibre.yml --ref <branch> -f cache=false   # compiles everything, and renews the version's ccache.tar
+gh workflow run maplibre.yml --ref <branch>                  # with the compiled files of an earlier build
+```
 
 **A new MapLibre release:** set `upstream` and `commit` in `build.sh`, and drop the patches the release
 has. If one no longer applies, `build.sh source` stops at it. Then measure again what the patches are
@@ -811,8 +830,8 @@ New UI tests go into `AppFlowTest`, on the JVM ([why, and which don't](#where-a-
 | Timeline: visits, trips, gaps and modes from synthetic days, the recording policy, GPX/GeoJSON export, visit names; the store (positions, names asked for) | `app/src/test/…/core/timeline`, `…/data/TimelineStoreTest` | JVM (Robolectric for the store) |
 | Main journeys: search, save, directions (stops, public transport, a changed option), place cards, the offline screen, simulated drive to arrival, links from other apps, back, panel placement (phone, tablet, folded), the first start's card | `app/src/test/…/AppFlowTest`, again at a tablet's width in `AppFlowTabletTest` | JVM (Robolectric) |
 | The navigation banner in each state (turn, no position, new route on its way, the question after arrival), and other single parts of a screen | `app/src/test/…/NavigationBannerTest`, `SheetTest`, `WeatherLegendTest`, … | JVM (Robolectric) |
-| What only a device shows: taps on what the map draws, its layers, a real keyboard, turning the phone, one trip to its arrival | `app/src/androidTest/…/AppDeviceTest`, `MapOverlaysTest` | a device or emulator (CI: managed emulators) |
-| The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator (CI: managed emulators) |
+| What only a device shows: taps on what the map draws, its layers, a real keyboard, turning the phone, one trip to its arrival | `app/src/androidTest/…/AppDeviceTest`, `MapOverlaysTest` | a device or emulator (CI: emulators) |
+| The car screen's map drawn into a surface, as Android Auto hands one over | `app/src/androidTest/…/CarMapSurfaceTest` | a device or emulator (CI: emulators) |
 
 Fixtures are real answers of a local stack, trimmed (`app/src/test/resources/fixtures` with
 a README, `app/src/androidTest/assets/fixtures`, which the UI tests on the JVM read too).
@@ -900,20 +919,22 @@ The device tests answer the server from recorded files, so they need no stack. T
 the landmarks at a turn (the basemap's and ours), need the gateway's map tiles and run only
 with `live`.
 
-CI runs them on two emulators that Gradle creates, starts and shuts down itself (managed
-devices in `app/build.gradle.kts`): a small phone on Android 11 and a small tablet
-(960 × 600 dp) on the target Android, with Google APIs images and software rendering. The
+CI runs them with `apps/android/scripts/emulator-test.sh` on two emulators: a small phone on
+Android 11 and a small tablet (960 × 600 dp) on the target Android, with Google APIs images and
+software rendering. The script creates the emulator, boots it while Gradle builds the APKs, and
+throws it away afterwards. The
 workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
 phone on a pull request with the `ready-to-merge` label, both on main ([why](development.md#ci-runners)). To run both on a
 branch, for a change to the map on a wide screen or outside `apps/android`, start it under Actions →
 Android UI tests. The same works locally, and can't reach a connected phone:
 
 ```bash
-cd apps/android && ./gradlew :app:phoneDebugAndroidTest    # or tabletDebugAndroidTest; ciGroupDebugAndroidTest runs both emulators at once
+apps/android/scripts/emulator-test.sh phone                          # or tablet
+apps/android/scripts/emulator-test.sh tablet CarMapSurfaceTest       # one class, or Class#method
 ```
 
 The first run downloads the system image into the SDK (3 GB for the phone, 5 GB for the tablet, unpacked). The report is in
-`app/build/reports/androidTests/managedDevice/`; in CI it is the run's `android-ui-<device>`
+`app/build/reports/androidTests/connected/`; in CI it is the run's `android-ui-<device>`
 artifact, with car map screenshots. Look there before queueing a local emulator.
 The phone job also publishes `android-debug-apks` for three days. Its app and test APKs
 share a debug signing key for that run. Use a disposable emulator for installation, since
@@ -990,6 +1011,7 @@ Things that cost runs before:
   installed, e.g. "device is still booting". Check `tests="N"` in
   `app/build/outputs/androidTest-results/connected/**/*.xml`, not only the exit code, and wait
   until a freshly started emulator has booted: `scripts/dev/wait-device.sh <serial>`.
+  `emulator-test.sh` does both itself.
 - **"UiAutomationService … already registered"**: Compose tests and agent-device's `snapshot`
   helper both use UiAutomation. After a `snapshot` on that device, run
   `adb shell am force-stop com.callstack.agentdevice.snapshothelper` first. For the same reason,

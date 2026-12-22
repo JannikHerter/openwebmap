@@ -79,6 +79,11 @@ test("aerial photos load from their publishers, today's and a past year's", {
 test("the layers of our own servers are drawn", { tag: "@desktop" }, async ({ page }) => {
   const toggle = (name: string) => picker(page).getByRole("button", { name, exact: true }).click();
 
+  await page.addInitScript(() => {
+    localStorage.setItem("owm:always-show-scale", "false");
+    localStorage.setItem("owm:distanceUnits", '"miles"');
+  });
+
   await test.step("Amsterdam: the town's name and the measured traffic", async () => {
     const shapes = page.waitForResponse((r) => r.url().includes("/api/traffic/v1/flow/shapes"));
     await page.goto("/#map=12/52.3730/4.8900");
@@ -86,6 +91,19 @@ test("the layers of our own servers are drawn", { tag: "@desktop" }, async ({ pa
     expect((await shapes).url()).toContain("format=polyline");
     await drawn(page, "owm-flow-line", 10);
     await expect(page.locator(".area-name")).toContainText("Amsterdam");
+  });
+
+  await test.step("a scale limited to zooming is drawn only then, in miles", async () => {
+    const scale = page.locator(".maplibregl-ctrl-scale");
+    await expect(scale).toBeHidden();
+    // longer than any check takes on a busy machine
+    await page.evaluate(() =>
+      (window as unknown as DevMap).__owmMap.easeTo({ zoom: 13, duration: 60_000 }),
+    );
+    await expect(scale).toBeVisible();
+    await expect(scale).toHaveText(/^\d+\s(mi|ft)$/);
+    await page.evaluate(() => (window as unknown as DevMap).__owmMap.stop());
+    await expect(scale).toBeHidden();
   });
 
   await test.step("Siebengebirge: marked routes and public transport lines", async () => {
