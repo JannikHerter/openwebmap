@@ -1,0 +1,201 @@
+// @vitest-environment happy-dom
+import { expect, test, vi } from "vitest";
+import {
+  type App,
+  act,
+  box,
+  change,
+  click,
+  fill,
+  later,
+  openApp,
+  option,
+  screen,
+  waitFor,
+  within,
+} from "../test/app.tsx";
+import {
+  bodyOf,
+  DRIVE,
+  DRIVE_FROM_HERE,
+  driveRoutes,
+  named,
+  OTHER_WAY,
+  recordDrive,
+  recorded,
+  START,
+} from "../test/drive.ts";
+import connections from "../transit/fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
+
+async function chooseStart({ $ }: App) {
+  await click(box("Start"));
+  await click(await option("Your location"));
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+}
+
+test("car routes offer the fastest and shortest choices using the trip estimates", async () => {
+  const { trip, trochtelfingen, holzelfingen } = recorded;
+  const { $$ } = await openApp(DRIVE, {
+    routes: {
+      ...driveRoutes,
+      "/api/route/route": {
+        trip: trochtelfingen.trip,
+        alternates: [holzelfingen, { trip: { ...trip, summary: { ...trip.summary, time: 3300 } } }],
+      },
+    },
+  });
+  const cards = () => $$(".route-option");
+  const pressed = () => cards().map((card) => card.getAttribute("aria-pressed") === "true");
+  await waitFor(() => expect(pressed()).toEqual([false, true, false]));
+  expect(cards()[1]?.textContent).toContain("Fastest");
+  expect(cards()[2]?.textContent).toContain("Shortest");
+  const hint = () => screen.queryByText(/^The link and QR code don’t save this/);
+  expect(hint()).toBeNull();
+  await click(cards()[2]);
+  expect(pressed()).toEqual([false, false, true]);
+  await click(cards()[0]);
+  expect(hint()).not.toBeNull();
+});
+
+test("a dropped pin routes before its address arrives and keeps a new edit", async () => {
+  const drive = recordDrive();
+  const address = later<void>();
+  const { $, map } = await openApp("/?dir=9.402225,48.234986;&names=Geisingen|&mode=auto", {
+    routes: {
+      ...drive.routes,
+      "/api/search/reverse": async (_, at) => {
+        await address.promise;
+        return named("Named stop", at);
+      },
+    },
+  });
+  await click(screen.getAllByRole("button", { name: "Click on the map to choose" }).at(-1));
+  await act(async () => map.pointer("click", [9.21, 48.49]));
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  const marker = $(".marker.end");
+  const input = box("Destination");
+  await fill(input, "Another");
+  await address.resolve();
+  await drive.extras.resolve();
+  await waitFor(() => expect(location.search).toMatch(/Named(?:\+|%20)stop/));
+  expect(input.value).toBe("Another");
+  expect(marker?.isConnected).toBe(true);
+  await act(async () => input.blur());
+  await waitFor(() => expect(input.value).toBe("Named stop"));
+  expect(drive.count("main")).toBe(1);
+});
+
+test("the selected route starts first and only what a change affects is asked again", async () => {
+  const drive = recordDrive();
+  const { asked, count } = drive;
+  const app = await openApp(DRIVE_FROM_HERE, { position: START, routes: drive.routes });
+  const { $ } = app;
+  // no trip yet: nothing of it on the map
+  expect(app.map.getSource("owm-routes")).toBeUndefined();
+  expect(app.map.getSource("owm-transit")).toBeUndefined();
+
+  await chooseStart(app);
+  const time = (mode: string) => $(`[data-mode="${mode}"] .mode-time`)?.textContent;
+  await waitFor(() => expect($(".breakdowns")).not.toBeNull());
+  await waitFor(() => expect(time("bicycle")).toBe("10 min"));
+  await waitFor(() =>
+    expect(asked).toEqual(expect.arrayContaining(["reports", "traffic", "breakdown", "transit"])),
+  );
+  const before = [...asked];
+  const first = app.requests.find((r) => /\/api\/(route|transit|traffic)\//.test(r.url));
+  expect(await bodyOf(first as Request)).toMatchObject({ costing: "auto", alternates: 2 });
+  // late labels don't repeat the map matching
+  await drive.extras.resolve();
+  await waitFor(() => expect($(".route-summary-via")?.textContent).toContain("B777"));
+  await waitFor(() => expect(time("pedestrian")).toBe("10 min"));
+  expect(asked).toEqual(before);
+
+  // A driving range changes charging suggestions only. Tolls and ferries affect different tabs.
+  await click($(".options-toggle"));
+  await change(screen.getByLabelText("Engine"), "Electric");
+  await fill(screen.getByLabelText("Electric car: range (km)"), "300");
+  await waitFor(() => expect(location.search).toMatch(/[?&]ev=300\b/));
+  expect(asked).toEqual(before);
+  await click(screen.getByLabelText("Avoid tolls"));
+  await waitFor(() => expect(count("main")).toBe(2));
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  expect([count("bicycle"), count("pedestrian")]).toEqual([1, 1]);
+  drive.router.bikeOffline = true;
+  await click(screen.getByLabelText("Avoid ferries"));
+  await waitFor(() => expect([count("bicycle"), count("pedestrian")]).toEqual([2, 2]));
+  expect(count("transit")).toBe(before.filter((r) => r === "transit").length);
+
+  // A transient failure must be recoverable without changing a route option.
+  await waitFor(() => expect(time("bicycle")).toBe("–"));
+  drive.router.bikeOffline = false;
+  await waitFor(() => expect($(".refresh-route")).not.toBeNull());
+  await click($(".refresh-route"));
+  await waitFor(() => expect(time("bicycle")).toBe("10 min"));
+  expect([count("bicycle"), count("pedestrian")]).toEqual([3, 2]);
+});
+
+test("active reports arrive independently of a slow or failed comparison", async () => {
+  const drive = recordDrive({ baseline: OTHER_WAY });
+  const [active, comparison] = [later<object>(), later<Response>()];
+  const app = await openApp(DRIVE_FROM_HERE, {
+    position: START,
+    routes: {
+      ...drive.routes,
+      "/api/traffic/v1/events/along": () => {
+        drive.asked.push("reports");
+        return drive.count("reports") === 1 ? active.promise : comparison.promise;
+      },
+    },
+  });
+  const { $ } = app;
+  await chooseStart(app);
+  await waitFor(() => expect(drive.count("reports")).toBe(1));
+  // A late "via" label brings in the comparison before the first reports arrive.
+  await drive.extras.resolve();
+  await waitFor(() => expect(drive.count("reports")).toBe(2));
+  const [first, second] = app.asked("/api/traffic/v1/events/along");
+  expect(first?.search).not.toBe(second?.search);
+  await active.resolve({
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        id: "jam",
+        geometry: { type: "Point", coordinates: [9.402801, 48.23447] },
+        properties: { id: "jam", kind: "jam", active: true, title: "A slowdown", description: [] },
+      },
+    ],
+  });
+  await waitFor(() => expect($(".route-incidents")?.textContent).toContain("A slowdown"));
+  await comparison.resolve(new Response("", { status: 503 }));
+  expect($(".route-incidents")?.textContent).toContain("A slowdown");
+  expect(drive.count("reports")).toBe(2);
+});
+
+test.each(["auto", "transit"])(
+  "a %s trip from a place drops the room the place took on the map",
+  async (mode) => {
+    const app = await openApp("/?place=6.7942,51.2199&name=Düsseldorf", {
+      position: [6.9583, 50.943],
+      routes: { ...driveRoutes, "/api/transit/v6/plan": connections },
+    });
+    const { $, map } = app;
+    const room = () => Object.values(map.getPadding()).some(Boolean);
+    await waitFor(() => expect(room()).toBe(true));
+    // MapLibre adds what is left of it to the room for the new panel
+    const left: boolean[] = [];
+    const fit = map.fitBounds.bind(map);
+    vi.spyOn(map, "fitBounds").mockImplementation((...args) => {
+      left.push(room());
+      return fit(...args);
+    });
+    const card = within($(".place-card") as HTMLElement);
+    await click(card.getByRole("button", { name: "Directions" }));
+    await click($(`[data-mode="${mode}"]`));
+    await click(box("Start"));
+    await click(await option("Your location"));
+    await waitFor(() => expect($(".route-option, .route-summary")).not.toBeNull());
+    await waitFor(() => expect(left.length).toBeGreaterThan(0));
+    expect(left[0]).toBe(false);
+  },
+);

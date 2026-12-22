@@ -1,7 +1,10 @@
 import { expect, type Page, test } from "./fixtures.ts";
 
-/** Hold the holidays parser while the list is on screen. Monday, 12:59:59 in Cologne. */
-async function supermarkets(page: Page, fail = false) {
+/**
+ * Hold the holidays parser while the list is on screen. Monday, 12:59:59 in Cologne. (What the
+ * lines and filters say meanwhile: src/place/nearbyHours.app.test.ts.)
+ */
+async function supermarkets(page: Page) {
   await page.clock.setFixedTime(new Date("2026-12-21T11:59:59Z"));
   const hours = [
     "Mo-Fr 09:00-13:00",
@@ -37,7 +40,7 @@ async function supermarkets(page: Page, fail = false) {
   const parser = /\/opening_+hours[.-]/; // Vite dev names it opening___hours.js
   await page.route(parser, async (route) => {
     await waiting;
-    return fail ? route.abort() : route.continue();
+    return route.continue();
   });
   const requested = page.waitForRequest(parser);
   await page.getByRole("button", { name: "Supermarkets" }).first().click();
@@ -45,7 +48,7 @@ async function supermarkets(page: Page, fail = false) {
   return release;
 }
 
-test("nearby shows known hours with the rows and keeps them still when the rest arrive", async ({
+test("nearby keeps the rows still when the rest of the hours arrive", { tag: "@desktop" }, async ({
   page,
 }) => {
   const release = await supermarkets(page);
@@ -72,48 +75,4 @@ test("nearby shows known hours with the rows and keeps them still when the rest 
   ]);
   expect(await positions()).toEqual(before);
   await expect(rows.nth(12)).toBeInViewport();
-});
-
-test("Open now waits for all the hours even if enabled during the download", async ({ page }) => {
-  const release = await supermarkets(page);
-  const names = page.locator(".category .result-name");
-  try {
-    await expect(names).toHaveCount(20);
-    await page.getByRole("button", { name: "Open now", exact: true }).click();
-    await expect(page.locator(".category")).toContainText("Searching…");
-    await expect(names).toHaveCount(0);
-  } finally {
-    release();
-  }
-  await expect(names).toHaveText(["Market 1", "Market 3"]);
-});
-
-test("a chosen hour waits for all the hours and never shows those of now", async ({ page }) => {
-  const release = await supermarkets(page);
-  const names = page.locator(".category .result-name");
-  try {
-    await expect(names).toHaveCount(20);
-    await page.getByRole("button", { name: "Open at…" }).click();
-    const dialog = page.getByRole("dialog", { name: "Opening hours" });
-    await dialog.getByLabel("Time").selectOption("15");
-    await dialog.getByRole("button", { name: "Done" }).click();
-    await expect(page.locator(".category")).toContainText("Searching…");
-    await expect(names).toHaveCount(0);
-  } finally {
-    release();
-  }
-  await expect(names).toHaveText(["Market 2", "Market 4"]);
-  await expect(page.locator(".category .result-open")).toHaveCount(0);
-});
-
-test("a failed parser download keeps known hours and leaves the other shops undecided", async ({
-  page,
-}) => {
-  const release = await supermarkets(page, true);
-  release();
-  await expect(page.locator(".category .result-name")).toHaveCount(20);
-  await expect(page.locator(".category .pending-hours")).toHaveCount(0);
-  await expect(page.locator(".category .result-open")).toHaveText([/^Open now/, /^Closed/]);
-  await page.getByRole("button", { name: "Open now", exact: true }).click();
-  await expect(page.locator(".category .result-name")).toHaveText(["Market 1"]);
 });

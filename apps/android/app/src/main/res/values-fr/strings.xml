@@ -169,6 +169,11 @@
     <string name="navigationRunning">Navigation en cours</string>
     <string name="noLocalVoice">Pas de guidage vocal : cet appareil n\'a pas de voix pour cette langue qui fonctionne sans Internet. Installez-en une dans les paramètres de synthèse vocale.</string>
     <string name="noLocalVoiceShort">Pas de voix pour cette langue sur le téléphone</string>
+    <string name="placePronunciation">Prononciation · %1$s</string>
+    <string name="playPlaceName">Écouter le nom</string>
+    <string name="playPlaceAddress">Écouter l’adresse</string>
+    <string name="stopPronunciation">Arrêter</string>
+    <string name="placeVoiceError">Lecture impossible. Dans les paramètres de synthèse vocale, vérifiez qu’une voix hors connexion est installée pour cette langue.</string>
     <string name="noResults">Aucun résultat</string>
     <string name="noRoute">Aucun itinéraire trouvé.</string>
     <string name="noSavedPlaces">Pas encore de lieux enregistrés.</string>
@@ -220,7 +225,10 @@
     <string name="routeArea">Zone autour d\'un itinéraire</string>
     <string name="routeAreaKept">%1$s · gardée jusqu\'au %2$s</string>
     <string name="routeAreaFailed">Interrompu. Reprend pendant le trajet dès le retour de la connexion.</string>
-    <string name="routeAreaDelete">Supprimer la zone autour d\'un itinéraire</string>
+    <string name="offlineRename">Renommer %1$s</string>
+    <string name="offlineName">Nom sur cet appareil</string>
+    <string name="offlineNameHint">Laissez ce champ vide pour utiliser « %1$s ».</string>
+    <string name="offlineRenameFailed">Impossible d’enregistrer le nom. Réessayez.</string>
     <string name="openingHours">Horaires d\'ouverture</string>
     <string name="openNow">Ouvert</string>
     <string name="openAt">Ouvert à…</string>
