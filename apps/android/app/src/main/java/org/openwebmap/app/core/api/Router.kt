@@ -123,6 +123,8 @@ internal data class VAlternate(val trip: VTrip? = null)
 
 @Serializable
 internal data class VResponse(
+    /** Set by us: a truck's stops are on a road nearby, after "no path" to the stops themselves. */
+    @kotlinx.serialization.Transient val movedStops: Boolean = false,
     /** Set by us: the car route only exists outside the time restrictions in force now. */
     @kotlinx.serialization.Transient val ignoredTime: Boolean = false,
     /** Set by us: the car route only exists through a live closure. */
@@ -867,7 +869,7 @@ class Router(
             // a truck's stop that only low or closed roads lead to: from and to a road nearby.
             // Before the tries below (which try nearby again themselves)
             if (costing == "truck" && nearby.isEmpty()) {
-                again(timed, stops = waypoints.indices.toList())?.let { return it }
+                again(timed, stops = waypoints.indices.toList())?.let { return it.copy(movedStops = true) }
             }
             if (timed && retries) {
                 // without the time, Valhalla ignores opening hours and live closures. It also
@@ -1026,7 +1028,8 @@ class Router(
             request(waypoints, mode, options, live = plannedCar == null, alternates = 2, planned = plannedCar)
         } else {
             try {
-                request(waypoints, mode, options, live = false, alternates = 0, exclude = avoid.spots, planned = plannedCar, nearby = avoid.nearby)
+                currentCoroutineContext().ensureActive()
+                avoid.checked ?: request(waypoints, mode, options, live = false, alternates = 0, exclude = avoid.spots, planned = plannedCar, nearby = avoid.nearby)
             } catch (e: RoutingException) {
                 if (!e.noRoute) throw e
                 avoidFailed = true
@@ -1106,6 +1109,8 @@ class Router(
         val closures: Int = 0,
         val incomplete: Boolean = false,
         val nearby: List<Int> = emptyList(),
+        /** The way round these spots that met no other closure: the route to show. */
+        val checked: VResponse? = null,
     )
 
     /**
@@ -1118,10 +1123,12 @@ class Router(
         val closures = HashSet<String>()
         var incomplete = false
         var nearby = emptyList<Int>()
+        var checked: VResponse? = null
         for (round in 0 until 3) {
             if (spots.size >= MAX_EXCLUDED) break
+            val exclude = spots.values.toList()
             val data = try {
-                request(waypoints, mode, options, live = false, alternates = 0, exclude = spots.values.toList(), planned = planned, nearby = nearby)
+                request(waypoints, mode, options, live = false, alternates = 0, exclude = exclude, planned = planned, nearby = nearby)
             } catch (_: RoutingException) {
                 null
             }
@@ -1149,9 +1156,13 @@ class Router(
                     added++
                 }
             }
-            if (added == 0) break
+            if (added > 0) continue
+            // Asking again would bring the same answer. Not when a lookup failed, or the phone
+            // stood in for the server (its "no path" can move a truck's stops): then it may help.
+            if (exclude.isNotEmpty() && events != null && !data.local && !data.movedStops && !data.ignoredTime && !trip.speedIncomplete) checked = data
+            break
         }
-        return Avoid(spots.values.take(MAX_EXCLUDED), closures.size, incomplete, nearby)
+        return Avoid(spots.values.take(MAX_EXCLUDED), closures.size, incomplete, nearby, checked)
     }
 
     /** One mode, leaving now, without alternatives or a traffic comparison. */
