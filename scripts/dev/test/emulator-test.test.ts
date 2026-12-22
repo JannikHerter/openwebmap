@@ -36,7 +36,13 @@ const run = (...args: string[]) =>
     cwd: root,
     encoding: "utf8",
     timeout: 30_000,
-    env: { ...process.env, ANDROID_HOME: root, OWM_HEAVY_LOCKED: "1", CI: "" },
+    env: {
+      ...process.env,
+      ANDROID_HOME: root,
+      OWM_HEAVY_LOCKED: "1",
+      CI: "",
+      BASH_ENV: join(import.meta.dirname, "fake-clock.sh"),
+    },
   });
 
 beforeEach(() => {
@@ -52,15 +58,21 @@ beforeEach(() => {
     mkdirSync(join(root, dir), { recursive: true });
   }
   copyFileSync(new URL(`../../../${script}`, import.meta.url), join(root, script));
-  stub("platform-tools/adb", "printf 'emulator-5554\\tdevice\\nphone123\\tdevice\\n'");
+  // 5554 is another thread's; the console answers with the name of the emulator that runs
+  stub(
+    "platform-tools/adb",
+    `[[ $* != *"emu avd name" ]] || { cat "$ANDROID_HOME/name"; printf 'OK\\r\\n'; exit; }
+    printf 'emulator-5554\\tdevice\\nphone123\\tdevice\\n'`,
+  );
   stub(
     "cmdline-tools/latest/bin/avdmanager",
-    'mkdir -p "$ANDROID_AVD_HOME/phone.avd"; echo "hw.lcd.width = 1" > "$ANDROID_AVD_HOME/phone.avd/config.ini"',
+    'mkdir -p "$ANDROID_AVD_HOME/$4.avd"; echo "hw.lcd.width = 1" > "$ANDROID_AVD_HOME/$4.avd/config.ini"',
   );
   stub(
     "emulator/emulator",
     `trap 'echo stopped > "$ANDROID_HOME/stopped"; exit' TERM
-    cp "$ANDROID_AVD_HOME/phone.avd/config.ini" "$ANDROID_HOME/config.ini"
+    cp "$ANDROID_AVD_HOME/$2.avd/config.ini" "$ANDROID_HOME/config.ini"
+    printf '%s\\r\\n' "$2" > "$ANDROID_HOME/name"
     echo "$*" > "$ANDROID_HOME/started"
     while :; do sleep 0.1; done`,
   );
@@ -77,7 +89,9 @@ it("tests on an emulator of its own and throws it away", () => {
   const result = run("phone", "CarMapSurfaceTest#a");
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toContain("1 tests ran on the phone, 0 were skipped");
-  expect(readFileSync(join(root, "started"), "utf8")).toContain("-avd phone -port 5556 -no-window");
+  expect(readFileSync(join(root, "started"), "utf8")).toMatch(
+    /-avd owm-phone-\d+ -port 5556 -no-window/,
+  );
   expect(readFileSync(join(root, "config.ini"), "utf8")).toMatch(/^hw\.lcd\.width=1080\n/);
   const calls = readFileSync(join(root, "gradle"), "utf8").trim().split("\n");
   expect(calls).toHaveLength(2);
@@ -95,6 +109,44 @@ it("fails when tests fail, and when none ran", () => {
   const skipped = run("phone");
   expect(skipped.status).toBe(1);
   expect(skipped.stderr).toContain("No test ran");
+}, 60_000);
+
+it("never tests on an emulator that another thread started on its port", () => {
+  gradle('<testcase name="a" />');
+  stub(
+    "scripts/dev/wait-device.sh",
+    `until [[ -s "$ANDROID_HOME/started" ]]; do sleep 0.05; done
+    echo OWM_Phone_API_30 > "$ANDROID_HOME/name"`,
+  );
+  const result = run("phone");
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("The emulator did not start");
+  expect(readFileSync(join(root, "gradle"), "utf8")).not.toContain("connected");
+}, 60_000);
+
+it("waits for the download of a missing image, and stops an emulator that ignores it", () => {
+  gradle('<testcase name="a" />');
+  rmSync(join(root, image), { recursive: true });
+  // still downloading when Gradle is done
+  stub(
+    "cmdline-tools/latest/bin/sdkmanager",
+    `until [[ -s "$ANDROID_HOME/gradle" ]]; do sleep 0.05; done
+    echo "$*" > "$ANDROID_HOME/installed"`,
+  );
+  stub(
+    "emulator/emulator",
+    `trap '' TERM
+    echo "$2" > "$ANDROID_HOME/name"
+    echo "$BASHPID" > "$ANDROID_HOME/started"
+    while :; do sleep 0.1; done`,
+  );
+  const result = run("phone");
+  expect(result.status, result.stderr).toBe(0);
+  expect(readFileSync(join(root, "installed"), "utf8")).toBe(
+    "system-images;android-30;google_apis;x86_64\n",
+  );
+  const pid = Number(readFileSync(join(root, "started"), "utf8"));
+  expect(() => process.kill(pid, 0)).toThrow();
 }, 60_000);
 
 it("doesn't wait for an emulator that has stopped, or test a device it doesn't know", () => {

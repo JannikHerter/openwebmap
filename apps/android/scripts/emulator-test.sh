@@ -49,15 +49,10 @@ results="$PWD/app/build/outputs/androidTest-results/connected"
 rm -rf "$work" "$results" app/build/outputs/connected_android_test_additional_output
 mkdir -p "$work/avd"
 
-# The first even port no other emulator has. Without a serial Gradle would run the tests on
-# every connected device, a personal phone included.
-port=5554
-running="$(adb devices)"
-while grep -q "^emulator-$port[[:space:]]" <<<"$running"; do port=$((port + 2)); done
-export ANDROID_SERIAL="emulator-$port"
-
 # avdmanager and the emulator look for devices in different places unless told
 export ANDROID_AVD_HOME="$work/avd"
+# this run's alone, to tell our emulator from another thread's
+name="owm-$device-$$"
 
 # In a process group of its own, so that all of it can be stopped.
 emulator() {
@@ -69,15 +64,21 @@ emulator() {
   fi
   # The Pixel 5's buttons and sensors for both. The tablet has the same but for its screen, and
   # the SDK tools on CI's runners don't know it.
-  echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n "$device" -k "$image" -d pixel_5
-  local config="$work/avd/$device.avd/config.ini" setting
+  echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k "$image" -d pixel_5
+  local config="$work/avd/$name.avd/config.ini" setting
   sed -i '/^skin\./d' "$config"
   for setting in hw.lcd.width=$width hw.lcd.height=$height hw.lcd.density=$density \
     hw.cpu.ncore=2 hw.ramSize=2048 disk.dataPartition.size=6G hw.keyboard=no; do
     sed -i "/^${setting%%=*} *=/d" "$config"
     echo "$setting" >>"$config"
   done
-  exec "$sdk/emulator/emulator" -avd "$device" -port "$port" -no-window -no-audio \
+  # The first even port no other emulator has, looked up when ours is about to take it.
+  local port=5554 running
+  running="$(adb devices)"
+  while grep -q "^emulator-$port[[:space:]]" <<<"$running"; do port=$((port + 2)); done
+  echo "emulator-$port" >"$work/serial.new"
+  mv "$work/serial.new" "$work/serial"
+  exec "$sdk/emulator/emulator" -avd "$name" -port "$port" -no-window -no-audio \
     -no-boot-anim -no-snapshot -gpu "$gpu"
 }
 set -m
@@ -88,6 +89,12 @@ waiter=""
 stop() {
   [[ -z $waiter ]] || kill "$waiter" 2>/dev/null || true
   kill -- "-$emulator" 2>/dev/null || true
+  # one that hangs while it shuts down must not outlive the slot (heavy-lock.sh allows 30 s)
+  for _ in {1..10}; do
+    kill -0 -- "-$emulator" 2>/dev/null || break
+    sleep 1
+  done
+  kill -KILL -- "-$emulator" 2>/dev/null || true
   wait "$emulator" 2>/dev/null || true
   rm -rf "$work/avd"
 }
@@ -101,16 +108,27 @@ gradle=(./gradlew -Dorg.gradle.internal.repository.max.tentatives=6
   -Dorg.gradle.internal.repository.initial.backoff=5000)
 "${gradle[@]}" :app:assembleDebug :app:assembleDebugAndroidTest
 
-../../scripts/dev/wait-device.sh "$ANDROID_SERIAL" --timeout 300 &
-waiter=$!
-# whichever ends first: an emulator that has stopped never boots
-if ! wait -n "$waiter" "$emulator" || ! kill -0 "$emulator" 2>/dev/null; then
+not_started() {
   echo "The emulator did not start:" >&2
   # without sdkmanager's progress bars
   tr '\r' '\n' <"$work/emulator.log" | grep -vE '^\[=* *\] |^ *$' | tail -n 40 >&2 || true
   exit 1
-fi
+}
+# Downloading the image may take longer than the build. Only then does the time to boot count.
+until [[ -s $work/serial ]]; do
+  kill -0 "$emulator" 2>/dev/null || not_started
+  sleep 0.5
+done
+# Without a serial Gradle would test on every connected device, a personal phone included.
+ANDROID_SERIAL="$(<"$work/serial")"
+export ANDROID_SERIAL
+../../scripts/dev/wait-device.sh "$ANDROID_SERIAL" --timeout 300 &
+waiter=$!
+# whichever ends first: an emulator that has stopped never boots
+wait -n "$waiter" "$emulator" || not_started
 waiter=""
+# and not one that another thread started on this port at the same moment
+[[ "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | head -n 1)" == "$name" ]] || not_started
 
 "${gradle[@]}" :app:connectedDebugAndroidTest "${tests[@]}"
 

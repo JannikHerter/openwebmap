@@ -75,7 +75,7 @@ jobs:
       # writes none: two more writers saved ~1.1 GB of transforms per push to main. That job
       # also downloads the UI tests' own libraries and UTP (resolveUiTestDependencies), so
       # they come from the cache: from Maven Central, each run of each device, they failed
-      # with 429 (Too Many Requests). The test APK's transforms are made each run.
+      # with 429 (Too Many Requests).
       - uses: gradle/actions/setup-gradle@v5
         with:
           cache-read-only: true
@@ -84,10 +84,13 @@ jobs:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ui1-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
       # Continues main's newest build (the android job of ci.yml saves it, see there), so that
-      # Gradle is done about when the emulator has booted.
+      # Gradle is done about when the emulator has booted. Not on main: its tests run on APKs
+      # built from scratch, so a mistake in Gradle's reuse that only a device shows comes up there.
       - id: tree
+        if: github.event_name != 'push'
         run: echo "app=$(git rev-parse HEAD:apps/android)" >>"$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
+        if: github.event_name != 'push'
         with:
           path: |
             apps/android/.gradle

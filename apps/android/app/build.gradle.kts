@@ -222,8 +222,8 @@ aboutLibraries {
  * runner Gradle starts for them. CI's android job resolves them (ci.yml), so
  * they are in the Gradle cache entry it saves, which android-ui.yml only reads: fetched from
  * Maven Central on every run of both devices, they failed the UI tests with 429 (Too Many
- * Requests) when several PRs pushed at once. Only the files: no transforms, which would grow
- * the cache entry by far more.
+ * Requests) when several PRs pushed at once. Only the files: a pull request's android job
+ * doesn't build the test APK, and so doesn't need their transforms.
  */
 tasks.register("resolveUiTestDependencies") {
     // the downloaded libraries only: the classpaths also hold the app itself
