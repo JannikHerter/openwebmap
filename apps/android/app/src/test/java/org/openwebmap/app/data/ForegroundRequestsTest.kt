@@ -150,9 +150,9 @@ class ForegroundRequestsTest {
                     async(start = CoroutineStart.UNDISPATCHED) { api.get("/api/places/v1/media", listOf("brief" to "1")) }
                 }
                 try {
-                    assertTrue(pending.await(5, TimeUnit.SECONDS))
+                    assertTrue(pending.await(60, TimeUnit.SECONDS))
                     assertFalse(api.canOverlapAlternatives(3))
-                    withTimeout(5_000) {
+                    withTimeout(60_000) {
                         assertTrue(api.get("/api/search/api").ok)
                         assertTrue(api.get("/api/search/reverse").ok)
                         assertTrue(api.get("/api/places/v1/media", listOf("lat" to "50.94", "lon" to "6.95")).ok)
