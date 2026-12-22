@@ -111,7 +111,7 @@ import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.feedSourceOf
 import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.api.forCard
-import org.openwebmap.app.core.api.zurichPoolId
+import org.openwebmap.app.core.api.osmKey
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.upcoming
@@ -760,9 +760,9 @@ private fun PlacePanel(
             TransitAttribution()
         }
         // Refresh live readings only while their card is visible.
-        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || zurichPoolId(place) != null)) {
+        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || osmKey(place) != null)) {
             val owner = LocalLifecycleOwner.current
-            LaunchedEffect(place.id, owner, zurichPoolId(place)) {
+            LaunchedEffect(place.id, owner, osmKey(place)) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
                         vm.refreshLive(place)
@@ -772,10 +772,10 @@ private fun PlacePanel(
                 }
             }
         }
-        val pool = extras?.live?.pool
-        remember(pool, place, boardNow) { pool?.forCard(place, boardNow) }?.let {
+        val occupancy = extras?.live?.occupancy
+        remember(occupancy, place, boardNow) { occupancy?.forCard(place, boardNow) }?.let {
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            PoolInfo(it, boardNow)
+            VenueBusyness(it, boardNow)
         }
         extras?.live?.charger?.let { loc ->
             HorizontalDivider(Modifier.padding(top = 12.dp))

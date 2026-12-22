@@ -121,9 +121,7 @@ import org.openwebmap.app.core.api.maxPricesAt
 import org.openwebmap.app.core.api.placeFromStation
 import org.openwebmap.app.core.api.ParkingSite
 import org.openwebmap.app.core.api.ParkingTypical
-import org.openwebmap.app.core.api.PoolOccupancy
-import org.openwebmap.app.core.api.fetchPool
-import org.openwebmap.app.core.api.zurichPoolId
+import org.openwebmap.app.core.api.VenueOccupancy
 import org.openwebmap.app.core.api.assignSites
 import org.openwebmap.app.core.api.availability
 import org.openwebmap.app.core.api.boxAround
@@ -645,7 +643,8 @@ data class PlaceLive(
     val parking: ParkingSite? = null,
     /** How full the car park usually is (learnt from the operator's counts). */
     val parkingTypical: ParkingTypical? = null,
-    val pool: PoolOccupancy? = null,
+    /** How busy another place is, where its operator publishes counts. */
+    val occupancy: VenueOccupancy? = null,
     val fuel: FuelStation? = null,
     val fuelMax: FuelMaxPrices? = null,
 )
@@ -2527,8 +2526,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * A charging station's live availability (refreshed every minute while its card is open),
-     * a car park's free spaces or a gas station's prices (every two minutes): web
-     * ChargingInfo.tsx, ParkingInfo.tsx, FuelInfo.tsx.
+     * a car park's free spaces, a gas station's prices or how busy another place is (every two
+     * minutes): web ChargingInfo.tsx, ParkingInfo.tsx, FuelInfo.tsx, VenueBusyness.tsx.
      */
     suspend fun refreshLive(place: Place) {
         val feed = pendingFeed
@@ -2566,7 +2565,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     fuelMax = maxPricesAt(place, res.max),
                 )
             }
-            else -> PlaceLive(pool = fetchPool(c.http, zurichPoolId(place) ?: return))
+            // no answer: the card keeps its chart, and drops the reading once it is too old
+            else -> PlaceLive(occupancy = c.occupancy.of(place) ?: return)
         }
         publish(live)
     }

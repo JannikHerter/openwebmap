@@ -580,10 +580,11 @@
     <string name="chargingAdHoc">Zonder abonnement</string>
     <string name="chargingPerSession">%1$s per laadsessie</string>
     <string name="chargingChecked">opgehaald %1$s</string>
-    <string name="poolBusyness">Drukte in het zwembad</string>
-    <string name="poolLevel">Niveau %1$d van 4 · Sensortelling %2$d</string>
-    <string name="poolUsual">Gebruikelijk aantal per uur</string>
-    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Sensoren kunnen mensen meermaals tellen, ook buiten de openbare zwemtijden.</string>
+    <string name="venueBusyness">Drukte</string>
+    <string name="venueLevel">Niveau %1$d van %2$d</string>
+    <string name="venueCount">Sensortelling %1$s</string>
+    <string name="venueUsual">Gebruikelijk aantal per uur</string>
+    <string name="venueSensorNote">Sensoren kunnen mensen meermaals tellen, ook buiten de openingstijden.</string>
     <string name="parkingLive">Vrije plekken nu</string>
     <string name="parkingFreeOneOf">1 van %1$s plekken vrij</string>
     <string name="parkingFreeOf">%1$s van %2$s plekken vrij</string>

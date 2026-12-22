@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 import type {
+  OccupancyResponse,
   ParkingResponse,
   ParkingTypical,
-  PoolOccupancy,
   WeeklyOccupancy,
 } from "@openwebmap/shared";
 import { expect, test } from "vitest";
 import { change, openApp, screen, waitFor, within } from "../test/app.tsx";
 
-/** A chart of the hours of a day, learnt from the operator's counts: car parks and pools. */
+/** A chart of the hours of a day, learnt from the operator's counts: car parks and other venues. */
 
 const SUNDAY_1040 = "2026-12-20T09:40Z";
 
@@ -55,9 +55,9 @@ test("a car park's card shows how full it usually is, from the operator's counts
   expect($$(".usual-col")).toHaveLength(17);
 });
 
-test("Zürich pool cards show sensor counts and the city's level without inferring capacity", async () => {
+test("a venue's card shows its operator's counts, scale and credit without inferring capacity", async () => {
   const sunday = [20, 42, 75, 96, 142, 128, null, 65, 50, 93, 88, 52, 43, 61, 58, 15];
-  const { $$ } = await openApp(
+  const { $$, asked } = await openApp(
     "/?place=8.5328679,47.3720874&name=Hallenbad%20City&osm=w10696509&cat=leisure%3Dsports_centre",
     {
       now: SUNDAY_1040,
@@ -75,28 +75,40 @@ test("Zürich pool cards show sensor counts and the city's level without inferri
             },
           ],
         },
-        "/api/places/v1/zurich-pools": {
-          "SSD-4": {
-            live: { updated: "2026-12-20T09:32:28.512Z", level: 2, count: 88 },
-            typical: {
-              id: "SSD-4",
-              since: "2026-12-06",
-              week: weekOf((day, h) => (day === 6 ? (sunday[h - 6] ?? null) : null)),
+        "/api/places/v1/occupancy": {
+          venues: {
+            w10696509: {
+              source: "City of Testing (CC0)",
+              timeZone: "Europe/Zurich",
+              live: {
+                updated: "2026-12-20T09:32:28.512Z",
+                until: "2026-12-20T10:02:28.512Z",
+                level: { value: 2, of: 4 },
+                count: 88,
+              },
+              typical: {
+                id: "city:1",
+                since: "2026-12-06",
+                week: weekOf((day, h) => (day === 6 ? (sunday[h - 6] ?? null) : null)),
+              },
             },
           },
-        } satisfies Record<string, PoolOccupancy>,
+        } satisfies OccupancyResponse,
       },
     },
   );
-  const pool = await screen.findByRole("region", { name: "Pool busyness" });
-  expect(pool.textContent).toContain("Level 2 of 4 · Sensor count 88");
-  expect(pool.textContent).toContain("now 88, usually 142");
+  const venue = await screen.findByRole("region", { name: "How busy it is" });
+  expect(venue.textContent).toContain("Level 2 of 4 · Sensor count 88");
+  expect(venue.textContent).toContain("now 88, usually 142");
   expect($$(".usual-live")).toHaveLength(1);
   expect($$(".usual-col.current").map((col) => col.title)).toEqual([
     expect.stringContaining("usual sensor count 142"),
   ]);
-  expect(within(pool).getAllByRole("link", { name: "CC0" })).toHaveLength(1);
-  await change(within(pool).getByRole("combobox", { name: "Day" }), "Monday");
-  expect(pool.textContent).toContain("Not counted on this day yet");
+  expect(venue.textContent).toContain("Source: City of Testing (CC0)");
+  expect(within(venue).getAllByRole("link", { name: "CC0" })).toHaveLength(1);
+  // the same request for every card: it doesn't say which place is open
+  expect(asked("/api/places/v1/occupancy").map((url) => url.search)).toEqual([""]);
+  await change(within(venue).getByRole("combobox", { name: "Day" }), "Monday");
+  expect(venue.textContent).toContain("Not counted on this day yet");
   expect($$(".usual-live")).toHaveLength(0);
 });
