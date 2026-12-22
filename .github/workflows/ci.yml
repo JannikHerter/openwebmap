@@ -103,6 +103,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
+          # Gradle and its plugins don't get the token that may delete caches
+          persist-credentials: false
       # the files outside apps/android are what its JVM tests read
       - id: changed
         run: |
@@ -193,12 +195,14 @@ jobs:
       # builds would take a third of the 10 GB that all caches share.
       - if: github.event_name == 'push'
         continue-on-error: true
+        timeout-minutes: 2
         env:
           GH_TOKEN: ${{ github.token }}
           NEWEST: android-build-${{ steps.tree.outputs.app }}
         run: |
           caches=$(gh cache list --ref refs/heads/main --key android-build- --limit 100 --json id,key)
-          jq -e 'any(.key == env.NEWEST)' <<<"$caches" >/dev/null || exit 0 # it was not saved
+          jq -e 'any(.key == env.NEWEST)' <<<"$caches" >/dev/null ||
+            { echo "::warning::$NEWEST was not saved, the older builds stay"; exit 0; }
           jq '.[] | select(.key != env.NEWEST) | .id' <<<"$caches" | xargs -rn 1 gh cache delete
 
   # Performance budgets: sizes and counts that don't depend on time, so a commit gives the same
