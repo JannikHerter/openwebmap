@@ -11,7 +11,7 @@ test.use({ serviceWorkers: "allow" });
 test.skip(({ browserName }) => browserName !== "chromium", "Chromium only");
 
 test("a saved area opens and draws without a connection, and can be deleted", {
-  tag: "@desktop",
+  tag: ["@desktop", "@draws"],
 }, async ({ page, context }) => {
   test.setTimeout(120_000);
   // saved on the very first visit, before the service worker controlled the page

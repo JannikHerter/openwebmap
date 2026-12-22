@@ -172,11 +172,10 @@ memory after a job releases its slot.
   headless. T3 Code's device hub takes extra emulator arguments from
   `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu host"` in T3 Code's environment; a later `-gpu`
   wins over its `-gpu auto`. Close the emulators you started when you're done.
-- **The web e2e tests** use the GPU by themselves where there is one (`/dev/dri/renderD128`,
-  not on CI; `OWM_E2E_GPU=1|0` forces it), and run 3 browsers at a time locally
-  (`OWM_E2E_WORKERS`; CI: Playwright's default). A whole run (desktop + mobile) took 11 of
-  12 cores for 6.3 min with SwiftShader and 6 browsers, 9.5 cores for 4 min with the GPU and
-  6, 7 cores for 4.8 min with the GPU and 3.
+- **The web e2e tests** run 3 browsers at a time locally (`OWM_E2E_WORKERS`; CI: Playwright's
+  default). Most don't draw the map ([below](#the-map-in-the-e2e-tests)). Those that do use the
+  GPU by themselves where there is one (`/dev/dri/renderD128`, not on CI; `OWM_E2E_GPU=1|0`
+  forces it).
 - **Heavy jobs share a queue across worktrees.** Run web tests directly. On Linux
   with 12–16 GiB and a systemd user manager enforcing cgroup v2 limits, two bounded
   jobs can overlap. Each reserves up to 4 GiB and four CPUs. Android, Docker and
@@ -287,8 +286,7 @@ memory after a job releases its slot.
   Light checks need no slot, run them while you work (measured
   2026-12-09, CPU time): `pnpm lint` 2 s, Biome on a few files, one Vitest file
   (`pnpm exec vitest run <file>`) 1 s, `pnpm typecheck` 7 s, even the whole `pnpm check`
-  (~45 s, about one core: most of `pnpm test` is tests that wait). Compare an e2e run: 7–9.5
-  cores for 4–5 min.
+  (~45 s, about one core: most of `pnpm test` is tests that wait).
 - Run [Android core tests](android.md#core-tests-without-gradle) directly with
   `apps/android/scripts/core-test.sh`. A cached jar skips the queue. On a cache miss the
   script takes an Android slot automatically. Different worktrees can each need a Kotlin
@@ -298,8 +296,8 @@ memory after a job releases its slot.
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
-- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 6
-  runners, 8 on main) when the web app changes, on a pull request once it is labelled
+- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 3
+  runners) when the web app changes, on a pull request once it is labelled
   `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
   backend: the stack's data don't fit a hosted runner. Here run only the specs your change
   touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
@@ -307,13 +305,7 @@ memory after a job releases its slot.
   (`playwright show-report <unzipped folder>`). A test that needs a backend change of the
   same PR fails there until the change is deployed (on main too): run that one here against
   the local stack. The job isn't required; only the required jobs decide whether main is red.
-  On a pull request the phone tests run at pixel ratio 1 instead of the phone's 2.625: the
-  same layout and the same tests in ~40 % less time, as the runner draws the map on its CPU
-  (34 tests with 2 workers on 4 cores: 60 s instead of 100–109 s, 2026-12-22). Main runs them on
-  the real screen, and so do local runs (`OWM_E2E_PHONE_DPR=1` for CI's). Tag a test of what a
-  sharp screen gets (image sizes, the map's pixel ratio) `@sharp`: it keeps the real ratio on
-  pull requests too. For a change that depends on the ratio in many places, run the suite on
-  your branch before merging (`gh workflow run web-e2e.yml --ref <branch>`).
+  Most of its tests don't draw the map ([below](#the-map-in-the-e2e-tests)).
 - **Run data experiments remotely.** For a development graph, push your branch and run
   `gh workflow run dev-routing.yml --ref "$(git branch --show-current)" -f country=luxembourg`.
   The workflow offers five single-country extracts with a fallback mirror. It builds without elevation, checks
@@ -890,6 +882,31 @@ every visitor (docs/hosting.md). Still limited: live shares, notes and reviews, 
 test sends. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
 recreate the containers afterwards with the `-f` files the stack runs with
 ([The Docker stack](#the-docker-stack)).
+
+### The map in the e2e tests
+
+**A test sees an empty map unless it is tagged `@draws`.** CI's runners have no GPU, so Chrome
+draws on the CPU, and that was over half of the suite's cost: 36 desktop tests took 105 s and
+418 CPU seconds with it, 44 s and 159 without (2 workers on 4 cores, 2026-12-22). No test CI runs
+looked at the picture. They ask MapLibre (`queryRenderedFeatures`, `project`, `mapIdle`), and it knows
+what it placed where without WebGL, from which it never reads anything back. So
+`e2e/fixtures.ts` (`undrawn`) turns MapLibre's WebGL calls into empty functions. Tiles, labels
+and their collisions, clicks, events and thrown errors are real.
+
+- **What the map looks like** is checked in `e2e/drawing.e2e.ts`: one check for each kind of layer
+  (water, roads, buildings, labels, aerial photos, dots, relief, 3D buildings, globe, route and
+  traffic, the embed) counts the pixels that change when it is hidden, and one compares the
+  water's colour on the screen with the palette's. Add a check there when a feature brings a new kind of layer or
+  a new way to draw one, not for every layer.
+- **Tag a test `@draws`** when it takes a screenshot or reads the canvas (`toDataURL`, the
+  printed route), and let it check the pixels: without the tag it would get an empty
+  picture and could still pass. Such a test costs CI several times as much as another.
+- **Screenshots and traces** of the other tests show an empty map. `OWM_E2E_DRAW=1` draws it in
+  every test, for a look at a failure here.
+- The 360° street photos (WebGL 1) are always drawn.
+- Main draws no more than a pull request: with the map's canvas hidden or its layers transparent,
+  the other tests passed with drawing too (2026-12-22). They would only notice a shader that
+  doesn't compile, which `drawing.e2e.ts` does for each kind of layer.
 
 ### E2e and Docker
 

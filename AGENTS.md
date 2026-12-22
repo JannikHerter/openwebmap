@@ -176,6 +176,9 @@ then every thread pays for reruns and a fix of its own.
   own (60 s, like `basemap.test.ts` and the scripts project) instead of Vitest's 5 s default.
 - Web e2e specs import `test` and `expect` from `./fixtures.ts`, never `@playwright/test`:
   the fixture waits until the dev build's lazily loaded code is there (#189).
+- Web e2e tests don't draw the map: they ask MapLibre (`queryRenderedFeatures`). Tag one that
+  looks at its pixels (a screenshot, `toDataURL`) `@draws`, and let it check them
+  (docs/development.md#the-map-in-the-e2e-tests).
 - Android UI tests go into `AppFlowTest`, which runs on the JVM at a phone's and a tablet's
   width (a third of a second per test). Only what needs the drawn map, a real keyboard or
   Android itself goes into `AppDeviceTest` on the emulator, where a test costs 6 to 10 s
