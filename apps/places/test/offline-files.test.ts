@@ -372,10 +372,10 @@ describe("the places service's route", () => {
       for (const { name, source, parts } of two ?? []) {
         const tag = sha(Buffer.from(`${name}:${source}:${parts.join(",")}`));
         const plain = await fetch(`${url}/${name}`, { method: "HEAD" });
-        expect(plain.headers.has("x-offline-layout")).toBe(false);
+        expect(plain.headers.has("x-corridor-layout")).toBe(false);
         const file = await fetch(`${url}/${name}?layout=1`, { headers: { Range: "bytes=0-2" } });
         expect(file.status).toBe(206);
-        expect(file.headers.get("x-offline-layout")).toBe(tag);
+        expect(file.headers.get("x-corridor-layout")).toBe(tag);
         expect(Buffer.from(await file.arrayBuffer())).toEqual(
           name.endsWith(".gz") ? first.subarray(0, 3) : Buffer.from("own"),
         );
