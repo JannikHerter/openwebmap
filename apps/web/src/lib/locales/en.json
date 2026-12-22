@@ -106,6 +106,7 @@
   "navigation": "Navigation",
   "navigationNorthUp": "Keep north at the top",
   "simulation": "Simulated drive",
+  "navSteps": "Steps",
   "thenLabel": "Then",
   "rerouting": "Recalculating…",
   "routeFromHere": "Route from your location…",

@@ -106,6 +106,7 @@
   "navigation": "Navigation",
   "navigationNorthUp": "Garder le nord en haut",
   "simulation": "Trajet simulé",
+  "navSteps": "Étapes",
   "thenLabel": "Puis",
   "rerouting": "Nouveau calcul…",
   "routeFromHere": "Itinéraire depuis votre position…",

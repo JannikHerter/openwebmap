@@ -6,7 +6,7 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 **live traffic from public open data**.
 
 **Try it at [openwebmap.org](https://openwebmap.org)** · Android app:
-[releases](https://github.com/JannikHerter/openwebmap/releases)
+[releases](https://github.com/JannikHerter/openwebmap/releases?q=apk)
 
 - **Map**: fast vector map (light/dark), self-hosted tiles, no tracking.
 - **Search**: addresses and places with autocomplete, categories ("cafés nearby"),

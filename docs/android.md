@@ -44,6 +44,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   during a trip by GPS until the arrival, and for as long as a car screen is connected
   (Android counts an app that is only on the car's screen as in the background, where it gets
   no positions without such a service). A simulated drive needs none.
+  On the phone, **Steps** in the turn banner lists the remaining maneuvers with the live
+  arrival time. The first distance counts down to the next turn, the others run from one
+  turn to the next. Back returns to the map. The list closes when the banner loses its
+  live turn, including during rerouting.
 - **Map orientation during guidance.** By default the camera looks along the route.
   Settings → Navigation → "Keep north at the top" switches the phone and Android Auto
   to a flat map centred on the position. The vehicle still points along the road.
@@ -662,10 +666,13 @@ Releases are GitHub releases tagged `android-v<version>` with the signed APK att
 links to the matching APK from `/api/places/v1/android/release`. If that lookup fails, the
 button falls back to the redirect at `/api/places/v1/android/latest`.
 
-Both use the same release. The places service asks GitHub's API at most once an hour
-for the newest published `android-v*` release (pre-releases count, drafts don't) and takes
-its first `.apk` (it looks at the newest 30 releases). While GitHub can't be reached it
-keeps the last APK it knew. With none known yet the redirect sends the browser to the releases page.
+Both use the same release. The places service looks up the newest published `android-v*`
+release (pre-releases count, drafts don't) in GitHub's API at most once an hour and takes its
+first `.apk`. Our MapLibre builds are releases of the same repository, so it reads the list in
+pages of 100 until one has an app release, up to the newest 1000 releases. While GitHub can't
+be reached or lists no app release, it keeps the last APK it knew. With none known yet the
+redirect sends the browser to the releases page with the search `?q=apk`. GitHub searches the
+notes, so an app release's notes have to mention its APK, or it is missing there.
 A new release is offered within about an hour (plus the 5-minute browser cache),
 with no change to the website. Another repository's releases:
 `PLACES_ANDROID_REPO=owner/name`.
