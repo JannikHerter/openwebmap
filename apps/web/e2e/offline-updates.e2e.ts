@@ -7,6 +7,7 @@ test("map updates replace a saved view in place, independently of the current vi
   const area = {
     id: "koeln",
     name: "My walk",
+    originalName: "Cologne",
     bbox: [6.958, 50.941, 6.959, 50.942],
     minZoom: 14,
     maxZoom: 14,
@@ -32,7 +33,7 @@ test("map updates replace a saved view in place, independently of the current vi
   await page.getByRole("button", { name: "Settings" }).click();
   const toggle = page.getByRole("checkbox", { name: "Keep saved maps up to date" });
   await expect(toggle).not.toBeChecked();
-  await expect(page.getByText("My walk")).toBeVisible();
+  await expect(page.getByText("My walk", { exact: true })).toBeVisible();
   await toggle.check();
   await expect
     .poll(() => page.evaluate(() => caches.has("owm-area-koeln")), { timeout: 90_000 })
