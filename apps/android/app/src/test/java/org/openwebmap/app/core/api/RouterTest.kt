@@ -264,6 +264,39 @@ class RouterTest {
     }
 
     @Test
+    fun `alternatives found for a lone route don't wait for the closure explanation either`() = runTest {
+        answerGeisingen()
+        // without the closure: over the Holzelfinger Steige, one of the alternatives now
+        val steige = fixtureJson("route/geisingen-reutlingen-alternatives.json").getValue("holzelfingen").jsonObject
+        val held = CompletableDeferred<Unit>()
+        http.on("/api/route/route") {
+            if (it.through) held.await()
+            if (it.through || !it.live) ok("""{"trip":${steige["trip"]}}""") else null
+        }
+        val line = decodePolyline(steige.at("trip", "legs")!!.jsonArray.single().jsonObject["shape"].text!!, 6)
+        http.on("/api/traffic/v1/events/along") {
+            ok("""{"features":[{"properties":{"id":"a","kind":"closure","active":true,"road":"L387","blocking":true},
+                "geometry":{"type":"LineString","coordinates":[${line.joinToString { p -> "[${p.lon},${p.lat}]" }}]}}]}""")
+        }
+        val shown = mutableListOf<List<Route>>()
+        lateinit var final: List<Route>
+        val job = launch {
+            final = Router(http, { locale }, TrafficApi(http)) { "" }.routes(
+                listOf(geisingen, reutlingen), TravelMode.CAR, RouteOptions(), findMore = { true }, explainClosures = true,
+                onReady = { shown += it }, onProgress = { shown += it },
+            )
+        }
+        runCurrent()
+        assertEquals(1, routeRequests().count { it.through })
+        assertEquals(1, shown.first().size)
+        assertEquals(listOf(null, null, null), shown.last().map { it.avoidedClosure })
+        held.complete(Unit)
+        job.join()
+        assertEquals(listOf("L387", null, null), final.map { it.avoidedClosure?.road })
+        assertEquals(listOf("r0", "r1", "r2"), final.map { it.id })
+    }
+
+    @Test
     fun `an older server sending all directions for an estimate keeps the same line and time`() {
         val answer = ok(fixture("route/koeln-car.json"))
         val full = checkNotNull(validatedRoute(answer)?.decoded?.trip)
