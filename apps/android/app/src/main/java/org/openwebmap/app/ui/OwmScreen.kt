@@ -98,6 +98,7 @@ import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.TravelMode
@@ -525,7 +526,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             TripOverlay(
                 nav, vm, ui, layout, server = prefs.serverUrl,
                 layersAndCredits = {
-                    val following = ui.navFollowing && nav.value?.arrived == false
+                    val following = ui.navCamera == NavCamera.FOLLOW && nav.value?.arrived == false
                     val raised = if (following) nav3d else tilted
                     NavigationMapButtons(
                         prefs, ui.offline, raised, imagery,
@@ -537,6 +538,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                                 onUserMoved()
                                 toggle3d()
                             }
+                            // the tilted view is the user's own: a reroute must not flatten it again
+                            if (ui.navCamera == NavCamera.OVERVIEW) vm.onMapMovedByUser()
                         },
                     )
                 },
@@ -838,12 +841,12 @@ private fun BoxScope.TripOverlay(
     }
     NavigationOverlay(
         state = currentNav,
-        following = ui.navFollowing,
+        following = ui.navCamera == NavCamera.FOLLOW,
         voiceUnavailable = voiceUnavailable,
         layersAndCredits = layersAndCredits,
         layout = layout,
         strings = vm.strings,
-        onRecenter = vm::recenter,
+        onToggleCamera = vm::toggleNavCamera,
         onVoiceMode = vm::setVoiceMode,
         onStop = vm::stopNavigation,
         onSearch = { searching = true },
@@ -1029,7 +1032,7 @@ private fun MapEffects(
         }
         c.setMarkers(markers)
     }
-    MotionEffects(c, nav, shownFix, headingState, ui.navFollowing, nav3d, ui.following, prefs.navigationNorthUp)
+    MotionEffects(c, nav, shownFix, headingState, ui.navCamera, nav3d, ui.following, prefs.navigationNorthUp)
 }
 
 @Composable
@@ -1038,7 +1041,7 @@ private fun MotionEffects(
     trip: State<NavState?>,
     shownFix: State<Fix?>,
     headingState: State<Double?>,
-    navFollowing: Boolean,
+    navCamera: NavCamera,
     nav3d: Boolean,
     following: Boolean,
     northUp: Boolean,
@@ -1052,8 +1055,17 @@ private fun MotionEffects(
     }
     // The camera can face north independently of the direction shown by the puck.
     val navPosition = nav?.position
-    LaunchedEffect(c, navPosition, navFollowing, navigating, nav3d, northUp) {
-        if (nav == null || !navFollowing) return@LaunchedEffect
+    // Fit once on entry and again on a reroute. Fixes still move the car without moving the map.
+    val margin = with(LocalDensity.current) { 36.dp.roundToPx() }
+    LaunchedEffect(c, navCamera, nav?.route) {
+        if (nav == null || navCamera != NavCamera.OVERVIEW || nav.arrived) return@LaunchedEffect
+        val snap = nav.progress?.takeIf { it.onRoute }?.snap
+        val shape = nav.route.shape
+        val ahead = if (snap == null) shape else shape.subList(snap.index + 1, shape.size)
+        c.fit(bboxOf(ahead + listOfNotNull(navPosition, nav.destination?.lngLat)), margin)
+    }
+    LaunchedEffect(c, navPosition, navCamera, navigating, nav3d, northUp) {
+        if (nav == null || navCamera != NavCamera.FOLLOW) return@LaunchedEffect
         val at = navPosition ?: return@LaunchedEffect
         if (nav.arrived) return@LaunchedEffect
         val fast = (nav.fix?.speedMps ?: 0.0) > 22

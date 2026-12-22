@@ -1,4 +1,4 @@
-import { act, configure, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterAll, expect, onTestFinished, vi } from "vitest";
 import { FakeMap, fakeMapLibre } from "./fakeMap.ts";
@@ -160,6 +160,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     { stateFromUrl },
     { languageReady },
     { loadAllViews },
+    { loadGl },
   ] = await Promise.all([
     import("../App.tsx"),
     import("../state.tsx"),
@@ -168,26 +169,18 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     import("../lib/url.ts"),
     import("../lib/i18n.ts"),
     import("../lib/lazy.ts"),
+    import("../map/gl.ts"),
   ]);
   // Once per file it compiles the views: not in a test's waits.
-  await Promise.all([languageReady, loadAllViews()]);
+  await Promise.all([languageReady, loadAllViews(), loadGl()]);
   // as main.tsx: a share from another app becomes the address and the trip, and a followed GPX
   // track outlives a reload (`keepStorage`)
   const link = takeShare()?.navigation;
   const track = restoredTrack();
   const state = { ...stateFromUrl(location.search), ...(track && { track }) };
-  const view = render(
-    <StrictMode>
-      <AppStateProvider initial={link ? reducer(state, { type: "openNavigation", link }) : state}>
-        <DistanceSettings>
-          <App />
-        </DistanceSettings>
-      </AppStateProvider>
-    </StrictMode>,
-  );
   closeApp = () => {
     closeApp = undefined;
-    view.unmount();
+    cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -197,8 +190,20 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     // what React has scheduled still runs, and after a file's last test the window is gone
     await new Promise((done) => setImmediate(done));
   });
-  await waitFor(() => expect(FakeMap.made.some((m) => !m.removed)).toBe(true));
-  await act(async () => {});
+  // Awaited: the map's style and the views arrive after the first render, and only `act` waits
+  // until React has run their effects too (the map's listeners). On its own React puts those
+  // off on a busy machine, and a test's first click on the map went nowhere.
+  await act(async () =>
+    render(
+      <StrictMode>
+        <AppStateProvider initial={link ? reducer(state, { type: "openNavigation", link }) : state}>
+          <DistanceSettings>
+            <App />
+          </DistanceSettings>
+        </AppStateProvider>
+      </StrictMode>,
+    ),
+  );
 
   return {
     get map() {

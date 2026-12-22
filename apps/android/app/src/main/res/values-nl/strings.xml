@@ -269,6 +269,7 @@
     <string name="recent">Recent</string>
     <string name="recentCleared">Recente plaatsen gewist</string>
     <string name="recenter">Centreren</string>
+    <string name="routeOverview">Resterende route tonen</string>
     <string name="removePlace">%1$s verwijderen</string>
     <string name="removeStop">Tussenstop verwijderen</string>
     <string name="reportedBy">Bron: %1$s</string>

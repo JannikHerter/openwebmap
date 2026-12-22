@@ -1,0 +1,28 @@
+/* Room for the overview button in the trip bar on small phones: loaded with the navigation view,
+   after styles.css, which has the bar's other rules. */
+
+/* Upright phones: up to four buttons leave no room for the arrival time beside them. It gets a
+   line of its own, in a bar that still ends below the speed (--nav-speed-bottom). */
+@media (max-width: 540px) and (orientation: portrait) {
+  .nav-footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 8px;
+    padding-block: 5px;
+  }
+  .nav-footer .nav-eta {
+    flex: 0 0 100%;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+}
+
+/* Overview, mute and end fit on one row; a second one would cut off the turn. */
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 399px) {
+  .navigation:not(:has(.nav-recenter)) > .nav-footer .icon-button {
+    width: 26px;
+  }
+}
