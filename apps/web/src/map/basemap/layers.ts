@@ -445,7 +445,8 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       thin,
       main,
     ] as E;
-  const plain: E = ["all", notTunnel, notBridge];
+  const plain = [notTunnel, notBridge];
+  const ground: E = ["all", ...plain];
   // The tiles group living streets with footways, but cars can use them.
   const living: E = ["==", DETAIL, "living_street"];
   const motor: E = ["any", ROAD, ["all", STREETLIKE, living]];
@@ -583,22 +584,22 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
     // streets: casing below fill, minor → major → motorway
     line(
       "roads_pedestrian_casing",
-      ["all", plain, STREETLIKE],
+      ["all", ...plain, STREETLIKE],
       { "line-color": p.road.casing, "line-width": width(14, 1.5, 15, 4, 18, 13) },
       { "line-cap": "round" },
       14,
     ),
     line(
       "roads_pedestrian",
-      ["all", plain, STREETLIKE],
+      ["all", ...plain, STREETLIKE],
       { "line-color": p.road.pedestrian, "line-width": width(13, 0.8, 15, 2.8, 18, 11) },
       { "line-cap": "round" },
       13,
     ),
-    ...drivingRoads("roads_drive", plain, [
+    ...drivingRoads("roads_drive", ground, [
       line(
         "roads_minor_casing",
-        ["all", plain, MINOR],
+        ["all", ...plain, MINOR],
         {
           "line-color": p.road.casing,
           "line-width": casingWidth,
@@ -609,14 +610,14 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       ),
       line(
         "roads_minor",
-        ["all", plain, MINOR],
+        ["all", ...plain, MINOR],
         { "line-color": roadFill(p), "line-width": roadWidth() },
         { "line-cap": "round", "line-sort-key": sortKey },
         11,
       ),
       line(
         "roads_major_casing",
-        ["all", plain, ["==", KIND, "major_road"]],
+        ["all", ...plain, ["==", KIND, "major_road"]],
         {
           "line-color": roadCasing(p),
           "line-width": casingWidth,
@@ -627,13 +628,13 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       ),
       line(
         "roads_major",
-        ["all", plain, ["==", KIND, "major_road"]],
+        ["all", ...plain, ["==", KIND, "major_road"]],
         { "line-color": majorFill(p), "line-width": roadWidth() },
         { "line-cap": "round", "line-sort-key": sortKey },
       ),
       line(
         "roads_highway_casing",
-        ["all", plain, ["==", KIND, "highway"]],
+        ["all", ...plain, ["==", KIND, "highway"]],
         {
           "line-color": roadCasing(p),
           "line-width": casingWidth,
@@ -644,7 +645,7 @@ function roadLayers(o: BasemapOptions): LayerSpecification[] {
       ),
       line(
         "roads_highway",
-        ["all", plain, ["==", KIND, "highway"]],
+        ["all", ...plain, ["==", KIND, "highway"]],
         { "line-color": majorFill(p), "line-width": roadWidth() },
         { "line-cap": "round", "line-sort-key": sortKey },
       ),
