@@ -164,6 +164,7 @@ export interface TransitStop {
   name: string;
   lngLat: LngLat;
   stopId?: string;
+  parentId?: string;
   /** Platform / track (realtime if known, else from the timetable). */
   track?: string;
   /** The track changed compared with the timetable. */
@@ -414,6 +415,7 @@ function stopOf(p: MotisPlace): TransitStop {
     cancelled: p.cancelled === true,
   };
   if (p.stopId) stop.stopId = p.stopId;
+  if (p.parentId?.trim()) stop.parentId = p.parentId;
   const time = Date.parse(p.departure ?? p.arrival ?? "");
   if (Number.isFinite(time)) stop.time = time;
   const track = platformOf(p);

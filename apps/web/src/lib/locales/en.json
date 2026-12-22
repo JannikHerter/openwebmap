@@ -872,6 +872,7 @@
   "earlierConnections": "Earlier connections",
   "laterConnections": "Later connections",
   "departures": "Departures",
+  "journeyTimes": "Full journey · {times}",
   "noDepartures": "No departures in the next hours.",
   "departuresError": "Departures are not available right now.",
   "nowLabel": "now",

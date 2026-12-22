@@ -872,6 +872,7 @@
   "earlierConnections": "Eerdere reizen",
   "laterConnections": "Latere reizen",
   "departures": "Vertrektijden",
+  "journeyTimes": "Hele reis · {times}",
   "noDepartures": "Geen vertrekken in de komende uren.",
   "departuresError": "Vertrektijden zijn nu niet beschikbaar.",
   "nowLabel": "nu",

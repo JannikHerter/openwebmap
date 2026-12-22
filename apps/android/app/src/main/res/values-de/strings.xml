@@ -93,6 +93,7 @@
     <string name="departAt">Abfahrt %1$s</string>
     <string name="departLabel">Abfahrt um…</string>
     <string name="departures">Abfahrten</string>
+    <string name="journeyTimes">Gesamte Fahrt · %1$s</string>
     <string name="departuresStale">Konnte nicht aktualisiert werden: Zeiten können sich geändert haben.</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>

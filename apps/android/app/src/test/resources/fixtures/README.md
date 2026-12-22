@@ -34,6 +34,12 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 hand: the last walk of its first connection carries `"steps": true`, as our transit service
 marks a walk of a step-free plan that has steps (`apps/transit/src/plan.ts`).
 
+`androidTest/assets/fixtures/transit-berlin.json` contains the first two journeys from
+OpenWebMap’s `/api/transit/v6/plan` for Berlin Hauptbahnhof to Alexanderplatz on 2026-12-20
+at 09:38 UTC, trimmed to the times, walks, lines and stops. Timetables from
+[DELFI e.V.](https://www.opendata-oepnv.de) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)),
+walks from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
 `offline/tuebingen-mitte.search.sqlite` is a region search index (ADR 0014), cut on 2026-12-02
 by `geocoder offline --bbox 9.045,48.515,9.065,48.525 --region tuebingen-mitte` from the search
 index of the Photon dumps of 2026-11-15 (Tübingen's old town, 1,521 places), with Wikipedia's

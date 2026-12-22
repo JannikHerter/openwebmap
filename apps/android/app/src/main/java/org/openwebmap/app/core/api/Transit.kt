@@ -23,6 +23,7 @@ import kotlin.math.roundToInt
 internal data class MotisPlace(
     val name: String = "",
     val stopId: String? = null,
+    val parentId: String? = null,
     val lat: Double = 0.0,
     val lon: Double = 0.0,
     val arrival: String? = null,
@@ -143,6 +144,8 @@ data class TransitStop(
     val cancelled: Boolean = false,
     /** Departure (or arrival) there, epoch ms. */
     val time: Long? = null,
+    /** Station containing this platform, when the timetable supplies one. */
+    val parentId: String? = null,
 )
 
 data class TransitLeg(
@@ -204,7 +207,9 @@ data class TransitPlan(
     val walk: TransitItinerary? = null,
     val earlierCursor: String? = null,
     val laterCursor: String? = null,
-)
+) {
+    val groups by lazy { departureGroups(itineraries) }
+}
 
 data class Departure(
     val id: String,
@@ -363,6 +368,7 @@ private fun stopOf(p: MotisPlace) = TransitStop(
     name = p.name,
     lngLat = LngLat(p.lon, p.lat),
     stopId = p.stopId?.takeIf { it.isNotEmpty() },
+    parentId = p.parentId?.takeIf { it.isNotBlank() },
     track = platformOf(p.track, p.scheduledTrack, p.description),
     trackChanged = !p.track.isNullOrEmpty() && !p.scheduledTrack.isNullOrEmpty() && p.track != p.scheduledTrack,
     cancelled = p.cancelled == true,
