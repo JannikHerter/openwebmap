@@ -511,7 +511,8 @@ test("navigation keeps a long turn in its banner and the map buttons above the t
   const trip = { summary: { length: 1.2, time: 120 }, legs: [{ shape, maneuvers }] };
   await page.route("**/api/route/route", (route) => route.fulfill({ json: { trip } }));
   // The car stays there: a simulated drive redraws the map every second, which slows the
-  // trial clicks on CI.
+  // trial clicks on CI. The page's clock stands too: guidance stops when its position gets old.
+  await page.clock.setFixedTime(new Date());
   await context.setGeolocation({ longitude: 6.958, latitude: 50.943, accuracy: 5 });
   await page.addInitScript(() => {
     localStorage.setItem("owm:map-layers", JSON.stringify({ air: true }));
