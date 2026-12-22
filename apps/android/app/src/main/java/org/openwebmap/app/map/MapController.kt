@@ -133,6 +133,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.tan
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts). */
 internal const val STYLE_ORIGIN = "https://owm.invalid"
