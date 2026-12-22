@@ -583,6 +583,17 @@ class AppFlowTest {
     }
 
     @Test
+    @RecordedOnly("the recorded names")
+    fun translatedPlaceCardShowsTheLocalNameWithTheTitle() {
+        launch()
+        searchAndChoose("Berlin Zoo")
+        waitForTag("placePanel")
+        val onCard = hasAnyAncestor(hasTestTag("placePanel"))
+        compose.onNode(hasText("Berlin Zoo") and onCard).assertIsDisplayed()
+        compose.onNode(hasText("Zoo Berlin") and onCard).assertIsDisplayed()
+    }
+
+    @Test
     fun searchOpensThePlaceCardAndThePlaceCanBeSaved() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -2108,6 +2119,39 @@ class AppFlowTest {
         compose.onNodeWithTag("numberOk").performClick()
         compose.waitUntil(10_000) { fakeHttp().routeRequests.any { "\"walking_speed\":5" in it } }
         assertEquals(5.0, app.container.settings.prefs.value.routing.routeSpeed(TravelMode.WALK))
+    }
+
+    @Test
+    @RecordedOnly("uses the recorded Cologne to Düsseldorf drive")
+    fun carEngineChangesTheEstimateAndOnlyElectricShowsChargingStops() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("test", "Düsseldorf", LngLat(6.775, 51.225))) }
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        fun estimate(label: Int, litres: Double, kg: String) {
+            val text = app.getString(label, String.format(locale, "%.1f", litres), kg)
+            waitForText(text)
+            scrollToInSheet(hasText(text))
+        }
+        estimate(R.string.energyPetrol, 2.4, "6")
+        tap("optionsChip")
+        tap("carEngine")
+        tap(hasText(app.getString(R.string.engineElectric)))
+        enterText("numberField", "200")
+        tap("numberOk")
+        waitForTag("evNote")
+        waitForText(app.getString(R.string.energyKwh, "6"))
+
+        tap("carEngine")
+        tap("carEngine-HYBRID")
+        estimate(R.string.energyHybrid, 2.0, "5")
+        assertEquals(0, shown("evNote"))
+        assertEquals(0, shown("evRange"))
+        saveScreen("hybrid-estimate")
+        tap("carEngine")
+        tap("carEngine-DIESEL")
+        estimate(R.string.energyDiesel, 1.9, "5")
     }
 
     @Test

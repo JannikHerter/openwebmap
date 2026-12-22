@@ -20,6 +20,7 @@ import {
   pickAlternatives,
   reweighed,
 } from "./alternatives.ts";
+import type { CarFuel } from "./fuel.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
@@ -76,6 +77,8 @@ export interface RouteOptions {
   parkRide: boolean;
   /** Car: range of an electric car on a full battery in km (0 = not electric). */
   evRangeKm: number;
+  /** For local estimates only. An electric range takes precedence. */
+  carFuel: CarFuel;
   /** Car: drive at most 100 km/h, which saves fuel (or battery) on motorways. */
   eco: boolean;
   /** Personal speeds in km/h, kept on this device (never part of shared links). */
@@ -135,6 +138,7 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   bikeOnBoard: false,
   parkRide: false,
   evRangeKm: 0,
+  carFuel: "petrol",
   eco: false,
   speeds: {},
 };

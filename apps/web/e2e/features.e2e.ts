@@ -1461,6 +1461,40 @@ test("a place from Overture Maps names its source and licence, and its note says
   );
 });
 
+test("a translated place card shows the local name below the heading", async ({ page }) => {
+  await page.route("**/api/search/api?*", (route) => {
+    const english = new URL(route.request().url()).searchParams.get("lang") === "en";
+    return route.fulfill({
+      json: {
+        features: [
+          {
+            geometry: { coordinates: [13.3392306, 52.5084494] },
+            properties: {
+              osm_type: "W",
+              osm_id: 9393789,
+              osm_key: "tourism",
+              osm_value: "zoo",
+              ...(english
+                ? { name: "Berlin Zoo", local_name: "Zoo Berlin" }
+                : { name: "Zoo Berlin" }),
+            },
+          },
+        ],
+      },
+    });
+  });
+  // The link keeps its title when the recipient's search already answers in German.
+  for (const language of ["en", "de"]) {
+    if (language === "de")
+      await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
+    await page.goto("/?place=13.3392306,52.5084494&name=Berlin+Zoo&osm=w9393789");
+    await expect(page.locator("html")).toHaveAttribute("lang", language);
+    const header = page.locator(".place-header");
+    await expect(header.getByRole("heading", { name: "Berlin Zoo", exact: true })).toBeVisible();
+    await expect(header.getByText("Zoo Berlin", { exact: true })).toBeInViewport({ ratio: 1 });
+  }
+});
+
 /** A restaurant as the search service returns it, with these OSM tags. */
 function restaurantFeature(id: number, extra: Record<string, string>) {
   return {

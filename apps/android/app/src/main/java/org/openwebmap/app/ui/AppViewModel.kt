@@ -91,6 +91,7 @@ import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.mediaQuery
 import org.openwebmap.app.core.model.movedAway
 import org.openwebmap.app.core.model.Cuisine
+import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.Filter
 import org.openwebmap.app.core.model.Note
 import org.openwebmap.app.core.model.QueryIntent
@@ -117,6 +118,9 @@ import org.openwebmap.app.core.api.maxPricesAt
 import org.openwebmap.app.core.api.placeFromStation
 import org.openwebmap.app.core.api.ParkingSite
 import org.openwebmap.app.core.api.ParkingTypical
+import org.openwebmap.app.core.api.PoolOccupancy
+import org.openwebmap.app.core.api.fetchPool
+import org.openwebmap.app.core.api.zurichPoolId
 import org.openwebmap.app.core.api.assignSites
 import org.openwebmap.app.core.api.availability
 import org.openwebmap.app.core.api.boxAround
@@ -635,6 +639,7 @@ data class PlaceLive(
     val parking: ParkingSite? = null,
     /** How full the car park usually is (learnt from the operator's counts). */
     val parkingTypical: ParkingTypical? = null,
+    val pool: PoolOccupancy? = null,
     val fuel: FuelStation? = null,
     val fuelMax: FuelMaxPrices? = null,
 )
@@ -2472,7 +2477,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     fuelMax = maxPricesAt(place, res.max),
                 )
             }
-            else -> return
+            else -> PlaceLive(pool = fetchPool(c.http, zurichPoolId(place) ?: return))
         }
         publish(live)
     }
@@ -2821,6 +2826,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.settings.update { it.copy(routeOptions = options, wheelchair = link?.wheelchair ?: it.wheelchair) }
         _ui.update { it.copy(linkOptions = null) }
         loadRoutes(keepShown = true)
+    }
+
+    /** Changing fuel alone keeps the selected route. Leaving electric also clears charging plans. */
+    fun setCarFuel(fuel: CarFuel) {
+        c.settings.update { it.copy(carFuel = fuel) }
+        val options = _ui.value.linkOptions ?: prefs.value.routeOptions
+        if (options.electric) setOptions(options.copy(evRangeKm = 0))
     }
 
     fun setWheelchair(on: Boolean) {

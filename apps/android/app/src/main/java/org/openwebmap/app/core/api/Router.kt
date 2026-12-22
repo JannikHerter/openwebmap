@@ -1323,9 +1323,10 @@ class Router(
      * ([planned], as given to `routes`) asks at that time, without live traffic; none when its
      * planned closures are avoided (only those along the best route were looked up).
      *
-     * `withinMs`: for a caller that waits with the route already found (Android Auto's preview),
-     * nothing once that time is up, instead of a stalled request holding the route back until the
-     * HTTP timeout.
+     * `withinMs`: how long to look, for a caller that waits with the route already found (Android
+     * Auto's preview): a stalled request must not hold it back until the HTTP timeout. When the
+     * time is up before the routes are picked, there are none. After that they are returned, and
+     * those whose road names are late keep the names from their maneuvers.
      */
     suspend fun moreAlternatives(
         listed: List<Route>,
@@ -1334,8 +1335,10 @@ class Router(
         planned: PlannedTime? = null,
         withinMs: Long? = null,
     ): List<Route> = try {
-        if (withinMs == null) findAlternatives(listed, waypoints, options, planned)
-        else withTimeoutOrNull(withinMs) { findAlternatives(listed, waypoints, options, planned) } ?: emptyList()
+        val found = mutableListOf<Route>()
+        if (withinMs == null) findAlternatives(listed, waypoints, options, planned, found)
+        else withTimeoutOrNull(withinMs) { findAlternatives(listed, waypoints, options, planned, found) }
+        distinctVia(listed + found).drop(listed.size)
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -1351,14 +1354,17 @@ class Router(
             (planned == null || !options.avoidPlanned)
     }
 
-    private suspend fun findAlternatives(listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions, planned: PlannedTime?): List<Route> = coroutineScope {
-        if (!mayHaveAlternatives(listed, waypoints, options, planned)) return@coroutineScope emptyList()
+    /** Puts the routes into [found] as soon as they are picked, then each one's road names: a timeout keeps what is there. */
+    private suspend fun findAlternatives(
+        listed: List<Route>, waypoints: List<LngLat>, options: RouteOptions, planned: PlannedTime?, found: MutableList<Route>,
+    ): Unit = coroutineScope {
+        if (!mayHaveAlternatives(listed, waypoints, options, planned)) return@coroutineScope
         val best = listed.single()
         val mode = best.mode
         val wheelchair = mode == TravelMode.WALK && options.wheelchair
         // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
         // doesn't avoid them won't either
-        if (wheelchair && hasSteps(best)) return@coroutineScope emptyList()
+        if (wheelchair && hasSteps(best)) return@coroutineScope
         val costing = costingFor(mode, options)
         // the spots, and bike and walking trips weighed another way too
         val asks = exclusionSpots(best, mode = mode).map { listOf(it) to emptyMap<String, Double>() } +
@@ -1395,17 +1401,18 @@ class Router(
         }
         // by identity: two spots can give the same route, which is offered once
         val picked = pickAlternatives(listed, candidates.map { it.second }, mode).map { r -> candidates.first { it.second === r } }
+        picked.mapIndexedTo(found) { i, (_, route) ->
+            route.copy(
+                id = "r${listed.size + i}",
+                departAt = planned?.let { if (it.arriveBy) it.atMs - (route.timeS * 1000).toLong() else it.atMs },
+            )
+        }
         picked.mapIndexed { i, (trip, route) ->
             async {
                 val along = roadsFor(trip, costing, route.onPhone)?.takeIf { it.via.isNotEmpty() }
-                route.copy(
-                    id = "r${listed.size + i}",
-                    via = along?.via ?: route.via,
-                    roads = along?.roads ?: route.roads,
-                    departAt = planned?.let { if (it.arriveBy) it.atMs - (route.timeS * 1000).toLong() else it.atMs },
-                )
+                if (along != null) found[i] = found[i].copy(via = along.via, roads = along.roads)
             }
-        }.awaitAll().let { found -> distinctVia(listed + found).drop(listed.size) }
+        }.awaitAll()
     }
 
     /**

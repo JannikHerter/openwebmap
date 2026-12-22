@@ -34,6 +34,8 @@ data class Place(
     val city: String? = null,
     /** The geocoder's address in parts (the card puts a better one in its place: core/place/CardAddress.kt). */
     val addr: PlaceAddr? = null,
+    /** The map's default name when the displayed name is a translation. */
+    val localName: String? = null,
     /** Only for a waypoint added by the EV planner, never part of a saved place. */
     @Transient val plannedChargingMinutes: Int = 0,
 ) {
