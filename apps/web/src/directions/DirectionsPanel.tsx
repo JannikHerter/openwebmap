@@ -1322,6 +1322,12 @@ export function DirectionsPanel() {
   );
 }
 
+/** How far below the top of the panel's scrolled part an element is. */
+function topInList(el: Element): number {
+  const list = el.closest(".panel-body");
+  return el.getBoundingClientRect().top - (list?.getBoundingClientRect().top ?? 0);
+}
+
 // Road labels, traffic and mode times update separately. The instructions stay the same.
 const Maneuvers = memo(function Maneuvers({
   maneuvers,
@@ -1332,6 +1338,7 @@ const Maneuvers = memo(function Maneuvers({
   const [preview, setPreview] = useState<{
     index: number;
     button: HTMLButtonElement;
+    top: number;
     panel: Element;
     maneuvers: Route["maneuvers"];
   }>();
@@ -1347,7 +1354,8 @@ const Maneuvers = memo(function Maneuvers({
               onClick={(event) => {
                 const button = event.currentTarget;
                 const panel = button.closest(".directions-panel");
-                if (panel) setPreview({ index, button, panel, maneuvers });
+                const top = topInList(button);
+                if (panel) setPreview({ index, button, top, panel, maneuvers });
               }}
             >
               <Icon name={maneuverIcon(m.type)} />
@@ -1389,7 +1397,12 @@ const Maneuvers = memo(function Maneuvers({
             initial={preview.index}
             onClose={() => {
               setPreview(undefined);
-              requestAnimationFrame(() => preview.button.focus({ preventScroll: true }));
+              requestAnimationFrame(() => {
+                // Alternatives found meanwhile push the hidden list down: put the row back.
+                const { button, top } = preview;
+                button.closest(".panel-body")?.scrollBy(0, topInList(button) - top);
+                button.focus({ preventScroll: true });
+              });
             }}
           />,
           preview.panel,
