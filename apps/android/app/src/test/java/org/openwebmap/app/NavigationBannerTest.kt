@@ -1,6 +1,5 @@
 package org.openwebmap.app
 
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -17,12 +16,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
 import androidx.compose.ui.test.ForcedSize
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.then
 import androidx.compose.ui.test.assertTextContains
@@ -72,7 +69,7 @@ import org.openwebmap.app.ui.NavigationOverlay
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.ui.PaneLayout
 import org.openwebmap.app.ui.chooseLayout
-import java.io.File
+import org.openwebmap.app.uitest.keepPicture
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -343,11 +340,7 @@ class NavigationBannerTest {
                 val button = bounds(tag)
                 assertTrue("$tag at $size: $button of $window", button.height >= 39 * dp && button.bottom <= window.bottom + 1)
             }
-            InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { dir ->
-                File(dir).mkdirs()
-                val image = compose.onNodeWithTag("window").captureToImage().asAndroidBitmap()
-                File(dir, "drive-$width-$fontScale.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            }
+            compose.onNodeWithTag("window").keepPicture("NavigationBannerTest/drive-$width-$fontScale")
         }
         checkWindow(673, 841, 1f)
         checkWindow(600, 380, 1f)

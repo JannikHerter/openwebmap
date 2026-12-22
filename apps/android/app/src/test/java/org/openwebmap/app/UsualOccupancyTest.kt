@@ -1,14 +1,11 @@
 package org.openwebmap.app
 
-import android.graphics.Bitmap
 import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -29,7 +26,7 @@ import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.ui.ParkingInfo
 import org.openwebmap.app.ui.PoolInfo
-import java.io.File
+import org.openwebmap.app.uitest.keepPicture
 import java.time.Instant
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -58,10 +55,7 @@ class UsualOccupancyTest {
         compose.onNodeWithText(context.getString(R.string.poolLevel, 2, 88)).assertExists()
         compose.onNodeWithTag("usualOccupancy").assertExists()
         compose.onNodeWithText(context.getString(R.string.parkingNowUsual, "88", "142")).assertExists()
-        val dir = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        val image = compose.onNodeWithTag("poolInfo").captureToImage().asAndroidBitmap()
-        File(dir).mkdirs()
-        File(dir, "pool-occupancy-test.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        compose.onNodeWithTag("poolInfo").keepPicture("UsualOccupancyTest/pool")
     }
 
     @Test

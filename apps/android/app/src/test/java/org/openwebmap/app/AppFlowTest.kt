@@ -119,6 +119,7 @@ import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.uitest.JvmComposeRule
+import org.openwebmap.app.uitest.PICTURES
 import org.robolectric.shadows.ShadowLog
 import java.io.File
 import kotlin.math.abs
@@ -141,8 +142,8 @@ open class AppFlowTest : AppTest() {
     // on the app's clock, like everything else: a test sees the same on a busy computer
     override val compute = Dispatchers.Main
 
-    // (in app/, Gradle's folder for the tests; the map is blank)
-    override val screens = File("build/outputs/ui-screens", javaClass.simpleName)
+    // (the map is blank)
+    override val screens = File(PICTURES, javaClass.simpleName)
 
     /** What the app's coroutines throw is only logged (OwmApp's `unexpected`): it fails the test. */
     @After
@@ -1585,11 +1586,7 @@ open class AppFlowTest : AppTest() {
         assertTrue("6.9583" in original && "\"use_tolls\":0.0" in original && "\"type\":2" in original)
         val refresh = compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute))
         refresh.assertIsDisplayed()
-        InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { dir ->
-            File(dir).mkdirs()
-            val panel = compose.onNodeWithTag("directionsPanel").captureToImage().asAndroidBitmap()
-            File(dir, "refresh-route.png").outputStream().use { panel.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        }
+        saveScreen("refresh-route")
 
         // Even a fix young enough to start a trip predates the tap. Wait for the next one.
         val phone = app.container.location as FakeLocation
@@ -2213,15 +2210,6 @@ open class AppFlowTest : AppTest() {
         tap("measureDone")
         waitForTag("placePanel")
         assertNull(vm.ui.value.measure)
-    }
-
-    @Test
-    fun terrainAnd3dOpenTheViewerWhileBrowsing() {
-        launch()
-        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
-        tap("layerTerrain")
-        tap("layer3d")
-        waitForTag("terrainViewer")
     }
 
     @Test

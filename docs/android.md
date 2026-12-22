@@ -749,6 +749,7 @@ leaves out:
   feature under a tap. To test what a tap on the map leads to, call the view model
   (`vm().onMapTapped(…)`).
 - **A real keyboard**, and touches that go through Android's input.
+- **A WebView** (the terrain viewer): on the JVM it opens and loads nothing.
 - **Android itself**: turning the phone, recreating the activity, and older versions (the JVM
   tests run on the newest one only, CI's phone has Android 11).
 - **Native routing** (`OfflineRoutingTest`, `PackedRoutingTest`).
@@ -764,8 +765,8 @@ Things to know when writing one:
   whatever blocks it (`Thread.sleep`, a `CountDownLatch`) stops the app. `runBlocking` in these
   tests is `AppTest`'s own, which keeps the app going.
 - **Exceptions the app only logs fail the test** (`nothingUnexpected`).
-- **Pictures.** `saveScreen("name")` writes the screen to `app/build/outputs/ui-screens/<class>/`,
-  with real fonts and colours and a blank map. In CI they are the `android-ui-screens` artifact
+- **Pictures.** `saveScreen("name")` (or `keepPicture`, for a part of the screen) writes to
+  `app/build/outputs/ui-screens/<class>/`, with real fonts and colours and a blank map. In CI they are the `android-ui-screens` artifact
   of the `CI` run: look there first for a changed layout. Pixels are drawn only for
   `captureToImage` (`uitest/ShadowScreen.kt`). The ripple of a click stays on the JVM and tints
   the colours of what was clicked.
@@ -782,7 +783,7 @@ devices in `app/build.gradle.kts`): a small phone on Android 11 and a small tabl
 (960 × 600 dp) on the target Android, with Google APIs images and software rendering. The
 workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
 phone on a pull request with the `ready-to-merge` label, both on main ([why](development.md#ci-runners)). To run both on a
-branch, for a change to a wide layout or outside `apps/android`, start it under Actions →
+branch, for a change to the map on a wide screen or outside `apps/android`, start it under Actions →
 Android UI tests. The same works locally, and can't reach a connected phone:
 
 ```bash
@@ -826,8 +827,11 @@ apps/android/scripts/connected-test.sh <serial> live   # against the local stack
 ```
 
 Never run `./gradlew connectedDebugAndroidTest` without `ANDROID_SERIAL`: it runs on every
-connected device, a personal phone included. On a foldable emulator, run the suite once per
-posture (`adb emu posture 1|2|3`: closed, half-opened, opened).
+connected device, a personal phone included.
+
+The JVM tests give the screen its fold themselves, so none reads a real hinge from Android
+(`MainActivity`). After a change there, open the app on a foldable emulator in each posture
+(`adb emu posture 1|2|3`: closed, half-opened, opened): the panel must stay clear of the hinge.
 
 Emulators without GPS (the Pixel Tablet profile has `hw.gps=no`) never get a position: the app
 then asks for a start. That is the behaviour of a Wi-Fi tablet, not a bug.

@@ -355,6 +355,16 @@ class AppDeviceTest : AppTest() {
         assertNull(app.container.live.state.value)
     }
 
+    /** The viewer is a WebView: on the JVM it opens, whatever is wrong with it. */
+    @Test
+    fun terrainAnd3dOpenTheViewerWhileBrowsing() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
+        tap("layerTerrain")
+        tap("layer3d")
+        waitForTag("terrainViewer")
+    }
+
     @Test
     fun satelliteTerrainOpensWithLiveElevationAndImageryCredits() {
         org.junit.Assume.assumeTrue(live)

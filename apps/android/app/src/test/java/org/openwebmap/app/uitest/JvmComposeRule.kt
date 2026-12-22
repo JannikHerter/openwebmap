@@ -42,8 +42,9 @@ class JvmComposeRule(private val rule: ComposeTestRule) : ComposeTestRule by rul
     override fun waitUntil(timeoutMillis: Long, condition: () -> Boolean) = waitUntil("", timeoutMillis, condition)
 
     /**
-     * The limit is of the app's time, and of real time too, for work on other threads (files,
-     * fonts): plenty, since it only matters to a test that fails.
+     * The limit is of the app's time. Work on other threads (files, fonts) takes real time instead
+     * and gets ten seconds of it. Past the limit the app's clock then all but stands still (about
+     * 1.5 s more in all): something that comes with a later retry of the app's is too late.
      */
     override fun waitUntil(conditionDescription: String, timeoutMillis: Long, condition: () -> Boolean) {
         val start = System.nanoTime()
@@ -59,7 +60,7 @@ class JvmComposeRule(private val rule: ComposeTestRule) : ComposeTestRule by rul
             // (before the app has a window, Compose would wait seconds for one)
             if (WindowInspector.getGlobalWindowViews().isNotEmpty()) rule.waitForIdle()
             // other threads' turn
-            Thread.sleep(1)
+            Thread.sleep(if (passed > timeoutMillis) 100 else 1)
         }
     }
 
