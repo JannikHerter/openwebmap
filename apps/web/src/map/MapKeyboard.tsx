@@ -34,12 +34,13 @@ const NOT_STREETS = /label|casing|shield|oneway|rail|ferry|runway|taxiway|platfo
  * The middle of the part of the map no panel covers: where Enter "clicks". None when panels
  * cover (almost) all of it: a click there would land on a spot nobody can see.
  */
-function visibleCentre(map: MapLibreMap): { x: number; y: number } | undefined {
+export function visibleCentre(map: MapLibreMap): { x: number; y: number } | undefined {
   const canvas = map.getCanvas();
   const rect = canvas.getBoundingClientRect();
   const pad = mapPadding(0);
   const left = Math.max(0, (pad.left ?? 0) - rect.left);
-  const top = Math.max(0, (pad.top ?? 0) - rect.top);
+  const bar = document.querySelector(".measure-bar")?.getBoundingClientRect();
+  const top = Math.max(0, Math.max(pad.top ?? 0, bar?.bottom ?? 0) - rect.top);
   const right = Math.max(0, pad.right ?? 0);
   let bottom = Math.max(0, pad.bottom ?? 0);
   // mapPadding keeps the sheet's usual height while a Trip tools card makes it taller for a
@@ -51,7 +52,7 @@ function visibleCentre(map: MapLibreMap): { x: number; y: number } | undefined {
   }
   const width = rect.width - left - right;
   const height = rect.height - top - bottom;
-  if (width < 80 || height < 80) return undefined;
+  if (width < 80 || height < (bar ? 44 : 80)) return undefined;
   const point = { x: left + width / 2, y: top + height / 2 };
   return inSight(map, point) ? point : undefined;
 }

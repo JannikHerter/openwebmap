@@ -109,6 +109,21 @@ fun formatDistance(meters: Double, locale: Locale, units: DistanceUnits = Distan
     return "${distance.number(locale)} ${distance.unit.symbol}"
 }
 
+/** The ruler keeps single metres or feet, so you can aim for a particular distance (web: formatMeasuredDistance). */
+fun formatMeasuredDistance(meters: Double, locale: Locale, units: DistanceUnits): String {
+    val miles = units == DistanceUnits.MILES
+    val small = (if (miles) meters / 0.3048 else meters).roundToInt()
+    val large = meters / (units.kmPerUnit * 1000)
+    val short = if (miles) large < 0.25 else small < 1000
+    if (short) return "$small ${if (miles) "ft" else "m"}"
+    val format = NumberFormat.getNumberInstance(locale).apply {
+        minimumFractionDigits = 3
+        maximumFractionDigits = 3
+    }
+    // Round the decimal as written, as on the web: 1000.5 m → 1.001 km.
+    return "${format.format(BigDecimal.valueOf(large).setScale(3, RoundingMode.HALF_UP))} ${units.symbol}"
+}
+
 fun formatDuration(seconds: Double, strings: AppStrings): String {
     val minutes = max(1, (seconds / 60).roundToInt())
     if (minutes < 60) return "$minutes ${strings.minAbbr}"

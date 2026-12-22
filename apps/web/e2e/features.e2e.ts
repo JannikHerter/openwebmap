@@ -1,5 +1,5 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
-import { expect, jumpTo, type Locator, type Page, test } from "./fixtures.ts";
+import { expect, jumpTo, type Locator, mapIdle, type Page, test } from "./fixtures.ts";
 
 const COLOGNE_DUESSELDORF =
   "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
@@ -242,6 +242,70 @@ test("place card: send to phone fits the whole QR code on a short screen", {
   await expect(close).toBeInViewport({ ratio: 1 });
   await close.click();
   await expect(dialog).toBeHidden();
+});
+
+// The rest of measuring is an app test (measure.app.test.ts): here a real drag, and the target in
+// the part of the map the panels leave free.
+test("dragging the map measures to the target", async ({ page, isMobile, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  await page.goto("/#map=14/50.9413/6.9583");
+  await mapIdle(page);
+  const canvas = page.locator(".maplibregl-canvas");
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("no map");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const menu = page.getByRole("button", { name: "Measure distance" });
+  const touch = isMobile ? await page.context().newCDPSession(page) : null;
+  const finger = (type: "touchStart" | "touchMove" | "touchEnd", dy = 0) =>
+    touch?.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ x, y: y + dy, id: 1 }],
+    });
+  await page.mouse.click(x, y, { button: "right" });
+  await menu.click();
+  const bar = page.getByRole("status", { name: "Measure distance" });
+  const total = bar.locator(".measure-total");
+  const add = bar.getByRole("button", { name: "Add point" });
+  await expect(total).toHaveText("0 m");
+  if (touch) {
+    // Sent together: a pause between them would be a long press.
+    await Promise.all([finger("touchStart"), finger("touchMove", -60)]);
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 60, { steps: 6 });
+  }
+  // Two readings before release, and still just the starting point.
+  await expect(page.locator(".measure-aim")).toBeVisible();
+  await expect(total).not.toHaveText("0 m");
+  const first = (await total.textContent()) ?? "";
+  if (touch) await finger("touchMove", -120);
+  else await page.mouse.move(x, y - 120, { steps: 6 });
+  await expect(total).not.toHaveText(first);
+  if (touch) {
+    await finger("touchEnd");
+    await touch.detach();
+  } else await page.mouse.up();
+  await mapIdle(page);
+  const covered = await page
+    .locator(".measure-aim circle")
+    .last()
+    .evaluate((dot) => {
+      const at = dot.getBoundingClientRect();
+      const top = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+      return top?.matches(".maplibregl-canvas") ? null : (top?.outerHTML ?? "off the screen");
+    });
+  expect(covered).toBeNull();
+  const preview = (await total.textContent()) ?? "";
+  if (!isMobile) {
+    await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    await mapIdle(page);
+    await expect(total).toHaveText(preview);
+  }
+  await add.click();
+  await expect(page.locator(".measure-aim")).toBeHidden();
+  await expect(total).toHaveText(preview);
 });
 
 test("bike route shows way types and surface with shares", { tag: "@desktop" }, async ({

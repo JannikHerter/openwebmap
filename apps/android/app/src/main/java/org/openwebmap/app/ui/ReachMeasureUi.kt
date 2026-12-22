@@ -1,10 +1,13 @@
 package org.openwebmap.app.ui
 
+import android.graphics.PointF
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -18,8 +21,18 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -27,10 +40,16 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.REACH_MINUTES
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.text.formatMeasuredDistance
+import org.openwebmap.app.map.MapController
 import java.util.Locale
 
 /** "Reachable in 15 min" around a place, by car, bike or on foot (web: reach/ReachPanel.tsx). */
@@ -93,30 +112,86 @@ fun ReachPanel(vm: AppViewModel, reach: ReachUi) {
     }
 }
 
-/** Distance measuring: points from taps on the map, a dashed line and its length (web: measure/MeasureTool.tsx). */
+/** Project just the provisional leg each frame, leaving the committed sketch in MapLibre. */
 @Composable
-fun MeasurePanel(vm: AppViewModel, points: List<org.openwebmap.app.core.geo.LngLat>) {
-    val locale = Locale.forLanguageTag(vm.strings.locale)
-    Column(Modifier.testTag("measurePanel")) {
-        PanelHeader(stringResource(R.string.measureDistance), onBack = { vm.back() })
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
-                Text(
-                    displayDistance(lineLength(points), locale),
-                    Modifier.testTag("measureTotal"),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    stringResource(if (points.size < 2) R.string.measureHint else R.string.measureMore),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+fun MeasureOverlay(controller: MapController, last: LngLat, target: MutableState<LngLat?>) {
+    var aim by remember(target) { mutableStateOf(Offset.Zero) }
+    var start by remember(target) { mutableStateOf(Offset.Zero) }
+    DisposableEffect(target) {
+        val map = controller.map
+        val from = LatLng(last.lat, last.lon)
+        fun update() {
+            // Zoom and rotation pivot around the padded centre, including the map buttons.
+            // Read the live projection here as the cached camera target can lag a drag.
+            val (left, top, right, bottom) = map.cameraPosition.padding ?: DoubleArray(4)
+            aim = Offset((map.width + left - right).toFloat() / 2, (map.height + top - bottom).toFloat() / 2)
+            val p = map.projection.toScreenLocation(from)
+            start = Offset(p.x, p.y)
+            target.value = controller.toLngLat(PointF(aim.x, aim.y))
+        }
+        // Opening the sheet also moves the camera. Only a gesture starts a preview.
+        val gesture = MapLibreMap.OnCameraMoveStartedListener { reason ->
+            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) update()
+        }
+        val moving = MapLibreMap.OnCameraMoveListener { if (target.value != null) update() }
+        val idle = MapLibreMap.OnCameraIdleListener { if (target.value != null) update() }
+        map.addOnCameraMoveStartedListener(gesture)
+        map.addOnCameraMoveListener(moving)
+        map.addOnCameraIdleListener(idle)
+        onDispose {
+            map.removeOnCameraMoveStartedListener(gesture)
+            map.removeOnCameraMoveListener(moving)
+            map.removeOnCameraIdleListener(idle)
+        }
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        if (target.value == null) return@Canvas
+        val ink = Color(0xff111827)
+        val radius = 10.dp.toPx()
+        val delta = start - aim
+        val length = delta.getDistance()
+        if (length > radius) {
+            val end = aim + delta * (radius / length)
+            drawLine(Color.White, start, end, 5.dp.toPx())
+            drawLine(ink, start, end, 2.dp.toPx())
+        }
+        drawCircle(Color.White, radius, aim, style = Stroke(5.dp.toPx()))
+        drawCircle(ink, radius, aim, style = Stroke(2.dp.toPx()))
+        drawCircle(Color.White, 3.dp.toPx(), aim)
+        drawCircle(ink, 1.5.dp.toPx(), aim)
+    }
+}
+
+@Composable
+fun MeasurePanel(vm: AppViewModel, points: List<LngLat>, target: State<LngLat?>) {
+    val committed = remember(points) { lineLength(points) }
+    val at = target.value
+    val metres = committed + (at?.let { distanceM(points.last(), it) } ?: 0.0)
+    Column(Modifier.verticalScroll(rememberScrollState()).testTag("measurePanel")) {
+        PanelHeader(stringResource(R.string.measureDistance), onBack = { vm.back() }) {
+            TextButton(onClick = { vm.back() }, Modifier.testTag("measureDone")) { Text(stringResource(R.string.done)) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                formatMeasuredDistance(metres, Locale.forLanguageTag(vm.strings.locale), LocalDistanceUnits.current),
+                Modifier.weight(1f).testTag("measureTotal").semantics { if (at == null) liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Button(onClick = { target.value?.let(vm::measureAdd) }, enabled = at != null, modifier = Modifier.testTag("measureAdd")) {
+                Text(stringResource(R.string.measureAdd))
             }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.measureHint),
+                Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
             TextButton(onClick = { vm.measureUndo() }, enabled = points.size > 1, modifier = Modifier.testTag("measureUndo")) {
                 Text(stringResource(R.string.undo))
             }
-            Button(onClick = { vm.back() }, Modifier.testTag("measureDone")) { Text(stringResource(R.string.done)) }
         }
     }
 }

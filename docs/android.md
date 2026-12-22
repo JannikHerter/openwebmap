@@ -438,7 +438,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   15, 30 or 60 minutes by car, bike or on foot, with the route options and, by car, live
   traffic); a pin's card also has "Directions from here" and "Measure distance" (what the web
   app's map menu offers at a spot: the phone's long press opens that pin's card). While
-  measuring every tap on the map is a point; a dashed line, its length, undo and done.
+  measuring, drag the map to preview the total distance to the target. "Add point" fixes
+  that point on the dashed line. Tapping the map adds a point directly. Undo removes the
+  last point and Done returns to the pin.
 - **Street photos** (Panoramax, through the places service; the web app's `street/`): the
   layers menu's "Street photos" draws blue lines where there are photos (from zoom 10, the
   photos as dots from 17; not offline), and every card has a "Street photos" chip. A tap on a

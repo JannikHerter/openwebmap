@@ -914,8 +914,8 @@
     <string name="junctionsFailed">The junction route could not be planned right now.</string>
     <string name="directionsFromHere">Directions from here</string>
     <string name="measureDistance">Measure distance</string>
-    <string name="measureHint">Tap the map to add points.</string>
-    <string name="measureMore">Tap to add more points.</string>
+    <string name="measureHint">Drag to preview the total, or tap the map to add a point.</string>
+    <string name="measureAdd">Add point</string>
     <string name="undo">Undo</string>
     <string name="done">Done</string>
     <string name="reachable">Reachable within</string>
