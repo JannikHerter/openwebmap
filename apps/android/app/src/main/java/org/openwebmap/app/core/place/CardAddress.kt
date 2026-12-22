@@ -25,7 +25,7 @@ private val POSTCODE = Regex("(^|,\\s*)([A-Z]{1,2}-)?\\d{4,5}(\\s?[A-Z]{2})?(?=[
  * phone) that the geocoder gave an address without a house number. A place saved before the
  * card kept the address's parts has none: its stored address stands.
  */
-private fun addressIsGuess(place: Place) = place.kind == "house" && place.addr != null && place.addr.housenumber == null
+internal fun addressIsGuess(place: Place) = place.kind == "house" && place.addr != null && place.addr.housenumber == null
 
 /**
  * The address the place card shows. In this order:
