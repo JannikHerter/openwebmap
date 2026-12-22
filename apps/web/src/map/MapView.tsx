@@ -17,6 +17,7 @@ import { pmtilesTile, prepareDirectory } from "./pmtiles.ts";
 import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
 import { retryBusyImagery } from "./retryImagery.ts";
 import { sharpenAtRest, syncPixelRatio } from "./software.ts";
+import { movedInitialView, startInitialTiles, stopInitialTiles } from "./startup.ts";
 import {
   BASEMAP_PATH,
   BASEMAP_SOURCE,
@@ -209,6 +210,11 @@ export function prepareView(center: [number, number], zoom: number) {
 
 /** Start the index download from the entry point, after the app modules have loaded. */
 export function prepareInitialView() {
+  // Only a plain map opens straight at this camera. A shared place or trip can
+  // move it, and the globe and terrain can cover different tiles.
+  const { globe, terrain, base } = readMapLayers();
+  if (!globe && !terrain && base === "map") startInitialTiles(INITIAL_VIEW);
+  else stopInitialTiles();
   prepareView(INITIAL_VIEW.center, INITIAL_VIEW.zoom);
 }
 
@@ -430,6 +436,8 @@ export function MapView({ children }: { children?: ReactNode }) {
       return;
     }
     const instance = started;
+    instance.once("movestart", movedInitialView);
+    instance.once("idle", stopInitialTiles);
     currentInstance = instance;
     addWithoutValidation(instance);
     // the basemap not loading (server down, offline without a saved area) shouldn't look like
