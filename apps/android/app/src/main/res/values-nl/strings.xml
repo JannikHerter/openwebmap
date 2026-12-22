@@ -236,6 +236,7 @@
     <string name="busBay">Perron %1$s</string>
     <string name="busBayChanged">Perron %1$s (gewijzigd)</string>
     <string name="readMoreAt">Meer op %1$s</string>
+    <string name="downloadedCopy">Gedownloade kopie</string>
     <string name="recent">Recent</string>
     <string name="recentCleared">Recente plaatsen gewist</string>
     <string name="recenter">Centreren</string>

@@ -54,6 +54,7 @@ import org.openwebmap.app.core.api.DepartureBoard
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.Found
 import org.openwebmap.app.core.api.Inside
+import org.openwebmap.app.core.api.PlaceDescription
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.isVenue
@@ -727,7 +728,9 @@ data class PlaceExtras(
     val id: String? = null,
     /** The server that supplied this card's signed image paths. */
     val server: String = "",
-    val media: PlaceMedia? = null,
+    val onlineMedia: PlaceMedia? = null,
+    /** A downloaded excerpt, kept separate from the places service's answer. */
+    val downloaded: PlaceDescription? = null,
     val forecast: Forecast? = null,
     /** Official weather warnings at the place. */
     val warnings: List<WeatherWarning> = emptyList(),
@@ -742,7 +745,9 @@ data class PlaceExtras(
     val departuresStale: Boolean = false,
     /** The shops and services inside a venue ("At this place"); null: none, or not a venue. */
     val inside: Inside? = null,
-)
+) {
+    val media = if (downloaded == null) onlineMedia else (onlineMedia ?: PlaceMedia()).copy(description = downloaded)
+}
 
 /** Where "floor plan" shows a venue: past the indoor maps' first zoom (MapController's INDOOR_MIN_ZOOM). */
 private const val INDOOR_FLOOR_ZOOM = 17.5
@@ -756,6 +761,9 @@ private const val OFFER_MIN_ZOOM = 9.0
 
 /** How long a card without tags waits for them before it asks for photos (web: PlaceMedia.tsx). */
 private const val PROVISIONAL_WAIT_MS = 400L
+
+/** Give fast answers (including a first photo) a chance to avoid a disk read. */
+private const val DESCRIPTION_WAIT_MS = 280L
 
 /** A saved place removed, or the recent places cleared: what "Undo" puts back. */
 data class Removal(val name: String?, val saved: SavedPlace? = null, val index: Int = 0, val recent: List<Place>? = null)
@@ -1531,11 +1539,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    /** A place card's description from the downloaded regions (no photos offline). */
-    private suspend fun offlineMedia(place: Place): PlaceMedia? = withContext(Dispatchers.IO) {
-        runCatching { c.offlineSearch.description(place, c.strings.language) }.getOrNull()?.let { PlaceMedia(description = it) }
-    }
-
     /** Search failed and no downloaded region can search: the way to one is Offline maps. */
     private fun searchNeedsRegion(): Boolean = c.offlineSearch.available().isEmpty()
 
@@ -1632,25 +1635,71 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         placePoint = null
     }
 
+    private data class CardReply(val media: PlaceMedia?, val partial: Boolean = false)
+
     // A resolved label can start this on the index worker before Main has opened
     // its card. If both answers arrive in the meantime, only show the full one.
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private fun CoroutineScope.placeMedia(place: Place, server: String): ReceiveChannel<PlaceMedia> =
+    private fun CoroutineScope.placeMedia(place: Place, server: String): ReceiveChannel<CardReply> =
         produce(capacity = Channel.CONFLATED) {
+            var first: PlaceMedia? = null
             val media = c.computeForServer(server) {
                 // A search answered on the phone uses the region's Wikipedia text directly.
-                if (c.offlineActive || c.searchHttp.answersOnPhone()) offlineMedia(place)
-                else c.placeInfo.media(place, server) { trySend(it) } ?: offlineMedia(place)
+                if (c.offlineActive || c.searchHttp.answersOnPhone()) null
+                else c.placeInfo.media(place, server) {
+                    first = it
+                    trySend(CardReply(it, partial = true))
+                }
             }
-            if (media != null) send(media)
+            // When the follow-up and its retry fail, media() returns the partial answer
+            // itself. That isn't a full answer, and the card already shows it.
+            if (media == null || media !== first) send(CardReply(media))
         }
+
+    // Both writers resume on Main. A reply can cancel even a slow SQLite read
+    // without waiting for it, and that read can never replace a server answer.
+    private suspend fun CoroutineScope.showCardMedia(
+        place: Place, server: String, replies: ReceiveChannel<CardReply>, put: ((PlaceExtras) -> PlaceExtras) -> Unit,
+    ) {
+        val language = strings.language
+        val canPreview = place.osmId != null && ("wikipedia" in place.tags || "wikidata" in place.tags) &&
+            offlineRegions.value.any { it.searchReadable && it.contains(place.lngLat) }
+        val preview = if (canPreview) launch {
+            delay(DESCRIPTION_WAIT_MS)
+            val (region, text) = withContext(Dispatchers.IO) { c.offlineSearch.preview(place, language) } ?: return@launch
+            if (server != c.settings.serverUrl || language != strings.language) return@launch
+            put { it.copy(downloaded = text) }
+            // Deleting the region takes its text away. An update of it, or of another, doesn't.
+            offlineRegions.first { all -> all.none { it.id == region.id } }
+            put { it.copy(downloaded = null) }
+        } else null
+        replies.consumeEach { (media, partial) ->
+            if (!isActive || server != c.settings.serverUrl) return@consumeEach
+            val sameLanguage = language == strings.language
+            if (media != null) {
+                // Only a full answer says that there is no article. Until then (a first photo,
+                // a source that didn't answer) the text someone may be reading stays.
+                val open = sameLanguage && media.description == null && (partial || media.incomplete)
+                if (!open) preview?.cancel()
+                put { it.copy(onlineMedia = media, downloaded = it.downloaded.takeIf { open }) }
+            } else if (!sameLanguage || _ui.value.placeExtras.downloaded == null) {
+                // Offline, a phone search or a failed request: allow the usual wider
+                // lookup and another language if there's no text in the UI language.
+                preview?.cancel()
+                val text = withContext(Dispatchers.IO) {
+                    runCatching { c.offlineSearch.description(place, strings.language) }.getOrNull()
+                }
+                if (server == c.settings.serverUrl) put { it.copy(downloaded = text) }
+            }
+        }
+    }
 
     /**
      * Photos, a description and the weather of a place card, each when it arrives. When a
      * label resolves, keep answers and in-flight requests whose coordinates still match.
      * Forecasts and warnings share a precision, air quality uses a finer one.
      */
-    private fun loadPlaceExtras(place: Place, resolvedFrom: Place? = null, pendingMedia: ReceiveChannel<PlaceMedia>? = null) {
+    private fun loadPlaceExtras(place: Place, resolvedFrom: Place? = null, pendingMedia: ReceiveChannel<CardReply>? = null) {
         val previous = _ui.value.placeExtras
         val server = c.settings.serverUrl
         // Label ids round to five decimals. Two taps with the same id can
@@ -1702,9 +1751,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // The first one would cost the service a search that is thrown away (web:
                     // PlaceMedia.tsx); this job is cancelled when they come
                     if (place.tags.isEmpty() && (place.id.startsWith("poi:") || place.id.startsWith("label:"))) delay(PROVISIONAL_WAIT_MS)
-                    (pendingMedia ?: placeMedia(place, server)).consumeEach { media ->
-                        if (isActive && server == c.settings.serverUrl) put { it.copy(media = media) }
-                    }
+                    showCardMedia(place, server, pendingMedia ?: placeMedia(place, server), ::put)
                 }
             }
             if (reviewable(place) && !c.offlineActive) launch {
