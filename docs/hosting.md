@@ -534,8 +534,8 @@ after 2 min; no manual step (Docker and the containers start by themselves:
 Our own services and the web app reach the box as **images that CI built**, not as builds
 on the box (which would compile Rust and bundle the app next to the running services).
 
-- **What CI does** (`.github/workflows/ci.yml`, job `publish-images`): for every commit on main that
-  passed the checks, `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
+- **What CI does** (`.github/workflows/ci.yml`, job `publish-images`): for each commit on main that
+  passed the checks (merges in quick succession: only the newest, [development.md](development.md#ci-runners)), `scripts/ci/build-images.sh` builds `geocoder`, `traffic`, `places`,
   `transit`, `valhalla` (the upstream image with jemalloc, [Valhalla
   memory](#valhalla-memory)) and `gateway` (Caddy with the Caddyfile and the built web app
   in it), the gateway image is checked with `scripts/ci/smoke-gateway.sh`, and all six are
@@ -567,7 +567,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   ```
 
   (Without `compose.tls.yml` where a CDN or proxy in front does TLS.) `pull` fails if CI
-  hasn't pushed that commit yet; `--no-build` keeps a missing image from being built here
+  hasn't pushed that commit yet, or never will because a newer merge took its run's place: `git
+  pull` again and wait for the newest commit's run; `--no-build` keeps a missing image from being built here
   instead. The box then needs Docker and the checkout, but no Node, pnpm or Rust. Every
   service whose image changed is recreated; since PR #155 that includes Valhalla (our
   image with jemalloc), which answers again ~2 s after its start (the tiles stay in the

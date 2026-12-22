@@ -75,6 +75,7 @@ class FakeHttp(private val context: Context) : Http {
     }
 
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse {
+        if (path == "/api/search/reverse" && query.none { it.first == "osm_tag" }) reverseAsked += query.toMap()
         // (when it is sent, as a server would see it: one cancelled during the latency too)
         if (path.startsWith("/api/traffic/v1/")) query.firstOrNull { it.first == "bbox" }?.let { trafficBoxes += it.second }
         when (path) {
@@ -176,6 +177,11 @@ class FakeHttp(private val context: Context) : Http {
             // prices for the same Total (the example in MTS-K's structure, marked as such)
             path == "/api/places/v1/fuel" ->
                 """{"stations":[{"id":"mtsk:0e2a1c3b-0000-4000-8000-000000000009","name":"TotalEnergies Köln","brand":"TotalEnergies","address":"Luxemburger Str. 1, 50674 Köln","lngLat":[6.96215,50.93139],"prices":{"e5":1.789,"e10":1.729,"diesel":1.659},"source":"example"}],"max":[]}"""
+            // Munich, then the same area widened one cell to the east.
+            path == "/tiles/offline/corridor/h1xa.json" ->
+                """{"built":"20499b179c1f53b7","bbox":[11.5,48,11.75,48.25],"cells":1,"mapBytes":11263549,"routingBytes":114493440,"routingGzBytes":45116701}"""
+            path == "/tiles/offline/corridor/h1xa-h1xb.json" ->
+                """{"built":"20499b179c1f53b7","bbox":[11.5,48,12,48.25],"cells":2,"mapBytes":15872957,"routingBytes":124753920,"routingGzBytes":49263887}"""
             path == "/tiles/offline/regions.json" ->
                 """{"regions":[
                     {"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":11884984,"routingBytes":241356800,"built":"20261128T130623Z"},
@@ -188,6 +194,7 @@ class FakeHttp(private val context: Context) : Http {
 
     /** The parameters of each nearby lookup (a category list) asked for, in order. */
     val nearbyAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
+    val reverseAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
 
     /** The parameters of each search asked for, in order. */
     val searchAsked = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()

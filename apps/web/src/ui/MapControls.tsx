@@ -1,15 +1,18 @@
 import type * as maplibregl from "maplibre-gl";
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { formatDistance } from "../lib/format.ts";
+import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
 import { GUIDANCE_MAX_ACCURACY_M } from "../nav/gps.ts";
-import { notePosition } from "../search/pivot.ts";
+import { lastPosition, notePosition } from "../search/pivot.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
+import { LocationDialog } from "./LocationDialog.tsx";
 import { mapPadding } from "./layout.ts";
 
 /**
@@ -17,12 +20,16 @@ import { mapPadding } from "./layout.ts";
  * 60° it loads about three times the tiles and draw calls and misses 60 frames/s on a mid-range GPU.
  */
 const VIEW_3D_PITCH = 61;
+/** An older position isn't offered for sharing (the Android app has the same limit). */
+const FIX_MAX_AGE_MS = 60_000;
 
 export function MapControls() {
   const map = useMap();
-  const { trafficVisible, view } = useAppState();
+  const { trafficVisible, view, measure, picking } = useAppState();
   const navigating = view === "navigating";
   const [accuracy, setAccuracy] = useState<number>();
+  const [dot, setDot] = useState<HTMLElement | null>(null);
+  const [snapshot, setSnapshot] = useState<LngLat | "locating" | "stale">();
   const dispatch = useDispatch();
   const geolocate = useRef<maplibregl.GeolocateControl | null>(null);
   const [tilted, setTilted] = useState(false);
@@ -82,6 +89,7 @@ export function MapControls() {
     control.on("geolocate", ({ coords, timestamp }) => {
       notePosition([coords.longitude, coords.latitude], timestamp);
       setAccuracy(coords.accuracy);
+      setDot(map.getContainer().querySelector(".maplibregl-user-location-dot"));
     });
     control.on("outofmaxbounds", () => setAccuracy(undefined));
     control.on("error", (error) => {
@@ -91,12 +99,49 @@ export function MapControls() {
     return () => {
       map.removeControl(control);
       geolocate.current = null;
+      setDot(null);
+      setSnapshot(undefined);
       setAccuracy(undefined);
     };
   }, [map, navigating]);
 
+  /** The fix at the tap, at most a minute old. */
+  function inspectPosition() {
+    const fix = lastPosition();
+    if (fix && Date.now() - fix.at <= FIX_MAX_AGE_MS) {
+      setSnapshot(fix.lngLat);
+      return;
+    }
+    // Browsers may send no position while the device doesn't move (nav/gps.ts): ask for one.
+    setSnapshot("locating");
+    // A dialog closed in the meantime stays closed.
+    const settle = (at: LngLat | "stale") => setSnapshot((now) => (now === "locating" ? at : now));
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => settle([coords.longitude, coords.latitude]),
+      () => settle("stale"),
+      { enableHighAccuracy: true, maximumAge: FIX_MAX_AGE_MS, timeout: 10_000 },
+    );
+  }
+
   return (
     <div className={`map-controls${layersOpen ? " layers-open" : ""}`}>
+      {dot && accuracy !== undefined && !measure && picking === undefined && view !== "addPlace"
+        ? createPortal(
+            <button
+              type="button"
+              className="location-dot-button"
+              aria-label={t("myLocation")}
+              aria-haspopup="dialog"
+              onClick={(event) => {
+                // Consume the tap before MapLibre picks a label or drops a pin underneath.
+                event.stopPropagation();
+                inspectPosition();
+              }}
+            />,
+            dot,
+          )
+        : null}
+      {snapshot ? <LocationDialog at={snapshot} onClose={() => setSnapshot(undefined)} /> : null}
       {layersOpen ? (
         <LayersPanel onClose={closeLayers} tilted={tilted} onToggle3d={toggle3d} />
       ) : null}
