@@ -3,7 +3,7 @@
 # it as the pre-release `maplibre-<version>`, whose version is a hash of them. A version that is
 # published already isn't built again.
 #
-# Compiling everything takes about half an hour, so each release also carries the compiled files
+# Compiling everything takes 30 to 55 minutes, so each release also carries the compiled files
 # (ccache.tar), and a build takes over those that its patches don't change. They only save time:
 # without them the same library comes out. Not in GitHub's Actions cache: that one is full, and a
 # branch doesn't see another's.
