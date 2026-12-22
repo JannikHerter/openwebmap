@@ -35,6 +35,33 @@ describe("reducer", () => {
     }
   });
 
+  it("dismissing a pending town label brings back what it covered, trip included", () => {
+    const trip = {
+      ...initialState,
+      view: "directions" as const,
+      waypoints: [place(6), place(8)],
+      categories: ["cafe" as const],
+    };
+    const card = reducer(trip, { type: "showPlace", place: place(7), fromAlongRoute: true });
+    const list = { ...trip, view: "category" as const };
+    for (const before of [card, list]) {
+      const pending = reducer(before, { type: "showLabel", label: place(9) });
+      expect(pending.place).toBeUndefined();
+      expect(reducer(pending, { type: "closePlace" })).toEqual(before);
+      // a second label tapped while the first is pending covers the same page
+      const second = reducer(pending, { type: "showLabel", label: place(10) });
+      expect(reducer(second, { type: "closePlace" })).toEqual(before);
+    }
+    // changes made meanwhile stay
+    const pending = reducer(card, { type: "showLabel", label: place(9) });
+    const hidden = reducer(pending, { type: "setTrafficVisible", visible: false });
+    expect(reducer(hidden, { type: "closePlace" })).toEqual({ ...card, trafficVisible: false });
+    // the found town leaves nothing of the preview behind
+    const found = reducer(pending, { type: "showPlace", place: place(9) });
+    expect(found).not.toHaveProperty("pendingLabel");
+    expect(found).not.toHaveProperty("underLabel");
+  });
+
   it("directions to a pin discard an unfinished navigation link search", () => {
     const pending = reducer(initialState, {
       type: "openNavigation",
@@ -589,8 +616,24 @@ describe("isLoop", () => {
 });
 
 describe("routes and their extras", () => {
-  const route = (id: string, timeS: number) =>
-    ({ id, timeS, lengthM: 1000, shape: [], maneuvers: [], via: [] }) as never;
+  const route = (id: string, timeS: number, lengthM = 1000) =>
+    ({ id, timeS, lengthM, shape: [], maneuvers: [], via: [] }) as never;
+
+  it("selects the quickest car route even when it arrives later, until the driver chooses", () => {
+    const state = { ...initialState, view: "directions", mode: "auto" } as const;
+    const first = route("r0", 660, 12000);
+    const routes = [first, route("r1", 600, 11000), route("r2", 600, 10000)];
+    const loaded = reducer(state, { type: "routesLoaded", routes });
+    expect(loaded.selectedRoute).toBe(2);
+    const single = reducer(state, { type: "routesLoaded", routes: [first] });
+    const more = reducer(single, { type: "routesEnriched", routes });
+    expect(more.selectedRoute).toBe(2);
+    const picked = reducer(more, { type: "selectRoute", index: 0 });
+    expect(reducer(picked, { type: "routesEnriched", routes }).selectedRoute).toBe(0);
+    expect(
+      reducer({ ...state, mode: "bicycle" }, { type: "routesLoaded", routes }).selectedRoute,
+    ).toBe(0);
+  });
 
   it("keeps the selected route until the travel mode actually changes", () => {
     const loaded = reducer(
@@ -663,6 +706,13 @@ describe("driving a trip planned for later", () => {
     const driving = reducer(planned, { type: "startNavigation" });
     expect(driving.transitTime.time).toBeUndefined();
     expect(reducer(driving, { type: "stopNavigation" }).transitTime).toEqual(later);
+    // Browser Back can leave navigation without Stop. A pin opened next still leaves now.
+    const home = reducer(driving, { type: "restore", snapshot: snapshotOf(initialState) });
+    const pin = reducer(home, {
+      type: "openPinnedRoute",
+      snapshot: snapshotOf({ ...planned, transitTime: initialState.transitTime }),
+    });
+    expect(snapshotOf(pin).transitTime?.time).toBeUndefined();
   });
 });
 

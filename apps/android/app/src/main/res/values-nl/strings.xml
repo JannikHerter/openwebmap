@@ -41,6 +41,8 @@
     <string name="aboutOvertureTitle">Plaatsen die nog niet in OpenStreetMap staan</string>
     <string name="aboutOvertureIntro">Waar OpenStreetMap een winkel, praktijk of kantoor nog niet heeft, toont OpenWebMap de plaats uit Overture Maps. Die selectie, zonder de plaatsen die OpenStreetMap al heeft, valt onder de ODbL.</string>
     <string name="aboutOvertureNotice">Kennisgeving van Foursquare</string>
+    <string name="aboutChurchesTitle">Namen van kerken</string>
+    <string name="aboutChurchesIntro">Waar OpenStreetMap een kerk of kapel zonder naam heeft, toont OpenWebMap de naam uit Wikidata of een officiële monumentenlijst, ingekort tot de naam van het gebouw. De gekoppelde namen vallen onder de ODbL.</string>
     <string name="addStop">Tussenstop toevoegen</string>
     <string name="arriveAtStop">Aankomst bij tussenstop %1$s</string>
     <string name="arriveBy">Aankomst voor %1$s</string>
@@ -91,6 +93,7 @@
     <string name="departAt">Vertrek %1$s</string>
     <string name="departLabel">Vertrek om…</string>
     <string name="departures">Vertrektijden</string>
+    <string name="journeyTimes">Hele reis · %1$s</string>
     <string name="departuresStale">Kon niet worden bijgewerkt: tijden kunnen gewijzigd zijn.</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
@@ -103,6 +106,7 @@
     <string name="fasterRoute">Snellere route gevonden: %1$s min sneller</string>
     <string name="fasterRouteSpoken">Verkeer verderop. Nieuwe route, %1$s minuten sneller.</string>
     <string name="fastest">Snelste</string>
+    <string name="shortest">Kortste</string>
     <string name="followingLocation">Volgt uw locatie</string>
     <string name="forecast">Weer</string>
     <string name="forecastSource">Verwachting: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
@@ -192,6 +196,9 @@
     <string name="offlineMaps">Offline-kaarten</string>
     <string name="offlineMapsHint">Regio\'s op dit toestel, voor als er geen verbinding is</string>
     <string name="offlineMode">Offline-modus</string>
+    <string name="offlineWifiOnly">Regio\'s alleen via wifi downloaden</string>
+    <string name="offlineWifiHint">Gebruik alleen wifi zonder datalimiet. Zet dit uit om ook mobiele data en wifi met een datalimiet toe te staan.</string>
+    <string name="offlineWifiRequired">Download gestopt. Gebruik wifi zonder datalimiet of zet ‘Alleen via wifi’ uit.</string>
     <string name="offlineModeOff">Offline-modus is uit</string>
     <string name="offlineModeHint">Kaarten en routes van dit toestel, ook met verbinding. Ritten buiten zijn regio\'s vraagt de app nog bij je server aan.</string>
     <string name="offlineNoMapHere">Offline: voor dit deel van de kaart is geen regio gedownload.</string>
@@ -212,6 +219,11 @@
     <string name="routeAreaDelete">Gebied rond een route verwijderen</string>
     <string name="openingHours">Openingstijden</string>
     <string name="openNow">Nu geopend</string>
+    <string name="openAt">Open om…</string>
+    <string name="openAtTime">Open %1$s %2$s</string>
+    <string name="openAtHint">Kies een dag en de plaatselijke tijd. Je ziet alleen plekken met overeenkomende openingstijden.</string>
+    <string name="clearHours">Tijdfilter wissen</string>
+    <string name="noKnownOpen">Er zijn geen passende plekken bekend die dan open zijn.</string>
     <string name="opensAt">opent om %1$s</string>
     <string name="options">Opties</string>
     <string name="optionsOn">%1$s actief</string>
@@ -266,6 +278,7 @@
     <string name="serverSaved">Server opgeslagen.</string>
     <string name="settings">Instellingen</string>
     <string name="share">Delen</string>
+    <string name="navigationNorthUp">Noorden altijd boven</string>
     <string name="simulation">Gesimuleerde rit</string>
     <string name="simulationHint">De navigatie rijdt de route vanzelf, zonder gps: om het aan je bureau uit te proberen.</string>
     <string name="skyClear">helder</string>
@@ -363,6 +376,7 @@
     <string name="walk">Lopen</string>
     <string name="walkFor">%1$s lopen</string>
     <string name="driveTo">%1$s rijden naar %2$s</string>
+    <string name="nearbyStationExit">Uitgang in de buurt · %1$s</string>
     <string name="walkHasSteps">Deze looproute heeft trappen of een roltrap.</string>
     <string name="walkOnly">Helemaal lopen: %1$s</string>
     <string name="walkStepsUnchecked">Of deze looproute drempelvrij is, kon niet worden gecontroleerd.</string>
@@ -409,6 +423,7 @@
     <string name="search">Zoeken</string>
     <string name="lanes">Rijstroken</string>
     <string name="alongRoute">Langs de route</string>
+    <string name="searchAlongDrive">Zoeken langs de route</string>
     <string name="searchingAlong">Zoeken langs de route…</string>
     <string name="nothingAlong">Niets gevonden vlak bij deze route.</string>
     <string name="alongAt">na %1$s</string>
@@ -548,6 +563,10 @@
     <string name="chargingAdHoc">Zonder abonnement</string>
     <string name="chargingPerSession">%1$s per laadsessie</string>
     <string name="chargingChecked">opgehaald %1$s</string>
+    <string name="poolBusyness">Drukte in het zwembad</string>
+    <string name="poolLevel">Niveau %1$d van 4 · Sensortelling %2$d</string>
+    <string name="poolUsual">Gebruikelijk aantal per uur</string>
+    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Sensoren kunnen mensen meermaals tellen, ook buiten de openbare zwemtijden.</string>
     <string name="parkingLive">Vrije plekken nu</string>
     <string name="parkingFreeOneOf">1 van %1$s plekken vrij</string>
     <string name="parkingFreeOf">%1$s van %2$s plekken vrij</string>
@@ -659,9 +678,12 @@
     <string name="showFewer">Minder tonen</string>
     <string name="floorUnknown">Verdieping onbekend</string>
     <string name="floorPlan">Plattegrond</string>
+    <string name="placeTime">Reistijd vanaf mijn locatie</string>
     <string name="travelGuide">Reisgids</string>
     <string name="sourceInLanguage">%1$s (in het %2$s)</string>
     <string name="reviews">Beoordelingen</string>
+    <string name="searchReviews">Beoordelingen doorzoeken (%1$d)</string>
+    <string name="noMatchingReviews">Geen overeenkomende beoordelingen.</string>
     <string name="writeReview">Beoordeling schrijven</string>
     <string name="reviewThanks">Bedankt – je beoordeling is gepubliceerd.</string>
     <string name="reviewModified">Aangepast voor weergave</string>
@@ -724,6 +746,14 @@
     <string name="editOsm">Verbeter deze plek op OpenStreetMap</string>
     <string name="addPhoto">Foto toevoegen op MapComplete</string>
     <string name="features">Kenmerken</string>
+    <string name="accessibility">Toegankelijkheid</string>
+    <string name="wheelchairYes">Rolstoeltoegankelijk</string>
+    <string name="wheelchairLimited">Beperkt rolstoeltoegankelijk</string>
+    <string name="wheelchairNo">Niet rolstoeltoegankelijk</string>
+    <string name="toiletAccessYes">Rolstoeltoegankelijk toilet</string>
+    <string name="toiletAccessLimited">Toilet beperkt rolstoeltoegankelijk</string>
+    <string name="toiletAccessNo">Geen rolstoeltoegankelijk toilet</string>
+    <string name="accessibleToiletAt">Rolstoeltoegankelijk toilet bij %1$s</string>
     <string name="reportPlaceholder">bijv. ‘Het café is in 2026 gesloten’ of ‘Het pad loopt door tot de rivier’</string>
     <string name="surfacePaved">Verhard</string>
     <string name="surfaceCompacted">Grind / halfverhard</string>
@@ -747,6 +777,8 @@
     <string name="lezCheckVehicle">controleer of je voertuig erin mag</string>
     <string name="lezInfo">Regels</string>
     <string name="exportRouteGpx">GPX-bestand</string>
+    <string name="pinRoute">Route toevoegen aan startscherm</string>
+    <string name="pinRouteFailed">Snelkoppeling niet beschikbaar.</string>
     <string name="tripTools">Routehulpmiddelen</string>
     <string name="roundTrip">Rondrit</string>
     <string name="roundTripLength">Lengte van de rondrit</string>

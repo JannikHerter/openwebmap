@@ -34,6 +34,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.openwebmap.app.core.api.ChargeLocation
+import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.ChargingStop
 import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.HttpResponse
@@ -957,6 +958,30 @@ class NavigationSessionTest {
     }
 
     // ---- a stop added on the way (search along the route) ----
+
+    @Test
+    fun `a phone preview compares the remaining drive and only changes guidance on confirmation while stopped`() = navTest {
+        session.start(route, trip, RouteOptions())
+        settle()
+        val here = fix(onRoute(2_000.0))
+        val found = AlongPlace(Place("N9", "Aral", onRoute(5_000.0)), 5_000.0, 0.0)
+        session.onFix(here.copy(speedMps = null))
+        assertFalse(state.canSearchStops)
+        session.onFix(here.copy(speedMps = 0.0))
+        val before = state
+        val time = state.progress!!.remainingS + 300
+        http.on("/api/route/route") { ok(withTripTime(fixture("route/koeln-car-stop.json"), time)) }
+        val plan = checkNotNull(session.previewStop(found, route))
+        assertEquals(300.0, plan.addedS, 0.01)
+        assertSame(before, state)
+        session.onFix(here)
+        assertFalse(session.acceptStop(plan))
+        assertSame(route, state.route)
+        session.onFix(here.copy(speedMps = 0.0))
+        assertTrue(session.acceptStop(checkNotNull(session.previewStop(found, route))))
+        assertEquals(listOf(found.place, goal), state.waypoints.drop(1))
+        assertFalse(session.acceptStop(plan))
+    }
 
     @Test
     fun `a stop added on the way comes before the destination, asked from the car in its direction`() = navTest {

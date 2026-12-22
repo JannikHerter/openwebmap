@@ -1,7 +1,7 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { bearingDeg, type LngLat, lineLength } from "../lib/geo.ts";
-import { savesData, slowConnection, withTimeout } from "../lib/http.ts";
+import { bearingDeg, distanceM, type LngLat, lineLength } from "../lib/geo.ts";
+import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
@@ -10,6 +10,7 @@ import { type ExcludedSpot, exclusionSpots, pickAlternatives, reweighed } from "
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
 import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
+import { MISSED_STOP_M } from "./routeDetails.ts";
 import { SharedSearch } from "./sharedSearch.ts";
 
 /** Modes Valhalla routes (street network). */
@@ -523,6 +524,18 @@ function clamp(value: number, min: number, max: number): number {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
 }
 
+/**
+ * From this far on (straight line) a bike or walking search can take seconds: Valhalla has no
+ * road hierarchy for either, so the work grows with the area. Measured for 35 / 70 / 150 km by
+ * bike: 0.4 / 1.6 / 5 s on a desktop, about twice that on openwebmap.org.
+ */
+const LONG_SEARCH_M = 40_000;
+
+/** Whether the router can take seconds for this trip (never by car). */
+export function isLongSearch(mode: StreetMode, waypoints: LngLat[]): boolean {
+  return mode !== "auto" && lineLength(waypoints) > LONG_SEARCH_M;
+}
+
 const MAX_TRACK_POINTS = 1500;
 /** Valhalla's default limit is 50; a planned trip rarely meets more than a few closures. */
 const MAX_EXCLUDED = 20;
@@ -562,12 +575,30 @@ function dateTime(when: TransitTime | undefined) {
   return { type: when.arriveBy ? 2 : 1, value: valhallaDateTime(when.time) };
 }
 
+/**
+ * From this far on (straight line) a bike or walking search can need longer than the usual
+ * deadline: Valhalla has no road hierarchy for either, so the work grows with the area. One
+ * ride at a time on openwebmap.org (2026-12-21): 3 s for 130 km, 7 to 13 s for 150 to 255 km,
+ * 13 to 16 s for 294 km (the router's limit is 300 km), and longer while others search. The
+ * usual deadline ended those rides with "Try again", or left the Bike tab without its time.
+ */
+const SLOW_SEARCH_M = 100_000;
+/** The longest ride took 16 s alone: nearly three times that. */
+const SLOW_SEARCH_TIMEOUT_MS = 45_000;
+
+/** How long the router may take for a route: longer for a far ride or walk, never by car. */
+export function routeTimeoutMs(mode: StreetMode, waypoints: LngLat[]): number {
+  return mode !== "auto" && lineLength(waypoints) > SLOW_SEARCH_M
+    ? SLOW_SEARCH_TIMEOUT_MS
+    : REQUEST_TIMEOUT_MS;
+}
+
 async function request(
   waypoints: LngLat[],
   mode: StreetMode,
   options: RouteOptions,
   live: boolean,
-  detail: "summary" | "single" | "alternates",
+  detail: "summary" | "single" | "alternates" | "place",
   signal?: AbortSignal,
   when?: TransitTime,
   exclude: ExcludedSpot[] = [],
@@ -585,6 +616,8 @@ async function request(
     elevation?: boolean;
     nearby?: number[] | undefined;
     throughClosures?: boolean;
+    /** Nobody is waiting for it: a long search (`isLongSearch`) leaves the router to others. */
+    speculative?: boolean;
   } = {},
 ): Promise<ValhallaResponse> {
   const costing = costingFor(mode, options);
@@ -609,7 +642,10 @@ async function request(
     costing_options: costingOpts,
     directions_options: { units: "kilometers", language: speechLocale },
     // Keep the exact path and time, skip generating and sending the turns.
-    ...(detail === "summary" ? { directions_type: "none" } : {}),
+    ...(detail === "summary" ||
+    (detail === "place" && !(mode === "pedestrian" && options.wheelchair))
+      ? { directions_type: "none" }
+      : {}),
     ...(exclude.length ? { exclude_locations: exclude } : {}),
     // Only supported for routes without intermediate stops
     ...(waypoints.length === 2 && detail === "alternates" ? { alternates: 2 } : {}),
@@ -619,11 +655,22 @@ async function request(
       ? { elevation_interval: ELEVATION_INTERVAL_M }
       : {}),
   };
+  const background = extra.speculative && isLongSearch(mode, waypoints);
   const res = await fetch("/api/route/route", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(background && {
+        // the gateway lets fewer of the slowest run at once
+        "x-owm-lane": lineLength(waypoints) > SLOW_SEARCH_M ? "background-far" : "background",
+      }),
+    },
     body: JSON.stringify(body),
-    signal: withTimeout(signal),
+    // in the background it may first wait for its turn at the gateway (infra/caddy/Caddyfile)
+    signal: withTimeout(
+      signal,
+      background ? SLOW_SEARCH_TIMEOUT_MS : routeTimeoutMs(mode, waypoints),
+    ),
   });
   let data: ValhallaResponse;
   try {
@@ -631,6 +678,9 @@ async function request(
   } catch {
     throw new RoutingError(`routing failed: HTTP ${res.status}`, false);
   }
+  // The card can't show Directions' warnings. Don't retry through closures, outside
+  // opening hours, or to a road nearby.
+  if (detail === "place" && data.error_code === 442) throw new RoutingError("No path", true);
   if (data.error_code === 442 && mode === "auto") {
     const again = (withTime: boolean, more: typeof extra, retry = false) =>
       request(waypoints, mode, options, live, detail, signal, when, exclude, withTime, retry, {
@@ -973,6 +1023,36 @@ function rideKey(waypoints: LngLat[], options: RouteOptions): string {
   return JSON.stringify([waypoints, costingOptions("bicycle", options, true)]);
 }
 
+/**
+ * The ride behind the Bike tab's time, now that the tab is open. Nobody was waiting for that
+ * search, so a long one may still be queued at the gateway (`speculative`): `ask` in the
+ * normal way too then, take the first answer and cancel the other search.
+ */
+function openTabRide(
+  waypoints: LngLat[],
+  options: RouteOptions,
+  ask: (signal?: AbortSignal) => Promise<ValhallaResponse>,
+  signal?: AbortSignal,
+): Promise<ValhallaResponse> | undefined {
+  const answered = new AbortController();
+  const until = signal ? AbortSignal.any([signal, answered.signal]) : answered.signal;
+  const timed = tabRide.take(rideKey(waypoints, options), until);
+  if (!timed) return undefined;
+  // "no route" is an answer. Anything else gets the try a new request would have had.
+  const otherwise = (other: () => Promise<ValhallaResponse>) => (err: unknown) => {
+    signal?.throwIfAborted();
+    if (err instanceof RoutingError && err.noRoute) throw err;
+    return other();
+  };
+  if (timed.done || !isLongSearch("bicycle", waypoints))
+    return timed.answer.catch(otherwise(() => ask(signal)));
+  const unqueued = ask(until);
+  return Promise.race([
+    timed.answer.catch(otherwise(() => unqueued)),
+    unqueued.catch(otherwise(() => timed.answer)),
+  ]).finally(() => answered.abort());
+}
+
 /** The trip changed, was refreshed or closed: its Bike tab needs a new answer. */
 export function forgetTabRide() {
   tabRide.forget();
@@ -1007,9 +1087,10 @@ export async function fetchRoutes(
   const exclude = avoid.spots;
   // closures that can't be avoided (the only way in): the normal route, and say so
   let avoidFailed = false;
-  const ask = () => request(waypoints, mode, options, !planned, "alternates", signal, when);
+  const ask = (cancel = signal) =>
+    request(waypoints, mode, options, !planned, "alternates", cancel, when);
   const ready =
-    openTab && mode === "bicycle" ? tabRide.take(rideKey(waypoints, options), signal) : undefined;
+    openTab && mode === "bicycle" ? openTabRide(waypoints, options, ask, signal) : undefined;
   const main = exclude.length
     ? request(waypoints, mode, options, !planned, "single", signal, when, exclude, true, true, {
         nearby: avoid.nearby,
@@ -1018,14 +1099,7 @@ export async function fetchRoutes(
         avoidFailed = true;
         return ask();
       })
-    : ready
-      ? ready.catch((err) => {
-          signal?.throwIfAborted();
-          // "no route" is an answer. Anything else gets the try a new request would have had.
-          if (err instanceof RoutingError && err.noRoute) throw err;
-          return ask();
-        })
-      : ask();
+    : (ready ?? ask());
   // the comparison without live traffic is extra: it must not hold up the route itself
   const baselineRequest =
     mode === "auto" && !planned
@@ -1221,6 +1295,7 @@ async function moreAlternatives(
       elevation: true,
       nearby,
       ...(weights ? { weights } : {}),
+      speculative: true,
     }).catch((error) => {
       // Excluding the only way across a river can legitimately leave no other path.
       if (!(error instanceof RoutingError && error.noRoute)) incomplete();
@@ -1359,12 +1434,46 @@ export function routeLimitM(mode: StreetMode, options: RouteOptions): number {
   return COSTING_LIMIT_M[costingFor(mode, options)] ?? 1_500_000;
 }
 
+/** One trip leaving now, without alternatives or the traffic comparison. */
+export async function fetchPlaceDuration(
+  from: LngLat,
+  to: LngLat,
+  mode: StreetMode,
+  options: RouteOptions,
+  signal: AbortSignal,
+): Promise<number | null> {
+  if (distanceM(from, to) > routeLimitM(mode, options) || invalidTruck(mode, options)) return null;
+  const { trip } = await request([from, to], mode, options, true, "place", signal);
+  const leg = trip?.legs[0];
+  if (!trip || !leg?.shape || !Number.isFinite(trip.summary.time) || trip.summary.time <= 0)
+    return null;
+  // As on Android, omit walks and rides that fall short, and wheelchair trips over steps.
+  if (mode !== "auto") {
+    const shape = decodePolyline(leg.shape, 6);
+    const end = shape.at(-1);
+    if (
+      !shape[0] ||
+      !end ||
+      distanceM(from, shape[0]) >= MISSED_STOP_M ||
+      distanceM(to, end) >= MISSED_STOP_M
+    )
+      return null;
+    if (
+      mode === "pedestrian" &&
+      options.wheelchair &&
+      (!leg.maneuvers?.length || tripHasSteps(trip))
+    )
+      return null;
+  }
+  return trip.summary.time;
+}
+
 /**
  * From this far on (straight line) the router needs a third of a second and more for a ride,
- * up to 12 s. Then the Bike tab's time comes with its whole route, so opening the tab doesn't
- * search again. Nearer, the search takes about 0.1 s and the 3 to 15 kB more would be spent on
- * every trip across town. Not for walks: with alternatives their search takes up to four times
- * as long, and the tab's time would wait for it.
+ * up to 16 s on openwebmap.org (`SLOW_SEARCH_M`). Then the Bike tab's time comes with its whole
+ * route, so opening the tab doesn't search again. Nearer, the search takes about 0.1 s and the
+ * 3 to 15 kB more would be spent on every trip across town. Not for walks: with alternatives
+ * their search takes up to four times as long, and the tab's time would wait for it.
  */
 const WHOLE_RIDE_M = 20_000;
 
@@ -1382,7 +1491,21 @@ export async function fetchModeDuration(
   const distanceM = lineLength(waypoints);
   if (distanceM > routeLimitM(mode, options)) return null;
   const ask = (detail: "summary" | "alternates", signal?: AbortSignal) =>
-    request(waypoints, mode, options, when?.time === undefined, detail, signal, when);
+    request(
+      waypoints,
+      mode,
+      options,
+      when?.time === undefined,
+      detail,
+      signal,
+      when,
+      [],
+      true,
+      true,
+      {
+        speculative: true,
+      },
+    );
   // A drive is found well before such a ride, so the larger answer doesn't compete with it.
   // A walk or train connection may still be on its way. On a slow connection the tab's time
   // would come a second later.

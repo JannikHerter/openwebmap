@@ -1,5 +1,13 @@
-import { cumulative, type LngLat, pointAlong, snapToLine, snapWithin } from "../lib/geo.ts";
-import { nearbyPlaces, type Place } from "../search/photon.ts";
+import {
+  cumulative,
+  distanceM,
+  type LngLat,
+  pointAlong,
+  type Snap,
+  snapToLine,
+  snapWithin,
+} from "../lib/geo.ts";
+import { nearbyPlaces, type Place, search } from "../search/photon.ts";
 
 /**
  * "Search along the route" (fuel, charging, food …): Photon's tag-filtered reverse search
@@ -62,6 +70,48 @@ export async function searchAlongRoute(
     ),
   );
   return alongTheLine(shape, results.flat()).slice(0, 40);
+}
+
+/** Same limits as Android's namedStopsAhead. Only a submitted name starts a search. */
+export async function namedStopsAhead(
+  query: string,
+  shape: LngLat[],
+  snap: Snap,
+  waypoints: Array<Place | null>,
+  signal: AbortSignal,
+): Promise<AlongPlace[]> {
+  const ahead = [snap.point, ...shape.slice(snap.index + 1)];
+  const metres = cumulative(ahead);
+  const left = metres.at(-1) ?? 0;
+  if (!left) return [];
+  const count = Math.min(3, Math.ceil(left / 50_000));
+  const sections = await Promise.allSettled(
+    Array.from({ length: count }, (_, i) => {
+      const near = pointAlong(ahead, metres, (left * (i + 0.5)) / count).point;
+      return search(query, { near, zoom: 10, limit: 20, brands: true, signal });
+    }),
+  );
+  signal.throwIfAborted();
+  const lists = sections.flatMap((s) => (s.status === "fulfilled" ? [s.value.places] : []));
+  if (!lists.length) throw new Error("Search along the route failed");
+  // Choose by the best rank in any section before sorting in route order. Otherwise nearby
+  // matches (the restaurant at a store, for instance) can crowd out the store itself.
+  const rank = new Map<string, number>();
+  for (const list of lists) {
+    for (const [i, p] of list.entries()) rank.set(p.id, Math.min(i, rank.get(p.id) ?? i));
+  }
+  return (
+    alongTheLine(ahead, lists.flat(), 6000)
+      .filter(
+        (p) => !waypoints.some((w) => w && (w.id === p.id || distanceM(w.lngLat, p.lngLat) < 40)),
+      )
+      // On a straight road a place just passed would otherwise snap to the very start.
+      .filter((p) => p.alongM > 1 || (snapToLine(shape, p.lngLat)?.alongM ?? 0) >= snap.alongM)
+      .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0))
+      .slice(0, 4)
+      .sort((a, b) => a.alongM - b.alongM)
+      .map((p) => ({ ...p, alongM: p.alongM + snap.alongM }))
+  );
 }
 
 /**

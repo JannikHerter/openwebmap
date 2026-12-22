@@ -44,6 +44,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   during a trip by GPS until the arrival, and for as long as a car screen is connected
   (Android counts an app that is only on the car's screen as in the background, where it gets
   no positions without such a service). A simulated drive needs none.
+- **Map orientation during guidance.** By default the camera looks along the route.
+  Settings → Navigation → "Keep north at the top" switches the phone and Android Auto
+  to a flat map centred on the position. The vehicle still points along the road.
+  Moving the map pauses following. Recentring resumes it with the saved orientation.
 - **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
   screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
   app shows nothing but the navigation, and ending the trip brings the lock back), and the
@@ -251,8 +255,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   turn) there is none.
 - **Along the route** (`core/api/AlongRoute.kt`, the web app's `directions/alongRoute.ts`):
   fuel, charging, places to eat or park near the planned route; one picked is added as a stop
-  where it comes on the way. In the car the same search runs during a trip (the route preview
-  has no stops) and adds the next stop without a reroute (`NavigationSession.addStop`).
+  where it comes on the way. Android Auto offers these categories during guidance too.
+  On the phone, while stopped on a drive, tap the magnifying glass beside the map credits
+  and search by name. Up to four places within 6 km of the remaining route show the change
+  in driving time compared with the current ETA, excluding time spent at the new stop.
+  Only **Add stop** switches guidance to that route. Moving or losing GPS closes the search.
 - **Place cards** show what OpenStreetMap has (the kind of place and its cuisine, features such
   as vegan, outdoor seating or card payment from the web app's `place/osmLabels.ts`, opening
   hours with "open now" where they are simple enough to work out, on the place's clock
@@ -261,7 +268,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   one "Add the menu", which sends its link as a note to OpenStreetMap's mappers, as the web
   app's card does). Overnight hours ("Fr 18:00-02:00", also written "18:00-26:00") count as the web app's
   `opening_hours` library counts them (the hours after midnight on the next day; the test
-  compares the two). Complex hours (public holidays, "week 1-26", sunset …) are shown as
+  compares the two). Seasonal ranges such as "Oct-Mar" and "Oct 28-Feb 25" apply to each
+  date separately, including across New Year. "Mo-Su,PH" covers every day. Complex hours
+  (holiday exceptions, "week 1-26", sunset …) are shown as
   written: the web app works them out with the `opening_hours` JavaScript library and its
   holiday calendars, which has no Kotlin port, and a JVM library for it would be a new
   dependency. And what our servers know: departures at stops
@@ -414,8 +423,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   web app's `charging/` and `parking/`): the charging and parking lists add the stations of the
   NL and LU feeds and the car parks with live counts that the search index doesn't have, and
   show "2 of 4 free" or "12 spaces free" under each row; a card asks again every minute
-  (chargers) or two (car parks) while it is on the screen. The lists filter by "open now"
-  (simple hours only, as the card's "open now") and, for charging, by plug and fast charging
+  (chargers) or two (car parks) while it is on the screen. All nearby lists filter by "Open now"
+  or a day and hour in the coming week on the place’s clock. Both require opening hours the
+  app can read. The selected time stays on the phone. If the nearest 50 places have fewer
+  than three matches at that hour, the app also looks for less common kinds nearby, e.g.
+  takeaways among restaurants. Charging stations also filter by plug and fast charging
   (`core/model/ChargerFilters.kt`, the web app's `charging/filters.ts`), and offer "Search this
   area" once the map was moved by hand.
 - **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is
@@ -572,7 +584,16 @@ The web app's links open in the app: places (`/?place=…`), trips (`/?dir=…&m
 their route options and time; the options are the trip's, not stored as the phone's, as in
 the web app), live locations (`/?live=…#k=…`), saved places from another device
 (`/#import=…`) and shared lists (`/#list=…`). The directions panel shares its trip as such a link and saves the route as a
-GPX file (`core/text/Share.kt` `directionsLink`, the web app's `RouteActions`). Two ways in:
+GPX file (`core/text/Share.kt` `directionsLink`, the web app's `RouteActions`).
+
+On supported launchers, **Add route to home screen** asks Android to pin the trip. The
+launcher gets the destination label, mode icon and a random ID. The trip link stays in private
+preferences excluded from backup. OpenWebMap plans the trip again with the saved mode and
+stops, leaving now. “Your location” as the start stays empty in the link, so the phone uses its
+location when the shortcut opens. A track's exact path and “Your location” as the destination
+can't be represented by a trip link, so those trips have no shortcut.
+
+Links from other apps arrive in two ways:
 
 - **Opened** (a tap on a link): an intent filter for the server the build is made for (its
   host from `-Powm.serverUrl`; debug builds: `localhost`, for `adb shell am start -d
@@ -1061,6 +1082,12 @@ caches if needed): "Not enough space" rather than a download that fails halfway.
 that turns out to be of another size than `regions.json` says is not written beyond that
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
+
+Region downloads and manual updates default to unmetered Wi-Fi. Turn off “Download regions
+over Wi-Fi only” in Offline maps to allow mobile data and metered Wi-Fi. If the connection
+or setting changes during a download, the app stops a transfer that is no longer allowed.
+Tap Download again to resume. The list of regions and the separate consent rules for areas
+around routes are unchanged.
 
 A download goes on with the app in the background: `offline/OfflineDownloadService`, a
 foreground service of type `dataSync`, runs while it does (started by the tap on the app's

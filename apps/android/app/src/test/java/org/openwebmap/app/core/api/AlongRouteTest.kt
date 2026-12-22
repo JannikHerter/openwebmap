@@ -106,6 +106,21 @@ class AlongRouteTest {
     }
 
     @Test
+    fun `a name search biases towards the drive ahead and leaves out passed, already planned and remote places`() = runTest {
+        http.on("/api/search/api") {
+            answer(
+                "Cafe Behind" to LngLat(7.0, 50.09), "Cafe Far" to LngLat(7.2, 50.14),
+                "Cafe Stop" to line[14], "Cafe Ahead" to LngLat(7.04, 50.17),
+                "Cafe A" to line[11], "Cafe B" to line[12], "Cafe C" to line[13], "Cafe D" to line[15],
+            )
+        }
+        val found = namedStopsAhead(geocoder, line, 11_000.0, "Cafe", listOf(place("via", line[14])))
+        assertEquals(listOf("Cafe A", "Cafe B", "Cafe C", "Cafe Ahead"), found.map { it.place.name })
+        assertTrue(found.last().alongM > 18_000)
+        assertTrue(http.to("/api/search/api").any { it.param("q") == "Cafe" && (it.param("lat")?.toDouble() ?: 0.0) > 50.14 })
+    }
+
+    @Test
     fun `while driving, only the part still ahead is searched and listed`() = runTest {
         // 41 places at the start and one ahead: the 40 behind must not crowd it out
         val behind = List(41) { "Behind$it" to LngLat(7.0, 50.0 + it * 0.0002) }

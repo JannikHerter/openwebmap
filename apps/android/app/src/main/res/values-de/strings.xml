@@ -41,6 +41,8 @@
     <string name="aboutOvertureTitle">Orte, die noch nicht in OpenStreetMap sind</string>
     <string name="aboutOvertureIntro">Wo OpenStreetMap ein Geschäft, eine Praxis oder ein Büro noch nicht hat, zeigt OpenWebMap den Ort aus Overture Maps. Diese Auswahl, ohne die Orte, die OpenStreetMap hat, steht unter der ODbL.</string>
     <string name="aboutOvertureNotice">Hinweis von Foursquare</string>
+    <string name="aboutChurchesTitle">Namen von Kirchen</string>
+    <string name="aboutChurchesIntro">Wo OpenStreetMap eine Kirche oder Kapelle ohne Namen hat, zeigt OpenWebMap den Namen aus Wikidata oder einer amtlichen Denkmalliste, gekürzt auf den Namen des Gebäudes. Die zugeordneten Namen stehen unter der ODbL.</string>
     <string name="addStop">Stopp hinzufügen</string>
     <string name="arriveAtStop">Ankunft am Zwischenziel %1$s</string>
     <string name="arriveBy">Ankunft bis %1$s</string>
@@ -91,6 +93,7 @@
     <string name="departAt">Abfahrt %1$s</string>
     <string name="departLabel">Abfahrt um…</string>
     <string name="departures">Abfahrten</string>
+    <string name="journeyTimes">Gesamte Fahrt · %1$s</string>
     <string name="departuresStale">Konnte nicht aktualisiert werden: Zeiten können sich geändert haben.</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
@@ -103,6 +106,7 @@
     <string name="fasterRoute">Schnellere Route gefunden: %1$s Min. schneller</string>
     <string name="fasterRouteSpoken">Verkehr voraus. Neue Route, %1$s Minuten schneller.</string>
     <string name="fastest">Schnellste</string>
+    <string name="shortest">Kürzeste</string>
     <string name="followingLocation">Folgt Ihrem Standort</string>
     <string name="forecast">Wetter</string>
     <string name="forecastSource">Vorhersage: Deutscher Wetterdienst (CC BY 4.0), Station %1$s</string>
@@ -192,6 +196,9 @@
     <string name="offlineMaps">Offline-Karten</string>
     <string name="offlineMapsHint">Regionen auf diesem Gerät, für unterwegs ohne Verbindung</string>
     <string name="offlineMode">Offline-Modus</string>
+    <string name="offlineWifiOnly">Regionen nur über WLAN laden</string>
+    <string name="offlineWifiHint">Nur WLAN ohne Datenlimit nutzen. Ausschalten, um auch mobile Daten und getaktetes WLAN zu erlauben.</string>
+    <string name="offlineWifiRequired">Download gestoppt. Ungetaktetes WLAN nutzen oder „Nur über WLAN“ ausschalten.</string>
     <string name="offlineModeOff">Offline-Modus ist aus</string>
     <string name="offlineModeHint">Karten und Routen vom Gerät, auch mit Verbindung. Fahrten außerhalb seiner Regionen fragt die App weiter beim Server an.</string>
     <string name="offlineNoMapHere">Offline: Für diesen Kartenausschnitt ist keine Region heruntergeladen.</string>
@@ -212,6 +219,11 @@
     <string name="routeAreaDelete">Gebiet um eine Route löschen</string>
     <string name="openingHours">Öffnungszeiten</string>
     <string name="openNow">Jetzt geöffnet</string>
+    <string name="openAt">Geöffnet um…</string>
+    <string name="openAtTime">Geöffnet %1$s %2$s</string>
+    <string name="openAtHint">Wähle Tag und Uhrzeit vor Ort. Nur Orte mit passenden Öffnungszeiten werden angezeigt.</string>
+    <string name="clearHours">Zeitfilter entfernen</string>
+    <string name="noKnownOpen">Für diese Zeit sind keine geöffneten Orte bekannt, die zur Suche passen.</string>
     <string name="opensAt">öffnet um %1$s</string>
     <string name="options">Optionen</string>
     <string name="optionsOn">%1$s aktiv</string>
@@ -266,6 +278,7 @@
     <string name="serverSaved">Server gespeichert.</string>
     <string name="settings">Einstellungen</string>
     <string name="share">Teilen</string>
+    <string name="navigationNorthUp">Norden immer oben</string>
     <string name="simulation">Simulierte Fahrt</string>
     <string name="simulationHint">Die Navigation fährt die Route von selbst ab, ohne GPS: zum Ausprobieren am Schreibtisch.</string>
     <string name="skyClear">klar</string>
@@ -363,6 +376,7 @@
     <string name="walk">Zu Fuß</string>
     <string name="walkFor">%1$s zu Fuß</string>
     <string name="driveTo">%1$s mit dem Auto zu %2$s</string>
+    <string name="nearbyStationExit">Ausgang in der Nähe · %1$s</string>
     <string name="walkHasSteps">Dieser Weg hat Stufen oder eine Rolltreppe.</string>
     <string name="walkOnly">Ganz zu Fuß: %1$s</string>
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
@@ -409,6 +423,7 @@
     <string name="search">Suchen</string>
     <string name="lanes">Fahrspuren</string>
     <string name="alongRoute">Entlang der Route</string>
+    <string name="searchAlongDrive">Entlang der Route suchen</string>
     <string name="searchingAlong">Suche entlang der Route …</string>
     <string name="nothingAlong">Nichts in der Nähe dieser Route gefunden.</string>
     <string name="alongAt">nach %1$s</string>
@@ -548,6 +563,10 @@
     <string name="chargingAdHoc">Ohne Vertrag</string>
     <string name="chargingPerSession">%1$s pro Ladevorgang</string>
     <string name="chargingChecked">abgerufen %1$s</string>
+    <string name="poolBusyness">Auslastung des Bads</string>
+    <string name="poolLevel">Stufe %1$d von 4 · Sensorzählung %2$d</string>
+    <string name="poolUsual">Übliche Anzahl pro Stunde</string>
+    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Sensoren können Personen mehrfach zählen, auch außerhalb der öffentlichen Badezeiten.</string>
     <string name="parkingLive">Freie Plätze jetzt</string>
     <string name="parkingFreeOneOf">1 von %1$s Plätzen frei</string>
     <string name="parkingFreeOf">%1$s von %2$s Plätzen frei</string>
@@ -659,9 +678,12 @@
     <string name="showFewer">Weniger anzeigen</string>
     <string name="floorUnknown">Stockwerk nicht erfasst</string>
     <string name="floorPlan">Etagenplan</string>
+    <string name="placeTime">Reisezeit ab Standort</string>
     <string name="travelGuide">Reiseführer</string>
     <string name="sourceInLanguage">%1$s (auf %2$s)</string>
     <string name="reviews">Bewertungen</string>
+    <string name="searchReviews">Bewertungen durchsuchen (%1$d)</string>
+    <string name="noMatchingReviews">Keine passenden Bewertungen.</string>
     <string name="writeReview">Bewertung schreiben</string>
     <string name="reviewThanks">Danke – Ihre Bewertung ist veröffentlicht.</string>
     <string name="reviewModified">Für die Anzeige bearbeitet</string>
@@ -724,6 +746,14 @@
     <string name="editOsm">Diesen Ort auf OpenStreetMap verbessern</string>
     <string name="addPhoto">Foto auf MapComplete hinzufügen</string>
     <string name="features">Merkmale</string>
+    <string name="accessibility">Barrierefreiheit</string>
+    <string name="wheelchairYes">Rollstuhlgerecht</string>
+    <string name="wheelchairLimited">Eingeschränkt rollstuhlgerecht</string>
+    <string name="wheelchairNo">Nicht rollstuhlgerecht</string>
+    <string name="toiletAccessYes">Rollstuhlgerechtes WC</string>
+    <string name="toiletAccessLimited">WC eingeschränkt rollstuhlgerecht</string>
+    <string name="toiletAccessNo">Kein rollstuhlgerechtes WC</string>
+    <string name="accessibleToiletAt">Rollstuhlgerechtes WC bei %1$s</string>
     <string name="reportPlaceholder">z. B. „Das Café hat 2026 geschlossen“ oder „Der Weg führt weiter bis zum Fluss“</string>
     <string name="surfacePaved">Asphalt / gepflastert</string>
     <string name="surfaceCompacted">Schotter / wassergebunden</string>
@@ -747,6 +777,8 @@
     <string name="lezCheckVehicle">prüfen Sie, ob Ihr Fahrzeug einfahren darf</string>
     <string name="lezInfo">Regeln</string>
     <string name="exportRouteGpx">GPX-Datei</string>
+    <string name="pinRoute">Route zum Startbildschirm hinzufügen</string>
+    <string name="pinRouteFailed">Die Verknüpfung ist nicht verfügbar.</string>
     <string name="tripTools">Routen-Werkzeuge</string>
     <string name="roundTrip">Rundtour</string>
     <string name="roundTripLength">Länge der Rundtour</string>

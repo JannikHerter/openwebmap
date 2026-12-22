@@ -231,6 +231,7 @@ export function SettingsPanel() {
   const [detail, setDetail] = useMapDetail();
   const [theme, setTheme] = useTheme();
   const [voiceMode, setVoiceMode] = useVoiceMode();
+  const [northUp, setNorthUp] = useStored("navigation-north-up", false);
   const options: Array<{ id: LanguageId | "auto"; name: string }> = [
     { id: "auto", name: t("languageAuto") },
     ...LANGUAGES,
@@ -304,6 +305,17 @@ export function SettingsPanel() {
         ))}
       </fieldset>
       <GuidanceVoice />
+      <fieldset className="settings-group">
+        <legend>{t("navigation")}</legend>
+        <label className="settings-option">
+          <input
+            type="checkbox"
+            checked={northUp}
+            onChange={(event) => setNorthUp(event.target.checked)}
+          />
+          <span>{t("navigationNorthUp")}</span>
+        </label>
+      </fieldset>
       <fieldset className="settings-group settings-live">
         <legend>{t("liveShare")}</legend>
         <LiveShare />

@@ -101,18 +101,15 @@ class FuelApi(private val http: Http, private val nowMs: () -> Long = System::cu
         val cache = areas.current()
         val recent = cache.values
         val hit = synchronized(recent) {
-            recent.firstOrNull { now - it.at < REUSE_MS && it.box.west <= box.west && it.box.south <= box.south && it.box.east >= box.east && it.box.north >= box.north }
+            recent.firstOrNull { now - it.at < REUSE_MS && it.box.contains(box) }
         }
         if (hit != null) return hit.res.copy(stations = hit.res.stations.filter { box.contains(it.at) })
-        val bbox = listOf(box.west, box.south, box.east, box.north).joinToString(",") { String.format(Locale.ROOT, "%.5f", it) }
-        val res = try {
-            http.getFromServer("/api/places/v1/fuel", listOf("bbox" to bbox), cache.server)
-        } catch (_: ApiException) {
-            return null
-        }
-        if (!res.ok || cache !== areas.current()) return null
-        val answer = runCatching { lenientJson.decodeFromString<FuelResponse>(res.body) }.getOrNull() ?: return null
-        synchronized(recent) {
+        val boxes = box.feedBoxes()
+        val replies = http.feedReplies<FuelResponse>("/api/places/v1/fuel", boxes, cache.server)
+        if (replies.isEmpty() || cache !== areas.current()) return null
+        // Each reply carries every country's price caps.
+        val answer = replies.singleOrNull() ?: replies.last().copy(stations = replies.flatMap { it.stations }.distinctBy { it.id })
+        if (replies.size == boxes.size) synchronized(recent) {
             recent.add(0, Recent(box, now, answer))
             while (recent.size > 4) recent.removeAt(recent.lastIndex)
         }

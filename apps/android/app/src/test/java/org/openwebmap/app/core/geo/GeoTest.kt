@@ -11,6 +11,19 @@ import org.junit.Test
  * put a position on a route in the same place.
  */
 class GeoTest {
+    @Test
+    fun `route times go on the separate branches even when the middle is shared`() {
+        val start = LngLat(11.5, 48.1)
+        val join = LngLat(11.5, 48.13)
+        val end = LngLat(11.5, 48.2)
+        val direct = listOf(start, end)
+        val detour = listOf(start, LngLat(11.53, 48.115), join, end)
+        val (a, b) = routeLabelPoints(listOf(direct, detour))
+        assertTrue(a.first().lat < join.lat)
+        assertTrue(b.first().lon > 11.51)
+        assertEquals(11.5, a.first().lon, 0.00001)
+    }
+
     private val dom = LngLat(6.9583, 50.9413)
     private val duesseldorf = LngLat(6.7735, 51.2277)
 

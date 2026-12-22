@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -92,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -102,6 +105,8 @@ import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.feedSourceOf
 import org.openwebmap.app.core.api.freeLabel
+import org.openwebmap.app.core.api.forCard
+import org.openwebmap.app.core.api.zurichPoolId
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.upcoming
@@ -116,10 +121,12 @@ import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.MAX_ROW_MEDIA
 import org.openwebmap.app.core.model.NearbyAttr
 import org.openwebmap.app.core.model.NearbyFilter
+import org.openwebmap.app.core.model.NearbyHours
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.categoryOf
 import org.openwebmap.app.core.model.filterOptions
 import org.openwebmap.app.core.model.SavedGroup
@@ -138,6 +145,7 @@ import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.humanizeCode
 import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.placeShareText
@@ -146,6 +154,8 @@ import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.data.Places
 import org.openwebmap.app.data.Prefs
+import org.openwebmap.app.location.ROUTE_START_MAX_AGE_MS
+import org.openwebmap.app.location.ageMs
 
 /** The panel's content for the current view; the same on a phone's sheet and a tablet's side panel. */
 @Composable
@@ -164,7 +174,7 @@ fun PanelContent(
         // (a phone has the search bar and the chips over the map, a wide screen in the card)
         Panel.PLACE -> ui.place?.let { place ->
             PlacePanel(
-                vm, place, saved, prefs.serverUrl, fix, nearbyChips = layout != PaneLayout.Sheet,
+                vm, place, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet,
                 extras = ui.placeExtras.takeIf { it.id == place.id },
                 tour = ui.tourDesign?.takeIf { it.goal.id == place.id },
             )
@@ -172,7 +182,9 @@ fun PanelContent(
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
         Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
         Panel.STEPS -> ui.route?.let { StepsPanel(vm, it) }
-        Panel.TRANSIT_TRIP -> ui.itinerary?.let { TransitTripPanel(vm, it) }
+        Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
+            key(trip) { TransitTripPanel(vm, trip, ui) }
+        }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
         Panel.SETTINGS -> SettingsPanel(vm, prefs, requestLocation)
@@ -279,21 +291,11 @@ private fun HomePanel(vm: AppViewModel, saved: Places) {
     LazyColumn(Modifier.fillMaxWidth()) {
         item {
             Surface(
-                Modifier.padding(12.dp).fillMaxWidth().testTag("searchBar"),
+                Modifier.padding(12.dp).fillMaxWidth(),
                 shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier.weight(1f).clickable(role = Role.Button, onClick = { vm.openSearch() }).heightIn(min = 52.dp).padding(start = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        OwmIcon(R.drawable.ic_search, null)
-                        Text(stringResource(R.string.searchPlaceholder), Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
-                    IconButton(onClick = vm::openSettings, Modifier.padding(end = 4.dp)) { OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings)) }
-                }
+                HomeSearchRow(vm)
             }
         }
         item { LiveBanners(vm) }
@@ -349,7 +351,10 @@ private fun SearchField(vm: AppViewModel, query: String, target: SearchTarget, n
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            keyboardActions = KeyboardActions(onSearch = {
+                keyboard?.hide()
+                vm.submitSearch()
+            }),
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { vm.onQueryChange("") }) { OwmIcon(R.drawable.ic_close, stringResource(R.string.clearSearch)) }
@@ -386,7 +391,14 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     Column {
         SearchField(vm, ui.query, ui.searchTarget, ui.near)
         HorizontalDivider()
-        LazyColumn(Modifier.fillMaxWidth().testTag("searchResults")) {
+        val list = rememberLazyListState()
+        // Better results may arrive above the ones shown. A list keeps its first row in place
+        // then, and the best one would be out of sight above it.
+        DisposableEffect(ui.results) {
+            if (!list.canScrollBackward) list.requestScrollToItem(0)
+            onDispose {}
+        }
+        LazyColumn(Modifier.fillMaxWidth().testTag("searchResults"), state = list) {
             if (ui.query.isBlank()) {
                 if (ui.searchTarget == SearchTarget.FROM) {
                     item {
@@ -486,18 +498,67 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     }
 }
 
+/** Opening a card alone mustn't send the phone's position to the router. A tap asks once,
+ * even as new GPS fixes arrive. Leaving the card or the foreground cancels that request. */
+@Composable
+private fun PlaceTime(vm: AppViewModel, place: Place, prefs: Prefs, fix: Fix) {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    if (lifecycle != Lifecycle.State.RESUMED || !vm.canTimeTrip(fix)) return
+    val mode = prefs.mode
+    val name = stringResource(if (mode == TravelMode.CAR) prefs.routeOptions.vehicle.label else mode.label)
+    val context = LocalContext.current
+    key(place.id, place.lngLat, prefs.serverUrl, mode, prefs.routing, prefs.offline) {
+        var origin by remember { mutableStateOf<Fix?>(null) }
+        val start = origin
+        LaunchedEffect(fix) {
+            // Ignore jitter, but don't leave a time from a previous street on screen.
+            if (start != null && distanceM(start.lngLat, fix.lngLat) > 100) origin = null
+        }
+        if (start == null) {
+            TextButton(onClick = { origin = fix }, modifier = Modifier.testTag("placeTimeRequest")) {
+                OwmIcon(mode.icon, name, size = 18.dp)
+                Text(stringResource(R.string.placeTime), Modifier.padding(start = 6.dp))
+            }
+        } else {
+            var seconds by remember { mutableStateOf<Double?>(null) }
+            LaunchedEffect(start) {
+                val time = vm.placeDuration(start, place.lngLat, prefs)
+                if (time == null) {
+                    Toast.makeText(context, R.string.routeError, Toast.LENGTH_SHORT).show()
+                } else if (vm.canTimeTrip(start)) {
+                    seconds = time
+                    delay(ROUTE_START_MAX_AGE_MS - start.ageMs())
+                }
+                origin = null
+            }
+            val duration = seconds?.let { formatDuration(it, vm.strings) }
+            Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                OwmIcon(mode.icon, null, size = 18.dp)
+                Text(
+                    listOf(name, duration ?: stringResource(R.string.loading)).joinToString(" · "),
+                    Modifier.padding(start = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag(if (duration == null) "placeTimeLoading" else "placeTimeResult"),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlacePanel(
     vm: AppViewModel,
     place: Place,
     saved: Places,
-    serverUrl: String,
+    prefs: Prefs,
     fix: Fix?,
     nearbyChips: Boolean,
     extras: PlaceExtras?,
     tour: TourDesign?,
 ) {
     val context = LocalContext.current
+    val serverUrl = prefs.serverUrl
     val locale = Locale.forLanguageTag(vm.strings.locale)
     val language = vm.strings.language
     val entry = remember(saved.saved, place.id) { saved.saved.firstOrNull { it.place.id == place.id } }
@@ -521,12 +582,23 @@ private fun PlacePanel(
             val coordinates = if (place.isPin || address == null) remember(place.lngLat) {
                 "%.5f, %.5f".format(Locale.ROOT, place.lngLat.lat, place.lngLat.lon)
             } else null
-            val distance = fix?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) }
-            Text(
-                listOfNotNull(distance, coordinates).joinToString(" · "),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            var expired by remember(fix) { mutableStateOf(false) }
+            LaunchedEffect(fix) {
+                if (fix != null) {
+                    delay(ROUTE_START_MAX_AGE_MS - fix.ageMs())
+                    expired = true
+                }
+            }
+            val here = fix?.takeIf { !expired && vm.hasLocationPermission }
+            val distance = here?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    listOfNotNull(distance, coordinates).joinToString(" · "),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (here != null && !place.isMyLocation) PlaceTime(vm, place, prefs, here)
+            }
         }
         // what kind of place, its kitchen, and what it offers (web: osmLabels.ts)
         PlaceKind(place, language)
@@ -552,6 +624,7 @@ private fun PlacePanel(
         val canAddMenu = place.osmId != null && place.tags.isNotEmpty() && place.tags["website:menu"] == null &&
             servesFood(place.category)
         HorizontalDivider(Modifier.padding(top = 12.dp))
+        PlaceAccessibilitySection(place, extras?.inside) { vm.showPlace(it) }
         hours?.let { value ->
             // "open now" where the hours are simple enough to work out; the value itself always
             openState(value)?.let { (open, text) ->
@@ -642,10 +715,10 @@ private fun PlacePanel(
             DepartureRows(departures, place.name)
             TransitAttribution()
         }
-        // a charging station's live state, a car park's free spaces, asked for again while the card is looked at
-        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place))) {
+        // Refresh live readings only while their card is visible.
+        if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || zurichPoolId(place) != null)) {
             val owner = LocalLifecycleOwner.current
-            LaunchedEffect(place.id, owner) {
+            LaunchedEffect(place.id, owner, zurichPoolId(place)) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
                         vm.refreshLive(place)
@@ -654,6 +727,11 @@ private fun PlacePanel(
                     }
                 }
             }
+        }
+        val pool = extras?.live?.pool
+        remember(pool, place, boardNow) { pool?.forCard(place, boardNow) }?.let {
+            HorizontalDivider(Modifier.padding(top = 12.dp))
+            PoolInfo(it, boardNow)
         }
         extras?.live?.charger?.let { loc ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
@@ -897,7 +975,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             }
             Load.DONE -> when {
                 ui.categories.isEmpty() -> StatusRow(stringResource(R.string.chooseCategory))
-                ui.categoryShown.isEmpty() -> StatusRow(stringResource(R.string.noneInView))
+                ui.categoryShown.isEmpty() -> StatusRow(stringResource(if (ui.nearbyHours != null) R.string.noKnownOpen else R.string.noneInView))
                 ui.categoryFromPhone -> OfflineHint()
             }
             Load.IDLE -> Unit
@@ -933,7 +1011,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                         extra = {
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
                             if (detail.isNotEmpty()) Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            place.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
+                            if (ui.nearbyHours !is NearbyHours.At) place.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = goodOrBad(open))
                             }
                             ui.categoryLive[place.id]?.let { LiveBadge(it) }
@@ -1017,7 +1095,7 @@ private fun RowThumb(vm: AppViewModel, path: String, server: String) {
 }
 
 /**
- * Over the list: "Open now", the charging list's plug and power filters (only those some station
+ * Over the list: opening hours, the charging list's plug and power filters (only those some station
  * of the list has, and those switched on), and "Search this area" once the map was moved.
  */
 @Composable
@@ -1033,13 +1111,7 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState) {
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(
-                selected = ui.openOnly,
-                onClick = { vm.setOpenOnly(!ui.openOnly) },
-                label = { Text(stringResource(R.string.openNow)) },
-                leadingIcon = { OwmIcon(R.drawable.ic_clock, null, size = 18.dp) },
-                modifier = Modifier.testTag("openOnly"),
-            )
+            NearbyHoursChips(ui.nearbyHours, vm::setNearbyHours)
             // what the search asked for ("Pizza", "Outdoor seating"), each on or off
             val ask = ui.nearbyAsk
             if (ask != null) {

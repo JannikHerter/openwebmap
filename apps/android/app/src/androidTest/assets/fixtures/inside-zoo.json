@@ -1,0 +1,34 @@
+{
+  "type": "FeatureCollection",
+  "venue": {
+    "osm": "W9393789",
+    "name": "Zoo Berlin",
+    "bbox": [13.3327176, 52.5054269, 13.3461375, 52.5114493]
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [13.3362725, 52.5101474] },
+      "properties": {
+        "osm_type": "N",
+        "osm_id": 3113263544,
+        "osm_key": "shop",
+        "osm_value": "kiosk",
+        "name": "Kolibri",
+        "extra": { "wheelchair": "yes", "toilets:wheelchair": "yes" }
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": { "type": "Point", "coordinates": [13.3348708, 52.507782] },
+      "properties": {
+        "osm_type": "N",
+        "osm_id": 690485727,
+        "osm_key": "amenity",
+        "osm_value": "toilets",
+        "name": "Elephant House Restroom",
+        "extra": { "fee": "yes", "wheelchair": "yes" }
+      }
+    }
+  ]
+}

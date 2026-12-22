@@ -1,5 +1,8 @@
 package org.openwebmap.app.core.offline
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -9,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.ExcludedSpot
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.Router
@@ -521,6 +525,65 @@ class OfflineRegionsTest {
     }
 
     @Test
+    fun `a long search waiting for its turn at the gateway keeps the server's answer and says nothing of the server`() = runTest {
+        val path = "/api/route/route"
+        val turn = 20_000L
+        http.on(path) {
+            if (it.background) delay(turn)
+            ok(serverRoute)
+        }
+        // a tab's time, and an extra alternative: when their turn comes, never the phone's
+        val late = async(BackgroundSearch.LONG) { listOf(routing.postJson(path, request), routing.postJsonToServer(path, request)) }
+        delay(RoutingHttp.PATIENCE_MS + 1)
+        // meanwhile the next route is still the server's, with live traffic
+        assertFalse(routing.postJson(path, request).local)
+        assertTrue(late.await().none { it.local })
+        assertTrue(asked.isEmpty())
+        assertEquals(2 * turn, testScheduler.currentTime)
+    }
+
+    @Test
+    fun `in a dead zone a long search goes to the phone as soon as the route finds the server gone`() = runTest {
+        val path = "/api/route/route"
+        http.on(path) { awaitCancellation() }
+        val tab = async(BackgroundSearch.LONG) { routing.postJson(path, request) }
+        assertTrue(routing.postJson(path, request).local)
+        // (a server that never answers: without the look at the route's failure this waits forever)
+        assertTrue(tab.await().local)
+    }
+
+    @Test
+    fun `a long search keeps its place at a slow server when the phone has no way for it`() = runTest {
+        val path = "/api/route/route"
+        // for the route, and then for the tab's time
+        val phoneAskedTwice = CompletableDeferred<Unit>()
+        var phoneAsks = 0
+        val routing = RoutingHttp(
+            http,
+            regions = { listOf(koeln) },
+            tilesOf = { File("koeln.routing.tar") },
+            engine = { _, _, _ ->
+                if (++phoneAsks == 2) phoneAskedTwice.complete(Unit)
+                HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
+            },
+            offlineFirst = { false },
+            nowMs = { now },
+        )
+        var asks = 0
+        http.on(path) {
+            if (!it.background) awaitCancellation()
+            asks++
+            phoneAskedTwice.await()
+            ok(serverRoute)
+        }
+        val tab = async(BackgroundSearch.LONG) { routing.postJson(path, request) }
+        // the route somebody waits for takes too long: the server counts as down now
+        assertFalse(routing.postJson(path, request).ok)
+        assertFalse(tab.await().local)
+        assertEquals(1, asks)
+    }
+
+    @Test
     fun `a failed motorway speed match cannot mix graphs or queue a comparison on the phone`() = runTest {
         val end = LngLat(6.94, 50.936)
         val km = distanceM(dom, end) / 1000
@@ -734,6 +797,7 @@ class OfflineRegionsTest {
         val response = routing.postJson("/api/route/route", request)
         assertEquals("through", response.body)
         assertTrue(response.local)
+        assertTrue(response.retriedWithoutClosures)
         assertEquals(2, bodies.size)
         assertEquals(emptyList<LngLat>(), excluded(bodies.last()))
     }

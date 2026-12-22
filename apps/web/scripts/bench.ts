@@ -9,6 +9,8 @@
  *     so a machine busy with other work slows all of them alike
  *     --runs=3            repetitions per scenario (each in a place not seen before)
  *     --only=load,search  some scenarios: load, pan, zoom, jump, search, click
+ *     --default           load the home page without a #map link in every round
+ *     --bps=1250000       download bytes per second (here 10 Mbps), with --rtt
  *     --only=button       one tap on Zoom in, from zoom 13 to 14
  *     --only=route        opt in to a long drive with live traffic, Hamburg → Munich
  *     --rtt=40            adds this many ms to every request (CDP network emulation), for a
@@ -68,6 +70,8 @@ const label = (target: string) => String.fromCharCode(65 + targets.indexOf(targe
 const runs = Number(args.get("runs") ?? 3);
 const only = args.get("only")?.split(",");
 const rtt = Number(args.get("rtt") ?? 0);
+const bps = Number(args.get("bps") ?? -1);
+const home = args.has("default");
 const cpu = Number(args.get("cpu") ?? 1);
 const mobile = args.has("mobile");
 const fullMap = args.has("full-map");
@@ -243,17 +247,17 @@ async function newPage(): Promise<{ context: BrowserContext; page: Page }> {
     ...(fullMap ? { storageState: fullMapState } : {}),
     locale: "en-US",
     // the service worker's own requests don't get the emulated latency (see --rtt)
-    serviceWorkers: rtt ? "block" : "allow",
+    serviceWorkers: rtt || bps > 0 ? "block" : "allow",
   });
   await context.addInitScript(instrument);
   const page = await context.newPage();
-  if (rtt || cpu > 1) {
+  if (rtt || bps > 0 || cpu > 1) {
     const cdp = await context.newCDPSession(page);
-    if (rtt)
+    if (rtt || bps > 0)
       await cdp.send("Network.emulateNetworkConditions", {
         offline: false,
         latency: rtt,
-        downloadThroughput: -1,
+        downloadThroughput: bps,
         uploadThroughput: -1,
       });
     if (cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
@@ -407,19 +411,28 @@ async function tileRequests(page: Page, since: number) {
 
 // ---------------------------------------------------------------------------------------------
 
+// The page's resource timing buffer omits requests in dedicated workers.
+// Keep the map URLs in --out so an A/B can check the same ranges, glyphs and sprite.
+const mapRequests: Record<string, string[][]> = {};
+
 async function benchLoad() {
   console.log("load: a fresh browser (cold), then a reload (warm cache, service worker)");
   for (let i = 0; i < runs; i++) {
     const city = nextCity();
     for (const target of i % 2 ? targets.toReversed() : targets) {
       const { context, page } = await newPage();
+      const map: Request[] = [];
+      page.on("request", (request) => {
+        if (/\/(tiles|map-assets|map-sprites)\//.test(request.url())) map.push(request);
+      });
       for (const kind of ["cold", "warm"] as const) {
-        const url = `${target}/#map=15/${city.lat}/${city.lon}`;
+        map.length = 0;
+        const url = home ? `${target}/` : `${target}/#map=15/${city.lat}/${city.lon}`;
         if (kind === "cold") await page.goto(url, { waitUntil: "commit" });
         else await page.reload({ waitUntil: "commit" });
         await mapReady(page);
         await untilIdle(page, 0, 30_000);
-        const m = await page.evaluate(() => {
+        const { origin, ...m } = await page.evaluate(() => {
           const b = (
             window as unknown as {
               __bench: {
@@ -437,6 +450,7 @@ async function benchLoad() {
           const idle = b.firstIdle ?? Number.POSITIVE_INFINITY;
           const drawn = (value: number) => (b.firstIdle === undefined ? -1 : value);
           return {
+            origin: performance.timeOrigin,
             fcp,
             searchBox: b.firstCombobox ?? -1,
             mapDrawn: drawn(idle),
@@ -452,6 +466,17 @@ async function benchLoad() {
             ),
           };
         });
+        const urls = map.map((r) => r.url().slice(target.length)).sort();
+        const key = `${target} ${kind}`;
+        mapRequests[key] ??= [];
+        mapRequests[key].push(urls);
+        if (m.mapDrawn >= 0) {
+          const tiles = map.filter(
+            (r) => r.url().includes("/tiles/") && r.timing().startTime <= origin + m.mapDrawn,
+          );
+          m.requests += tiles.length - m.tilesBeforeDrawn;
+          m.tilesBeforeDrawn = tiles.length;
+        }
         record(target, `load-${kind}`, m);
       }
       await context.close();
@@ -913,6 +938,10 @@ if (out) {
   );
   writeFileSync(
     out,
-    JSON.stringify({ targets, setup, rtt, cpu, mobile, runs, summary, results: raw }, null, 2),
+    JSON.stringify(
+      { targets, setup, rtt, bps, home, cpu, mobile, runs, summary, results: raw, mapRequests },
+      null,
+      2,
+    ),
   );
 }
