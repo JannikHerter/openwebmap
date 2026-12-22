@@ -36,7 +36,7 @@ async function supermarkets() {
     },
   }));
   const app = await openApp("/#map=15/50.941/6.958", {
-    now: "2026-12-21T11:59:59Z", // a Monday, 12:59:59 in Cologne
+    now: "2026-12-21T11:50:00Z", // a Monday, 12:50 in Cologne
     routes: {
       "/api/search/reverse": (_, url) => ({
         features: url.searchParams.has("osm_tag") ? features : [],
