@@ -1300,7 +1300,9 @@ on the same downloaded graph first. This saves a second 5 s wait in a dead zone 
 Android Auto can offer Start with the completed list. If the file is gone or the match
 gives no usable names, the app still tries the server when online and can fall back to
 another region covering the line. A complete match on unnamed roads respects the same
-one-minute pause after a failed request.
+one-minute pause after a failed request. A walk's check for busy roads without a sidewalk
+asks that graph first too: it runs before the first route is shown, and the walk's road
+names come from its answer.
 
 Road names and posted speed limits use the same endpoint. For the first car route, the
 preview keeps its usual server request running alongside the phone lookup while the

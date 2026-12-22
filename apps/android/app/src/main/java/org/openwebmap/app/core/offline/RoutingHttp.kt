@@ -108,7 +108,7 @@ class RoutingHttp(
         if (round.ok) return round
         val through = engine(tiles, path, body, host)
         // the way through keeps the graph it was found on, for its road names
-        return if (through is PhoneRouteResponse) PhoneRouteResponse(through, retriedWithoutClosures = true, roads = through.roads)
+        return if (through is PhoneRouteResponse) PhoneRouteResponse(through, retriedWithoutClosures = true, through.trace, through.roads)
         else HttpResponse(through.status, through.body, local = true, retriedWithoutClosures = true)
     }
 
@@ -117,7 +117,7 @@ class RoutingHttp(
         for (file in tiles) {
             val answer = engine.answer(file, path, body)
             if (answer.ok && path == "/api/route/route") {
-                return@withContext PhoneRouteResponse(answer) { lookup -> roads(file, host, lookup) }
+                return@withContext PhoneRouteResponse(answer, trace = { traceOn(file, host, it) }) { lookup -> roads(file, host, lookup) }
             }
             if (answer.ok) return@withContext HttpResponse(answer.status, answer.body, local = true)
             if (first == null) first = answer
@@ -126,37 +126,38 @@ class RoutingHttp(
         HttpResponse(no.status, no.body, local = true)
     }
 
+    private suspend fun checkTrip(host: String) {
+        currentCoroutineContext().ensureActive()
+        if (serverOf() != host) throw CancellationException("Request belongs to a previous server")
+    }
+
+    /** This graph's own answer to a trace, null when it has none or is gone by now. */
+    private suspend fun traceOn(tiles: File, host: String, body: String): HttpResponse? = try {
+        withContext(engineThread) {
+            checkTrip(host)
+            if (regions().none { tilesOf(it) == tiles }) null else engine.answer(tiles, ATTRIBUTES, body)
+        }.also { checkTrip(host) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
     /**
      * The region that actually routed may be the larger one around a city. Trace the line on
      * that very build first. A local hit says nothing about the health of the server.
      * Region and route-area filenames include the build, which can disappear during the preview.
      */
     private suspend fun roads(file: File, host: String, lookup: RoadLookup): RoadsAlong? {
-        suspend fun checkTrip() {
-            currentCoroutineContext().ensureActive()
-            if (serverOf() != host) throw CancellationException("Request belongs to a previous server")
-        }
-
-        suspend fun from(tiles: File): RoadsAlong? = try {
-            lookup.match(onPhone = true) { body ->
-                withContext(engineThread) {
-                    checkTrip()
-                    if (regions().none { tilesOf(it) == tiles }) null else engine.answer(tiles, ATTRIBUTES, body)
-                }.also { checkTrip() }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
+        suspend fun from(tiles: File) = lookup.match(onPhone = true) { traceOn(tiles, host, it) }
 
         val key = "$host $ATTRIBUTES"
         suspend fun onlineMatch(body: String, retry: Boolean): HttpResponse? {
-            checkTrip()
+            checkTrip(host)
             val paused = isDown(key)
             if (offlineFirst() || (paused && !retry)) return null
             return server(ATTRIBUTES, body).also { answer ->
-                checkTrip()
+                checkTrip(host)
                 if (!paused && answer == null) serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
                 if (paused && answer != null) serverDownUntil.remove(key)
             }
@@ -166,7 +167,7 @@ class RoutingHttp(
         // server. Keep that fallback running while the driver looks at the preview, so a
         // real timeout still lets Start go straight to the phone. Keep the worker and
         // server binding, but let closing the preview cancel it.
-        checkTrip()
+        checkTrip(host)
         var fallback = lookup.previewScope?.takeUnless { offlineFirst() || isDown(key) }
             ?.async(currentCoroutineContext().minusKey(Job)) {
                 try {

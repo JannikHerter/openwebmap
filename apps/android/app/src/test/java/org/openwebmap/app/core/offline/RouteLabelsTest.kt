@@ -33,6 +33,8 @@ import org.openwebmap.app.core.api.VResponse
 import org.openwebmap.app.core.api.lenientJson
 import org.openwebmap.app.core.api.speedLimitAt
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
@@ -342,6 +344,56 @@ class RouteLabelsTest {
         assertEquals(listOf("Way 0", "Way 1", "Way 2"), found.map { it.via.single() })
         assertEquals(3, phone.count { it == "nrw.2 trace_attributes" })
         assertTrue(http.requests.isEmpty())
+    }
+
+    private val street = listOf(LngLat(6.92, 50.94), LngLat(6.924, 50.94))
+    private val park = listOf(LngLat(6.92, 50.94), LngLat(6.922, 50.9405), LngLat(6.924, 50.94))
+
+    private fun walk(line: List<LngLat>) = ok(
+        """{"trip":{"summary":{"length":${lineLength(line) / 1000},"time":240},"legs":[{"shape":"${encodePolyline(line, 6)}",
+        "maneuvers":[{"type":1,"street_names":["Turn"],"begin_shape_index":0,"end_shape_index":${line.lastIndex}}]}]}}""",
+    )
+
+    private fun edge(line: List<LngLat>, more: String) =
+        ok("""{"edges":[{"length":${lineLength(line) / 1000},"begin_shape_index":0,"end_shape_index":${line.lastIndex},$more}]}""")
+
+    @Test
+    fun `in a dead zone a walk's sidewalks are checked on the graph that found it, not after a second wait`() = runTest {
+        installed = listOf(city, state)
+        http.on(route) { awaitCancellation() }
+        http.on(trace) { awaitCancellation() }
+        engine = RouteEngine { file, path, body ->
+            when {
+                file.name == city.files -> if (path == route) HttpResponse(400, fixture("route/error-442.json")) else edge(street, """"names":["Wrong"]""")
+                path == route -> walk(if ("exclude_locations" in body) park else street)
+                encodePolyline(park, 6) in body -> edge(park, """"names":["Parkweg"],"use":"footway"""")
+                else -> edge(street, """"names":["L 100"],"use":"road","sidewalk":"none","road_class":"secondary","speed_limit":70""")
+            }
+        }
+        val found = router.routes(listOf(street.first(), street.last()), TravelMode.WALK, RouteOptions()).single()
+        assertEquals(RoutingHttp.PATIENCE_MS, testScheduler.currentTime)
+        assertEquals(3, found.shape.size)
+        assertEquals(listOf("Parkweg"), found.via)
+        val round = listOf("koeln.1 route", "nrw.2 route", "nrw.2 trace_attributes")
+        assertEquals(round + round, phone)
+        assertTrue(http.to(trace).isEmpty())
+    }
+
+    @Test
+    fun `a walk its own graph can't check or name still asks the server`() = runTest {
+        http.on(route) { HttpResponse(503, "") }
+        http.on(trace) { edge(street, """"names":["Domweg"],"use":"footway"""") }
+        for (bad in listOf(
+            ok("garbage"), ok("{}"), ok("""{"edges":[]}"""), HttpResponse(400, ""),
+            ok("""{"edges":[{"names":["Short"],"length":0.1}]}"""), edge(street, """"use":"footway""""),
+        )) {
+            engine = RouteEngine { _, path, _ -> if (path == route) walk(street) else bad }
+            val before = http.to(trace).size
+            val found = router.routes(listOf(street.first(), street.last()), TravelMode.WALK, RouteOptions()).single()
+            assertTrue(found.onPhone)
+            assertEquals(bad.body, listOf("Domweg"), found.via)
+            assertEquals(bad.body, 1, http.to(trace).size - before)
+        }
     }
 
     @Test
