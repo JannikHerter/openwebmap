@@ -143,8 +143,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Pinch to zoom.** MapLibre can ignore a steady pinch below its minimum speed. The
   app lowers that speed in `map_gestures.xml`. For slow touches, `MapSurface` waits
   for more movement between the fingers so that tilting or rotating does not also
-  zoom. Quick pinches keep the original distance threshold. Run `MapOverlaysTest`
-  after upgrading MapLibre. Its three gesture tests use Android touch events with
+  zoom. Quick pinches keep the original distance threshold. MapLibre also takes a pinch
+  of under 150 ms for a two-finger tap, which zooms out by a level, because it only
+  compares each touch event with the one before. `MapSurface` rules the tap out once the
+  distance between the fingers has changed by 5 dp since they landed. Run `MapOverlaysTest`
+  after upgrading MapLibre. Its four gesture tests use Android touch events with
   explicit pressure, which the scale detector checks. In MapLibre 13.8 the private
   `maplibre_minimum_scale_speed` dimension is read through the library's own
   `R.dimen` in `MapGestureDetector`. App lint cannot see that use. The override
@@ -195,6 +198,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   connection is read, not navigated. Changing an option or the mode, or the order of the
   stops (dragged, moved or optimised), keeps the routes on the screen, dimmed, until the new
   ones arrive (also while a position is waited for first).
+  Switching back to a walk or bike ride within 30 seconds of requesting it can restore the
+  whole choice immediately. The open planner keeps only complete server answers for the
+  same two points, options and language, with Valhalla's own alternatives, elevations and
+  road labels. Refresh, a new position, a change of server or going offline starts over.
+  Weather warnings are fetched again. Driving, transit and guidance requests stay live.
 - **Moving a pin on the map** (web: `map/Markers.tsx`, draggable in the directions view): a
   long press on the start, a stop or the destination picks it up, and the trip goes to where
   it is let go (named after the address there if one is within 60 m, as the web app's
@@ -676,6 +684,58 @@ The release build is minified (R8). To try one without a release key, sign it wi
 key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 ~/.android/debug.keystore --ks-pass pass:android owm.apk`.
 
+### Our MapLibre
+
+The app's MapLibre is MapLibre Native's release 13.8.0 with a few patches (ADR 0021). They are in
+`maplibre/patches`, applied in the order of their names:
+
+| Patch | What it does |
+| --- | --- |
+| `0001-vulkan-share-offscreen-render-pass` | the terrain layer doesn't compile its shaders again for each new tile (maplibre/maplibre-native#5191) |
+| `0002-vulkan-no-shader-debug-info-in-release` | release builds leave debug info out of the shaders |
+| `0003-vulkan-keep-compiled-shaders-on-disk` | the map appears sooner from the second start on: compiled shaders stay in the app's code cache directory (`code_cache/maplibre-shaders`) |
+| `0004-symbols-match-only-new-labels` | from zoom 16 on, a frame no longer matches all labels of a tile again because one of them is off the screen |
+| `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
+| `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
+| `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
+
+`0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
+Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
+second in their first 15 seconds and from 88–100 to 108–113 over the first minute: with fewer labels around,
+the map was fast before too (ADR 0021's drive is measured there). The drives show the same labels at the
+same places. When two labels of equal rank want the same spot, now and then a different one gets it than in
+plain MapLibre: there, labels with the same text close together can swap their ids when a tile is matched
+again, and a tilted map places labels with a new id before the hidden ones. With `0004` labels keep their ids.
+
+With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
+show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.
+
+Building the app needs none of this: Gradle downloads the finished library from the release
+`maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
+`~/.gradle/owm-maplibre`.
+
+**Changing or adding a patch**
+
+1. `maplibre/build.sh source` fetches MapLibre with the patches applied and prints where. Change the
+   source there (the patches are staged, so `git diff` shows only your change) and save the result as
+   a patch file: a few lines on what and why, then the diff.
+2. Try it on a phone: `OWM_MAPLIBRE_ABIS=arm64-v8a maplibre/build.sh` builds only for its processor
+   (through `heavy-lock.sh`, `JAVA_HOME` a JDK 17 or 21). Put the output of `maplibre/build.sh version`
+   into `gradle/libs.versions.toml`. The app's Gradle build then takes the local library from
+   `maplibre/build/repository`. Delete that folder afterwards: it wins over the published one.
+   To compare without one of the patches, copy the others into a folder and set
+   `OWM_MAPLIBRE_PATCHES` to it.
+3. Push. The job "MapLibre for Android" builds all processors (about half an hour), publishes the release and
+   shows the checksum in its summary: that line goes into `maplibre/archive.sha256`. Until then the
+   other Android jobs fail, because the library they need isn't there yet.
+
+**A new MapLibre release:** set `upstream` and `commit` in `build.sh`, and drop the patches the release
+has. If one no longer applies, `build.sh source` stops at it. Then measure again what the patches are
+for: the start, new terrain, zooming, the simulated drive (ADR 0021 has the numbers of 13.8.0).
+
+**Crashes in native code:** the release also has `symbols-<version>.tar.gz`, the same libraries with
+their symbols, for `ndk-stack` and simpleperf.
+
 ## Tests
 
 | What | Where | Needs |
@@ -1119,6 +1179,30 @@ that turns out to be of another size than `regions.json` says is not written bey
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
 
+**A second region can reuse the first one's map and roads.** On Download, the usual list
+refresh can ask for `regions.json?layout=<id>`. Places derives just that build's offsets from
+its virtual recipes and the packed tiles' index. Each file has an identifier for its immutable
+source archive (path, size and time), shared even across different region build stamps.
+The phone keeps the layout and checksums from installation in optional `.parts` files.
+It sends no list of installed regions (the gaps it asks for do let the server guess that it
+has a neighbour, as with route areas). It looks locally for matching offsets and lengths
+from the same archive and server, checking each copied block or tile against its checksum.
+The route-area downloader's range planner picks up to ten runs of at least 1 MiB per file.
+Each gap comes from the requested region, with `X-Corridor-Layout` (as for a route's
+area) binding the response to that file, archive and layout. The map header, tar end, extra
+POIs and search index always come from the requested build. An archive lasts until the next
+monthly update: a region from before it and one from after share nothing, but updating both
+regions does.
+
+The tap allows the whole region, over the network the Wi-Fi setting below allows. A missing
+or damaged source can be replaced from the last checked position. A restart can still reuse whole chunks after the ordinary resume point,
+but a file resumed without checksums for its prefix cannot supply another download (the
+region's other files can: each index is written when its file is complete). Old
+servers, static files and installations without indexes work as before. Room and progress
+still count the full installed files. If the answer isn't the range asked for (a proxy
+that drops the header), the same tap goes on with an ordinary download; a lost connection
+fails as before, and the next tap still reuses. Deleting either region leaves the other usable.
+
 Region downloads and manual updates default to unmetered Wi-Fi. Turn off “Download regions
 over Wi-Fi only” in Offline maps to allow mobile data and metered Wi-Fi. If the connection
 or setting changes during a download, the app stops a transfer that is no longer allowed.
@@ -1189,6 +1273,14 @@ address of a pin, a tapped label and typos (a wrong first letter too) work; resu
 link to Offline maps. A place card offline shows what the index has: name, kind, address,
 position, its details (opening hours, phone, …) and Wikipedia's first sentences; no photos
 or reviews.
+
+On a slow connection, a place in a downloaded region shows this text while the server's answer
+is on its way, labelled “Downloaded copy”. After 280 ms without a full answer, the phone looks in
+one map cell for the same OSM object with the same article, in the app's language. The request
+keeps running, and there is no second one. The server's article replaces the copy, and a full
+answer without an article takes it away. A first photo, an answer that lacks a source
+(`incomplete`) or a failed request leaves it there. Text that was there first stays above photos
+that come later.
 
 The phone's search is a port of the geocoder's (`apps/geocoder/src/search.rs`): a ranking
 change there is ported to `core/offline/search`. To compare the two on a region, serve the

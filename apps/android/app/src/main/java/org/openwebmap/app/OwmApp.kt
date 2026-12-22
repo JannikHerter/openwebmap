@@ -216,16 +216,17 @@ class AppContainer(
 
     /** The traffic last heard of around a trip: shown and avoided while nothing is heard. */
     private val knownTraffic = KnownTraffic()
+    internal val routingHttp = RoutingHttp(
+        http,
+        regions = ::offlineAll,
+        tilesOf = { (if (it.isArea) routeAreas.routingFile(it) else offline.routingFile(it)).takeIf(java.io.File::isFile) },
+        engine = offlineEngine,
+        offlineFirst = { offlineActive },
+        serverOf = { settings.serverUrl },
+        avoid = { from -> phoneExclusions(knownTraffic.closures(), from) },
+    )
     val router = Router(
-        RoutingHttp(
-            http,
-            regions = ::offlineAll,
-            tilesOf = { (if (it.isArea) routeAreas.routingFile(it) else offline.routingFile(it)).takeIf(java.io.File::isFile) },
-            engine = offlineEngine,
-            offlineFirst = { offlineActive },
-            serverOf = { settings.serverUrl },
-            avoid = { from -> phoneExclusions(knownTraffic.closures(), from) },
-        ),
+        routingHttp,
         { strings.locale },
         traffic,
         strings::arriveAtStop,

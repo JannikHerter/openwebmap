@@ -565,7 +565,9 @@ private fun PlacePanel(
     val entry = remember(saved.saved, place.id) { saved.saved.firstOrNull { it.place.id == place.id } }
     val contact = extras?.media?.contact
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("placePanel")) {
-        PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() })
+        PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() }) {
+            PronunciationAction(place, contact, locale)
+        }
         Column(Modifier.padding(horizontal = 16.dp)) {
             place.localName?.let {
                 Text(
@@ -756,7 +758,7 @@ private fun PlacePanel(
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null || it.travel != null }?.let { media ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            PlaceMediaSection(vm, media, place.name, extras.server)
+            PlaceMediaSection(vm, media, place, extras.server, extras.downloaded != null)
         }
         if (extras?.warnings.orEmpty().isNotEmpty() || extras?.forecast != null || extras?.air != null) HorizontalDivider(Modifier.padding(top = 12.dp))
         // the weather: official warnings, the forecast, the air (as the web app's card)

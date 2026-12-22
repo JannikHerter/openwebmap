@@ -169,6 +169,11 @@
     <string name="navigationRunning">Navigation en cours</string>
     <string name="noLocalVoice">Pas de guidage vocal : cet appareil n\'a pas de voix pour cette langue qui fonctionne sans Internet. Installez-en une dans les paramètres de synthèse vocale.</string>
     <string name="noLocalVoiceShort">Pas de voix pour cette langue sur le téléphone</string>
+    <string name="placePronunciation">Prononciation · %1$s</string>
+    <string name="playPlaceName">Écouter le nom</string>
+    <string name="playPlaceAddress">Écouter l’adresse</string>
+    <string name="stopPronunciation">Arrêter</string>
+    <string name="placeVoiceError">Lecture impossible. Dans les paramètres de synthèse vocale, vérifiez qu’une voix hors connexion est installée pour cette langue.</string>
     <string name="noResults">Aucun résultat</string>
     <string name="noRoute">Aucun itinéraire trouvé.</string>
     <string name="noSavedPlaces">Pas encore de lieux enregistrés.</string>
@@ -244,6 +249,7 @@
     <string name="busBay">Quai %1$s</string>
     <string name="busBayChanged">Quai %1$s (modifié)</string>
     <string name="readMoreAt">Plus sur %1$s</string>
+    <string name="downloadedCopy">Copie téléchargée</string>
     <string name="recent">Récents</string>
     <string name="recentCleared">Lieux récents effacés</string>
     <string name="recenter">Recentrer</string>
