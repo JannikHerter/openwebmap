@@ -817,6 +817,8 @@ host's TCP ports listening on 127.0.0.1 are forwarded in (the gateway on :8080, 
 that runs already: Vite listens there), and the internet works through pasta. Ports that open
 inside aren't forwarded out. Without pasta or
 unprivileged user namespaces the script says so and runs the tests on the machine's network.
+On Fedora it needs util-linux 2.42 (`getino`): the SELinux policy denies pasta watching for the
+end of the tests, so the script does that and stops pasta itself.
 CI needs none: nothing there starts containers during a run. `OWM_OWN_NETWORK=0` turns it off.
 A plain `playwright test` doesn't go through it; the tests warn then.
 
