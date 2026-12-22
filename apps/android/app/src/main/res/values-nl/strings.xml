@@ -797,6 +797,13 @@
     <string name="pinRoute">Route toevoegen aan startscherm</string>
     <string name="pinRouteFailed">Snelkoppeling niet beschikbaar.</string>
     <string name="tripTools">Routehulpmiddelen</string>
+    <string name="getRide">Rit aanvragen</string>
+    <string name="rideDetails">Ophaalpunt · %1$s\n\nBestemming · %2$s</string>
+    <string name="ridePrivacy">De gekozen app ontvangt deze namen en coördinaten. Controleer daar de prijs en bevestig de rit.</string>
+    <string name="rideUber">Uber-app openen</string>
+    <string name="rideShare">Ritverzoek delen</string>
+    <string name="rideRequest">Kunt u mij een rit geven?\n\n%1$s</string>
+    <string name="rideUnavailable">Kan deze app niet openen. Probeer een andere optie.</string>
     <string name="roundTrip">Rondrit</string>
     <string name="roundTripLength">Lengte van de rondrit</string>
     <string name="roundTripPlan">Rondrit plannen</string>

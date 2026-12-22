@@ -810,6 +810,13 @@
     <string name="pinRoute">Add route to home screen</string>
     <string name="pinRouteFailed">Home screen shortcut unavailable.</string>
     <string name="tripTools">Trip tools</string>
+    <string name="getRide">Get a ride</string>
+    <string name="rideDetails">Pickup · %1$s\n\nDestination · %2$s</string>
+    <string name="ridePrivacy">The app you choose gets these names and coordinates. Check the price and confirm the ride there.</string>
+    <string name="rideUber">Open Uber app</string>
+    <string name="rideShare">Share ride request</string>
+    <string name="rideRequest">Could you give me a ride?\n\n%1$s</string>
+    <string name="rideUnavailable">Couldn’t open this app. Try another option.</string>
     <string name="roundTrip">Round trip</string>
     <string name="roundTripLength">Length of the round trip</string>
     <string name="roundTripPlan">Plan a loop</string>
