@@ -1708,6 +1708,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      */
     fun scrollBy(dx: Float, dy: Float, durationMs: Int = 0) {
         intent = null
+        // a glide under way ends where it is now: `cameraPosition` is a frame behind it until then
+        map.cancelTransitions()
         // a tilted map ends at the horizon, and beyond it the way leads back: MapLibre stops at
         // three quarters of the way there (its `Transform::moveBy`, the camera 1.5 heights away)
         val horizon = 1.5 * map.height / tan(Math.toRadians(map.cameraPosition.tilt))
