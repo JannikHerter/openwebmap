@@ -126,6 +126,7 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.RouteArea
+import org.openwebmap.app.core.offline.areaId
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.ui.Fold
@@ -3422,7 +3423,7 @@ class AppFlowTest {
     @RecordedOnly("uses local map and route area fixtures")
     fun offlineMapsCanBeNamedAndTheirDefaultNamesRestored() {
         val region = OfflineRegion("belgie", "België / Belgique", listOf(2.5, 49.4, 6.5, 51.6), 5, 7, "old")
-        val area = region.copy(id = "area-trip", name = "", cells = listOf(1))
+        val area = region.copy(id = areaId(listOf(1)), name = "", cells = listOf(1))
         fun seed(folder: String, map: OfflineRegion) = File(app.cacheDir, folder).apply {
             mkdirs()
             File(this, "${map.files}.pmtiles").writeText("map!!")
