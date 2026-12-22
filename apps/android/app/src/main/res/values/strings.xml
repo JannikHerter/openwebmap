@@ -256,6 +256,7 @@
     <string name="busBay">Bay %1$s</string>
     <string name="busBayChanged">Bay %1$s (changed)</string>
     <string name="readMoreAt">More at %1$s</string>
+    <string name="downloadedCopy">Downloaded copy</string>
     <string name="recent">Recent</string>
     <string name="recentCleared">Recent places cleared</string>
     <string name="recenter">Re-centre</string>

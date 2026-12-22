@@ -244,6 +244,7 @@
     <string name="busBay">Steig %1$s</string>
     <string name="busBayChanged">Steig %1$s (geändert)</string>
     <string name="readMoreAt">Mehr bei %1$s</string>
+    <string name="downloadedCopy">Offline-Kopie</string>
     <string name="recent">Zuletzt gesucht</string>
     <string name="recentCleared">Zuletzt gesuchte Orte gelöscht</string>
     <string name="recenter">Zentrieren</string>

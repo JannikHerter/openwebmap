@@ -1244,6 +1244,14 @@ link to Offline maps. A place card offline shows what the index has: name, kind,
 position, its details (opening hours, phone, …) and Wikipedia's first sentences; no photos
 or reviews.
 
+On a slow connection, a place in a downloaded region shows this text while the server's answer
+is on its way, labelled “Downloaded copy”. After 280 ms without a full answer, the phone looks in
+one map cell for the same OSM object with the same article, in the app's language. The request
+keeps running, and there is no second one. The server's article replaces the copy, and a full
+answer without an article takes it away. A first photo, an answer that lacks a source
+(`incomplete`) or a failed request leaves it there. Text that was there first stays above photos
+that come later.
+
 The phone's search is a port of the geocoder's (`apps/geocoder/src/search.rs`): a ranking
 change there is ported to `core/offline/search`. To compare the two on a region, serve the
 phone's search over a region file and run the eval against both (the geocoder serving the
