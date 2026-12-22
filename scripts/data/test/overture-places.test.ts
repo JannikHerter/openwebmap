@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { OVERTURE_SOURCES } from "../../../apps/web/src/place/overture.ts";
 import { categoriesCsv } from "../overture-categories.ts";
+import { osmPlace } from "../overture-osm.ts";
 
 const SQL = resolve(import.meta.dirname, "../overture-places.sql");
 const DUCKDB = resolve(import.meta.dirname, "../../../data/bin/duckdb");
@@ -23,6 +24,7 @@ interface Fixture {
   brand?: string;
   dataset?: string;
   freeform?: string;
+  website?: string;
   phone?: string;
 }
 
@@ -34,7 +36,7 @@ const row = (p: Fixture) => `(
   {'xmin': ${p.at[0]}, 'ymin': ${p.at[1]}, 'xmax': ${p.at[0]}, 'ymax': ${p.at[1]}},
   {'primary': ${q(p.hierarchy.at(-1))}, 'hierarchy': [${p.hierarchy.map(q).join(", ")}]},
   ${p.confidence ?? 0.95},
-  ['https://example.org/${p.id}'],
+  [${q(p.website ?? `https://example.org/${p.id}`)}],
   [${q(p.phone ?? "+49 221 1234")}],
   [{'freeform': ${q(p.freeform ?? "Hauptstraße 5")}, 'locality': 'Köln', 'postcode': '50667',
     'country': ${q(p.country ?? "DE")}}],
@@ -72,6 +74,26 @@ const PLACES: Fixture[] = [
     at: [6.9551, 50.9391],
     hierarchy: ["shopping", "grocery_store"],
     brand: "Q151954",
+  },
+  // A listing pinned kilometres from its address. Another branch shares the website and
+  // postcode, but its house number only starts with the same digit.
+  {
+    id: "ov-misplaced",
+    name: "Auto Blau",
+    at: [6.958, 50.941],
+    hierarchy: ["auto_dealer"],
+    website: "https://example.org/blau",
+    freeform: "Hauptstraße 5-9",
+    dataset: "Foursquare",
+  },
+  {
+    id: "ov-branch",
+    name: "Auto Blau",
+    at: [6.965, 50.965],
+    hierarchy: ["auto_dealer"],
+    website: "https://example.org/blau",
+    freeform: "Hauptstraße 51",
+    dataset: "Foursquare",
   },
   {
     id: "ov-rare",
@@ -205,6 +227,17 @@ const PLACES: Fixture[] = [
 
 // as overture-osm.ts writes them
 const OSM = [
+  osmPlace({
+    geometry: { type: "Point", coordinates: [7.03, 50.941] },
+    properties: {
+      name: "Autohaus Schmidt",
+      brand: "Auto Blau",
+      "contact:website": "https://example.org/blau/",
+      "addr:postcode": "50667",
+      "addr:street": "Hauptstraße",
+      "addr:housenumber": "5",
+    },
+  }),
   { lon: 6.957, lat: 50.941, name: "Cafe Reichard", names: ["Cafe Reichard"] },
   {
     lon: 6.955,
@@ -273,6 +306,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
   it("keeps only what OSM lacks, of the places Overture is sure of", () => {
     const names = lines("places.geojsonl").map((f) => f.properties.name);
     expect(names.sort()).toEqual([
+      "Auto Blau",
       "Elektro Funke",
       "Friseur Haarscharf",
       "Pizzeria Bella",
@@ -286,6 +320,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
   it("puts the broad categories' firms into search only", () => {
     const search = lines("places.jsonl").map((l) => l.content[0]);
     expect(search.map((c) => c.name.name).sort()).toEqual([
+      "Auto Blau",
       "Elektro Funke",
       "Friseur Haarscharf",
       "Maschinenbau Fabrik GmbH",
@@ -303,6 +338,15 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     expect(tag("Werbeagentur Blau")).toBe("office=advertising_agency");
     expect(tag("Elektro Funke")).toBe("craft=electrician");
     expect(tag("Volksbank Mitte")).toBe("amenity=bank");
+  });
+
+  it("drops the misplaced listing from search and tiles but keeps the other branch", () => {
+    const dealers = lines("places.jsonl")
+      .map((l) => l.content[0])
+      .filter((c) => c.osm_value === "car");
+    expect(dealers.map((c) => c.extra["overture:id"])).toEqual(["ov-branch"]);
+    const pins = lines("places.geojsonl").filter((f) => f.properties.kind === "car");
+    expect(pins.map((f) => f.geometry.coordinates)).toEqual([[6.965, 50.965]]);
   });
 
   it("draws them as our POI kinds, with the source for the credit", () => {
@@ -360,6 +404,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     expect(csv[0]).toBe("dataset,candidates,in_osm,doubles,added,search_only");
     expect(csv).toContain("meta,15,6,2,7,1");
     expect(csv).toContain("BrightQuery,1,0,0,1,0");
+    expect(csv).toContain("Foursquare,2,1,0,1,0");
     expect(csv).toContain("NewSource,1,0,0,0,0");
   });
 });

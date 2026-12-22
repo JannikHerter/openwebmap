@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.Place
@@ -73,12 +74,20 @@ suspend fun searchAlongRoute(
     osmTags: List<String>,
     aheadOfM: Double? = null,
     carChargersOnly: Boolean = false,
-): List<AlongPlace> = coroutineScope {
+): List<AlongPlace> {
     val (points, radiusKm) = samplePoints(shape, aheadOfM ?: 0.0)
+    val places = searchPoints(points) { p ->
+        geocoder.nearby(p, osmTags, radiusKm = radiusKm, limit = 30, carChargersOnly = carChargersOnly)
+    }.flatten()
+    if (aheadOfM == null) return alongTheLine(shape, places).take(MAX_ALONG)
+    return placesAhead(shape, aheadOfM, places, MAX_OFF_ROUTE_M).take(MAX_ALONG)
+}
+
+private suspend fun searchPoints(points: List<LngLat>, search: suspend (LngLat) -> List<Place>): List<List<Place>> = coroutineScope {
     val results = points.map { p ->
         async {
             try {
-                geocoder.nearby(p, osmTags, radiusKm = radiusKm, limit = 30, carChargersOnly = carChargersOnly)
+                search(p)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -87,17 +96,47 @@ suspend fun searchAlongRoute(
         }
     }.awaitAll()
     if (results.all { it == null }) throw ApiException("search along the route failed")
-    val places = results.filterNotNull().flatten()
-    if (aheadOfM == null) return@coroutineScope alongTheLine(shape, places).take(MAX_ALONG)
+    results.filterNotNull()
+}
+
+/**
+ * A submitted name during guidance. Bias the regular search (including chain stores) towards
+ * up to three sections of the remaining drive. A named destination can be farther from the
+ * road than a fuel station. Bound the more expensive live detour requests to four results.
+ */
+suspend fun namedStopsAhead(
+    geocoder: Geocoder,
+    shape: List<LngLat>,
+    aheadOfM: Double,
+    query: String,
+    waypoints: List<Place>,
+): List<AlongPlace> {
+    val metres = cumulative(shape)
+    val left = (metres.lastOrNull() ?: 0.0) - aheadOfM
+    if (left <= 0 || query.isBlank()) return emptyList()
+    val count = ceil(left / 50_000).toInt().coerceIn(1, 3)
+    val centers = List(count) { i -> pointAlong(shape, metres, aheadOfM + left * (i + 0.5) / count).point }
+    val sections = searchPoints(centers) { geocoder.find(query, it, zoom = 10.0, limit = 20, brands = true).places }
+    // Choose by the best rank in any section first. Otherwise a store's car park, restaurant
+    // and other nearby matches can crowd the store itself out just because they come earlier.
+    val rank = mutableMapOf<String, Int>()
+    for (section in sections) section.forEachIndexed { i, p -> rank[p.id] = minOf(rank[p.id] ?: i, i) }
+    return placesAhead(shape, aheadOfM, sections.flatten(), 6_000.0)
+        .filterNot { hit -> waypoints.any { it.id == hit.place.id || distanceM(it.lngLat, hit.place.lngLat) < 40 } }
+        .sortedBy { rank[it.place.id] }
+        .take(4)
+        .sortedBy { it.alongM }
+}
+
+private fun placesAhead(shape: List<LngLat>, aheadOfM: Double, places: List<Place>, maxOffM: Double): List<AlongPlace> {
     // placed on the part ahead only: on a route that doubles back, a place ahead on the way back
     // would otherwise snap to the way out, already passed
-    val ahead = partAhead(shape, aheadOfM) ?: return@coroutineScope emptyList()
-    alongTheLine(ahead, places)
+    val ahead = partAhead(shape, aheadOfM) ?: return emptyList()
+    return alongTheLine(ahead, places, maxOffM)
         // nearest to where the car is now: on the line behind it, it was passed (one behind on
         // a straight road would otherwise come at 0 m)
         .filter { it.alongM > 1.0 || (snapToLine(shape, it.place.lngLat)?.alongM ?: 0.0) >= aheadOfM }
         .map { it.copy(alongM = it.alongM + aheadOfM) }
-        .take(MAX_ALONG)
 }
 
 /** The line from `fromM` along it on, or null past its end. */

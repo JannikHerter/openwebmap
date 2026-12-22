@@ -19,6 +19,7 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -45,7 +46,9 @@ class CarEnv(val carContext: CarContext, val container: AppContainer, val map: C
     // when a drive ends, and use the same rule for callbacks that read the trip immediately.
     private fun driveOnly(state: NavState?) = state?.takeIf { it.route.mode.motorised }
 
-    val drives = container.navigation.state.map(::driveOnly).distinctUntilChanged()
+    // The sign is on the phone only. A limit arriving between fixes mustn't use up a
+    // cluster update (TripReporter) or invalidate the car's turn and lane display.
+    val drives = container.navigation.state.map(::driveOnly).distinctUntilChangedBy { it?.copy(speedLimit = null) }
     val drive get() = driveOnly(container.navigation.state.value)
 
     val locale: Locale get() = Locale.forLanguageTag(container.strings.locale)

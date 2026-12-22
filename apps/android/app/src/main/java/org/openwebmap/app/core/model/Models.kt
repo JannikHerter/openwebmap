@@ -209,6 +209,11 @@ data class Route(
      */
     val passesClosure: Boolean = false,
     /**
+     * The stops (their indexes) no car gets to, which the route reaches on a road nearby: so do
+     * its alternatives.
+     */
+    val nearbyStops: List<Int> = emptyList(),
+    /**
      * The phone's own router answered (a downloaded region, see `RoutingHttp`): the times are
      * without live traffic, and closures are not known to it.
      */
@@ -225,6 +230,8 @@ data class Route(
     val plannedIncomplete: Boolean = false,
     /** Don't compare times if a stretch could not be timed at the personal speed. */
     val speedIncomplete: Boolean = false,
+    /** Before choosing a different road to distinguish this label from an earlier route's. */
+    internal val originalVia: List<String>? = null,
 ) {
     /** Seconds the live traffic costs on this route, if known and worth saying (≥ 1 min). */
     val trafficDelayS: Double?

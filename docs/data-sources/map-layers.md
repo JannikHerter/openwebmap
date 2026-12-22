@@ -10,7 +10,7 @@ basemap. Licence: © OpenStreetMap contributors, ODbL.
 | `routes` | Route relations `route=hiking/foot/bicycle/mtb` as multilinestrings with `name`, `ref`, `network`, `osmc:symbol`, `colour` | by network: international/national from z5–6, regional from z8, local from z10 (`overlay-zooms.ts`) |
 | `indoor` | `indoor=room/corridor/area/level` polygons and lines with `name`, `ref`, `level` | z15, overzoomed beyond |
 | `junctions` | Numbered junctions of the cycling and walking node networks (fietsknooppunten, wandelknooppunten, Knotenpunkte): nodes with `rcn_ref` / `rwn_ref`, as points with `network` (`cycling`/`hiking`) and `ref` | z11–15 |
-| `pois` | The named `healthcare=*` and `office=*` places the basemap leaves out (without a key it makes a POI of: `amenity`, `shop`, `craft`, `tourism`, `leisure`, …), as points (an area's at the centre of its largest polygon) with `kind` (the `healthcare` value, else the `office` value), `name`, `name:en/de/nl/fr/tr/ar`; id = OSM id × 10 + 1/2/3 (node/way/relation). 212,000 in 2026-12 (`scripts/data/extra-pois.ts`); and the 1.1 M places only Overture Maps has (`data/overture/places.geojsonl`, [overture-places.md](overture-places.md); `overture` = its source, id × 10 + 4); the web app's `pois_extra` layer ([map-style.md](../map-style.md#pois)) | z15, overzoomed beyond |
+| `pois` | The named `healthcare=*` and `office=*` places the basemap leaves out (without a key it makes a POI of: `amenity`, `shop`, `craft`, `tourism`, `leisure`, …), as points (an area's at the centre of its largest polygon) with `kind` (the `healthcare` value, else the `office` value), `name`, `name:en/de/nl/fr/tr/ar`; id = OSM id × 10 + 1/2/3 (node/way/relation). 212,000 in 2026-12 (`scripts/data/extra-pois.ts`); toilets and playgrounds mapped as an area without a name (`kind` only, not `access=private/no`), which the basemap leaves out; places of worship OSM has no name for, with the name of another source ([worship-names.md](worship-names.md); `kind_detail` = `religion`); and the 1.1 M places only Overture Maps has (`data/overture/places.geojsonl`, [overture-places.md](overture-places.md); `overture` = its source, id × 10 + 4); the web app's `pois_extra` layer ([map-style.md](../map-style.md#pois)) | z15, overzoomed beyond |
 
 Every layer goes up to z15, the archive's maximum: MapLibre reads z15 tiles from z15 on, and a
 layer that stopped at z14 vanished there (routes did until 2026-11-27).
@@ -30,17 +30,40 @@ like the tiles): [transit.md#park-and-ride](transit.md#park-and-ride).
 line each for hikes by public transport (14.1 MB; `scripts/data/hiking-routes.ts`):
 [transit.md#hikes](transit.md#hikes).
 
-**Junction routes.** The same build writes `data/tiles/junctions-cycling.json` and
-`junctions-hiking.json` (`[[lon, lat, "ref"], …]`, 0.8 and 1.3 MB, ~300 and ~500 kB gzipped,
-32k and 53k junctions in 2026-11), served at `/tiles/…`. Trip tools → "Cycle junction numbers"
-(bike) or "Walking junction numbers" (on foot) loads the network's file once and turns "31 28
-16" into a trip: the first junction is the one with that number nearest to the start (or the
-middle of the map, within 30 km), each next one the nearest to the junction before (within
-15 km). Valhalla routes junction to junction (10 locations per request, its limit), and the app
+**Junction routes.** Trip tools → "Cycle junction numbers" or "Walking junction numbers"
+turns "31 28 16" into a trip. The first junction is the one with that number nearest to the
+start (or the middle of the map, within 30 km), each next one the nearest to the junction
+before (within 15 km). Valhalla routes junction to junction (10 locations per request), and the app
 follows the joined shape like a GPX track (≤ 195 km), so a trip can have up to 40 junctions —
-more than the 6 stops of a normal trip. Numbers repeat across a country; a junction mapped as
+more than the 6 stops of a normal trip. Numbers repeat across a country. A junction mapped as
 several nodes is fine (the nearest wins). The route between two junctions is Valhalla's bike or
 walking route, which usually but not always follows the signposted network link.
+
+The overlays build writes `data/tiles/junctions-{cycling,hiking}.json` (`[[lon, lat, "ref"], …]`,
+~300 and ~500 kB gzipped in 2026-11). For faster first use on web and Android it also writes
+`/tiles/junctions/<network>-<x>-<y>.json`. Only the start's half-degree cell
+(`floor(2 * lon)`, `floor(2 * lat)`) and network go in this request. Each file contains every
+row within 65 km of the cell centre, in original order so equal distances break ties the same way.
+
+Before **each** number, the app adds the search radius to the distance from the cell centre
+to the current point. If the sum fits inside 65 km with a metre to spare, every possible
+candidate is in the file, even across a border. Only then can it choose a point or report a
+missing number. Otherwise, or if the file is unavailable, the app starts over with the full
+network file. A trip always uses one snapshot. Edits reuse the last index for that network.
+
+The next overlays build and `remote-build.sh` transfer include the cells automatically. If
+writing them fails, the build goes on without any and says so (`WARNING: no junction cells`),
+and the transfer removes cells older than the full files. The gateway lets caches keep the 404 of a
+missing cell for 5 minutes only, so clients find new cells soon after a build.
+To add them sooner on a serving host with both full files already installed, run this from
+its main checkout. The container needs no project dependencies.
+
+```bash
+source scripts/data/regions.sh
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/data/tiles:/tiles" \
+  -v "$PWD/scripts/data:/owm/scripts/data:ro" -v "$PWD/packages/shared/src:/owm/packages/shared/src:ro" \
+  node:24-bookworm-slim node /owm/scripts/data/junction-tiles.ts /tiles "$TILES_BBOX"
+```
 
 - `download.sh` [merges](https://docs.osmcode.org/osmium/latest/osmium-merge.html)
   the country extracts in OSM order. Identical versions of a shared border object

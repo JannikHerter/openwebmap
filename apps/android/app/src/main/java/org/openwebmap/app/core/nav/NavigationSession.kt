@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.SpeedLimit
@@ -138,6 +139,8 @@ private const val LANES_SHOWN_M = 2_000.0
 /** No fix for this long (tunnel, indoors, no satellites yet) is told to the driver. */
 private const val GPS_WAITING_MS = 15_000L
 
+enum class VoiceMode { FULL, ALERTS_ONLY, MUTED }
+
 /** What speaks the instructions (Android: TextToSpeech with audio focus). */
 interface Voice {
     /** `interrupt` false: after what is being said (a notice must not cut a turn short). */
@@ -213,8 +216,8 @@ data class NavState(
     val arrived: Boolean = false,
     val status: RouteStatus = RouteStatus.READY,
     val gps: GpsProblem? = null,
-    val muted: Boolean = false,
-    /** Null until the limits of this route are known (motorised modes only). */
+    val voiceMode: VoiceMode = VoiceMode.FULL,
+    /** The limit at the current position, as soon as its part of the route is known. */
     val speedLimit: SpeedLimit? = null,
     /**
      * The lanes before the next maneuver, where some are wrong for it (motorised modes, within
@@ -240,8 +243,15 @@ data class NavState(
         (1 until waypoints.lastIndex).sumOf { waypoints[it].plannedChargingMinutes }
     } else 0,
 ) {
+    val muted: Boolean get() = voiceMode == VoiceMode.MUTED
+
     val remainingS: Double
         get() = if (arrived) 0.0 else (progress?.remainingS ?: route.timeS) + chargingMinutesLeft * 60
+
+    /** Typing on the phone requires a current, stationary fix. Unknown speed is not zero. */
+    val canSearchStops: Boolean
+        get() = route.mode.motorised && !arrived && status == RouteStatus.READY && gps == null &&
+            progress?.onRoute == true && fix?.speedMps?.let { it in 0.0..0.5 } == true
 
     val turnShown: TurnShown
         get() = when {
@@ -273,6 +283,15 @@ data class NavState(
 }
 
 enum class Side { LEFT, RIGHT }
+
+/** A proposed drive, kept separate from guidance until the driver chooses it. */
+class StopPreview internal constructor(
+    internal val original: Route,
+    internal val reached: Int,
+    internal val waypoints: List<Place>,
+    val route: Route,
+    val addedS: Double,
+)
 
 class NavigationSession(
     /** Main-thread scope that outlives the screens (the application's). */
@@ -413,7 +432,7 @@ class NavigationSession(
         options: RouteOptions,
         fastestTimeS: Double? = null,
         simulation: Simulation? = null,
-        muted: Boolean = false,
+        voiceMode: VoiceMode = VoiceMode.FULL,
     ) {
         // a trip replacing a trip: straight from one to the other, without a moment of "no
         // trip" in between (listeners would report an end and a start, screens would close)
@@ -428,7 +447,7 @@ class NavigationSession(
         chosenGapS = fastestTimeS?.let { max(0.0, route.timeS - it) } ?: 0.0
         choseAlternative = fastestTimeS != null
         retries = 0
-        _state.value = NavState(route, waypoints, options, muted = muted, simulated = simulation != null)
+        _state.value = NavState(route, waypoints, options, voiceMode = voiceMode, simulated = simulation != null)
         sessionJob = scope.launch {
             launch { watchGps() }
             if (simulation != null) launch { simulate(simulation) }
@@ -453,19 +472,30 @@ class NavigationSession(
         sessionJob = null
     }
 
-    fun setMuted(muted: Boolean) {
-        if (muted) voice.stop()
-        _state.update { it?.copy(muted = muted) }
+    fun setVoiceMode(mode: VoiceMode) {
+        val current = _state.value ?: return
+        if (mode == current.voiceMode) return
+        // Clear queued directions too, including while the speech engine is starting.
+        if (mode == VoiceMode.MUTED || current.voiceMode == VoiceMode.FULL) voice.stop()
+        _state.value = current.copy(voiceMode = mode)
     }
 
     /** From the device: location access refused or switched off (null: fine again). */
     fun setGpsProblem(problem: GpsProblem?) {
-        _state.update { it?.copy(gps = problem) }
+        _state.update { it?.copy(gps = problem, speedLimit = it.speedLimit.takeIf { problem == null }) }
     }
 
-    private fun say(text: String?, interrupt: Boolean = true) {
-        if (text.isNullOrBlank() || _state.value?.muted != false) return
+    /** Alerts are traffic reports, restrictions and traffic-driven route changes. Valhalla's
+     * verbalAlert is an early turn instruction, so it follows ordinary guidance. */
+    private fun say(text: String?, interrupt: Boolean = true, alert: Boolean = false) {
+        val mode = _state.value?.voiceMode ?: return
+        if (mode == VoiceMode.MUTED || (mode == VoiceMode.ALERTS_ONLY && !alert) || text.isNullOrBlank()) return
         voice.speak(text, interrupt)
+    }
+
+    private fun NavState.limitAt(position: Progress?): SpeedLimit? {
+        if (position?.onRoute != true || status != RouteStatus.READY || gps != null || arrived) return null
+        return speedLimits?.let { speedLimitAt(it, position.snap.alongM) }
     }
 
     private fun beginRoute() {
@@ -494,12 +524,20 @@ class NavigationSession(
         routeJob?.cancel()
         routeJob = if (!route.mode.motorised) null else scope.launch {
             launch {
-                speedLimits = try {
-                    router.speedLimits(route)
+                try {
+                    router.speedLimits(route) { limits ->
+                        val s = _state.value ?: return@speedLimits
+                        if (s.route !== route) return@speedLimits
+                        speedLimits = limits
+                        // The fix may have come first. Use its snap without counting it again
+                        // towards a reroute or repeating a spoken instruction.
+                        val limit = s.limitAt(s.progress)
+                        if (limit?.known == true && limit != s.speedLimit) _state.value = s.copy(speedLimit = limit)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    null
+                    // Keep the pieces already matched.
                 }
             }
             launch {
@@ -615,7 +653,7 @@ class NavigationSession(
         s = s.copy(
             progress = progress,
             ahead = shown.firstOrNull().takeIf { guided },
-            speedLimit = progress?.takeIf { guided }?.let { p -> speedLimits?.let { speedLimitAt(it, p.snap.alongM) } },
+            speedLimit = s.limitAt(progress),
             lanes = progress?.takeIf { guided && it.distanceToNextM < LANES_SHOWN_M }?.let { p -> laneMap?.get(p.nextIndex) },
             landmark = progress?.takeIf { guided }?.let { landmarkAt(route, it) },
         )
@@ -797,7 +835,8 @@ class NavigationSession(
         retries = 0
         rejoinCount = 0
         offRouteCount = 0
-        _state.value = s.copy(status = RouteStatus.READY, waypoints = plannedWaypoints ?: s.waypoints)
+        val back = s.copy(status = RouteStatus.READY, waypoints = plannedWaypoints ?: s.waypoints)
+        _state.value = back.copy(speedLimit = back.limitAt(back.progress))
     }
 
     private fun here(at: LngLat) = Place(id = "my-location", name = strings.myLocation, lngLat = at, isMyLocation = true)
@@ -877,24 +916,27 @@ class NavigationSession(
 
     /** Each report ahead is announced once when it comes close. */
     private fun announceTraffic(shown: List<EventAhead>, progress: Progress) {
+        val mode = _state.value?.voiceMode ?: return
+        // A report still ahead when sound comes back hasn't been announced yet.
+        if (mode == VoiceMode.MUTED) return
         val next = shown.firstOrNull { it.event.id !in announced && it.aheadM >= 100 && it.aheadM <= ANNOUNCE_M }
             ?: return
-        // not over a turn instruction: wait until the next turn is not about to be announced,
-        // and until nothing else is being said (a later fix tries again)
-        val muted = _state.value?.muted ?: true
-        if (progress.distanceToNextM < 400 || (voice.isSpeaking && !muted)) return
+        // Leave room for a spoken turn. In alerts only, waiting for the turn could mean
+        // passing the hazard without hearing about it.
+        if ((mode == VoiceMode.FULL && progress.distanceToNextM < 400) || voice.isSpeaking) return
         announced += next.event.id
         say(
             strings.trafficAhead(
                 eventTitle(next.event, strings),
                 formatDistance(next.aheadM, Locale.forLanguageTag(strings.locale)),
             ),
+            alert = true,
         )
     }
 
     private fun reroute(waypoints: List<Place>, headingDeg: Double?) {
         val s = _state.value ?: return
-        _state.value = s.copy(status = RouteStatus.REROUTING, waypoints = waypoints)
+        _state.value = s.copy(status = RouteStatus.REROUTING, waypoints = waypoints, speedLimit = null)
         val reachedAsked = reachedStops
         rerouteJob?.cancel()
         rerouteJob = scope.launch {
@@ -921,9 +963,9 @@ class NavigationSession(
                 // The only way from here is over a road closed to cars at this hour (the
                 // destination lies in such a zone): better than no route, but said out loud.
                 // The screens show it for as long as the route is the trip's.
-                if (route.timeRestricted) say(strings.routeTimeRestricted, interrupt = false)
+                if (route.timeRestricted) say(strings.routeTimeRestricted, interrupt = false, alert = true)
                 // likewise the only way over a closed road (roadworks on the one road there)
-                else if (route.passesClosure) say(strings.routePassesClosure, interrupt = false)
+                else if (route.passesClosure) say(strings.routePassesClosure, interrupt = false, alert = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -962,13 +1004,35 @@ class NavigationSession(
      * the route comes to after a loop is not taken for one passed earlier.
      */
     suspend fun addStop(stop: Place, alongM: Double? = null, measuredOn: Route? = null): Boolean {
+        val plan = routeWithStop(stop, alongM, measuredOn) ?: return false
+        // a stop reached while the router worked would be driven back to: asked again without it
+        if (reachedStops != plan.reached) return addStop(stop, alongM, measuredOn)
+        takeRoute(plan.route, plan.waypoints)
+        return true
+    }
+
+    suspend fun previewStop(found: AlongPlace, measuredOn: Route): StopPreview? {
+        val s = _state.value ?: return null
+        if (!s.canSearchStops || s.route !== measuredOn || found.alongM < s.progress!!.snap.alongM) return null
+        return routeWithStop(found.place, found.alongM, measuredOn)
+    }
+
+    fun acceptStop(plan: StopPreview): Boolean {
         val s = _state.value ?: return false
-        if (s.arrived || s.status != RouteStatus.READY) return false
-        val at = s.progress?.takeIf { it.onRoute }?.snap?.point ?: s.fix?.lngLat ?: return false
+        if (!s.canSearchStops || s.route !== plan.original || reachedStops != plan.reached) return false
+        if (distanceM(s.progress!!.snap.point, plan.waypoints.first().lngLat) > STOP_REACHED_M) return false
+        takeRoute(plan.route, plan.waypoints)
+        return true
+    }
+
+    private suspend fun routeWithStop(stop: Place, alongM: Double?, measuredOn: Route?): StopPreview? {
+        val s = _state.value ?: return null
+        if (s.arrived || s.status != RouteStatus.READY) return null
+        val at = s.position ?: return null
         val reachedAsked = reachedStops
         val trip = tripFrom(here(at), s.waypoints, reachedAsked)
         val carAlongM = s.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
-        val stopAlongM = alongM?.takeIf { measuredOn === s.route } ?: snapAhead(s.route.shape, carAlongM, stop.lngLat) ?: return false
+        val stopAlongM = alongM?.takeIf { measuredOn === s.route } ?: snapAhead(s.route.shape, carAlongM, stop.lngLat) ?: return null
         // before the first stop still ahead that the route reaches later (trip: here, those stops, the destination)
         val later = stops.drop(reachedAsked).indexOfFirst { it != null && it > stopAlongM }
         val index = if (later >= 0) later + 1 else trip.size - 1
@@ -978,15 +1042,13 @@ class NavigationSession(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return false
+            return null
         }
-        val now = _state.value ?: return false
+        val now = _state.value ?: return null
         // ended, rerouted or switched to a faster way meanwhile: that trip is not this one
-        if (now.route !== s.route || now.status != RouteStatus.READY || now.arrived) return false
-        // a stop reached while the router worked would be driven back to: asked again without it
-        if (reachedStops != reachedAsked) return addStop(stop, alongM, measuredOn)
-        takeRoute(route, waypoints)
-        return true
+        if (now.route !== s.route || now.status != RouteStatus.READY || now.arrived) return null
+        // Compare driving time only. Planned charging breaks are unchanged.
+        return StopPreview(s.route, reachedAsked, waypoints, route, route.timeS - (s.progress?.remainingS ?: s.route.timeS))
     }
 
     /** Goes on with another route (a reroute, or a faster way found while driving). */
@@ -1003,13 +1065,14 @@ class NavigationSession(
             progress = null,
             ahead = null,
             speedLimit = null,
+            lanes = null,
             congestion = emptyList(),
         )
         beginRoute()
         // where we are on the new route, without waiting for the next fix
         s.fix?.let { fix ->
             val progress = progressAt(route, fix)
-            _state.update { it?.copy(progress = progress) }
+            _state.update { it?.copy(progress = progress, speedLimit = it.limitAt(progress)) }
         }
     }
 
@@ -1115,6 +1178,7 @@ class NavigationSession(
                 if (notice is NavNotice.Faster) strings.fasterRouteSpoken(Math.round(notice.savingS / 60).toInt())
                 else strings.closedAheadSpoken,
                 interrupt = false,
+                alert = true,
             )
             return
         }
@@ -1143,7 +1207,9 @@ class NavigationSession(
                 continue
             }
             quietMs += 5_000
-            if (quietMs >= GPS_WAITING_MS) _state.update { if (it?.gps == null && it?.arrived == false) it.copy(gps = GpsProblem.WAITING) else it }
+            if (quietMs >= GPS_WAITING_MS) _state.update {
+                if (it?.gps == null && it?.arrived == false) it.copy(gps = GpsProblem.WAITING, speedLimit = null) else it
+            }
         }
     }
 

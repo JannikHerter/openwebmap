@@ -1,6 +1,8 @@
+import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { setImmediate } from "node:timers/promises";
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import { TtlCache } from "./cache.ts";
 import { distanceM, type LatLon, METRES_PER_DEG_LAT, metresPerDegLon } from "./geo.ts";
 import type { Motis } from "./motis.ts";
 import type { Valhalla } from "./valhalla.ts";
@@ -353,6 +355,8 @@ export class HikingRoutes {
   private readonly grid: ReturnType<typeof buildNow>;
   private readonly decoded = new Map<number, Route>();
   private cachedPoints = 0;
+  /** Up to 8 searches × 3 lengths × 24 pairs. A route reload replaces this cache too. */
+  readonly shortlists = new TtlCache<Candidate[][]>(8, 30_000);
 
   constructor(rows: Rows, grid = buildNow(rows)) {
     this.rows = rows;
@@ -448,10 +452,14 @@ export class HikingRoutes {
     return fromM <= toM ? out : out.reverse();
   }
 
-  /** The waymarked routes a stop is on, with where. */
+  /**
+   * The waymarked routes a stop is on, with where. Their network comes along: the lines were
+   * just decoded here, and ranking all reachable routes later would decode them again.
+   */
   accessesOf(stop: { stopId: string; name: string; lat: number; lon: number }, travelS?: number) {
     return [...this.near(stop, STOP_ROUTE_M)].map(([r, hit]) => ({
       r,
+      network: this.at(r).network,
       access: {
         stopId: stop.stopId,
         name: stop.name,
@@ -609,38 +617,48 @@ export function candidates(
   return [...chosen].sort((a, b) => a.score - b.score || a.order - b.order).slice(0, TIMED);
 }
 
-/** The candidates timed with heights (DIN 33466); those within [minS, maxS], best first. */
+/**
+ * Time the same first TIMED candidates in rank order. Terrain lookups already run one
+ * line at a time (heights.ts): skip a duplicate of an accepted Stage and stop once full.
+ * A failed lookup or an out-of-band DIN time still uses up its place in the first TIMED.
+ */
 async function timed(
-  routes: HikingRoutes,
-  heightsOf: Heights,
+  deps: HikesDeps,
   list: Candidate[],
   minS: number,
   maxS: number,
+  limit: number,
+  duplicate: (stage: Stage, c: Candidate, route: Route) => boolean,
   signal?: AbortSignal,
 ): Promise<Stage[]> {
-  const stages = await Promise.all(
-    list.slice(0, TIMED).map(async (c) => {
-      const route = routes.at(c.r);
-      const line = routes.slice(route, c.from.alongM, c.to.alongM);
-      // a failed request: left out, its time would be the flat one
-      const heights = await heightsOf(resample(line, HEIGHT_STEP_M), signal).catch(() => undefined);
-      if (!heights) return undefined;
-      // a point without a height (no elevation data there): the climb is unknown, not 0. The
-      // flat time is all there is then (docs/hosting.md), and the clients show no climb
-      const known = heights.every((h) => h !== undefined) ? climb(heights as number[]) : undefined;
-      const stage: Stage = {
-        route: { id: route.id, name: route.name, ref: route.ref, network: route.network },
-        from: c.from,
-        to: c.to,
-        lengthM: Math.round(c.lengthM),
-        ...known,
-        hikeS: din33466S(c.lengthM, known?.ascentM ?? 0, known?.descentM ?? 0),
-        shape: encodeLine(line),
-      };
-      return stage;
-    }),
-  );
-  return stages.filter((s): s is Stage => !!s && s.hikeS >= minS && s.hikeS <= maxS);
+  const stages: Stage[] = [];
+  const getHeights = heightsOf(deps);
+  for (const c of list.slice(0, TIMED)) {
+    signal?.throwIfAborted();
+    const route = deps.hikingRoutes.at(c.r);
+    if (stages.some((stage) => duplicate(stage, c, route))) continue;
+    const line = deps.hikingRoutes.slice(route, c.from.alongM, c.to.alongM);
+    // a failed request: left out, its time would be the flat one
+    const heights = await getHeights(resample(line, HEIGHT_STEP_M), signal).catch(() => undefined);
+    signal?.throwIfAborted();
+    if (!heights) continue;
+    // a point without a height (no elevation data there): the climb is unknown, not 0. The
+    // flat time is all there is then (docs/hosting.md), and the clients show no climb
+    const known = heights.every((h) => h !== undefined) ? climb(heights as number[]) : undefined;
+    const hikeS = din33466S(c.lengthM, known?.ascentM ?? 0, known?.descentM ?? 0);
+    if (!(hikeS >= minS && hikeS <= maxS)) continue;
+    stages.push({
+      route: { id: route.id, name: route.name, ref: route.ref, network: route.network },
+      from: c.from,
+      to: c.to,
+      lengthM: Math.round(c.lengthM),
+      ...known,
+      hikeS,
+      shape: encodeLine(line),
+    });
+    if (stages.length === limit) break;
+  }
+  return stages;
 }
 
 const encodeLine = (line: LatLon[]) =>
@@ -659,6 +677,8 @@ export interface HikesDeps {
   /** Valhalla's `/height` without one. */
   heights?: Heights;
   hikingRoutes: HikingRoutes;
+  /** MOTIS' timetable file when the two services share it. */
+  hikeTimetable?: string;
 }
 
 const heightsOf = (deps: HikesDeps): Heights =>
@@ -673,6 +693,14 @@ const SAMPLE_M = 2500;
 /** Stops a trip starts from: the nearest ones (one per name) within this walk. */
 const START_WALK_S = 20 * 60;
 const START_STOPS = 2;
+
+/** The length buttons on web and Android. Other ranges work the same without reuse. */
+const LENGTHS = [
+  [7200, 14400],
+  [10800, 21600],
+  [18000, 28800],
+] as const;
+const salt = randomBytes(16);
 
 /**
  * Stages of waymarked routes reachable from `from` by public transport within `maxTravelS`
@@ -706,6 +734,59 @@ export async function discoverHikes(
     )
     .sort((a, b) => a.walkS - b.walkS)
     .slice(0, START_STOPS);
+  if (!first.length) return [];
+
+  // Always refresh the starts and their walks. Only share the work *after* them for the
+  // exact same scheduled trips. No home coordinates, client identifier or raw query kept.
+  const band = LENGTHS.findIndex(([min, max]) => min === minS && max === maxS);
+  const timetable =
+    band >= 0 && deps.hikeTimetable
+      ? await deps.motis.oneToAllTimetable(deps.hikeTimetable, signal)
+      : undefined;
+  const trip = first.map(({ s, walkS }) => [s.stopId, walkS]);
+  const key = timetable
+    ? createHash("sha256")
+        .update(salt)
+        .update(JSON.stringify([timetable, trip, time.getTime(), minTravelS, maxTravelS]))
+        .digest("hex")
+    : undefined;
+  const { hikingRoutes } = deps;
+  let best = key ? hikingRoutes.shortlists.get(key)?.[band] : undefined;
+  if (!best) {
+    const perRoute = await reachableRoutes(deps, first, time, maxTravelS, signal);
+    const rank = (min: number, max: number) => rankedPairs(perRoute, min, max, minTravelS);
+    if (key) {
+      // Only rank the other lengths. No speculative terrain requests, and no big stop
+      // lists kept live between searches.
+      const lists = LENGTHS.map(([min, max]) => rank(min, max));
+      hikingRoutes.shortlists.set(key, lists);
+      best = lists[band] as Candidate[];
+    } else best = rank(minS, maxS);
+  }
+  // one per route, and one per pair of places: routes that share a trail (an E path and a
+  // national one) give the same Stage
+  const same = (a: Access, b: Access) => distanceM(a, b) < SAME_PLACE_M;
+  return timed(
+    deps,
+    best,
+    minS,
+    maxS,
+    HIKES,
+    (o, c, route) => o.route.id === route.id || (same(o.from, c.from) && same(o.to, c.to)),
+    signal,
+  );
+}
+
+/** By route index: its network and the quickest stop of each name on it. */
+type ReachableRoutes = Map<number, { network?: string; stops: Map<string, Access> }>;
+
+async function reachableRoutes(
+  deps: HikesDeps,
+  first: Array<{ s: { stopId: string }; walkS: number }>,
+  time: Date,
+  maxTravelS: number,
+  signal?: AbortSignal,
+): Promise<ReachableRoutes> {
   // every stop reachable from them: the quickest way to each
   const reach = new Map<
     string,
@@ -731,7 +812,7 @@ export async function discoverHikes(
   // between platforms, stop pairs and routes. Yield during large one-to-all searches.
   const reached = [...reach.values()];
   reach.clear();
-  const perRoute = new Map<number, Map<string, Access>>();
+  const perRoute: ReachableRoutes = new Map();
   for (let start = 0; start < reached.length; start += LOOKUP_BATCH) {
     const batch = reached.slice(start, start + LOOKUP_BATCH).map(({ stop, travelS }, i) => ({
       stop,
@@ -745,45 +826,52 @@ export async function discoverHikes(
       hits[i] = deps.hikingRoutes.accessesOf(stop, travelS);
     }
     for (const matches of hits)
-      for (const { r, access } of matches) {
-        const stops = perRoute.get(r) ?? new Map<string, Access>();
-        const known = stops.get(access.name);
-        if (!known || (access.travelS ?? 0) < (known.travelS ?? 0)) stops.set(access.name, access);
-        perRoute.set(r, stops);
+      for (const { r, network, access } of matches) {
+        let route = perRoute.get(r);
+        if (!route) {
+          route = { network, stops: new Map() };
+          perRoute.set(r, route);
+        }
+        const known = route.stops.get(access.name);
+        if (!known || (access.travelS ?? 0) < (known.travelS ?? 0))
+          route.stops.set(access.name, access);
       }
   }
+  return perRoute;
+}
+
+function rankedPairs(
+  perRoute: ReachableRoutes,
+  minS: number,
+  maxS: number,
+  minTravelS: number,
+): Candidate[] {
   // each route's best candidate, then its second, then its third: as many routes as can be
   // in the ones timed
   const ranks: Candidate[][] = Array.from({ length: PER_ROUTE }, () => []);
-  for (const [r, stops] of perRoute) {
-    const penalty = networkPenalty(deps.hikingRoutes.at(r).network);
-    const list = candidates(r, [...stops.values()], minS, maxS, (a, b, lengthM) => {
-      // From the stop reached first. The Return from the other end is the longer trip.
-      const fromS = a.travelS ?? 0;
-      const toS = b.travelS ?? 0;
-      if (fromS > toS || fromS < minTravelS) return Number.POSITIVE_INFINITY;
-      // The bigger networks a little ahead. A short stretch needs enough climb to qualify.
-      return fromS + toS + penalty + 2 * Math.max(0, minS - lengthM / DIN_FLAT);
-    });
+  for (const [r, { network, stops }] of perRoute) {
+    const penalty = networkPenalty(network);
+    // Both ends must be at least minTravelS away. Only filter after the fastest platform
+    // has won each name: a later arrival at the same station mustn't put it back in.
+    const list = candidates(
+      r,
+      [...stops.values()].filter((a) => (a.travelS ?? 0) >= minTravelS),
+      minS,
+      maxS,
+      (a, b, lengthM) => {
+        const there = a.travelS ?? 0;
+        const back = b.travelS ?? 0;
+        // from the stop reached first: the Return from the other end is the longer trip
+        if (there > back) return Number.POSITIVE_INFINITY;
+        // there + back, the bigger networks a little ahead; a stretch shorter than asked on
+        // the flat only counts with heights: behind those that are long enough already
+        return there + back + penalty + 2 * Math.max(0, minS - lengthM / DIN_FLAT);
+      },
+    );
+    // a few per route: heights can make the best on the flat too long or too short
     for (const [i, c] of list.entries()) ranks[i]?.push(c);
   }
-  const best = ranks.flatMap((rank) => rank.sort((a, b) => a.score - b.score));
-  const stages = await timed(deps.hikingRoutes, heightsOf(deps), best, minS, maxS, signal);
-  // one per route, and one per pair of places: routes that share a trail (an E path and a
-  // national one) give the same Stage
-  const out: Stage[] = [];
-  for (const stage of stages) {
-    const same = (a: Access, b: Access) => distanceM(a, b) < SAME_PLACE_M;
-    if (
-      out.some(
-        (o) => o.route.id === stage.route.id || (same(o.from, stage.from) && same(o.to, stage.to)),
-      )
-    )
-      continue;
-    out.push(stage);
-    if (out.length >= HIKES) break;
-  }
-  return out;
+  return ranks.flatMap((rank) => rank.sort((a, b) => a.score - b.score)).slice(0, TIMED);
 }
 
 /**
@@ -836,12 +924,14 @@ export async function stagesOfRoute(
     "route",
   );
   // a village's stops are one place: Stages from and to the same places once
-  const out: Stage[] = [];
-  for (const stage of await timed(deps.hikingRoutes, heightsOf(deps), list, minS, maxS, signal)) {
-    const same = (a: Access, b: Access) => Math.abs(a.alongM - b.alongM) < SAME_PLACE_M;
-    if (out.some((o) => same(o.from, stage.from) && same(o.to, stage.to))) continue;
-    out.push(stage);
-    if (out.length >= 3) break;
-  }
-  return out;
+  const same = (a: Access, b: Access) => Math.abs(a.alongM - b.alongM) < SAME_PLACE_M;
+  return timed(
+    deps,
+    list,
+    minS,
+    maxS,
+    3,
+    (o, c) => same(o.from, c.from) && same(o.to, c.to),
+    signal,
+  );
 }

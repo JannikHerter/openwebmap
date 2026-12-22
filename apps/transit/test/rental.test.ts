@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { walkAccess } from "../src/access.ts";
-import type { GbfsStore } from "../src/gbfs/store.ts";
-import type { Pickup, ReturnStation } from "../src/gbfs/types.ts";
+import { buildSystem, GbfsStore } from "../src/gbfs/store.ts";
+import type { ParsedFeed, Pickup, ReturnStation, VehicleType } from "../src/gbfs/types.ts";
 import { distanceM, type LatLon } from "../src/geo.ts";
+import { streetLeg } from "../src/plan.ts";
 import { choosePickups, RentalPlanner, SWITCH_S } from "../src/rental.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
@@ -202,6 +203,165 @@ describe("RentalPlanner", () => {
       arriveBy: false,
     });
     expect(trip.start?.offsets).toHaveLength(1);
+  });
+});
+
+describe("replanning after the duration preview", () => {
+  const pick = offset(O, 0, 60);
+  const stop = { stopId: "s", name: "S", ...offset(O, 0, 2500) };
+  const time = new Date("2026-12-02T07:30:00Z");
+  const type: VehicleType = {
+    id: "t",
+    name: "Scooter",
+    formFactor: "SCOOTER_STANDING",
+    propulsionType: "ELECTRIC",
+    returnConstraint: "NONE",
+  };
+  const vehicle = {
+    id: "v",
+    vehicleTypeId: type.id,
+    ...pick,
+    isReserved: false,
+    isDisabled: false,
+  };
+  const feed: ParsedFeed = {
+    vehicleStatusAt: 0,
+    vehicleStatusTtlS: 60,
+    vehicleStatus: [vehicle],
+    vehicleTypes: [type],
+  };
+  const input = {
+    from: O,
+    to: offset(O, 9000, 0),
+    pre: true,
+    post: false,
+    direct: false,
+    preMaxS: 900,
+    postMaxS: 900,
+    directMaxS: 1200,
+    time,
+    arriveBy: false,
+  };
+  const leg = streetLeg("BIKE", { ...O, name: "START" }, stop, time.getTime(), 720, 2500, []);
+
+  it("uses today's vehicle, range, operator, end and through rules even at unchanged coordinates", async () => {
+    let now = 0;
+    const store = new GbfsStore({ now: () => now });
+    const v = new FakeValhalla([pick, stop]);
+    const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] })).asMotis();
+    const planner = new RentalPlanner(store, motis, v);
+    const walkFrom = await walkAccess(motis, v, O, 900, false);
+    const start = async () => (await planner.plan({ ...input, walkFrom })).start;
+    const update = (patch: ParsedFeed) =>
+      store.setSystem(buildSystem("second", { ...feed, ...patch }));
+    store.setSystem(buildSystem("first", feed));
+    const preview = await start();
+    expect(preview?.offsets).toHaveLength(1);
+    store.removeSystem("first");
+    update({
+      vehicleStatus: [{ ...vehicle, id: "v2", rentalUris: { web: "https://example.com/new" } }],
+    });
+    const full = await start();
+    expect(full?.offsets).toEqual(preview?.offsets);
+    const ride = (await full?.legsFor(leg))?.find((l) => l.mode === "RENTAL");
+    expect(ride?.rental).toMatchObject({
+      providerId: "second",
+      rentalUriWeb: "https://example.com/new",
+    });
+    update({ vehicleStatus: [{ ...vehicle, currentRangeMeters: 1000 }] });
+    expect(await start()).toBeUndefined();
+    update({ vehicleStatus: [{ ...vehicle, isReserved: true }] });
+    expect(await start()).toBeUndefined();
+    update({
+      geofencingZones: {
+        zones: [],
+        globalRules: [
+          {
+            vehicleTypeIds: [],
+            rideStartAllowed: true,
+            rideThroughAllowed: true,
+            rideEndAllowed: false,
+          },
+        ],
+      },
+    });
+    expect(await start()).toBeUndefined();
+    update({});
+    store.setError("second", "publisher offline");
+    now = 960_000; // still the last good status, including its 60 s ttl
+    expect((await start())?.offsets).toEqual(preview?.offsets);
+    now++;
+    expect(await start()).toBeUndefined();
+    expect(v.calls).toEqual(["expansion pedestrian fwd", "expansion bicycle fwd"]);
+  });
+
+  it("reuses the walk from the dock but still needs a free, fresh dock of the right type", async () => {
+    let now = 0;
+    const store = new GbfsStore({ now: () => now });
+    const dock = { id: "dock", name: "Dock", isVirtual: false, ...offset(stop, 0, -100) };
+    const v = new FakeValhalla([pick, dock, stop]);
+    const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] })).asMotis();
+    const planner = new RentalPlanner(store, motis, v);
+    const walkFrom = await walkAccess(motis, v, O, 900, false);
+    const start = async () => (await planner.plan({ ...input, walkFrom })).start;
+    const docks = (count: number) =>
+      store.setSystem(
+        buildSystem("bike", {
+          ...feed,
+          vehicleTypes: [{ ...type, returnConstraint: "ANY_STATION" }],
+          stationInformation: [dock],
+          stationStatusAt: 0,
+          stationStatus: [
+            {
+              id: dock.id,
+              numVehiclesAvailable: 0,
+              isInstalled: true,
+              isRenting: false,
+              isReturning: true,
+              vehicleDocksAvailable: [{ vehicleTypeIds: [type.id], count }],
+            },
+          ],
+        }),
+      );
+    docks(1);
+    const first = await (await start())?.legsFor(leg);
+    expect(first?.map((l) => l.mode)).toEqual(["WALK", "RENTAL", "WALK"]);
+    expect(await (await start())?.legsFor(leg)).toEqual(first);
+    expect(v.calls).toEqual([
+      "expansion pedestrian fwd",
+      "expansion bicycle fwd",
+      "expansion pedestrian fwd",
+    ]);
+    docks(0);
+    expect(await start()).toBeUndefined();
+    docks(1);
+    now = 900_001; // vehicle status is fresh for 60 s longer
+    expect(await start()).toBeUndefined();
+  });
+
+  it("repeats destination rides and fence checks while reusing the exact public walk to the pickup", async () => {
+    const X = offset(O, 0, -2300);
+    const station = { ...offset(O, 0, 180), stopId: "t", name: "T" };
+    const zones: LatLon[] = [];
+    const v = new FakeValhalla([pick, station]);
+    const motis = new FakeMotis([station], () => ({ direct: [], itineraries: [] })).asMotis();
+    const planner = new RentalPlanner(fakeStore([pickup(pick)], [], [], zones), motis, v);
+    const walkTo = await walkAccess(motis, v, X, 900, true);
+    const dest = async () =>
+      (await planner.plan({ ...input, walkTo, pre: false, post: true, to: X })).dest;
+    const post = streetLeg("BIKE", station, { ...X, name: "END" }, time.getTime(), 720, 2500, []);
+    const first = await (await dest())?.legsFor(post);
+    expect(first?.map((l) => l.mode)).toEqual(["WALK", "RENTAL"]);
+    expect(await (await dest())?.legsFor(post)).toEqual(first);
+    zones.push(offset(O, 0, -1000));
+    expect(await dest()).toBeUndefined();
+    expect(v.calls).toEqual([
+      "expansion pedestrian rev",
+      "expansion bicycle rev",
+      "expansion pedestrian rev",
+      "expansion bicycle rev",
+      "expansion bicycle rev",
+    ]);
   });
 });
 
