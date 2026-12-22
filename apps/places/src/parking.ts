@@ -377,10 +377,22 @@ export class ParkingStore {
     return current;
   }
 
-  async inBbox(w: number, s: number, e: number, n: number): Promise<ParkingResponse> {
+  async inBbox(
+    w: number,
+    s: number,
+    e: number,
+    n: number,
+    cachedOnly = false,
+  ): Promise<ParkingResponse> {
     const inside = (p: ParkingSite) =>
       p.lngLat[0] >= w && p.lngLat[0] <= e && p.lngLat[1] >= s && p.lngLat[1] <= n;
-    const current = await this.liveSites(this.nl.filter(inside).slice(0, MAX_LIVE_PER_REQUEST));
+    const dutch = this.nl.filter(inside);
+    const current = cachedOnly
+      ? dutch.map(({ live: _live, ...site }) => {
+          const hit = this.live.get(site.id);
+          return hit && Date.now() - hit.okAt < KEEP_FAILED_MS ? hit.site : site;
+        })
+      : await this.liveSites(dutch.slice(0, MAX_LIVE_PER_REQUEST));
     const now = Date.now();
     const polled = [...this.de, ...this.gent].filter(inside);
     return { sites: [...polled, ...current].map((s) => withoutStale(s, now)) };

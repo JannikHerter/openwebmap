@@ -1,7 +1,5 @@
 package org.openwebmap.app.core.api
 
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Deferred
 import kotlinx.serialization.Serializable
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
@@ -90,13 +88,15 @@ data class ChargingResponse(
     val locations: List<ChargeLocation> = emptyList(),
     /** Per source: when we last fetched it successfully (ISO). */
     val fetched: Map<String, String> = emptyMap(),
+    /** One half of a wide lookup failed. Missing rows may still have recent counts. */
+    @kotlinx.serialization.Transient val partial: Boolean = false,
 )
 
 /** Answers of the last minute are reused (live counts change every few minutes). */
 private const val REUSE_MS = 60_000L
 
 class ChargingApi(private val http: Http, private val nowMs: () -> Long = System::currentTimeMillis) {
-    private class Recent(val box: BBox, val minKw: Double, val at: Long, val res: Deferred<ChargingResponse>)
+    private class Recent(val box: BBox, val minKw: Double, val at: Long, val res: ChargingResponse)
 
     private val areas = ServerCache(http) { ArrayList<Recent>() }
 
@@ -116,45 +116,36 @@ class ChargingApi(private val http: Http, private val nowMs: () -> Long = System
         val recent = cache.values
         val hit = synchronized(recent) {
             recent.firstOrNull {
-                it.minKw <= minKw && now - it.at < REUSE_MS && it.box.west <= box.west && it.box.south <= box.south &&
-                    it.box.east >= box.east && it.box.north >= box.north
+                it.minKw <= minKw && now - it.at < REUSE_MS && it.box.contains(box)
             }
         }
         if (hit != null) {
-            val res = runCatching { hit.res.await() }.getOrNull()
-            if (res != null) {
-                return res.copy(
-                    locations = res.locations.filter { l ->
-                        val (lon, lat) = l.at
-                        lon >= box.west && lon <= box.east && lat >= box.south && lat <= box.north &&
-                            (minKw <= 0 || l.connectors.any { it.powerKw >= minKw })
-                    },
-                )
+            return hit.res.copy(locations = hit.res.locations.filter { l ->
+                box.contains(l.at) && (minKw <= 0 || l.connectors.any { it.powerKw >= minKw })
+            })
+        }
+        val boxes = box.feedBoxes()
+        val replies = http.feedReplies<ChargingResponse>("/api/places/v1/charging", boxes, cache.server, extra = buildList {
+            // At the 500-site limit the nearest to the search centre must win on both sides.
+            if (boxes.size > 1) add("near" to String.format(Locale.ROOT, "%.5f,%.5f", (box.west + box.east) / 2, (box.south + box.north) / 2))
+            if (minKw > 0) add("minKw" to number(minKw))
+            add("sources" to CHARGING_SOURCE_IDS.joinToString(","))
+        })
+        if (cache !== areas.current()) throw ApiException("charging: server changed")
+        if (replies.isEmpty()) throw ApiException("charging: no answer")
+        if (replies.size < boxes.size) return replies.first().copy(partial = true)
+        val res = replies.singleOrNull() ?: ChargingResponse(
+            replies.flatMap { it.locations }.distinctBy { it.source to it.id },
+            replies.first().fetched + replies.last().fetched,
+        )
+        // The service caps each reply at 500. A full half may have left some out.
+        if (replies.all { it.locations.size < 500 }) {
+            synchronized(recent) {
+                recent.add(0, Recent(box, minKw, now, res))
+                while (recent.size > 4) recent.removeAt(recent.lastIndex)
             }
         }
-        val bbox = listOf(box.west, box.south, box.east, box.north).joinToString(",") { String.format(Locale.ROOT, "%.5f", it) }
-        val pending = CompletableDeferred<ChargingResponse>()
-        val entry = Recent(box, minKw, now, pending)
-        try {
-            val res = fetch("/api/places/v1/charging", buildList {
-                add("bbox" to bbox)
-                if (minKw > 0) add("minKw" to number(minKw))
-                add("sources" to CHARGING_SOURCE_IDS.joinToString(","))
-            }, cache.server)
-            if (cache !== areas.current()) throw ApiException("charging: server changed")
-            pending.complete(res)
-            // a full answer (the service sends at most 500) may have left some out: not reusable
-            if (res.locations.size < 500) {
-                synchronized(recent) {
-                    recent.add(0, entry)
-                    while (recent.size > 4) recent.removeAt(recent.lastIndex)
-                }
-            }
-            return res
-        } catch (e: Exception) {
-            pending.completeExceptionally(e)
-            throw e
-        }
+        return res
     }
 
     /** Chargers within `withinM` of a stretch of route (at most ~300 km), nearest to it first. */

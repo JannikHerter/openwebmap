@@ -799,7 +799,7 @@ class AppFlowTest {
         fun checkControls(name: String) {
             val root = compose.onNodeWithTag("root").fetchSemanticsNode()
             val dp = root.layoutInfo.density.density
-            val chips = compose.onNodeWithText(app.getString(R.string.directions)).fetchSemanticsNode().boundsInRoot
+            val chips = compose.onNodeWithText(app.getString(R.string.restaurant)).fetchSemanticsNode().boundsInRoot
             val buttons = listOf(credits, layers, locate).map {
                 val bounds = it.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
                 assertTrue("$name: clipped button $bounds", bounds.width >= 48 * dp - 1 && bounds.height >= 48 * dp - 1)
@@ -899,8 +899,10 @@ class AppFlowTest {
         launch()
         compose.onNodeWithTag("locate").performClick()
         assertTrue(vm().ui.value.following)
-        val directions = compose.onNodeWithText(app.getString(R.string.directions))
-        directions.assertIsDisplayed().assertHasClickAction()
+        val directions = compose.onNodeWithContentDescription(app.getString(R.string.directions))
+        val button = directions.assertIsDisplayed().assertHasClickAction().fetchSemanticsNode().boundsInRoot
+        val search = compose.onNodeWithTag("searchBar").fetchSemanticsNode().boundsInRoot
+        assertTrue("Directions beside search", button.center.y in search.top..search.bottom && !button.overlaps(search))
         saveScreen("map-directions")
         directions.performClick()
         waitForTag("directionsPanel")
@@ -1339,7 +1341,7 @@ class AppFlowTest {
         waitForTag("searchBar")
         assertEquals(0, compose.onAllNodesWithTag("placePanel").fetchSemanticsNodes().size)
         // Returning from categories around the place should reveal the first home shortcut.
-        compose.onNodeWithText(app.getString(R.string.directions)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.restaurant)).assertIsDisplayed()
     }
 
     /** A single row on the map or the place card, all shortcuts wrapped in the wide home panel. */

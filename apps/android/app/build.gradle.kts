@@ -291,6 +291,8 @@ dependencies {
     implementation(libs.maplibre)
     terrainRenderer(libs.maplibreGlJs)
     implementation(libs.okhttp)
+    // the zones' Brotli copy is half their gzip size (OkHttpApi)
+    implementation(libs.okhttp.brotli)
     // routes computed on the phone, from a downloaded region (offline): Valhalla itself
     implementation(libs.valhalla.mobile)
     implementation(libs.kotlinx.serialization.json)

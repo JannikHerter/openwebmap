@@ -240,9 +240,9 @@ export class ChargingStore {
   }
 
   /**
-   * Locations in the box, nearest to its centre first, at most `limit` (dense Dutch cities
-   * have thousands in a small box). `minKw`: only those with a connector at least this fast;
-   * `sources`: only these publishers' (all when undefined).
+   * Locations in the box, at most `limit` (dense Dutch cities have thousands in a small box).
+   * When capped, keep the nearest to `near` or the box centre. Only include sites with a
+   * connector at least `minKw` fast and from the requested publishers (all when undefined).
    */
   inBbox(
     w: number,
@@ -252,10 +252,10 @@ export class ChargingStore {
     limit = 500,
     minKw = 0,
     sources?: ReadonlySet<string>,
+    near?: readonly [number, number],
   ): ChargingResponse {
     const found: Array<{ loc: FeedLocation; d: number }> = [];
-    const cx = (w + e) / 2;
-    const cy = (s + n) / 2;
+    const [cx, cy] = near ?? [(w + e) / 2, (s + n) / 2];
     const kx = Math.cos((cy * Math.PI) / 180);
     for (let x = Math.floor(w / CELL); x <= Math.floor(e / CELL); x++)
       for (let y = Math.floor(s / CELL); y <= Math.floor(n / CELL); y++)

@@ -667,12 +667,14 @@ class TransitApi(private val http: Http, private val language: () -> String) {
      * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
      * walk to the train beats "no route".
      */
-    suspend fun plan(q: TransitQuery): TransitPlan {
+    suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit = {}): TransitPlan {
         suspend fun ask(query: TransitQuery) = planOnce(query)
         val plan = ask(q)
         // a page of a plan with long walks: the pages after it need the same limits
         if (q.cursor?.startsWith(LONG_WALK) == true) return plan.copy(earlierCursor = long(plan.earlierCursor), laterCursor = long(plan.laterCursor))
         if (plan.itineraries.isNotEmpty() || q.cursor != null || q.longWalk) return plan
+        // An Outing can hold the expensive retry until it knows the day and destination.
+        beforeLongWalk()
         // the second question failing: the walk the first one found is still a way there
         val far = try {
             ask(q.copy(longWalk = true))

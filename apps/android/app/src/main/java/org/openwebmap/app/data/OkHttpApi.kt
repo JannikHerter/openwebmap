@@ -18,6 +18,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import okhttp3.brotli.BrotliInterceptor
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
@@ -174,6 +175,10 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
 
+    // For the zones file: the server has a Brotli copy, half the size of gzip. Not for every
+    // request: the interceptor also asks for compression of a Range, which must stay byte-exact.
+    private val brotli by lazy { client.newBuilder().addInterceptor(BrotliInterceptor).build() }
+
     // A held GET shouldn't take a slot from other calls. The relay can wait 12 s,
     // longer than OkHttp's default 10 s read timeout. Keep the 15 s call deadline.
     private val liveViewer by lazy {
@@ -239,7 +244,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
             .method(method, body?.toRequestBody("application/json".toMediaType()))
         // (never in a log or an error: it is what lets one write and end a share)
         if (bearer != null) builder.header("Authorization", "Bearer $bearer")
-        return execute(builder.build())
+        return execute(builder.build(), if (path == "/tiles/lez.geojson") brotli else client)
     }
 
     override suspend fun postJsonToServer(path: String, body: String, server: String): HttpResponse =

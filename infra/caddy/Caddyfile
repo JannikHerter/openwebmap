@@ -219,6 +219,13 @@ http://:8080 {$OWM_SITE} {
 			rewrite * /v1{path}
 			reverse_proxy {$PLACES_UPSTREAM}
 		}
+		# low-emission zones: the Brotli copy build-lez.ts writes (97 instead of 203 kB), if there
+		@zones path /lez.geojson
+		handle @zones {
+			file_server {
+				precompressed br
+			}
+		}
 		# the area around a route, for the Android app: assembled by the places service from the
 		# archives the regions are cut from (apps/places/src/offline-corridor.ts)
 		@corridor path /offline/corridor/*
