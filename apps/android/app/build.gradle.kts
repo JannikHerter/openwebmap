@@ -180,11 +180,14 @@ android {
                 // Three processes at a time: a fourth only adds another start of Robolectric
                 // (~4 s of CPU each) on the 4 cores CI has. They live for seconds, so compiling
                 // code quickly pays off more than compiling it well (C1 only), and a collector
-                // without threads of its own leaves the cores to the tests.
+                // without threads of its own leaves the cores to the tests. With C1 alone Java keeps
+                // only 48 MB for compiled code instead of 240, and the UI tests need about 60. Once
+                // that is full, Java can't link the calls Robolectric redirects either
+                // ("InternalError: no such method: MethodHandle.linkToVirtual"): a test then hangs.
                 it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
                 // Not for the hour-long offline search eval (OfflineEvalServer), which measures speed.
                 if (providers.environmentVariable("OWM_EVAL_SERVER").orNull != "1") {
-                    it.jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
+                    it.jvmArgs("-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=240m", "-XX:+UseSerialGC")
                 }
             }
         }

@@ -876,6 +876,8 @@ Things to know when writing one:
   `captureToImage` (`uitest/ShadowScreen.kt`). The ripple of a click stays on the JVM and tints
   the colours of what was clicked.
 - **A timeout says what was on the screen instead**: the tags and texts, in the failure's message.
+- **A test that takes over 3 minutes ends its whole process.** The log then has the test's name and
+  where it was stuck, and Gradle says that a test process ended early (`uitest/JvmComposeRule.kt`).
 
 ### On a device or emulator
 

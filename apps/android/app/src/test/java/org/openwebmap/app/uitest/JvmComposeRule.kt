@@ -11,7 +11,11 @@ import androidx.lifecycle.ViewModelProvider
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
 import org.robolectric.Shadows.shadowOf
+import java.io.FileDescriptor
+import java.io.FileOutputStream
+import java.util.Timer
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.timer
 
 /**
  * A Compose rule for Robolectric, where the app's clock (`SystemClock`, every `delay` on the main
@@ -22,11 +26,30 @@ class JvmComposeRule(private val rule: ComposeTestRule) : ComposeTestRule by rul
     override fun apply(base: Statement, description: Description): Statement {
         val test = rule.apply(base, description)
         return object : Statement() {
-            override fun evaluate() = try {
-                test.evaluate()
-            } finally {
-                forgetApplication()
+            override fun evaluate() {
+                val limit = endWhenStuck(description)
+                try {
+                    test.evaluate()
+                } finally {
+                    limit.cancel()
+                    forgetApplication()
+                }
             }
+        }
+    }
+
+    /**
+     * A test that never ends would hold CI's job until its own limit, without a word on which test
+     * it was. The app may be stuck where no exception reaches it (a loop on the main thread, which
+     * is the test's), so this says where and ends the whole process: Gradle then fails.
+     */
+    private fun endWhenStuck(description: Description): Timer {
+        val thread = Thread.currentThread()
+        return timer("test limit", daemon = true, initialDelay = LIMIT_MS, period = LIMIT_MS) {
+            val at = thread.stackTrace.joinToString("\n\tat ", prefix = "\n\tat ")
+            // (not System.err: Gradle keeps that until the test ends)
+            FileOutputStream(FileDescriptor.err).write("${description.displayName} didn't end within ${LIMIT_MS / 1000} s:$at\n".toByteArray())
+            Runtime.getRuntime().halt(1)
         }
     }
 
@@ -81,5 +104,7 @@ class JvmComposeRule(private val rule: ComposeTestRule) : ComposeTestRule by rul
 
     private companion object {
         const val FRAME_MS = 16L
+        /** Far above the slowest test on a busy machine (~12 s), in real time. */
+        const val LIMIT_MS = 180_000L
     }
 }
