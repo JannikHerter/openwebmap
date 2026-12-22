@@ -370,8 +370,21 @@ class AppDeviceTest : AppTest() {
         launch()
         compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
         tap("layerTerrain")
-        tap("layer3d")
-        waitForTag("terrainViewer")
+        waitForTag("layer3d")
+        val threeD = scrollToInSheet("layer3d")
+        try {
+            // Without terrain tiles, or in a WebView too old for MapLibre GL JS (CI's phone), the
+            // viewer closes itself again seconds later, while the main thread is too busy for
+            // the test to look. It can only leave with a frame, so look after each one.
+            compose.mainClock.autoAdvance = false
+            threeD.performClick()
+            compose.waitUntil("terrainViewer opened", 20_000) {
+                compose.mainClock.advanceTimeByFrame()
+                shown("terrainViewer") == 1
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test
