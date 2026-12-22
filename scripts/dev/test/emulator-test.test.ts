@@ -54,6 +54,9 @@ beforeEach(() => {
   ]) {
     mkdirSync(join(root, dir), { recursive: true });
   }
+  for (const installed of ["emulator", image]) {
+    writeFileSync(join(root, installed, "package.xml"), "<xml/>");
+  }
   copyFileSync(new URL(`../../../${script}`, import.meta.url), join(root, script));
   // 5554 is another thread's; the console answers with the name of the emulator that runs
   stub(
@@ -137,21 +140,32 @@ it("waits for the download of a missing image", () => {
   );
 }, 60_000);
 
-it("downloads only what is missing, without testing", () => {
+it("downloads only what is missing, and again after a failed download", () => {
+  const calls = () => readFileSync(join(root, "installed"), "utf8").trim().split("\n");
+  // like the real one, it leaves the package's folder behind when the download fails
   stub(
     "cmdline-tools/latest/bin/sdkmanager",
-    `echo "$*" >> "$ANDROID_HOME/installed"; mkdir -p "$ANDROID_HOME/${image}"`,
+    `echo "$*" >> "$ANDROID_HOME/installed"
+    mkdir -p "$ANDROID_HOME/${image}/.installer"
+    [[ -e "$ANDROID_HOME/online" ]] || exit 1
+    echo x > "$ANDROID_HOME/${image}/package.xml"`,
   );
-  expect(run("phone", "--install").status).toBe(0);
+  expect(run("install", "phone").status).toBe(0);
   expect(existsSync(join(root, "installed"))).toBe(false);
   rmSync(join(root, image), { recursive: true });
-  expect(run("phone", "--install").status).toBe(0);
-  expect(run("phone", "--install").status).toBe(0);
-  expect(readFileSync(join(root, "installed"), "utf8")).toBe(
-    "system-images;android-30;google_apis;x86_64\n",
-  );
+  expect(run("install", "phone").status).not.toBe(0);
+  writeFileSync(join(root, "online"), "");
+  expect(run("install", "phone").status).toBe(0);
+  expect(run("install", "phone").status).toBe(0);
+  const phone = "system-images;android-30;google_apis;x86_64";
+  expect(calls()).toEqual([phone, phone]);
+  rmSync(join(root, "emulator/package.xml"));
+  run("install", "phone");
+  expect(calls()[2]).toBe("emulator");
   expect(existsSync(join(root, "gradle"))).toBe(false);
   expect(existsSync(join(root, "started"))).toBe(false);
+  expect(run("install").status).toBe(64);
+  expect(run("phone", "install", "x").status).toBe(64);
 }, 60_000);
 
 it("leaves no emulator behind, even one that ignores being stopped, however often it is told", async () => {

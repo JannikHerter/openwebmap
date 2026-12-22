@@ -2,7 +2,7 @@
 # The app's device tests on an emulator made for them, on CI (android-ui.yml) and here:
 #
 #   apps/android/scripts/emulator-test.sh phone|tablet [<Class>[#<method>]]
-#   apps/android/scripts/emulator-test.sh phone|tablet --install    # only download what is missing
+#   apps/android/scripts/emulator-test.sh install phone|tablet    # only download what is missing
 #
 # The class is one of org.openwebmap.app's, for example CarMapSurfaceTest. The emulator is
 # created, started and thrown away by each run, and boots while Gradle builds the APKs (one of
@@ -12,10 +12,16 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: emulator-test.sh phone|tablet [<Class>[#<method>] | --install]" >&2
+  echo "usage: emulator-test.sh phone|tablet [<Class>[#<method>]] | install phone|tablet" >&2
   exit 64
 }
 (($# == 1 || $# == 2)) || usage
+only_install=""
+if [[ $1 == install ]]; then
+  only_install=1
+  shift
+  (($# == 1)) || usage
+fi
 device=$1
 # Google APIs images: on the slimmer ATD images (for automated tests) the car map never reaches
 # its surface. x86_64, as the APK has no 32-bit x86 code and the images can't run ARM code.
@@ -29,7 +35,7 @@ case $device in
   *) usage ;;
 esac
 tests=()
-if [[ -n ${2:-} && $2 != --install ]]; then
+if [[ -n ${2:-} ]]; then
   [[ $2 =~ ^[a-zA-Z0-9_.]+(#[a-zA-Z0-9_]+)?$ ]] || usage
   tests=("-Pandroid.testInstrumentationRunnerArguments.class=org.openwebmap.app.$2")
 fi
@@ -38,15 +44,18 @@ cd "$(dirname "$0")/.."
 sdk="${ANDROID_HOME:?set ANDROID_HOME to the Android SDK}"
 PATH="$sdk/platform-tools:$PATH"
 
-install() {
-  local packages=("$image")
-  [[ -x $sdk/emulator/emulator ]] || packages+=(emulator)
-  if [[ ! -d $sdk/${image//;//} || ${#packages[@]} -gt 1 ]]; then
-    # the licences are accepted on CI's runners and wherever the app has been built
-    "$sdk/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}" </dev/null
-  fi
-}
-if [[ ${2:-} == --install ]]; then
+# One at a time: CI starts it ahead of the tests, which then wait here for the rest of it.
+install() (
+  flock 9
+  missing=()
+  for package in emulator "$image"; do
+    # sdkmanager writes this file last. The folder is there after a failed download too.
+    [[ -s $sdk/${package//;//}/package.xml ]] || missing+=("$package")
+  done
+  # the licences are accepted on CI's runners and wherever the app has been built
+  ((${#missing[@]} == 0)) || "$sdk/cmdline-tools/latest/bin/sdkmanager" "${missing[@]}" </dev/null
+) 9>"$sdk/.owm-emulator-install.lock"
+if [[ -n $only_install ]]; then
   install
   exit
 fi

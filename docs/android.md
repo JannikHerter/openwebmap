@@ -922,7 +922,7 @@ with `live`.
 CI runs them with `apps/android/scripts/emulator-test.sh` on two emulators: a small phone on
 Android 11 and a small tablet (960 × 600 dp) on the target Android, with Google APIs images and
 software rendering. The script creates the emulator, boots it while Gradle builds the APKs, and
-throws it away afterwards. The
+throws it away afterwards. (CI starts its download earlier, with `emulator-test.sh install phone`.) The
 workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
 phone on a pull request with the `ready-to-merge` label, both on main ([why](development.md#ci-runners)). To run both on a
 branch, for a change to the map on a wide screen or outside `apps/android`, start it under Actions →
