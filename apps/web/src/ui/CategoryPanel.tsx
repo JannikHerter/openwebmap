@@ -33,7 +33,8 @@ import {
   placeFromStation,
   sortByPrice,
 } from "../fuel/fuel.ts";
-import { formatDistance, HOUR } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import { HOUR } from "../lib/format.ts";
 import { bboxOf, distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, locale, type MessageKey, t, tn } from "../lib/i18n.ts";
@@ -564,6 +565,7 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
  * 150 km away: the geocoder's `NEAR_KM`).
  */
 export function CategoryPanel() {
+  const { formatDistance } = useDistances();
   const map = useMap();
   const dispatch = useDispatch();
   const {

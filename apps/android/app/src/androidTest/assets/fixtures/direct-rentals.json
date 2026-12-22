@@ -1,0 +1,39 @@
+{
+  "direct": [
+    {
+      "startTime": "2026-11-20T17:45:00Z",
+      "endTime": "2026-11-20T17:57:00Z",
+      "duration": 720,
+      "legs": [
+        {
+          "mode": "WALK",
+          "duration": 120,
+          "distance": 140,
+          "from": { "name": "START", "lat": 50.9413, "lon": 6.9583 },
+          "to": { "name": "Domplatz", "lat": 50.9403, "lon": 6.9572 }
+        },
+        {
+          "mode": "RENTAL",
+          "duration": 420,
+          "distance": 1500,
+          "from": { "name": "Domplatz", "lat": 50.9403, "lon": 6.9572 },
+          "to": { "name": "Hahnenstraße", "lat": 50.9368, "lon": 6.942 },
+          "rental": {
+            "providerId": "demo",
+            "systemName": "DemoRad",
+            "formFactor": "BICYCLE",
+            "fromStationName": "Domplatz",
+            "url": "https://example.org/"
+          }
+        },
+        {
+          "mode": "WALK",
+          "duration": 180,
+          "distance": 200,
+          "from": { "name": "Hahnenstraße", "lat": 50.9368, "lon": 6.942 },
+          "to": { "name": "END", "lat": 50.9362, "lon": 6.94 }
+        }
+      ]
+    }
+  ]
+}

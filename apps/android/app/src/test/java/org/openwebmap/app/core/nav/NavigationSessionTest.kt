@@ -738,7 +738,7 @@ class NavigationSessionTest {
         settle()
         session.onFix(fix(onRoute(fork - 300)))
         assertEquals("jam", state.ahead?.event?.id)
-        assertEquals("Traffic report ahead in 600 m: A57 – Stau.", voice.texts.last())
+        assertEquals("Traffic report ahead in 600 metres: A57 – Stau.", voice.texts.last())
         session.onFix(fix(onRoute(fork - 40)))
         session.onFix(fix(onRoute(fork + 50)))
         assertEquals(2, voice.texts.size)
@@ -766,7 +766,7 @@ class NavigationSessionTest {
         assertEquals(emptyList<String>(), voice.texts)
         session.setVoiceMode(VoiceMode.ALERTS_ONLY)
         session.onFix(fix(onRoute(cum.first { it >= 5_000.0 } - 1_000)))
-        assertEquals(listOf("Traffic report ahead in 1 km: A57 – Stau."), voice.texts)
+        assertEquals(listOf("Traffic report ahead in 1 kilometres: A57 – Stau."), voice.texts)
     }
 
     @Test
@@ -1152,7 +1152,7 @@ class NavigationSessionTest {
         assertEquals(emptyList<String>(), voice.texts)
 
         session.onFix(fix(onRoute(jamAt - 1_500)))
-        assertEquals(listOf("Traffic report ahead in 1.5 km: A57 – Stau."), voice.texts)
+        assertEquals(listOf("Traffic report ahead in 1.5 kilometres: A57 – Stau."), voice.texts)
         assertEquals(1_500.0, state.ahead!!.aheadM, 5.0)
 
         session.onFix(fix(onRoute(jamAt - 1_000)))
@@ -1188,7 +1188,7 @@ class NavigationSessionTest {
         assertEquals(listOf("In 300 metres, bear left toward Zoobrücke."), voice.texts)
         // past the fork, the next turn is 4 km away
         session.onFix(fix(onRoute(fork + 50)))
-        assertEquals("Traffic report ahead in 250 m: A57 – Stau.", voice.texts.last())
+        assertEquals("Traffic report ahead in 250 metres: A57 – Stau.", voice.texts.last())
         assertEquals(2, voice.texts.size)
     }
 
@@ -1203,7 +1203,7 @@ class NavigationSessionTest {
         assertEquals(emptyList<String>(), voice.texts)
         voice.isSpeaking = false
         session.onFix(fix(onRoute(jamAt - 1_400)))
-        assertEquals(listOf("Traffic report ahead in 1.4 km: A57 – Stau."), voice.texts)
+        assertEquals(listOf("Traffic report ahead in 1.4 kilometres: A57 – Stau."), voice.texts)
     }
 
     @Test
@@ -2084,19 +2084,25 @@ class NavigationSessionTest {
     }
 
     @Test
-    fun `on foot a walker off the route gets a new walking route, and nothing else is asked`() = navTest {
+    fun `on foot a walker off the route gets a new walking route, its roads are checked, and nothing else is asked`() = navTest {
         val walk = routeFixture("route/koeln-walk-de.json", mode = TravelMode.WALK)
-        http.on("/api/route/route") { ok(fixture("route/koeln-walk-de.json")) }
+        // (a reroute asks for no alternatives, the recorded answer has two)
+        http.on("/api/route/route") { ok(JsonObject(fixtureJson("route/koeln-walk-de.json") - "alternates").toString()) }
+        http.on("/api/route/trace_attributes") { ok("""{"edges":[{"length":1.5,"use":"footway","sidewalk":"none"}]}""") }
         val dom = Place(id = "W1", name = "Kölner Dom", lngLat = LngLat(6.9583, 50.9413))
         val park = Place(id = "N9", name = "Rheinpark", lngLat = LngLat(6.9745, 50.9480))
         session.start(walk, listOf(dom, park), RouteOptions())
         repeat(3) { session.onFix(fix(beside(300.0 + it * 10, walk))) }
         advance(600_000)
 
-        val asked = http.requests.single()
-        assertEquals("/api/route/route", asked.path)
+        // the route, and once whether it follows a busy road: no traffic, speed limits or lanes
+        assertEquals(listOf("/api/route/route", "/api/route/trace_attributes"), http.requests.map { it.path })
+        val (asked, roads) = http.requests
         assertEquals("pedestrian", asked.json["costing"].text)
         assertNull(asked.json["date_time"])
+        assertNull(asked.json["alternates"])
+        assertEquals("pedestrian", roads.json["costing"].text)
+        assertTrue("edge.sidewalk" in roads.json.at("filters", "attributes")!!.jsonArray.map { it.text })
         assertEquals(TravelMode.WALK, state.route.mode)
         assertEquals(RouteStatus.READY, state.status)
     }

@@ -403,6 +403,7 @@ export class FakeMap extends Evented {
   private move(kind: string, options: Any, data?: Any) {
     this.moves.push({ kind, options });
     this.fire("movestart", data);
+    this.fire("zoomstart", data);
     if (options.center) this.center = LngLat.convert(options.center);
     if (options.zoom !== undefined) this.zoom = options.zoom;
     if (options.bearing !== undefined) this.bearing = options.bearing;
@@ -675,7 +676,7 @@ class Popup extends Evented {
 
 /** A control that is only an element in its corner. */
 class Control extends Evented {
-  private element = document.createElement("div");
+  protected element = document.createElement("div");
   onAdd() {
     this.element.className = "maplibregl-ctrl";
     return this.element;
@@ -683,8 +684,18 @@ class Control extends Evented {
   onRemove() {
     this.element.remove();
   }
-  setUnit() {}
   trigger = () => true;
+}
+
+/** Says its unit ("metric") instead of a distance: nothing is measured here. */
+class ScaleControl extends Control {
+  override onAdd() {
+    super.onAdd().classList.add("maplibregl-ctrl-scale");
+    return this.element;
+  }
+  setUnit(unit: string) {
+    this.element.textContent = unit;
+  }
 }
 
 /** The device's position on the map: a dot from the first fix on (its accuracy isn't drawn). */
@@ -733,7 +744,7 @@ export const fakeMapLibre = {
   Popup,
   LngLat,
   LngLatBounds,
-  ScaleControl: Control,
+  ScaleControl,
   NavigationControl: Control,
   GeolocateControl,
   AttributionControl: Control,

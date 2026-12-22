@@ -22,6 +22,8 @@ import {
 import { TileCache } from "./imagery-cache.ts";
 import { LiveShares } from "./live.ts";
 import { NoteLimiter } from "./notes.ts";
+import { OccupancyStore } from "./occupancy/store.ts";
+import { zurichPools } from "./occupancy/zurich.ts";
 import { OccupancyHistory } from "./occupancy-history.ts";
 import { OfflineCorridors } from "./offline-corridor.ts";
 import { OfflineFiles } from "./offline-files.ts";
@@ -35,7 +37,6 @@ import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
 import { WarningStore } from "./weather/dwd.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
-import { ZurichPools } from "./zurich-pools.ts";
 
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
 void images.prune().catch(() => {});
@@ -71,15 +72,16 @@ if (process.env.PLACES_PARKING !== "0") {
   parkingHistory.start(log);
   parking.start(log, { countNl: process.env.PLACES_PARKING_COUNT_NL !== "0" });
 }
-const pools = new ZurichPools(join(config.cacheDir, "zurich-pools.json"));
-if (process.env.PLACES_ZURICH_POOLS !== "0")
-  pools.start(config.userAgent, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
+// how busy other places are, one adapter per publisher; PLACES_OCCUPANCY=0 disables polling
+const occupancy = new OccupancyStore([zurichPools], join(config.cacheDir, "venue-history.json"));
+if (process.env.PLACES_OCCUPANCY !== "0")
+  occupancy.start(config.userAgent, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 // `docker stop` sends SIGTERM to node as PID 1, which ignores it without a handler (Docker
 // then kills it after 10 s): save the histories and exit at once instead
 for (const signal of ["SIGTERM", "SIGINT"] as const)
   process.once(signal, () => {
     parkingHistory.save();
-    pools.history.save();
+    occupancy.history.save();
     process.exit(0);
   });
 // fuel prices: official caps (BE: Statbel, LU: STATEC); PLACES_FUEL=0 disables polling.
@@ -130,7 +132,7 @@ const app = createApp({
   corridors: new OfflineCorridors(config.offlineDir),
   charging,
   parking,
-  pools,
+  occupancy,
   fuel,
   // "wrong data" reports at stations, kept with the cache (a volume in Docker)
   fuelComplaints: {

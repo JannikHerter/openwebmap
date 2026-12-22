@@ -324,6 +324,35 @@ class TransitTest {
     }
 
     @Test
+    fun `direct rentals keep each operator and both walks without asking for connections`() = runTest {
+        val http = FakeHttp()
+        http.on("/api/transit/v6/plan") {
+            ok(
+                """{"direct":[
+                    {"duration":1662,"legs":[{"mode":"WALK","duration":253},
+                        {"mode":"RENTAL","duration":1193,"rental":{"providerId":"a","systemName":"A","formFactor":"BICYCLE","propulsionType":"ELECTRIC_ASSIST"}},
+                        {"mode":"WALK","duration":216}]},
+                    {"duration":1300,"legs":[{"mode":"WALK"},{"mode":"RENTAL","rental":{"providerId":"b","systemName":"B","formFactor":"SCOOTER_STANDING"}},{"mode":"WALK"}]},
+                    {"legs":[{"mode":"RENTAL","rental":{"formFactor":"CAR"}}]},
+                    {"legs":[{"mode":"WALK"}]}]}""",
+            )
+        }
+        val rides = TransitApi(http) { "en" }.directRentals(LngLat(11.56, 48.14), LngLat(11.5564, 48.1768)).itineraries
+        val params = http.requests.single().query.toMap()
+        assertEquals("48.140000,11.560000", params["fromPlace"])
+        assertEquals("48.176800,11.556400", params["toPlace"])
+        assertEquals("", params["preTransitModes"])
+        assertEquals("", params["postTransitModes"])
+        assertEquals("RENTAL", params["directModes"])
+        assertEquals("3600", params["maxDirectTime"])
+        assertEquals(listOf("B", "A"), rides.map { it.legs[1].rentalSystem })
+        assertEquals(2, rides.distinctBy { it.id }.size)
+        assertEquals(listOf(253.0, 1193.0, 216.0), rides.last().legs.map { it.durationS })
+        assertTrue(rides.last().legs[1].rentalElectric)
+        assertNull(itineraryFare(rides.last()))
+    }
+
+    @Test
     fun `asks MOTIS for rental legs only when wanted, never in a wheelchair`() {
         val from = LngLat(13.41, 52.52)
         val to = LngLat(13.39, 52.5)
@@ -482,6 +511,38 @@ class TransitTest {
         } catch (e: TransitException) {
             assertFalse(e.noRoute)
         }
+    }
+
+    @Test
+    fun `selected departure uses the raw trip id and matches the scheduled call on a loop`() = runTest {
+        val http = FakeHttp()
+        val row = departures("stoptimes-koeln-hbf").first().copy(expected = ms("2026-11-20T17:55:00Z"))
+        http.on("/api/transit/v6/trip") {
+            ok(
+                """{"legs":[{"tripId":"earlier-through-service","realTime":true,
+                  "from":{"name":"Köln Hbf","stopId":"de_de:05315:11201","scheduledDeparture":"2026-11-20T17:10:00Z"},
+                  "intermediateStops":[
+                    {"name":"Skipped","cancelled":true},
+                    {"name":"Köln Hbf","stopId":"platform-3","parentId":"de_de:05315:11201","scheduledTrack":"2","track":"3",
+                     "scheduledArrival":"2026-11-20T17:49:00Z","arrival":"2026-11-20T17:53:00Z","arrivalTimestampReason":"OBSERVED",
+                     "scheduledDeparture":"2026-11-20T17:50:00Z","departure":"2026-11-20T17:55:00Z","departureTimestampReason":"PREDICTED"}],
+                  "to":{"name":"Hennef Bf","arrival":"2026-11-20T18:20:00Z","scheduledArrival":"2026-11-20T18:20:00Z","arrivalTimestampReason":"NO_RT_DATA"}
+                }]}""",
+            )
+        }
+        val api = TransitApi(http) { "de" }
+        val trip = requireNotNull(api.trip(row))
+        assertEquals(mapOf("tripId" to "20261120_18:29_de_3485715792", "language" to "de"), http.to("/api/transit/v6/trip").single().query.toMap())
+        assertEquals(listOf("Köln Hbf", "Skipped", "Köln Hbf", "Hennef Bf"), trip.calls.map { it.stop.name })
+        assertEquals(2, trip.boarding)
+        assertTrue(trip.calls[1].stop.cancelled)
+        val boarding = trip.calls[trip.boarding]
+        assertTrue(boarding.stop.trackChanged)
+        assertEquals(CallTime(ms("2026-11-20T17:49:00Z"), ms("2026-11-20T17:53:00Z"), true), boarding.arrival)
+        assertEquals(CallTime(row.scheduled, row.expected, false), boarding.departure)
+        assertEquals(CallTime(ms("2026-11-20T18:20:00Z"), null, false), trip.calls.last().arrival)
+        assertNull(api.trip(row.copy(stationId = "other-station")))
+        assertNull(api.trip(row.copy(scheduled = row.expected)))
     }
 
     @Test

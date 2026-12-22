@@ -1,6 +1,6 @@
 import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect } from "react";
-import { formatDistance } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { lineLength } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -10,6 +10,7 @@ const SOURCE = "owm-measure";
 
 /** Distance measuring: points from map clicks, a dashed line and the total length. */
 export function MeasureTool() {
+  const { formatDistance } = useDistances();
   const map = useMap();
   const { measure } = useAppState();
   const dispatch = useDispatch();

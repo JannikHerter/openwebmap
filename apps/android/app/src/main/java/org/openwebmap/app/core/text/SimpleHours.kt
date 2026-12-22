@@ -172,7 +172,7 @@ val PLACE_ZONE: TimeZone = TimeZone.getTimeZone("Europe/Brussels")
  * "Now" on the place's clock: opening hours are wall-clock times of the place, also for
  * someone looking from another time zone (web: `placeNow`).
  */
-fun placeNow(nowMs: Long = System.currentTimeMillis()): Calendar = Calendar.getInstance(PLACE_ZONE).apply { timeInMillis = nowMs }
+fun placeNow(nowMs: Long = System.currentTimeMillis(), zone: TimeZone = PLACE_ZONE): Calendar = Calendar.getInstance(zone).apply { timeInMillis = nowMs }
 
 /** One day of the week ahead: which (Calendar.DAY_OF_WEEK), its opening times, and whether it is today. */
 data class DayHours(val dayOfWeek: Int, val ranges: List<IntRange>, val today: Boolean)

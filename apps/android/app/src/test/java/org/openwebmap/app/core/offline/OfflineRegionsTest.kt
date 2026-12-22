@@ -235,11 +235,12 @@ class OfflineRegionsTest {
     private val farRequest = """{"locations":[{"lon":6.9583,"lat":50.9413},{"lon":13.4,"lat":52.52}],"costing":"auto"}"""
     private val http = FakeHttp()
     private var offlineFirst = false
+    private var installed = listOf(koeln)
     private var tiles: File? = File("koeln.routing.tar")
     private val asked = ArrayList<String>()
     private val routing = RoutingHttp(
         http,
-        regions = { listOf(koeln) },
+        regions = { installed },
         tilesOf = { tiles },
         engine = { file, path, _ ->
             asked += "${file.name} $path"
@@ -251,6 +252,20 @@ class OfflineRegionsTest {
     )
     private var now = 1_000_000L
     private var serverUrl = "http://one"
+
+    @Test
+    fun `a bike estimate stays small when the trip has a region or a recently driven area`() {
+        val points = listOf(dom, duesseldorf)
+        assertTrue(routing.onlineWithoutFallback(points))
+        installed = listOf(nrw)
+        assertFalse(routing.onlineWithoutFallback(points))
+        installed = listOf(nrw.copy(cells = cellsAlong(points)))
+        assertFalse(routing.onlineWithoutFallback(points))
+        installed = emptyList()
+        offlineFirst = true
+        assertFalse(routing.onlineWithoutFallback(points))
+        assertTrue(asked.isEmpty() && http.requests.isEmpty())
+    }
 
     @Test
     fun `with a connection the server answers`() = runTest {

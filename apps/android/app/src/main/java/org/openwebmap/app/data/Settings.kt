@@ -16,6 +16,7 @@ import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.text.DistanceUnits
 
 enum class ThemeChoice { SYSTEM, LIGHT, DARK }
 
@@ -33,6 +34,7 @@ data class Prefs(
     val deviceColors: Boolean = false,
     val baseLayer: BaseLayer = BaseLayer.MAP,
     val showTraffic: Boolean = true,
+    val alwaysShowScale: Boolean = false,
     /** The rain radar over the map (DWD). */
     val radar: Boolean = false,
     /** Relief, contour lines, routes, indoor maps and the year of the aerial photos. */
@@ -40,6 +42,7 @@ data class Prefs(
     val voiceMuted: Boolean = false,
     /** Remember what Android Auto's one-tap mute should restore. */
     val alertsOnly: Boolean = false,
+    val distanceUnits: DistanceUnits = DistanceUnits.KILOMETRES,
     val mode: TravelMode = TravelMode.CAR,
     /** Directions by public transport (the fourth tab beside the three modes of the router). */
     val transit: Boolean = false,
@@ -65,6 +68,7 @@ data class Prefs(
     val camera: Triple<Double, Double, Double>? = null,
     /** Where the car was parked (the last car trip that arrived), until forgotten. */
     val parked: ParkedCar? = null,
+    val rememberRecent: Boolean = true,
     /** Record a timeline of where the phone was, on this phone only (off until switched on). */
     val timeline: Boolean = false,
     /** Ask about once a day whether a newer app is out (only builds with an update check: `AppUpdater`). */
@@ -176,10 +180,12 @@ class Settings(context: Context) {
             deviceColors = store.getBoolean("deviceColors", false),
             baseLayer = enumOr(store.getString("baseLayer", null), BaseLayer.MAP),
             showTraffic = store.getBoolean("showTraffic", true),
+            alwaysShowScale = store.getBoolean("alwaysShowScale", false),
             radar = store.getBoolean("radar", false),
             layers = store.getString("mapLayers", null)?.let { runCatching { Json.decodeFromString<MapLayers>(it) }.getOrNull() }?.checked() ?: MapLayers(),
             voiceMuted = store.getBoolean("voiceMuted", false),
             alertsOnly = store.getBoolean("alertsOnly", false),
+            distanceUnits = enumOr(store.getString("distanceUnits", null), DistanceUnits.KILOMETRES),
             mode = enumOr(store.getString("mode", null), TravelMode.CAR),
             transit = store.getBoolean("transit", false),
             wheelchair = store.getBoolean("wheelchair", false),
@@ -193,6 +199,7 @@ class Settings(context: Context) {
             regionWifiOnly = store.getBoolean("regionWifiOnly", true),
             camera = camera,
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
+            rememberRecent = store.getBoolean("rememberRecent", true),
             timeline = local.getBoolean("timeline", false),
             updateCheck = local.getBoolean("updateCheck", true),
         )
@@ -221,10 +228,12 @@ class Settings(context: Context) {
             putBoolean("deviceColors", p.deviceColors)
             putString("baseLayer", p.baseLayer.name)
             putBoolean("showTraffic", p.showTraffic)
+            putBoolean("alwaysShowScale", p.alwaysShowScale)
             putBoolean("radar", p.radar)
             putString("mapLayers", Json.encodeToString(p.layers))
             putBoolean("voiceMuted", p.voiceMuted)
             putBoolean("alertsOnly", p.alertsOnly)
+            putString("distanceUnits", p.distanceUnits.name)
             putString("mode", p.mode.name)
             putBoolean("transit", p.transit)
             putBoolean("wheelchair", p.wheelchair)
@@ -238,6 +247,7 @@ class Settings(context: Context) {
             putBoolean("regionWifiOnly", p.regionWifiOnly)
             putString("camera", p.cameraText())
             putString("parked", p.parked?.let { Json.encodeToString(it) })
+            putBoolean("rememberRecent", p.rememberRecent)
         }
         local.edit {
             putBoolean("timeline", p.timeline)

@@ -28,6 +28,7 @@ import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx
 import { AtThisPlace, usePlacesInside } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
+import { admission } from "./admission.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import { cuisineLabel, kindLabel, menuUrl, placeAttributes, servesFood } from "./osmLabels.ts";
 import { OVERTURE_ID, overtureCredit, overtureParams, overtureSource } from "./overture.ts";
@@ -35,13 +36,12 @@ import { PlaceAccessibility } from "./PlaceAccessibility.tsx";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
 import { PlaceTime } from "./PlaceTime.tsx";
-import { PoolInfo } from "./PoolInfo.tsx";
 import { Pronunciation } from "./Pronunciation.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
 import { useSaved, withSaved } from "./saved.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
-import { zurichPoolId } from "./zurichPools.ts";
+import { VenueBusyness } from "./VenueBusyness.tsx";
 
 /** "Wikipedia", or "Wikipedia (in German)" for a text in another language than the UI's. */
 function SourceLink({ text }: { text: PlaceDescription }) {
@@ -157,7 +157,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const overture = overtureSource(place);
   // A shared link has no public hours until its OSM lookup finishes.
   const { lookedUp } = useAppState();
-  const pool = place.tags || lookedUp === place.id ? zurichPoolId(place) : undefined;
+  const venue = place.tags || lookedUp === place.id ? place.osm : undefined;
 
   useEffect(() => {
     setOpening(undefined);
@@ -213,6 +213,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const addPhoto = addPhotoUrl(place);
   const address = cardAddress(place, media?.contact);
   const localName = !place.isPin && cardLocalName(place);
+  const entry = admission(place);
   const phones = cardPhones(place, media?.contact);
   const words = pronunciation(place, media?.contact);
   const attributes = placeAttributes(tags);
@@ -395,7 +396,13 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       <AirQualityInfo lngLat={place.lngLat} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}
-      {pool ? <PoolInfo key={pool} id={pool} hours={tags.opening_hours} /> : null}
+      {venue ? (
+        <VenueBusyness
+          key={`busyness-${venue.type}${venue.id}`}
+          osm={venue}
+          hours={tags.opening_hours}
+        />
+      ) : null}
       {isFuelStation(place) ? <FuelInfo place={place} /> : null}
       {isAirport(place) ? (
         <AirportTerminals key={`${place.osm?.type}${place.osm?.id}`} place={place} />
@@ -431,6 +438,39 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
           </span>
           <CopyButton text={plusCode} label={t("copyPlusCode")} />
         </li>
+        {entry ? (
+          <li>
+            <Icon name="info" />
+            <div>
+              {entry.label ? (
+                <div>
+                  {t(entry.label)}
+                  {entry.charge ? (
+                    <>
+                      {" · "}
+                      <bdi dir="ltr">{entry.charge}</bdi>
+                    </>
+                  ) : null}
+                  {" · "}
+                  <a
+                    className="muted"
+                    href={osmUrl(place)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    OpenStreetMap
+                  </a>
+                </div>
+              ) : null}
+              {entry.charge ? <div className="muted">{t("admissionPriceHint")}</div> : null}
+              {entry.link ? (
+                <a href={entry.link.url} target="_blank" rel="noopener noreferrer">
+                  {t(entry.link.label, { site: entry.link.site })}
+                </a>
+              ) : null}
+            </div>
+          </li>
+        ) : null}
         {tags.opening_hours ? (
           <li>
             <Icon name="clock" />

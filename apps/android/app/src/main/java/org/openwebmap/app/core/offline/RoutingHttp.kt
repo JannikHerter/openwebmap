@@ -1,19 +1,14 @@
 package org.openwebmap.app.core.offline
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.openwebmap.app.core.api.ApiException
-import org.openwebmap.app.core.api.BackgroundSearch
-import org.openwebmap.app.core.api.ExcludedSpot
-import org.openwebmap.app.core.api.Http
-import org.openwebmap.app.core.api.HttpResponse
-import org.openwebmap.app.core.api.validatedRoute
-import org.openwebmap.app.core.geo.LngLat
-import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -21,6 +16,17 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.BackgroundSearch
+import org.openwebmap.app.core.api.ExcludedSpot
+import org.openwebmap.app.core.api.Http
+import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.PhoneRouteResponse
+import org.openwebmap.app.core.api.RoadLookup
+import org.openwebmap.app.core.api.RoadsAlong
+import org.openwebmap.app.core.api.validatedRoute
+import org.openwebmap.app.core.geo.LngLat
+import java.io.File
 
 /** A router on the phone: answers Valhalla's requests from a region's routing tiles. */
 fun interface RouteEngine {
@@ -73,6 +79,10 @@ class RoutingHttp(
             now < (serverDownUntil["$server /api/route/trace_attributes"] ?: 0L)
     }
 
+    /** Keep the small estimate and the phone's chance to answer in a dead zone for covered trips. */
+    internal fun onlineWithoutFallback(points: List<LngLat>): Boolean =
+        !prefersPhone() && coveredBy(regions(), points) == null
+
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse = online.get(path, query)
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? =
@@ -94,25 +104,101 @@ class RoutingHttp(
      * The phone's answer: the first region's that is a route (or whatever was asked for); if
      * none has one, what the first said (its "no path" is the answer then).
      */
-    private suspend fun phone(tiles: List<File>, path: String, body: String): HttpResponse {
+    private suspend fun phone(tiles: List<File>, path: String, body: String, host: String): HttpResponse {
         // round the closures known of; if that leaves no way (the destination lies behind
         // one), the way through: the server's router, too, only avoids a closure where it can
-        val avoiding = avoiding(path, body) ?: return engine(tiles, path, body)
-        val round = engine(tiles, path, avoiding)
+        val avoiding = avoiding(path, body) ?: return engine(tiles, path, body, host)
+        val round = engine(tiles, path, avoiding, host)
         if (round.ok) return round
-        val through = engine(tiles, path, body)
-        return HttpResponse(through.status, through.body, local = true, retriedWithoutClosures = true)
+        val through = engine(tiles, path, body, host)
+        // the way through keeps the graph it was found on, for its road names
+        return if (through is PhoneRouteResponse) PhoneRouteResponse(through, retriedWithoutClosures = true, through.trace, through.roads)
+        else HttpResponse(through.status, through.body, local = true, retriedWithoutClosures = true)
     }
 
-    private suspend fun engine(tiles: List<File>, path: String, body: String): HttpResponse = withContext(engineThread) {
+    private suspend fun engine(tiles: List<File>, path: String, body: String, host: String): HttpResponse = withContext(engineThread) {
         var first: HttpResponse? = null
         for (file in tiles) {
             val answer = engine.answer(file, path, body)
+            if (answer.ok && path == "/api/route/route") {
+                return@withContext PhoneRouteResponse(answer, trace = { traceOn(file, host, it) }) { lookup -> roads(file, host, lookup) }
+            }
             if (answer.ok) return@withContext HttpResponse(answer.status, answer.body, local = true)
             if (first == null) first = answer
         }
         val no = first ?: HttpResponse(400, """{"error":"offline routing failed","error_code":0}""")
         HttpResponse(no.status, no.body, local = true)
+    }
+
+    private suspend fun checkTrip(host: String) {
+        currentCoroutineContext().ensureActive()
+        if (serverOf() != host) throw CancellationException("Request belongs to a previous server")
+    }
+
+    /**
+     * This graph's own answer to a trace, null when it has none or is gone by now. Also null for
+     * a trip of a previous server: whether that ends the trip is for the caller to say.
+     */
+    private suspend fun traceOn(tiles: File, host: String, body: String): HttpResponse? = try {
+        withContext(engineThread) {
+            ensureActive()
+            if (serverOf() != host || regions().none { tilesOf(it) == tiles }) null else engine.answer(tiles, ATTRIBUTES, body)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * The region that actually routed may be the larger one around a city. Trace the line on
+     * that very build first. A local hit says nothing about the health of the server.
+     * Region and route-area filenames include the build, which can disappear during the preview.
+     */
+    private suspend fun roads(file: File, host: String, lookup: RoadLookup): RoadsAlong? {
+        suspend fun from(tiles: File) = lookup.match(onPhone = true) { body -> traceOn(tiles, host, body).also { checkTrip(host) } }
+
+        val key = "$host $ATTRIBUTES"
+        suspend fun onlineMatch(body: String, retry: Boolean): HttpResponse? {
+            checkTrip(host)
+            val paused = isDown(key)
+            if (offlineFirst() || (paused && !retry)) return null
+            return server(ATTRIBUTES, body).also { answer ->
+                checkTrip(host)
+                if (!paused && answer == null) serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
+                if (paused && answer != null) serverDownUntil.remove(key)
+            }
+        }
+
+        // The first car trace also tells navigation whether speed limits can reach the
+        // server. Keep that fallback running while the driver looks at the preview, so a
+        // real timeout still lets Start go straight to the phone. Keep the worker and
+        // server binding, but let closing the preview cancel it.
+        checkTrip(host)
+        var fallback = lookup.previewScope?.takeUnless { offlineFirst() || isDown(key) }
+            ?.async(currentCoroutineContext().minusKey(Job)) {
+                try {
+                    onlineMatch(lookup.body.toString(), retry = false)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        val own = from(file)
+        if (own != null && own.via.isNotEmpty()) return own
+        // An unnamed match respects the usual pause. A missing match still gets a retry.
+        val recovered = lookup.match { body ->
+            val first = fallback
+            fallback = null
+            if (first != null) first.await() else onlineMatch(body, retry = own == null)
+        }
+        if (recovered != null && recovered.via.isNotEmpty()) return recovered
+        // As for other traces, another installed region may cover the whole line.
+        for (other in tilesFor(ATTRIBUTES, lookup.body.toString())) {
+            if (other != file) from(other)?.takeIf { it.via.isNotEmpty() }?.let { return it }
+        }
+        return null
     }
 
     /**
@@ -179,14 +265,14 @@ class RoutingHttp(
      * The answer to a search in the background: the server's, however long its turn takes. When
      * another request finds the server gone meanwhile (a dead zone), the phone's if it has a way.
      */
-    private suspend fun queued(tiles: List<File>, path: String, body: String, key: String): HttpResponse = coroutineScope {
+    private suspend fun queued(tiles: List<File>, path: String, body: String, host: String, key: String): HttpResponse = coroutineScope {
         val answer = async { server(path, body) }
         var own: HttpResponse? = null
         while (own == null && withTimeoutOrNull(LOOK_AGAIN_MS) { answer.join() } == null) {
-            if (isDown(key)) own = phone(tiles, path, body)
+            if (isDown(key)) own = phone(tiles, path, body, host)
         }
         if (own?.ok == true) own.also { answer.cancel() }
-        else answer.await() ?: own ?: phone(tiles, path, body)
+        else answer.await() ?: own ?: phone(tiles, path, body, host)
     }
 
     /** The server's answer if it gives one in time and it is a router's; null otherwise. */
@@ -215,22 +301,24 @@ class RoutingHttp(
     override suspend fun postJson(path: String, body: String): HttpResponse {
         // no region for it: the server's answer, or its failure, whatever it is
         val tiles = tilesFor(path, body).ifEmpty { return online.postJson(path, body) }
-        if (offlineFirst()) return phone(tiles, path, body)
-        val key = "${serverOf()} $path"
+        val host = serverOf()
+        if (offlineFirst()) return phone(tiles, path, body, host)
+        val key = "$host $path"
         if (isDown(key)) {
             // the server gave no answer a moment ago: the phone first. What the phone has no
             // way for is still asked of the server, which may be back
-            val own = phone(tiles, path, body)
+            val own = phone(tiles, path, body, host)
             if (own.ok) return own
             return server(path, body)?.also { serverDownUntil.remove(key) } ?: own
         }
-        if (inBackground()) return queued(tiles, path, body, key)
+        if (inBackground()) return queued(tiles, path, body, host, key)
         server(path, body)?.let { return it }
         serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
-        return phone(tiles, path, body)
+        return phone(tiles, path, body, host)
     }
 
     companion object {
+        private const val ATTRIBUTES = "/api/route/trace_attributes"
         private val SUMMARY_REQUEST = Regex("\"directions_type\"\\s*:\\s*\"none\"")
 
         /** Valhalla's costings that closures for traffic apply to. */

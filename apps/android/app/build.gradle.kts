@@ -84,8 +84,8 @@ android {
         applicationId = "org.openwebmap.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.7.0"
+        versionCode = 9
+        versionName = "0.8.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "UPDATER", updater.toString())
         // The routing engine for offline use (Valhalla) comes with native code for four
@@ -107,6 +107,8 @@ android {
 
     // The device benchmark replays the same routes and traffic as the JVM tests.
     sourceSets.getByName("androidTest").assets.directories.add("src/test/resources")
+    // The fakes and helpers of the app's UI tests, for those on the JVM and those on a device.
+    for (tests in listOf("test", "androidTest")) sourceSets.getByName(tests).kotlin.directories.add("src/uiTest/java")
 
     signingConfigs {
         if (signingProps != null) {
@@ -173,52 +175,19 @@ android {
             // Robolectric (the Android Auto screens) reads the merged resources
             isIncludeAndroidResources = true
             all {
+                // the recorded answers that the UI tests here share with those on a device
+                it.inputs.dir("src/androidTest/assets").withPropertyName("recordedAnswers").withPathSensitivity(PathSensitivity.RELATIVE)
                 // Three processes at a time: a fourth only adds another start of Robolectric
                 // (~4 s of CPU each) on the 4 cores CI has. They live for seconds, so compiling
                 // code quickly pays off more than compiling it well (C1 only), and a collector
-                // without threads of its own leaves the cores to the tests.
+                // without threads of its own leaves the cores to the tests. With C1 alone Java keeps
+                // only 48 MB for compiled code instead of 240, and the UI tests need about 60. Once
+                // that is full, Java can't link the calls Robolectric redirects either
+                // ("InternalError: no such method: MethodHandle.linkToVirtual"): a test then hangs.
                 it.maxParallelForks = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3)
                 // Not for the hour-long offline search eval (OfflineEvalServer), which measures speed.
                 if (providers.environmentVariable("OWM_EVAL_SERVER").orNull != "1") {
-                    it.jvmArgs("-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC")
-                }
-            }
-        }
-        // Emulators that Gradle creates, starts and shuts down itself for the UI tests, in CI
-        // and locally: `./gradlew :app:phoneDebugAndroidTest`, `:app:tabletDebugAndroidTest`,
-        // or both with `:app:ciGroupDebugAndroidTest`. They never touch a connected phone.
-        // Google APIs images, as the emulators of docs/android.md: on the slimmer ATD images (for
-        // automated tests) the car map never reaches its surface. x86_64, as the APK has no
-        // 32-bit x86 code and the images can't run ARM code.
-        managedDevices {
-            // AGP 9.5 registers one additional test output per variant. With both devices the
-            // phone's screenshots end up under tablet/ and the tablet's are lost. Each CI job
-            // registers just its own device. Locally both tasks and the group stay available.
-            val ciDevice = providers.gradleProperty("owm.ciDevice").orNull
-            localDevices {
-                // a small phone on an older Android, like OWM_Phone_API_30 (docs/android.md)
-                if (ciDevice == null || ciDevice == "phone") create("phone") {
-                    device = "Pixel 5"
-                    apiLevel = 30
-                    systemImageSource = "google"
-                    require64Bit = true
-                    testedAbi = "x86_64"
-                }
-                // a wide screen on the Android the app targets: the panel at the side. Android
-                // Studio's small tablet (960 x 600 dp), not the Pixel Tablet: drawn in software,
-                // the time the tests take grows with the pixels, and the Pixel Tablet has 1.8 times
-                // as many (its run took twice as long as the phone's)
-                if (ciDevice == null || ciDevice == "tablet") create("tablet") {
-                    device = "Small Tablet"
-                    apiLevel = 37
-                    systemImageSource = "google"
-                    require64Bit = true
-                    testedAbi = "x86_64"
-                }
-            }
-            groups {
-                create("ci") {
-                    targetDevices.addAll(localDevices)
+                    it.jvmArgs("-XX:TieredStopAtLevel=1", "-XX:ReservedCodeCacheSize=240m", "-XX:+UseSerialGC")
                 }
             }
         }
@@ -250,11 +219,11 @@ aboutLibraries {
 
 /**
  * What the UI tests download beyond the build itself: the test APK's libraries and UTP, the
- * runner Gradle starts for the managed devices. CI's android job resolves them (ci.yml), so
+ * runner Gradle starts for them. CI's android job resolves them (ci.yml), so
  * they are in the Gradle cache entry it saves, which android-ui.yml only reads: fetched from
  * Maven Central on every run of both devices, they failed the UI tests with 429 (Too Many
- * Requests) when several PRs pushed at once. Only the files: no transforms, which would grow
- * the cache entry by far more.
+ * Requests) when several PRs pushed at once. Only the files: a pull request's android job
+ * doesn't build the test APK, and so doesn't need their transforms.
  */
 tasks.register("resolveUiTestDependencies") {
     // the downloaded libraries only: the classpaths also hold the app itself
@@ -314,6 +283,11 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.car.app.testing)
+    // the app's screens on the JVM (uitest/)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.androidx.test.espresso.core)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

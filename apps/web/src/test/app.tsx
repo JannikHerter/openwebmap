@@ -1,6 +1,6 @@
 import { act, configure, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
-import { expect, onTestFinished, vi } from "vitest";
+import { afterAll, expect, onTestFinished, vi } from "vitest";
 import { FakeMap, fakeMapLibre } from "./fakeMap.ts";
 
 export { act, screen, waitFor, within } from "@testing-library/react";
@@ -27,6 +27,20 @@ configure({
   getElementError: (message) => new Error(message?.split("\n\nIgnored nodes:")[0] ?? ""),
 });
 vi.setConfig({ testTimeout: 60_000 });
+
+/**
+ * Timers a view leaves behind ("Copied" goes after 2 s, also in a dialog closed by then) are
+ * harmless in a browser. Here the window goes after a file's last test, and on a busy machine
+ * the worker lives long enough for one to fire without it: an error that fails the whole run.
+ */
+const start = globalThis.setTimeout;
+const timers: ReturnType<typeof start>[] = [];
+globalThis.setTimeout = Object.assign((...args: Parameters<typeof start>) => {
+  const timer = start(...args);
+  timers.push(timer);
+  return timer;
+}, start) as typeof start;
+afterAll(() => timers.forEach(clearTimeout));
 
 /** An answer to a request: a Response, or a value sent as JSON. */
 type Answer = Response | object;
@@ -141,6 +155,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   const [
     { App },
     { AppStateProvider, reducer, restoredTrack },
+    { DistanceSettings },
     { takeShare },
     { stateFromUrl },
     { languageReady },
@@ -148,6 +163,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   ] = await Promise.all([
     import("../App.tsx"),
     import("../state.tsx"),
+    import("../lib/DistanceSettings.tsx"),
     import("../lib/shareTarget.ts"),
     import("../lib/url.ts"),
     import("../lib/i18n.ts"),
@@ -163,7 +179,9 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   const view = render(
     <StrictMode>
       <AppStateProvider initial={link ? reducer(state, { type: "openNavigation", link }) : state}>
-        <App />
+        <DistanceSettings>
+          <App />
+        </DistanceSettings>
       </AppStateProvider>
     </StrictMode>,
   );

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { expect, test, vi } from "vitest";
+import type { LngLat } from "../lib/geo.ts";
 import {
   type App,
   act,
@@ -25,6 +26,7 @@ import {
   recorded,
   START,
 } from "../test/drive.ts";
+import { noPath, straightRoutes, straightTrip } from "../test/router.ts";
 import connections from "../transit/fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
 
 async function chooseStart({ $ }: App) {
@@ -55,6 +57,28 @@ test("car routes offer the fastest and shortest choices using the trip estimates
   expect(pressed()).toEqual([false, false, true]);
   await click(cards()[0]);
   expect(hint()).not.toBeNull();
+});
+
+test("car routes compare fuel and time with the selected route, for the chosen engine", async () => {
+  const { $, $$ } = await openApp(DRIVE, {
+    routes: {
+      ...driveRoutes,
+      "/api/route/route": { trip: recorded.trip, alternates: [recorded.trochtelfingen] },
+    },
+  });
+  const cards = () => $$(".route-option");
+  const texts = () => cards().map((card) => card.textContent);
+  await waitFor(() => expect(cards()).toHaveLength(2));
+  expect(texts()[0]).toContain("≈ 2.5 l");
+  expect(texts()[1]).toContain("≈ 2.9 l");
+  expect(texts().join()).not.toContain("less");
+  await click(cards()[1]);
+  expect(texts()[0]).toContain("≈ 0.4 l less · 11 min faster");
+  await click($(".options-toggle"));
+  await change(screen.getByLabelText("Engine"), "Diesel");
+  expect(texts()[1]).toContain("≈ 2.4 l");
+  await click(cards()[0]);
+  expect(texts().join()).not.toContain("less");
 });
 
 test("a dropped pin routes before its address arrives and keeps a new edit", async () => {
@@ -170,6 +194,59 @@ test("active reports arrive independently of a slow or failed comparison", async
   await comparison.resolve(new Response("", { status: 503 }));
   expect($(".route-incidents")?.textContent).toContain("A slowdown");
   expect(drive.count("reports")).toBe(2);
+});
+
+test("the Start bar explains a closure only once lifting it changes the live route", async () => {
+  const from: LngLat = [7, 51];
+  const to: LngLat = [7.02, 51];
+  const way = (...between: LngLat[]) => ({
+    // the detour costs no time: there is no delay to explain either
+    trip: straightTrip([from, to], { lines: [[from, ...between, to]], summary: { time: 180 } }),
+  });
+  const probe = later<object>();
+  // biome-ignore lint/suspicious/noExplicitAny: Valhalla's request, as the test reads it
+  const probes: any[] = [];
+  const { $ } = await openApp("/?dir=7,51;7.02,51&names=Origin|Destination&mode=auto&simulate=1", {
+    routes: {
+      ...straightRoutes((body) => {
+        if (body.exclude_locations) return noPath();
+        const auto = body.costing_options?.auto;
+        if (auto?.ignore_closures) {
+          probes.push(auto);
+          return probe.promise;
+        }
+        return auto?.speed_types.includes("current") ? way([7.002, 51.0002], [7.01, 51.01]) : way();
+      }),
+      "/api/traffic/v1/sources": {
+        sources: [{ country: "DE", lastSuccessAt: new Date().toISOString() }],
+      },
+      "/api/traffic/v1/events/along": {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "LineString", coordinates: [from, [7.001, 51], to] },
+            properties: {
+              ...{ id: "block", active: true, blocking: true, kind: "closure", road: "K1" },
+              ...{ cause: "constructionWork", title: "K1", description: [] },
+            },
+          },
+        ],
+      },
+    },
+  });
+  await waitFor(() => expect(probes).toHaveLength(1));
+  expect(probes[0].speed_types).toContain("current");
+  await waitFor(() => expect($(".traffic-summary")?.textContent).toContain("No delays known"));
+  expect($(".route-summary")?.textContent).not.toContain("Avoids");
+  await probe.resolve(way());
+  await waitFor(() =>
+    expect($(".route-summary .route-detour")?.textContent).toBe(
+      "Avoids closure on K1 · Construction work",
+    ),
+  );
+  expect(screen.queryByText("No delays known")).toBeNull();
+  expect($(".route-incidents")).toBeNull();
 });
 
 test.each(["auto", "transit"])(

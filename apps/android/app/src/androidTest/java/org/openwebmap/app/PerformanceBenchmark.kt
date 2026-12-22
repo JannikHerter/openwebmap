@@ -61,7 +61,7 @@ class PerformanceBenchmark {
         val runs = InstrumentationRegistry.getArguments().getString("owmBench")?.toIntOrNull() ?: 0
         assumeTrue("run with connected-test.sh <serial> bench", runs > 0)
         runBlocking {
-            // As in AppFlowTest, isolate the run from the emulator's real position and regions.
+            // As in AppTest, isolate the run from the emulator's real position and regions.
             val container = withContext(Dispatchers.Main) {
                 AppContainer(
                     app, httpOverride = FakeHttp(testContext), locationOverride = FakeLocation(COLOGNE),

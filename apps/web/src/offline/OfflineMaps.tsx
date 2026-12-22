@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { formatDistance } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { locale, t } from "../lib/i18n.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -25,7 +25,8 @@ import {
   planArea,
   renameArea,
 } from "./offline.ts";
-import { updateNetwork, updatesKey, watchUpdates } from "./updates.ts";
+import { showsSavedMap, subscribeSavedMap } from "./savedMap.ts";
+import { removeLeftovers, updateNetwork, updatesKey, watchUpdates } from "./updates.ts";
 
 function formatBytes(bytes: number): string {
   const number = (n: number, digits: number) =>
@@ -73,6 +74,7 @@ function MapUpdates() {
 
 /** The current view as a saved area, for reading the map without a connection. */
 export function OfflineMaps() {
+  const { formatDistance } = useDistances();
   const map = useMap();
   const [areas] = useStored<OfflineArea[]>(areasKey, []);
   const [view, setView] = useState<{ bbox: Bbox; plan: AreaPlan }>();
@@ -258,9 +260,15 @@ function RenameArea({ area }: { area: OfflineArea }) {
 export function OfflineNotice() {
   const [updates] = useStored<false | "fixed" | "unknown">(updatesKey, false);
   const [areas] = useStored<OfflineArea[]>(areasKey, []);
-  const selection = updates && areas.map((a) => a.id).join(",");
-  useEffect(() => (selection && supportsUpdates() ? watchUpdates() : undefined), [selection]);
+  // not which areas: a running update goes on when one is saved or deleted
+  const updating = !!updates && areas.length > 0;
+  useEffect(() => {
+    if (!supportsUpdates()) return;
+    void removeLeftovers();
+    return updating ? watchUpdates() : undefined;
+  }, [updating]);
   const [online, setOnline] = useState(() => navigator.onLine);
+  const saved = useSyncExternalStore(subscribeSavedMap, showsSavedMap);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     window.addEventListener("online", update);
@@ -270,10 +278,10 @@ export function OfflineNotice() {
       window.removeEventListener("offline", update);
     };
   }, []);
-  if (online) return null;
+  if (online && !saved) return null;
   return (
     <div className="offline-notice" role="status">
-      {t("offlineNotice")}
+      {t(online ? "savedMapNotice" : "offlineNotice")}
     </div>
   );
 }

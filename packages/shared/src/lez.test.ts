@@ -62,6 +62,20 @@ describe("low-emission zones", () => {
     ).toBeUndefined();
   });
 
+  it("reads plain access tags: a lorry ban is for goods vehicles, unless cars are restricted too", () => {
+    const vehicles = (tags: Record<string, string>) =>
+      fromOsm({
+        geometry: square,
+        properties: { boundary: "low_emission_zone", name: "X", ...tags },
+      })?.properties.vehicles;
+    // "LKW-Fahrverbot Stuttgart"
+    expect(vehicles({ hgv: "delivery" })).toBe("goods");
+    expect(vehicles({ hgv: "no", motor_vehicle: "yes" })).toBe("goods");
+    expect(vehicles({ hgv: "no", motor_vehicle: "permit" })).toBe("all");
+    expect(vehicles({ hgv: "yes" })).toBe("all");
+    expect(vehicles({})).toBe("all");
+  });
+
   it("reads NDW zones with validity and open-ended dates", () => {
     const z = fromNdw({
       geometry: square,

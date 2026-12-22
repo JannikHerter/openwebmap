@@ -113,18 +113,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.EV_USABLE
+import org.openwebmap.app.core.api.EnergySaving
 import org.openwebmap.app.core.api.chargingMinutes
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
 import org.openwebmap.app.core.api.hasSteps
 import org.openwebmap.app.core.api.outsideTransitCoverage
+import org.openwebmap.app.core.api.routeEnergy
 import org.openwebmap.app.core.api.routeLimitM
 import org.openwebmap.app.core.api.missedStop
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CarFuel
-import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.ElevationProfile
@@ -137,8 +138,8 @@ import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.energyEstimate
 import org.openwebmap.app.core.model.trafficSummary
 import org.openwebmap.app.core.text.AppStrings
+import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
-import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.map.Sketch
@@ -207,6 +208,10 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     Text(stringResource(R.string.addStop), Modifier.padding(start = 6.dp))
                 }
             }
+            // A ride takes just the two endpoints. Never silently drop a stop or a planned tour.
+            if (ui.to != null && ui.via.isEmpty() && ui.activeTrack == null && ui.outing == null) {
+                RideButton(vm, ui.from, ui.to)
+            }
             // with two stops or more, the quickest order of them
             if (!prefs.transit && ui.to != null && ui.via.size >= 2) {
                 TextButton(onClick = vm::optimizeStops, Modifier.padding(start = 8.dp).testTag("optimizeStops"), enabled = ui.optimizeLoad != Load.LOADING) {
@@ -242,6 +247,22 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             // an Outing's time is its Approach's
             if (prefs.transit || prefs.mode == TravelMode.CAR || ui.outing != null) WhenChip(ui.tripTime, ui.arriveBy, onTime = vm::setTripTime)
             OptionsChip(count = activeOptions(prefs), open = card == DirectionsCard.OPTIONS) { toggle(DirectionsCard.OPTIONS) }
+            // GBFS is a snapshot for a trip now, between two points. A transit search can
+            // still have a direct ride when it found no connections.
+            val rentalTrip = if (prefs.transit) {
+                ui.transit != null && ui.tripTime == null && !prefs.routeOptions.bikeOnBoard
+            } else {
+                prefs.mode == TravelMode.BIKE && ui.routeLoad == RouteLoad.READY && ui.via.isEmpty() && ui.activeTrack == null && ui.outing == null
+            }
+            if (rentalTrip && !prefs.wheelchair && !ui.offline && ui.routeServer != null) {
+                AssistChip(
+                    onClick = vm::showRentals,
+                    label = { Text(stringResource(R.string.directRentals)) },
+                    leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
+                    shape = CircleShape,
+                    modifier = Modifier.testTag("directRentals"),
+                )
+            }
             if (!prefs.transit) {
                 DisclosureChip(
                     label = stringResource(R.string.tripTools),
@@ -294,7 +315,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 )
             }
             ui.routeLoad == RouteLoad.TOO_FAR ->
-                StatusRow(stringResource(R.string.routeTooFar, formatDistance(routeLimitM(prefs.mode, prefs.routeOptions), locale)))
+                StatusRow(stringResource(R.string.routeTooFar, displayDistance(routeLimitM(prefs.mode, prefs.routeOptions), locale)))
             ui.routeLoad == RouteLoad.OUTSIDE_REGION -> StatusRow(stringResource(R.string.outsideRegion))
             ui.routeLoad == RouteLoad.ERROR ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
@@ -360,7 +381,7 @@ private fun activeOptions(prefs: Prefs): Int {
  * badge), and a chevron that turns when it is open. The same look as the web app's pill chips.
  */
 @Composable
-private fun DisclosureChip(
+internal fun DisclosureChip(
     label: String,
     open: Boolean,
     onClick: () -> Unit,
@@ -575,12 +596,17 @@ internal val Vehicle.label: Int
  * `MissedStop`). Say so; on a hike below the highest grade, its limit may be why.
  */
 @Composable
-private fun MissedStopLine(route: Route, stops: List<Place>, hike: Boolean, locale: Locale) {
+private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Locale) {
     if (route.mode == TravelMode.CAR) return
-    // a round trip's stops are points on a circle: any path near them will do
+    // Keep slot zero for "Your location" and each generated round-trip point in its slot.
     val roundTripPoint = stringResource(R.string.roundTripPoint)
-    val missed = missedStop(route, stops.map { if (it.isPin && it.name == roundTripPoint) null else it.lngLat }) ?: return
-    val distance = formatDistance(missed.meters, locale)
+    val stops = buildList {
+        add(ui.from?.lngLat ?: ui.routesFrom)
+        for (stop in ui.via) add(if (stop.isPin && stop.name == roundTripPoint) null else stop.lngLat)
+        add(ui.to?.lngLat)
+    }
+    val missed = missedStop(route, stops) ?: return
+    val distance = displayDistance(missed.meters, locale)
     val text = when (missed.index) {
         0 -> stringResource(R.string.routeStartsFar, distance)
         stops.lastIndex -> stringResource(R.string.routeEndsShort, distance)
@@ -626,6 +652,10 @@ private enum class OptionField { HEIGHT, WEIGHT, EV_RANGE, SPEED }
 @Composable
 private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
     val o = prefs.routeOptions
+    val units = prefs.distanceUnits
+    val rangeLabel = stringResource(R.string.evRange, units.symbol)
+    val rangeValue = (o.evRangeKm / units.kmPerUnit).roundToInt()
+    val rangeLimits = (50 / units.kmPerUnit).roundToInt()..(1000 / units.kmPerUnit).roundToInt()
     var editing by remember { mutableStateOf<OptionField?>(null) }
     val mode = prefs.mode
     val range = prefs.routing.speedRange(mode)
@@ -664,7 +694,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                     if (o.electric) FilterChip(
                         true,
                         { editing = OptionField.EV_RANGE },
-                        { Text("${stringResource(R.string.evRange)}: ${o.evRangeKm}") },
+                        { Text("$rangeLabel: $rangeValue") },
                         Modifier.testTag("evRange"),
                         leadingIcon = { OwmIcon(R.drawable.ic_charging, null, size = 16.dp) },
                     )
@@ -731,16 +761,19 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
             onDismiss = { editing = null },
         ) { v -> vm.setOptions(o.copy(speeds = if (v == 0.0) o.speeds - mode else o.speeds + (mode to v))) }
         OptionField.EV_RANGE -> NumberDialog(
-            title = stringResource(R.string.evRange),
-            initial = if (o.electric) o.evRangeKm.toString() else "",
-            hint = "50–1000",
+            title = rangeLabel,
+            initial = if (o.electric) rangeValue.toString() else "",
+            hint = "${rangeLimits.first}–${rangeLimits.last}",
             // Clearing an existing range restores the last fuel. A new EV needs a range.
             parse = { t ->
                 if (o.electric && t.isBlank()) 0.0
-                else t.trim().toIntOrNull()?.takeIf { it in 50..1000 }?.toDouble()
+                else t.trim().toIntOrNull()?.takeIf { it in rangeLimits }?.toDouble()
             },
             onDismiss = { editing = null },
-        ) { v -> vm.setOptions(o.copy(evRangeKm = v.toInt())) }
+        ) { v ->
+            // Confirming a rounded miles value unchanged must preserve the exact stored range.
+            if (v != rangeValue.toDouble()) vm.setOptions(o.copy(evRangeKm = (v * units.kmPerUnit).roundToInt()))
+        }
         else -> {
             val height = editing == OptionField.HEIGHT
             NumberDialog(
@@ -809,7 +842,7 @@ private fun NumberDialog(title: String, initial: String, parse: (String) -> Doub
     )
 }
 
-/** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19 kWh" for the selected car route (web: EvStops.tsx `EnergyLine`). */
+/** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 19.1 kWh" for the selected car route (web: EvStops.tsx `EnergyLine`). */
 @Composable
 private fun EnergyLine(route: Route, electric: Boolean, fuel: CarFuel, locale: Locale) {
     val e = energyEstimate(route.maneuvers, electric, fuel)
@@ -822,7 +855,7 @@ private fun EnergyLine(route: Route, electric: Boolean, fuel: CarFuel, locale: L
     Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("energyLine"), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(R.drawable.ic_eco, null, size = 16.dp)
         Text(
-            if (electric) stringResource(R.string.energyKwh, Math.round(e.amount).toString())
+            if (electric) stringResource(R.string.energyKwh, String.format(locale, "%.1f", e.amount))
             else stringResource(label, String.format(locale, "%.1f", e.amount), Math.round(e.co2Kg ?: 0.0).toString()),
             Modifier.padding(start = 6.dp),
             style = MaterialTheme.typography.bodyMedium,
@@ -858,7 +891,7 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, rangeKm: Int,
                 val name = s.location.name ?: s.location.operator ?: stringResource(R.string.charging)
                 val what = listOf(
                     "${number(s.powerKw)} kW",
-                    stringResource(R.string.evAfter, formatDistance(s.alongM, locale)),
+                    stringResource(R.string.evAfter, displayDistance(s.alongM, locale)),
                     stringResource(R.string.evChargeMin, minutes[i].toString()),
                 ).joinToString(" · ")
                 Text("${i + 1}. $name · $what", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
@@ -1030,6 +1063,24 @@ private fun Modifier.routeDim(dim: State<Float>) = graphicsLayer {
 }
 
 @Composable
+private fun EnergySwitch(saving: EnergySaving, route: Route, electric: Boolean, locale: Locale, onClick: () -> Unit) {
+    val amount = String.format(locale, "%.1f", saving.tenthsLess / 10.0)
+    val less = stringResource(if (electric) R.string.lessKwh else R.string.lessLitres, amount)
+    val time = when {
+        saving.minutesExtra < 0 -> stringResource(R.string.driveFaster, -saving.minutesExtra)
+        saving.minutesExtra > 0 -> stringResource(R.string.driveSlower, saving.minutesExtra)
+        else -> stringResource(R.string.sameDriveTime)
+    }
+    OutlinedButton(onClick, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("energySwitch")) {
+        OwmIcon(R.drawable.ic_eco, null, size = 20.dp)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(stringResource(R.string.switchToRoute, displayDistance(route.lengthM, locale)))
+            Text("$less · $time", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
 private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: AppStrings, locale: Locale, enabled: Boolean) {
     // dimmed while they are being replaced: still there to read, not there to start
     val dim = animateFloatAsState(if (enabled) 1f else 0.5f, label = "routesDim")
@@ -1039,6 +1090,10 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         val driving = ui.routes.size > 1 && ui.route?.mode == TravelMode.CAR
         val fastest = if (driving) ui.routes.fastestRouteIndex() else fastestIndex(ui.routes.map { it.timeS })
         val shortest = if (driving) ui.routes.shortestRouteIndex() else -1
+        val options = prefs.routing
+        val energy = remember(IdentityKey(ui.routes), ui.selectedRoute, options, prefs.carFuel, enabled) {
+            if (enabled) routeEnergy(ui.routes, ui.selectedRoute, options, prefs.carFuel) else null
+        }
         ui.routes.forEachIndexed { i, route ->
             val traffic = remember(IdentityKey(route.shape), route.timeS, route.baselineTimeS, ui.trafficCountries) {
                 trafficSummary(route, ui.trafficCountries)
@@ -1047,8 +1102,14 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 route, i, selected = i == ui.selectedRoute, choice = ui.routes.size > 1,
                 fastest = i == fastest, shortest = i == shortest, strings = strings,
                 locale = locale, enabled = enabled, traffic = traffic,
+                estimate = energy?.tenths?.get(i)?.let {
+                    stringResource(if (options.electric) R.string.energyKwh else R.string.energyLitres, String.format(locale, "%.1f", it / 10.0))
+                },
                 arrives = !withOuting(ui, prefs),
             ) { vm.selectRoute(i) }
+        }
+        energy?.saving?.let { saving ->
+            EnergySwitch(saving, ui.routes[saving.index], options.electric, locale) { vm.selectRoute(saving.index) }
         }
         if (withOuting(ui, prefs)) OutingCard(vm, ui)
         if (ui.route?.mode == TravelMode.CAR && !ui.offline) RouteZones(vm)
@@ -1068,7 +1129,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             ui.ev?.takeIf { it.route === route }?.let { EvStops(vm, it, ui.via.size, o.evRangeKm, strings, locale) }
             MissedStopLine(
                 route,
-                listOfNotNull(ui.from) + ui.via + listOfNotNull(ui.to),
+                ui,
                 hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE && o.hikeDifficulty < SAC_LEVELS.last,
                 locale,
             )
@@ -1149,8 +1210,8 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
                     Column(Modifier.weight(1f)) {
                         Text(found.place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                         val where = buildString {
-                            append(stringResource(R.string.alongAt, formatDistance(found.alongM, locale)))
-                            if (found.offRouteM > 150) append(" · ").append(stringResource(R.string.offRoute, formatDistance(found.offRouteM, locale)))
+                            append(stringResource(R.string.alongAt, displayDistance(found.alongM, locale)))
+                            if (found.offRouteM > 150) append(" · ").append(stringResource(R.string.offRoute, displayDistance(found.offRouteM, locale)))
                         }
                         Text(where, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -1187,6 +1248,7 @@ private fun RouteCard(
     locale: Locale,
     enabled: Boolean,
     traffic: TrafficSummary?,
+    estimate: String?,
     arrives: Boolean,
     onClick: () -> Unit,
 ) {
@@ -1223,14 +1285,16 @@ private fun RouteCard(
                     Modifier.testTag("routeClock"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(formatDistance(route.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(displayDistance(route.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (fastest) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 if (shortest) Text(stringResource(R.string.shortest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
             val notes = buildList {
+                if (estimate != null) add(estimate)
                 if (route.via.isNotEmpty()) add("${stringResource(R.string.viaRoads)} ${route.via.joinToString(", ")}")
                 if (route.hasToll) add(stringResource(R.string.routeHasToll))
                 if (route.hasFerry) add(stringResource(R.string.routeHasFerry))
+                if (route.crossesBorder) add(stringResource(R.string.routeCrossesBorder))
             }
             if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (route.timeRestricted) {
@@ -1258,6 +1322,14 @@ private fun RouteCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            route.avoidedClosure?.let {
+                Text(
+                    avoidedClosureText(it),
+                    Modifier.testTag("avoidedClosure"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             // computed on the phone: nothing known of the traffic
             if (!route.onPhone) {
                 when (traffic) {
@@ -1267,7 +1339,7 @@ private fun RouteCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
-                    TrafficSummary.NoDelay -> Text(
+                    TrafficSummary.NoDelay -> if (route.avoidedClosure == null) Text(
                         stringResource(R.string.noTrafficDelay),
                         Modifier.testTag("noTrafficDelay"),
                         style = MaterialTheme.typography.bodyMedium,
@@ -1383,7 +1455,7 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
         }
         val i = hover
         Text(
-            if (i != null) "${formatDistance(profile.distancesM[i], locale)} · ${Math.round(profile.heightsM[i])} m" else range,
+            if (i != null) "${displayDistance(profile.distancesM[i], locale)} · ${Math.round(profile.heightsM[i])} m" else range,
             Modifier.testTag("elevationReadout"),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1444,8 +1516,8 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             maxLines = 1,
                         )
                         Text(
-                            if (withOuting(ui, prefs)) formatDistance(route.lengthM, locale)
-                            else "${formatDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
+                            if (withOuting(ui, prefs)) displayDistance(route.lengthM, locale)
+                            else "${displayDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
                             Modifier.padding(start = 10.dp, bottom = 2.dp).weight(1f),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1491,6 +1563,14 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
 internal fun distinctPlanned(planned: List<TrafficEvent>, strings: AppStrings): List<TrafficEvent> =
     planned.distinctBy { "${eventTitle(it, strings)}|${it.direction.orEmpty()}|${it.endsAt.orEmpty()}" }
 
+@Composable
+private fun avoidedClosureText(event: TrafficEvent): String {
+    val road = event.road?.takeIf { it.isNotBlank() }
+    val label = if (road == null) stringResource(R.string.avoidsAClosure) else stringResource(R.string.avoidsClosure, road)
+    val cause = event.cause?.let(::eventCause) ?: return label
+    return "$label · ${stringResource(causeLabel(cause))}"
+}
+
 /** One line of the footer: shown short, said in full. */
 private data class FooterNote(val icon: Int, val text: String, val said: String, val serious: Boolean)
 
@@ -1517,6 +1597,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         evStops = ev?.stops?.size,
         reports = reports,
         zone = zone != null,
+        crossesBorder = route.crossesBorder,
     )
     @Composable
     fun same(text: Int, icon: Int = R.drawable.ic_warning, serious: Boolean = false) =
@@ -1536,6 +1617,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         )
         // (near: the reports are those within reach of the line, the other carriageway included)
         FooterKind.CLOSURE -> same(R.string.closureOnRoute, serious = true)
+        FooterKind.BORDER -> same(R.string.routeCrossesBorder)
         FooterKind.EV_NO_CHARGER -> FooterNote(
             R.drawable.ic_charging, stringResource(R.string.evNoChargerShort), stringResource(R.string.evNoCharger), serious = true,
         )
@@ -1563,7 +1645,10 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
                 serious = false,
             )
         }
-        null -> null
+        null -> route.avoidedClosure?.let {
+            val text = avoidedClosureText(it)
+            FooterNote(R.drawable.ic_route, text, text, serious = false)
+        }
     }
     // (the zones and reports come a moment after the route: faded in, not jumping in)
     var shown by remember { mutableStateOf(note) }
