@@ -93,6 +93,7 @@
     <string name="departAt">Abfahrt %1$s</string>
     <string name="departLabel">Abfahrt um…</string>
     <string name="departures">Abfahrten</string>
+    <string name="journeyTimes">Gesamte Fahrt · %1$s</string>
     <string name="departuresStale">Konnte nicht aktualisiert werden: Zeiten können sich geändert haben.</string>
     <string name="destinationLeft">links</string>
     <string name="destinationRight">rechts</string>
@@ -195,6 +196,9 @@
     <string name="offlineMaps">Offline-Karten</string>
     <string name="offlineMapsHint">Regionen auf diesem Gerät, für unterwegs ohne Verbindung</string>
     <string name="offlineMode">Offline-Modus</string>
+    <string name="offlineWifiOnly">Regionen nur über WLAN laden</string>
+    <string name="offlineWifiHint">Nur WLAN ohne Datenlimit nutzen. Ausschalten, um auch mobile Daten und getaktetes WLAN zu erlauben.</string>
+    <string name="offlineWifiRequired">Download gestoppt. Ungetaktetes WLAN nutzen oder „Nur über WLAN“ ausschalten.</string>
     <string name="offlineModeOff">Offline-Modus ist aus</string>
     <string name="offlineModeHint">Karten und Routen vom Gerät, auch mit Verbindung. Fahrten außerhalb seiner Regionen fragt die App weiter beim Server an.</string>
     <string name="offlineNoMapHere">Offline: Für diesen Kartenausschnitt ist keine Region heruntergeladen.</string>
@@ -275,6 +279,7 @@
     <string name="serverSaved">Server gespeichert.</string>
     <string name="settings">Einstellungen</string>
     <string name="share">Teilen</string>
+    <string name="navigationNorthUp">Norden immer oben</string>
     <string name="simulation">Simulierte Fahrt</string>
     <string name="simulationHint">Die Navigation fährt die Route von selbst ab, ohne GPS: zum Ausprobieren am Schreibtisch.</string>
     <string name="skyClear">klar</string>
@@ -364,6 +369,7 @@
     <string name="walk">Zu Fuß</string>
     <string name="walkFor">%1$s zu Fuß</string>
     <string name="driveTo">%1$s mit dem Auto zu %2$s</string>
+    <string name="nearbyStationExit">Ausgang in der Nähe · %1$s</string>
     <string name="walkHasSteps">Dieser Weg hat Stufen oder eine Rolltreppe.</string>
     <string name="walkOnly">Ganz zu Fuß: %1$s</string>
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>
@@ -458,11 +464,17 @@
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
     <string name="energyPetrol">≈ %1$s l Benzin · %2$s kg CO₂</string>
+    <string name="energyDiesel">≈ %1$s l Diesel · %2$s kg CO₂</string>
+    <string name="energyHybrid">≈ %1$s l Benzin (Hybrid) · %2$s kg CO₂</string>
+    <string name="carEngine">Antrieb: %1$s</string>
+    <string name="enginePetrol">Benzin</string>
+    <string name="engineDiesel">Diesel</string>
+    <string name="engineHybrid">Benzin-Hybrid</string>
+    <string name="engineElectric">Elektro</string>
     <string name="optimizeStops">Stopps optimieren</string>
     <string name="optimizing">Wird optimiert …</string>
     <string name="optimizeFailed">Die Stopps konnten nicht optimiert werden.</string>
     <string name="evRange">Elektroauto: Reichweite (km)</string>
-    <string name="evRangeNone">kein E-Auto</string>
     <string name="evStops">Ladestopps</string>
     <string name="evNeedsCharging">Länger als die Reichweite</string>
     <string name="evStopsN">Ladestopps: %1$s</string>
@@ -550,6 +562,10 @@
     <string name="chargingAdHoc">Ohne Vertrag</string>
     <string name="chargingPerSession">%1$s pro Ladevorgang</string>
     <string name="chargingChecked">abgerufen %1$s</string>
+    <string name="poolBusyness">Auslastung des Bads</string>
+    <string name="poolLevel">Stufe %1$d von 4 · Sensorzählung %2$d</string>
+    <string name="poolUsual">Übliche Anzahl pro Stunde</string>
+    <string name="poolSource">Sportamt Stadt Zürich (CC0) · Sensoren können Personen mehrfach zählen, auch außerhalb der öffentlichen Badezeiten.</string>
     <string name="parkingLive">Freie Plätze jetzt</string>
     <string name="parkingFreeOneOf">1 von %1$s Plätzen frei</string>
     <string name="parkingFreeOf">%1$s von %2$s Plätzen frei</string>
@@ -665,6 +681,8 @@
     <string name="travelGuide">Reiseführer</string>
     <string name="sourceInLanguage">%1$s (auf %2$s)</string>
     <string name="reviews">Bewertungen</string>
+    <string name="searchReviews">Bewertungen durchsuchen (%1$d)</string>
+    <string name="noMatchingReviews">Keine passenden Bewertungen.</string>
     <string name="writeReview">Bewertung schreiben</string>
     <string name="reviewThanks">Danke – Ihre Bewertung ist veröffentlicht.</string>
     <string name="reviewModified">Für die Anzeige bearbeitet</string>
@@ -758,6 +776,8 @@
     <string name="lezCheckVehicle">prüfen Sie, ob Ihr Fahrzeug einfahren darf</string>
     <string name="lezInfo">Regeln</string>
     <string name="exportRouteGpx">GPX-Datei</string>
+    <string name="pinRoute">Route zum Startbildschirm hinzufügen</string>
+    <string name="pinRouteFailed">Die Verknüpfung ist nicht verfügbar.</string>
     <string name="tripTools">Routen-Werkzeuge</string>
     <string name="roundTrip">Rundtour</string>
     <string name="roundTripLength">Länge der Rundtour</string>

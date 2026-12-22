@@ -412,6 +412,15 @@ build() {
   echo "$feeds_used" >"$T/build/data/.feeds"
   write_gbfs_feeds "$T/build/data/gbfs-feeds.json"
   write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
+  # Only the DELFI folder used for this import. No stale exits on a build without it.
+  local exits="$T/build/data/station-exits.json" de="$T/build/feeds/de"
+  rm -f "$exits"
+  if [[ " ${CONFIG_DATASETS[*]} " == *" de "* && -f "$de.from" && -s "$de/pathways.txt" ]]; then
+    if ! python3 -I "$ROOT/scripts/data/transit-exits.py" "$de" >"$exits"; then
+      echo "    could not read DELFI station exits, leaving them out" >&2
+      rm -f "$exits"
+    fi
+  fi
   if [[ $STREET_GRAPH != 1 ]]; then
     # a build from before (with a street graph) leaves it behind: MOTIS doesn't load it, so
     # don't copy 6 GB of it into live/. Its step hashes go too, or a later

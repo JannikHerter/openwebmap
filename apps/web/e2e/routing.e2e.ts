@@ -179,6 +179,37 @@ test("a route from a shared place fits clear of the directions panel", async ({
   }
 });
 
+test("a stop halfway along a route leaves the travel time visible", async ({ page, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  // The stop is at the midpoint of the recorded route, where its time normally goes.
+  await page.route("**/api/route/route", (route) =>
+    route.fulfill({ json: { trip: recorded.trip } }),
+  );
+  await page.goto(
+    "/?dir=9.402225,48.234986;9.320477,48.370344;9.211414,48.491951&names=Geisingen|Stop|Reutlingen&mode=auto",
+  );
+  await expect(page.locator(".route-summary")).toBeVisible();
+  const stop = page.locator(".marker.via");
+  await expect(stop).toBeInViewport({ ratio: 1 });
+  await mapIdle(page);
+  const times = await stop.evaluate((el) => {
+    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const { left, top, right, bottom } = el.getBoundingClientRect();
+    const layers = ["owm-route-time"];
+    return {
+      visible: map.queryRenderedFeatures({ layers }).some((f) => f.properties.selected),
+      underStop: map.queryRenderedFeatures(
+        [
+          [left, top],
+          [right, bottom],
+        ],
+        { layers },
+      ).length,
+    };
+  });
+  expect(times).toEqual({ visible: true, underStop: 0 });
+});
+
 test("narrowing a desktop route keeps the start marker clear of the attribution", async ({
   page,
   isMobile,
@@ -331,6 +362,7 @@ test("the selected route starts first and late labels don't repeat its map match
   const count = (kind: string) =>
     pending.evaluate(({ requests }, k) => requests.filter((r) => r === k).length, kind);
   await page.locator(".options-toggle").click();
+  await page.getByLabel("Engine").selectOption("electric");
   await page.getByLabel("Electric car: range (km)").fill("300");
   await expect(page).toHaveURL(/[?&]ev=300\b/);
   expect(await pending.evaluate(({ requests }) => requests)).toEqual(before);

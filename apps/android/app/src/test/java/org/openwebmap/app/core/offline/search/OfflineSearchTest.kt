@@ -65,6 +65,14 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a translated result keeps the name on the local sign`() {
+        val hit = ask("/api", "q" to "Petrosawodsk", "lang" to "en").first()
+        assertEquals("Petrosawodsk Monument", hit.s("name"))
+        assertEquals("Petrosawodsk-Denkmal", hit.s("local_name"))
+        assertFalse("local_name" in ask("/api", "q" to "Petrosawodsk", "lang" to "de").first())
+    }
+
+    @Test
     fun `finds an address with its house number`() {
         val hit = ask("/api", "q" to "Münzgasse 32", marktplatz, marktplatzLat).first()
         assertEquals("Münzgasse", hit.s("street"))

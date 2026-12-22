@@ -59,7 +59,10 @@ fn builds_and_answers_queries() {
 
     let p = first(&e, "q=K%C3%B6ln", false);
     assert_eq!((p["osm_type"].as_str(), p["osm_id"].as_u64()), (Some("R"), Some(62578)));
-    assert_eq!(first(&e, "q=Cologne&lang=en", false)["name"], "Cologne");
+    assert!(p.get("local_name").is_none());
+    let translated = first(&e, "q=Cologne&lang=en", false);
+    assert_eq!(translated["name"], "Cologne");
+    assert_eq!(translated["local_name"], "Köln");
     assert_eq!(first(&e, "q=berlin", false)["osm_id"], 62422);
 
     // house numbers, by city

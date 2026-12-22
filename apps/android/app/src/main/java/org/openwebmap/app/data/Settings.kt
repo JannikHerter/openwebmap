@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.BuildConfig
+import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.TravelMode
@@ -48,10 +49,16 @@ data class Prefs(
     val regionalOnly: Boolean = false,
     val fewerTransfers: Boolean = false,
     val routeOptions: RouteOptions = RouteOptions(),
+    /** For local estimates only. An electric range takes precedence. */
+    val carFuel: CarFuel = CarFuel.PETROL,
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
+    /** Follow the position from above with north at the top during guidance. */
+    val navigationNorthUp: Boolean = false,
     /** Maps and routes from the regions on the phone, also while there is a connection. */
     val offline: Boolean = false,
+    /** Manual region downloads only. Areas around routes have their own consent prompt. */
+    val regionWifiOnly: Boolean = true,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
     /** Where the car was parked (the last car trip that arrived), until forgotten. */
@@ -175,8 +182,11 @@ class Settings(context: Context) {
             regionalOnly = store.getBoolean("regionalOnly", false),
             fewerTransfers = store.getBoolean("fewerTransfers", false),
             routeOptions = options ?: RouteOptions(),
+            carFuel = enumOr(store.getString("carFuel", null), CarFuel.PETROL),
             simulate = store.getBoolean("simulate", false),
+            navigationNorthUp = store.getBoolean("navigationNorthUp", false),
             offline = store.getBoolean("offline", false),
+            regionWifiOnly = store.getBoolean("regionWifiOnly", true),
             camera = camera,
             parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
             timeline = local.getBoolean("timeline", false),
@@ -214,8 +224,11 @@ class Settings(context: Context) {
             putBoolean("regionalOnly", p.regionalOnly)
             putBoolean("fewerTransfers", p.fewerTransfers)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
+            putString("carFuel", p.carFuel.name)
             putBoolean("simulate", p.simulate)
+            putBoolean("navigationNorthUp", p.navigationNorthUp)
             putBoolean("offline", p.offline)
+            putBoolean("regionWifiOnly", p.regionWifiOnly)
             putString("camera", p.cameraText())
             putString("parked", p.parked?.let { Json.encodeToString(it) })
         }

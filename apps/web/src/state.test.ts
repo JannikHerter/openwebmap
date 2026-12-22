@@ -457,9 +457,13 @@ describe("reducer", () => {
     };
     const driving = reducer(directions, { type: "startNavigation" });
     const stopped = reducer(driving, { type: "stopNavigation" });
-    const electric = reducer(stopped, { type: "setOptions", options: { evRangeKm: 300 } });
+    const electric = reducer(stopped, {
+      type: "setOptions",
+      options: { evRangeKm: 300, carFuel: "diesel" },
+    });
     const back = reducer(electric, { type: "restore", snapshot: snapshotOf(driving) });
     expect(back.options.evRangeKm).toBe(directions.options.evRangeKm);
+    expect(back.options.carFuel).toBe("diesel");
     expect(routeRequestKey(back)).toBe(routeRequestKey(electric));
     expect(back.routes).toBe(directions.routes);
     expect(back.routeStatus).toBe("ready");
@@ -706,6 +710,13 @@ describe("driving a trip planned for later", () => {
     const driving = reducer(planned, { type: "startNavigation" });
     expect(driving.transitTime.time).toBeUndefined();
     expect(reducer(driving, { type: "stopNavigation" }).transitTime).toEqual(later);
+    // Browser Back can leave navigation without Stop. A pin opened next still leaves now.
+    const home = reducer(driving, { type: "restore", snapshot: snapshotOf(initialState) });
+    const pin = reducer(home, {
+      type: "openPinnedRoute",
+      snapshot: snapshotOf({ ...planned, transitTime: initialState.transitTime }),
+    });
+    expect(snapshotOf(pin).transitTime?.time).toBeUndefined();
   });
 });
 

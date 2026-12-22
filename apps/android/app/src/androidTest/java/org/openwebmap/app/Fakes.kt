@@ -58,6 +58,9 @@ class FakeHttp(private val context: Context) : Http {
 
     val weatherRequests = java.util.concurrent.CopyOnWriteArrayList<String>()
 
+    @Volatile
+    var reviews: String? = null
+
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -88,6 +91,10 @@ class FakeHttp(private val context: Context) : Http {
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
         val body = when {
             path == "/api/search/api" && q.startsWith("rudolf") -> fixture("search-rudolfplatz.json")
+            path == "/api/search/api" && q == "berlin zoo" ->
+                """{"features":[{"geometry":{"coordinates":[13.3392306,52.5084494]},"properties":{
+                    "osm_type":"W","osm_id":9393789,"name":"Berlin Zoo","local_name":"Zoo Berlin",
+                    "street":"Hardenbergplatz","housenumber":"8","postcode":"10787","city":"Berlin"}}]}"""
             // the tram stop of that name alone
             path == "/api/search/api" && q.startsWith("tram") -> fixture("search-tramstop.json")
             // the second of Rudolfplatz's results alone
@@ -139,7 +146,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/traffic/v1/sources" -> fixture("traffic-sources.json")
             path.startsWith("/api/places/v1/live/") ->
                 liveShared?.let { """{"iv":"${it.iv}","data":"${it.data}"}""" } ?: return HttpResponse(404, "")
-            path == "/api/transit/v6/plan" -> fixture("transit-plan.json")
+            path == "/api/transit/v6/plan" -> fixture(transitPlan)
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
@@ -153,6 +160,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/reviews" && query.contains("osm" to "node/5245035979") ->
                 """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},
                    {"rating":75,"license":"CC BY 4.0"}],"count":2,"average":75,"source":"Mangrove Reviews","license":"CC BY-SA 3.0, CC BY 4.0"}"""
+            path == "/api/places/v1/reviews" -> reviews ?: return HttpResponse(404, "")
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
@@ -198,6 +206,9 @@ class FakeHttp(private val context: Context) : Http {
     /** While set, the relay's answers to viewers wait for it. */
     @Volatile
     var liveHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    @Volatile
+    var transitPlan = "transit-plan.json"
 
     /** The parameters of each transit plan asked for, in order. */
     val planQueries = java.util.concurrent.CopyOnWriteArrayList<Map<String, String>>()
