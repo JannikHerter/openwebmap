@@ -1,0 +1,238 @@
+// @vitest-environment happy-dom
+import type { StreetLink, StreetPicture } from "@openwebmap/shared";
+import { expect, test, vi } from "vitest";
+import {
+  button,
+  change,
+  click,
+  openApp,
+  press,
+  type Routes,
+  screen,
+  tick,
+  waitFor,
+  within,
+} from "../test/app.tsx";
+
+const C = "c0000000-0000-4000-8000-000000000000";
+const STREET = "/api/places/v1/street";
+const DOM: [number, number] = [6.9583, 50.9413];
+
+/** Picture n, that many metres north and east of the place. */
+const link = (n: number, north = 0, east = 0): StreetLink => ({
+  collection: C,
+  id: `a0000000-0000-4000-8000-00000000000${n}`,
+  lngLat: [DOM[0] + east / 70_150, DOM[1] + north / 111_320],
+});
+const at = ({ collection, id }: Pick<StreetLink, "collection" | "id">) =>
+  `${STREET}/${collection}/${id}`;
+
+const flat = (ref: StreetLink, rest: Partial<StreetPicture> = {}): StreetPicture => ({
+  ...ref,
+  url: `/photo-${ref.id.at(-1)}.jpg`,
+  panorama: false,
+  takenAt: "2025-06-01T10:00:00Z",
+  license: "CC BY-SA 4.0",
+  source: "Panoramax",
+  sourceUrl: "https://example.org/pic",
+  ...rest,
+});
+const pano = (ref: StreetLink, rest: Partial<StreetPicture> = {}) =>
+  flat(ref, { panorama: true, azimuth: 0, ...rest });
+
+/** Opens the place's street photos: these pictures, the first one the nearest. */
+async function openViewer(
+  pictures: StreetPicture[],
+  { routes, webgl = true }: { routes?: Routes; webgl?: boolean } = {},
+) {
+  const app = await openApp(`/?place=${DOM}&name=K%C3%B6lner%20Dom`, {
+    now: "2026-01-01T12:00:00Z",
+    routes: {
+      ...routes,
+      [STREET]: { picture: pictures[0] ?? null },
+      ...Object.fromEntries(pictures.map((picture) => [at(picture), { picture }])),
+      "/photo-*": new Response("jpg"),
+    },
+  });
+  if (webgl) stubSphere();
+  await click(button("Street photos"));
+  const dialog = screen.getByRole("dialog", { name: "Street photos" });
+  return { ...app, dialog, inside: within(dialog) };
+}
+
+/**
+ * What the 360° viewer needs from a browser: a WebGL that takes everything, images that load.
+ * What it draws, only a browser shows (e2e/features.e2e.ts).
+ */
+function stubSphere() {
+  const context = new Proxy(
+    { getParameter: () => 8192, getShaderParameter: () => true, getProgramParameter: () => true },
+    { get: (known: Record<string, unknown>, name: string) => known[name] ?? (() => ({})) },
+  );
+  const { getContext } = HTMLCanvasElement.prototype;
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (
+    this: HTMLCanvasElement,
+    kind: string,
+  ) {
+    return kind === "webgl" ? context : getContext.call(this, kind as "2d");
+  } as typeof getContext);
+  // the tiles in view depend on its shape
+  vi.spyOn(HTMLCanvasElement.prototype, "clientWidth", "get").mockReturnValue(600);
+  vi.spyOn(HTMLCanvasElement.prototype, "clientHeight", "get").mockReturnValue(400);
+  vi.stubGlobal(
+    "Image",
+    class {
+      naturalWidth = 2048;
+      naturalHeight = 1024;
+      onload?: () => void;
+      set src(url: string) {
+        if (url) setTimeout(() => this.onload?.());
+      }
+    },
+  );
+  vi.stubGlobal("createImageBitmap", async () => ({ close() {} }));
+}
+
+test("the nearest picture opens, and one steps through its sequence", async () => {
+  const [first, second] = [link(1), link(2)];
+  const { dialog, inside, asked } = await openViewer([
+    flat(first, { next: second, author: "Test Author" }),
+    flat(second, { prev: first, author: "Second Author" }),
+  ]);
+  const photo = await inside.findByRole("img", { name: "Street view: Kölner Dom" });
+  expect(photo.getAttribute("src")).toBe("/photo-1.jpg");
+  expect(asked(STREET)[0]?.search).toBe("?lat=50.941300&lon=6.958300");
+  expect(dialog.textContent).toContain("© Test Author · CC BY-SA 4.0 · Panoramax");
+  // the licence links to its text (CC BY-SA asks for it), the rest to the picture's page
+  expect(inside.getByRole("link", { name: "CC BY-SA 4.0" }).getAttribute("href")).toBe(
+    "https://creativecommons.org/licenses/by-sa/4.0/",
+  );
+  expect(inside.getByRole("link", { name: /Panoramax$/ }).getAttribute("href")).toBe(
+    "https://example.org/pic",
+  );
+  const step = (name: string) => inside.getByRole<HTMLButtonElement>("button", { name });
+  expect(step("Previous photo").disabled).toBe(true);
+  await click(step("Next photo"));
+  await waitFor(() => expect(dialog.textContent).toContain("Second Author"));
+  expect(step("Next photo").disabled).toBe(true);
+  expect(step("Previous photo").disabled).toBe(false);
+  await click(step("Close"));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a place without street photos says so", async () => {
+  const { inside } = await openViewer([]);
+  await inside.findByText(/No street photos near this place yet\./);
+});
+
+test("one walks through 360° pictures, the next one ready before the tap", async () => {
+  const [here, north] = [link(1), link(2, 6)];
+  // the same spot on another date
+  const older: StreetLink = { ...link(3, 1), takenAt: "2023-04-01T10:00:00Z" };
+  const { $, $$, dialog, inside, asked } = await openViewer([
+    pano(here, { next: north, related: [older] }),
+    pano(north, { prev: here, author: "North" }),
+    pano(older, { takenAt: "2023-04-01T10:00:00Z" }),
+  ]);
+  const sphere = await inside.findByRole("img", { name: "Street view: Kölner Dom" });
+  expect(sphere.matches("canvas.street-sphere")).toBe(true);
+  expect(dialog.textContent).toContain("arrows on the ground to walk");
+  // the map marks where one stands and which way one looks
+  expect($$(".street-marker")).toHaveLength(1);
+  expect($(".street-marker.no-heading")).toBeNull();
+  // one arrow per way: north along the sequence (the older picture is the same spot)
+  expect($$(".street-arrow").map((el) => el.getAttribute("aria-label"))).toEqual([
+    "Walk north, 6 m",
+  ]);
+
+  // looked up and loaded while one still looks at the first
+  await tick(400);
+  await waitFor(() => expect(asked("/photo-2.jpg")).toHaveLength(1));
+  expect(dialog.textContent).not.toContain("© North");
+  await click(inside.getByRole("button", { name: "Walk north, 6 m" }));
+  await inside.findByRole("button", { name: "Walk south, 6 m" });
+  expect(dialog.textContent).toContain("© North · CC BY-SA 4.0");
+  expect(asked(at(north))).toHaveLength(1);
+
+  // ↓ walks back, the way one came
+  await press("ArrowDown", sphere);
+  await inside.findByRole("button", { name: "Walk north, 6 m" });
+
+  const date = inside.getByRole<HTMLSelectElement>("combobox", { name: "Date of the photo" });
+  expect([...date.options].map((o) => o.text)).toEqual(["Jun 2025", "Apr 2023"]);
+  await change(date, "Apr 2023");
+  await waitFor(() => expect(dialog.textContent).toContain("Apr 2023"));
+  expect(asked(at(older))).toHaveLength(1);
+
+  await press("Escape", document.body);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect($(".street-marker")).toBeNull();
+});
+
+test("walking on across the view, the next picture along the street is fetched ahead", async () => {
+  // a street eastwards, 10 m south of the place: one looks north, the arrows are at the side
+  const refs = [0, 1, 2, 3].map((n) => link(n, -10, n * 6));
+  const { inside, asked } = await openViewer(
+    refs.slice(0, 3).map((ref, n) => pano(ref, { next: refs[n + 1] as StreetLink })),
+  );
+  await click(await inside.findByRole("button", { name: "Walk east, 6 m" }));
+  await tick(400);
+  await waitFor(() => expect(asked("/photo-2.jpg")).toHaveLength(1));
+});
+
+test("a Commons 360° picture is credited, and has no heading", async () => {
+  const { azimuth: _, ...picture } = pano({
+    collection: "commons",
+    id: "203922931",
+    lngLat: DOM,
+  });
+  const { $, $$, dialog, inside } = await openViewer([
+    { ...picture, author: "eserte", source: "Wikimedia Commons" },
+  ]);
+  await inside.findByRole("img", { name: "Street view: Kölner Dom" });
+  expect(dialog.textContent).toContain("© eserte · CC BY-SA 4.0 · Wikimedia Commons");
+  expect(dialog.textContent).toContain("360° photo, drag to look around");
+  expect($$(".street-arrow")).toEqual([]);
+  // Commons knows no camera heading: a dot on the map, no view cone
+  expect($(".street-marker.no-heading")).not.toBeNull();
+});
+
+test("without WebGL a 360° picture is shown flat, with buttons to its neighbours", async () => {
+  const { $, inside } = await openViewer([pano(link(1), { next: link(2, 6) })], { webgl: false });
+  await waitFor(() => expect($(".street-pano img")?.getAttribute("src")).toBe("/photo-1.jpg"));
+  expect($(".street-sphere, .street-arrow")).toBeNull();
+  expect(inside.getByRole<HTMLButtonElement>("button", { name: "Next photo" }).disabled).toBe(
+    false,
+  );
+});
+
+test("a sharp tile the server is too busy for is asked for once more, and nothing is fetched ahead", async () => {
+  const [here, next] = [link(1), link(2, 6)];
+  const tiles = `${at(here)}/tiles/*`;
+  const times = new Map<string, number>();
+  const { asked } = await openViewer(
+    [pano(here, { tiles: { cols: 8, rows: 4 }, next }), pano(next, { prev: here })],
+    {
+      routes: {
+        // the first tile asked for is always refused, the second one doesn't exist
+        [tiles]: (_, { pathname }) => {
+          times.set(pathname, (times.get(pathname) ?? 0) + 1);
+          const [busy, missing] = [...times.keys()];
+          if (pathname === busy)
+            return new Response("", { status: 503, headers: { "retry-after": "1" } });
+          return new Response("png", { status: pathname === missing ? 404 : 200 });
+        },
+      },
+    },
+  );
+  await tick(400);
+  await waitFor(() => expect(times.size).toBeGreaterThan(2));
+  await waitFor(() => expect(asked(at(next))).toHaveLength(1));
+  expect(Math.max(...times.values())).toBe(1);
+  await tick(1100);
+  await waitFor(() => expect([...times.values()][0]).toBe(2));
+  await tick(10_000);
+  // only that one, and not over and over
+  expect([...times.values()]).toEqual([2, ...Array(times.size - 1).fill(1)]);
+  expect(asked("/photo-2.jpg")).toEqual([]);
+});
