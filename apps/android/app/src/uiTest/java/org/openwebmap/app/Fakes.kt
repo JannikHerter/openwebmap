@@ -136,9 +136,18 @@ class FakeHttp(private val context: Context) : Http {
             }
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
             path == "/api/search/reverse" -> fixture("reverse-dom.json")
+            path == "/api/search/inside" && query.contains("osm" to "W101") -> {
+                // A museum where neither restaurant is in the four-place preview.
+                fun entry(id: Int, key: String, value: String, name: String) =
+                    """{"geometry":{"coordinates":[6.958,50.941]},"properties":{"osm_type":"N","osm_id":$id,"osm_key":"$key","osm_value":"$value","name":"$name"}}"""
+                val art = (1..4).map { entry(it, "tourism", "artwork", "Garden $it") }
+                val food = listOf(entry(5, "amenity", "cafe", "Garden Café"), entry(6, "amenity", "restaurant", "The Terrace"))
+                """{"features":[${(art + food).joinToString(",")}],"venue":{"bbox":[6.95,50.94,6.96,50.95]}}"""
+            }
             path == "/api/traffic/v1/flow/shapes" -> """{"epoch":"test","precision":5,"sources":[],"features":[]}"""
             path == "/api/traffic/v1/flow/speeds" -> """{"epoch":"test","speeds":[],"measuredAt":{}}"""
             path == "/api/traffic/v1/events" -> trafficEvents ?: empty
+            path == "/api/traffic/v1/events/along" && query.contains("closing" to "1") -> comparisonClosures ?: empty
             // one of them in full (not the ones along a route: none, the routes stay as recorded)
             path.startsWith("/api/traffic/v1/events/") && path != "/api/traffic/v1/events/along" -> {
                 val id = path.substringAfterLast('/')
@@ -151,11 +160,18 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/traffic/v1/sources" -> fixture("traffic-sources.json")
             path.startsWith("/api/places/v1/live/") ->
                 liveShared?.let { """{"iv":"${it.iv}","data":"${it.data}"}""" } ?: return HttpResponse(404, "")
+            path == "/api/transit/v6/plan" && ("directModes" to "RENTAL") in query -> fixture("direct-rentals.json")
             path == "/api/transit/v6/plan" -> fixture(transitPlan)
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
             path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json")
+            // A short test run for the board's first S 12, with a call on each side of Köln Hbf.
+            path == "/api/transit/v6/trip" && query.toMap()["tripId"] == "20261120_18:29_de_3485715792" ->
+                """{"legs":[{"tripId":"20261120_18:29_de_3485715792",
+                  "from":{"name":"Köln Hansaring","scheduledDeparture":"2026-11-20T17:47:00Z"},
+                  "intermediateStops":[{"name":"Köln Hbf","stopId":"de_de:05315:11201","scheduledArrival":"2026-11-20T17:49:00Z","scheduledDeparture":"2026-11-20T17:50:00Z"}],
+                  "to":{"name":"Hennef Bf","scheduledArrival":"2026-11-20T18:20:00Z"}}]}"""
             // hikes by public transport: a Stage of 3.5 km between two stops, and one the service
             // had no heights for (no ascentM/descentM: the climb is unknown, not 0 m)
             path == "/api/transit/v1/hikes" ->
@@ -166,6 +182,7 @@ class FakeHttp(private val context: Context) : Http {
                 """{"reviews":[{"opinion":"Nice","nickname":"Bo","license":"CC BY-SA 3.0","modified":true,"url":"https://mangrove.reviews/list?signature=import-1"},
                    {"rating":75,"license":"CC BY 4.0"}],"count":2,"average":75,"source":"Mangrove Reviews","license":"CC BY-SA 3.0, CC BY 4.0"}"""
             path == "/api/places/v1/reviews" -> reviews ?: return HttpResponse(404, "")
+            path == "/api/places/v1/street" -> """{"picture":null}"""
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
@@ -238,6 +255,12 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var limitsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** A drive that takes another road only when the router respects live closures. */
+    @Volatile
+    var withoutClosures: String? = null
+    @Volatile
+    var comparisonClosures: String? = null
+
     /** Optional road labels can be much slower than the actual directions. */
     @Volatile
     var labelsHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -307,7 +330,10 @@ class FakeHttp(private val context: Context) : Http {
             return HttpResponse(200, """{"edges":[{"names":["Teststraße"],"length":1.0}]}""")
         }
         return when (path) {
-            "/api/route/route" -> HttpResponse(200, fixture(routeFixture))
+            "/api/route/route" -> {
+                val comparison = "\"current\"" !in body || "\"ignore_closures\":true" in body
+                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: fixture(routeFixture))
+            }
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
                 else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")

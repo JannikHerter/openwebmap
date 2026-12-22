@@ -1,6 +1,18 @@
 // @vitest-environment happy-dom
 import { expect, test } from "vitest";
-import { act, button, click, openApp, screen, waitFor, within } from "../test/app.tsx";
+import {
+  act,
+  box,
+  button,
+  click,
+  fill,
+  goBack,
+  openApp,
+  option,
+  screen,
+  waitFor,
+  within,
+} from "../test/app.tsx";
 import { catchDownloads } from "../test/downloads.ts";
 
 const saved = () => JSON.parse(localStorage.getItem("owm:saved") ?? "[]") as { name: string }[];
@@ -92,6 +104,38 @@ test("the settings show the Android app's version and link to that exact APK", a
   await click(button("Settings"));
   const fallback = await screen.findByRole("link", { name: "Download the app (APK)" });
   expect(fallback.getAttribute("href")).toBe("/api/places/v1/android/latest");
+});
+
+test("pausing recent places keeps earlier entries and still allows saving", async () => {
+  const recent = () => JSON.parse(localStorage.getItem("owm:recent") ?? "[]") as { id: string }[];
+  const remember = () =>
+    screen.getByRole<HTMLInputElement>("checkbox", { name: "Remember recent places" });
+  const pick = async (coordinates: string) => {
+    await fill(box("Search places and addresses"), coordinates);
+    await click(await option(/Coordinates/));
+    await screen.findByRole("article");
+  };
+  await openApp("/");
+  await pick("50.941, 6.958");
+  const earlier = recent();
+  expect(earlier).toHaveLength(1);
+  await goBack();
+  await click(button("Settings"));
+  expect(remember().checked).toBe(true);
+  await click(remember());
+
+  await openApp("/", { keepStorage: true });
+  await pick("50.936, 6.941");
+  await click(button("Save"));
+  await screen.findByRole("button", { name: "Saved" });
+  expect(recent()).toEqual(earlier);
+
+  await goBack();
+  await click(button("Settings"));
+  expect(remember().checked).toBe(false);
+  await click(remember());
+  await pick("50.938, 6.950");
+  expect(recent()).toHaveLength(2);
 });
 
 test("the parked car shows on the home screen and can be forgotten", async () => {

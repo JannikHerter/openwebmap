@@ -51,7 +51,7 @@ abstract class AppTest {
     /** Where the app does its calculations. */
     protected open val compute: CoroutineDispatcher = Dispatchers.Default
 
-    /** Where [saveScreen] puts its pictures: on a device, with the test reports of managed devices. */
+    /** Where [saveScreen] puts its pictures: on a device, where Gradle collects them after the tests. */
     protected open val screens: File? = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
 
     protected val app: OwmApp get() = ApplicationProvider.getApplicationContext()

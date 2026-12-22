@@ -10,9 +10,10 @@ import {
 } from "../lib/geo.ts";
 import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
+import { countryAt } from "../lib/region.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
-import { routeEventMatcher } from "../traffic/useRouteIncidents.ts";
+import { routeEventMatcher } from "../traffic/routeEvents.ts";
 import {
   type ExcludedSpot,
   exclusionSpots,
@@ -185,7 +186,14 @@ export interface Route {
   speedIncomplete?: boolean;
   /** Shape of the best route *without* live traffic (to tell which closures we avoid). */
   baselineShape?: LngLat[];
+  /** Repeat this drive with live speeds and only the closure constraint lifted. */
+  closureComparison?: {
+    waypoints: LngLat[];
+    options: RouteOptions;
+    nearby?: number[] | undefined;
+  };
   hasToll: boolean;
+  crossesBorder: boolean;
   /**
    * Part of the route is closed to cars at the chosen time (a pedestrian zone with delivery
    * hours): this is the route outside those hours.
@@ -196,6 +204,8 @@ export interface Route {
    * destination): this route passes it.
    */
   passesClosure?: boolean;
+  /** A car's stops (their indexes) that only a road nearby can stand in for. */
+  nearbyStops?: number[];
   hasHighway: boolean;
   hasFerry: boolean;
   /** The most important street names along the route, for "via ..." labels. */
@@ -248,6 +258,17 @@ interface SignElement {
   text: string;
 }
 
+interface LegSummary {
+  length: number;
+  admins?: { country_code: string }[];
+  admin_crossings?: {
+    from_admin_index: number;
+    to_admin_index: number;
+    begin_shape_index: number;
+    end_shape_index: number;
+  }[];
+}
+
 interface ValhallaTrip {
   speedIncomplete?: boolean;
   legs: Array<{
@@ -256,7 +277,7 @@ interface ValhallaTrip {
     maneuvers?: ValhallaManeuver[];
     elevation?: number[];
     elevation_interval?: number;
-    summary?: { length: number };
+    summary?: LegSummary;
     /** Set by us: the roads of a walk's leg (`busyRoads`), which its labels need too. */
     edges?: WalkedEdge[];
   }>;
@@ -375,6 +396,7 @@ function toElevation(trip: ValhallaTrip): ElevationProfile | undefined {
 function appendLeg(shape: LngLat[], encoded: string) {
   const points = decodePolyline(encoded, 6);
   shape.push(...(shape.length ? points.slice(1) : points));
+  return points;
 }
 
 /** Comparisons and closure lookups use only the line and totals. */
@@ -389,13 +411,45 @@ function routeSummary(trip: ValhallaTrip) {
   };
 }
 
+// Some graphs leave a country blank (Austria on Zürich–Bregenz). As on Android,
+// use only the more precise OSM outlines and only on stretches with no country.
+function unnamedStretchAbroad(summary: LegSummary | undefined, points: LngLat[], known: string) {
+  const admins = summary?.admins;
+  if (!admins?.some((a) => !a.country_code)) return false;
+  const crossings = summary?.admin_crossings ?? [];
+  for (let i = 0; i <= crossings.length; i++) {
+    const entry = crossings[i - 1];
+    const exit = crossings[i];
+    const admin = admins[entry?.to_admin_index ?? exit?.from_admin_index ?? 0];
+    if (!admin || admin.country_code) continue;
+    const start = entry?.end_shape_index ?? 0;
+    const end = exit?.begin_shape_index ?? points.length - 1;
+    if (start < 0 || end >= points.length) continue;
+    for (let j = start; j <= end; j++) {
+      const code = countryAt(points[j] as LngLat);
+      if (code !== known && (code === "at" || code === "ch" || code === "li")) return true;
+    }
+  }
+  return false;
+}
+
 function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
   const shape: LngLat[] = [];
   const maneuvers: Maneuver[] = [];
+  // All areas visited, including trips that leave a country and come back.
+  const countries = new Set(
+    trip.legs
+      .flatMap((leg) => leg.summary?.admins ?? [])
+      .map((a) => a.country_code.toLowerCase())
+      .filter(Boolean),
+  );
+  const [known] = countries;
+  let crossesBorder = countries.size > 1;
   trip.legs.forEach((leg, legIndex) => {
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
-    appendLeg(shape, leg.shape);
+    const points = appendLeg(shape, leg.shape);
+    if (known && !crossesBorder) crossesBorder = unnamedStretchAbroad(leg.summary, points, known);
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
     for (const m of leg.maneuvers) {
       const maneuver: Maneuver = {
@@ -454,6 +508,7 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string): Route {
     timeS: trip.summary.time,
     ...(trip.speedIncomplete && { speedIncomplete: true }),
     hasToll: !!trip.summary.has_toll,
+    crossesBorder,
     hasHighway: !!trip.summary.has_highway,
     hasFerry: !!trip.summary.has_ferry,
     via,
@@ -624,7 +679,7 @@ async function request(
   mode: StreetMode,
   options: RouteOptions,
   live: boolean,
-  detail: "summary" | "single" | "alternates" | "place",
+  detail: "summary" | "departure" | "single" | "alternates" | "place",
   signal?: AbortSignal,
   when?: TransitTime,
   exclude: ExcludedSpot[] = [],
@@ -671,12 +726,18 @@ async function request(
     directions_options: { units: "kilometers", language: speechLocale },
     // Keep the exact path and time, skip generating and sending the turns.
     ...(detail === "summary" ||
+    detail === "departure" ||
     (detail === "place" && !(mode === "pedestrian" && options.wheelchair))
       ? { directions_type: "none" }
       : {}),
+    // The border notice, for the routes Directions shows.
+    ...(detail === "single" || detail === "alternates" ? { admin_crossings: true } : {}),
     ...(exclude.length ? { exclude_locations: exclude } : {}),
     // Only supported for routes without intermediate stops
-    ...(waypoints.length === 2 && detail === "alternates" ? { alternates: 2 } : {}),
+    ...(waypoints.length === 2 &&
+    (detail === "alternates" || (detail === "summary" && extra.throughClosures))
+      ? { alternates: 2 }
+      : {}),
     ...(mode === "auto" && timed ? { date_time: dateTime(when) } : {}),
     // hills matter for bikes and on foot: elevation profile in the route details
     ...(mode !== "auto" && (detail === "alternates" || extra.elevation)
@@ -706,9 +767,11 @@ async function request(
   } catch {
     throw new RoutingError(`routing failed: HTTP ${res.status}`, false);
   }
-  // The card can't show Directions' warnings. Don't retry through closures, outside
-  // opening hours, or to a road nearby.
-  if (detail === "place" && data.error_code === 442) throw new RoutingError("No path", true);
+  // A later departure on other terms would answer a different question, and the place card
+  // can't show Directions' warnings. Don't retry through closures, outside opening hours, or
+  // to a road nearby.
+  if ((detail === "departure" || detail === "place") && data.error_code === 442)
+    throw new RoutingError("No path", true);
   if (data.error_code === 442 && mode === "auto") {
     const again = (withTime: boolean, more: typeof extra, retry = false) =>
       request(waypoints, mode, options, live, detail, signal, when, exclude, withTime, retry, {
@@ -958,6 +1021,7 @@ export async function fetchTrackRoute(
       costing: costingFor(mode, options),
       costing_options: costingOptions(mode, options, false),
       shape_match: "map_snap",
+      admin_crossings: true,
       directions_options: { units: "kilometers", language: speechLocale },
       // on foot and by bike with heights: a Stage's time is DIN 33466 (outing.ts tourDuration)
       ...(mode !== "auto" ? { elevation_interval: ELEVATION_INTERVAL_M } : {}),
@@ -1171,6 +1235,7 @@ export async function fetchLiveRoute(
   // route unasked
   if (data.ignoredTime) route.timeRestricted = true;
   if (data.passesClosure) route.passesClosure = true;
+  if (data.nearby) route.nearbyStops = data.nearby;
   return route;
 }
 
@@ -1242,6 +1307,29 @@ interface RouteUpdates {
   openTab?: boolean;
 }
 
+export async function fetchThroughClosures(
+  { waypoints, options, nearby }: NonNullable<Route["closureComparison"]>,
+  signal: AbortSignal,
+) {
+  const data = await request(
+    waypoints,
+    "auto",
+    // Only the path matters. Skip retiming motorways for a personal driving speed.
+    { ...options, speeds: {} },
+    true,
+    "summary",
+    signal,
+    undefined,
+    [],
+    true,
+    false,
+    // the same trip: from and to the same roads nearby
+    { nearby, throughClosures: true },
+  );
+  const probe = data.trip && routeSummary(data.trip);
+  return probe && readable(probe) ? probe.shape : undefined;
+}
+
 export async function fetchRoutes(
   waypoints: LngLat[],
   mode: StreetMode,
@@ -1296,6 +1384,7 @@ export async function fetchRoutes(
   const marked = (route: Route): Route => {
     if (live.ignoredTime) route.timeRestricted = true;
     if (live.passesClosure) route.passesClosure = true;
+    if (live.nearby) route.nearbyStops = live.nearby;
     if (plannedTime !== undefined) {
       route.departAt = when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime;
       if (options.avoidPlanned) route.plannedAvoided = avoidFailed ? "impossible" : avoid.closures;
@@ -1341,6 +1430,13 @@ export async function fetchRoutes(
       return {
         ...route,
         baselineShape: base.shape,
+        ...(!route.timeRestricted &&
+          !route.passesClosure &&
+          !baseline?.ignoredTime &&
+          !route.speedIncomplete &&
+          !base.speedIncomplete && {
+            closureComparison: { waypoints, options, nearby: live.nearby },
+          }),
         ...(!route.speedIncomplete && !base.speedIncomplete && { baselineTimeS: base.timeS }),
       };
     });
@@ -1652,6 +1748,34 @@ export async function fetchPlaceDuration(
       return null;
   }
   return trip.summary.time;
+}
+
+/**
+ * One timed estimate for the comparison, without live traffic, alternatives or retries.
+ * `nearby`: the selected route's stops on a road nearby, the later trips' too.
+ */
+export async function fetchDepartureDuration(
+  waypoints: LngLat[],
+  options: RouteOptions,
+  time: number,
+  signal: AbortSignal,
+  nearby?: number[],
+): Promise<number | null> {
+  const { trip } = await request(
+    waypoints,
+    "auto",
+    options,
+    false,
+    "departure",
+    withTimeout(signal, 5000),
+    { time, arriveBy: false },
+    [],
+    true,
+    false,
+    { nearby },
+  );
+  const seconds = trip?.summary.time;
+  return seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? seconds : null;
 }
 
 /**

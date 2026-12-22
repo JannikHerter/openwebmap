@@ -37,8 +37,10 @@ import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.chunkShape
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.geo.densify
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.insideOtherCountry
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
@@ -53,6 +55,7 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.SpeedLimitSpan
+import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
@@ -115,12 +118,20 @@ internal data class VLeg(
 }
 
 @Serializable
+internal data class VAdmin(val country_code: String = "")
+
+@Serializable
+internal data class VCrossing(val from_admin_index: Int, val to_admin_index: Int, val begin_shape_index: Int, val end_shape_index: Int)
+
+@Serializable
 internal data class VSummary(
     val length: Double = 0.0,
     val time: Double = 0.0,
     val has_toll: Boolean = false,
     val has_highway: Boolean = false,
     val has_ferry: Boolean = false,
+    val admins: List<VAdmin> = emptyList(),
+    val admin_crossings: List<VCrossing> = emptyList(),
 )
 
 @Serializable
@@ -236,6 +247,31 @@ internal fun validatedRoute(response: HttpResponse, summaryOnly: Boolean = false
     ValidatedRouteResponse(response, decoded)
 }.getOrNull()
 
+/** Valhalla lists all areas visited on each leg, including a trip out of a country and back. */
+private fun VTrip.crossesBorder(): Boolean {
+    val codes = legs.flatMap { it.summary?.admins.orEmpty() }.map { it.country_code.lowercase() }
+    val first = codes.firstOrNull { it.isNotBlank() } ?: return false
+    if (codes.any { it.isNotBlank() && it != first }) return true
+
+    // Some graphs leave a country blank (Austria on Zürich–Bregenz). Only check
+    // the unnamed stretches against the outlines, never override a known country.
+    return legs.any { leg ->
+        val summary = leg.summary ?: return@any false
+        if (summary.admins.none { it.country_code.isBlank() }) return@any false
+        val crossings = summary.admin_crossings
+        (0..crossings.size).any { i ->
+            val entry = crossings.getOrNull(i - 1)
+            val exit = crossings.getOrNull(i)
+            val admin = entry?.to_admin_index ?: exit?.from_admin_index ?: 0
+            val start = entry?.end_shape_index ?: 0
+            val end = exit?.begin_shape_index ?: leg.points.lastIndex
+            summary.admins.getOrNull(admin)?.country_code?.isBlank() == true &&
+                start in leg.points.indices && end in leg.points.indices &&
+                (start..end).any { insideOtherCountry(leg.points[it], first) }
+        }
+    }
+}
+
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String = mode.costing, arriveAtStop: (Int) -> String): Route {
     val shape = ArrayList<LngLat>()
     val maneuvers = ArrayList<Maneuver>()
@@ -284,6 +320,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         hasToll = trip.summary.has_toll,
         hasHighway = trip.summary.has_highway,
         hasFerry = trip.summary.has_ferry,
+        crossesBorder = trip.crossesBorder(),
         via = via,
         roads = roads,
         elevation = toElevation(trip),
@@ -784,6 +821,9 @@ private const val MAX_EXCLUDED = 20
 /** A car trip planned ahead: leaving at `atMs`, or arriving by it. */
 data class PlannedTime(val atMs: Long, val arriveBy: Boolean = false)
 
+/** Both of these options would require extra lookups for each departure. */
+fun RouteOptions.canCompareDepartures(): Boolean = !avoidPlanned && routeSpeed(TravelMode.CAR) == null
+
 /** Valhalla reads `date_time` as local time at the start of the route: all of our countries share one zone. */
 internal fun valhallaDateTime(ms: Long): String = VALHALLA_TIME.format(Instant.ofEpochMilli(ms).atZone(GERMANY))
 
@@ -863,7 +903,7 @@ class Router(
     private val http: Http,
     /** BCP-47 tag for Valhalla's instructions ("de-DE"). */
     private val locale: () -> String,
-    /** The closures scheduled along a trip planned ahead (none without). */
+    /** Reports for live detours and trips planned ahead. */
     private val traffic: TrafficApi? = null,
     /** "Arrive at stop 2" in the UI language. */
     private val arriveAtStop: (Int) -> String,
@@ -882,6 +922,7 @@ class Router(
         /** Only looked up when somebody taps for it on a place card, who then waits. */
         PLACE_TIME(estimate = true),
         COMPARISON(serverOnly = true, estimate = true),
+        DEPARTURE(serverOnly = true, estimate = true),
         ALTERNATIVE(serverOnly = true, speculative = true),
     }
 
@@ -973,6 +1014,8 @@ class Router(
                 put("language", locale())
             }
             if (summaryOnly && bikeTab == null) put("directions_type", "none")
+            // For the border notice. A ride kept for the tap has to be the same request.
+            if (!purpose.estimate || bikeTab != null) put("admin_crossings", true)
             if (exclude.isNotEmpty()) {
                 putJsonArray("exclude_locations") {
                     for (spot in exclude) {
@@ -1030,6 +1073,8 @@ class Router(
             purpose.estimate && res.ok -> validatedRoute(res, summaryOnly)?.decoded
             else -> runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
         } ?: throw RoutingException("routing failed: HTTP ${res.status}")
+        // A different stop or an untimed fallback would answer a different question.
+        if (purpose == Purpose.DEPARTURE && data.error_code == 442) throw RoutingException("no path at departure", noRoute = true)
         if (data.error_code == 442 && mode == TravelMode.CAR) {
             suspend fun again(withTime: Boolean, stops: List<Int> = nearby, closures: Boolean = throughClosures, retry: Boolean = false) = try {
                 request(
@@ -1269,20 +1314,23 @@ class Router(
         /**
          * Returns once the routes of [onReady] are on the screen. Asking for alternatives and
          * comparing them waits for it, the road names don't: on a slow phone that work would
-         * delay the first route. Not called for a trip that gets no alternatives.
+         * delay the first route. Not called for a trip that gets no alternatives, unless
+         * [explainClosures] has a usual route to compare.
          */
         awaitShown: (suspend () -> Unit)? = null,
         /** Android Auto's budget for [moreAlternatives], independent of the primary labels. */
         withinMs: Long? = null,
         /** The phone can show either the labels or the alternatives while waiting for the other. */
         onProgress: (suspend (List<Route>) -> Unit)? = null,
+        /** The phone's directions panel can show why a drive goes another way. */
+        explainClosures: Boolean = false,
         /**
          * These routes are ready to drive while their road names and the time without traffic
          * are being looked up. Later updates keep their order, shapes and maneuvers and
          * can append alternatives.
          */
         onReady: (suspend (List<Route>) -> Unit)? = null,
-    ): List<Route> = preview(waypoints, mode, options, planned, previewScope, findMore, awaitShown, withinMs, onProgress, onReady).routes
+    ): List<Route> = preview(waypoints, mode, options, planned, previewScope, findMore, awaitShown, withinMs, onProgress, explainClosures, onReady).routes
 
     /** [routes], and whether all of it arrived. */
     internal suspend fun preview(
@@ -1295,6 +1343,7 @@ class Router(
         awaitShown: (suspend () -> Unit)? = null,
         withinMs: Long? = null,
         onProgress: (suspend (List<Route>) -> Unit)? = null,
+        explainClosures: Boolean = false,
         onReady: (suspend (List<Route>) -> Unit)? = null,
         bikeTab: BikeTab? = null,
     ): RoutePreview = coroutineScope {
@@ -1315,8 +1364,7 @@ class Router(
         val baseline = if (primary == null) null else async {
             routeDetail {
                 request(waypoints, mode, options, live = false, alternates = 0, purpose = Purpose.COMPARISON)
-                    .takeUnless { it.local }?.trip?.takeUnless { it.speedIncomplete }
-                    ?.summary?.time?.takeIf { it.isFinite() && it >= 0 }
+                    .takeIf { !it.local && it.trip?.speedIncomplete == false && it.trip.summary.time.let { s -> s.isFinite() && s >= 0 } }
             }
         }
         // closures that can't be avoided (the only way in): the normal route, and say so
@@ -1365,7 +1413,7 @@ class Router(
         suspend fun labelled(): RoutePreview {
             val vias = names.awaitAll()
             // Compare only two answers from the same router, whichever might have fallen back.
-            val baselineTime = if (compareTime) baseline?.await() else null
+            val baselineTime = if (compareTime) baseline?.await()?.trip?.summary?.time else null
             val enriched = routes.mapIndexed { i, route ->
                 val along = vias[i]?.takeIf { it.via.isNotEmpty() }
                 if (along == null && (i != 0 || baselineTime == null)) return@mapIndexed route
@@ -1388,7 +1436,20 @@ class Router(
                 }
             return RoutePreview(if (ready != null && ready == enriched) ready else enriched, reusable)
         }
-        if (probe == null) return@coroutineScope labelled()
+        val closure = if (!explainClosures || baseline == null || !compareTime || live.ignoredTime || live.passesClosure) null else async {
+            val usual = baseline.await()?.takeUnless { it.ignoredTime }?.trip
+            if (usual == null || usual.legs.map { it.shape } == trips.first().legs.map { it.shape }) return@async null
+            awaitShown?.invoke()
+            routeDetail { avoidedClosure(waypoints, options, routes.first(), usual) }
+        }
+        // The explanation comes last: names and alternatives are shown without waiting for it.
+        suspend fun explained(choices: List<Route>): List<Route> {
+            if (closure == null) return choices
+            if (!closure.isCompleted && choices !== ready) onProgress?.invoke(choices)
+            val avoided = closure.await() ?: return choices
+            return choices.mapIndexed { i, route -> if (i == 0) route.copy(avoidedClosure = avoided) else route }
+        }
+        if (probe == null) return@coroutineScope labelled().let { RoutePreview(explained(it.routes), it.reusable) }
 
         // Choosing alternatives needs the line, maneuvers and times, never the road names.
         // Publish from this coroutine alone, so the two answers can't overwrite each other.
@@ -1412,7 +1473,74 @@ class Router(
         }
         val primaryRoutes = details.await()
         val extra = more.await()
-        RoutePreview(if (extra.isEmpty()) primaryRoutes else distinctVia(primaryRoutes + extra), reusable = false)
+        RoutePreview(explained(if (extra.isEmpty()) primaryRoutes else distinctVia(primaryRoutes + extra)), reusable = false)
+    }
+
+    /**
+     * The usual route can differ because of a jam. Require a directed stretch closed on that
+     * route and absent from the live one, then check that lifting only closures (keeping live
+     * speeds) puts the drive back on that stretch. A point can't establish road or direction.
+     */
+    private suspend fun avoidedClosure(
+        waypoints: List<LngLat>, options: RouteOptions, route: Route, usual: VTrip,
+    ): TrafficEvent? {
+        val traffic = traffic ?: return null
+        val line = toRoute(usual, "comparison", TravelMode.CAR) { "" }.shape
+        val closures = traffic.closuresAround(line, 100)
+        if (closures.isEmpty()) return null
+        val baseline = LineIndex(line)
+        val driven = LineIndex(route.shape)
+        val candidates = closures.filter { it.blocking && hasAvoidedStretch(it, baseline, driven) }
+        if (candidates.isEmpty()) return null
+        val through = request(
+            waypoints, TravelMode.CAR, options, live = true, alternates = 2,
+            // the same trip: from and to the same roads nearby
+            purpose = Purpose.COMPARISON, nearby = route.nearbyStops, throughClosures = true, retries = false,
+        )
+        // Live speeds can insert extra vertices even along the exact same road.
+        if (through.local || through.trip == null) return null
+        val unblocked = LineIndex(toRoute(through.trip, "probe", TravelMode.CAR) { "" }.shape)
+        return candidates.sortedBy { it.rampOnly }.firstOrNull { hasAvoidedStretch(it, baseline, driven, unblocked) }
+    }
+
+    /**
+     * A ramp can run beside the closed road. Look for a stretch clear of the drive, including
+     * between junctions when the feed gives just the ends. A two-way closure may be drawn
+     * only once, so compare progress in both directions. The probe must follow the same
+     * stretch in the same direction as the usual route.
+     */
+    private fun hasAvoidedStretch(event: TrafficEvent, baseline: LineIndex, driven: LineIndex, probe: LineIndex? = null): Boolean {
+        val points = densify(event.geometry.points, 20.0)
+        // A closed exit can hug the main road at the fork. Require half the length clear
+        // of the drive, so the two junctions don't rule out a short city block.
+        val clear = BooleanArray(points.size) { driven.near(points[it], 40.0) == null }
+        var clearLength = 0.0
+        for (i in 1 until points.size) {
+            if (clear[i - 1] && clear[i]) clearLength += distanceM(points[i - 1], points[i])
+        }
+        val needed = (clearLength / 2).coerceIn(16.0, 100.0)
+        var start = 0
+        var along = 0.0
+        var probeAlong = 0.0
+        for (i in points.indices) {
+            val snap = baseline.near(points[i], 8.0)
+            val other = probe?.near(points[i], 8.0)
+            if (!clear[i] || snap == null || (probe != null && other == null)) {
+                start = i + 1
+            } else {
+                if (i > start) {
+                    val distance = distanceM(points[start], points[i])
+                    if (distance < needed) continue
+                    val ratio = (snap.alongM - along) / distance
+                    val otherRatio = other?.let { (it.alongM - probeAlong) / distance } ?: ratio
+                    if (abs(ratio) in 0.8..1.2 && abs(otherRatio) in 0.8..1.2 && ratio * otherRatio > 0) return true
+                }
+                start = i
+                along = snap.alongM
+                probeAlong = other?.alongM ?: 0.0
+            }
+        }
+        return false
     }
 
     private data class Avoid(
@@ -1492,6 +1620,21 @@ class Router(
             throw e
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /**
+     * One summary at a time for Steps. A missing time leaves a gap in the comparison.
+     * `nearby`: the selected route's stops on a road nearby, the later trips' too.
+     */
+    suspend fun laterDepartures(waypoints: List<LngLat>, options: RouteOptions, fromMs: Long, nearby: List<Int> = emptyList()): Map<Long, Double?> {
+        require(options.canCompareDepartures())
+        return listOf(30, 60, 120).associate { minutes ->
+            val at = fromMs + minutes * 60_000L
+            at to routeDetail {
+                request(waypoints, TravelMode.CAR, options, live = false, alternates = 0, purpose = Purpose.DEPARTURE, planned = PlannedTime(at), nearby = nearby)
+                    .takeUnless { it.local }?.trip?.summary?.time
+            }
         }
     }
 
@@ -1627,6 +1770,7 @@ class Router(
         picked.mapIndexedTo(found) { i, (_, route) ->
             route.copy(
                 id = "r${listed.size + i}",
+                nearbyStops = best.nearbyStops,
                 departAt = planned?.let { if (it.arriveBy) it.atMs - (route.timeS * 1000).toLong() else it.atMs },
             )
         }
@@ -1863,6 +2007,7 @@ class Router(
                     put("costing", costing)
                     put("costing_options", costingOptions(mode, options, false))
                     put("shape_match", "map_snap")
+                    put("admin_crossings", true)
                     putJsonObject("directions_options") {
                         put("units", "kilometers")
                         put("language", locale())
