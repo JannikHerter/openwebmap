@@ -149,7 +149,7 @@ it("leaves no emulator behind, even one that ignores being stopped, however ofte
     "apps/android/gradlew",
     `until [[ -s "$ANDROID_HOME/started" ]]; do sleep 0.05; done
     kill -TERM "$PPID"
-    (until [[ -s "$ANDROID_HOME/asked" ]]; do sleep 0.05; done; kill -TERM "$PPID") &`,
+    (until [[ -s "$ANDROID_HOME/asked" ]] || ! kill -0 "$PPID"; do sleep 0.05; done; kill -TERM "$PPID") &`,
   );
   const child = spawn("bash", [script, "phone"], {
     cwd: root,
