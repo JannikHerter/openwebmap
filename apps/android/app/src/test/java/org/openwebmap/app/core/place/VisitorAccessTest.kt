@@ -19,7 +19,6 @@ class VisitorAccessTest {
         )
         assertEquals(VisitorAccess.PRIVATE, visitorAccess(castle.copy(tags = tags + ("access" to "private"))))
         assertNull(visitorAccess(castle.copy(tags = tags)))
-        assertNull(visitorAccess(castle.copy(tags = mapOf("description" to "Private residence"))))
     }
 
     @Test

@@ -703,7 +703,7 @@ class AppFlowTest {
         val castle = Place(
             "R1252853", "Vaduz Castle", LngLat(9.5245157, 47.1395686),
             address = "Fürst-Franz-Josef-Strasse 150, 9490 Vaduz, Liechtenstein",
-            category = "historic=castle", tags = mapOf("access" to "private", "wikidata" to "Q694782"),
+            category = "historic=castle", tags = mapOf("access" to "private"),
         )
         compose.runOnIdle { model.showPlace(castle) }
         waitForTag("placePanel")

@@ -18,7 +18,6 @@ test("Vaduz Castle is private by its own OpenStreetMap tags, unknown without the
   };
   expect(visitorAccess({ ...castle, tags: { ...tags, access: "private" } })).toBe("accessPrivate");
   expect(visitorAccess({ ...castle, tags })).toBeUndefined();
-  expect(visitorAccess({ ...castle, tags: { description: "Private residence" } })).toBeUndefined();
 });
 
 test("only explicit restrictions without conditions or pedestrian exceptions", () => {

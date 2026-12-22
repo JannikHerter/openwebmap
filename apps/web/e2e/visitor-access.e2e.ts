@@ -16,7 +16,7 @@ test("the castle card shows the restriction and its source before opening direct
               osm_id: 1252853,
               osm_key: "historic",
               osm_value: "castle",
-              extra: { access: "private", wikidata: "Q694782" },
+              extra: { access: "private" },
             },
           },
         ],

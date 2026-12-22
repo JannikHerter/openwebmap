@@ -4,7 +4,10 @@ import org.openwebmap.app.core.model.Place
 
 enum class VisitorAccess { PRIVATE, NO_PUBLIC_ACCESS }
 
-/** Only the selected sight. A restriction on a road, a car park or a nearby building says nothing about it. */
+/**
+ * A port of the web app's apps/web/src/place/visitorAccess.ts. Only the selected sight:
+ * a restriction on a road, a car park or a nearby building says nothing about it.
+ */
 fun visitorAccess(place: Place): VisitorAccess? {
     if (place.isPin || place.isMyLocation) return null
     val category = place.category ?: return null
