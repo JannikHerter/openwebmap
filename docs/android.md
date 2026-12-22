@@ -143,8 +143,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Pinch to zoom.** MapLibre can ignore a steady pinch below its minimum speed. The
   app lowers that speed in `map_gestures.xml`. For slow touches, `MapSurface` waits
   for more movement between the fingers so that tilting or rotating does not also
-  zoom. Quick pinches keep the original distance threshold. Run `MapOverlaysTest`
-  after upgrading MapLibre. Its three gesture tests use Android touch events with
+  zoom. Quick pinches keep the original distance threshold. MapLibre also takes a pinch
+  of under 150 ms for a two-finger tap, which zooms out by a level, because it only
+  compares each touch event with the one before. `MapSurface` rules the tap out once the
+  distance between the fingers has changed by 5 dp since they landed. Run `MapOverlaysTest`
+  after upgrading MapLibre. Its four gesture tests use Android touch events with
   explicit pressure, which the scale detector checks. In MapLibre 13.8 the private
   `maplibre_minimum_scale_speed` dimension is read through the library's own
   `R.dimen` in `MapGestureDetector`. App lint cannot see that use. The override
