@@ -776,7 +776,7 @@ that has numbers).
 | `android.apk.debug` | the debug APK of the `android` job (not minified: a new library or asset shows, R8's savings don't). Left out on a pull request that doesn't change the app |
 
 The first load is an English visitor's: in another language the app also waits for that
-language's dictionary (about 15 kB more), which grows in step with the English texts.
+language's dictionary (about 11 kB more), which grows in step with the English texts.
 
 The job builds nothing itself: it measures the web build of the `check` job and the APK size
 of the `android` job, so it ends shortly after `android`. Main's numbers come from the cache,
