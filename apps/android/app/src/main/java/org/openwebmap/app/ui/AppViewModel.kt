@@ -3907,7 +3907,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun showRentals() {
         val s = _ui.value
         val server = s.routeServer ?: return
-        val start = (if (s.transit != null) transitFrom else routesFrom) ?: return
+        val start = (if (s.transit != null) transitFrom else s.routesFrom) ?: return
         val to = s.to ?: return
         rentalJob?.cancel()
         _ui.update { it.copy(rentals = null, rentalLoad = Load.LOADING) }
