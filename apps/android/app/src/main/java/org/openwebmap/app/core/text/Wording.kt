@@ -120,7 +120,8 @@ fun formatMeasuredDistance(meters: Double, locale: Locale, units: DistanceUnits)
         minimumFractionDigits = 3
         maximumFractionDigits = 3
     }
-    return "${format.format(large)} ${units.symbol}"
+    // Round the decimal as written, as on the web: 1000.5 m → 1.001 km.
+    return "${format.format(BigDecimal.valueOf(large).setScale(3, RoundingMode.HALF_UP))} ${units.symbol}"
 }
 
 fun formatDuration(seconds: Double, strings: AppStrings): String {

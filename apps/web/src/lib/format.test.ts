@@ -27,6 +27,7 @@ describe("formatDistance", () => {
   it("measures to the metre or foot", () => {
     expect(kilometres.formatMeasuredDistance(249.6)).toBe("250 m");
     expect(kilometres.formatMeasuredDistance(999.6)).toBe("1.000 km");
+    expect(kilometres.formatMeasuredDistance(1000.5)).toBe("1.001 km");
     expect(kilometres.formatMeasuredDistance(12_345.6)).toBe("12.346 km");
     expect(miles.formatMeasuredDistance(400)).toBe("1312 ft");
     expect(miles.formatMeasuredDistance(402.336)).toBe("0.250 mi");

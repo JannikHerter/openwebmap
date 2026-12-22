@@ -266,6 +266,12 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
     await touch.detach();
   } else await page.mouse.up();
   await mapIdle(page);
+  const covered = await page.locator(".measure-aim circle").last().evaluate((dot) => {
+    const at = dot.getBoundingClientRect();
+    const top = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+    return top?.matches(".maplibregl-canvas") ? null : (top?.outerHTML ?? "off the screen");
+  });
+  expect(covered).toBeNull();
   const preview = (await total.textContent()) ?? "";
   if (!isMobile) {
     await page.getByRole("button", { name: "Zoom in", exact: true }).click();

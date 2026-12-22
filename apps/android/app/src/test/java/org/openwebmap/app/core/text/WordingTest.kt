@@ -34,6 +34,7 @@ class WordingTest {
         val km = DistanceUnits.KILOMETRES
         assertEquals("250 m", formatMeasuredDistance(249.6, Locale.ENGLISH, km))
         assertEquals("1.000 km", formatMeasuredDistance(999.6, Locale.ENGLISH, km))
+        assertEquals("1.001 km", formatMeasuredDistance(1000.5, Locale.ENGLISH, km))
         assertEquals("12,346 km", formatMeasuredDistance(12_345.6, Locale.GERMANY, km))
         assertEquals("1312 ft", formatMeasuredDistance(400.0, Locale.ENGLISH, DistanceUnits.MILES))
         assertEquals("0.250 mi", formatMeasuredDistance(402.336, Locale.ENGLISH, DistanceUnits.MILES))

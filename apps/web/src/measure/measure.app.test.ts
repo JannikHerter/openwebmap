@@ -77,4 +77,13 @@ test("moving the map previews the total to the target, and the point keeps it", 
   expect(spoken()).toBe(second);
   await click(button("Undo"));
   expect(total()).toBe("0 ft");
+
+  // Enter clicks the middle of the free map: the same spot as the target
+  await move([6.97, 50.9413], new MouseEvent("mousemove"));
+  const aimed = total();
+  expect(aimed).toMatch(/^\d\.\d{3} mi$/);
+  await press("Enter", canvas);
+  expect($(".measure-aim")).toBeNull();
+  expect(total()).toBe(aimed);
+  expect(map.data("owm-measure")).toHaveLength(3);
 });
