@@ -1269,7 +1269,6 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         val features = ArrayList<Feature>()
         for (leg in transitLegs) {
             if (leg.shape.size < 2) continue
-            val ride = leg.kind == LegKind.TRANSIT
             // a drive (P+R, an Outing's) solid grey, a bike or scooter solid teal, walks dashed
             val color = when (leg.kind) {
                 LegKind.CAR -> "#475569"
@@ -1283,7 +1282,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                     addProperty("color", color)
                 },
             )
-            if (ride) {
+            // Mark the exact pickup and return points, including rides without station names.
+            if (leg.kind == LegKind.TRANSIT || leg.kind == LegKind.RENTAL) {
                 for (stop in listOf(leg.from, leg.to)) {
                     features += Feature.fromGeometry(
                         Point.fromLngLat(stop.lngLat.lon, stop.lngLat.lat),

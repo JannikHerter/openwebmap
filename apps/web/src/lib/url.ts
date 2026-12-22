@@ -443,6 +443,8 @@ export function pageKey(state: AppState): string {
   if (state.view === "category")
     return `category:${state.anchor?.id ?? (state.areaCenter ? `area:${state.areaCenter.join(",")}` : "map")}${state.brand ? `:brand:${state.brand.query}` : ""}`;
   if (state.view === "navigating") return "navigating";
+  // a page of its own: a phone's back gesture returns to the trip underneath
+  if (state.view === "directions" && state.rentals) return "directions:rentals";
   return state.view;
 }
 

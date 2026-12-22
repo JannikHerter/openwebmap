@@ -2413,6 +2413,51 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the shared ride and connections")
+    fun rentDirectlyFromBikeOrTransitAndReturnToTheOriginalTrip() {
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        tap("mode-BIKE")
+        waitForTag("directRentals")
+        assertTrue(fakeHttp().planQueries.none { it["directModes"] == "RENTAL" })
+        tap("directRentals")
+        waitForText("DemoRad")
+        waitForTag("transitAttribution")
+        saveScreen("direct-rentals")
+        waitForText("1.5 km")
+        val model = vm()
+        compose.runOnIdle { model.setDistanceUnits(DistanceUnits.MILES) }
+        waitForText("0.9 mi")
+        tap("itinerary-0")
+        waitForTag("rentalLeg")
+        waitForText("Domplatz")
+        waitForText("Hahnenstraße")
+        assertEquals(0, shown("transitFare"))
+        pressBack()
+        waitForText("DemoRad")
+        pressBack()
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForText("RB 48")
+        tap("directRentals")
+        waitForText("DemoRad")
+        pressBack()
+        waitForText("RB 48")
+        assertFalse(app.container.settings.prefs.value.routeOptions.sharing)
+
+        // A map place can cover the preview. Only starting a new trip replaces it.
+        tap("directRentals")
+        waitForText("DemoRad")
+        compose.runOnIdle { model.onPoiTapped("Tram Rudolfplatz", TRAM_STOP) }
+        waitForTag("placePanel")
+        assertEquals("DemoRad", model.ui.value.visiblePlan?.itineraries?.singleOrNull()?.legs?.getOrNull(1)?.rentalSystem)
+        tap("directionsButton")
+        waitForTag("directionsPanel")
+        assertFalse(Panel.RENTALS in model.ui.value.stack)
+    }
+
+    @Test
     fun publicTransportListsConnectionsAndOpensOne() {
         launch()
         searchAndChoose("Rudolfplatz")

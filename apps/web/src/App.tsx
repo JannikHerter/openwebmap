@@ -470,7 +470,7 @@ function Panel({
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { view, place, pendingLabel } = useAppState();
+  const { view, place, pendingLabel, rentals } = useAppState();
   const dispatch = useDispatch();
   /** The directions body is scrolled: a line under the header shows where its content goes. */
   const [scrolled, setScrolled] = useState(false);
@@ -493,11 +493,11 @@ function Panel({
             type="button"
             className="icon-button"
             aria-label={t("back")}
-            onClick={() => dispatch({ type: "home" })}
+            onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
           >
             <Icon name="back" />
           </button>
-          <h1>{t("directions")}</h1>
+          <h1>{t(rentals ? "directRentals" : "directions")}</h1>
           <RefreshRoute />
           <button
             type="button"

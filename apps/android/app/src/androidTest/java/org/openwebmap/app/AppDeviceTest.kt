@@ -318,6 +318,25 @@ class AppDeviceTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the shared ride")
+    fun aRentalIsOnTheMapInsteadOfTheOwnBikesRoute() {
+        fun drawn(layer: String) = onMap { map, view ->
+            val all = android.graphics.RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
+            map.queryRenderedFeatures(all, layer).isNotEmpty()
+        }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        tap("mode-BIKE")
+        waitForTag("directRentals")
+        compose.waitUntil("the bike route is drawn", 20_000) { drawn("owm-route") }
+        tap("directRentals")
+        waitForText("DemoRad")
+        compose.waitUntil("the ride is drawn, the bike route isn't", 20_000) { drawn("owm-transit") && !drawn("owm-route") }
+        saveScreen("direct-rentals-map")
+    }
+
+    @Test
     fun tappingTheBlueDotSharesOnlyTheFixAtTheTap() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 15.0)) }

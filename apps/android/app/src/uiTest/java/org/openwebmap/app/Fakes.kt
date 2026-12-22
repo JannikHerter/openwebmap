@@ -160,6 +160,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/traffic/v1/sources" -> fixture("traffic-sources.json")
             path.startsWith("/api/places/v1/live/") ->
                 liveShared?.let { """{"iv":"${it.iv}","data":"${it.data}"}""" } ?: return HttpResponse(404, "")
+            path == "/api/transit/v6/plan" && ("directModes" to "RENTAL") in query -> fixture("direct-rentals.json")
             path == "/api/transit/v6/plan" -> fixture(transitPlan)
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->

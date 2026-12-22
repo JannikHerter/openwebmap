@@ -247,6 +247,22 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             // an Outing's time is its Approach's
             if (prefs.transit || prefs.mode == TravelMode.CAR || ui.outing != null) WhenChip(ui.tripTime, ui.arriveBy, onTime = vm::setTripTime)
             OptionsChip(count = activeOptions(prefs), open = card == DirectionsCard.OPTIONS) { toggle(DirectionsCard.OPTIONS) }
+            // GBFS is a snapshot for a trip now, between two points. A transit search can
+            // still have a direct ride when it found no connections.
+            val rentalTrip = if (prefs.transit) {
+                ui.transit != null && ui.tripTime == null && !prefs.routeOptions.bikeOnBoard
+            } else {
+                prefs.mode == TravelMode.BIKE && ui.routeLoad == RouteLoad.READY && ui.via.isEmpty() && ui.activeTrack == null && ui.outing == null
+            }
+            if (rentalTrip && !prefs.wheelchair && !ui.offline && ui.routeServer != null) {
+                AssistChip(
+                    onClick = vm::showRentals,
+                    label = { Text(stringResource(R.string.directRentals)) },
+                    leadingIcon = { OwmIcon(R.drawable.ic_bike, null, size = 18.dp) },
+                    shape = CircleShape,
+                    modifier = Modifier.testTag("directRentals"),
+                )
+            }
             if (!prefs.transit) {
                 DisclosureChip(
                     label = stringResource(R.string.tripTools),

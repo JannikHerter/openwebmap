@@ -47,8 +47,10 @@ internal data class MotisGeometry(val points: String = "", val precision: Int = 
 
 @Serializable
 internal data class MotisRental(
+    val providerId: String? = null,
     val systemName: String? = null,
     val formFactor: String? = null,
+    val propulsionType: String? = null,
     val fromStationName: String? = null,
     val rentalUriWeb: String? = null,
     val url: String? = null,
@@ -171,6 +173,7 @@ data class TransitLeg(
     val rentalStation: String? = null,
     /** GBFS form factor: BICYCLE, SCOOTER_STANDING, MOPED, CAR … */
     val rentalFormFactor: String? = null,
+    val rentalElectric: Boolean = false,
     /** The operator's page for renting it (https only). */
     val rentalUrl: String? = null,
     val vehicle: VehicleKind? = null,
@@ -417,6 +420,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
             rentalSystem = r?.systemName.orEmpty(),
             rentalStation = r?.fromStationName?.takeIf { it.isNotEmpty() },
             rentalFormFactor = r?.formFactor,
+            rentalElectric = r?.propulsionType == "ELECTRIC_ASSIST" || r?.propulsionType == "ELECTRIC",
             rentalUrl = listOfNotNull(r?.rentalUriWeb, r?.url).firstOrNull { it.startsWith("https://") },
         )
     }
@@ -467,8 +471,8 @@ internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
         !(l.kind == LegKind.WALK && l.durationS < 60 && all.size > 1 && i > 0 && sameStop(l.from, l.to, it.legs[i])) || l.steps || l.stepsUnchecked
     }
     return TransitItinerary(
-        // departure + the trips used identify an itinerary well enough for list keys
-        id = (listOf(it.startTime) + it.legs.map { l -> l.tripId ?: l.mode }).joinToString("|"),
+        // Direct rentals from different providers can have the same departure and modes.
+        id = (listOf(it.startTime) + it.legs.map { l -> l.tripId ?: l.rental?.providerId ?: l.mode }).joinToString("|"),
         start = parseTime(it.startTime) ?: 0,
         end = parseTime(it.endTime) ?: 0,
         durationS = it.duration,
@@ -747,6 +751,28 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
     suspend fun planOnce(q: TransitQuery): TransitPlan =
         parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())))
+
+    /**
+     * Leave now, by shared bike or scooter. Empty access modes skip timetable routing while
+     * the service still routes both walks. Keep each operator's offer, including trips longer
+     * than the 20 minutes we allow for alternatives to a transit connection.
+     */
+    suspend fun directRentals(from: LngLat, to: LngLat): TransitPlan {
+        val answer = get<MotisPlanResponse>(
+            "/api/transit/v6/plan",
+            listOf(
+                "fromPlace" to latLon(from), "toPlace" to latLon(to),
+                "preTransitModes" to "", "postTransitModes" to "",
+                "directModes" to "RENTAL", "maxDirectTime" to "3600",
+            ),
+        )
+        val rides = answer.direct.filter { trip ->
+            val ride = trip.legs.singleOrNull { it.mode == "RENTAL" }
+            ride?.rental?.formFactor in setOf("BICYCLE", "CARGO_BICYCLE", "SCOOTER_STANDING", "SCOOTER_SEATED") &&
+                trip.legs.all { it.mode == "WALK" || it.mode == "RENTAL" }
+        }
+        return TransitPlan(rides.sortedBy { it.duration }.map(::parseItinerary))
+    }
 
     /**
      * Car parks OSM marks for hikers (hiking=yes) within `radiusM`, from the transit service's

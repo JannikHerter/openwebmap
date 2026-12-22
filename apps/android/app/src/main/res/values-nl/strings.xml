@@ -920,10 +920,14 @@
     <string name="licAutobahn">Openbare informatie van de wegbeheerder, zonder formele licentie</string>
     <string name="licNdw">NDW-opendatavoorwaarden (vrij hergebruik met bronvermelding)</string>
     <string name="useSharing">Deelfietsen en -steps</string>
+    <string name="directRentals">Fiets of step huren</string>
+    <string name="noDirectRentals">Geen directe rit met een deelfiets of -step binnen een uur gevonden. De dekking verschilt per gebied.</string>
+    <string name="rentalAvailability">Bij vertrek nu, inclusief lopen. Controleer voor vertrek de beschikbaarheid en prijzen bij de aanbieder.</string>
+    <string name="rentElectricBike">Met een e-bike van %1$s</string>
     <string name="rentBike">Met een fiets van %1$s</string>
     <string name="rentScooter">Met een step van %1$s</string>
     <string name="rentCar">Met een auto van %1$s</string>
-    <string name="rentOpen">Openen in de app van de aanbieder</string>
+    <string name="rentOpen">Pagina van de aanbieder openen</string>
     <string name="sharingData">Deelvoertuigen:</string>
     <string name="transitWheelchairNote">De looproutes naar de eerste en van de laatste halte vermijden trappen en roltrappen. Overstappen, en of stations en voertuigen drempelvrij zijn, worden nog niet meegenomen: vraag het na bij de vervoerder.</string>
     <string name="streetPhotos">Straatfoto\'s</string>

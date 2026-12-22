@@ -277,10 +277,10 @@ function useRouteTraffic(route: Route | undefined, refreshMs?: number): Congesti
 /** Draws the routes and fits the map to them when new routes arrive. */
 export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   const map = useMap();
-  const { routes, selectedRoute, view, routeStatus, waypoints } = useAppState();
+  const { routes, selectedRoute, view, routeStatus, waypoints, rentals } = useAppState();
   const dispatch = useDispatch();
   const fittedFor = useRef<string | undefined>(undefined);
-  const visible = view === "directions" || view === "navigating";
+  const visible = (view === "directions" && !rentals) || view === "navigating";
   const active = visible && routes.length > 0;
   const congestion = useRouteTraffic(
     visible ? routes[selectedRoute] : undefined,

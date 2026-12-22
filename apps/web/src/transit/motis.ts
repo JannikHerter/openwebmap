@@ -113,6 +113,8 @@ export interface MotisLeg {
   alerts?: MotisAlert[];
   /** Shared vehicle (GBFS) for a RENTAL leg. */
   rental?: {
+    providerId?: string;
+    propulsionType?: string;
     systemName?: string;
     formFactor?: string;
     fromStationName?: string;
@@ -188,6 +190,8 @@ export interface TransitLeg {
     /** GBFS form factor: BICYCLE, CARGO_BICYCLE, SCOOTER_STANDING, SCOOTER_SEATED, CAR, MOPED … */
     formFactor?: string;
     station?: string;
+    returnStation?: string;
+    electric?: boolean;
     /** The operator's page for this vehicle or station (opened by the user). */
     url?: string;
   };
@@ -475,6 +479,10 @@ export function parseLeg(leg: MotisLeg): TransitLeg {
       system: r.systemName ?? "",
       ...(r.formFactor ? { formFactor: r.formFactor } : {}),
       ...(r.fromStationName ? { station: r.fromStationName } : {}),
+      ...(r.toStationName ? { returnStation: r.toStationName } : {}),
+      ...(r.propulsionType === "ELECTRIC_ASSIST" || r.propulsionType === "ELECTRIC"
+        ? { electric: true }
+        : {}),
       ...(url ? { url } : {}),
     };
   }
@@ -548,8 +556,8 @@ export function parseItinerary(it: MotisItinerary): TransitItinerary {
   const start = Date.parse(it.startTime);
   const end = Date.parse(it.endTime);
   return {
-    // departure + the trips used identify an itinerary well enough for list keys
-    id: [it.startTime, ...it.legs.map((l) => l.tripId ?? l.mode)].join("|"),
+    // Direct rentals from different providers can have the same departure and modes.
+    id: [it.startTime, ...it.legs.map((l) => l.tripId ?? l.rental?.providerId ?? l.mode)].join("|"),
     start,
     end,
     durationS: it.duration,
@@ -810,6 +818,23 @@ export async function hikersCarParks(
       category: "amenity=parking",
       hiking: true,
     }));
+}
+
+/** Empty access modes skip timetable routing. The service still routes both walks. */
+export async function directRentals(from: LngLat, to: LngLat, signal: AbortSignal) {
+  const params = new URLSearchParams({
+    fromPlace: latLon(from),
+    toPlace: latLon(to),
+    preTransitModes: "",
+    postTransitModes: "",
+    directModes: "RENTAL",
+    maxDirectTime: "3600",
+  });
+  const { direct } = await getJson<MotisPlanResponse>(`${BASE}/v6/plan?${params}`, signal, 30_000);
+  const types = new Set(["BICYCLE", "CARGO_BICYCLE", "SCOOTER_STANDING", "SCOOTER_SEATED"]);
+  return direct
+    .filter(({ legs }) => legs.some((l) => types.has(l.rental?.formFactor ?? "")))
+    .map(parseItinerary);
 }
 
 /** One plan request, without planTransit's second try with long walks. */

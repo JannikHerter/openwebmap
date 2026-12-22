@@ -140,10 +140,36 @@ private fun fareNote(fare: Fare): String = when (fare) {
     is Fare.Single -> stringResource(R.string.fareSingleNote, fare.ticket)
 }
 
+@Composable
+internal fun RentalsPanel(vm: AppViewModel, ui: UiState) {
+    val canRefresh = ui.routeServer != null && !ui.offline && ui.rentalLoad != Load.LOADING
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        PanelHeader(stringResource(R.string.directRentals), onBack = { vm.back() }) {
+            if (canRefresh) IconButton(onClick = vm::showRentals) {
+                OwmIcon(R.drawable.ic_refresh, stringResource(R.string.refreshRoute))
+            }
+        }
+        when {
+            ui.rentalLoad == Load.LOADING -> StatusRow(stringResource(R.string.routing), loading = true)
+            ui.rentalLoad == Load.ERROR -> StatusRow(stringResource(R.string.routeError), onRetry = if (canRefresh) vm::showRentals else null)
+            ui.rentals?.itineraries.isNullOrEmpty() -> StatusRow(stringResource(R.string.noDirectRentals))
+            else -> {
+                Text(
+                    stringResource(R.string.rentalAvailability),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TransitResults(vm, ui)
+            }
+        }
+    }
+}
+
 /** The connections found, with earlier and later ones a tap away. */
 @Composable
 internal fun TransitResults(vm: AppViewModel, ui: UiState) {
-    val plan = ui.transit ?: return
+    val plan = ui.visiblePlan ?: return
     val strings = vm.strings
     Column(Modifier.testTag("transitResults")) {
         if (plan.earlierCursor != null && plan.itineraries.isNotEmpty()) {
@@ -161,7 +187,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
             if (plan.laterCursor != null && plan.itineraries.isNotEmpty()) {
                 TextButton(onClick = { vm.moreTransit(earlier = false) }, enabled = !ui.transitPaging) { Text(stringResource(R.string.transitLater)) }
             }
-            if (ui.transitPaging) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
+            if (ui.transitPaging && ui.panel != Panel.RENTALS) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
         }
         plan.walk?.let { walk ->
             Row(
@@ -172,7 +198,10 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
                 Text(stringResource(R.string.walkOnly, formatDuration(walk.durationS, strings)), Modifier.padding(start = 8.dp))
             }
         }
-        if (plan.itineraries.isNotEmpty() || plan.walk != null) TransitAttribution(sharing = plan.itineraries.any { it.legs.any { l -> l.kind == LegKind.RENTAL } })
+        if (plan.itineraries.isNotEmpty() || plan.walk != null) TransitAttribution(
+            sharing = plan.itineraries.any { it.legs.any { l -> l.kind == LegKind.RENTAL } },
+            timetable = ui.panel != Panel.RENTALS,
+        )
     }
 }
 
@@ -181,10 +210,13 @@ private const val MAX_DEPARTURE_ROWS = 8
 
 /** Whose timetables these are: under every plan, connection and departure board. */
 @Composable
-internal fun TransitAttribution(sharing: Boolean = false) {
-    val shared = if (sharing) "\n${stringResource(R.string.sharingData)} ${sharingCredits()}" else ""
+internal fun TransitAttribution(sharing: Boolean = false, timetable: Boolean = true) {
+    val sources = buildList {
+        if (timetable) add("${stringResource(R.string.timetableData)} ${transitCredits()}")
+        if (sharing) add("${stringResource(R.string.sharingData)} ${sharingCredits()}")
+    }
     Text(
-        licensed("${stringResource(R.string.timetableData)} ${transitCredits()}$shared"),
+        licensed(sources.joinToString("\n")),
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("transitAttribution"),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -226,7 +258,12 @@ private fun ItineraryCard(
             LegChips(itinerary, Modifier.padding(top = 6.dp))
             val notes = buildList {
                 if (itinerary.cancelled) add(stringResource(R.string.cancelled))
-                add(transfersText(itinerary.transfers))
+                if (first != null) add(transfersText(itinerary.transfers))
+                else itinerary.legs.firstOrNull { it.kind == LegKind.RENTAL }?.let { leg ->
+                    add(rentalLabel(leg))
+                    leg.distanceM?.let { add(displayDistance(it, locale)) }
+                    leg.rentalStation?.let { add(it.forDisplay(60)) }
+                }
                 fare?.let { add(fareText(it, locale)) }
                 everyMin?.let { add(stringResource(R.string.everyMin, it.toString())) }
                 first?.let { leg ->
@@ -387,7 +424,8 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary, ui:
             if (leg.kind == LegKind.TRANSIT) RideLeg(leg, i) else StreetLeg(leg, strings.let { { s: Double -> formatDuration(s, it) } }, locale)
         }
         HorizontalDivider(Modifier.padding(top = 12.dp))
-        TransitAttribution(sharing = itinerary.legs.any { it.kind == LegKind.RENTAL })
+        val shared = itinerary.legs.any { it.kind == LegKind.RENTAL }
+        TransitAttribution(sharing = shared, timetable = !shared || itinerary.legs.any { it.kind == LegKind.TRANSIT })
         Spacer(Modifier.height(8.dp))
     }
 }
@@ -401,6 +439,16 @@ private fun streetLegIcon(leg: TransitLeg): Int = when {
 }
 
 @Composable
+private fun rentalLabel(leg: TransitLeg): String {
+    val label = when (rentalKind(leg.rentalFormFactor)) {
+        RentalKind.CAR -> R.string.rentCar
+        RentalKind.SCOOTER -> R.string.rentScooter
+        RentalKind.BIKE -> if (leg.rentalElectric) R.string.rentElectricBike else R.string.rentBike
+    }
+    return stringResource(label, leg.rentalSystem.orEmpty().forDisplay(50))
+}
+
+@Composable
 private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Locale) {
     val context = LocalContext.current
     Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -408,13 +456,7 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
         Column(Modifier.padding(start = 12.dp)) {
             if (leg.kind == LegKind.RENTAL) {
                 // "Ride a nextbike bike · Neumarkt", and the operator's page (web: RentalLegView)
-                val system = leg.rentalSystem.orEmpty()
-                val ride = when (rentalKind(leg.rentalFormFactor)) {
-                    RentalKind.CAR -> stringResource(R.string.rentCar, system)
-                    RentalKind.SCOOTER -> stringResource(R.string.rentScooter, system)
-                    RentalKind.BIKE -> stringResource(R.string.rentBike, system)
-                }
-                Text(listOfNotNull(ride, leg.rentalStation).joinToString(" · "), Modifier.testTag("rentalLeg"))
+                Text(listOfNotNull(rentalLabel(leg), leg.rentalStation?.forDisplay()).joinToString(" · "), Modifier.testTag("rentalLeg"))
             }
             Text(
                 listOfNotNull(

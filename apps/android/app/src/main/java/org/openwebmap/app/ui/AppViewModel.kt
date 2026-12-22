@@ -75,6 +75,7 @@ import org.openwebmap.app.core.api.StreetPictureRef
 import org.openwebmap.app.core.api.StreetResult
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
+import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
@@ -272,7 +273,7 @@ import kotlin.math.max
 import kotlin.math.pow
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, RENTALS, TRANSIT_TRIP, EVENT, SAVED, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
 
 /**
  * "Add a missing place" (web: ui/AddPlacePanel.tsx `AddPlace`): its pin (taps on the map move it
@@ -459,6 +460,9 @@ data class UiState(
     val routeLoad: RouteLoad = RouteLoad.IDLE,
     /** Public transport: the connections found. */
     val transitSearch: TransitSearch? = null,
+    /** Direct shared rides, kept separate so Back restores the bike routes or connections. */
+    val rentals: TransitPlan? = null,
+    val rentalLoad: Load = Load.IDLE,
     /** Earlier or later connections are being fetched. */
     val transitPaging: Boolean = false,
     /** The connection that is open (its legs are on the map). */
@@ -564,8 +568,9 @@ data class UiState(
     val timeline: TimelineDay? = null,
 ) {
     val panel: Panel get() = stack.last()
+    val visiblePlan: TransitPlan? get() = if (Panel.RENTALS in stack) rentals else transit
     val arrivalDeadline get() = tripTime.takeIf { arriveBy }
-    val defaultTrip get() = transit?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: transit?.walk
+    val defaultTrip get() = visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
     val route: Route? get() = routes.getOrNull(selectedRoute)
     val transit get() = transitSearch?.results
 
@@ -720,7 +725,7 @@ const val AIR_REFRESH_MS = 15 * 60_000L
 data class AirUi(val stations: List<AirStation>? = null, val failed: Boolean = false, val atMs: Long = 0)
 
 /** Panels of a route being planned or looked at: a tap on the map's empty spots leaves them be. */
-private val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.TRANSIT_TRIP)
+internal val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.RENTALS, Panel.TRANSIT_TRIP)
 
 /** The reachable area's colours and the measured line's (web: ReachPanel.tsx, MeasureTool.tsx). */
 private const val REACH_FILL = "#16a34a"
@@ -892,6 +897,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var suggestions = phoneSuggestions()
     private var placeJob: Job? = null
     private var routeJob: Job? = null
+    private var rentalJob: Job? = null
     private var modeComparison: ModeComparison? = null
     private var modeTimesJob: Job? = null
     private var incidentsJob: Job? = null
@@ -1062,8 +1068,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         null
     }
 
-    private fun push(panel: Panel) = _ui.update {
-        it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
+    private fun push(panel: Panel) {
+        // A place can open over a rental preview. Starting a new trip there replaces the
+        // old directions and their detail panels together, including any pending lookup.
+        if (panel == Panel.DIRECTIONS) rentalJob?.cancel()
+        _ui.update {
+            if (panel == Panel.DIRECTIONS) it.copy(
+                stack = it.stack.filterNot { p -> p in ROUTE_PANELS } + panel, collapsed = false,
+                rentals = null, rentalLoad = Load.IDLE,
+            ) else it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
+        }
     }
 
     /** Leaves the current panel; false if there is nothing to go back to (the system takes it). */
@@ -1099,6 +1113,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (left == Panel.CATEGORY) areaFrom = null
         if (left == Panel.PLACE) designJob?.cancel()
         if (left == Panel.HIKES) hikesJob?.cancel()
+        if (left == Panel.RENTALS) rentalJob?.cancel()
         _ui.update {
             var next = it.copy(stack = it.stack.dropLast(1), collapsed = false)
             next = when (left) {
@@ -1112,6 +1127,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     via = emptyList(), transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
                 ).let { n -> if (n.tripOnly) n.copy(linkOptions = null, tripOnly = false) else n }
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
+                Panel.RENTALS -> next.copy(rentals = null, rentalLoad = Load.IDLE)
                 Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), nearbyHours = null, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE)
@@ -1149,13 +1165,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (shown.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(shown.take(12).map { it.lngLat } + listOfNotNull(center))))
         }
         // back from one connection: all of them in view again
-        if (left == Panel.TRANSIT_TRIP) fitTransit()
+        if (left == Panel.TRANSIT_TRIP || left == Panel.RENTALS) fitTransit()
         return true
     }
 
     private fun stopPreview() {
         modeComparison = null
         routeJob?.cancel()
+        rentalJob?.cancel()
         modeTimesJob?.cancel()
         incidentsJob?.cancel()
         warningsJob?.cancel()
@@ -2787,6 +2804,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     it.withoutServerList().copy(
                         routes = if (interrupted) emptyList() else it.routes,
                         routeServer = null, routeWarnings = emptyList(), along = null,
+                        rentalLoad = if (it.rentalLoad == Load.LOADING) Load.ERROR else it.rentalLoad,
                         transitPaging = false,
                         transitSearch = it.transitSearch?.let { search ->
                             search.copy(plan = search.plan.copy(earlierCursor = null, laterCursor = null))
@@ -3918,6 +3936,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- public transport -----------------------------------------------------------------
 
+    /** Reuse the exact endpoints of the preview, including its fix for "Your location". */
+    fun showRentals() {
+        val s = _ui.value
+        val server = s.routeServer ?: return
+        val start = (if (s.transit != null) transitFrom else s.routesFrom) ?: return
+        val to = s.to ?: return
+        rentalJob?.cancel()
+        _ui.update { it.copy(rentals = null, rentalLoad = Load.LOADING) }
+        push(Panel.RENTALS)
+        rentalJob = viewModelScope.launch {
+            try {
+                val rides = c.computeForServer(server) { c.transit.directRentals(start, to.lngLat) }
+                _ui.update { it.copy(rentals = rides, rentalLoad = Load.DONE) }
+                if (_ui.value.panel == Panel.RENTALS) fitTransit()
+            } catch (e: TransitException) {
+                _ui.update { it.copy(rentalLoad = if (e.noRoute) Load.DONE else Load.ERROR) }
+            }
+        }
+    }
+
     fun showItinerary(itinerary: TransitItinerary) {
         _ui.update { it.copy(itinerary = itinerary) }
         push(Panel.TRANSIT_TRIP)
@@ -3927,7 +3965,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun fitTransit() {
         // what the map shows: the first connection, or the walk when there is none
-        val shape = _ui.value.defaultTrip?.legs?.flatMap { it.shape } ?: return
+        val s = _ui.value
+        val shape = (s.defaultTrip?.legs?.flatMap { it.shape } ?: s.route?.shape) ?: return
         if (shape.size >= 2) _camera.trySend(CameraCommand.Fit(bboxOf(shape)))
     }
 
