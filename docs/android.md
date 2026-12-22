@@ -1215,8 +1215,9 @@ while charging with unmetered connectivity and sufficient storage. The app compa
 catalog locally, without recording usage or sending a list of installed regions. Only the
 selected server receives the requests for updated files. Temporary areas around routes are
 excluded, and so are [selected areas](#selected-areas): they are in no catalog, so a check
-would send their cells to the server every day. Updates run one at a time, leaving 200 MiB
-free without asking Android to clear caches. “Wi-Fi only” holds for these updates too, but a
+would send their cells to the server every day. Updates run one at a time. Each asks for the
+layout of its new build first, so regions updated in one check share data as above. They leave
+200 MiB free without asking Android to clear caches. “Wi-Fi only” holds for these updates too, but a
 blocked or stopped check says nothing and waits for the next one. A rollback or a build that
 would remove search or extra POIs needs a manual update. Interrupted transfers can resume on
 the next check or by hand.
