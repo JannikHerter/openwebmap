@@ -1,12 +1,12 @@
 import type { PlaceMediaResponse, PlacePhoto } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
-import { withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { isMobile } from "../ui/layout.ts";
+import { loadMedia } from "./loadMedia.ts";
 import { mediaNames } from "./mediaNames.ts";
 import { panoramaxTag } from "./panoramax.ts";
 
@@ -34,7 +34,7 @@ function smallPhotos(): boolean {
  */
 export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
   const { lookingUp, lookedUp } = useAppState();
-  const [media, setMedia] = useState<PlaceMediaResponse | undefined>();
+  const [media, setMedia] = useState<{ key: string; value: PlaceMediaResponse }>();
   /** The request of a card still waiting for its tags (PROVISIONAL_WAIT_MS). */
   const waiting = useRef<(() => void) | undefined>(undefined);
   const tags = place.tags ?? {};
@@ -70,10 +70,9 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     const load = () => {
       if (asked) return;
       asked = true;
-      fetch(`/api/places/v1/media?${params}`, { signal: withTimeout(controller.signal) })
-        .then((r) => (r.ok ? (r.json() as Promise<PlaceMediaResponse>) : undefined))
-        .then((m) => m && setMedia(m))
-        .catch(() => {});
+      loadMedia(`/api/places/v1/media?${params}`, controller.signal, (value) =>
+        setMedia({ key, value }),
+      ).catch(() => {});
     };
     // a tapped label (MapInteractions) or a place known by its OSM id (PlaceView's lookup):
     // its tags follow in a moment, and with them another request. A request with the name
@@ -95,7 +94,8 @@ export function usePlaceMedia(place: Place): PlaceMediaResponse | undefined {
     if (place.tags || lookedUp === place.id) waiting.current?.();
   }, [place.tags, lookedUp, place.id]);
 
-  return media;
+  // Hide the previous card's photo even on the render before its effect is cleaned up.
+  return media?.key === key ? media.value : undefined;
 }
 
 function Attribution({ photo }: { photo: PlacePhoto }) {
@@ -118,17 +118,12 @@ function Attribution({ photo }: { photo: PlacePhoto }) {
 
 /** Large first photo with attribution, the others as a strip of thumbnails. */
 export function PhotoGallery({ photos: all, name }: { photos: PlacePhoto[]; name: string }) {
+  // A new place unmounts the gallery. The full answer for this one keeps its fallbacks.
   const [index, setIndex] = useState(0);
   /** Photos whose image didn't load (publisher down, removed): left out, not a grey box. */
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
   /** Photos whose small version failed: shown at full size instead. */
   const [fullOnly, setFullOnly] = useState<ReadonlySet<string>>(new Set());
-  // biome-ignore lint/correctness/useExhaustiveDependencies: start at the first photo for a new place
-  useEffect(() => {
-    setIndex(0);
-    setBroken(new Set());
-    setFullOnly(new Set());
-  }, [all]);
   const photos = all.filter((p) => !broken.has(p.url));
   const current = photos[index] ?? photos[0];
   if (!current) return null;

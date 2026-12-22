@@ -847,6 +847,14 @@ export async function reverseArea(
   return ((await res.json()) as PhotonResponse).features[0]?.properties;
 }
 
+interface NearbyOptions {
+  radiusKm?: number;
+  limit?: number;
+  signal?: AbortSignal;
+  /** Filters on extra tags (`osm_extra`, our geocoder's addition): "cuisine:pizza". */
+  extra?: string[];
+}
+
 /**
  * Places of given OSM tags (e.g. "amenity:restaurant") around a point, nearest first,
  * including their OSM details (opening hours, cuisine, …). Uses Photon's reverse search with
@@ -855,44 +863,61 @@ export async function reverseArea(
 export async function nearbyPlaces(
   center: LngLat,
   osmTags: string[],
-  opts: {
-    radiusKm?: number;
-    limit?: number;
-    signal?: AbortSignal;
-    /** Filters on extra tags (`osm_extra`, our geocoder's addition): "cuisine:pizza". */
-    extra?: string[];
-  } = {},
+  opts: NearbyOptions = {},
 ): Promise<Place[]> {
+  return (await nearbyStep(center, osmTags, opts)).answer;
+}
+
+/** The geocoder can skip radii with too few raw hits. Older servers just answer
+ * `radius`, so the list can still try the next step itself. `full`: the answer reached its limit
+ * before name filtering and deduplication (Android: nearbyLimitReached). */
+export async function nearbyStep(
+  center: LngLat,
+  osmTags: string[],
+  opts: NearbyOptions & { widen?: { steps: number[]; minimum: number } },
+): Promise<{ answer: Place[]; km?: number; full: boolean }> {
   const limit = opts.limit ?? 50;
   // more tags than one question takes (things to do, restaurants, cafés and hotels together):
   // several questions, nearest of all first
   const tags = [...new Set(osmTags)];
   const chunks: string[][] = [];
   for (let i = 0; i < tags.length; i += MAX_OSM_TAGS) chunks.push(tags.slice(i, i + MAX_OSM_TAGS));
+  // Several chunks must be merged at the same radius before counting.
+  const widen = chunks.length === 1 && opts.widen?.steps.length ? opts.widen : undefined;
+  const radius = opts.radiusKm ?? 1;
   const answers = await Promise.all(
     (chunks.length ? chunks : [[]]).map(async (chunk) => {
       const params = new URLSearchParams({
         lon: center[0].toFixed(6),
         lat: center[1].toFixed(6),
-        radius: String(opts.radiusKm ?? 1),
+        radius: String(radius),
         limit: String(limit),
         lang: photonLang,
       });
       for (const tag of chunk) params.append("osm_tag", tag);
       for (const extra of opts.extra ?? []) params.append("osm_extra", extra);
-      const res = await fetch(`/api/search/reverse?${params}`, {
-        signal: withTimeout(opts.signal),
-      });
+      if (widen) {
+        params.set("radius_steps", widen.steps.join(","));
+        params.set("min_results", String(widen.minimum));
+      }
+      const request = () =>
+        fetch(`/api/search/reverse?${params}`, { signal: withTimeout(opts.signal) });
+      let res = await request();
+      // The gateway's Photon fallback rejects unknown parameters instead of ignoring them.
+      if (widen && res.status === 400) {
+        params.delete("radius_steps");
+        params.delete("min_results");
+        res = await request();
+      }
       if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
-      const data = (await res.json()) as PhotonResponse;
-      return data.features.map(placeFromPhoton);
+      return (await res.json()) as PhotonResponse & { radius_km?: number };
     }),
   );
   // one place once (the index has an object under each of its tags; two questions may both find
   // it): the first kept, knowing its other tags (a museum's chip finds the attraction), as on
   // Android (Geocoder.kt `findNearby`)
   const byId = new Map<string, Place>();
-  for (const p of answers.flat()) {
+  for (const p of answers.flatMap((data) => data.features.map(placeFromPhoton))) {
     const kept = byId.get(p.id);
     if (!kept) byId.set(p.id, p);
     else if (
@@ -907,5 +932,10 @@ export async function nearbyPlaces(
     places = places
       .sort((a, b) => distanceM(center, a.lngLat) - distanceM(center, b.lngLat))
       .slice(0, limit);
-  return places.filter((p) => p.name && !/^-?\d/.test(p.name));
+  const km = answers[0]?.radius_km;
+  return {
+    answer: places.filter((p) => p.name && !/^-?\d/.test(p.name)),
+    km: km === radius || (km !== undefined && widen?.steps.includes(km)) ? km : undefined,
+    full: places.length >= limit || answers.some((a) => a.features.length >= limit),
+  };
 }

@@ -147,11 +147,30 @@ describe("download-addresses.sh", { timeout: 30_000 }, () => {
     expect(lines(jsonl())).toBe(1200);
   });
 
-  it("converts it from the zip's top level too, as before", async () => {
-    serve("adressen-be.txt", houses(1200));
+  it("converts a top-level file and keeps the first row for each normalized address", async () => {
+    const first = houses(1).replace(";1;;33;", ";1;A;33;");
+    const moved = first.replace(";1;A;", ";1;a;").replace("392931.938", "392631.938");
+    const distinct = [
+      moved.replace("Teststraße", "Testweg"),
+      moved.replace(";Friedrichshain;", ";Kreuzberg;"),
+      moved.replace(";10249;", ";10243;"),
+    ];
+    serve("adressen-be.txt", [first, houses(1200), moved, ...distinct, moved].join("\n"));
     const r = await download();
     expect(r.code, r.out).toBe(0);
-    expect(lines(jsonl())).toBe(1200);
+    expect(r.out).toContain("1204 addresses, 2 duplicates");
+    const rows = readFileSync(jsonl(), "utf8")
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(rows).toHaveLength(1204);
+    expect(rows[0].lon).toBe(rows[1].lon);
+    expect(rows[0].lon).not.toBe(rows.at(-1).lon);
+    expect(rows.slice(-3)).toMatchObject([
+      { s: { default: "Testweg" } },
+      { loc: "Kreuzberg" },
+      { pc: "10243" },
+    ]);
   });
 
   it("fails when a register has no conversion, and says what the zip holds", async () => {

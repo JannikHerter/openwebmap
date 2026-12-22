@@ -72,6 +72,17 @@ export function chargingMinutes(
 /** Faster chargers first: a 150 kW charger saves more time than driving on to a 50 kW one. */
 const powerTier = (kw: number) => (kw >= 150 ? 0 : kw >= 100 ? 1 : 2);
 
+/** First vertex at or past the given distance, or cum.length if there is none. */
+function firstVertex(cum: number[], meters: number, lo = 0): number {
+  let hi = cum.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if ((cum[mid] as number) < meters) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /**
  * Picks the charger to stop at among `candidates` near the route, within `fromM`..`toM`
  * along it: one with a free point before a full one, then the more powerful class, then the
@@ -86,6 +97,7 @@ export function pickCharger(
   toM: number,
   prefer: "far" | "middle" = "far",
 ): ChargingStop | undefined {
+  const first = firstVertex(cum, fromM);
   const mid = (fromM + toM) / 2;
   const rank = (stop: ChargingStop) => (allTaken(stop.location) ? 10 : 0) + powerTier(stop.powerKw);
   const better = (a: ChargingStop, b: ChargingStop) => {
@@ -102,14 +114,19 @@ export function pickCharger(
     // nearest route vertex within the window
     let alongM = -1;
     let nearest = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < shape.length; i++) {
-      const at = cum[i] ?? 0;
-      if (at < fromM || at > toM) continue;
+    for (let i = first; i < shape.length; ) {
+      const at = cum[i] as number;
+      if (at > toM) break;
       const d = distanceM(shape[i] as LngLat, loc.lngLat as LngLat);
       if (d < nearest) {
         nearest = d;
         alongM = at;
       }
+      // Distance to the charger can shrink by at most the length of road travelled.
+      // Skip until we could beat the best distance or come within the detour limit,
+      // leaving a metre for rounding. Check the boundary vertex itself.
+      const skip = d - Math.min(nearest, MAX_DETOUR_M) - 1;
+      i = skip > 0 ? firstVertex(cum, at + skip, i + 1) : i + 1;
     }
     if (nearest > MAX_DETOUR_M || alongM < 0) continue;
     const stop = { location: loc, alongM, powerKw };

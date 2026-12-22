@@ -44,7 +44,7 @@ The December 16–20 trial used separate builds and services. Sizes are decimal 
 | Component | Evidence | Limit of the check |
 |---|---|---|
 | Map and terrain | 28.32 GB Protomaps schema 4.15.2 and 7.21 GB Mapterhorn. All 20 capitals had road and building layer names at z15 and WebP terrain at z12. | Samples cannot establish completeness between cities. |
-| Road shields | 0.63 GB. The original and streaming builds matched all 2,589,773 compressed tiles. | The current builder sets centre zoom 6 even when tiles start at z7. The coverage probe checks the tile range. Verify archive metadata separately. |
+| Road shields | 0.63 GB. The original and streaming builds matched all 2,589,773 compressed tiles. | The trial's builder set centre zoom 6 even when tiles start at z7. The builder now uses the lowest zoom with tiles. The coverage probe checks the tile range. Verify archive metadata separately. |
 | Search | 7.52 GB of dumps produced a 7.40 GB Photon-only index with 18,089,387 documents and 74,613,455 house numbers. All countries contributed both. | 42,996 response comparisons matched on the **same expanded index**. Existing searches on seven versus twenty still need comparison. |
 | Routing | 18.82 GB of OSM extracts. The graph, empty traffic archive and support files took 19.90 GB. Building with two threads and a hard 200 MB reader cache finished in 4 GiB without swap. | Sampled working files peaked at 102.89 GB excluding downloads and old builds. The first graph pass read 15.46 TB. Use a separate builder. |
 
@@ -87,7 +87,10 @@ Measure those separately. Neither estimate proves the complete stack fits.
    elevation, a connected graph and its own traffic archive. Require the bounded
    routing and shield builds, safe staging and rollback. Recut even recently cached
    maps, terrain and all overlays. Keep the address registers and use the same
-   Overture release and records in search and on the map.
+   Overture release and records in search and on the map. The
+   [church names](../data-sources/worship-names.md) came after the trial and look up
+   only the current seven countries. Add sources and languages for the other 13, or
+   list their unnamed churches as a known gap.
 3. **Run the probes below on private files and services.** Supply the trial data
    root in `OWM_DATA`, including `bin/pmtiles`. Omit `--twenty` in a checkout
    already configured for twenty. The route checks also exercise Brest to Białystok,

@@ -22,10 +22,10 @@ let loading: Promise<typeof MapLibre> | undefined;
 export function loadGl(): Promise<typeof MapLibre> {
   loading ??= Promise.all([
     import("maplibre-gl"),
-    // MapLibre 6 loads its web worker from a separate file; Vite emits it, and MapLibre is
-    // told where it is (its own URL detection breaks with bundling). Imported here, not
-    // statically: the URL sits in MapLibre's chunk and would pull it into the first load.
-    import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
+    // Vite bundles MapLibre's worker and the traffic decoder into one file. MapLibre's
+    // own URL detection breaks with bundling. Import the URL here so it doesn't pull
+    // MapLibre's chunk into the first load.
+    import("./maplibre-gl-worker.ts?worker&url"),
   ]).then(
     ([m, worker]) => {
       m.setWorkerUrl(worker.default);

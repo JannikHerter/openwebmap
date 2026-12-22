@@ -128,7 +128,8 @@ internal fun WeekHours(hours: String) {
 @Composable
 internal fun PlaceMediaSection(vm: AppViewModel, media: PlaceMedia, name: String, server: String) {
     val context = LocalContext.current
-    if (media.photos.isNotEmpty()) key(server, media.photos) {
+    // The full gallery can arrive while the first photo is still downloading.
+    if (media.photos.isNotEmpty()) key(server, media.photos.first().url) {
         PlacePhotos(media.photos, name) { vm.photo(it, 640, server)?.asImageBitmap() }
     }
     media.description?.let { about ->
@@ -199,7 +200,8 @@ internal fun PlacePhotos(photos: List<PlacePhoto>, name: String, load: suspend (
 @Composable
 private fun PhotoTile(photo: PlacePhoto, name: String, lines: Int, load: suspend (String) -> ImageBitmap?, onClick: () -> Unit) {
     val path = photo.smallUrl ?: photo.url
-    val image by produceState<ImageBitmap?>(null, path) { value = load(path) }
+    // A replacement photo must never show the previous bitmap under its new credit.
+    val image by key(path) { produceState<ImageBitmap?>(null) { value = load(path) } }
     // its credit belongs to the photo (the licences ask for it): author, licence, where it is from
     val credit = listOfNotNull(photo.author?.take(40), photo.license?.take(24), photo.source.take(24).takeIf { it.isNotEmpty() }).joinToString(" · ")
     Column(Modifier.width(180.dp).clickable(role = Role.Button, onClick = onClick)) {

@@ -112,12 +112,20 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   only finds such a route when it ignores the time. The previews warn; navigation never
   switches to one as a "faster way"; if a reroute has no other way, it takes it, says so and
   keeps the warning on the screen. The web app has the same rule for faster ways.
-- **Closures with no way round** (roadworks on the only road into a village): before
-  ignoring the time, the router is asked again with `ignore_closures` (still timed, so the
-  jams count) and the route is marked `passesClosure`. It is handled like the above, with its
+- **Closures with no way round** (roadworks on the only road into a village): when the router
+  finds a way without the time (it ignores live closures then, too), it is asked again with
+  `ignore_closures` (timed, so the jams count). A route it gives is taken before the one
+  without the time, and marked `passesClosure`. It is handled like the above, with its
   own warning ("There is no way round a road closure"). The first answer had no path, so
   the route passes at least one closure. With closures ignored it may also cross one that a
   detour would have avoided (as the try without the time always could).
+- **Places no car gets to** (the Stephansdom in Vienna: the nearest road is a driveway 1.5 m
+  high): without a way even without the time, the router may put the stop on another road
+  within 150 m, not in a tunnel or on a motorway. Only the stops that need it: the others, and
+  one that is just closed now, stay where they are (`Router.unreachableStops`). The route has
+  no note, like any other that ends on the road nearest to a place. A truck's stops are tried
+  on a road nearby first, before the two cases above. The same in the web app, and offline
+  (the phone's router gets the same requests).
 - **Where the web app differs for now:** it does not call a reroute off when the driver is
   back on the route (its routes are loaded by the directions state, not by navigation), so
   its banner keeps the old route's next turn while a new route is on its way; it asks for a
@@ -211,7 +219,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Trip tools** (a card opened by the "Trip tools" chip beside "Options"; the web app's `trip/`, ported to
   `core/trip/`): a round trip of a chosen length from the start (three stops on a circle, a
   new direction each time), a bike or walking trip by junction numbers (fietsknooppunten,
-  Knotenpunkte: the server's `/tiles/junctions-<network>.json`, routed junction to junction and
+  Knotenpunkte, using the same [local or full file](data-sources/map-layers.md) as the web app, routed junction to junction and
   then followed like a track), a fair place to meet for the trip's places (cafés and
   restaurants around the middle, ranked by the longest trip of anyone: the router's
   `sources_to_targets`; numbered on the map as in the list; kept with the places and the mode they
@@ -243,8 +251,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   turn) there is none.
 - **Along the route** (`core/api/AlongRoute.kt`, the web app's `directions/alongRoute.ts`):
   fuel, charging, places to eat or park near the planned route; one picked is added as a stop
-  where it comes on the way. In the car the same search runs during a trip (the route preview
-  has no stops) and adds the next stop without a reroute (`NavigationSession.addStop`).
+  where it comes on the way. Android Auto offers these categories during guidance too.
+  On the phone, while stopped on a drive, tap the magnifying glass beside the map credits
+  and search by name. Up to four places within 6 km of the remaining route show the change
+  in driving time compared with the current ETA, excluding time spent at the new stop.
+  Only **Add stop** switches guidance to that route. Moving or losing GPS closes the search.
 - **Place cards** show what OpenStreetMap has (the kind of place and its cuisine, features such
   as vegan, outdoor seating or card payment from the web app's `place/osmLabels.ts`, opening
   hours with "open now" where they are simple enough to work out, on the place's clock
@@ -253,7 +264,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   one "Add the menu", which sends its link as a note to OpenStreetMap's mappers, as the web
   app's card does). Overnight hours ("Fr 18:00-02:00", also written "18:00-26:00") count as the web app's
   `opening_hours` library counts them (the hours after midnight on the next day; the test
-  compares the two). Complex hours (public holidays, "week 1-26", sunset …) are shown as
+  compares the two). Seasonal ranges such as "Oct-Mar" and "Oct 28-Feb 25" apply to each
+  date separately, including across New Year. "Mo-Su,PH" covers every day. Complex hours
+  (holiday exceptions, "week 1-26", sunset …) are shown as
   written: the web app works them out with the `opening_hours` JavaScript library and its
   holiday calendars, which has no Kotlin port, and a JVM library for it would be a new
   dependency. And what our servers know: departures at stops
@@ -406,8 +419,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   web app's `charging/` and `parking/`): the charging and parking lists add the stations of the
   NL and LU feeds and the car parks with live counts that the search index doesn't have, and
   show "2 of 4 free" or "12 spaces free" under each row; a card asks again every minute
-  (chargers) or two (car parks) while it is on the screen. The lists filter by "open now"
-  (simple hours only, as the card's "open now") and, for charging, by plug and fast charging
+  (chargers) or two (car parks) while it is on the screen. All nearby lists filter by "Open now"
+  or a day and hour in the coming week on the place’s clock. Both require opening hours the
+  app can read. The selected time stays on the phone. If the nearest 50 places have fewer
+  than three matches at that hour, the app also looks for less common kinds nearby, e.g.
+  takeaways among restaurants. Charging stations also filter by plug and fast charging
   (`core/model/ChargerFilters.kt`, the web app's `charging/filters.ts`), and offer "Search this
   area" once the map was moved by hand.
 - **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is
@@ -421,9 +437,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   a share does, its notification says so and has "Stop". A share survives the app being
   closed, and a stop the relay hasn't confirmed is retried (also after a restart) until the
   share would have expired anyway. Watching: a live link shared to the app ("Share" → the app),
-  or opened with it, shows the blue dot and follows it until the map is moved; links of another
-  server than the configured one are not followed (the app talks to its own server only) and
-  say so.
+  or opened with it, shows the blue dot and follows it until the map is moved. While the app is
+  off the screen it asks the relay nothing; back on it, it reads the latest position at once.
+  Links of another server than the configured one are not followed (the app talks to its own
+  server only) and say so.
 - **Exchanging saved places** (`core/text/Exchange.kt`, `Transfer.kt`; the web app's
   `lib/exchange.ts` and `lib/transfer.ts`): Settings → "Your data" saves them as GeoJSON or GPX
   through the system's file picker, imports GeoJSON, GPX and KML files (only names, coordinates
@@ -659,7 +676,7 @@ missing one from Maven Central, Google's mirror first, into the clone's
 
 It doesn't replace the full check: `./gradlew :app:lintDebug :app:testDebugUnitTest
 :app:assembleDebug` stays that (it also builds against Android's classes, runs lint, and the
-tests above). CI's `android` job runs it on every PR; on the shared machine don't queue it
+tests above). CI's `android` job runs it on every PR that changes the app; on the shared machine don't queue it
 yourself (docs/development.md#shared-machine).
 
 The device tests answer the server from recorded files, so they need no stack. Two tests,
@@ -669,9 +686,10 @@ with `live`.
 CI runs them on two emulators that Gradle creates, starts and shuts down itself (managed
 devices in `app/build.gradle.kts`): a small phone on Android 11 and a small tablet
 (960 × 600 dp) on the target Android, with Google APIs images and software rendering. The
-workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`; to
-run it for another change, start it under Actions → Android UI tests. The same works locally,
-and can't reach a connected phone:
+workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
+phone on a pull request, both on main ([why](development.md#ci-runners)). To run both on a
+branch, for a change to a wide layout or outside `apps/android`, start it under Actions →
+Android UI tests. The same works locally, and can't reach a connected phone:
 
 ```bash
 cd apps/android && ./gradlew :app:phoneDebugAndroidTest    # or tabletDebugAndroidTest; ciGroupDebugAndroidTest runs both emulators at once
@@ -1011,6 +1029,13 @@ its two files are deleted. Each build writes what it was cut with beside its fil
 (`<id>.<build>.json`: name and box); the list takes the box from there, and a build without
 that record (of a run cut short) is not published.
 
+After the next geocoder import, small regions use the server's zoom-12 grid to find
+candidate places. Each street is also indexed in the other cells containing its house
+numbers. The cutter still checks the exact coordinates and writes the same format-2
+database. Older indexes and very large areas use the full scan. Map cuts select ranges
+of tile IDs, and the Wikipedia step looks up only the region's keys in the shared cache.
+An area without extra POIs has no POI download.
+
 **A build's files never change.** `<build>` is the time of the build and a random part
 (`20261128T130623Z3f9a1c0b`: no two servers' builds share a name), in the names on the server
 and on the phone; the same server under another address (a domain instead of its IP) still has
@@ -1149,11 +1174,17 @@ that is some 2,500 km; a longer route gets the area of its first part). The serv
 
 - **Wi-Fi or mobile data.** On a connection Android calls unmetered (Wi-Fi), the area is
   downloaded without asking. On mobile data the app asks first and shows the size, which is
-  the map plus the packed routing tiles: about 4.5 MB of map per cell, and near Ulm about
-  18 MB for the main roads' tiles over the cells alone. The app asks once per trip: after
+  the missing map bytes plus the missing **packed** routing tiles. A new area needs about
+  4.5 MB of map per cell, and near Ulm about 18 MB for the main roads' tiles over the cells
+  alone. If a local file disappears or fails its checksum, the app asks again before
+  downloading the extra bytes. The same applies to a different build or server. After
   "Not now" (or "Stop" on a download) it asks again on the next trip, not when the
-  connection comes back. A trip of 600 km is some 46 cells: about 200 MB of map, downloaded
-  without asking on Wi-Fi.
+  connection comes back.
+- **Overlapping trips.** When the new drive extends beyond a recent area, the phone can
+  copy parts of its map and routing tar from that area. It still reserves space for both
+  complete files. The new files stand alone, so deleting either trip leaves the other
+  usable. The phone compares layouts locally. Only the new trip's cells and requests for
+  bytes of its files go to the server.
 - **Used like a region.** An area counts as a downloaded region for the map and the phone's
   routes (`AppContainer.offlineAll`), but it covers only its cells, not its box
   (`OfflineRegion.cells`). So a reroute without a connection works only while the detour
@@ -1259,6 +1290,31 @@ A build's files never change; once the archives are replaced, a download of the 
 ends with 404 and starts over with the new one (as a region's does). Range requests,
 If-Range and HEAD work as for the regions' files. The recipes are made on request (the map's
 reads the basemap's directories, ~20 ms) and the last 16 maps' are kept.
+
+With `?layout=1`, the JSON can also include `layout.map` and `layout.routing`. Each is a
+flat list of triples in file order giving the offset in the build's source, length on
+the wire and length on disk. A map range has the same length twice. A routing tile
+includes its tar header and padding, packed as one or more complete gzip members.
+Offset `-1` marks the map header and directories or the tar end, always downloaded.
+File responses with the same query carry `X-Corridor-Layout`, the SHA-256 hex digest of
+`<cells>.<built>.<kind>:<comma-separated triples>`. This lets the phone reject a range
+whose layout differs from the estimate. Older servers and very fragmented maps omit
+the layout, and the phone downloads the full files as before.
+
+During installation the phone records a CRC32 per part as the bytes pass through
+(`AreaFile.kt`). Its `.parts` file holds the layout and checksums. The entry in
+`areas.json` binds it to the server and file name with SHA-256. For each file the
+phone picks the recent area of the same build with the most matching bytes on the
+wire. It copies at most ten runs of at least 1 MiB each, checking each part as it
+goes. Each gap takes one sequential request, at most eleven per file. A retry checks
+the partial file against the checksums kept in memory and resumes the map at the last
+write and the routing tar at the last verified gzip member or copied tile.
+
+The ranges have a way back. When three tries in a row bring nothing new of an area (a proxy
+that drops the header, a fault in a layout), the app stops asking for its layout and
+downloads both whole files from the start, as from a server without layouts. On mobile data
+it asks again first, with the full size. It keeps to that for the area until it restarts.
+Tries that get farther before the connection breaks don't count, nor does a lost Wi-Fi.
 
 ## Not in the app yet
 

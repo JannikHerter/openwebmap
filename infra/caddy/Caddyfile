@@ -202,6 +202,13 @@ http://:8080 {$OWM_SITE} {
 			not path_regexp ^/offline/corridor/[^/]+\.json$
 		}
 		header @tiles Cache-Control "public, max-age=86400"
+		# a junction cell that isn't there (yet): the apps load the full file instead, and should
+		# notice soon after a data build adds the cells, not a day later
+		@missingCell {
+			path /junctions/*
+			not file
+		}
+		header @missingCell Cache-Control "public, max-age=300"
 		# the area around a route, for the Android app: assembled by the places service from the
 		# archives the regions are cut from (apps/places/src/offline-corridor.ts)
 		@corridor path /offline/corridor/*
