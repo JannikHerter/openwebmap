@@ -1,6 +1,8 @@
 package org.openwebmap.app
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -107,6 +109,32 @@ class FirstBikeTest : ViewModelTestBase() {
         openBike() // a second tap on the active tab is a retry
         assertEquals(1, rides().size)
         assertEquals(opened, vm.ui.value.routes)
+    }
+
+    @Test
+    fun `late road names of the kept ride stay out of the ride that replaced it`() {
+        drive()
+        val held = CompletableDeferred<Unit>()
+        var answered = 0
+        http.on(labels) {
+            // A reply that is already being read arrives even though its search was cancelled.
+            withContext(NonCancellable) { held.await() }
+            answered++
+            ok("""{"edges":[{"names":["B 42"],"length":2.0}]}""")
+        }
+        openBike()
+        assertTrue(rides().isEmpty())
+        val asked = http.to(labels).size
+        assertEquals(3, asked)
+        http.on(labels) { ok("""{"edges":[{"names":["B 8"],"length":2.0}]}""") }
+        openBike()
+        assertEquals(1, rides().size)
+        val shown = vm.ui.value.routes
+        assertEquals(listOf("B8"), shown.first().via)
+        held.complete(Unit)
+        idle()
+        assertEquals(asked, answered)
+        assertEquals(shown, vm.ui.value.routes)
     }
 
     @Test

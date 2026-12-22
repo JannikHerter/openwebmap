@@ -129,6 +129,11 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <service
+            android:name=".offline.RegionUpdateJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- a region's download, while it runs (offline/OfflineDownloadService) -->
         <service
             android:name=".offline.OfflineDownloadService"

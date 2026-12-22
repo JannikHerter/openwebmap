@@ -1264,7 +1264,21 @@ or setting changes during a download, the app stops a transfer that is no longer
 Tap Download again to resume. The list of regions and the separate consent rules for areas
 around routes are unchanged.
 
-A download goes on with the app in the background: `offline/OfflineDownloadService`, a
+**Keep regions up to date** is off by default. Consent applies to this device and server.
+Changing servers turns it off. With at least one installed region and offline mode off,
+`offline/RegionUpdateJob` schedules a daily check that survives reboot. Android picks the time
+while charging with unmetered connectivity and sufficient storage. The app compares the public
+catalog locally, without recording usage or sending a list of installed regions. Only the
+selected server receives the requests for updated files. Temporary areas around routes are
+excluded, and so are [selected areas](#selected-areas): they are in no catalog, so a check
+would send their cells to the server every day. Updates run one at a time, leaving 200 MiB
+free without asking Android to clear caches. Only an update with room for it asks for the
+layout of its new build, so regions updated in one check share data as above. “Wi-Fi only”
+holds for these updates too, but a blocked or stopped check says nothing and waits for the
+next one. A rollback or a build that would remove search or extra POIs needs a manual update.
+Interrupted transfers can resume on the next check or by hand.
+
+A manual download goes on with the app in the background: `offline/OfflineDownloadService`, a
 foreground service of type `dataSync`, runs while it does (started by the tap on the app's
 screen; without it Android freezes the process soon after the app leaves the screen). Its
 notification shows the progress and a "Stop"; when the download arrives or fails, a
@@ -1289,7 +1303,26 @@ its length and turns, a stretch's time, a route's edges or a router's error code
 first for a minute for that kind of request of that server (`RoutingHttp`; another server set
 is asked at once; a failed lookup of a route's road
 names does not send routes to the phone). What the phone has no way for during that minute is
-still asked of the server. A route the phone computed by car says so on the directions panel and in the car's route preview
+still asked of the server.
+
+For a route the phone computed, the preview looks up the road names of each alternative
+on the same downloaded graph first. This saves a second 5 s wait in a dead zone before
+Android Auto can offer Start with the completed list. If the file is gone or the match
+gives no usable names, the app still tries the server when online and can fall back to
+another region covering the line. A complete match on unnamed roads respects the same
+one-minute pause after a failed request. A walk's check for busy roads without a sidewalk
+asks that graph first too: it runs before the first route is shown, and the walk's road
+names come from its answer.
+
+Road names and posted speed limits use the same endpoint. For the first car route, the
+preview keeps its usual server request running alongside the phone lookup while the
+driver chooses. A usable phone match can fill the list immediately. If the server times
+out before Start, navigation knows to look up limits on the phone for the next minute.
+Closing the preview cancels a pending request. A route failure alone says nothing about
+the speed-limit endpoint, so it can still supply fresh limits. Server routes, live
+traffic and lane guidance keep their usual behavior.
+
+A route the phone computed by car says so on the directions panel and in the car's route preview
 ("without live traffic and closures", `Route.onPhone`; by bike and on foot, where live
 traffic plays no part, nothing is said), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never
@@ -1336,6 +1369,15 @@ keeps running, and there is no second one. The server's article replaces the cop
 answer without an article takes it away. A first photo, an answer that lacks a source
 (`incomplete`) or a failed request leaves it there. Text that was there first stays above photos
 that come later.
+
+On the phone, if a typed search still has no rows 250 ms after the request starts,
+the app also checks downloaded regions (`RegionSuggestions`). Where the server's last answer
+took longer than 125 ms, it waits twice that time instead, at most a second: its rows are
+about to come. It labels these suggestions while the online search continues. Only direct
+name or address matches at the top of the regional results qualify. Short queries (under five
+characters) and plus codes wait for the full answer. While the user types on, the suggestions
+that still fit stay. The normal search replaces them as a unit once the user lifts their finger.
+Its deadlines, the one-minute fallback and which results can be reused stay the same.
 
 The phone's search is a port of the geocoder's (`apps/geocoder/src/search.rs`): a ranking
 change there is ported to `core/offline/search`. To compare the two on a region, serve the

@@ -44,6 +44,8 @@ import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
 import org.openwebmap.app.core.api.isSlowSearch
+import org.openwebmap.app.core.api.Geocoder
+import org.openwebmap.app.core.api.RegionSuggestions
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.imageryNote
 import org.openwebmap.app.core.api.AlongPlace
@@ -1467,11 +1469,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- search -------------------------------------------------------------------------------
 
+    internal val regionSuggestions = RegionSuggestions(viewModelScope, android.os.SystemClock::elapsedRealtime, c.offlineSearch::available) { key ->
+        val ui = _ui.value
+        ui.panel == Panel.SEARCH && ui.query == key.text && ui.searchLoad == Load.LOADING && ui.results.isEmpty() &&
+            key.server == c.settings.serverUrl && key.language == c.strings.language
+    }
+
+    private suspend fun findSuggestions(request: SuggestionKey, byName: Boolean, find: suspend (Geocoder) -> Found): Found {
+        suspend fun ask(geocoder: Geocoder) = c.computeForServer(request.server) { find(geocoder) }
+        // A short plus code needs the right town to compute the pin. Wait for the full answer.
+        val early = byName && !c.searchHttp.answersOnPhone() && _ui.value.results.isEmpty()
+        return regionSuggestions.find(request, phone = if (early) ({ ask(c.phoneGeocoder) }) else null, normal = { ask(c.geocoder) })
+    }
+
     private fun closeSearch() {
         searchJob?.cancel()
         // A new intent can ask for the same destination in a different mode.
         navigationSearchJob?.cancel()
         suggestions.cancel()
+        regionSuggestions.clear()
         suggestions = phoneSuggestions()
     }
 
@@ -1484,6 +1500,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         online = { !c.offlineActive && !c.searchHttp.answersOnPhone() },
         preview = { request -> c.computeForServer(request.server) { c.geocoder.preview(request) } },
         loading = { places ->
+            if (places.isNotEmpty()) regionSuggestions.clear()
             _ui.update { it.copy(results = places, resultsFromPhone = false, searchLoad = Load.LOADING) }
         },
     )
@@ -1524,6 +1541,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun search(text: String, submit: Boolean) {
         val query = text.take(200)
         _ui.update { it.copy(query = query) }
+        regionSuggestions.typed(query)
         searchJob?.cancel()
         if (query.isBlank()) {
             suggestions.cancel()
@@ -1556,11 +1574,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // ("Café am Markt", "pizza in Köln") as typed: it may be a name. A chain ("IKEA"): its
                 // nearest stores first (the "all locations" list is the web's so far); a short plus
                 // code's town is a place, not a chain
-                val found = c.computeForServer(request.server) {
+                val found = findSuggestions(request, byName = town == null) { geocoder ->
                     val parsed = parseQuery(query)
                     val text = town ?: if (parsed.intent?.location != null) query else parsed.searchText
                     c.ensureServer(request.server)
-                    c.geocoder.find(text, request.center, request.zoom, brands = town == null)
+                    geocoder.find(text, request.center, request.zoom, brands = town == null)
                 }
                 if (plus == null || town == null) found else {
                     val places = listOfNotNull(firstSettlement(found.places)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { plusCodePlace(plus.code, it, t) } })
@@ -1568,6 +1586,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             },
             done = { found ->
+                regionSuggestions.clear()
                 _ui.update { it.copy(results = found.places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
             },
             failed = {
@@ -3467,6 +3486,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             c.offline.installed.collect {
+                regionSuggestions.regionsChanged()
                 modeComparison = null
                 refreshOffline()
                 refreshOffer()
@@ -3775,6 +3795,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setOfflineMode(on: Boolean) = c.settings.update { it.copy(offline = on) }
     fun setRegionWifiOnly(on: Boolean) = c.settings.update { it.copy(regionWifiOnly = on) }
+
+    fun setRegionUpdates(on: Boolean) = c.settings.update { it.copy(autoUpdateRegions = on) }
 
     /**
      * Downloads a region: the build the server has now, whatever the list on the screen says
@@ -4288,7 +4310,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val bike = if (mode == TravelMode.BIKE) comparison?.takeBike(requestedAt) else null
                 lateinit var bounds: BBox
                 val preview = c.computeForServer(server) {
-                    c.router.preview(waypoints, mode, options, planned, findMore = { primary ->
+                    c.router.preview(waypoints, mode, options, planned, previewScope = this@launch, findMore = { primary ->
                         c.ensureServer(server)
                         nav.value == null && _ui.value.routes.firstOrNull()?.shape === primary.shape
                     }, awaitShown = ::awaitDrawn, onProgress = { choices ->

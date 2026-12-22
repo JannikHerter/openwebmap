@@ -2094,6 +2094,25 @@ details[open] > summary:not(.plain)::after {
 
 /* --- map controls & markers ------------------------------------------------- */
 
+/* Fade distant detail into the horizon. Keep map markers and controls above the haze. */
+.maplibregl-marker {
+  z-index: 1;
+}
+
+.map .maplibregl-canvas-container::after {
+  content: "";
+  opacity: var(--haze, 0);
+  position: absolute;
+  inset: 0 0 auto;
+  height: 32%;
+  background: linear-gradient(#99cef4, #e1eff8ed 25%, #f1f8fc80 58%, transparent);
+  pointer-events: none;
+}
+
+[data-theme="dark"] .map .maplibregl-canvas-container::after {
+  background: linear-gradient(#101c36, #294464ed 25%, #29446470 58%, transparent);
+}
+
 .map-controls {
   position: absolute;
   z-index: 1;
