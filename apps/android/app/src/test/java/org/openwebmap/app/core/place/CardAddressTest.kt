@@ -41,6 +41,30 @@ class CardAddressTest {
     private val wikidata = CardSource("Wikidata", "https://www.wikidata.org/wiki/Q1")
 
     @Test
+    fun `pronunciation uses the local name and actual address without reading the nearest street or source`() {
+        assertEquals(Pronunciation(java.util.Locale.forLanguageTag("nl-NL"), "Rijksmuseum", null), pronunciation(rijksmuseum, null))
+        assertEquals(
+            "Museumstraat 1",
+            pronunciation(rijksmuseum, contact("Museumstraat 1", "1071XX"))?.address,
+        )
+        val translated = curry36.copy(name = "Translated title", localName = "Curry 36")
+        assertEquals(
+            Pronunciation(java.util.Locale.GERMANY, "Curry 36", "Mehringdamm 36"),
+            pronunciation(translated, contact("Mehringdamm 37")),
+        )
+        val cathedral = translated.copy(addr = PlaceAddr("Domkloster", "4", "50667", "Cologne"))
+        assertEquals("Domkloster 4", pronunciation(cathedral, null)?.address)
+    }
+
+    @Test
+    fun `pronunciation skips pins and countries without a clear supported language`() {
+        assertNull(pronunciation(rijksmuseum.copy(isPin = true), null))
+        for (country in listOf(null, "be", "ch", "lu", "xx")) {
+            assertNull(pronunciation(rijksmuseum.copy(country = country), null))
+        }
+    }
+
+    @Test
     fun `says near the street when the place has no house number`() {
         assertEquals("near Paulus Potterstraat, 1071 CZ Amsterdam, Netherlands", rijksmuseum.address)
         assertEquals("Mehringdamm 36, 10961 Berlin, Germany", curry36.address)

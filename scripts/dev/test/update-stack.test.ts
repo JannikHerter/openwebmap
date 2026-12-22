@@ -168,7 +168,6 @@ function run(env: Record<string, string> = {}): Promise<{ code: number; out: str
           // heavy-lock.sh runs the switch at once; its slots are this test's own
           OWM_HEAVY_LOCKED: "1",
           OWM_HEAVY_DIR: join(tmp, "heavy"),
-          OWM_UPDATE_STACK_WAIT: "3",
           OWM_STACK_SIZE: "",
           ...env,
         },
@@ -346,7 +345,8 @@ describe("update-stack.sh", () => {
 
   it("goes back to what ran before when the new version doesn't answer", async () => {
     writeFileSync(join(tmp, "stub/new-broken"), "");
-    const r = await run();
+    // the one test that waits for a stack that never answers
+    const r = await run({ OWM_UPDATE_STACK_WAIT: "3" });
     expect(r.code).toBe(2);
     expect(r.out).toContain("going back to what ran before");
     expect(r.out).toContain("rolled back");
