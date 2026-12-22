@@ -1,4 +1,5 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   copyFileSync,
   existsSync,
@@ -31,18 +32,14 @@ const gradle = (cases: string, status = 0) =>
     exit ${status}`,
   );
 
+const env = () => ({ ...process.env, ANDROID_HOME: root, OWM_HEAVY_LOCKED: "1", CI: "" });
+
 const run = (...args: string[]) =>
   spawnSync("bash", [script, ...args], {
     cwd: root,
     encoding: "utf8",
-    timeout: 30_000,
-    env: {
-      ...process.env,
-      ANDROID_HOME: root,
-      OWM_HEAVY_LOCKED: "1",
-      CI: "",
-      BASH_ENV: join(import.meta.dirname, "fake-clock.sh"),
-    },
+    timeout: 60_000,
+    env: env(),
   });
 
 beforeEach(() => {
@@ -124,7 +121,7 @@ it("never tests on an emulator that another thread started on its port", () => {
   expect(readFileSync(join(root, "gradle"), "utf8")).not.toContain("connected");
 }, 60_000);
 
-it("waits for the download of a missing image, and stops an emulator that ignores it", () => {
+it("waits for the download of a missing image", () => {
   gradle('<testcase name="a" />');
   rmSync(join(root, image), { recursive: true });
   // still downloading when Gradle is done
@@ -133,20 +130,37 @@ it("waits for the download of a missing image, and stops an emulator that ignore
     `until [[ -s "$ANDROID_HOME/gradle" ]]; do sleep 0.05; done
     echo "$*" > "$ANDROID_HOME/installed"`,
   );
-  stub(
-    "emulator/emulator",
-    `trap '' TERM
-    echo "$2" > "$ANDROID_HOME/name"
-    echo "$BASHPID" > "$ANDROID_HOME/started"
-    while :; do sleep 0.1; done`,
-  );
   const result = run("phone");
   expect(result.status, result.stderr).toBe(0);
   expect(readFileSync(join(root, "installed"), "utf8")).toBe(
     "system-images;android-30;google_apis;x86_64\n",
   );
+}, 60_000);
+
+it("leaves no emulator behind, even one that ignores being stopped, however often it is told", async () => {
+  stub(
+    "emulator/emulator",
+    `trap 'echo asked > "$ANDROID_HOME/asked"' TERM
+    echo "$BASHPID" > "$ANDROID_HOME/started"
+    while :; do sleep 0.1; done`,
+  );
+  // both signals come while Gradle builds: the second once the emulator has been asked to stop
+  stub(
+    "apps/android/gradlew",
+    `until [[ -s "$ANDROID_HOME/started" ]]; do sleep 0.05; done
+    kill -TERM "$PPID"
+    (until [[ -s "$ANDROID_HOME/asked" ]]; do sleep 0.05; done; kill -TERM "$PPID") &`,
+  );
+  const child = spawn("bash", [script, "phone"], {
+    cwd: root,
+    stdio: "ignore",
+    env: { ...env(), BASH_ENV: join(import.meta.dirname, "fake-clock.sh") },
+  });
+  const [code] = await once(child, "exit");
+  expect(code).toBe(143);
   const pid = Number(readFileSync(join(root, "started"), "utf8"));
   expect(() => process.kill(pid, 0)).toThrow();
+  expect(existsSync(join(root, "apps/android/app/build/emulator/avd"))).toBe(false);
 }, 60_000);
 
 it("doesn't wait for an emulator that has stopped, or test a device it doesn't know", () => {

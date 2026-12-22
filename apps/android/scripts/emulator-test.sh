@@ -64,7 +64,7 @@ emulator() {
   fi
   # The Pixel 5's buttons and sensors for both. The tablet has the same but for its screen, and
   # the SDK tools on CI's runners don't know it.
-  echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k "$image" -d pixel_5
+  "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k "$image" -d pixel_5 <<<no
   local config="$work/avd/$name.avd/config.ini" setting
   sed -i '/^skin\./d' "$config"
   for setting in hw.lcd.width=$width hw.lcd.height=$height hw.lcd.density=$density \
@@ -87,6 +87,7 @@ emulator=$!
 set +m
 waiter=""
 stop() {
+  trap '' INT TERM # a second Ctrl-C must not leave the emulator running
   [[ -z $waiter ]] || kill "$waiter" 2>/dev/null || true
   kill -- "-$emulator" 2>/dev/null || true
   # one that hangs while it shuts down must not outlive the slot (heavy-lock.sh allows 30 s)
@@ -126,6 +127,7 @@ export ANDROID_SERIAL
 waiter=$!
 # whichever ends first: an emulator that has stopped never boots
 wait -n "$waiter" "$emulator" || not_started
+kill "$waiter" 2>/dev/null || true
 waiter=""
 # and not one that another thread started on this port at the same moment
 [[ "$(adb -s "$ANDROID_SERIAL" emu avd name | tr -d '\r' | head -n 1)" == "$name" ]] || not_started
