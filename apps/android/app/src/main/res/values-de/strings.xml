@@ -341,6 +341,9 @@
     <string name="previousStep">Vorheriger Schritt</string>
     <string name="nextStep">Nächster Schritt</string>
     <string name="stepLength">%1$s weiter</string>
+    <string name="compareDepartures">Abfahrtszeiten vergleichen</string>
+    <string name="departureEstimatesNote">Deine Route steht oben. Nur „Jetzt los“ nutzt verfügbare Live-Verkehrsdaten. Spätere Fahrten können anders verlaufen. Für sie gelten übliche Geschwindigkeiten, ohne Stauprognosen und ohne aktuelle oder geplante Sperrungen.</string>
+    <string name="noDepartureEstimate">Keine Schätzung</string>
     <string name="stopNavigation">Beenden</string>
     <string name="stopNumber">Zwischenstopp %1$s</string>
     <string name="stopReached">Zwischenziel erreicht: %1$s</string>

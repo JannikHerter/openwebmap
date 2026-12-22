@@ -353,6 +353,9 @@
     <string name="previousStep">Previous step</string>
     <string name="nextStep">Next step</string>
     <string name="stepLength">Continue for %1$s</string>
+    <string name="compareDepartures">Compare departure times</string>
+    <string name="departureEstimatesNote">Your route is first. Only “Leave now” uses available live traffic. Later trips may take different roads and use typical speeds, without traffic forecasts or current or planned closures.</string>
+    <string name="noDepartureEstimate">No estimate</string>
     <string name="stopNavigation">End</string>
     <string name="stopNumber">Stop %1$s</string>
     <string name="stopReached">Stop reached: %1$s</string>

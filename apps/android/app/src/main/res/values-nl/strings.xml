@@ -341,6 +341,9 @@
     <string name="previousStep">Vorige stap</string>
     <string name="nextStep">Volgende stap</string>
     <string name="stepLength">Ga %1$s verder</string>
+    <string name="compareDepartures">Vertrektijden vergelijken</string>
+    <string name="departureEstimatesNote">Je route staat bovenaan. Alleen ‘Nu vertrekken’ gebruikt beschikbare live verkeersinformatie. Latere ritten kunnen andere wegen volgen. We rekenen dan met gangbare snelheden, zonder verkeersprognoses en zonder huidige of geplande afsluitingen.</string>
+    <string name="noDepartureEstimate">Geen schatting</string>
     <string name="stopNavigation">Stoppen</string>
     <string name="stopNumber">Tussenstop %1$s</string>
     <string name="stopReached">Tussenstop bereikt: %1$s</string>

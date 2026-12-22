@@ -8,6 +8,7 @@ import {
   costingOptions,
   DEFAULT_ROUTE_OPTIONS,
   distinctVia,
+  fetchDepartureDuration,
   fetchLiveRoute,
   fetchModeDuration,
   fetchPlaceDuration,
@@ -1402,6 +1403,28 @@ describe("fetchRoutes: no path to a stop", () => {
     const [round] = await fetchRoutes(stops, "auto", avoiding, undefined, when);
     expect(round?.plannedAvoided).toBe(1);
     expect(moved).toEqual([{ timed: true, nearby: [1], excluded: true }]);
+  });
+
+  it("compares later departures from and to the same roads nearby, without retrying", async () => {
+    const asked: Asked[] = [];
+    const later = Date.parse("2030-07-12T08:30:00Z");
+    answer((r) => {
+      asked.push(r);
+      return r.nearby.includes(1);
+    });
+    const stops = [suedtiroler, stephansdom];
+    const [route] = await fetchRoutes(stops, "auto", DEFAULT_ROUTE_OPTIONS);
+    expect(route?.nearbyStops).toEqual([1]);
+    asked.length = 0;
+    const { signal } = new AbortController();
+    const time = (nearby?: number[]) =>
+      fetchDepartureDuration(stops, DEFAULT_ROUTE_OPTIONS, later, signal, nearby);
+    expect(await time(route?.nearbyStops)).toBe(recorded.trip.summary.time);
+    await expect(time()).rejects.toThrow("No path");
+    expect(asked).toEqual([
+      { timed: true, nearby: [1] },
+      { timed: true, nearby: [] },
+    ]);
   });
 
   it("looks for alternatives from and to the same roads nearby", async () => {

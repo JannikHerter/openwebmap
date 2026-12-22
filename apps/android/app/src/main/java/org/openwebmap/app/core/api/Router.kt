@@ -786,6 +786,9 @@ private const val MAX_EXCLUDED = 20
 /** A car trip planned ahead: leaving at `atMs`, or arriving by it. */
 data class PlannedTime(val atMs: Long, val arriveBy: Boolean = false)
 
+/** Both of these options would require extra lookups for each departure. */
+fun RouteOptions.canCompareDepartures(): Boolean = !avoidPlanned && routeSpeed(TravelMode.CAR) == null
+
 /** Valhalla reads `date_time` as local time at the start of the route: all of our countries share one zone. */
 internal fun valhallaDateTime(ms: Long): String = VALHALLA_TIME.format(Instant.ofEpochMilli(ms).atZone(GERMANY))
 
@@ -884,6 +887,7 @@ class Router(
         /** Only looked up when somebody taps for it on a place card, who then waits. */
         PLACE_TIME(estimate = true),
         COMPARISON(serverOnly = true, estimate = true),
+        DEPARTURE(serverOnly = true, estimate = true),
         ALTERNATIVE(serverOnly = true, speculative = true),
     }
 
@@ -1032,6 +1036,8 @@ class Router(
             purpose.estimate && res.ok -> validatedRoute(res, summaryOnly)?.decoded
             else -> runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
         } ?: throw RoutingException("routing failed: HTTP ${res.status}")
+        // A different stop or an untimed fallback would answer a different question.
+        if (purpose == Purpose.DEPARTURE && data.error_code == 442) throw RoutingException("no path at departure", noRoute = true)
         if (data.error_code == 442 && mode == TravelMode.CAR) {
             suspend fun again(withTime: Boolean, stops: List<Int> = nearby, closures: Boolean = throughClosures, retry: Boolean = false) = try {
                 request(
@@ -1581,6 +1587,21 @@ class Router(
     }
 
     /**
+     * One summary at a time for Steps. A missing time leaves a gap in the comparison.
+     * `nearby`: the selected route's stops on a road nearby, the later trips' too.
+     */
+    suspend fun laterDepartures(waypoints: List<LngLat>, options: RouteOptions, fromMs: Long, nearby: List<Int> = emptyList()): Map<Long, Double?> {
+        require(options.canCompareDepartures())
+        return listOf(30, 60, 120).associate { minutes ->
+            val at = fromMs + minutes * 60_000L
+            at to routeDetail {
+                request(waypoints, TravelMode.CAR, options, live = false, alternates = 0, purpose = Purpose.DEPARTURE, planned = PlannedTime(at), nearby = nearby)
+                    .takeUnless { it.local }?.trip?.summary?.time
+            }
+        }
+    }
+
+    /**
      * How long the trip takes by car, bike and on foot, for the mode tabs (web: valhalla.ts
      * `fetchModeDurations`): null where a mode has no route (or the router no answer), `skip`
      * (the mode whose routes are asked for anyway) left out. Each request calls [onTime]
@@ -1712,6 +1733,7 @@ class Router(
         picked.mapIndexedTo(found) { i, (_, route) ->
             route.copy(
                 id = "r${listed.size + i}",
+                nearbyStops = best.nearbyStops,
                 departAt = planned?.let { if (it.arriveBy) it.atMs - (route.timeS * 1000).toLong() else it.atMs },
             )
         }

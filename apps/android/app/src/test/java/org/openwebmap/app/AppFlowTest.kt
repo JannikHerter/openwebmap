@@ -40,6 +40,7 @@ import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.formatDistance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.isDisplayed
@@ -820,6 +821,40 @@ open class AppFlowTest : AppTest() {
         pressBack()
         waitForTag("startButton")
         compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom <= 16 } }
+    }
+
+    @Test
+    @RecordedOnly("compares the recorded drive and counts requests to the fake router")
+    fun compareDeparturesOnlyWhenAskedAndReuseTheTimes() {
+        val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        tap("stepsButton")
+        waitForTag("compareDepartures")
+        fun planned() = fakeHttp().routeRequests.count { "\"date_time\":{\"type\":1" in it }
+        assertEquals(0, planned())
+        fun checkTimes() {
+            // The same recorded 402-second drive for every time, including the selected one.
+            val duration = "7 ${app.getString(R.string.minAbbr)}"
+            compose.waitUntil(20_000) { compose.onAllNodesWithText(duration, useUnmergedTree = true).fetchSemanticsNodes().size == 4 }
+            assertEquals(3, planned())
+        }
+        tap("compareDepartures")
+        checkTimes()
+        saveScreen("compare-departures")
+        tap("compareDepartures")
+        tap("compareDepartures")
+        checkTimes()
+        // Nor does a look at a turn on the map ask again.
+        val turn = SemanticsMatcher("previews a turn") {
+            it.config.getOrNull(SemanticsActions.OnClick)?.label == app.getString(R.string.previewStep)
+        }
+        compose.onNodeWithTag("steps").performScrollToNode(turn)
+        compose.onAllNodes(turn).onFirst().performClick()
+        waitForTag("stepPreview")
+        pressBack()
+        waitForTag("steps")
+        compose.onNodeWithTag("steps").performScrollToNode(hasTestTag("compareDepartures"))
+        checkTimes()
     }
 
     @Test

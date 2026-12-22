@@ -244,6 +244,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   closures scheduled then on the route, and "route around planned closures" (the closures the
   router applies then left out of the route, `exclude_locations` in their direction; said when
   there is no way round). The web app's `closuresToAvoid` and `PlannedWorks`.
+- **Compare departure times** in Steps keeps the selected drive first. On request it asks the
+  same server for three route summaries, 30, 60 and 120 minutes after that departure. Only
+  “Leave now” uses available live traffic. Later routes may differ and use typical speeds
+  without congestion forecasts or current or planned closure feeds. If the router cannot
+  find a route at that time, the row says so. This is for
+  online directions without a fixed track, a closure or time restriction warning, a custom
+  motorway speed or planned closure avoidance. The last two would require extra lookups.
 - **Trip tools** (a card opened by the "Trip tools" chip beside "Options"; the web app's `trip/`, ported to
   `core/trip/`): a round trip of a chosen length from the start (three stops on a circle, a
   new direction each time), a bike or walking trip by junction numbers (fietsknooppunten,
