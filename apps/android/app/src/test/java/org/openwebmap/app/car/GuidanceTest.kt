@@ -13,6 +13,7 @@ import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.text.DistanceUnits
 import androidx.car.app.navigation.model.Maneuver as CarManeuver
 
 class GuidanceTest : CarTest() {
@@ -105,6 +106,9 @@ class GuidanceTest : CarTest() {
         assertEquals(Distance.create(2.4, Distance.UNIT_KILOMETERS_P1), carDistance(2449.0))
         assertEquals(Distance.create(31.0, Distance.UNIT_KILOMETERS), carDistance(31_400.0))
         assertEquals(Distance.create(0.0, Distance.UNIT_METERS), carDistance(-5.0))
+        assertEquals(Distance.create(100.0, Distance.UNIT_FEET), carDistance(30.0, DistanceUnits.MILES))
+        assertEquals(Distance.create(1.3, Distance.UNIT_MILES_P1), carDistance(2043.0, DistanceUnits.MILES))
+        assertEquals(Distance.create(108.0, Distance.UNIT_MILES), carDistance(173_100.0, DistanceUnits.MILES))
     }
 
     @Test

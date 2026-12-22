@@ -104,6 +104,6 @@ class TripReporter(private val env: CarEnv) {
         // arrived: navigation has ended for the host, and it takes no trip without one running
         if (state.arrived) return
         sync(navigating = true)
-        manager.updateTrip(carTrip(env.carContext, state, env.container.strings.language))
+        manager.updateTrip(carTrip(env.carContext, state, env.container.strings.language, env.distanceUnits))
     }
 }

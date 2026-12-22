@@ -23,10 +23,11 @@
 #      Each step swaps its result in when done; the old data keeps serving until then.
 #
 # The geocoder import and the Valhalla build together peak at ~18 GB RAM (with Photon's
-# import instead ~25 GB); keep some swap/zram as a safety net (docs/development.md), or run
-# them one after the other with STEPS, e.g. STEPS="tiles search" then STEPS=routing.
+# import instead ~25 GB). UPDATE_SERIAL=1 runs one step at a time when the machine
+# fits each build individually. It keeps all the same inputs, outputs and checks.
 #
 #   scripts/data/update-region.sh                 everything except transit
+#   UPDATE_SERIAL=1 scripts/data/update-region.sh   one step at a time
 #   STEPS="search routing" scripts/data/update-region.sh
 #   STEPS="download tiles terrain overture worship search routing overlays transit" ...   with transit
 #   SWAP=0 scripts/data/update-region.sh          build host (remote-build.sh): leave the
@@ -48,9 +49,10 @@ if [[ -z "${OWM_NO_SLEEP:-}" ]] && command -v systemd-inhibit >/dev/null &&
 fi
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+serial=${UPDATE_SERIAL:-0}
+[[ $serial == 0 || $serial == 1 ]] || { echo "UPDATE_SERIAL must be 0 or 1" >&2; exit 1; }
 LOGS="$ROOT/data/logs"
-mkdir -p "$LOGS"
-rm -f "$LOGS"/.*.result
+mkdir -p "$LOGS" && rm -f "$LOGS"/.*.result || exit 1
 # unset = everything; set (even empty) = only the steps listed
 STEPS="${STEPS-download tiles terrain overture worship search routing overlays venues}"
 STEPS=" ${STEPS} "
@@ -78,8 +80,16 @@ step() { # name, command...
   return $code
 }
 
-# step results from background jobs come back through files
-run_bg() { (step "$@"; echo "${took[$1]} ${status[$1]}" >"$LOGS/.$1.result") & }
+# Use the same result files and final status in both modes. Keep the subshell
+# in serial mode too, so no step inherits another step's changes.
+run_bg() {
+  (step "$@"; echo "${took[$1]} ${status[$1]}" >"$LOGS/.$1.result") &
+  # A full disk can prevent writing the result. Never wait for a missing
+  # file or let the summary silently omit that job.
+  if [[ $serial == 1 ]]; then
+    wait "$!" || { echo "could not record the result of $1" >&2; exit 1; }
+  fi
+}
 
 total=$SECONDS
 if has download; then
@@ -100,11 +110,19 @@ if has download; then
 fi
 # the Overture places OSM lacks, from the fresh extract (~5 min): search and our own tiles
 # take them, so that a place on the map is found too. A failed build (Overture's S3 down, a
-# changed schema) doesn't fail the update: the last places stay, and the summary says STALE
-has overture && run_bg overture "$ROOT/scripts/data/build-overture.sh"
-# names for the places of worship OSM has none for, from the fresh extract (~2 min): like the
-# Overture places, a failed build keeps the last ones
-has worship && run_bg worship "$ROOT/scripts/data/build-worship-names.sh"
+# changed schema) doesn't fail a parallel update: the last places stay, and the summary says
+# STALE. A serial expansion needs the new countries' on the first run and stops.
+extra_input() { # step, script
+  has "$1" || return 0
+  run_bg "$1" "$ROOT/scripts/data/$2"
+  [[ $serial == 1 ]] || return 0
+  local code
+  read -r _ code <"$LOGS/.$1.result"
+  [[ $code == 0 ]] || { echo "$1 failed. Stopping before using its last result." >&2; exit 1; }
+}
+extra_input overture build-overture.sh
+# names for the places of worship OSM has none for, from the fresh extract (~2 min)
+extra_input worship build-worship-names.sh
 # waits_for <step>: until the step (if it runs at all) has ended, well or not
 waits_for() { while has "$1" && [[ ! -f "$LOGS/.$1.result" ]]; do sleep 5; done; }
 # the address registers first (house numbers OSM lacks): one that fails keeps its previous
@@ -149,7 +167,7 @@ if has transit; then
   transit() { "$ROOT/scripts/data/download-transit.sh" && "$ROOT/scripts/data/import-transit.sh" "$1"; }
   if [[ "${SWAP:-1}" == 0 ]]; then transit_target=build; else transit_target=all; fi
   step transit transit "$transit_target"
-  echo "${took[transit]} ${status[transit]}" >"$LOGS/.transit.result"
+  echo "${took[transit]} ${status[transit]}" >"$LOGS/.transit.result" || exit 1
 fi
 
 echo

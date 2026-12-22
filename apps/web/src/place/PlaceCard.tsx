@@ -27,7 +27,7 @@ import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx";
 import { AtThisPlace, usePlacesInside } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
-import { type CardAddress, cardAddress, cardPhones, telUrl } from "./address.ts";
+import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
 import { evaluateOpeningHours, type OpeningInfo } from "./openingHours.ts";
 import {
   cuisineLabel,
@@ -42,12 +42,12 @@ import { PlaceAccessibility } from "./PlaceAccessibility.tsx";
 import { PhotoGallery, usePlaceMedia } from "./PlaceMedia.tsx";
 import { PlaceReviews } from "./PlaceReviews.tsx";
 import { PlaceTime } from "./PlaceTime.tsx";
-import { PoolInfo } from "./PoolInfo.tsx";
+import { Pronunciation } from "./Pronunciation.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
 import { useSaved, withSaved } from "./saved.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
-import { zurichPoolId } from "./zurichPools.ts";
+import { VenueBusyness } from "./VenueBusyness.tsx";
 
 /** "Wikipedia", or "Wikipedia (in German)" for a text in another language than the UI's. */
 function SourceLink({ text }: { text: PlaceDescription }) {
@@ -163,7 +163,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const overture = overtureSource(place);
   // A shared link has no public hours until its OSM lookup finishes.
   const { lookedUp } = useAppState();
-  const pool = place.tags || lookedUp === place.id ? zurichPoolId(place) : undefined;
+  const venue = place.tags || lookedUp === place.id ? place.osm : undefined;
 
   useEffect(() => {
     setOpening(undefined);
@@ -220,6 +220,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
   const address = cardAddress(place, media?.contact);
   const localName = !place.isPin && cardLocalName(place);
   const phones = cardPhones(place, media?.contact);
+  const words = pronunciation(place, media?.contact);
   const reservation = reservationUrl(place);
   const attributes = placeAttributes(tags, !!reservation);
   const email = tags.email ?? tags["contact:email"];
@@ -274,6 +275,7 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
             <PlaceTime key={`${place.id}:${place.lngLat}`} to={place.lngLat} />
           )}
         </div>
+        {words ? <Pronunciation key={place.id} {...words} /> : null}
       </header>
 
       <ScrollRow className="place-actions">
@@ -400,7 +402,13 @@ export function PlaceCard({ place, lookupFailed }: { place: Place; lookupFailed:
       <AirQualityInfo lngLat={place.lngLat} />
       {isChargingStation(place) ? <ChargingInfo place={place} /> : null}
       {isCarPark(place) ? <ParkingInfo place={place} /> : null}
-      {pool ? <PoolInfo key={pool} id={pool} hours={tags.opening_hours} /> : null}
+      {venue ? (
+        <VenueBusyness
+          key={`busyness-${venue.type}${venue.id}`}
+          osm={venue}
+          hours={tags.opening_hours}
+        />
+      ) : null}
       {isFuelStation(place) ? <FuelInfo place={place} /> : null}
       {isAirport(place) ? (
         <AirportTerminals key={`${place.osm?.type}${place.osm?.id}`} place={place} />

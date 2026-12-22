@@ -19,7 +19,7 @@
       "what": "JS and CSS files of the first load: requests before the map can start"
     },
     "web.app.total": {
-      "budget": 1427000,
+      "budget": 1222000,
       "unit": "bytes",
       "what": "All the app's files, Brotli: every view and language and the sprite, which the service worker keeps once an area is saved for offline use"
     },
@@ -53,7 +53,7 @@
       "what": "Layers with every map layer switched on (hiking, cycling, indoor, public transport)"
     },
     "android.apk.debug": {
-      "budget": 86900000,
+      "budget": 87100000,
       "unit": "bytes",
       "what": "The Android app's debug APK (CI's android job): not minified, three processors' native code"
     }

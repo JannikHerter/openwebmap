@@ -34,7 +34,7 @@ function setup(intercept?: (url: string, range: string, response: Response) => R
   const progress = vi.fn();
   const reads: string[] = [];
   vi.stubGlobal("window", { location: { origin: "https://map.test" } });
-  vi.stubGlobal("localStorage", { setItem: publish });
+  vi.stubGlobal("localStorage", { setItem: publish, getItem: () => publish.mock.lastCall?.[1] });
   vi.stubGlobal("caches", {
     open: async () => ({
       add: async () => {},
@@ -57,7 +57,8 @@ function setup(intercept?: (url: string, range: string, response: Response) => R
     });
     return intercept?.(url, range, response) ?? response;
   });
-  const save = () => saveArea("world", world, plan, progress, controller.signal);
+  const save = (update?: Parameters<typeof saveArea>[5]) =>
+    saveArea("world", world, plan, progress, controller.signal, update);
   return { saved, remove, publish, controller, progress, reads, save };
 }
 
@@ -127,6 +128,17 @@ it.each(["etag", "content-range", "length", "status"])(
     expect(publish).not.toHaveBeenCalled();
   },
 );
+
+it("saves an update only from the expected archives and leaves publishing to the updater", async () => {
+  const { save, remove, publish } = setup();
+  const versions = new Map([base, shields].map((url) => [url, `"${url}"`]));
+  await expect(save({ id: "next", versions })).resolves.toMatchObject({ id: "next" });
+  expect(remove).not.toHaveBeenCalled();
+  versions.set(shields, '"newer"');
+  await expect(save({ id: "next", versions })).rejects.toThrow("tile download");
+  expect(remove).toHaveBeenCalledOnce();
+  expect(publish).not.toHaveBeenCalled();
+});
 
 it("stops progress and discards the cache when cancelled during a write", async () => {
   const { save, progress, controller, remove, publish } = setup();

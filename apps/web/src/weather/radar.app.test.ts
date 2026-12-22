@@ -1,0 +1,95 @@
+// @vitest-environment happy-dom
+import type { RadarFramesResponse } from "@openwebmap/shared";
+import { expect, test } from "vitest";
+import { act, button, click, fill, openApp, screen, tick, waitFor } from "../test/app.tsx";
+
+const START = Date.parse("2026-11-24T15:00:00Z");
+const FRAMES = "/api/places/v1/radar/frames";
+
+/** `count` frames a quarter of an hour apart, the fifth (or the last) is now. */
+function radar(count: number): RadarFramesResponse {
+  const now = Math.min(4, count - 1);
+  const frames = Array.from({ length: count }, (_, i) => {
+    const time = new Date(START + (i - now) * 15 * 60_000).toISOString();
+    return { id: time.slice(0, 16).replace(/[-:T]/g, ""), time, forecast: i > now };
+  });
+  return {
+    frames,
+    now: "202611241500",
+    minZoom: 4,
+    maxZoom: 10,
+    bounds: [1.5, 45.5, 18.5, 56],
+  };
+}
+/** The image of a frame, naming the national products it credits: they're drawn in only then. */
+const image = (id: string) =>
+  `http://localhost:5173/api/places/v1/radar/${id}/image?sources=meteoswiss,geosphere`;
+
+test("rain radar shows one DWD image per frame with a time slider", async () => {
+  const app = await openApp("/#map=8/51.0/7.0", { routes: { [FRAMES]: radar(13) } });
+  const source = () => app.map.getSource("owm-radar");
+  const time = () => app.$(".radar-time")?.textContent;
+  await click(button("Map layers"));
+  await click(button("Rain radar"));
+  await waitFor(() => expect(app.map.getLayer("owm-radar")).toBeDefined());
+  expect(source()).toMatchObject({
+    type: "image",
+    url: image("202611241500"),
+    coordinates: [
+      [1.5, 56],
+      [18.5, 56],
+      [18.5, 45.5],
+      [1.5, 45.5],
+    ],
+  });
+  // Switzerland's and Austria's products are drawn into the frames: credited with DWD
+  const credit = document.createElement("div");
+  credit.innerHTML = source().attribution;
+  expect(credit.textContent).toContain(
+    "Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0)",
+  );
+  expect(credit.querySelector("a")?.href).toBe("https://creativecommons.org/licenses/by/4.0/");
+
+  const slider = screen.getByRole<HTMLInputElement>("slider", { name: "Radar time" });
+  expect(time()).toContain("Now");
+  await fill(slider, slider.max);
+  expect(time()).toContain("forecast");
+  await waitFor(() => expect(source().url).toBe(image("202611241700")));
+  await fill(slider, "4");
+  expect(time()).toContain("Now");
+  await waitFor(() => expect(source().url).toBe(image("202611241500")));
+  await click(button("Rain radar"));
+  await waitFor(() => expect(source()).toBeUndefined());
+  expect(app.map.getLayer("owm-radar")).toBeUndefined();
+  expect(screen.queryByRole("slider", { name: "Radar time" })).toBeNull();
+});
+
+test("rain radar asks again for a frame that loaded slowly", async () => {
+  // the server gives the Swiss and Austrian data 6 s, then answers with DWD's image alone and
+  // draws them in afterwards: a slow first answer is asked for again after 15 and 60 s (any
+  // frame in the radar's first minute is too; radar-again.test.ts tells the two rules apart)
+  const app = await openApp("/#map=8/51.0/7.0", {
+    now: START,
+    routes: { [FRAMES]: radar(1) },
+  });
+  let loaded = false;
+  app.map.isSourceLoaded = () => loaded;
+  await click(button("Map layers"));
+  await click(button("Rain radar"));
+  const url = () => app.map.getSource("owm-radar")?.url;
+  const first = image("202611241500");
+  await waitFor(() => expect(url()).toBe(first));
+  // nothing to draw in yet: no second request while the first is on its way
+  await tick(16_000);
+  expect(url()).toBe(first);
+  loaded = true;
+  await act(async () => void app.map.fire("sourcedata", { sourceId: "owm-radar" }));
+  await tick(14_000);
+  expect(url()).toBe(first);
+  await tick(1_500);
+  expect(url()).toBe(`${first}&again=1`);
+  await tick(43_000);
+  expect(url()).toBe(`${first}&again=1`);
+  await tick(2_000);
+  expect(url()).toBe(`${first}&again=2`);
+});

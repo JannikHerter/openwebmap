@@ -77,6 +77,8 @@ internal data class MotisLeg(
     val routeShortName: String? = null,
     val tripShortName: String? = null,
     val displayName: String? = null,
+    /** Second-class forecast for the section leaving the boarding stop. */
+    val secondClassDepartureForecast: String? = null,
     val cancelled: Boolean? = null,
     val intermediateStops: List<MotisPlace>? = null,
     val legGeometry: MotisGeometry = MotisGeometry(),
@@ -149,6 +151,8 @@ data class TransitStop(
     val parentId: String? = null,
 )
 
+enum class SeatForecast { MANY_SEATS, FEW_SEATS, STANDING_ONLY }
+
 data class TransitLeg(
     val kind: LegKind,
     val from: TransitStop,
@@ -190,6 +194,7 @@ data class TransitLeg(
     val stepsUnchecked: Boolean = false,
     /** A station exit near the final walk, in the timetable's language. */
     val nearbyExit: String? = null,
+    val secondClassDepartureForecast: SeatForecast? = null,
 )
 
 data class TransitItinerary(
@@ -425,6 +430,12 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
             textColor = lineTextColor(color, cssColor(leg.routeTextColor)),
             departureDelayMin = if (leg.realTime) delayMin(leg.startTime, leg.scheduledStartTime) else null,
             arrivalDelayMin = if (leg.realTime) delayMin(leg.endTime, leg.scheduledEndTime) else null,
+            secondClassDepartureForecast = if (out.cancelled || out.from.cancelled) null else when (leg.secondClassDepartureForecast) {
+                "manySeatsAvailable" -> SeatForecast.MANY_SEATS
+                "fewSeatsAvailable" -> SeatForecast.FEW_SEATS
+                "standingRoomOnly" -> SeatForecast.STANDING_ONLY
+                else -> null
+            },
         )
     }
     return out

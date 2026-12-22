@@ -4,9 +4,9 @@ import type { Matcher } from "../matcher.ts";
 import { lineLengthM } from "../polyline.ts";
 import { connectedParts, type MatchedEdge, type MatchResult, splitFlow } from "../valhalla.ts";
 import {
-  compactFlow,
   type EdgeSpeed,
   emptySnapshot,
+  flowCompactor,
   mapConcurrent,
   type SourceContext,
   type SourceSnapshot,
@@ -227,6 +227,7 @@ export async function hamburgSnapshot(
   budget = { remaining: MATCH_BUDGET_PER_POLL },
 ): Promise<SourceSnapshot & { matchErrors: number; pending: number }> {
   const snapshot = { ...emptySnapshot(), matchErrors: 0, pending: 0 };
+  const compactFlow = flowCompactor();
   const segments = all.filter(
     (s) => s.state === "fliessend" || now - Date.parse(s.measuredAt) <= MAX_JAM_AGE_MS,
   );

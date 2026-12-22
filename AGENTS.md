@@ -61,6 +61,7 @@ pnpm check              # lint + typecheck + unit tests — run before every com
 pnpm lint / pnpm fix    # Biome (lint + format)
 pnpm typecheck
 pnpm test               # Vitest (all workspaces)
+pnpm exec vitest run --project @openwebmap/web <file>   # web tests, the whole app included (*.app.test.ts)
 pnpm dev:web:agent      # interactive agent work only, closes after 10 idle minutes
 pnpm dev:web            # web app on http://localhost:5173, in a git worktree on its own port
                         # (needs the gateway on :8080)
@@ -86,10 +87,11 @@ pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR that changes it)
 apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ tests without Gradle, queues automatically on a cache miss
+apps/android/maplibre/build.sh [version|source|archive]   # our MapLibre: its release with maplibre/patches (docs/android.md#our-maplibre)
 apps/android/scripts/light-avd.sh                  # prepare the small OWM_Light_API_30 phone for the Device panel
-apps/android/scripts/connected-test.sh <serial>     # its UI tests on one device or emulator
+apps/android/scripts/connected-test.sh <serial>     # its device tests on one device or emulator
 apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head unit for a real phone
-(cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the UI tests on CI's two emulators
+(cd apps/android && ./gradlew :app:ciGroupDebugAndroidTest)   # the device tests on CI's two emulators
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
 scripts/dev/heavy-lock.sh -- <command>   # shared queue, bounded web jobs may overlap (docs/development.md)
@@ -131,6 +133,11 @@ build, update-region) only there: through the links they change what the Docker 
 - Feed parsers are **pure functions** with unit tests against fixtures in
   `apps/traffic/test/fixtures` (real, trimmed samples of the feeds; hand-written in the feed's
   structure when its licence doesn't allow republishing, see the fixtures README).
+- No rules for single places: no OSM ids, Wikidata ids, names, coordinates or URLs of one place
+  in production code or hand-made tables. An example in a task (Berlin Zoo) shows the problem,
+  the solution has to work wherever the data exists. If there is no general data, say so instead
+  of building it (#500, #523). Fine: real places in tests and docs, and a server-side adapter
+  for one publisher's feed that maps the feed's ids.
 - Texts from external feeds are untrusted: never render them as HTML (use `textContent`).
 - Attribution lines that name a licence go through `LicensedText` (web) / `licensed()`
   (Android): CC BY and Datenlizenz Deutschland ask for a link to the licence, and both link the
@@ -152,6 +159,15 @@ Tests run on a shared machine that is often overloaded (load averages of 50–10
 next to other worktrees' runs. A test that depends on how fast the machine is fails there, and
 then every thread pays for reruns and a fix of its own.
 
+- **Web tests go into Vitest, not into a browser.** `openApp()` (`apps/web/src/test/app.tsx`)
+  renders the whole app in a light DOM with a stub map and stubbed services, in ~0.1 s:
+  requests, answers, texts, URL and Back, saved data, focus, GPS, speech, and what the map is
+  given. Write `src/<folder>/<topic>.app.test.ts`. A new test in `apps/web/e2e` (2–10 s of a CI
+  runner, on every run) needs a sentence in the PR on what only a browser can show: layout,
+  what the map draws or a real tap hits, a worker, the service worker, the production build, or a
+  service of ours that no other e2e test asks. Add it to a journey that opens that view already
+  if there is one, and tag it `@desktop` unless the phone's layout is the point
+  (docs/development.md#web-tests).
 - No wall-clock limits (`expect(ms).toBeLessThan(…)`) in unit or e2e tests. To guard against
   slow code, count the work instead: property reads, requests, candidates looked at
   (`apps/web/src/map/basemap/basemap.test.ts`, `apps/transit/test/gbfs-store.test.ts`).
@@ -159,15 +175,21 @@ then every thread pays for reruns and a fix of its own.
 - No fixed sleeps to wait for something (`sleep 2`, `waitForTimeout`, "look again after
   300 ms"). Wait for the thing itself: an element, a log line, `mapIdle()`, or a lock the test
   holds until the code says it is waiting (#259, #262). When a test moves time, use a fake clock
-  (`page.clock`, Vitest's fake timers) and let pending timers run before the jump (#165).
+  (`page.clock`, Vitest's fake timers; `scripts/dev/test/fake-clock.sh` for a bash script that
+  sleeps in a loop) and let pending timers run before the jump (#165).
 - A test that is slow by nature (big fixtures, a generator) sets a generous timeout of its
   own (60 s, like `basemap.test.ts` and the scripts project) instead of Vitest's 5 s default.
 - Web e2e specs import `test` and `expect` from `./fixtures.ts`, never `@playwright/test`:
   the fixture waits until the dev build's lazily loaded code is there (#189).
-- Android UI tests: a keyboard resizes the form under the tap (#351, #377), so `AppFlowTest`
-  runs with one that never opens (`KeyboardRule`) and types with `enterText`. Don't assume a
-  control is on screen: the phone and tablet emulators lay out the sheet differently (#115);
-  tap panel controls with `tap`, which scrolls and opens the sheet first (docs/android.md#writing-a-device-test).
+- Web e2e tests don't draw the map: they ask MapLibre (`queryRenderedFeatures`). Tag one that
+  looks at its pixels (a screenshot, `toDataURL`) `@draws`, and let it check them
+  (docs/development.md#the-map-in-the-e2e-tests).
+- Android UI tests go into `AppFlowTest`, which runs on the JVM at a phone's and a tablet's
+  width (a third of a second per test). Only what needs the drawn map, a real keyboard or
+  Android itself goes into `AppDeviceTest` on the emulator, where a test costs 6 to 10 s
+  (docs/android.md#where-a-ui-test-runs). Type with `enterText`. Don't assume a control is on
+  screen: phone and tablet lay out the sheet differently (#115); tap panel controls with `tap`,
+  which scrolls and opens the sheet first.
 
 ## Verifying changes
 
@@ -176,10 +198,11 @@ then every thread pays for reruns and a fix of its own.
 - Linux worktrees share successful package checks and test bundles. Keep cross-package test
   inputs in `scripts/dev/check.ts` current when adding one. Use `OWM_CACHE=0 pnpm check` to
   diagnose a cache issue. CI and standalone `pnpm test` always run the tests.
-- Web app changes: run only the e2e specs your change touches here
+- Web app changes: `pnpm check` runs the app tests. Run only the e2e specs your change touches here
   (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`).
   The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against
-  openwebmap.org's backend: read its result and its `web-e2e-report` artifact (traces) on
+  openwebmap.org's backend. It runs once the PR has the `ready-to-merge` label (see
+  [Merging](#merging)): read its result and its `web-e2e-report` artifact (traces) on
   your PR. Run the whole suite here only when the change needs a backend that isn't deployed
   yet. CI's `web-perf` job ("Web speed", `web-perf.yml`, advisory) times the PR's build
   against main's on one runner and fails when it is clearly slower. Its summary has the table
@@ -201,11 +224,13 @@ then every thread pays for reruns and a fix of its own.
 - Android app: the three Gradle tasks above are CI's `android` job, on every PR that changes the app.
   Don't queue them on this machine: push to your PR (a draft PR if it isn't ready) and read
   CI's result; use `core-test.sh` for `core/` while you work. Run Gradle here only to debug
-  a failure CI reported, and then only that task or test class. Then the UI tests on a
-  phone-sized and a wide device. Check CI screenshots and the paired debug APKs first.
-  Use the Android UI workflow's `test` input for a class or method (docs/android.md).
-  CI runs them on a managed phone emulator when `apps/android` changes, and on main on a
-  tablet too. For a wide layout run both on your branch before merging
+  a failure CI reported or a UI test you are writing, and then only that task or test class.
+  The UI tests on the JVM are part of that job, at a phone's and a tablet's width; its
+  `android-ui-screens` artifact has the layouts: look there first. The few that need a device
+  (docs/android.md#where-a-ui-test-runs) run on a managed phone emulator when `apps/android`
+  changes, once the PR has the `ready-to-merge` label ([Merging](#merging)), and on main on a
+  tablet too; use the Android UI workflow's `test` input for a class or method. For the map on
+  a wide screen run both on your branch before merging
   (`gh workflow run android-ui.yml --ref <branch>`); on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
@@ -220,6 +245,13 @@ then every thread pays for reruns and a fix of its own.
   prints). Add `?simulate=1` to the URL to simulate driving along a route in navigation mode.
 
 ## Merging
+
+The UI tests (`web-e2e`, `android-ui`) run once per pull request, not on every push. When the
+change is finished and reviewed, set `gh pr edit <n> --add-label ready-to-merge`: the ones for
+the files you changed start, and start again on every later push. **Don't merge before they
+have finished on the last commit**, and explain or fix each failure: they aren't required, so
+GitHub would let you. Before that, run the specs your change touches yourself, and don't set the
+label to get an early look (docs/development.md#ci-runners).
 
 Main requires the `check`, `geocoder`, `android` and `images` jobs of `ci.yml` to pass, not
 an up-to-date branch. If main changed the code your PR builds on since its CI ran,

@@ -91,6 +91,14 @@ What we checked (2026-12), with the texts it rests on:
 
    Then Overture's own doubles (the same name within
    50 m, mostly one place from two of its sources): the surer one stays.
+   The comparison grid widens its longitude cells to cover 200 m even at the
+   most poleward edge of the region. Folding keeps Unicode letters so two
+   neighbouring shops with Cyrillic names and the same number stay distinct.
+   DuckDB stores each candidate and its words once and checks the eight
+   neighbouring cells during the joins. On a 170,000-place fixture this cut
+   the work database after a checkpoint from 46.15 to 24.92 MB. With the
+   same grid and folding on both sides, the two exports and source counts
+   matched byte for byte.
 4. **Out**: `data/overture/places.geojsonl` (points: `kind`, `kind_detail`, `name`, `overture`
    = the source; id = a hash × 10 + 4, which no OSM point of the layer has; not the
    search-only places) and
@@ -106,13 +114,15 @@ draws them, from tier 3's zoom at the earliest (a supermarket only Overture know
 OSM's: 15). Small shops stay at zoom 17.
 
 A failed build (S3 down, a new schema) doesn't fail the update: tiles and search take the
-last places, if any, and `update-region.sh`'s summary says STALE for the step.
+last places, if any, and `update-region.sh`'s summary says STALE for the step. With
+`UPDATE_SERIAL=1` the update stops instead
+([hosting.md](../hosting.md#using-less-disk-during-the-update)).
 
 With `remote-build.sh` the search index is built on the serve host before the build host
 has built this month's places: it takes those of the run before (fetched to
 `data/overture/search/`), so for a month a new place is on the map but not yet found, and a
 click on it opens a card from the map label (name, kind and the source's credit).
-`SEARCH_ON=build` keeps them in step.
+`UPDATE_SERIAL=1` or `SEARCH_ON=build` keeps them in step.
 
 ## Firms and trades
 

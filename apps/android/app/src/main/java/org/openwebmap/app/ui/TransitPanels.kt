@@ -57,12 +57,12 @@ import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.frequencies
 import org.openwebmap.app.core.api.itineraryFare
 import org.openwebmap.app.core.api.LegKind
+import org.openwebmap.app.core.api.SeatForecast
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.TransitStop
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.model.namesOnePlace
-import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import java.text.NumberFormat
 import java.util.Currency
@@ -413,7 +413,7 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
                         LegKind.WALK -> stringResource(R.string.walkFor, duration(leg.durationS))
                         else -> stringResource(R.string.rideLeg, duration(leg.durationS))
                     },
-                    leg.distanceM?.let { formatDistance(it, locale) },
+                    leg.distanceM?.let { displayDistance(it, locale) },
                 ).joinToString(" · "),
             )
             leg.rentalUrl?.let { url ->
@@ -462,6 +462,18 @@ private fun RideLeg(leg: TransitLeg, index: Int) {
         if (leg.stayOn) Text(stringResource(R.string.stayOn), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
         if (leg.cancelled) Text(stringResource(R.string.cancelled), Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
         StopLine(leg.start, leg.from, leg.departureDelayMin, strong = true, vehicle = leg.vehicle)
+        leg.secondClassDepartureForecast?.let { forecast ->
+            val label = when (forecast) {
+                SeatForecast.MANY_SEATS -> R.string.transitManySeats
+                SeatForecast.FEW_SEATS -> R.string.transitFewSeats
+                SeatForecast.STANDING_ONLY -> R.string.transitStandingOnly
+            }
+            Text(
+                stringResource(label),
+                Modifier.padding(start = 64.dp, top = 4.dp).testTag("seatForecast-$index"),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         if (leg.intermediateStops.isNotEmpty()) {
             Text(
                 if (leg.intermediateStops.size == 1) stringResource(R.string.stopsBetweenOne)

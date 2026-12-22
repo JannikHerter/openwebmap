@@ -3,6 +3,7 @@ package org.openwebmap.app.data
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -295,13 +296,15 @@ class DownloadTest {
         slow.start()
         try {
             val transit = OkHttpApi { "http://127.0.0.1:${slow.address.port}" }
-            assertEquals(200, transit.get("/api/transit/v6/plan", emptyList()).status)
+            // both at once, so the test waits 12 s and not 22
+            val plan = async { transit.get("/api/transit/v6/plan", emptyList()).status }
             // … and anything else still gives up
             try {
                 transit.get("/api/search/api", emptyList())
                 fail("expected a timeout")
             } catch (_: ApiException) {
             }
+            assertEquals(200, plan.await())
         } finally {
             slow.stop(0)
         }

@@ -1,0 +1,779 @@
+Vulkan: keep compiled shaders and the pipeline cache on disk
+
+Every process compiled all shaders again, first to SPIR-V and then in the driver, on the render
+thread before the first frame. Both results now stay in the app's code cache directory, which
+Android empties when the app or the system is updated. Files that are damaged or from another
+driver are ignored, and an error with them costs only the time they would have saved. The driver's
+file only counts again once a map was drawn with it, so a driver that crashes on it gets none at the
+next start.
+
+diff --git a/cmake/vulkan.cmake b/cmake/vulkan.cmake
+index a9a6afd..7328765 100644
+--- a/cmake/vulkan.cmake
++++ b/cmake/vulkan.cmake
+@@ -28,6 +28,7 @@ list(APPEND
+         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/renderer_backend.hpp
+         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/render_pass.hpp
+         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/renderable_resource.hpp
++        ${PROJECT_SOURCE_DIR}/include/mln/vulkan/shader_cache.hpp
+         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/texture2d.hpp
+         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/tile_layer_group.hpp
+         ${PROJECT_SOURCE_DIR}/include/mln/vulkan/uniform_buffer.hpp
+@@ -73,6 +74,7 @@ list(APPEND
+         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/renderer_backend.cpp
+         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/render_pass.cpp
+         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/renderable_resource.cpp
++        ${PROJECT_SOURCE_DIR}/src/mln/vulkan/shader_cache.cpp
+         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/texture2d.cpp
+         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/tile_layer_group.cpp
+         ${PROJECT_SOURCE_DIR}/src/mln/vulkan/uniform_buffer.cpp
+diff --git a/include/mln/vulkan/renderer_backend.hpp b/include/mln/vulkan/renderer_backend.hpp
+index 5ab0f17..81491d2 100644
+--- a/include/mln/vulkan/renderer_backend.hpp
++++ b/include/mln/vulkan/renderer_backend.hpp
+@@ -2,6 +2,7 @@
+ 
+ #include <mln/gfx/renderer_backend.hpp>
+ #include <mln/gfx/context.hpp>
++#include <mln/vulkan/shader_cache.hpp>
+ 
+ #define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC 1
+ #define VULKAN_HPP_NO_DEFAULT_DISPATCHER
+@@ -59,6 +60,12 @@ public:
+     int32_t getGraphicsQueueIndex() const { return graphicsQueueIndex; }
+     int32_t getPresentQueueIndex() const { return presentQueueIndex; }
+ 
++    ShaderCache& getShaderCache() { return shaderCache; }
++    const vk::UniquePipelineCache& getPipelineCache() const { return pipelineCache; }
++    /// Writes newly compiled shaders to disk in the background: once no more were added for a while,
++    /// or right away with `now`, when no more frames may follow
++    void saveShaderCache(bool now = false);
++
+     template <typename T>
+         requires vk::isVulkanHandleType<T>::value
+     void setDebugName([[maybe_unused]] const T& object, [[maybe_unused]] const std::string& name) const {
+@@ -97,6 +104,7 @@ protected:
+     virtual void initAllocator();
+     virtual void initSwapchain();
+     virtual void initCommandPool();
++    virtual void initPipelineCache();
+     virtual void initFrameCapture();
+ 
+     void destroyResources();
+@@ -121,6 +129,9 @@ protected:
+     vk::Queue presentQueue;
+ 
+     vk::UniqueCommandPool commandPool;
++
++    ShaderCache shaderCache;
++    vk::UniquePipelineCache pipelineCache;
+     uint32_t maxFrames = 1;
+ 
+     VmaAllocator allocator;
+diff --git a/include/mln/vulkan/shader_cache.hpp b/include/mln/vulkan/shader_cache.hpp
+new file mode 100644
+index 0000000..a53da73
+--- /dev/null
++++ b/include/mln/vulkan/shader_cache.hpp
+@@ -0,0 +1,69 @@
++#pragma once
++
++#include <mln/util/noncopyable.hpp>
++
++#include <cstdint>
++#include <filesystem>
++#include <mutex>
++#include <string>
++#include <string_view>
++#include <unordered_map>
++#include <vector>
++
++namespace mln {
++namespace vulkan {
++
++/// Keeps the compiled shaders (SPIR-V) and the driver's pipeline cache in a directory, so the next
++/// context, also in a later process, doesn't compile them again. Without a directory it does nothing.
++///
++/// Both files are only hints: one that is missing, cut short or from another build or driver is ignored,
++/// and the shaders are compiled as before.
++class ShaderCache : private util::noncopyable {
++public:
++    /// The directory for all renderers created from now on. Call before creating one.
++    static void setDirectory(std::string directory);
++
++    ShaderCache();
++
++    bool isEnabled() const { return !directory.empty(); }
++    /// Something may have been compiled that isn't on disk yet
++    bool isDirty() const { return dirty; }
++
++    static std::uint64_t key(std::string_view preamble, std::string_view source, std::uint32_t stage);
++    const std::vector<std::uint32_t>* getSpirv(std::uint64_t key) const;
++    void putSpirv(std::uint64_t key, const std::vector<std::uint32_t>& spirv);
++
++    /// What the driver kept the last time: the initial data of a `VkPipelineCache`. The file is set aside until
++    /// `snapshot()`, when pipelines were made with it: a driver that crashes on it gets none at the next start.
++    std::vector<std::uint8_t> readPipelineCache() const;
++    /// The size of the part of it that was used
++    void pipelineCacheLoaded(std::size_t size) { pipelineCacheSize = size; }
++
++    /// A pipeline was created: compiled, or found in the pipeline cache
++    void pipelineAdded();
++    /// Once per frame: true when something was added and nothing more for a while
++    bool shouldSave();
++
++    struct Snapshot {
++        std::filesystem::path directory;
++        std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> spirv;
++        std::vector<std::uint8_t> pipelineCache;
++        /// Something to write; otherwise the pipeline cache's file only goes back to its place
++        bool changed;
++        /// Replaces the files. Can run on any thread.
++        void write() const;
++    };
++    /// What to write. The cache isn't dirty afterwards.
++    Snapshot snapshot(std::vector<std::uint8_t> pipelineCache);
++
++private:
++    std::filesystem::path directory;
++    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> spirv;
++    bool dirty{false};
++    bool newSpirv{false};
++    std::size_t pipelineCacheSize{0};
++    std::uint32_t quietFrames{0};
++};
++
++} // namespace vulkan
++} // namespace mln
+diff --git a/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.cpp b/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.cpp
+index 083f992..c7e41b8 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.cpp
++++ b/platform/android/MapLibreAndroid/src/cpp/android_vulkan_renderer_backend.cpp
+@@ -70,6 +70,9 @@ bool AndroidVulkanRendererBackend::createSurface(ANativeWindow* window_) {
+ }
+ 
+ void AndroidVulkanRendererBackend::destroySurface() {
++    // the app may be stopped without another frame
++    saveShaderCache(true);
++
+     window = nullptr;
+     getResource<AndroidVulkanRenderableResource>().destroyResources();
+ }
+diff --git a/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp b/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
+index 262a012..6fc93a9 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
++++ b/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
+@@ -13,6 +13,10 @@
+ #include "android_renderer_backend.hpp"
+ #include "map_renderer_runnable.hpp"
+ 
++#if MLN_RENDER_BACKEND_VULKAN
++#include <mln/vulkan/shader_cache.hpp>
++#endif
++
+ #if MLN_RENDER_BACKEND_OPENGL
+ #include <sys/system_properties.h>
+ 
+@@ -40,13 +44,21 @@ namespace android {
+ MapRenderer::MapRenderer(jni::JNIEnv& _env,
+                          const jni::Object<MapRenderer>& obj,
+                          jni::jfloat pixelRatio_,
+-                         const jni::String& localIdeographFontFamily_)
++                         const jni::String& localIdeographFontFamily_,
++                         [[maybe_unused]] const jni::String& shaderCacheDirectory)
+     : javaPeer(_env, obj),
+       pixelRatio(pixelRatio_),
+       localIdeographFontFamily(localIdeographFontFamily_ ? jni::Make<std::string>(_env, localIdeographFontFamily_)
+                                                          : std::optional<std::string>{}),
+       threadPool(Scheduler::GetBackground(), {}),
+-      mailboxData(this) {}
++      mailboxData(this) {
++    // With OpenGL ES, Android keeps the compiled programs itself
++#if MLN_RENDER_BACKEND_VULKAN
++    if (shaderCacheDirectory) {
++        vulkan::ShaderCache::setDirectory(jni::Make<std::string>(_env, shaderCacheDirectory));
++    }
++#endif
++}
+ 
+ MapRenderer::MailboxData::MailboxData(Scheduler* scheduler_)
+     : scheduler(scheduler_) {
+@@ -391,7 +403,8 @@ void MapRenderer::registerNative(jni::JNIEnv& env) {
+         env,
+         javaClass,
+         "nativePtr",
+-        jni::MakePeer<MapRenderer, const jni::Object<MapRenderer>&, jni::jfloat, const jni::String&>,
++        jni::
++            MakePeer<MapRenderer, const jni::Object<MapRenderer>&, jni::jfloat, const jni::String&, const jni::String&>,
+         "nativeInitialize",
+         "finalize",
+         METHOD(&MapRenderer::render, "nativeRender"),
+diff --git a/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp b/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
+index 9c0b7af..94c78e6 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
++++ b/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
+@@ -51,7 +51,8 @@ public:
+     MapRenderer(jni::JNIEnv& _env,
+                 const jni::Object<MapRenderer>&,
+                 jni::jfloat pixelRatio,
+-                const jni::String& localIdeographFontFamily);
++                const jni::String& localIdeographFontFamily,
++                const jni::String& shaderCacheDirectory);
+ 
+     ~MapRenderer() override;
+ 
+diff --git a/platform/android/MapLibreAndroid/src/main/java/org/maplibre/android/maps/renderer/MapRenderer.java b/platform/android/MapLibreAndroid/src/main/java/org/maplibre/android/maps/renderer/MapRenderer.java
+index 24ca1af..2fddd19 100644
+--- a/platform/android/MapLibreAndroid/src/main/java/org/maplibre/android/maps/renderer/MapRenderer.java
++++ b/platform/android/MapLibreAndroid/src/main/java/org/maplibre/android/maps/renderer/MapRenderer.java
+@@ -14,6 +14,8 @@ import org.maplibre.android.log.Logger;
+ import org.maplibre.android.maps.MapLibreMap;
+ import org.maplibre.android.maps.MapLibreMapOptions;
+ 
++import java.io.File;
++
+ /**
+  * The {@link MapRenderer} encapsulates the render thread.
+  * <p>
+@@ -74,8 +76,11 @@ public abstract class MapRenderer implements MapRendererScheduler {
+   public MapRenderer(@NonNull Context context, String localIdeographFontFamily) {
+     float pixelRatio = context.getResources().getDisplayMetrics().density;
+ 
++    // Android empties this directory when the app or the system is updated
++    File shaderCache = new File(context.getCodeCacheDir(), "maplibre-shaders");
++
+     // Initialize native peer
+-    nativeInitialize(this, pixelRatio, localIdeographFontFamily);
++    nativeInitialize(this, pixelRatio, localIdeographFontFamily, shaderCache.getAbsolutePath());
+   }
+ 
+   public abstract View getView();
+@@ -164,7 +169,8 @@ public abstract class MapRenderer implements MapRendererScheduler {
+ 
+   private native void nativeInitialize(MapRenderer self,
+                                        float pixelRatio,
+-                                       String localIdeographFontFamily);
++                                       String localIdeographFontFamily,
++                                       String shaderCacheDirectory);
+ 
+   @CallSuper
+   @Override
+diff --git a/src/mln/shaders/vulkan/shader_program.cpp b/src/mln/shaders/vulkan/shader_program.cpp
+index d14aa95..5967b04 100644
+--- a/src/mln/shaders/vulkan/shader_program.cpp
++++ b/src/mln/shaders/vulkan/shader_program.cpp
+@@ -61,6 +61,12 @@ ShaderProgram::ShaderProgram(shaders::BuiltIn shaderID,
+         glslang::TShader glslShader(language);
+ 
+         const auto preamble = defineStr + "\n" + prelude;
++        auto& cache = backend.getShaderCache();
++        const auto cacheKey = ShaderCache::key(preamble, data, static_cast<std::uint32_t>(language));
++        if (const auto* cached = cache.getSpirv(cacheKey)) {
++            return *cached;
++        }
++
+         const std::string shaderStr = std::string("#version ") + std::to_string(defaultVersion) + "\n" + data.data();
+         const char* shaderData = shaderStr.data();
+         const int shaderDataSize = static_cast<int>(shaderStr.size());
+@@ -102,6 +108,7 @@ ShaderProgram::ShaderProgram(shaders::BuiltIn shaderID,
+ 
+         std::vector<uint32_t> spirv;
+         glslang::GlslangToSpv(*intermediate, spirv, &options);
++        cache.putSpirv(cacheKey, spirv);
+ 
+         return spirv;
+     };
+@@ -236,7 +243,10 @@ const vk::UniquePipeline& ShaderProgram::getPipeline(const PipelineInfo& pipelin
+                                         .setLayout(pipelineLayout.get())
+                                         .setRenderPass(pipelineInfo.renderPass);
+ 
+-    pipeline = std::move(device->createGraphicsPipelineUnique(nullptr, pipelineCreateInfo, nullptr, dispatcher).value);
++    pipeline = std::move(
++        device->createGraphicsPipelineUnique(backend.getPipelineCache().get(), pipelineCreateInfo, nullptr, dispatcher)
++            .value);
++    backend.getShaderCache().pipelineAdded();
+     backend.setDebugName(pipeline.get(), shaderName + "_pipeline");
+ 
+     return pipeline;
+diff --git a/src/mln/vulkan/context.cpp b/src/mln/vulkan/context.cpp
+index 15b416c..211e100 100644
+--- a/src/mln/vulkan/context.cpp
++++ b/src/mln/vulkan/context.cpp
+@@ -383,7 +383,9 @@ void Context::beginFrame() {
+     backend.getThreadPool().runRenderJobs();
+ }
+ 
+-void Context::endFrame() {}
++void Context::endFrame() {
++    backend.saveShaderCache();
++}
+ 
+ void Context::submitFrame() {
+     MLN_TRACE_FUNC();
+diff --git a/src/mln/vulkan/renderer_backend.cpp b/src/mln/vulkan/renderer_backend.cpp
+index 53221f7..d3d9062 100644
+--- a/src/mln/vulkan/renderer_backend.cpp
++++ b/src/mln/vulkan/renderer_backend.cpp
+@@ -398,6 +398,7 @@ void RendererBackend::init() {
+     initAllocator();
+     initSwapchain();
+     initCommandPool();
++    initPipelineCache();
+ }
+ 
+ void RendererBackend::initInstance() {
+@@ -637,8 +638,49 @@ void RendererBackend::initCommandPool() {
+     commandPool = device->createCommandPoolUnique(createInfo, nullptr, dispatcher);
+ }
+ 
++void RendererBackend::initPipelineCache() {
++    // What another driver (after a system update) or GPU kept isn't valid here. Drivers have to reject it
++    // themselves, but not all of them do that well.
++    auto data = shaderCache.readPipelineCache();
++    VkPipelineCacheHeaderVersionOne header{};
++    if (data.size() > sizeof(header)) {
++        std::memcpy(&header, data.data(), sizeof(header));
++    }
++    if (header.headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE ||
++        header.vendorID != physicalDeviceProperties.vendorID || header.deviceID != physicalDeviceProperties.deviceID ||
++        std::memcmp(header.pipelineCacheUUID, physicalDeviceProperties.pipelineCacheUUID, VK_UUID_SIZE) != 0) {
++        data.clear();
++    }
++
++    const auto create = [&] {
++        const auto info = vk::PipelineCacheCreateInfo().setInitialDataSize(data.size()).setPInitialData(data.data());
++        pipelineCache = device->createPipelineCacheUnique(info, nullptr, dispatcher);
++    };
++    try {
++        create();
++    } catch (const vk::Error&) {
++        // only a hint: start with an empty one
++        data.clear();
++        create();
++    }
++    shaderCache.pipelineCacheLoaded(data.size());
++}
++
++void RendererBackend::saveShaderCache(bool now) {
++    if (!pipelineCache || !(now ? shaderCache.isDirty() : shaderCache.shouldSave())) return;
++
++    std::vector<std::uint8_t> data;
++    try {
++        data = device->getPipelineCacheData(pipelineCache.get(), dispatcher);
++    } catch (const vk::Error& error) {
++        Log::Warning(Event::Shader, std::string("Could not read the pipeline cache: ") + error.what());
++    }
++    Scheduler::GetBackground()->schedule([snapshot = shaderCache.snapshot(std::move(data))] { snapshot.write(); });
++}
++
+ void RendererBackend::destroyResources() {
+     if (device) {
++        saveShaderCache(true);
+         try {
+             device->waitIdle(dispatcher);
+         } catch (const vk::DeviceLostError& error) {
+@@ -650,6 +692,7 @@ void RendererBackend::destroyResources() {
+     getThreadPool().runRenderJobs(true /* closeQueue */);
+ 
+     context.reset();
++    pipelineCache.reset();
+     commandPool.reset();
+ 
+     vmaDestroyAllocator(allocator);
+diff --git a/src/mln/vulkan/shader_cache.cpp b/src/mln/vulkan/shader_cache.cpp
+new file mode 100644
+index 0000000..fd18bf8
+--- /dev/null
++++ b/src/mln/vulkan/shader_cache.cpp
+@@ -0,0 +1,211 @@
++#include <mln/vulkan/shader_cache.hpp>
++
++#include <mln/util/logging.hpp>
++
++#include <glslang/Public/ShaderLang.h>
++
++#include <cstring>
++#include <fstream>
++#include <system_error>
++#include <utility>
++
++namespace mln {
++namespace vulkan {
++
++namespace {
++
++std::mutex directoryMutex;
++std::string sharedDirectory;
++
++// one writer at a time: two maps can save at the same moment
++std::mutex writeMutex;
++
++constexpr std::uint32_t spirvMagic = 0x4d4c5356; // "MLSV"
++constexpr std::uint32_t formatVersion = 1;
++// Half a second at 60 Hz. Shaders are compiled in bursts, when a layer type or state is first drawn.
++constexpr std::uint32_t quietFramesBeforeSaving = 30;
++constexpr std::uint32_t maxSpirvWords = 1 << 20;
++constexpr std::uintmax_t maxFileSize = 32 * 1024 * 1024;
++
++constexpr std::uint64_t fnv(std::uint64_t hash, std::string_view data) {
++    for (const char c : data) {
++        hash = (hash ^ static_cast<std::uint8_t>(c)) * 1099511628211ull;
++    }
++    return hash;
++}
++
++std::vector<std::uint8_t> readFile(const std::filesystem::path& path) {
++    std::error_code error;
++    const auto size = std::filesystem::file_size(path, error);
++    if (error || size == 0 || size > maxFileSize) return {};
++    std::vector<std::uint8_t> data(static_cast<std::size_t>(size));
++    std::ifstream file(path, std::ios::binary);
++    if (!file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()))) return {};
++    return data;
++}
++
++// Written next to the target and renamed, so a reader never sees half a file
++bool writeFile(const std::filesystem::path& path, const std::vector<std::uint8_t>& data) {
++    auto temporary = path;
++    temporary += ".tmp";
++    std::error_code error;
++    {
++        std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
++        file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
++        if (!file.flush()) error = std::make_error_code(std::errc::io_error);
++    }
++    if (!error) std::filesystem::rename(temporary, path, error);
++    if (!error) return true;
++    std::filesystem::remove(temporary, error);
++    return false;
++}
++
++// Guards against files damaged on disk: a driver isn't required to survive a damaged blob
++std::uint64_t checksum(const std::uint8_t* data, std::size_t size) {
++    return fnv(14695981039346656037ull, {reinterpret_cast<const char*>(data), size});
++}
++
++void append(std::vector<std::uint8_t>& out, const void* data, std::size_t size) {
++    const auto* bytes = static_cast<const std::uint8_t*>(data);
++    out.insert(out.end(), bytes, bytes + size);
++}
++
++void seal(std::vector<std::uint8_t>& out) {
++    const auto sum = checksum(out.data(), out.size());
++    append(out, &sum, sizeof(sum));
++}
++
++// Removes the checksum at the end; empty when it's wrong
++std::vector<std::uint8_t> unseal(std::vector<std::uint8_t> data) {
++    std::uint64_t sum = 0;
++    if (data.size() <= sizeof(sum)) return {};
++    std::memcpy(&sum, data.data() + data.size() - sizeof(sum), sizeof(sum));
++    data.resize(data.size() - sizeof(sum));
++    if (checksum(data.data(), data.size()) != sum) return {};
++    return data;
++}
++
++} // namespace
++
++void ShaderCache::setDirectory(std::string directory) {
++    std::scoped_lock lock(directoryMutex);
++    sharedDirectory = std::move(directory);
++}
++
++ShaderCache::ShaderCache() {
++    {
++        std::scoped_lock lock(directoryMutex);
++        directory = sharedDirectory;
++    }
++    if (!isEnabled()) return;
++
++    const auto data = unseal(readFile(directory / "shaders.spv"));
++    std::size_t at = 0;
++    const auto read = [&](void* to, std::size_t size) {
++        if (data.size() - at < size) return false;
++        std::memcpy(to, data.data() + at, size);
++        at += size;
++        return true;
++    };
++    std::uint32_t header[3] = {};
++    if (!read(header, sizeof(header)) || header[0] != spirvMagic || header[1] != formatVersion) return;
++    for (std::uint32_t i = 0; i < header[2]; ++i) {
++        std::uint64_t entryKey = 0;
++        std::uint32_t words = 0;
++        if (!read(&entryKey, sizeof(entryKey)) || !read(&words, sizeof(words)) || words == 0 || words > maxSpirvWords) {
++            break;
++        }
++        std::vector<std::uint32_t> code(words);
++        if (!read(code.data(), words * sizeof(std::uint32_t))) break;
++        spirv.emplace(entryKey, std::move(code));
++    }
++}
++
++std::uint64_t ShaderCache::key(std::string_view preamble, std::string_view source, std::uint32_t stage) {
++    // the compiler is part of the key: another version can produce other code
++    const auto version = glslang::GetVersion();
++    const std::int32_t compiler[] = {version.major, version.minor, version.patch, formatVersion};
++    auto hash = fnv(14695981039346656037ull, {reinterpret_cast<const char*>(compiler), sizeof(compiler)});
++    hash = fnv(hash, {reinterpret_cast<const char*>(&stage), sizeof(stage)});
++    hash = fnv(hash, preamble);
++    hash = fnv(hash, {"\0", 1});
++    return fnv(hash, source);
++}
++
++const std::vector<std::uint32_t>* ShaderCache::getSpirv(std::uint64_t entryKey) const {
++    const auto it = spirv.find(entryKey);
++    return it == spirv.end() ? nullptr : &it->second;
++}
++
++void ShaderCache::putSpirv(std::uint64_t entryKey, const std::vector<std::uint32_t>& code) {
++    if (!isEnabled()) return;
++    spirv.insert_or_assign(entryKey, code);
++    newSpirv = true;
++    dirty = true;
++    quietFrames = 0;
++}
++
++std::vector<std::uint8_t> ShaderCache::readPipelineCache() const {
++    if (!isEnabled()) return {};
++    std::error_code error;
++    std::filesystem::rename(directory / "pipelines.bin", directory / "pipelines.trying", error);
++    if (error) return {};
++    return unseal(readFile(directory / "pipelines.trying"));
++}
++
++void ShaderCache::pipelineAdded() {
++    if (!isEnabled()) return;
++    dirty = true;
++    quietFrames = 0;
++}
++
++bool ShaderCache::shouldSave() {
++    return dirty && ++quietFrames >= quietFramesBeforeSaving;
++}
++
++ShaderCache::Snapshot ShaderCache::snapshot(std::vector<std::uint8_t> pipelineCache) {
++    // drivers only ever add to a pipeline cache: the same size means that every pipeline came from it
++    const bool changed = newSpirv || pipelineCache.size() != pipelineCacheSize;
++    dirty = false;
++    newSpirv = false;
++    quietFrames = 0;
++    if (!changed) return {directory, {}, {}, false};
++    pipelineCacheSize = pipelineCache.size();
++    return {directory, spirv, std::move(pipelineCache), true};
++}
++
++void ShaderCache::Snapshot::write() const {
++    std::scoped_lock lock(writeMutex);
++    std::error_code error;
++    if (!changed) {
++        std::filesystem::rename(directory / "pipelines.trying", directory / "pipelines.bin", error);
++        return;
++    }
++
++    std::vector<std::uint8_t> out;
++    const std::uint32_t header[] = {spirvMagic, formatVersion, static_cast<std::uint32_t>(spirv.size())};
++    append(out, header, sizeof(header));
++    for (const auto& [entryKey, code] : spirv) {
++        const auto words = static_cast<std::uint32_t>(code.size());
++        append(out, &entryKey, sizeof(entryKey));
++        append(out, &words, sizeof(words));
++        append(out, code.data(), code.size() * sizeof(std::uint32_t));
++    }
++    seal(out);
++
++    auto pipelines = pipelineCache;
++    if (!pipelines.empty()) seal(pipelines);
++
++    std::filesystem::create_directories(directory, error);
++    if (!writeFile(directory / "shaders.spv", out) ||
++        (!pipelines.empty() && !writeFile(directory / "pipelines.bin", pipelines))) {
++        Log::Warning(Event::Shader, "Could not keep the compiled shaders in " + directory.string());
++        // the disk may be full: what was read is still good
++        std::filesystem::rename(directory / "pipelines.trying", directory / "pipelines.bin", error);
++        return;
++    }
++    std::filesystem::remove(directory / "pipelines.trying", error);
++}
++
++} // namespace vulkan
++} // namespace mln
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index 9abf622..87e3d8d 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -177,6 +177,7 @@ if(MLN_WITH_VULKAN)
+         PRIVATE
+             ${PROJECT_SOURCE_DIR}/test/api/custom_layer.test.cpp
+             ${PROJECT_SOURCE_DIR}/test/renderer/backend_scope.test.cpp
++            ${PROJECT_SOURCE_DIR}/test/renderer/shader_cache.test.cpp
+             ${PROJECT_SOURCE_DIR}/test/renderer/vulkan_acquire.test.cpp
+             ${PROJECT_SOURCE_DIR}/test/util/offscreen_texture.test.cpp
+     )
+diff --git a/test/renderer/shader_cache.test.cpp b/test/renderer/shader_cache.test.cpp
+new file mode 100644
+index 0000000..28f0377
+--- /dev/null
++++ b/test/renderer/shader_cache.test.cpp
+@@ -0,0 +1,162 @@
++#if MLN_RENDER_BACKEND_VULKAN
++#include <mln/test/util.hpp>
++
++#include <mln/vulkan/shader_cache.hpp>
++
++#include <filesystem>
++#include <fstream>
++#include <iterator>
++#include <string>
++
++using namespace mln;
++using vulkan::ShaderCache;
++
++namespace {
++
++// A directory of its own for each test, and no cache for the tests after it
++class VulkanShaderCache : public ::testing::Test {
++protected:
++    void SetUp() override {
++        directory = std::filesystem::temp_directory_path() /
++                    (std::string("mln-shader-cache-") +
++                     ::testing::UnitTest::GetInstance()->current_test_info()->name());
++        std::filesystem::remove_all(directory);
++        ShaderCache::setDirectory(directory.string());
++    }
++    void TearDown() override {
++        ShaderCache::setDirectory({});
++        std::filesystem::remove_all(directory);
++    }
++    std::string read(const char* name) const {
++        std::ifstream file(directory / name, std::ios::binary);
++        return {std::istreambuf_iterator<char>(file), {}};
++    }
++    void write(const char* name, const std::string& data) const {
++        std::ofstream(directory / name, std::ios::binary | std::ios::trunc) << data;
++    }
++
++    std::filesystem::path directory;
++    const std::vector<std::uint32_t> code{0x07230203, 1, 2, 3};
++    const std::vector<std::uint8_t> pipelines{9, 8, 7, 6, 5};
++};
++
++} // namespace
++
++TEST_F(VulkanShaderCache, KeepsShadersForTheNextContext) {
++    const auto key = ShaderCache::key("prelude", "source", 0);
++    ShaderCache first;
++    EXPECT_FALSE(first.isDirty());
++    EXPECT_EQ(nullptr, first.getSpirv(key));
++    first.putSpirv(key, code);
++    EXPECT_TRUE(first.isDirty());
++    first.snapshot(pipelines).write();
++    EXPECT_FALSE(first.isDirty());
++
++    const ShaderCache second;
++    ASSERT_NE(nullptr, second.getSpirv(key));
++    EXPECT_EQ(code, *second.getSpirv(key));
++    EXPECT_EQ(pipelines, second.readPipelineCache());
++    EXPECT_FALSE(second.isDirty());
++}
++
++TEST_F(VulkanShaderCache, KeyCoversEverythingTheCodeDependsOn) {
++    const auto key = ShaderCache::key("prelude", "source", 0);
++    EXPECT_EQ(key, ShaderCache::key("prelude", "source", 0));
++    EXPECT_NE(key, ShaderCache::key("prelude", "source", 4));
++    EXPECT_NE(key, ShaderCache::key("prelude", "source2", 0));
++    EXPECT_NE(key, ShaderCache::key("prelude2", "source", 0));
++    EXPECT_NE(key, ShaderCache::key("preludes", "ource", 0));
++}
++
++TEST_F(VulkanShaderCache, IgnoresDamagedFiles) {
++    const auto key = ShaderCache::key("prelude", "source", 0);
++    ShaderCache first;
++    first.putSpirv(key, code);
++    first.snapshot(pipelines).write();
++
++    for (const char* name : {"shaders.spv", "pipelines.bin"}) {
++        const auto whole = read(name);
++        ASSERT_FALSE(whole.empty());
++        for (std::size_t length = 0; length < whole.size(); ++length) {
++            write(name, whole.substr(0, length));
++            const ShaderCache cut;
++            EXPECT_EQ(nullptr, name[0] == 's' ? cut.getSpirv(key) : nullptr) << name << " cut at " << length;
++            EXPECT_TRUE(name[0] == 's' || cut.readPipelineCache().empty()) << name << " cut at " << length;
++        }
++        for (std::size_t at = 0; at < whole.size(); ++at) {
++            auto changed = whole;
++            changed[at] = static_cast<char>(changed[at] ^ 0x10);
++            write(name, changed);
++            const ShaderCache other;
++            EXPECT_EQ(nullptr, name[0] == 's' ? other.getSpirv(key) : nullptr) << name << " changed at " << at;
++            EXPECT_TRUE(name[0] == 's' || other.readPipelineCache().empty()) << name << " changed at " << at;
++        }
++        write(name, whole);
++    }
++}
++
++TEST_F(VulkanShaderCache, SavesOnceNothingIsAddedAnymore) {
++    ShaderCache cache;
++    for (int frame = 0; frame < 100; ++frame) EXPECT_FALSE(cache.shouldSave());
++
++    cache.pipelineAdded();
++    int frames = 1;
++    while (!cache.shouldSave()) {
++        // one more pipeline in the middle starts the wait again
++        if (frames == 10) cache.pipelineAdded();
++        ASSERT_LT(++frames, 1000);
++    }
++    EXPECT_GT(frames, 20);
++    cache.snapshot(pipelines);
++    EXPECT_FALSE(cache.shouldSave());
++}
++
++TEST_F(VulkanShaderCache, WritesNothingWhenEverythingCameFromTheFiles) {
++    ShaderCache cache;
++    cache.pipelineCacheLoaded(pipelines.size());
++    cache.pipelineAdded();
++    EXPECT_FALSE(cache.snapshot(pipelines).changed);
++    EXPECT_FALSE(cache.isDirty());
++
++    auto more = pipelines;
++    more.push_back(1);
++    cache.pipelineAdded();
++    EXPECT_TRUE(cache.snapshot(more).changed);
++    cache.putSpirv(1, code);
++    EXPECT_TRUE(cache.snapshot(more).changed);
++}
++
++TEST_F(VulkanShaderCache, DropsThePipelineCacheWhenTheAppDiesWithIt) {
++    ShaderCache first;
++    first.pipelineAdded();
++    first.snapshot(pipelines).write();
++
++    // it dies before it saves: the next start has none
++    ASSERT_EQ(pipelines, ShaderCache().readPipelineCache());
++    ShaderCache afterCrash;
++    EXPECT_TRUE(afterCrash.readPipelineCache().empty());
++    afterCrash.pipelineAdded();
++    afterCrash.snapshot(pipelines).write();
++
++    // it works, nothing new: the file is kept, for every start after that
++    for (int start = 0; start < 3; ++start) {
++        ShaderCache cache;
++        const auto data = cache.readPipelineCache();
++        EXPECT_EQ(pipelines, data);
++        cache.pipelineCacheLoaded(data.size());
++        cache.pipelineAdded();
++        cache.snapshot(data).write();
++    }
++}
++
++TEST_F(VulkanShaderCache, DoesNothingWithoutDirectory) {
++    ShaderCache::setDirectory({});
++    ShaderCache cache;
++    EXPECT_FALSE(cache.isEnabled());
++    cache.putSpirv(1, code);
++    cache.pipelineAdded();
++    EXPECT_FALSE(cache.isDirty());
++    EXPECT_FALSE(cache.shouldSave());
++    EXPECT_TRUE(cache.readPipelineCache().empty());
++}
++#endif

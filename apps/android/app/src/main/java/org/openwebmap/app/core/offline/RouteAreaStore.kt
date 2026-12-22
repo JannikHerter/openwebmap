@@ -416,8 +416,9 @@ class RouteAreaStore(
                 val hash = transfer?.let {
                     AreaIndex(it.layout, it.map.checksums.toList(), it.routing.checksums.toList()).save(indexFile(area), server)
                 }
-                val others = _areas.value.filter { it.region.files != area.files }
-                replace(areasKept(listOf(RouteArea(area, now(), hash)) + others, now()))
+                val (same, others) = _areas.value.partition { it.region.files == area.files }
+                val named = area.asInstalled(same.firstOrNull()?.region)
+                replace(areasKept(listOf(RouteArea(named, now(), hash)) + others, now()))
                 previous = null
                 true
             }
@@ -434,6 +435,18 @@ class RouteAreaStore(
         job?.cancel()
         job = null
         _download.value = null
+    }
+
+    /** Editing a label does not count as a trip or extend the area's lifetime. */
+    suspend fun rename(area: OfflineRegion, name: String): Boolean = withContext(io) {
+        lock.withLock {
+            val next = _areas.value.map {
+                if (it.region.files == area.files) it.copy(region = it.region.copy(localName = name.trim())) else it
+            }
+            if (!save(next)) return@withLock false
+            _areas.value = next
+            true
+        }
     }
 
     /** Deletes an area from the phone. Returns the work (a test waits for it). */
