@@ -908,6 +908,48 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("moves the phone along the recorded drive")
+    fun changingLayersKeepsGuidanceOnTheSameRoute() {
+        app.container.settings.update { it.copy(layers = it.layers.copy(streetPhotos = true)) }
+        launch()
+        startGuidanceFromSearch()
+        val navigation = app.container.navigation.state
+        val route = navigation.value!!.route
+        compose.waitUntil(15_000) {
+            onMap { map, _ -> map.cameraPosition.tilt >= 49.9 && map.style?.getSource("owm-street-photos") != null }
+        }
+
+        tap("navLayers")
+        tap("layerStreetPhotos")
+        tap("layerTraffic")
+        tap("layerSatellite")
+        tap("layer3d")
+        saveScreen("drive-layers")
+        Espresso.pressBack()
+        compose.waitUntil(15_000) {
+            onMap { map, _ ->
+                val style = map.style
+                style?.getLayer("owm-imagery") != null && style.getSource("owm-street-photos") == null &&
+                    style.getLayer("owm-route")?.visibility?.value == "visible" && map.cameraPosition.tilt < 0.1
+            }
+        }
+        assertFalse(app.container.settings.prefs.value.showTraffic)
+
+        // A new fix must move the camera without undoing the driver's choice of a flat map.
+        val ahead = route.shape.first { distanceM(COLOGNE, it) > 100 }
+        runBlocking { (app.container.location as FakeLocation).moveTo(ahead) }
+        compose.waitUntil(15_000) {
+            onMap { map, _ ->
+                val target = map.cameraPosition.target
+                target != null && distanceM(ahead, LngLat(target.longitude, target.latitude)) < 5
+            }
+        }
+        assertTrue(onMap { map, _ -> map.cameraPosition.tilt < 0.1 })
+        assertSame(route, navigation.value!!.route)
+        compose.onNodeWithTag("navFooter").assertIsDisplayed()
+    }
+
+    @Test
     fun resizingDuringGuidanceUpdatesTheCameraEvenWhenTheSidePanelStaysTheSame() {
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605")).setClass(app, MainActivity::class.java))
         val dp = compose.onNodeWithTag("root").fetchSemanticsNode().layoutInfo.density.density

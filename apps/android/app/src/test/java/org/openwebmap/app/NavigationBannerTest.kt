@@ -61,10 +61,12 @@ import org.openwebmap.app.core.nav.VoiceMode
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
+import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.ui.ArrivalRating
 import org.openwebmap.app.ui.Load
 import org.openwebmap.app.ui.NavEventCard
+import org.openwebmap.app.ui.NavigationMapButtons
 import org.openwebmap.app.ui.NavigationOverlay
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.ui.PaneLayout
@@ -120,6 +122,13 @@ class NavigationBannerTest {
 
     private var state by mutableStateOf(driving)
 
+    private val layersAndCredits: @Composable () -> Unit = {
+        NavigationMapButtons(
+            Prefs(serverUrl = ""), offline = false, tilted = true, imageryNote = null,
+            onTraffic = {}, onBaseLayer = {}, onLayers = {}, on3d = {},
+        )
+    }
+
     private fun show(card: @Composable (Modifier) -> Unit = {}, arrival: @Composable () -> Unit = {}) = compose.setContent {
         OwmTheme(ThemeChoice.LIGHT) {
             Box(Modifier.fillMaxSize()) {
@@ -127,7 +136,7 @@ class NavigationBannerTest {
                     state = state,
                     following = true,
                     voiceUnavailable = false,
-                    satellite = false,
+                    layersAndCredits = layersAndCredits,
                     layout = PaneLayout.Sheet,
                     strings = container.strings,
                     onRecenter = {},
@@ -312,7 +321,7 @@ class NavigationBannerTest {
                     // Same space as a status bar and three-button navigation on both CI devices.
                     Box(Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.safeDrawing).padding(top = 24.dp, bottom = 48.dp).testTag("window")) {
                         NavigationOverlay(
-                            state = state, following = following, voiceUnavailable = voiceUnavailable, satellite = false,
+                            state = state, following = following, voiceUnavailable = voiceUnavailable, layersAndCredits = layersAndCredits,
                             layout = chooseLayout(size.width.value, size.height.value, null, navigating = true),
                             strings = container.strings, onRecenter = { following = true }, onVoiceMode = { state = state.copy(voiceMode = it) }, onStop = { stopped = true },
                             onTopHeight = {}, onBottomHeight = {},
@@ -331,6 +340,10 @@ class NavigationBannerTest {
             val banner = bounds("navBanner")
             val footer = bounds("navFooter")
             val speed = bounds("navSpeed")
+            for (tag in listOf("navLayers", "mapCredits")) {
+                val button = bounds(tag)
+                assertTrue("$tag clipped at $size", button.width >= 47 * dp && !button.overlaps(speed) && !button.overlaps(footer))
+            }
             assertTrue("Speed clipped at $size", speed.height >= 51 * dp)
             assertTrue("Overlapping panels at $size", banner.bottom <= footer.top && !speed.overlaps(banner) && !speed.overlaps(footer))
             assertTrue("Lanes clipped at $size", bounds("navLanes").height >= 27 * dp)
@@ -377,7 +390,7 @@ class NavigationBannerTest {
                 // a landscape phone's height
                 Box(Modifier.width(720.dp).height(380.dp).testTag("window")) {
                     NavigationOverlay(
-                        state = state, following = true, voiceUnavailable = false, satellite = false,
+                        state = state, following = true, voiceUnavailable = false, layersAndCredits = layersAndCredits,
                         layout = layout, strings = container.strings,
                         onRecenter = {}, onVoiceMode = {}, onStop = {}, onTopHeight = {}, onBottomHeight = {},
                         card = { m -> NavEventCard(long, Load.DONE, container.strings, onClose = {}, modifier = m) },
