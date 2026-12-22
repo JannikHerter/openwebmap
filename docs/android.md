@@ -315,12 +315,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   from zoom 17 (the floors drawn where no panel covers the map, the map dimmed off the ground
   floor, the basemap's shops on other floors hidden: `otherFloorPois`; web: `IndoorLevels.tsx`), aerial photos of an earlier year (the Dutch
   archive), and "3D", which tilts the map so the buildings stand up (a building with
-  `building:part`s is drawn by its parts, its outline flat: `core/geo/BuildingParts.kt`, web:
-  `map/buildings3d.ts`, which marks those outlines with feature-state; MapLibre Native has no
-  API for that, so the extrusion's height leaves out their ids, looked up again each time the
-  map comes to rest with its tiles loaded). The web app also hides the POIs that stand behind
-  a 3D building (`map/labelOcclusion.ts`, feature-state again, left out of the export): the app
-  doesn't yet, its labels stay drawn over the buildings. The exported styles hold
+  `building:part`s is drawn by its parts, its outline flat, marked with feature-state as in the
+  web app's `map/buildings3d.ts`: see [3D buildings](#3d-buildings)). The web app also hides the
+  POIs that stand behind a 3D building (`map/labelOcclusion.ts`, feature-state again, left out
+  of the export): the app doesn't yet, its labels stay drawn over the buildings. The exported
+  styles hold
   every optional layer, tagged with its group (`metadata["owm:layer"]`, see
   `export-native-style.ts`); the app drops the groups that are off before it loads the style, so
   each sits where the web app puts it. Offline only the region's map is drawn. A tap on a
@@ -484,6 +483,51 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
   the right; half-opened like a laptop the map above the fold and the panel below.
+
+### 3D buildings
+
+The tiles don't say which outlines have `building:part`s, so the app looks them up in the tiles
+MapLibre has loaded: an outline has parts if the middle of one lies inside it. The web app
+compares all parts with all outlines (`map/buildings3d.ts`). MapLibre Native answers questions
+about its tiles on the main thread only, and copies every feature of an answer into Java
+objects there, so the app asks for less (`map/BuildingParts3d.kt`, the logic without a map in
+`core/geo/BuildingParts.kt`):
+
+1. When the map comes to rest with other tiles in view than before and all of them are drawn, it
+   asks for the parts alone (`querySourceFeatures`): a few hundred in a big city, where there are
+   thousands of outlines. In navigation the camera hardly ever rests, so MapLibre's "did become
+   idle" (a few times a minute) starts a scan there.
+2. It puts the parts into groups (cells of about 100 m) and asks for the outlines drawn around
+   each group (`queryRenderedFeatures`, which uses the tiles' index), those on the screen first,
+   from its middle outwards. After about 4 ms it lets the input and the next frame in. What it
+   found holds as long as a tile of zoom 15 with the part is loaded, so moving the map on costs
+   only the new parts. Parts of zoom 14 are looked up each time: some are at the very same place
+   at zoom 15, in outlines with other ids.
+3. It marks the outlines it found with feature-state (`hasParts`), those on the screen all at
+   once and then the rest (each change sends the tiles' heights to the GPU again), and the style
+   draws those flat, with the web app's expression. A new expression for the extrusion's height
+   with the ids in it would do the same, but then MapLibre lays out every loaded tile again,
+   with all its layers.
+
+What to know before changing it:
+
+- An answer waits for the frame being drawn (8 ms at 120 Hz), and takes 0.5–1 ms without one.
+  Don't wait for a quiet moment, though: MapLibre often draws for another 300 ms (the labels'
+  fade) right after "did become idle", and in navigation it nearly always draws.
+- MapLibre looks in the tiles of its last frame, which can be a little behind a moving camera. So
+  that a part has no outline is only believed when the camera has stood still for 500 ms with
+  all tiles drawn. Until then it is asked about again.
+- The first frame with all tiles comes about 300 ms before "did become idle". The old zoom's tiles
+  still fade out then, and MapLibre answers from them too. Their outlines' ids can be other
+  buildings' in the new tiles (see below), so after zooming past 15 the app scans again when idle.
+- Larger groups are slower, not faster: each outline MapLibre returns costs more than a question.
+- MapLibre can't find what lies behind the camera (parts of a tile near the bottom edge, close
+  up and strongly tilted). Those groups wait until the map has turned or moved.
+- The marks belong to MapLibre's renderer. Android takes it away in the background, so
+  `onNewRenderer` sends them again. They have to be taken off again too: the tiles up to zoom 14
+  merge their buildings into a few big outlines, whose ids are ordinary houses' at zoom 15.
+- `BuildingPartsTest` checks the lookup against "every part with every outline",
+  `BuildingParts3dTest` (on a device) that MapLibre really draws a marked outline flat.
 
 ### Car energy estimates
 
@@ -802,8 +846,8 @@ a third of a second, on CI's emulator 6 to 10 s, and it is part of the required 
 the server's answers from recorded files (`FakeHttp`). `AppFlowTabletTest` runs the same tests in
 a 960 × 600 dp window. A test for another window: `resizeMap(width, height, fold = …)`.
 
-On a device (`AppDeviceTest`, `MapOverlaysTest`, `CarMapSurfaceTest`) belongs what the JVM
-leaves out:
+On a device (`AppDeviceTest`, `MapOverlaysTest`, `BuildingParts3dTest`, `CarMapSurfaceTest`)
+belongs what the JVM leaves out:
 
 - **What the map draws.** On the JVM MapLibre's Java half runs, and `uitest/FakeMapLibre.kt`
   stands in for its native one: a camera, sources and layers, but no tiles, no pixels, and no
@@ -914,9 +958,10 @@ where every test goes through (the helpers in `AppTest`, `src/uiTest`, which the
   user would. Not `performScrollTo().performClick()`.
 - **Time.** Compose's clock moves only while the test waits through Compose: `Thread.sleep`
   stops the app's frames and effects. Wait for a condition (`waitForTag`, `compose.waitUntil`),
-  or let time pass with `settle(ms)`. Tap the map through the system (`tapScreen`, as MapLibre
-  gets touches) at `dotOnScreen`, which waits until the map has drawn the feature and stopped
-  moving there.
+  or let time pass with `settle(ms)`. Tap the map with `tapScreen` at
+  `dotOnScreen`, which waits until the map has drawn the feature and stopped moving there. Not
+  with `sendPointerSync`: it waits for other apps' window animations too, and the late touch
+  turns into a long press.
 
 ### When a device test fails
 
