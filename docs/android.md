@@ -1076,6 +1076,12 @@ that turns out to be of another size than `regions.json` says is not written bey
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
 
+Region downloads and manual updates default to unmetered Wi-Fi. Turn off “Download regions
+over Wi-Fi only” in Offline maps to allow mobile data and metered Wi-Fi. If the connection
+or setting changes during a download, the app stops a transfer that is no longer allowed.
+Tap Download again to resume. The list of regions and the separate consent rules for areas
+around routes are unchanged.
+
 A download goes on with the app in the background: `offline/OfflineDownloadService`, a
 foreground service of type `dataSync`, runs while it does (started by the tap on the app's
 screen; without it Android freezes the process soon after the app leaves the screen). Its

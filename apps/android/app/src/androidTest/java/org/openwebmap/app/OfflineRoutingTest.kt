@@ -32,7 +32,8 @@ class OfflineRoutingTest {
     fun aDownloadedRegionAnswersRoutesWithoutTheServer() {
         assumeTrue("needs the local stack with the koeln region", wanted)
         app.getSharedPreferences("settings", 0).edit().clear().commit()
-        val container = AppContainer(app)
+        // This explicitly requested download comes from the test stack on the host.
+        val container = AppContainer(app, onlineOverride = true)
         runBlocking {
             val region = container.offline.available()?.firstOrNull { it.id == "koeln" }
             assertNotNull("the server offers no region 'koeln'", region)
