@@ -416,7 +416,7 @@
     <string name="voiceFailed">Impossible de lire cette voix. Essayez une autre voix ou vérifiez les paramètres de synthèse vocale.</string>
     <string name="voiceSettings">Ouvrir les paramètres système</string>
     <string name="voiceTest">Tester la voix</string>
-    <string name="voiceSample">Dans 200 mètres, tournez à droite.</string>
+    <string name="voiceSample">Au prochain carrefour, tournez à droite.</string>
     <string name="voiceFull">Instructions et alertes</string>
     <string name="voiceAlertsOnly">Alertes uniquement</string>
     <string name="voiceMuted">Son coupé</string>

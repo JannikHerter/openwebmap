@@ -50,7 +50,7 @@ test("settings offer only offline guidance voices and keep the one chosen", asyn
   ]);
   await change(picker(), "Lou (en-GB)");
   await click(button("Test voice"));
-  expect(speech.said).toEqual(["In 200 metres, turn right."]);
+  expect(speech.said).toEqual(["At the next junction, turn right."]);
   expect(speech.voices).toEqual(["Lou"]);
 
   const next = await openApp("/", { keepStorage: true });

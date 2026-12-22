@@ -69,7 +69,7 @@
   "guidanceVoice": "Navigatiestem",
   "voiceAutomatic": "Automatisch · {name}",
   "voiceTest": "Stem testen",
-  "voiceSample": "Sla over 200 meter rechtsaf.",
+  "voiceSample": "Sla bij het volgende kruispunt rechtsaf.",
   "voiceFallback": "De opgeslagen stem is niet beschikbaar. De stem wordt automatisch gekozen.",
   "voiceFailed": "Deze stem kon niet worden afgespeeld. Probeer een andere of controleer de spraakinstellingen.",
   "voiceInstall": "Deze browser heeft geen offline stem voor {language}. Installeer er een via de spraakinstellingen van je apparaat of probeer een andere browser.",

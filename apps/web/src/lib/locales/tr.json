@@ -69,7 +69,7 @@
   "guidanceVoice": "Yol tarifi sesi",
   "voiceAutomatic": "Otomatik · {name}",
   "voiceTest": "Sesi dene",
-  "voiceSample": "200 metre sonra sağa dönün.",
+  "voiceSample": "Bir sonraki kavşakta sağa dönün.",
   "voiceFallback": "Kayıtlı ses kullanılamıyor. Ses otomatik seçilecek.",
   "voiceFailed": "Bu ses çalınamadı. Başka bir ses deneyin veya konuşma ayarlarını kontrol edin.",
   "voiceInstall": "Bu tarayıcıda seçilen dil ({language}) için çevrim dışı ses yok. Cihazınızın konuşma ayarlarından bir ses yükleyin veya başka bir tarayıcı deneyin.",

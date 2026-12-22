@@ -69,7 +69,7 @@
   "guidanceVoice": "Voix de guidage",
   "voiceAutomatic": "Automatique · {name}",
   "voiceTest": "Tester la voix",
-  "voiceSample": "Dans 200 mètres, tournez à droite.",
+  "voiceSample": "Au prochain carrefour, tournez à droite.",
   "voiceFallback": "La voix enregistrée est indisponible. La sélection est automatique.",
   "voiceFailed": "Impossible de lire cette voix. Essayez une autre voix ou vérifiez les paramètres de synthèse vocale.",
   "voiceInstall": "Aucune voix hors ligne dans ce navigateur pour cette langue ({language}). Installez-en une dans les paramètres de synthèse vocale de votre appareil ou essayez un autre navigateur.",

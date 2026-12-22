@@ -18,6 +18,7 @@ export function useVoiceMode(): [VoiceMode, (id: string) => void] {
 /**
  * Firefox on Linux marks the system's voices (Speech Dispatcher, a service on the device) as
  * not local: it passes "is its name 'default'" where the flag belongs. Chrome calls them local.
+ * Neither browser tells a page if someone has set up an online module in that service.
  */
 const onDevice = (v: SpeechSynthesisVoice) =>
   v.localService || v.voiceURI.startsWith("urn:moz-tts:speechd:");

@@ -428,7 +428,7 @@
     <string name="voiceFailed">Could not play this voice. Try another or check your text-to-speech settings.</string>
     <string name="voiceSettings">Open system settings</string>
     <string name="voiceTest">Test voice</string>
-    <string name="voiceSample">In 200 metres, turn right.</string>
+    <string name="voiceSample">At the next junction, turn right.</string>
     <string name="voiceFull">Directions and alerts</string>
     <string name="voiceAlertsOnly">Alerts only</string>
     <string name="voiceMuted">Muted</string>

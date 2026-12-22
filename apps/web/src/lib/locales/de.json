@@ -69,7 +69,7 @@
   "guidanceVoice": "Navigationsstimme",
   "voiceAutomatic": "Automatisch · {name}",
   "voiceTest": "Stimme testen",
-  "voiceSample": "In 200 Metern rechts abbiegen.",
+  "voiceSample": "An der nächsten Kreuzung rechts abbiegen.",
   "voiceFallback": "Die gespeicherte Stimme ist nicht verfügbar. Die Auswahl erfolgt automatisch.",
   "voiceFailed": "Die Stimme konnte nicht abgespielt werden. Probieren Sie eine andere oder prüfen Sie die Einstellungen für die Sprachausgabe.",
   "voiceInstall": "Dieser Browser bietet keine Offline-Stimme für {language}. Installieren Sie eine in den Einstellungen für die Sprachausgabe oder probieren Sie einen anderen Browser.",

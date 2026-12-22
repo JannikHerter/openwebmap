@@ -69,7 +69,7 @@
   "guidanceVoice": "Guidance voice",
   "voiceAutomatic": "Automatic · {name}",
   "voiceTest": "Test voice",
-  "voiceSample": "In 200 metres, turn right.",
+  "voiceSample": "At the next junction, turn right.",
   "voiceFallback": "Your saved voice is unavailable. Using Automatic.",
   "voiceFailed": "Could not play this voice. Try another or check your speech settings.",
   "voiceInstall": "This browser has no offline voice for {language}. Install one in your device’s speech settings or try another browser.",
