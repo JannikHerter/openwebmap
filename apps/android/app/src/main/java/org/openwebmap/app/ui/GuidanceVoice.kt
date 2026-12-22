@@ -34,15 +34,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
-import org.openwebmap.app.data.AndroidStrings
 import org.openwebmap.app.nav.TtsVoice
 import org.openwebmap.app.nav.chosenVoice
 import java.util.Locale
 
 @Composable
-internal fun GuidanceVoiceSetting(preferred: String?, onChoose: (String?) -> Unit) {
+internal fun GuidanceVoiceSetting(tag: String, preferred: String?, onChoose: (String?) -> Unit) {
     val context = LocalContext.current
-    val tag = AndroidStrings(context).locale
     val language = Locale.forLanguageTag(tag).displayLanguage
     var open by rememberSaveable { mutableStateOf(false) }
     Row(
