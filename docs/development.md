@@ -298,14 +298,22 @@ memory after a job releases its slot.
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
-- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 8
-  runners) when the web app changes, with this commit's app and openwebmap.org as its
+- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 6
+  runners, 8 on main) when the web app changes, on a pull request once it is labelled
+  `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
   backend: the stack's data don't fit a hosted runner. Here run only the specs your change
   touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
   its `web-e2e-report` artifact is the HTML report with a trace of every failure
   (`playwright show-report <unzipped folder>`). A test that needs a backend change of the
   same PR fails there until the change is deployed (on main too): run that one here against
   the local stack. The job isn't required; only the required jobs decide whether main is red.
+  On a pull request the phone tests run at pixel ratio 1 instead of the phone's 2.625: the
+  same layout and the same tests in ~40 % less time, as the runner draws the map on its CPU
+  (34 tests with 2 workers on 4 cores: 60 s instead of 100–109 s, 2026-12-22). Main runs them on
+  the real screen, and so do local runs (`OWM_E2E_PHONE_DPR=1` for CI's). Tag a test of what a
+  sharp screen gets (image sizes, the map's pixel ratio) `@sharp`: it keeps the real ratio on
+  pull requests too. For a change that depends on the ratio in many places, run the suite on
+  your branch before merging (`gh workflow run web-e2e.yml --ref <branch>`).
 - **Run data experiments remotely.** For a development graph, push your branch and run
   `gh workflow run dev-routing.yml --ref "$(git branch --show-current)" -f country=luxembourg`.
   The workflow offers five single-country extracts with a fallback mirror. It builds without elevation, checks
@@ -378,7 +386,8 @@ each pass against an older main can still break it together (#40 and #55 broke `
 Never `--admin`. Renaming or removing one of the four jobs needs the ruleset changed with
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
-for that reason: they run only when `apps/android` or their workflow changes. A merge queue would test each combination without these rules, but GitHub offers
+for that reason: they run only when `apps/android` or their workflow changes, and like the web
+e2e suite only with the `ready-to-merge` label. Wait for both before you merge. A merge queue would test each combination without these rules, but GitHub offers
 it only to repositories owned by an organisation.
 
 ### CI runners
@@ -393,6 +402,12 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
 - **The speed jobs** (`web-perf`, `android-perf`) run on a pull request with the `perf` label
   only. Set it when the change could make something slower or is meant to make it faster:
   `gh pr edit <n> --add-label perf`.
+- **The UI tests** (`web-e2e`, `android-ui`) run on a pull request with the `ready-to-merge`
+  label only: when it is set, and on every push after that. Set it when the change is finished
+  and reviewed (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
+  They were three quarters of the runner minutes, mostly for commits that were replaced before
+  the merge: from 2026-12-18 to 12-22 the merged pull requests had 134 complete web runs where
+  84 were enough, and 209 Android runs instead of 80.
 - **The Android UI tests** run on the phone in a pull request, on phone and tablet on main.
   When you change a wide layout, run both on your branch before merging:
   `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your

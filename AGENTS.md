@@ -180,7 +180,8 @@ then every thread pays for reruns and a fix of its own.
 - Web app changes: run only the e2e specs your change touches here
   (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`).
   The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against
-  openwebmap.org's backend: read its result and its `web-e2e-report` artifact (traces) on
+  openwebmap.org's backend. It runs once the PR has the `ready-to-merge` label (see
+  [Merging](#merging)): read its result and its `web-e2e-report` artifact (traces) on
   your PR. Run the whole suite here only when the change needs a backend that isn't deployed
   yet. CI's `web-perf` job ("Web speed", `web-perf.yml`, advisory) times the PR's build
   against main's on one runner and fails when it is clearly slower. Its summary has the table
@@ -205,8 +206,8 @@ then every thread pays for reruns and a fix of its own.
   a failure CI reported, and then only that task or test class. Then the UI tests on a
   phone-sized and a wide device. Check CI screenshots and the paired debug APKs first.
   Use the Android UI workflow's `test` input for a class or method (docs/android.md).
-  CI runs them on a managed phone emulator when `apps/android` changes, and on main on a
-  tablet too. For a wide layout run both on your branch before merging
+  CI runs them on a managed phone emulator when `apps/android` changes, once the PR has the
+  `ready-to-merge` label ([Merging](#merging)), and on main on a tablet too. For a wide layout run both on your branch before merging
   (`gh workflow run android-ui.yml --ref <branch>`); on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.
@@ -221,6 +222,13 @@ then every thread pays for reruns and a fix of its own.
   prints). Add `?simulate=1` to the URL to simulate driving along a route in navigation mode.
 
 ## Merging
+
+The UI tests (`web-e2e`, `android-ui`) run once per pull request, not on every push. When the
+change is finished and reviewed, set `gh pr edit <n> --add-label ready-to-merge`: the ones for
+the files you changed start, and start again on every later push. **Don't merge before they
+have finished on the last commit**, and explain or fix each failure: they aren't required, so
+GitHub would let you. Before that, run the specs your change touches yourself, and don't set the
+label to get an early look (docs/development.md#ci-runners).
 
 Main requires the `check`, `geocoder`, `android` and `images` jobs of `ci.yml` to pass, not
 an up-to-date branch. If main changed the code your PR builds on since its CI ran,
