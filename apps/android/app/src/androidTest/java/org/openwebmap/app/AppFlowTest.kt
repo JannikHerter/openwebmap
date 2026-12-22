@@ -3041,6 +3041,25 @@ class AppFlowTest {
     }
 
     @Test
+    fun choosingAnOfflineAreaShowsTheCostOfTheSelectedCellsBeforeDownloading() {
+        org.junit.Assume.assumeFalse("the recorded Munich estimates", live)
+        app.container.settings.update { it.copy(camera = Triple(11.57, 48.14, 13.0)) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap("openOffline")
+        tap("pickOfflineArea")
+        fun size(bytes: Long) = android.text.format.Formatter.formatFileSize(app, bytes)
+        waitForText(app.getString(R.string.offlineBoxCost, size(56_380_250), size(125_756_989)))
+        tap(hasContentDescription("+ " + app.getString(R.string.offlineBoxWidth, 19)))
+        waitForText(app.getString(R.string.offlineBoxCost, size(65_136_844), size(140_626_877)))
+        scrollToInSheet("downloadBox")
+        saveScreen("offline-area")
+        pressBack()
+        waitForTag("offlinePanel")
+        assertTrue(app.container.offline.installed.value.isEmpty())
+    }
+
+    @Test
     fun aDownloadThatWasBegunIsShownAndCanBeThrownAway() {
         org.junit.Assume.assumeFalse("the recorded list", live)
         // left on the phone by a download that was stopped (of the build the server lists)
