@@ -50,10 +50,12 @@ import {
   submitToMangrove,
   validateReviewJwt,
 } from "./reviews.ts";
+import { parseWikipediaTag } from "./sources.ts";
 import { StreetPictures, validRef } from "./street.ts";
 import { StreetTiles } from "./street-tiles.ts";
 import type { WarningStore } from "./weather/dwd.ts";
 import type { ForecastService } from "./weather/mosmix.ts";
+import type { ZurichPools } from "./zurich-pools.ts";
 
 const num = (v: string | undefined) => {
   const n = Number(v);
@@ -138,6 +140,7 @@ export function createApp(
     imagery?: ImageryDeps;
     charging?: ChargingStore;
     parking?: ParkingStore;
+    pools?: ZurichPools;
     /** Fuel prices: official caps (BE, LU) and station prices (DE: MTS-K). */
     fuel?: Pick<FuelStore, "inBbox" | "sourceOf">;
     /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
@@ -236,6 +239,7 @@ export function createApp(
     "/v1/street",
     "/v1/street/:collection/:id",
     "/v1/parking",
+    "/v1/zurich-pools",
     "/v1/forecast",
   ])
     app.use(path, limitedLookups);
@@ -255,6 +259,7 @@ export function createApp(
   app.use("/v1/charging", compress());
   app.use("/v1/charging/along", compress());
   app.use("/v1/parking", compress());
+  app.use("/v1/zurich-pools", compress());
   app.use("/v1/fuel", compress());
   app.use("/v1/warnings", compress());
   app.use("/v1/forecast", compress());
@@ -513,6 +518,9 @@ export function createApp(
     );
   });
 
+  // All six together. A card lookup never polls the city or contributes to the chart.
+  app.get("/v1/zurich-pools", (c) => c.json(deps.pools?.snapshot() ?? {}));
+
   /** Live free spaces in car parks (DE: MobiData BW, NL: RDW, BE: Ghent) in a bbox of at most a city. */
   app.get("/v1/parking", async (c) => {
     // Wide Nearby searches use stored counts only. A separate parameter means an
@@ -645,7 +653,7 @@ export function createApp(
   });
 
   /** Signed image proxy (see proxy.ts). */
-  /** Open reviews of a place (Mangrove): `?name=&lat=&lon=[&osm=node/123][&alt=][&city=]`. */
+  /** Open reviews of a place (Mangrove): `?name=&lat=&lon=[&osm=node/123][&alt=][&wikipedia=][&city=]`. */
   app.get("/v1/reviews", async (c) => {
     const q = reviewQuery({
       name: c.req.query("name"),
@@ -653,6 +661,7 @@ export function createApp(
       lon: c.req.query("lon"),
       osm: c.req.query("osm"),
       alt: c.req.query("alt"),
+      wikipedia: c.req.query("wikipedia"),
       city: c.req.query("city"),
     });
     if (!q) return c.json({ error: "name, lat and lon required" }, 400);
@@ -668,7 +677,7 @@ export function createApp(
 
   /**
    * Ratings for a list of places (search results, nearby lists): `{ places: [{ name, lat, lon,
-   * osm?, alt?, city? }] }`, at most 50. Answered from the copy of the region's reviews only.
+   * osm?, alt?, wikipedia?, city? }] }`, at most 50. Answered from the copy of the region's reviews only.
    */
   app.post("/v1/reviews/summary", async (c) => {
     const body = (await c.req.json().catch(() => undefined)) as { places?: unknown } | undefined;
@@ -1018,7 +1027,11 @@ function reviewQuery(p: Record<string, unknown>): ReviewQuery | undefined {
   const lon = num(p.lon === undefined ? undefined : String(p.lon));
   if (!name || lat === undefined || lon === undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180)
     return undefined;
-  const osm = text(p.osm);
+  const osm = /^(node|way|relation)\/\d+$/.exec(text(p.osm))?.[0];
+  const title =
+    osm && typeof p.wikipedia === "string" && p.wikipedia.length <= 200
+      ? parseWikipediaTag(p.wikipedia)?.title
+      : undefined;
   const alt = text(p.alt);
   const city = text(p.city);
   return {
@@ -1026,7 +1039,8 @@ function reviewQuery(p: Record<string, unknown>): ReviewQuery | undefined {
     lat,
     lon,
     ...(alt && alt !== name ? { altName: alt } : {}),
-    ...(/^(node|way|relation)\/\d+$/.test(osm) ? { osm } : {}),
+    ...(osm ? { osm } : {}),
+    ...(title && !title.includes("#") ? { articleTitle: title } : {}),
     ...(city ? { city } : {}),
   };
 }

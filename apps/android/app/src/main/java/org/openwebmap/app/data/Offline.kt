@@ -29,9 +29,11 @@ import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.offline.AreaRanges
+import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.RegionOffer
 import org.openwebmap.app.core.offline.RouteEngine
+import org.openwebmap.app.core.offline.cellsName
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.core.offline.isBuildStamp
 import org.openwebmap.app.core.offline.isRegionId
@@ -290,6 +292,7 @@ class OfflineStore(
                 deleteParts(
                     dir.listFiles().orEmpty().filter {
                         it.name.endsWith(".part") && it.name !in wanted && it.name.substringBefore('.') != running &&
+                            OfflineBox.fromId(it.name.substringBefore('.')) == null &&
                             (serverOfPart(it) ?: server) == server
                     },
                 )
@@ -297,6 +300,17 @@ class OfflineStore(
             }
         }
         return offer
+    }
+
+    /** Ask only for the size and build of the selected cells, never for a precise position. */
+    suspend fun estimate(box: OfflineBox, name: String, server: String): OfflineRegion? {
+        if (!box.supported || server != serverOf()) return null
+        val res = try {
+            http.getFromServer("/tiles/offline/corridor/${cellsName(box.cells)}.json", emptyList(), server)
+        } catch (_: ApiException) {
+            return null
+        }
+        return if (res.ok && server == serverOf()) box.region(res.body, name) else null
     }
 
     /** How many times the server's list was asked for: only the newest answer prunes. */
@@ -345,7 +359,8 @@ class OfflineStore(
         scope.launch {
             val answer = try {
                 val newFiles = installed.value.none { it.files == region.files }
-                available(region.id.takeIf { files is AreaRanges && newFiles })
+                // (a picked box isn't in the list, and its id says where it is)
+                available(region.id.takeIf { files is AreaRanges && newFiles && OfflineBox.fromId(it) == null })
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -396,12 +411,14 @@ class OfflineStore(
             noteBegun()
             // a download that was stopped a moment ago has closed its file by then
             transfers.withLock {
+                val base = OfflineBox.fromId(region.id)?.let { "/tiles/offline/corridor/${region.built}/${cellsName(it.cells)}" }
+                    ?: "/tiles/offline/${region.files}"
                 val parts = listOfNotNull(
-                    Piece("/tiles/offline/${region.files}.pmtiles", mapFile(region), region.mapBytes),
+                    Piece("$base.pmtiles", mapFile(region), region.mapBytes),
                     Piece("/tiles/offline/${region.files}.pois.pmtiles", poisFile(region), region.poisBytes).takeIf { region.poisBytes > 0 },
                     // the routing tiles packed where the server has them so (unpacked on the
                     // way: the same file), else as they are
-                    if (region.routingGzBytes > 0) Piece("/tiles/offline/${region.files}.routing.tar.gz", routingFile(region), region.routingBytes, region.routingGzBytes)
+                    if (region.routingGzBytes > 0) Piece("$base.routing.tar.gz", routingFile(region), region.routingBytes, region.routingGzBytes)
                     else Piece("/tiles/offline/${region.files}.routing.tar", routingFile(region), region.routingBytes),
                     // (an index only a newer app reads is not downloaded: map and routes work without it)
                     Piece("/tiles/offline/${region.files}.search.sqlite", searchFile(region), region.searchBytes).takeIf { region.searchReadable },

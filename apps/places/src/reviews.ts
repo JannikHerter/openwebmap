@@ -19,6 +19,8 @@ export interface ReviewQuery {
   name: string;
   /** The OSM `name` when the shown name is a translation ("Cologne Cathedral" / "Kölner Dom"). */
   altName?: string;
+  /** Title from the place's own OSM wikipedia tag. Only an exact match counts. */
+  articleTitle?: string;
   lat: number;
   lon: number;
   /** "node/123", "way/45" */
@@ -129,6 +131,21 @@ export function sameName(
   });
 }
 
+function matchesPlace(sub: string, q: ReviewQuery, osm: string | undefined): boolean {
+  // Mangrove's type/id/version names the same OSM object across map edits.
+  if (q.osm && typeof osm === "string" && osm.replace(/^(\w+\/\d+)\/\d+$/, "$1") === q.osm)
+    return true;
+  const at = geoSubject(sub);
+  if (!at || distanceM([at.lon, at.lat], [q.lon, q.lat]) > MAX_DISTANCE_M) return false;
+  const name = subjectName(sub);
+  if (sameName(name, [q.name, q.altName], q.city)) return true;
+  // A translated sight may carry its local name only in the article title. Don't accept
+  // fragments, a café named after it or a review that identifies another object.
+  if (osm !== undefined || !q.articleTitle) return false;
+  const title = fold(q.articleTitle);
+  return !!title && fold(name) === title;
+}
+
 /**
  * Reviews of this place, newest first. Ratings are 0–100 in Mangrove. Left out: reviews a
  * program wrote (`is_generated`: summaries of reviews from elsewhere, not a visit) and
@@ -145,11 +162,7 @@ export function selectReviews(
     const sub = subjectOf(r);
     if (!p || !sub || (p.action !== undefined && p.action !== "edit")) continue;
     if (flag(p.metadata?.is_generated)) continue;
-    const byOsm = q.osm !== undefined && p.metadata?.osm_id === q.osm;
-    const at = geoSubject(sub);
-    const near = at !== undefined && distanceM([at.lon, at.lat], [q.lon, q.lat]) <= MAX_DISTANCE_M;
-    // near and named alike: the café next door with a similar name isn't this place
-    if (!byOsm && !(near && sameName(subjectName(sub), [q.name, q.altName], q.city))) continue;
+    if (!matchesPlace(sub, q, p.metadata?.osm_id)) continue;
     const license = reviewLicense(p.metadata?.license);
     if (!license) continue;
     const rating = typeof p.rating === "number" ? Math.max(0, Math.min(100, p.rating)) : undefined;
@@ -434,7 +447,7 @@ export class Reviews {
   async forPlace(q: ReviewQuery): Promise<ReviewsResponse> {
     if (this.mirror?.covers(q.lat, q.lon))
       return selectReviews({ reviews: this.mirror.near(q.lat, q.lon) }, q);
-    const key = `${q.name}|${q.altName ?? ""}|${q.lat.toFixed(4)}|${q.lon.toFixed(4)}|${q.osm ?? ""}|${q.city ?? ""}`;
+    const key = `${q.name}|${q.altName ?? ""}|${q.lat.toFixed(4)}|${q.lon.toFixed(4)}|${q.osm ?? ""}|${q.city ?? ""}|${q.articleTitle ?? ""}`;
     const hit = this.cache.get(key);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
     const names = [...new Set([q.name, q.altName].filter((n): n is string => !!n))];

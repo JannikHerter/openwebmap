@@ -91,6 +91,14 @@ What we checked (2026-12), with the texts it rests on:
 
    Then Overture's own doubles (the same name within
    50 m, mostly one place from two of its sources): the surer one stays.
+   The comparison grid widens its longitude cells to cover 200 m even at the
+   most poleward edge of the region. Folding keeps Unicode letters so two
+   neighbouring shops with Cyrillic names and the same number stay distinct.
+   DuckDB stores each candidate and its words once and checks the eight
+   neighbouring cells during the joins. On a 170,000-place fixture this cut
+   the work database after a checkpoint from 46.15 to 24.92 MB. With the
+   same grid and folding on both sides, the two exports and source counts
+   matched byte for byte.
 4. **Out**: `data/overture/places.geojsonl` (points: `kind`, `kind_detail`, `name`, `overture`
    = the source; id = a hash × 10 + 4, which no OSM point of the layer has; not the
    search-only places) and

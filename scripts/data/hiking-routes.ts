@@ -11,7 +11,8 @@
  * as separate pieces, alternatives and spurs included: they are chained from the longest into
  * one line, end to end; pieces that don't join it (a spur, a variant) are left out.
  */
-import { createReadStream, renameSync, writeFileSync } from "node:fs";
+import { createReadStream, createWriteStream, renameSync, rmSync } from "node:fs";
+import { pipeline } from "node:stream/promises";
 import { encodePolyline, simplifyLine } from "../../packages/shared/src/polyline.ts";
 import { geoJsonSeq } from "./lines.ts";
 
@@ -231,16 +232,27 @@ if (import.meta.main) {
     console.error("usage: hiking-routes.ts <routes.raw.geojsonl> <out.json>");
     process.exit(2);
   }
-  const routes: HikingRoute[] = [];
   const seen = new Set<string>();
-  for await (const feature of geoJsonSeq<Input>(createReadStream(input))) {
-    const route = routeOf(feature);
-    // a relation on a border is in two country extracts
-    if (!route || seen.has(route.id)) continue;
-    seen.add(route.id);
-    routes.push(route);
+  // One route per line, still a single JSON document. The transit service can keep the
+  // UTF-8 bytes and parse one row at a time (apps/transit/src/hikes.ts, routeRows).
+  async function* rows(path: string) {
+    yield '{"routes":[\n';
+    for await (const feature of geoJsonSeq<Input>(createReadStream(path))) {
+      const route = routeOf(feature);
+      // a relation on a border is in two country extracts
+      if (!route || seen.has(route.id)) continue;
+      yield (seen.size ? ",\n" : "") + JSON.stringify(route);
+      seen.add(route.id);
+    }
+    yield "\n]}";
   }
-  writeFileSync(`${output}.tmp`, JSON.stringify({ routes }));
-  renameSync(`${output}.tmp`, output);
-  console.error(`${routes.length} hiking routes`);
+  const tmp = `${output}.tmp`;
+  try {
+    await pipeline(rows(input), createWriteStream(tmp));
+    renameSync(tmp, output);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    throw error;
+  }
+  console.error(`${seen.size} hiking routes`);
 }

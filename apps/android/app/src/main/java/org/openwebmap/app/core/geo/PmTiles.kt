@@ -154,6 +154,11 @@ private fun decompress(bytes: ByteArray, compression: Int): ByteArray = when (co
     else -> throw PmTilesException("compression $compression not supported")
 }
 
+/** Several coordinates can name the same bytes in a PMTiles archive. */
+internal data class PmTile(val offset: Long, val length: Int, private val compression: Int) {
+    fun decode(bytes: ByteArray) = decompress(bytes, compression)
+}
+
 /**
  * Tiles of one archive by z/x/y. Keeps the header and the directories it read (a few dozen kB
  * for the terrain); safe to use from several threads.
@@ -175,6 +180,12 @@ class PmTilesReader(maxDirectories: Int = 64, private val reader: RangeReader) {
 
     /** The tile's bytes (decompressed), or null where the archive has none. */
     suspend fun tile(z: Int, x: Int, y: Int): ByteArray? {
+        val tile = locate(z, x, y) ?: return null
+        val bytes = reader.read(tile.offset, tile.length) ?: throw PmTilesException("no tile $z/$x/$y")
+        return tile.decode(bytes)
+    }
+
+    internal suspend fun locate(z: Int, x: Int, y: Int): PmTile? {
         val h = header()
         if (z < h.minZoom || z > h.maxZoom) return null
         val id = zxyToTileId(z, x, y)
@@ -183,10 +194,7 @@ class PmTilesReader(maxDirectories: Int = 64, private val reader: RangeReader) {
         // the root and at most three levels of leaves
         repeat(4) {
             val entry = findPmEntry(directory(h, offset, length), id) ?: return null
-            if (entry.runLength > 0) {
-                val bytes = reader.read(h.tileDataOffset + entry.offset, entry.length) ?: throw PmTilesException("no tile $z/$x/$y")
-                return decompress(bytes, h.tileCompression)
-            }
+            if (entry.runLength > 0) return PmTile(h.tileDataOffset + entry.offset, entry.length, h.tileCompression)
             offset = h.leafDirectoryOffset + entry.offset
             length = entry.length.toLong()
         }

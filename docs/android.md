@@ -44,6 +44,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   during a trip by GPS until the arrival, and for as long as a car screen is connected
   (Android counts an app that is only on the car's screen as in the background, where it gets
   no positions without such a service). A simulated drive needs none.
+- **Map orientation during guidance.** By default the camera looks along the route.
+  Settings → Navigation → "Keep north at the top" switches the phone and Android Auto
+  to a flat map centred on the position. The vehicle still points along the road.
+  Moving the map pauses following. Recentring resumes it with the saved orientation.
 - **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
   screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
   app shows nothing but the navigation, and ending the trip brings the lock back), and the
@@ -201,7 +205,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   route for what is asked about it after), fuel-saving (at most 100 km/h), the kind of bike, a
   route for a wheelchair on foot (asked again around steps and escalators, said when there is
   no way round; the same setting as step-free walks in public transport). A car route shows a
-  rough fuel estimate (`core/model/Fuel.kt`, the web app's `directions/fuel.ts`), or the
+  rough [fuel and CO₂ estimate](#car-energy-estimates) for petrol, diesel or a petrol hybrid, or the
   energy of an electric car with its range: then fast chargers to stop at when the range
   doesn't cover the trip (numbered on the map in the order they come), added as stops with one tap (`core/api/Ev.kt` and `Charging.kt`,
   the web app's `directions/ev.ts` and `charging/charging.ts`). With two stops or more,
@@ -326,7 +330,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Gradle packs the web app's MapLibre GL JS version and its worker from Maven Central into
   the APK. `ui/TerrainViewer.kt` runs them in a WebView with network and file access turned
   off. `map/TerrainClient.kt` serves the app's styles, sprites and fonts and answers tile
-  requests via the app's map HTTP client and PMTiles reader. The viewer uses the same
+  requests via the app's map HTTP client and PMTiles reader. Hillshade and elevation
+  can request the same tile, as can successive zoom levels. `map/TerrainTiles.kt` shares
+  those reads within one viewer. It keeps up to 4 MiB (64 tiles at most) and reuses
+  fresh, public tiles for up to a minute. Closing the viewer drops the tiles. A change of server
+  or archive version invalidates them even before the view closes. The viewer uses the same
   Terrarium elevations and 1.3× height scale as the web map. On devices without usable
   WebGL the app falls back to native tilt.
 - **Contour lines** (layers menu; `core/contours/`, `core/geo/PmTiles.kt`, `map/ContourSource.kt`):
@@ -462,6 +470,35 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
   the right; half-opened like a laptop the map above the fold and the panel below.
+
+### Car energy estimates
+
+Under **Car → Options → Engine**, petrol is the default. Each device remembers the fuel
+locally. Changing between fuels updates the selected route without requesting a new route,
+changing its speed cap or reordering alternatives. Shared links still carry an electric
+range when set. Electric takes precedence over the stored fuel and uses the existing kWh
+estimate and charging planner.
+
+Android's `core/model/Fuel.kt` and the web app's `directions/fuel.ts` use each manoeuvre's
+distance and time to look up consumption at its average speed, then sum the amounts.
+They model a typical mid-size car. For diesel and hybrid engines we estimate
+litres relative to that petrol curve.
+
+- **Diesel** uses 20% fewer litres, within the 15–30% reduction described by
+  [Natural Resources Canada](https://natural-resources.canada.ca/energy-efficiency/transportation-energy-efficiency/personal-vehicles/factors-affect-fuel-efficiency).
+- **Petrol hybrid** assumes a full hybrid without plug-in charging. We use 35% less fuel
+  at 30 km/h and below and 10% less at 90 km/h and above, interpolating in between.
+  Slow traffic is a proxy for more opportunities to recover braking energy and avoid
+  idling. As a scale check, the [US DOE/EPA 2023 Corolla ratings](https://fueleconomy.gov/feg/bymodel/2023_Toyota_Corolla.shtml)
+  include 32/41 mpg city/highway for petrol and 53/46 for the hybrid. That works out
+  to about 40% and 11% fewer litres per kilometre. The factors and speed thresholds
+  are modelling choices. Average speed alone cannot tell how often a driver brakes.
+
+Tailpipe CO₂ uses 2.31 kg per litre for both petrol engines and 2.64 for diesel, consistent
+with the premium petrol and diesel CO₂ column in [New Zealand's Ministry for the Environment
+guide, table 4](https://environment.govt.nz/assets/publications/Measuring-emissions_Detailed-guide_2024_ME1829.pdf#page=29).
+The estimate excludes fuel production, electricity generation and vehicle manufacture.
+Fuel blends, terrain, weather and the individual car can change actual results.
 
 ## Server
 
@@ -1198,6 +1235,22 @@ cd apps/android && ANDROID_SERIAL=<serial> ./gradlew :app:connectedDebugAndroidT
   -Pandroid.testInstrumentationRunnerArguments.class=org.openwebmap.app.OfflineRoutingTest \
   -Pandroid.testInstrumentationRunnerArguments.owmOffline=true
 ```
+
+### Selected areas
+
+In Settings → Offline maps → Select an area, pan the map and change the width and height in
+0.25° steps. The frame shows the whole cells to download (up to 256). The phone asks the
+configured server for [the corridor](#the-area-around-a-route) of those cells. Only their
+ids travel in the estimate request. The download size includes the packed routing tiles,
+the storage figure the unpacked ones. Each selection has its own files, even where it
+overlaps another download. The places service skips estimates for selections with no
+local routing tiles. Along a border only the supported side may have local roads.
+The “Download regions over Wi-Fi only” setting applies to selected areas too.
+
+A rectangle has no holes. It works as a regular region for the map and routing, without a
+search index or extra POIs. Its local id records the first cell, width and height so a
+stopped download can ask for its estimate again. The phone keeps it until deletion, separate
+from the temporary areas below.
 
 ### Areas around routes
 
