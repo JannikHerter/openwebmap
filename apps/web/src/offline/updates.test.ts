@@ -125,3 +125,18 @@ it("respects a deletion and a rename during a transfer", async () => {
   ]);
   expect(mark).toHaveBeenCalledTimes(2);
 });
+
+it("updates the other areas when one is deleted before its turn", async () => {
+  const { save, remove, mark } = setup();
+  save.mockImplementationOnce(async (_name, _box, _plan, _progress, _signal, update) => {
+    writeStored(offline.areasKey, [first]);
+    return { ...first, id: update?.id ?? "", bytes: 100 };
+  });
+  await run();
+  expect(offline.readAreas()).toEqual([
+    { ...first, bytes: 100, cacheId: expect.stringMatching(/^update-/) },
+  ]);
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(mark).toHaveBeenCalledTimes(1);
+  expect(remove).toHaveBeenCalledWith("owm-area-one");
+});
