@@ -30,11 +30,10 @@ import { groupByList, useSaved } from "./place/saved.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import { type AppState, initialState, labelPending, useAppState, useDispatch } from "./state.tsx";
-import { StreetPhotosLayer } from "./street/StreetPhotosLayer.tsx";
+import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
-import { CategoryPanel, nearbyTitle } from "./ui/CategoryPanel.tsx";
 import { categoryIcon } from "./ui/categories.ts";
 import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
@@ -42,6 +41,7 @@ import { Icon } from "./ui/Icon.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
 import { SheetExpanded } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
+import { nearbyTitle } from "./ui/nearbyTitle.ts";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
 import { TransferImport } from "./ui/TransferImport.tsx";
 import { AirQualityLayer } from "./weather/AirQualityLayer.tsx";
@@ -54,6 +54,7 @@ const DirectionsPanel = lazyNamed(
   "DirectionsPanel",
 );
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
+const CategoryPanel = lazyNamed(() => import("./ui/CategoryPanel.tsx"), "CategoryPanel");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
 const TrafficPanel = lazyNamed(() => import("./traffic/TrafficPanel.tsx"), "TrafficPanel");
@@ -64,8 +65,9 @@ const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlac
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
 /**
- * Fetches the views most visits open soon (a place's card, directions) once the map has drawn
- * and the browser is idle. If someone starts searching sooner, SearchBar gets a head start.
+ * Fetches the views most visits open soon (a place's card, a category's list, directions, the
+ * street photos in the card's file) once the map has drawn and the browser is idle. If someone
+ * starts searching sooner, SearchBar gets a head start.
  */
 function PreloadViews() {
   const map = useMap();
@@ -76,7 +78,9 @@ function PreloadViews() {
       const whenIdle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 200));
       idleId = whenIdle(() => {
         void PlaceCard.preload();
+        void CategoryPanel.preload();
         void DirectionsPanel.preload();
+        void StreetViewer.preload();
       });
     };
     map.once("idle", preload);

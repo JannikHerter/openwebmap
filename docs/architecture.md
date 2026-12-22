@@ -38,8 +38,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   settings, `src/lib/theme.ts`). MapLibre (~300 kB
   gzipped) is its own chunk, loaded next to the app (`src/map/gl.ts`): search, panels and
   chips work while it downloads; the views behind a click (directions, place card, settings,
-  navigation …) are lazy chunks too (`src/lib/lazy.ts`); the place card and directions load
-  in idle time after the map has drawn, so the first click doesn't wait for them.
+  navigation …) are lazy chunks too (`src/lib/lazy.ts`); the place card, category
+  list, street photo viewer and directions load in idle time after the map has drawn, so the
+  first click doesn't wait for them.
 - **Tile loading** (`src/map/pmtiles.ts`): every range request gets its byte range in the
   URL (`?r=<from>-<to>`). Chrome lets one request per URL at a time through its HTTP cache,
   so with one URL for all of the archive the tiles of a view loaded one after another. Above

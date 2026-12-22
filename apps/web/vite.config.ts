@@ -327,6 +327,12 @@ export default defineConfig({
               test: /src[\\/](map[\\/](style|gl|software)|embed[\\/]params)\.ts$|maplibre-gl[\\/]dist[\\/]maplibre-gl\.css$/,
             },
             { name: "shell", test: /src[\\/]App\.tsx$/ },
+            // The views App fetches together once the map has drawn. They share much of their
+            // code: as the many small files it would be split into, it compresses worse.
+            {
+              name: "views",
+              test: /src[\\/](place[\\/]PlaceCard|ui[\\/]CategoryPanel|directions[\\/]DirectionsPanel)\.tsx$/,
+            },
           ],
         },
       },

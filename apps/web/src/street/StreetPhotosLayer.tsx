@@ -2,13 +2,17 @@ import type { ErrorEvent, MapLayerMouseEvent, MapSourceDataEvent } from "maplibr
 import { useEffect, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { lazyNamed } from "../lib/lazy.ts";
 import { readStored, writeStored } from "../lib/storage.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
+import { ErrorBoundary } from "../ui/ErrorBoundary.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { onOpenStreetPhotos } from "./open.ts";
-import { StreetViewer } from "./StreetViewer.tsx";
+
+/** App fetches it once the map has drawn. */
+export const StreetViewer = lazyNamed(() => import("./StreetViewer.tsx"), "StreetViewer");
 
 const SOURCE = "owm-street-photos";
 const LAYERS = ["owm-street-sequences", "owm-street-pictures", "owm-street-hit"];
@@ -137,11 +141,13 @@ export function StreetPhotosLayer() {
 
   if (open)
     return (
-      <StreetViewer
-        lngLat={open}
-        name={t("layerStreetPhotos")}
-        onClose={() => setOpen(undefined)}
-      />
+      <ErrorBoundary>
+        <StreetViewer
+          lngLat={open}
+          name={t("layerStreetPhotos")}
+          onClose={() => setOpen(undefined)}
+        />
+      </ErrorBoundary>
     );
   if (failed)
     return (
