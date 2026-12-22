@@ -485,7 +485,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                             place,
                             placeIcon(place),
                             onClick = { if (vm.regionSuggestions.canChoose(downloaded)) choose(place) },
-                            trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
+                            trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { displayDistance(distanceM(it, place.lngLat), locale) },
                         )
                     }
                     return@LazyColumn
