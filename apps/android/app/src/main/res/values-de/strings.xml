@@ -411,6 +411,14 @@
     <string name="tryAgain">Erneut versuchen</string>
     <string name="viaRoads">über</string>
     <string name="voiceGuidance">Sprachansagen</string>
+    <string name="guidanceVoice">Navigationsstimme</string>
+    <string name="voiceAutomatic">Automatisch</string>
+    <string name="voiceLanguage">Offline-Stimmen für %1$s</string>
+    <string name="voiceFallback">Die gespeicherte Stimme ist nicht verfügbar. Die Auswahl erfolgt automatisch.</string>
+    <string name="voiceFailed">Die Stimme konnte nicht abgespielt werden. Probieren Sie eine andere oder prüfen Sie die Einstellungen für die Sprachausgabe.</string>
+    <string name="voiceSettings">Systemeinstellungen öffnen</string>
+    <string name="voiceTest">Stimme testen</string>
+    <string name="voiceSample">An der nächsten Kreuzung rechts abbiegen.</string>
     <string name="voiceFull">Wegbeschreibung und Warnungen</string>
     <string name="voiceAlertsOnly">Nur Warnungen</string>
     <string name="voiceMuted">Stumm</string>

@@ -9,18 +9,21 @@ import {
   languagePreference,
   type MessageKey,
   setLanguagePreference,
+  speechLanguage,
   t,
   tn,
+  tSpeech,
 } from "../lib/i18n.ts";
 import { readStored, useStored } from "../lib/storage.ts";
 import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
-import { useVoiceMode, voiceModes } from "../nav/voice.ts";
+import { speak, useVoice, useVoiceMode, voiceId, voiceModes } from "../nav/voice.ts";
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
 import { MAX_SAVED } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
+import { Icon } from "./Icon.tsx";
 import { QrDialog } from "./QrDialog.tsx";
 
 /** Recent searches and backup/transfer of saved places in this browser. */
@@ -121,6 +124,60 @@ function DataSettings() {
       <p className="hint" id="remember-recent-hint">
         {t("rememberRecentHint")}
       </p>
+    </fieldset>
+  );
+}
+
+function GuidanceVoice() {
+  const { voices, voice, selected, preferred, setPreferred } = useVoice();
+  const [failed, setFailed] = useState(false);
+  const language = LANGUAGES.find((l) => l.id === speechLanguage)?.name ?? speechLanguage;
+
+  return (
+    <fieldset className="settings-group settings-voice">
+      <legend>{t("guidanceVoice")}</legend>
+      {voice ? (
+        <>
+          <select
+            aria-label={t("guidanceVoice")}
+            value={selected ? preferred : ""}
+            onChange={(event) => {
+              setFailed(false);
+              setPreferred(event.target.value);
+            }}
+          >
+            <option value="">{t("voiceAutomatic", { name: voices[0]?.name ?? "" })}</option>
+            {voices.map((v) => (
+              <option key={voiceId(v)} value={voiceId(v)} dir="auto">
+                {v.name} ({v.lang})
+              </option>
+            ))}
+          </select>
+          {preferred && !selected ? <p className="hint">{t("voiceFallback")}</p> : null}
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              setFailed(false);
+              speak(
+                tSpeech("voiceSample"),
+                { mode: "full", voice },
+                { onError: () => setFailed(true) },
+              );
+            }}
+          >
+            <Icon name="volume" size={18} />
+            {t("voiceTest")}
+          </button>
+          {failed ? (
+            <p role="alert" className="hint">
+              {t("voiceFailed")}
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <p className="hint">{t("voiceInstall", { language })}</p>
+      )}
     </fieldset>
   );
 }
@@ -293,6 +350,7 @@ export function SettingsPanel() {
           </label>
         ))}
       </fieldset>
+      <GuidanceVoice />
       <fieldset className="settings-group">
         <legend>{t("navigation")}</legend>
         <label className="settings-option">

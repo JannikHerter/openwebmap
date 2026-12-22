@@ -12,6 +12,7 @@ import {
   openApp,
   option,
   screen,
+  voice,
   waitFor,
 } from "../test/app.tsx";
 import {
@@ -107,6 +108,25 @@ test("navigation takes over the route's lookups and doesn't repeat a turn when t
   await device.move([9.402801, 48.23447], { accuracy: 3_000 });
   await waitFor(() => expect($(".nav-gps")).not.toBeNull());
   expect($(".speed-sign")).toBeNull();
+});
+
+test("the first turn waits for an offline voice and is said once, in the chosen one", async () => {
+  const app = await openApp(DRIVE_FROM_HERE, {
+    stored: { "guidanceVoice:en": JSON.stringify(["Lou", "en-GB", "Lou"]) },
+    position: START,
+    routes: driveRoutes,
+  });
+  const { speech } = app;
+  await speech.load([voice("Online", "en-US", false)]);
+  await startDriving(app);
+  expect(screen.getByText("No offline voice for spoken directions.")).not.toBeNull();
+  expect(speech.said).toEqual([]);
+  await speech.load([voice("Chris", "en-US"), voice("Lou", "en-GB")]);
+  await waitFor(() => expect(speech.said).toEqual([expect.stringContaining("Im Brünnle")]));
+  expect(speech.voices).toEqual(["Lou"]);
+  expect(screen.queryByText("No offline voice for spoken directions.")).toBeNull();
+  await speech.load([voice("Chris", "en-US")]);
+  expect(speech.said).toHaveLength(1);
 });
 
 test("a late pin name does not count as another GPS fix toward a reroute", async () => {

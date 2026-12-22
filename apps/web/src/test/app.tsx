@@ -279,15 +279,36 @@ function stubDevice(start: AppOptions["position"]) {
   };
 }
 
-/** What the app says aloud. */
+/** A voice of the browser; an online one sends what it says to its maker. */
+export const voice = (name: string, lang: string, localService = true) => ({
+  name,
+  lang,
+  voiceURI: name,
+  localService,
+  default: false,
+});
+
+/** What the app says aloud, and in which voice. The device has one offline voice, English. */
 function stubSpeech() {
   const said: string[] = [];
-  const calls = { said, cancelled: 0 };
+  let voices = [voice("Chris", "en-US")];
+  const calls = {
+    said,
+    voices: [] as (string | undefined)[],
+    cancelled: 0,
+    /** The browser's list changes, as when it loads late. */
+    load: (list: typeof voices) =>
+      act(async () => {
+        voices = list;
+        speechSynthesis.dispatchEvent(new Event("voiceschanged"));
+      }),
+  };
   vi.stubGlobal(
     "SpeechSynthesisUtterance",
     class extends EventTarget {
       text: string;
       lang = "";
+      voice: SpeechSynthesisVoice | null = null;
       constructor(text: string) {
         super();
         this.text = text;
@@ -297,8 +318,11 @@ function stubSpeech() {
   vi.stubGlobal(
     "speechSynthesis",
     Object.assign(new EventTarget(), {
-      getVoices: () => [],
-      speak: (utterance: { text: string }) => said.push(utterance.text),
+      getVoices: () => voices,
+      speak: (utterance: SpeechSynthesisUtterance) => {
+        said.push(utterance.text);
+        calls.voices.push(utterance.voice?.name);
+      },
       cancel: () => calls.cancelled++,
       speaking: false,
       pending: false,

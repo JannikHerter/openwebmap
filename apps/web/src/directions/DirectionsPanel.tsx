@@ -984,6 +984,11 @@ export function DirectionsPanel() {
   const { formatDistance } = useDistances();
   // from the start: a control focused before the first route arrives counts too
   useEffect(trackActivity, []);
+  // Chrome lists its voices a moment after the first request: ask before navigation starts, or
+  // its banner says there is no voice.
+  useEffect(() => {
+    if (typeof speechSynthesis !== "undefined") speechSynthesis.getVoices();
+  }, []);
   const state = useAppState();
   const { waypoints, mode, options, routes, selectedRoute, routeStatus, transitTime } = state;
   const following = mode !== "transit" && activeTrack(state) !== undefined;

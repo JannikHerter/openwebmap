@@ -195,6 +195,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   the bridge's own carriageway from a road beside it. Open bridges are shown and announced
   as ahead only within 12 m of the route. The
   route colours are refreshed every 2 minutes too.
+  Only voices the browser marks as local speak (`src/nav/voice.ts`), and Firefox's Speech
+  Dispatcher voices on Linux, which it wrongly marks as not local: an online voice would
+  send street names to its maker. (Someone who sets up an online module in Speech Dispatcher
+  sends them there; no browser tells a page.) Settings → Guidance voice picks and tests one per language;
+  without one, also when the browser lists no voices, the banner says there is none.
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),
   bike and walking trips by junction numbers (`data-sources/map-layers.md`) and following a
