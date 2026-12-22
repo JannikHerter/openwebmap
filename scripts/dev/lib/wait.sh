@@ -9,9 +9,11 @@
 # A check must not hang or outlast the deadline: limit each command it runs with
 # probe_time (curl --max-time "$(probe_time 5)", timeout "$(probe_time 10)" …).
 # Every line goes to stdout, so Monitor and run_in_background show it: while waiting at most
-# one progress line a minute, then one result line (plus DETAIL, indented).
+# one progress line a minute (OWM_WAIT_PROGRESS seconds: the tests set 0, a line per check),
+# then one result line (plus DETAIL, indented).
 
 WAIT_INTERVAL=2
+WAIT_PROGRESS="${OWM_WAIT_PROGRESS:-60}"
 STATE=""
 DETAIL=""
 WAIT_START=""
@@ -63,7 +65,7 @@ print_detail() {
 wait_until() {
   local what=$1 start next_progress rc left
   wait_start
-  start=$WAIT_START next_progress=$((SECONDS + 60))
+  start=$WAIT_START next_progress=$((SECONDS + WAIT_PROGRESS))
   while :; do
     rc=0
     check || rc=$?
@@ -87,7 +89,7 @@ wait_until() {
     fi
     if ((SECONDS >= next_progress)); then
       echo "still waiting ($((SECONDS - start))/${WAIT_TIMEOUT}s) for $what: $STATE"
-      next_progress=$((SECONDS + 60))
+      next_progress=$((SECONDS + WAIT_PROGRESS))
     fi
     # not past the deadline: the last check comes at the timeout, not up to an interval later
     left=$((WAIT_TIMEOUT - (SECONDS - start)))

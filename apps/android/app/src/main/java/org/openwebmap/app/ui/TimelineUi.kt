@@ -50,7 +50,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
-import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.timeline.Gap
 import org.openwebmap.app.core.timeline.Segment
@@ -254,7 +253,7 @@ fun TimelinePanel(vm: AppViewModel, day: TimelineDay, prefs: Prefs) {
                 Text(
                     listOf(
                         resources.getQuantityString(R.plurals.timelinePlaces, summary.visits, summary.visits),
-                        formatDistance(summary.totalDistanceM, locale),
+                        displayDistance(summary.totalDistanceM, locale),
                         formatDuration(summary.movingMs / 1000.0, vm.strings),
                     ).joinToString(" · "),
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("timelineSummary"),
@@ -306,7 +305,7 @@ private fun SegmentRow(vm: AppViewModel, s: Segment, day: TimelineDay, locale: L
             }
             Triple(if (name?.label == PlaceLabel.HOME) R.drawable.ic_home else if (name?.label == PlaceLabel.WORK) R.drawable.ic_work else R.drawable.ic_pin, title, "$times · $duration")
         }
-        is Trip -> Triple(s.mode.icon, stringResource(s.mode.label), "$times · ${formatDistance(s.distanceM, locale)} · $duration")
+        is Trip -> Triple(s.mode.icon, stringResource(s.mode.label), "$times · ${displayDistance(s.distanceM, locale)} · $duration")
         is Gap -> Triple(R.drawable.ic_clock, stringResource(R.string.timelineGap), "$times · $duration")
     }
     val selected = day.selected == s.startMs

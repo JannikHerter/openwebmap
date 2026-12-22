@@ -14,6 +14,9 @@
 const SHELL_CACHE = "owm-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
 const MAX_SHELL_ENTRIES = 150;
+/** How long the server may take before a saved copy opens instead (a phone can say it is online
+ * for minutes without anything getting through). Well above a slow phone's first connection. */
+const STALL_MS = 1000;
 /**
  * The app's files with content-addressed names, which never change: the bundle (/assets/) and
  * the map style's sprite (/map-sprites/<version>/).
@@ -152,17 +155,65 @@ async function promotePage(response) {
   await trim(cache);
 }
 
+/**
+ * The caches of the saved areas, without an update that isn't complete yet (updates.ts). Read them
+ * with `cacheName`: `caches.open` would bring back one that an update has just replaced.
+ */
+async function savedAreas() {
+  const names = (await caches.keys()).filter((n) => n.startsWith("owm-area-"));
+  const complete = await Promise.all(
+    names.map(
+      (cacheName) =>
+        !cacheName.startsWith("owm-area-update-") || caches.match("/__owm/complete", { cacheName }),
+    ),
+  );
+  return names.filter((_, i) => complete[i]);
+}
+
+/** The page and the map's headers follow each other: once one is stuck, the next don't wait. */
+const STUCK_MS = 10_000;
+let stuckUntil = 0;
+
+/**
+ * The server's answer, or the saved one if that takes too long. The request itself goes on: a
+ * late answer can still be news (a new release, a new map).
+ */
+async function unlessStuck(event, network, saved) {
+  event.waitUntil(network.catch(() => {}));
+  // (stuck: not even a race, the browser's own cache may answer with a version nobody saved)
+  if (Date.now() >= stuckUntil) {
+    let timer;
+    const late = new Promise((resolve) => {
+      timer = setTimeout(resolve, STALL_MS);
+    });
+    const response = await Promise.race([network, late]).finally(() => clearTimeout(timer));
+    if (response) return response;
+  }
+  stuckUntil = Date.now() + STUCK_MS;
+  return (await saved().catch(() => undefined)) ?? network;
+}
+
 async function networkFirstPage(event) {
   const { request } = event;
-  try {
-    const response = await fetch(request);
-    // only the app's page is the app: not a JSON or GeoJSON file opened in a tab, nor the
-    // imprint or privacy page (offline, those would open instead of the map)
+  // only the app's page is the app: not a JSON or GeoJSON file opened in a tab, nor the
+  // imprint or privacy page (offline, those would open instead of the map)
+  const app = new URL(request.url).pathname === "/";
+  const network = fetch(request).then((response) => {
+    if (app) stuckUntil = 0; // never from the browser's cache: the server is back
     const html = (response.headers.get("content-type") ?? "").startsWith("text/html");
-    const app = new URL(request.url).pathname === "/";
     if (response.ok && html && app) event.waitUntil(promotePage(response.clone()).catch(() => {}));
     return response;
+  });
+  try {
+    if (!app) return await network;
+    // without a saved area there is no map to open, and only part of the app is cached
+    return await unlessStuck(event, network, async () =>
+      (await savedAreas()).length > 0 ? (await caches.open(SHELL_CACHE)).match("/") : undefined,
+    );
   } catch {
+    // no server for the map either: the browser may still have a header whose area an update
+    // has replaced since
+    if (app && !request.signal.aborted) stuckUntil = Date.now() + STUCK_MS;
     const cache = await caches.open(SHELL_CACHE);
     return (await cache.match("/")) ?? Response.error();
   }
@@ -229,40 +280,115 @@ async function pinVersion(archive, version) {
   await (await caches.open(STATE_CACHE)).put(pinKey(archive), new Response(version));
 }
 
+/** Tells the open pages (src/offline/savedMap.ts) that they get a saved version of an archive, or,
+ * without `saved`, that the server may be back. */
+function tellPages(archive, saved) {
+  void self.clients.matchAll().then((pages) => {
+    for (const page of pages) page.postMessage({ archive, saved });
+  });
+}
+
 async function unpinVersion(archive) {
   if (unpinned.has(archive)) return;
   unpinned.add(archive);
-  await (await caches.open(STATE_CACHE)).delete(pinKey(archive));
+  const state = await caches.open(STATE_CACHE);
+  if (await state.delete(pinKey(archive))) tellPages(archive);
 }
+
+/** The first range of an archive a page reads: it decides on the version. */
+const HEADER = "bytes=0-16383";
+
+/**
+ * The areas that hold the version of an archive whose header a page read last. Their ranges are
+ * the same bytes as the server's, so they need no request at all.
+ */
+const sameVersion = new Map();
+/** That version, for a worker that was stopped meanwhile. */
+const openKey = (archive) => `/__owm/open?archive=${encodeURIComponent(archive)}`;
+
+function openVersion(archive, version) {
+  const areas = (async () => {
+    const names = await savedAreas();
+    if (names.length === 0) return [];
+    const state = await caches.open(STATE_CACHE);
+    // a weak or missing ETag says nothing about the bytes
+    if (!version?.startsWith('"')) {
+      await state.delete(openKey(archive));
+      return [];
+    }
+    void state.put(openKey(archive), new Response(version)).catch(() => {});
+    const headers = await Promise.all(
+      names.map((cacheName) => caches.match(rangeKey(archive, HEADER), { cacheName })),
+    );
+    return names.filter((_, i) => headers[i]?.headers.get("etag") === version);
+  })().catch(() => []);
+  sameVersion.set(archive, areas);
+  return areas;
+}
+
+async function sameRange(archive, range) {
+  let areas = sameVersion.get(archive);
+  if (!areas) {
+    const version = await caches.match(openKey(archive), { cacheName: STATE_CACHE });
+    areas = openVersion(archive, await version?.text());
+  }
+  const key = rangeKey(archive, range);
+  const hits = await Promise.all(
+    (await areas).map((cacheName) => caches.match(key, { cacheName })),
+  );
+  const hit = hits.find(Boolean);
+  return hit && partial(hit);
+}
+
+const partial = (hit) =>
+  new Response(hit.body, { status: 206, statusText: "Partial Content", headers: hit.headers });
 
 async function savedRange(request, range) {
   const url = new URL(request.url);
   const archive = url.origin + url.pathname;
   const key = rangeKey(archive, range);
-  const names = (await caches.keys()).filter((n) => n.startsWith("owm-area-"));
-  let hit;
-  let pinned = await pinnedVersion(archive);
-  for (const name of names) {
-    const candidate = await (await caches.open(name)).match(key);
-    if (!candidate) continue;
-    const version = candidate.headers.get("etag") ?? "";
-    if (pinned === undefined) {
-      pinned = version;
-      await pinVersion(archive, version);
-    } else if (pinned !== version) continue;
-    hit = candidate;
-    break;
+  const names = await savedAreas();
+  const hits = await Promise.all(names.map((cacheName) => caches.match(key, { cacheName })));
+  const versionOf = (hit) => hit.headers.get("etag") ?? "";
+  const pinned = await pinnedVersion(archive);
+  const saved = hits.filter(Boolean);
+  let hit = saved.find((candidate) => versionOf(candidate) === pinned);
+  // Every area has the header: if none has the pinned version's, that one was replaced or deleted
+  if (!hit && (pinned === undefined || range === HEADER)) {
+    hit = saved[0];
+    if (hit) await pinVersion(archive, versionOf(hit));
   }
   if (!hit) return undefined;
-  return new Response(hit.body, {
-    status: 206,
-    statusText: "Partial Content",
-    headers: hit.headers,
-  });
+  if (range === HEADER) tellPages(archive, versionOf(hit));
+  return partial(hit);
 }
 
-/** Online the archive may have been updated, so saved tiles are the fallback. */
-async function tileRange(request, range) {
+/**
+ * Online the archive may have been updated: its header comes from the server, a saved one is the
+ * fallback. The ranges that follow come from an area saved from that same version, if any.
+ */
+async function tileRange(event, range) {
+  const { request } = event;
+  const { origin, pathname, searchParams } = new URL(request.url);
+  const archive = origin + pathname;
+  // not the map (`r`, src/map/pmtiles.ts) but a download, or the look whether the server is back
+  if (!searchParams.has("r")) return liveRange(request, range, archive);
+  if (range !== HEADER) {
+    const same = await sameRange(archive, range);
+    if (same) return same;
+    return liveRange(request, range, archive);
+  }
+  const network = liveRange(request, range, archive);
+  // a page that has seen a newer version wants no older one (savedMap.ts, map/pmtiles.ts)
+  const newer = searchParams.has("v") || request.headers.has("x-owm-newer");
+  const header = await (newer
+    ? network
+    : unlessStuck(event, network, () => savedRange(request, range)));
+  openVersion(archive, header.headers.get("etag"));
+  return header;
+}
+
+async function liveRange(request, range, archive) {
   if (self.navigator.onLine === false) {
     const saved = await savedRange(request, range);
     if (saved) return saved;
@@ -270,9 +396,11 @@ async function tileRange(request, range) {
   try {
     const response = await fetch(request);
     // online again: the next offline session may pick another saved version
-    await unpinVersion(new URL(request.url).origin + new URL(request.url).pathname);
+    await unpinVersion(archive);
     return response;
   } catch (error) {
+    // cancelled (a page that was left), not failed
+    if (request.signal.aborted) throw error;
     const saved = await savedRange(request, range);
     if (saved) return saved;
     throw error;
@@ -308,6 +436,6 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(staleWhileRevalidate(event));
   } else if (url.pathname.endsWith(".pmtiles")) {
     const range = request.headers.get("range");
-    if (range) event.respondWith(tileRange(request, range));
+    if (range) event.respondWith(tileRange(event, range));
   }
 });

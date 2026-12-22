@@ -124,7 +124,6 @@ import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CarFuel
-import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.ElevationProfile
@@ -138,7 +137,6 @@ import org.openwebmap.app.core.model.energyEstimate
 import org.openwebmap.app.core.model.trafficSummary
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventTitle
-import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.map.Sketch
@@ -206,6 +204,10 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     OwmIcon(R.drawable.ic_plus, null, size = 18.dp)
                     Text(stringResource(R.string.addStop), Modifier.padding(start = 6.dp))
                 }
+            }
+            // A ride takes just the two endpoints. Never silently drop a stop or a planned tour.
+            if (ui.to != null && ui.via.isEmpty() && ui.activeTrack == null && ui.outing == null) {
+                RideButton(vm, ui.from, ui.to)
             }
             // with two stops or more, the quickest order of them
             if (!prefs.transit && ui.to != null && ui.via.size >= 2) {
@@ -294,7 +296,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 )
             }
             ui.routeLoad == RouteLoad.TOO_FAR ->
-                StatusRow(stringResource(R.string.routeTooFar, formatDistance(routeLimitM(prefs.mode, prefs.routeOptions), locale)))
+                StatusRow(stringResource(R.string.routeTooFar, displayDistance(routeLimitM(prefs.mode, prefs.routeOptions), locale)))
             ui.routeLoad == RouteLoad.OUTSIDE_REGION -> StatusRow(stringResource(R.string.outsideRegion))
             ui.routeLoad == RouteLoad.ERROR ->
                 StatusRow(stringResource(if (prefs.transit) R.string.transitError else R.string.routeError), onRetry = { vm.loadRoutes() })
@@ -575,12 +577,17 @@ internal val Vehicle.label: Int
  * `MissedStop`). Say so; on a hike below the highest grade, its limit may be why.
  */
 @Composable
-private fun MissedStopLine(route: Route, stops: List<Place>, hike: Boolean, locale: Locale) {
+private fun MissedStopLine(route: Route, ui: UiState, hike: Boolean, locale: Locale) {
     if (route.mode == TravelMode.CAR) return
-    // a round trip's stops are points on a circle: any path near them will do
+    // Keep slot zero for "Your location" and each generated round-trip point in its slot.
     val roundTripPoint = stringResource(R.string.roundTripPoint)
-    val missed = missedStop(route, stops.map { if (it.isPin && it.name == roundTripPoint) null else it.lngLat }) ?: return
-    val distance = formatDistance(missed.meters, locale)
+    val stops = buildList {
+        add(ui.from?.lngLat ?: ui.routesFrom)
+        for (stop in ui.via) add(if (stop.isPin && stop.name == roundTripPoint) null else stop.lngLat)
+        add(ui.to?.lngLat)
+    }
+    val missed = missedStop(route, stops) ?: return
+    val distance = displayDistance(missed.meters, locale)
     val text = when (missed.index) {
         0 -> stringResource(R.string.routeStartsFar, distance)
         stops.lastIndex -> stringResource(R.string.routeEndsShort, distance)
@@ -626,6 +633,10 @@ private enum class OptionField { HEIGHT, WEIGHT, EV_RANGE, SPEED }
 @Composable
 private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
     val o = prefs.routeOptions
+    val units = prefs.distanceUnits
+    val rangeLabel = stringResource(R.string.evRange, units.symbol)
+    val rangeValue = (o.evRangeKm / units.kmPerUnit).roundToInt()
+    val rangeLimits = (50 / units.kmPerUnit).roundToInt()..(1000 / units.kmPerUnit).roundToInt()
     var editing by remember { mutableStateOf<OptionField?>(null) }
     val mode = prefs.mode
     val range = prefs.routing.speedRange(mode)
@@ -664,7 +675,7 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
                     if (o.electric) FilterChip(
                         true,
                         { editing = OptionField.EV_RANGE },
-                        { Text("${stringResource(R.string.evRange)}: ${o.evRangeKm}") },
+                        { Text("$rangeLabel: $rangeValue") },
                         Modifier.testTag("evRange"),
                         leadingIcon = { OwmIcon(R.drawable.ic_charging, null, size = 16.dp) },
                     )
@@ -731,16 +742,19 @@ private fun OptionsCard(vm: AppViewModel, prefs: Prefs) {
             onDismiss = { editing = null },
         ) { v -> vm.setOptions(o.copy(speeds = if (v == 0.0) o.speeds - mode else o.speeds + (mode to v))) }
         OptionField.EV_RANGE -> NumberDialog(
-            title = stringResource(R.string.evRange),
-            initial = if (o.electric) o.evRangeKm.toString() else "",
-            hint = "50–1000",
+            title = rangeLabel,
+            initial = if (o.electric) rangeValue.toString() else "",
+            hint = "${rangeLimits.first}–${rangeLimits.last}",
             // Clearing an existing range restores the last fuel. A new EV needs a range.
             parse = { t ->
                 if (o.electric && t.isBlank()) 0.0
-                else t.trim().toIntOrNull()?.takeIf { it in 50..1000 }?.toDouble()
+                else t.trim().toIntOrNull()?.takeIf { it in rangeLimits }?.toDouble()
             },
             onDismiss = { editing = null },
-        ) { v -> vm.setOptions(o.copy(evRangeKm = v.toInt())) }
+        ) { v ->
+            // Confirming a rounded miles value unchanged must preserve the exact stored range.
+            if (v != rangeValue.toDouble()) vm.setOptions(o.copy(evRangeKm = (v * units.kmPerUnit).roundToInt()))
+        }
         else -> {
             val height = editing == OptionField.HEIGHT
             NumberDialog(
@@ -858,7 +872,7 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, stopsNow: Int, rangeKm: Int,
                 val name = s.location.name ?: s.location.operator ?: stringResource(R.string.charging)
                 val what = listOf(
                     "${number(s.powerKw)} kW",
-                    stringResource(R.string.evAfter, formatDistance(s.alongM, locale)),
+                    stringResource(R.string.evAfter, displayDistance(s.alongM, locale)),
                     stringResource(R.string.evChargeMin, minutes[i].toString()),
                 ).joinToString(" · ")
                 Text("${i + 1}. $name · $what", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium)
@@ -1068,7 +1082,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             ui.ev?.takeIf { it.route === route }?.let { EvStops(vm, it, ui.via.size, o.evRangeKm, strings, locale) }
             MissedStopLine(
                 route,
-                listOfNotNull(ui.from) + ui.via + listOfNotNull(ui.to),
+                ui,
                 hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE && o.hikeDifficulty < SAC_LEVELS.last,
                 locale,
             )
@@ -1149,8 +1163,8 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
                     Column(Modifier.weight(1f)) {
                         Text(found.place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                         val where = buildString {
-                            append(stringResource(R.string.alongAt, formatDistance(found.alongM, locale)))
-                            if (found.offRouteM > 150) append(" · ").append(stringResource(R.string.offRoute, formatDistance(found.offRouteM, locale)))
+                            append(stringResource(R.string.alongAt, displayDistance(found.alongM, locale)))
+                            if (found.offRouteM > 150) append(" · ").append(stringResource(R.string.offRoute, displayDistance(found.offRouteM, locale)))
                         }
                         Text(where, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -1223,7 +1237,7 @@ private fun RouteCard(
                     Modifier.testTag("routeClock"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text(formatDistance(route.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(displayDistance(route.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (fastest) Text(stringResource(R.string.fastest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 if (shortest) Text(stringResource(R.string.shortest), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
@@ -1383,7 +1397,7 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
         }
         val i = hover
         Text(
-            if (i != null) "${formatDistance(profile.distancesM[i], locale)} · ${Math.round(profile.heightsM[i])} m" else range,
+            if (i != null) "${displayDistance(profile.distancesM[i], locale)} · ${Math.round(profile.heightsM[i])} m" else range,
             Modifier.testTag("elevationReadout"),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1444,8 +1458,8 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             maxLines = 1,
                         )
                         Text(
-                            if (withOuting(ui, prefs)) formatDistance(route.lengthM, locale)
-                            else "${formatDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
+                            if (withOuting(ui, prefs)) displayDistance(route.lengthM, locale)
+                            else "${displayDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
                             Modifier.padding(start = 10.dp, bottom = 2.dp).weight(1f),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

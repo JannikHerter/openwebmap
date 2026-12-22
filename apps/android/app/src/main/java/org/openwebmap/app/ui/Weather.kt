@@ -51,7 +51,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.alpha
 import org.openwebmap.app.core.api.WeatherWarning
-import org.openwebmap.app.core.text.formatDistance
 import java.time.Instant
 import java.util.Locale
 
@@ -266,7 +265,7 @@ internal fun AirQualityRow(air: AirQuality, locale: Locale) {
             )
             Text(
                 licensed(
-                    stringResource(R.string.airStation, air.station, formatDistance(air.distanceM, locale)) + " · " + airSource(air.source, air.license),
+                    stringResource(R.string.airStation, air.station, displayDistance(air.distanceM, locale)) + " · " + airSource(air.source, air.license),
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = muted,

@@ -13,6 +13,8 @@
     "playwright.config.ts",
     "dev-server.ts",
     "dev-server.test.ts",
+    "dictionaries.ts",
+    "dictionaries.test.ts",
     "third-party-licenses.ts",
     "third-party-licenses.test.ts"
   ]

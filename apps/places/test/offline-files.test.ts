@@ -16,9 +16,11 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { serve } from "@hono/node-server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { OfflineFiles, parseRange, parseRecipe } from "../src/offline-files.ts";
+import type { RegionLayout } from "../src/offline-layout.ts";
 import { createApp } from "../src/server.ts";
 
 // A recipe as scripts/data/offline-virtual.py writes it: a JSON line, then its own bytes.
@@ -287,6 +289,124 @@ describe("OfflineFiles", () => {
 });
 
 describe("the places service's route", () => {
+  it("adds only the tapped build's layouts and binds map and packed ranges to their sources", async () => {
+    const map = { path: ".sources/map.a.pmtiles", file: join(dir, ".sources/map.a.pmtiles") };
+    const path = ".sources/routing.a.tar.packed";
+    const packed = { path, file: join(dir, path) };
+    writeFileSync(map.file, source);
+    const first = Buffer.concat([
+      gzipSync(source.subarray(0, 512)),
+      gzipSync(source.subarray(512, 1024)),
+    ]);
+    const second = gzipSync(source.subarray(1024, 1536));
+    const end = gzipSync(Buffer.alloc(10240 - 1536));
+    const wire = Buffer.concat([first, second]);
+    writeFileSync(packed.file, wire);
+    writeFileSync(
+      `${packed.file}.idx`,
+      JSON.stringify({
+        tiles: { a: [0, first.length, 1024], b: [first.length, second.length, 512] },
+      }),
+    );
+    const block = 256 << 10;
+    const regions = ["one", "two"].map((id, i) => {
+      const built = `b${i}`;
+      const name = `${id}.${built}`;
+      // Different extractions of the same block in the basemap.
+      writeFileSync(
+        join(dir, `${name}.pmtiles.virtual`),
+        recipe([map], [-1, 0, 3, 0, block - i, block + i], Buffer.from("own")),
+      );
+      // One read from the packed store spans two tiles and three members.
+      writeFileSync(
+        join(dir, `${name}.routing.tar.gz.virtual`),
+        recipe([packed], [0, 0, wire.length, -1, 0, end.length], end),
+      );
+      return {
+        id,
+        built,
+        mapBytes: 3 + block + i,
+        routingBytes: 10240,
+        routingGzBytes: wire.length + end.length,
+      };
+    });
+    writeFileSync(join(dir, "regions.json"), JSON.stringify({ regions }));
+    const offline = new OfflineFiles(dir, () => {});
+    const app = createApp({
+      userAgent: "t",
+      secret: "s",
+      publicPrefix: "/p",
+      images: {} as never,
+      offline,
+    });
+    const running = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
+    await new Promise<void>((done) => running.once("listening", done));
+    const url = `http://127.0.0.1:${(running.address() as AddressInfo).port}/v1/offline`;
+    const list = async (id: string) => {
+      const res = await fetch(`${url}/regions.json?layout=${id}`);
+      expect(res.headers.get("cache-control")).toBe("no-cache");
+      const body = await res.text();
+      expect(body).not.toContain(".sources");
+      const reply = JSON.parse(body);
+      expect(reply.regions).toEqual(regions);
+      return reply.layouts as RegionLayout[] | undefined;
+    };
+    try {
+      expect(await list("missing")).toBeUndefined();
+      const one = await list("one");
+      const two = await list("two");
+      expect(two?.map((t) => t.name)).toEqual(["two.b1.pmtiles", "two.b1.routing.tar.gz"]);
+      expect(two?.map((t) => t.source)).toEqual(one?.map((t) => t.source));
+      expect(two?.[0]?.parts).toEqual([-1, 3, 3, block - 1, 1, 1, block, block, block]);
+      expect(two?.[1]?.parts).toEqual([
+        0,
+        first.length,
+        1024,
+        first.length,
+        second.length,
+        512,
+        -1,
+        end.length,
+        10240 - 1536,
+      ]);
+      for (const { name, source, parts } of two ?? []) {
+        const tag = sha(Buffer.from(`${name}:${source}:${parts.join(",")}`));
+        const plain = await fetch(`${url}/${name}`, { method: "HEAD" });
+        expect(plain.headers.has("x-corridor-layout")).toBe(false);
+        const file = await fetch(`${url}/${name}?layout=1`, { headers: { Range: "bytes=0-2" } });
+        expect(file.status).toBe(206);
+        expect(file.headers.get("x-corridor-layout")).toBe(tag);
+        expect(Buffer.from(await file.arrayBuffer())).toEqual(
+          name.endsWith(".gz") ? first.subarray(0, 3) : Buffer.from("own"),
+        );
+      }
+      // Check cached layouts too. A static file wins at the gateway.
+      writeFileSync(join(dir, "two.b1.pmtiles"), source);
+      expect((await list("two"))?.map((t) => t.name)).toEqual(["two.b1.routing.tar.gz"]);
+      // Changed archive or an inconsistent list. Only the affected file loses reuse.
+      writeFileSync(map.file, source.subarray(1));
+      expect((await list("one"))?.map((t) => t.name)).toEqual(["one.b0.routing.tar.gz"]);
+      writeFileSync(
+        join(dir, "regions.json"),
+        JSON.stringify({
+          regions: regions.map((r) => ({ ...r, routingBytes: r.routingBytes + 1 })),
+        }),
+      );
+      expect(await offline.regions("one")).toMatchObject({ layouts: [] });
+      writeFileSync(join(dir, "regions.json"), JSON.stringify({ regions }));
+      // An index missing a tile cannot describe the merged range.
+      writeFileSync(
+        `${packed.file}.idx`,
+        JSON.stringify({ tiles: { a: [0, first.length, 1024] } }),
+      );
+      const after = new OfflineFiles(dir, () => {});
+      expect(await after.regions("two")).toEqual({ regions, layouts: [] });
+      expect((await after.head("two.b1.routing.tar.gz", { headers: {} })).status).toBe(200);
+    } finally {
+      running.close();
+    }
+  });
+
   it("answers /v1/offline/<file> on Node's own response, ranges included", async () => {
     const app = createApp({
       userAgent: "t",

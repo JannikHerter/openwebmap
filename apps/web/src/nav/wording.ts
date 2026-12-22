@@ -1,4 +1,5 @@
 import type { FilterSpecification } from "maplibre-gl";
+import { type DistanceUnits, miles } from "../lib/format.ts";
 import { speechLanguage, tSpeech } from "../lib/i18n.ts";
 
 /**
@@ -72,11 +73,37 @@ export const LANDMARK_FILTER: FilterSpecification = [
 ];
 
 /** "In 400 metres, turn right onto Heumarkt." (rounded to 50 m, 100 m from 500 m on). */
-export function withDistance(text: string, metres: number): string {
+export function withDistance(
+  text: string,
+  metres: number,
+  units: DistanceUnits = "kilometres",
+): string {
   const n = metres >= 500 ? Math.round(metres / 100) * 100 : Math.round(metres / 50) * 50;
   // English joins with a comma and goes on in lower case; German and Dutch use a colon
   const rest = speechLanguage === "en" ? text.charAt(0).toLowerCase() + text.slice(1) : text;
-  return tSpeech("inDistance", { distance: tSpeech("spokenMetres", { n }), text: rest });
+  const distance =
+    units === "miles" ? miles.formatSpokenDistance(metres) : tSpeech("spokenMetres", { n });
+  return tSpeech("inDistance", { distance, text: rest });
+}
+
+/** Valhalla may join two turns with a distance inside the spoken instruction. */
+export function spokenInstruction(text: string, units: DistanceUnits): string {
+  if (units === "kilometres") return text;
+  const distance = (n: string, under: string | undefined) => {
+    const value = miles.formatSpokenDistance(Number(n));
+    return under ? tSpeech("spokenUnder", { distance: value }) : value;
+  };
+  // Valhalla 3.9.3's Turkish multi-cue template says "10 kilometreden az" for <10 m.
+  if (speechLanguage === "tr") {
+    return text.replace(
+      /\b(\d+) metre(?= sonunda)|\b(10) (?:kilo)?metre(den az)(?= sonunda)/gi,
+      (_, n, ten, under) => distance(n ?? ten, under),
+    );
+  }
+  return text.replace(
+    /\b((?:in|over|dans)\s+)(?:(less than|weniger als|minder dan|moins de)\s+)?(\d+)\s+(?:meters?|metres?|metern|mètres?)\b/gi,
+    (_, prefix, under, n) => prefix + distance(n, under),
+  );
 }
 
 /**

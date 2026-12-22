@@ -162,7 +162,7 @@ class Builder {
   }
 }
 
-interface PackedIndex {
+export interface PackedIndex {
   tar: { size: number; mtimeMs: number };
   /** name → offset in the packed file, its length there, its length unpacked */
   tiles: Record<string, [number, number, number]>;
@@ -558,13 +558,16 @@ function layout(recipe: CorridorRecipe): number[] | undefined {
   return parts;
 }
 
-/** Bind each response to the layout the phone is using, including across deploys. */
+/** Binds a response to the layout the phone is using, including across deploys. */
+export function partsTag(name: string, parts: number[]): string {
+  return createHash("sha256")
+    .update(`${name}:${parts.join(",")}`)
+    .digest("hex");
+}
+
 export function layoutTag(name: string, recipe: CorridorRecipe): string | undefined {
   const parts = layout(recipe);
-  if (parts)
-    return createHash("sha256")
-      .update(`${name}:${parts.join(",")}`)
-      .digest("hex");
+  return parts && partsTag(name, parts);
 }
 
 export class OfflineCorridors {

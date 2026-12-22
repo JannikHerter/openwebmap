@@ -164,6 +164,12 @@ class SearchHttp(
         /** Searches on the phone read files and compute: a few at a time, not on every thread there is. */
         private val searchThread = Dispatchers.IO.limitedParallelism(2)
 
+        /**
+         * For searches nobody has to wait for. One that is no longer wanted still reads to its
+         * end: on `searchThread` two of them would hold up the search that takes over from the server.
+         */
+        val spareThread: kotlin.coroutines.CoroutineContext = Dispatchers.IO.limitedParallelism(1)
+
         /** How long the server may take when the phone could answer itself. */
         const val PATIENCE_MS = RoutingHttp.PATIENCE_MS
 

@@ -36,18 +36,21 @@ export interface OpeningInfo {
 
 /** All our countries keep Central European time (with the same summer time). */
 export const PLACE_ZONE = "Europe/Brussels";
-const zoneParts = new Intl.DateTimeFormat("en-US", {
-  timeZone: PLACE_ZONE,
-  hourCycle: "h23",
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "numeric",
-  minute: "numeric",
-  second: "numeric",
-});
+const zoneFormat = (timeZone: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    second: "numeric",
+  });
+const regionParts = zoneFormat(PLACE_ZONE);
 
-function placeParts(at: Date | number) {
+function placeParts(at: Date | number, timeZone = PLACE_ZONE) {
+  const zoneParts = timeZone === PLACE_ZONE ? regionParts : zoneFormat(timeZone);
   return Object.fromEntries(zoneParts.formatToParts(at).map((x) => [x.type, Number(x.value)]));
 }
 
@@ -73,8 +76,8 @@ export function placeHours(now = Date.now()) {
  * are wall-clock times of the place, also for someone planning from another time zone.
  * Times derived from it (the next change, the week) are shown as the place's local time.
  */
-export function placeNow(now = new Date()): Date {
-  const p = placeParts(now);
+export function placeNow(now = new Date(), timeZone = PLACE_ZONE): Date {
+  const p = placeParts(now, timeZone);
   return new Date(
     p.year ?? 0,
     (p.month ?? 1) - 1,
