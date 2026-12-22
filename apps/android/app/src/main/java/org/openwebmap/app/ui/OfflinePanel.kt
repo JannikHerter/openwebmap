@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -147,7 +148,10 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 below = {
                     // one download at a time (a failed one that still shows is none)
                     if (newer != null && (download == null || download?.problem != null)) {
-                        TextButton(onClick = { start(newer) }, contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.offlineUpdate)) }
+                        // a button's own minimum width would centre a short word: out of line with the name
+                        TextButton(onClick = { start(newer) }, Modifier.widthIn(min = 1.dp), contentPadding = PaddingValues(0.dp)) {
+                            Text(stringResource(R.string.offlineUpdate))
+                        }
                     }
                 },
             ) {
