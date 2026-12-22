@@ -38,17 +38,22 @@ permissions:
 # waiting for it GitHub keeps only the newest: it tests the merges in between too
 # (docs/development.md#ci-runners). Runs by hand have groups of their own: two on one commit can
 # ask for different tests.
+#
+# A pull request's run that skips its job (the `if:` below, keep the two alike) has a group of
+# its own too. A push and the label seconds later start two runs at once, and the push's may not
+# know the label yet: in the shared group it cancelled the label's run and then tested nothing.
 concurrency:
   group: >-
-    android-ui-${{ (github.event_name == 'workflow_dispatch'
-    || (github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge'))
-    && github.run_id || github.ref }}
+    android-ui-${{ (github.event_name == 'push'
+    || (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge')
+    || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge')))
+    && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   android-ui:
     # On a pull request only with the `ready-to-merge` label: when it is set, and on every push
-    # after that. (Another label starts a run too, in a group of its own above, and skips.)
+    # after that. (Another label starts a run too, and skips.)
     if: >-
       github.event_name != 'pull_request' ||
       (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||

@@ -16,6 +16,7 @@ import {
   waitFor,
 } from "../test/app.tsx";
 import {
+  DRIVE,
   DRIVE_FROM_HERE,
   driveRoutes,
   named,
@@ -252,4 +253,44 @@ test("miles chosen in Settings are kept for directions, the electric range and g
   await waitFor(() =>
     expect(speech.said.at(-1)).toMatch(/^Traffic report ahead in \d+ feet: Slow traffic\.$/),
   );
+});
+
+test.each([
+  ["kilometres", "60 m", "100 m"],
+  ["miles", "200 ft", "300 ft"],
+])("Steps reads ahead in %s without leaving guidance", async (distanceUnits, live, next) => {
+  const { $, device } = await openApp(DRIVE, {
+    position: null,
+    routes: driveRoutes,
+    stored: { distanceUnits },
+  });
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await device.move(START);
+  await click(button("Steps"));
+  const list = () => screen.queryByRole("dialog", { name: "Steps" });
+  const rows = () => [...(list()?.querySelectorAll("li") ?? [])].map((li) => li.textContent);
+  // the distance to the next turn counts down, the others run from one turn to the next
+  expect(rows()).toHaveLength(17);
+  expect(rows()[0]).toContain(`${live}Bear right onto Im Brünnle`);
+  expect(rows()[1]).toContain(`${next}Turn right onto Maueräcker`);
+  expect(rows().at(-1)).toContain("destination");
+  const eta = () => $(".nav-eta strong")?.textContent;
+  expect(eta()).toMatch(/\d/);
+  expect(list()?.querySelector("header strong")?.textContent).toBe(eta());
+
+  // a turn passed while reading drops off
+  await device.move([9.40328, 48.234245]);
+  expect(rows()).toHaveLength(16);
+  expect(rows()[0]).toContain("Maueräcker");
+  expect(list()?.querySelector("header strong")?.textContent).toBe(eta());
+  await click(button("Back"));
+  expect(list()).toBeNull();
+  expect($(".nav-main")?.textContent).toContain("Maueräcker");
+
+  // no turn to count on without a position: the list goes with it
+  await click(button("Steps"));
+  expect(list()).not.toBeNull();
+  await device.move([9.45, 48.24], { accuracy: 3_000 });
+  expect(list()).toBeNull();
+  expect(screen.queryByRole("button", { name: "Steps" })).toBeNull();
 });
