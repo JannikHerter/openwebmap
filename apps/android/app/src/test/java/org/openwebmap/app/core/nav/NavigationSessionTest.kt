@@ -2084,19 +2084,25 @@ class NavigationSessionTest {
     }
 
     @Test
-    fun `on foot a walker off the route gets a new walking route, and nothing else is asked`() = navTest {
+    fun `on foot a walker off the route gets a new walking route, its roads are checked, and nothing else is asked`() = navTest {
         val walk = routeFixture("route/koeln-walk-de.json", mode = TravelMode.WALK)
-        http.on("/api/route/route") { ok(fixture("route/koeln-walk-de.json")) }
+        // (a reroute asks for no alternatives, the recorded answer has two)
+        http.on("/api/route/route") { ok(JsonObject(fixtureJson("route/koeln-walk-de.json") - "alternates").toString()) }
+        http.on("/api/route/trace_attributes") { ok("""{"edges":[{"length":1.5,"use":"footway","sidewalk":"none"}]}""") }
         val dom = Place(id = "W1", name = "Kölner Dom", lngLat = LngLat(6.9583, 50.9413))
         val park = Place(id = "N9", name = "Rheinpark", lngLat = LngLat(6.9745, 50.9480))
         session.start(walk, listOf(dom, park), RouteOptions())
         repeat(3) { session.onFix(fix(beside(300.0 + it * 10, walk))) }
         advance(600_000)
 
-        val asked = http.requests.single()
-        assertEquals("/api/route/route", asked.path)
+        // the route, and once whether it follows a busy road: no traffic, speed limits or lanes
+        assertEquals(listOf("/api/route/route", "/api/route/trace_attributes"), http.requests.map { it.path })
+        val (asked, roads) = http.requests
         assertEquals("pedestrian", asked.json["costing"].text)
         assertNull(asked.json["date_time"])
+        assertNull(asked.json["alternates"])
+        assertEquals("pedestrian", roads.json["costing"].text)
+        assertTrue("edge.sidewalk" in roads.json.at("filters", "attributes")!!.jsonArray.map { it.text })
         assertEquals(TravelMode.WALK, state.route.mode)
         assertEquals(RouteStatus.READY, state.status)
     }

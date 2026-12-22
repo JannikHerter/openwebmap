@@ -1,4 +1,4 @@
-# The whole web e2e suite (desktop + mobile), split over 6 runners (main: 8), against this
+# The whole web e2e suite (desktop + mobile), split over 3 runners, against this
 # commit's app with openwebmap.org as its backend: the stack's ~100 GB of data don't fit a
 # hosted runner. So a test that needs a backend change of the same PR fails here until that
 # change is deployed. Writes are intercepted by the tests; the proxy refuses the ones that
@@ -57,15 +57,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # fewer on a pull request: its phone tests take ~40 % less time (OWM_E2E_PHONE_DPR), and
-        # each runner spends most of a minute on its setup
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && '[1,2,3,4,5,6]' || '[1,2,3,4,5,6,7,8]') }}
+        shard: [1, 2, 3]
     env:
       OWM_GATEWAY: https://openwebmap.org
-      # The runner has no GPU and draws the map on its CPU. A pull request tests the phone's
-      # layout with 1 pixel per CSS pixel, main and runs by hand with the phone's real 2.625
-      # (playwright.config.ts).
-      OWM_E2E_PHONE_DPR: ${{ github.event_name == 'pull_request' && '1' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -74,10 +68,15 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @openwebmap/web exec playwright install --with-deps chromium
+      # Without `--with-deps` (~10 s): the runner image has the browser's libraries, it adds
+      # fonts. And only the headless Chromium, the one the tests start.
+      - run: pnpm --filter @openwebmap/web exec playwright install --only-shell chromium
       # The app's `system-ui` in Noto Sans, as on the machines that run single specs: the
       # runner's DejaVu Sans is wider and wrapped texts that fit there (short landscape screens).
       - run: |
+          # apt-get update fails when any source does; Microsoft's sometimes answers 403
+          grep -rlF packages.microsoft.com /etc/apt/sources.list.d | xargs -r sudo rm
+          sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-noto-core
           mkdir -p ~/.config/fontconfig
           cat > ~/.config/fontconfig/fonts.conf <<'EOF'

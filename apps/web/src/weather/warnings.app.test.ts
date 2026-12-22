@@ -1,0 +1,64 @@
+// @vitest-environment happy-dom
+import type { AirQualityResponse, WarningsResponse } from "@openwebmap/shared";
+import { expect, test } from "vitest";
+import { openApp, screen, waitFor } from "../test/app.tsx";
+import { DRIVE, driveRoutes } from "../test/drive.ts";
+
+const DOM = "/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom";
+const WARNINGS = "/api/places/v1/warnings";
+const icy = {
+  warnings: [
+    {
+      id: "w1",
+      group: "SLIPPERINESS",
+      severity: "severe",
+      headline: "Amtliche UNWETTERWARNUNG vor GLATTEIS",
+      expires: "2099-01-01T08:00:00Z",
+      source: "dwd",
+    },
+  ],
+} satisfies WarningsResponse;
+
+test("a place card shows the weather warnings there, in the user's language", async () => {
+  const { asked } = await openApp(DOM, { routes: { [WARNINGS]: icy } });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toMatch(/Severe weather warning: icy roads · until .*2099/);
+  // the publisher's text is German: not in an English app
+  expect(card.textContent).not.toContain("GLATTEIS");
+  expect(asked(WARNINGS).at(-1)?.searchParams.get("points")).toBe("6.9583,50.9413");
+});
+
+test("a route shows the warnings along it, asked for at 60 points and not its whole line", async () => {
+  const { asked } = await openApp(DRIVE, { routes: { ...driveRoutes, [WARNINGS]: icy } });
+  const along = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(along.textContent).toContain("Severe weather warning: icy roads");
+  const points = asked(WARNINGS).map((at) => at.searchParams.get("points")?.split(";") ?? []);
+  expect(points.at(-1)).toHaveLength(60);
+  // from the start to the end of the drive
+  expect(points.at(-1)?.[0]).toMatch(/^9\.40\d+,48\.23\d+$/);
+  expect(points.at(-1)?.[59]).toMatch(/^9\.21\d+,48\.49\d+$/);
+});
+
+test("a place card shows the air quality at the nearest station, credited", async () => {
+  const { $ } = await openApp(DOM, {
+    routes: {
+      "/api/places/v1/air": {
+        air: {
+          index: 1,
+          measuredAt: "2026-11-24T14:00:00.000Z",
+          station: "Köln Turiner Straße",
+          distanceM: 665,
+          components: [{ code: "NO2", value: 21, unit: "µg/m³" }],
+          source: "Umweltbundesamt",
+          license: "dl-de/by-2-0",
+        },
+      } satisfies AirQualityResponse,
+    },
+  });
+  await waitFor(() => expect($(".air-quality")?.textContent).toContain("Air quality: Good"));
+  expect($(".air-quality")?.textContent).toContain("NO2 21 µg/m³");
+  expect($(".air-quality")?.textContent).toMatch(/Köln Turiner Straße.*650 m/);
+  expect(screen.getByRole("link", { name: "dl-de/by-2-0" }).getAttribute("href")).toBe(
+    "https://www.govdata.de/dl-de/by-2-0",
+  );
+});
