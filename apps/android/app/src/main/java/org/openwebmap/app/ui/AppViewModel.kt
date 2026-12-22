@@ -1018,6 +1018,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The newest position, however old: to centre the map. Routes start from `recentFix()`. */
     fun currentFix(): Fix? = c.location.anyFix()
 
+    /** Freeze the phone's fix at the tap, before any address lookup or further movement. */
+    fun locationSnapshot(): Place? {
+        val here = if (c.location.hasPermission && c.location.isEnabled) c.location.recentFix() else null
+        if (here == null) _notices.trySend(Notice.NO_LOCATION)
+        return here?.let { pin(it.lngLat) }
+    }
+
+    /** Only an explicit lookup supplies a server. Never replace the pin with the result. */
+    suspend fun locationAddress(at: LngLat, server: String? = null): String? = try {
+        val found = if (server == null) c.phoneGeocoder.reverse(at)
+        else c.computeForServer(server) { c.serverGeocoder.reverse(at) }
+        // formatAddress omits the result's own name. Restore a street, never a business.
+        val street = found?.name?.takeIf { found.kind == "street" && it != "?" && found.address?.contains(it) != true }
+        listOfNotNull(street, found?.address).joinToString(", ").ifEmpty { null }
+    } catch (_: ApiException) {
+        null
+    }
+
     private fun push(panel: Panel) = _ui.update {
         it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
     }

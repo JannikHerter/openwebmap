@@ -2374,6 +2374,39 @@ details[open] > summary:not(.plain)::after {
   display: none;
 }
 
+/* A keyboard and touch target centred on MapLibre's 15 px dot. */
+.location-dot-button {
+  position: absolute;
+  inset: -12px;
+  z-index: 1;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.location-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.location-dialog > bdi {
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+
+.location-address {
+  margin-block: 8px 16px;
+  overflow-wrap: anywhere;
+}
+
+.location-dialog > .primary {
+  width: 100%;
+  justify-content: center;
+  white-space: normal;
+}
+
 .marker {
   cursor: pointer;
 }
@@ -5057,6 +5090,7 @@ body:has(.measure-bar) .offline-notice {
 
 /* --- report a problem (OSM note) -------------------------------------------------------- */
 
+.location-dialog,
 .report-dialog {
   border: none;
   border-radius: var(--radius);
@@ -5067,10 +5101,12 @@ body:has(.measure-bar) .offline-notice {
   box-shadow: var(--shadow);
 }
 
+.location-dialog::backdrop,
 .report-dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
 
+.location-dialog h2,
 .report-dialog h2 {
   margin: 0 0 4px;
   font-size: 1.1em;

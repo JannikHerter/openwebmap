@@ -157,6 +157,10 @@
     <string name="movePoint">Déplacer %1$s</string>
     <string name="moveUp">Monter</string>
     <string name="myLocation">Votre position</string>
+    <string name="shareLocationOnce">Partager cette position une fois</string>
+    <string name="lookupLocationAddress">Rechercher l’adresse sur le serveur</string>
+    <string name="nearbyAddress">Adresse à proximité\n%1$s</string>
+    <string name="noNearbyAddress">Aucune adresse à proximité disponible.</string>
     <string name="plusCode">Plus Code</string>
     <string name="copyPlusCode">Copier le Plus Code</string>
     <string name="plusCodeCopied">Plus Code copié</string>

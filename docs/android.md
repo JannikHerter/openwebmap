@@ -437,6 +437,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **The parked car** (`core/nav/ParkedCar.kt`): a car or motorbike trip that arrives, or is
   ended within 300 m of its destination, remembers where the car is (on the phone and in the
   car alike); a chip on the home screen opens it, its card forgets it.
+- **Tap the blue dot** to inspect the phone's latest fix (at most a minute old). The
+  coordinates stay fixed while the dialog is open, even if the phone moves. Downloaded
+  regions can supply a nearby address. Asking the server for one takes a separate tap.
+  "Share this location once" opens Android's chooser with just a pin link (a `geo:` URI
+  without a server). Live sharing still requires choosing a duration and starting it.
 - **Live location sharing** (`core/live/`, the web app's `live/`; ADR 0009): Settings → "Share
   your live location" for 15 min, 1 h or 4 h. The phone makes the key, encrypts each position
   (AES-GCM, the same blob and link as the web app, so a browser watches a phone and the other
