@@ -2094,9 +2094,15 @@ test("place card shows open reviews, the description and travel guide as plain t
             nickname: "Ann",
             date: "2026-05-01T00:00:00Z",
           },
-          { rating: 75, license: "CC BY 4.0" },
+          { rating: 75, nickname: "Café", license: "CC BY 4.0" },
+          { opinion: "Short queue.", license: "CC BY-SA 4.0" },
+          {
+            opinion: "The café has a terrace.",
+            license: "CC BY 4.0",
+            url: "https://mangrove.reviews/list?signature=terrace",
+          },
         ],
-        count: 2,
+        count: 4,
         average: 75,
         source: "Mangrove Reviews",
         license: "CC BY-SA 4.0, CC BY 4.0",
@@ -2158,6 +2164,27 @@ test("place card shows open reviews, the description and travel guide as plain t
   );
   // screen readers read it as German
   await expect(about.locator('[lang="de"]')).toHaveText(/^Der Kölner Dom/);
+
+  // The fourth review matches, the nickname in the preview doesn't.
+  const search = reviews.getByRole("searchbox", { name: "Search reviews (3)" });
+  await expect(reviews).not.toContainText("terrace");
+  await search.fill("cafe");
+  await expect(reviews.getByRole("listitem")).toHaveCount(1);
+  await expect(first).toContainText("The café has a terrace.");
+  await expect(first.getByRole("link", { name: /Mangrove Reviews/ })).toHaveAttribute(
+    "href",
+    "https://mangrove.reviews/list?signature=terrace",
+  );
+  await expect(first.getByRole("link", { name: "CC BY 4.0" })).toBeVisible();
+  if (process.env.OWM_SHOTS)
+    await reviews.screenshot({
+      path: `${process.env.OWM_SHOTS}/reviews-${test.info().project.name}.png`,
+    });
+  await search.fill("parking");
+  await expect(reviews.getByRole("status")).toHaveText("No matching reviews.");
+  await search.clear();
+  await expect(reviews.getByRole("listitem")).toHaveCount(3);
+  await expect(first).toContainText("<b>Lovely</b> beer");
 });
 
 test("place card asks for photos by the place's name and shows where they come from", async ({

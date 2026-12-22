@@ -664,6 +664,8 @@
     <string name="travelGuide">Guide de voyage</string>
     <string name="sourceInLanguage">%1$s (en %2$s)</string>
     <string name="reviews">Avis</string>
+    <string name="searchReviews">Rechercher dans les avis (%1$d)</string>
+    <string name="noMatchingReviews">Aucun avis correspondant.</string>
     <string name="writeReview">Écrire un avis</string>
     <string name="reviewThanks">Merci – votre avis est publié.</string>
     <string name="reviewModified">Modifié pour l’affichage</string>

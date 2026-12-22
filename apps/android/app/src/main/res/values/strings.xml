@@ -677,6 +677,8 @@
     <!-- The source of a place's text in another language than the UI's: "Wikipedia (in German)" -->
     <string name="sourceInLanguage">%1$s (in %2$s)</string>
     <string name="reviews">Reviews</string>
+    <string name="searchReviews">Search reviews (%1$d)</string>
+    <string name="noMatchingReviews">No matching reviews.</string>
     <string name="writeReview">Write a review</string>
     <string name="reviewThanks">Thanks – your review is published.</string>
     <string name="reviewModified">Edited for display</string>

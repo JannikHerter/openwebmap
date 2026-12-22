@@ -664,6 +664,8 @@
     <string name="travelGuide">Reisgids</string>
     <string name="sourceInLanguage">%1$s (in het %2$s)</string>
     <string name="reviews">Beoordelingen</string>
+    <string name="searchReviews">Beoordelingen doorzoeken (%1$d)</string>
+    <string name="noMatchingReviews">Geen overeenkomende beoordelingen.</string>
     <string name="writeReview">Beoordeling schrijven</string>
     <string name="reviewThanks">Bedankt – je beoordeling is gepubliceerd.</string>
     <string name="reviewModified">Aangepast voor weergave</string>

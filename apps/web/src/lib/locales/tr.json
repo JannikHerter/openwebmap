@@ -184,6 +184,8 @@
   "travelGuide": "Seyahat rehberi",
   "sourceInLanguage": "{source} ({language})",
   "reviews": "Değerlendirmeler",
+  "searchReviews": "Değerlendirmelerde ara ({n})",
+  "noMatchingReviews": "Eşleşen değerlendirme yok.",
   "reviewAverage": "5 üzerinden {n} yıldız",
   "noReviews": "Henüz açık değerlendirme yok.",
   "reviewStars_one": "{n} yıldız",

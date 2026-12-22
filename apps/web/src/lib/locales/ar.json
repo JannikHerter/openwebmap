@@ -192,6 +192,8 @@
   "travelGuide": "دليل السفر",
   "sourceInLanguage": "{source} (باللغة {language})",
   "reviews": "التقييمات",
+  "searchReviews": "البحث في التقييمات ({n})",
+  "noMatchingReviews": "لا توجد تقييمات مطابقة.",
   "reviewAverage": "{n} من 5 نجوم",
   "noReviews": "لا توجد تقييمات مفتوحة بعد.",
   "reviewStars_zero": "{n} نجمة",

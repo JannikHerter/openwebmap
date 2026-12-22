@@ -489,6 +489,44 @@ class AppFlowTest {
     private fun fakeHttp() = app.container.http as FakeHttp
 
     @Test
+    @RecordedOnly("uses a place with a match beyond the three-review preview")
+    fun searchReviewsBySubject() {
+        fakeHttp().reviews = """
+            {"count":4,"average":75,"source":"Mangrove Reviews","license":"CC BY 4.0","reviews":[
+                {"rating":75,"opinion":"Quiet courtyard."},
+                {"rating":50,"nickname":"Café Kim"},
+                {"opinion":"Short queue."},
+                {"rating":100,"opinion":"The café has a terrace.","license":"CC BY-SA 3.0","url":"https://mangrove.reviews/list?signature=terrace"}
+            ]}
+        """.trimIndent()
+        launch()
+        val model = vm()
+        val museum = Place("museum", "Museum", COLOGNE, category = "tourism=museum")
+        compose.runOnIdle { model.showPlace(museum, lookupAddress = false) }
+        waitForTag("reviewSearch")
+        val first = compose.onNodeWithText("Quiet courtyard.")
+        val last = compose.onNodeWithText("The café has a terrace.")
+        val nickname = compose.onNodeWithText("Café Kim", substring = true)
+        first.assertExists()
+        nickname.assertExists()
+        last.assertDoesNotExist()
+        enterText("reviewSearch", "cafe")
+        first.assertDoesNotExist()
+        nickname.assertDoesNotExist()
+        last.assertExists()
+        assertTrue("https://mangrove.reviews/list?signature=terrace" in licenceLinks("CC BY-SA 3.0"))
+        scrollToInSheet("placeReviews")
+        saveScreen("reviews-filtered")
+
+        enterText("reviewSearch", "parking", replace = true)
+        last.assertDoesNotExist()
+        compose.onNodeWithText(app.getString(R.string.noMatchingReviews)).assertExists()
+        tap(hasContentDescription(app.getString(R.string.clearSearch)))
+        first.assertExists()
+        last.assertDoesNotExist()
+    }
+
+    @Test
     fun searchKeepsFocusWhenResultsArriveAndLetsYouClearTheField() {
         org.junit.Assume.assumeFalse("the recorded answers", live)
         launch()
@@ -2356,6 +2394,7 @@ class AppFlowTest {
         assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
         // The imported review links to this review and its licence, even in a mixed list.
         waitForText(app.getString(R.string.reviewModified))
+        compose.onNodeWithTag("reviewSearch").assertDoesNotExist()
         assertEquals(
             listOf("https://mangrove.reviews/list?signature=import-1", "https://creativecommons.org/licenses/by-sa/3.0/"),
             licenceLinks(app.getString(R.string.reviewModified)),
