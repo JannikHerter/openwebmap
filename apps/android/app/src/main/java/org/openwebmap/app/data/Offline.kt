@@ -742,6 +742,15 @@ class Connectivity(context: Context, fixed: Boolean? = null) {
         manager?.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true
     }.getOrDefault(false)
 
+    /** A ride can add tens of KB to a tab's time. Stick to the small reply if in doubt. */
+    internal fun allowsFullRide(): Boolean = fixedUnmetered ?: runCatching {
+        val network = manager?.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        network.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+            network.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            network.linkDownstreamBandwidthKbps >= 10_000 &&
+            manager.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED
+    }.getOrDefault(false)
+
     init {
         if (fixed == null) runCatching {
             val active = manager?.activeNetwork
