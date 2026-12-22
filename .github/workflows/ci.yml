@@ -20,7 +20,9 @@ concurrency:
 # On main every job does its work.
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # arm64: 4 real cores, where the x64 runners' 4 are two cores with two threads each. What the
+    # servers run is built and tried on x64 (`images`).
+    runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

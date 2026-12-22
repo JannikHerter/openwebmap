@@ -911,9 +911,10 @@ fixed where every test goes through (the helpers at the top of the class):
   user would. Not `performScrollTo().performClick()`.
 - **Time.** Compose's clock moves only while the test waits through Compose: `Thread.sleep`
   stops the app's frames and effects. Wait for a condition (`waitForTag`, `compose.waitUntil`),
-  or let time pass with `settle(ms)`. Tap the map through the system (`tapScreen`, as MapLibre
-  gets touches) at `dotOnScreen`, which waits until the map has drawn the feature and stopped
-  moving there.
+  or let time pass with `settle(ms)`. Tap the map with `tapScreen` at
+  `dotOnScreen`, which waits until the map has drawn the feature and stopped moving there. Not
+  with `sendPointerSync`: it waits for other apps' window animations too, and the late touch
+  turns into a long press.
 
 ### When a device test fails
 
@@ -1253,7 +1254,21 @@ or setting changes during a download, the app stops a transfer that is no longer
 Tap Download again to resume. The list of regions and the separate consent rules for areas
 around routes are unchanged.
 
-A download goes on with the app in the background: `offline/OfflineDownloadService`, a
+**Keep regions up to date** is off by default. Consent applies to this device and server.
+Changing servers turns it off. With at least one installed region and offline mode off,
+`offline/RegionUpdateJob` schedules a daily check that survives reboot. Android picks the time
+while charging with unmetered connectivity and sufficient storage. The app compares the public
+catalog locally, without recording usage or sending a list of installed regions. Only the
+selected server receives the requests for updated files. Temporary areas around routes are
+excluded, and so are [selected areas](#selected-areas): they are in no catalog, so a check
+would send their cells to the server every day. Updates run one at a time, leaving 200 MiB
+free without asking Android to clear caches. Only an update with room for it asks for the
+layout of its new build, so regions updated in one check share data as above. “Wi-Fi only”
+holds for these updates too, but a blocked or stopped check says nothing and waits for the
+next one. A rollback or a build that would remove search or extra POIs needs a manual update.
+Interrupted transfers can resume on the next check or by hand.
+
+A manual download goes on with the app in the background: `offline/OfflineDownloadService`, a
 foreground service of type `dataSync`, runs while it does (started by the tap on the app's
 screen; without it Android freezes the process soon after the app leaves the screen). Its
 notification shows the progress and a "Stop"; when the download arrives or fails, a
@@ -1325,6 +1340,15 @@ keeps running, and there is no second one. The server's article replaces the cop
 answer without an article takes it away. A first photo, an answer that lacks a source
 (`incomplete`) or a failed request leaves it there. Text that was there first stays above photos
 that come later.
+
+On the phone, if a typed search still has no rows 250 ms after the request starts,
+the app also checks downloaded regions (`RegionSuggestions`). Where the server's last answer
+took longer than 125 ms, it waits twice that time instead, at most a second: its rows are
+about to come. It labels these suggestions while the online search continues. Only direct
+name or address matches at the top of the regional results qualify. Short queries (under five
+characters) and plus codes wait for the full answer. While the user types on, the suggestions
+that still fit stay. The normal search replaces them as a unit once the user lifts their finger.
+Its deadlines, the one-minute fallback and which results can be reused stay the same.
 
 The phone's search is a port of the geocoder's (`apps/geocoder/src/search.rs`): a ranking
 change there is ported to `core/offline/search`. To compare the two on a region, serve the
