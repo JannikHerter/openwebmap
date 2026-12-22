@@ -79,6 +79,10 @@ class RoutingHttp(
             now < (serverDownUntil["$server /api/route/trace_attributes"] ?: 0L)
     }
 
+    /** Keep the small estimate and the phone's chance to answer in a dead zone for covered trips. */
+    internal fun onlineWithoutFallback(points: List<LngLat>): Boolean =
+        !prefersPhone() && coveredBy(regions(), points) == null
+
     override suspend fun get(path: String, query: List<Pair<String, String>>): HttpResponse = online.get(path, query)
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? =

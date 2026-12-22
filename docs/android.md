@@ -221,9 +221,19 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   "Optimise stop order" (Valhalla's `optimized_route`).
 - **Time to the first route**. The app asks for the selected route first. It can show
   the route with its turns and start guidance while the extra road labels and usual
-  travel time are still loading. The other modes' times and the traffic comparison use
+  travel time are still loading. The other modes' times and the traffic comparison normally use
   Valhalla's `directions_type: "none"`, which keeps the line, length and time. A custom
   motorway speed still needs the individual turns to adjust their times.
+  When comparing a drive of at least 20 km as the crow flies, the Bike tab can ask for
+  the whole ride with its time. If the tab stays closed, this costs
+  extra data that grows with the distance: about 35 KB for 40 km and 65 KB for 150 km.
+  Android must report a validated, unmetered connection of at least 10 Mbit/s with
+  Data Saver off. Trips from “Your location” keep the small request because each new
+  GPS position changes the start. So do trips with stops, a planned time or a
+  downloaded region or route area covering the trip.
+  The first tap within 30 seconds of the request uses the answer only if it is complete and
+  the request is identical. A tap while it is pending asks for directions immediately.
+  Road labels and any extra detours wait for the tap.
 - **A car trip planned ahead** (leave at or arrive by a time, as in public transport): the
   usual traffic of that time instead of today's (Valhalla's `date_time`), the roadworks and
   closures scheduled then on the route, and "route around planned closures" (the closures the

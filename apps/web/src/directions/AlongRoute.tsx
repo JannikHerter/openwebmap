@@ -1,6 +1,6 @@
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useEffect, useState } from "react";
-import { formatDistance } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
@@ -85,6 +85,7 @@ function useAlongLayer(places: AlongPlace[] | undefined) {
 
 /** "Fuel / charging / food along the route", each result can be added as a stop. */
 export function AlongRoute({ route }: { route: Route }) {
+  const { formatDistance } = useDistances();
   const { mode, waypoints } = useAppState();
   const dispatch = useDispatch();
   const [category, setCategory] = useState<CategoryId | undefined>();

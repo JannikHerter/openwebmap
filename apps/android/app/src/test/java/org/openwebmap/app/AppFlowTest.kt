@@ -35,6 +35,9 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.captureToImage
 import org.openwebmap.app.data.Accent
+import org.openwebmap.app.data.Settings
+import org.openwebmap.app.core.text.DistanceUnits
+import org.openwebmap.app.core.text.formatDistance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -186,6 +189,37 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("licenceText:BSD-2-Clause").assertTextContains("Redistributions in binary form", substring = true)
         compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
         waitForTag("settingsPanel")
+    }
+
+    @Test
+    fun milesAreKeptAndUsedForTheRouteAndGuidance() {
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        scrollToInSheet("distanceUnits:KILOMETRES").assertIsSelected()
+        tap("distanceUnits:MILES")
+        compose.onNodeWithTag("distanceUnits:MILES").assertIsSelected()
+        assertEquals(DistanceUnits.MILES, Settings(app).prefs.value.distanceUnits)
+        saveScreen("distance-units")
+        pressBack()
+        waitForTag("searchBar")
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("routeSummary")
+        compose.onNodeWithTag("routeSummary").assert(hasText(" mi · ", substring = true))
+        tap("startButton")
+        waitForTag("navFooter")
+        // The cathedral square is off the route. Turn distances appear on the road.
+        val start = app.container.navigation.state.value!!.route.shape.first()
+        runBlocking { (app.container.location as FakeLocation).moveTo(start) }
+        waitForTag("navDistance")
+        waitForTag("navEta")
+        val progress = app.container.navigation.state.value!!.progress!!
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        val remaining = formatDistance(progress.remainingM, locale, DistanceUnits.MILES)
+        compose.onNode(hasAnyAncestor(hasTestTag("navFooter")) and hasText(remaining, substring = true)).assertIsDisplayed()
+        compose.onNodeWithTag("navDistance").assertTextEquals(formatDistance(progress.distanceToNextM, locale, DistanceUnits.MILES))
+        saveScreen("guidance-miles")
     }
 
     @Test
@@ -2570,7 +2604,7 @@ open class AppFlowTest : AppTest() {
         tap("pickOfflineArea")
         fun size(bytes: Long) = android.text.format.Formatter.formatFileSize(app, bytes)
         waitForText(app.getString(R.string.offlineBoxCost, size(56_380_250), size(125_756_989)))
-        tap(hasContentDescription("+ " + app.getString(R.string.offlineBoxWidth, 19)))
+        tap(hasContentDescription("+ " + app.getString(R.string.offlineBoxWidth, "19 km")))
         waitForText(app.getString(R.string.offlineBoxCost, size(65_136_844), size(140_626_877)))
         scrollToInSheet("downloadBox")
         saveScreen("offline-area")

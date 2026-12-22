@@ -38,7 +38,6 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.StopPreview
-import org.openwebmap.app.core.text.formatDistance
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -113,7 +112,7 @@ private fun StopResults(vm: AppViewModel, request: StopSearch, server: String, o
             Text(hit.place.name, style = MaterialTheme.typography.titleMedium)
             hit.place.address?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             val distance = hit.alongM - checkNotNull(request.trip.progress).snap.alongM
-            Text(stringResource(R.string.alongAt, formatDistance(distance, Locale.forLanguageTag(vm.strings.locale))))
+            Text(stringResource(R.string.alongAt, displayDistance(distance, Locale.forLanguageTag(vm.strings.locale))))
             val preview = plan
             if (preview?.route?.timeRestricted == true) Text(stringResource(R.string.routeTimeRestricted))
             else if (preview?.route?.passesClosure == true) Text(stringResource(R.string.routePassesClosure))
