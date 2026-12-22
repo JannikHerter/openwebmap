@@ -216,16 +216,17 @@ class AppContainer(
 
     /** The traffic last heard of around a trip: shown and avoided while nothing is heard. */
     private val knownTraffic = KnownTraffic()
+    internal val routingHttp = RoutingHttp(
+        http,
+        regions = ::offlineAll,
+        tilesOf = { (if (it.isArea) routeAreas.routingFile(it) else offline.routingFile(it)).takeIf(java.io.File::isFile) },
+        engine = offlineEngine,
+        offlineFirst = { offlineActive },
+        serverOf = { settings.serverUrl },
+        avoid = { from -> phoneExclusions(knownTraffic.closures(), from) },
+    )
     val router = Router(
-        RoutingHttp(
-            http,
-            regions = ::offlineAll,
-            tilesOf = { (if (it.isArea) routeAreas.routingFile(it) else offline.routingFile(it)).takeIf(java.io.File::isFile) },
-            engine = offlineEngine,
-            offlineFirst = { offlineActive },
-            serverOf = { settings.serverUrl },
-            avoid = { from -> phoneExclusions(knownTraffic.closures(), from) },
-        ),
+        routingHttp,
         { strings.locale },
         traffic,
         strings::arriveAtStop,
@@ -276,13 +277,17 @@ class AppContainer(
     /** The timeline (off until switched on): recording, its store (docs/research/2026-12-timeline.md). */
     val timeline = org.openwebmap.app.timeline.TimelineController(context, settings)
 
-    /** The blue dot and timeline may look up an address automatically only on the phone. */
+    /**
+     * The blue dot and timeline may look up an address automatically only on the phone. Search
+     * suggestions use it too while the server's answer is on its way.
+     */
     val phoneGeocoder by lazy {
         val phoneSearch = SearchHttp(
             org.openwebmap.app.core.timeline.PhoneOnly,
             engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
             hasIndex = { offlineSearch.available().isNotEmpty() },
             offlineFirst = { true },
+            phoneContext = SearchHttp.spareThread,
         )
         Geocoder(phoneSearch, { true }, org.openwebmap.app.core.timeline.PhoneOnly, strings::nearStreet) { strings.language }
     }
@@ -305,8 +310,15 @@ class AppContainer(
         // a region's download goes on with the app in the background: the service keeps the
         // process running (begun by a tap on the screen, from where Android allows the start)
         scope.launch {
-            offline.download.map { it != null && it.problem == null }.distinctUntilChanged().collect { running ->
+            offline.download.map { it?.showsNotification == true }.distinctUntilChanged().collect { running ->
                 if (running) org.openwebmap.app.offline.OfflineDownloadService.start(context)
+            }
+        }
+        scope.launch {
+            combine(settings.prefs, offline.installed) { prefs, regions ->
+                prefs.autoUpdateRegions && !prefs.offline && regions.isNotEmpty()
+            }.distinctUntilChanged().collect { enabled ->
+                org.openwebmap.app.offline.RegionUpdateJob.schedule(context, enabled)
             }
         }
         // a trip by car starts, or the connection comes back during one: the area around its

@@ -217,6 +217,8 @@ data class Route(
      * its alternatives.
      */
     val nearbyStops: List<Int> = emptyList(),
+    /** How many stretches of busy road without a sidewalk a walk keeps: its alternatives take no more. */
+    val busyRoads: Int = 0,
     /**
      * The phone's own router answered (a downloaded region, see `RoutingHttp`): the times are
      * without live traffic, and closures are not known to it.

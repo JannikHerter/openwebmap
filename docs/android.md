@@ -48,6 +48,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Settings → Navigation → "Keep north at the top" switches the phone and Android Auto
   to a flat map centred on the position. The vehicle still points along the road.
   Moving the map pauses following. Recentring resumes it with the saved orientation.
+  3D in the Layers menu changes the phone's tilt for the rest of the trip.
 - **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
   screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
   app shows nothing but the navigation, and ending the trip brings the lock back), and the
@@ -143,8 +144,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Pinch to zoom.** MapLibre can ignore a steady pinch below its minimum speed. The
   app lowers that speed in `map_gestures.xml`. For slow touches, `MapSurface` waits
   for more movement between the fingers so that tilting or rotating does not also
-  zoom. Quick pinches keep the original distance threshold. Run `MapOverlaysTest`
-  after upgrading MapLibre. Its three gesture tests use Android touch events with
+  zoom. Quick pinches keep the original distance threshold. MapLibre also takes a pinch
+  of under 150 ms for a two-finger tap, which zooms out by a level, because it only
+  compares each touch event with the one before. `MapSurface` rules the tap out once the
+  distance between the fingers has changed by 5 dp since they landed. Run `MapOverlaysTest`
+  after upgrading MapLibre. Its four gesture tests use Android touch events with
   explicit pressure, which the scale detector checks. In MapLibre 13.8 the private
   `maplibre_minimum_scale_speed` dimension is read through the library's own
   `R.dimen` in `MapGestureDetector`. App lint cannot see that use. The override
@@ -195,6 +199,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   connection is read, not navigated. Changing an option or the mode, or the order of the
   stops (dragged, moved or optimised), keeps the routes on the screen, dimmed, until the new
   ones arrive (also while a position is waited for first).
+  Switching back to a walk or bike ride within 30 seconds of requesting it can restore the
+  whole choice immediately. The open planner keeps only complete server answers for the
+  same two points, options and language, with Valhalla's own alternatives, elevations and
+  road labels. Refresh, a new position, a change of server or going offline starts over.
+  Weather warnings are fetched again. Driving, transit and guidance requests stay live.
 - **Moving a pin on the map** (web: `map/Markers.tsx`, draggable in the directions view): a
   long press on the start, a stop or the destination picks it up, and the trip goes to where
   it is let go (named after the address there if one is within 60 m, as the web app's
@@ -311,12 +320,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   from zoom 17 (the floors drawn where no panel covers the map, the map dimmed off the ground
   floor, the basemap's shops on other floors hidden: `otherFloorPois`; web: `IndoorLevels.tsx`), aerial photos of an earlier year (the Dutch
   archive), and "3D", which tilts the map so the buildings stand up (a building with
-  `building:part`s is drawn by its parts, its outline flat: `core/geo/BuildingParts.kt`, web:
-  `map/buildings3d.ts`, which marks those outlines with feature-state; MapLibre Native has no
-  API for that, so the extrusion's height leaves out their ids, looked up again each time the
-  map comes to rest with its tiles loaded). The web app also hides the POIs that stand behind
-  a 3D building (`map/labelOcclusion.ts`, feature-state again, left out of the export): the app
-  doesn't yet, its labels stay drawn over the buildings. The exported styles hold
+  `building:part`s is drawn by its parts, its outline flat, marked with feature-state as in the
+  web app's `map/buildings3d.ts`: see [3D buildings](#3d-buildings)). The web app also hides the
+  POIs that stand behind a 3D building (`map/labelOcclusion.ts`, feature-state again, left out
+  of the export): the app doesn't yet, its labels stay drawn over the buildings. The exported
+  styles hold
   every optional layer, tagged with its group (`metadata["owm:layer"]`, see
   `export-native-style.ts`); the app drops the groups that are off before it loads the style, so
   each sits where the web app puts it. Offline only the region's map is drawn. A tap on a
@@ -480,6 +488,51 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Layout** (`ui/Layout.kt`, unit-tested): a sheet at the bottom on phones; a side panel
   from 600 dp width; on a foldable held like a book the panel on the left page and the map on
   the right; half-opened like a laptop the map above the fold and the panel below.
+
+### 3D buildings
+
+The tiles don't say which outlines have `building:part`s, so the app looks them up in the tiles
+MapLibre has loaded: an outline has parts if the middle of one lies inside it. The web app
+compares all parts with all outlines (`map/buildings3d.ts`). MapLibre Native answers questions
+about its tiles on the main thread only, and copies every feature of an answer into Java
+objects there, so the app asks for less (`map/BuildingParts3d.kt`, the logic without a map in
+`core/geo/BuildingParts.kt`):
+
+1. When the map comes to rest with other tiles in view than before and all of them are drawn, it
+   asks for the parts alone (`querySourceFeatures`): a few hundred in a big city, where there are
+   thousands of outlines. In navigation the camera hardly ever rests, so MapLibre's "did become
+   idle" (a few times a minute) starts a scan there.
+2. It puts the parts into groups (cells of about 100 m) and asks for the outlines drawn around
+   each group (`queryRenderedFeatures`, which uses the tiles' index), those on the screen first,
+   from its middle outwards. After about 4 ms it lets the input and the next frame in. What it
+   found holds as long as a tile of zoom 15 with the part is loaded, so moving the map on costs
+   only the new parts. Parts of zoom 14 are looked up each time: some are at the very same place
+   at zoom 15, in outlines with other ids.
+3. It marks the outlines it found with feature-state (`hasParts`), those on the screen all at
+   once and then the rest (each change sends the tiles' heights to the GPU again), and the style
+   draws those flat, with the web app's expression. A new expression for the extrusion's height
+   with the ids in it would do the same, but then MapLibre lays out every loaded tile again,
+   with all its layers.
+
+What to know before changing it:
+
+- An answer waits for the frame being drawn (8 ms at 120 Hz), and takes 0.5–1 ms without one.
+  Don't wait for a quiet moment, though: MapLibre often draws for another 300 ms (the labels'
+  fade) right after "did become idle", and in navigation it nearly always draws.
+- MapLibre looks in the tiles of its last frame, which can be a little behind a moving camera. So
+  that a part has no outline is only believed when the camera has stood still for 500 ms with
+  all tiles drawn. Until then it is asked about again.
+- The first frame with all tiles comes about 300 ms before "did become idle". The old zoom's tiles
+  still fade out then, and MapLibre answers from them too. Their outlines' ids can be other
+  buildings' in the new tiles (see below), so after zooming past 15 the app scans again when idle.
+- Larger groups are slower, not faster: each outline MapLibre returns costs more than a question.
+- MapLibre can't find what lies behind the camera (parts of a tile near the bottom edge, close
+  up and strongly tilted). Those groups wait until the map has turned or moved.
+- The marks belong to MapLibre's renderer. Android takes it away in the background, so
+  `onNewRenderer` sends them again. They have to be taken off again too: the tiles up to zoom 14
+  merge their buildings into a few big outlines, whose ids are ordinary houses' at zoom 15.
+- `BuildingPartsTest` checks the lookup against "every part with every outline",
+  `BuildingParts3dTest` (on a device) that MapLibre really draws a marked outline flat.
 
 ### Car energy estimates
 
@@ -681,6 +734,58 @@ The release build is minified (R8). To try one without a release key, sign it wi
 key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 ~/.android/debug.keystore --ks-pass pass:android owm.apk`.
 
+### Our MapLibre
+
+The app's MapLibre is MapLibre Native's release 13.8.0 with a few patches (ADR 0021). They are in
+`maplibre/patches`, applied in the order of their names:
+
+| Patch | What it does |
+| --- | --- |
+| `0001-vulkan-share-offscreen-render-pass` | the terrain layer doesn't compile its shaders again for each new tile (maplibre/maplibre-native#5191) |
+| `0002-vulkan-no-shader-debug-info-in-release` | release builds leave debug info out of the shaders |
+| `0003-vulkan-keep-compiled-shaders-on-disk` | the map appears sooner from the second start on: compiled shaders stay in the app's code cache directory (`code_cache/maplibre-shaders`) |
+| `0004-symbols-match-only-new-labels` | from zoom 16 on, a frame no longer matches all labels of a tile again because one of them is off the screen |
+| `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
+| `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
+| `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
+
+`0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
+Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
+second in their first 15 seconds and from 88–100 to 108–113 over the first minute: with fewer labels around,
+the map was fast before too (ADR 0021's drive is measured there). The drives show the same labels at the
+same places. When two labels of equal rank want the same spot, now and then a different one gets it than in
+plain MapLibre: there, labels with the same text close together can swap their ids when a tile is matched
+again, and a tilted map places labels with a new id before the hidden ones. With `0004` labels keep their ids.
+
+With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
+show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.
+
+Building the app needs none of this: Gradle downloads the finished library from the release
+`maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
+`~/.gradle/owm-maplibre`.
+
+**Changing or adding a patch**
+
+1. `maplibre/build.sh source` fetches MapLibre with the patches applied and prints where. Change the
+   source there (the patches are staged, so `git diff` shows only your change) and save the result as
+   a patch file: a few lines on what and why, then the diff.
+2. Try it on a phone: `OWM_MAPLIBRE_ABIS=arm64-v8a maplibre/build.sh` builds only for its processor
+   (through `heavy-lock.sh`, `JAVA_HOME` a JDK 17 or 21). Put the output of `maplibre/build.sh version`
+   into `gradle/libs.versions.toml`. The app's Gradle build then takes the local library from
+   `maplibre/build/repository`. Delete that folder afterwards: it wins over the published one.
+   To compare without one of the patches, copy the others into a folder and set
+   `OWM_MAPLIBRE_PATCHES` to it.
+3. Push. The job "MapLibre for Android" builds all processors (about half an hour), publishes the release and
+   shows the checksum in its summary: that line goes into `maplibre/archive.sha256`. Until then the
+   other Android jobs fail, because the library they need isn't there yet.
+
+**A new MapLibre release:** set `upstream` and `commit` in `build.sh`, and drop the patches the release
+has. If one no longer applies, `build.sh source` stops at it. Then measure again what the patches are
+for: the start, new terrain, zooming, the simulated drive (ADR 0021 has the numbers of 13.8.0).
+
+**Crashes in native code:** the release also has `symbols-<version>.tar.gz`, the same libraries with
+their symbols, for `ndk-stack` and simpleperf.
+
 ## Tests
 
 | What | Where | Needs |
@@ -743,7 +848,7 @@ CI runs them on two emulators that Gradle creates, starts and shuts down itself 
 devices in `app/build.gradle.kts`): a small phone on Android 11 and a small tablet
 (960 × 600 dp) on the target Android, with Google APIs images and software rendering. The
 workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
-phone on a pull request, both on main ([why](development.md#ci-runners)). To run both on a
+phone on a pull request with the `ready-to-merge` label, both on main ([why](development.md#ci-runners)). To run both on a
 branch, for a change to a wide layout or outside `apps/android`, start it under Actions →
 Android UI tests. The same works locally, and can't reach a connected phone:
 
@@ -811,9 +916,10 @@ fixed where every test goes through (the helpers at the top of the class):
   user would. Not `performScrollTo().performClick()`.
 - **Time.** Compose's clock moves only while the test waits through Compose: `Thread.sleep`
   stops the app's frames and effects. Wait for a condition (`waitForTag`, `compose.waitUntil`),
-  or let time pass with `settle(ms)`. Tap the map through the system (`tapScreen`, as MapLibre
-  gets touches) at `dotOnScreen`, which waits until the map has drawn the feature and stopped
-  moving there.
+  or let time pass with `settle(ms)`. Tap the map with `tapScreen` at
+  `dotOnScreen`, which waits until the map has drawn the feature and stopped moving there. Not
+  with `sendPointerSync`: it waits for other apps' window animations too, and the late touch
+  turns into a long press.
 
 ### When a device test fails
 
@@ -1123,13 +1229,51 @@ that turns out to be of another size than `regions.json` says is not written bey
 size and not kept. Stopping a download and its last step (the files become the region)
 exclude each other: whichever comes first happens.
 
+**A second region can reuse the first one's map and roads.** On Download, the usual list
+refresh can ask for `regions.json?layout=<id>`. Places derives just that build's offsets from
+its virtual recipes and the packed tiles' index. Each file has an identifier for its immutable
+source archive (path, size and time), shared even across different region build stamps.
+The phone keeps the layout and checksums from installation in optional `.parts` files.
+It sends no list of installed regions (the gaps it asks for do let the server guess that it
+has a neighbour, as with route areas). It looks locally for matching offsets and lengths
+from the same archive and server, checking each copied block or tile against its checksum.
+The route-area downloader's range planner picks up to ten runs of at least 1 MiB per file.
+Each gap comes from the requested region, with `X-Corridor-Layout` (as for a route's
+area) binding the response to that file, archive and layout. The map header, tar end, extra
+POIs and search index always come from the requested build. An archive lasts until the next
+monthly update: a region from before it and one from after share nothing, but updating both
+regions does.
+
+The tap allows the whole region, over the network the Wi-Fi setting below allows. A missing
+or damaged source can be replaced from the last checked position. A restart can still reuse whole chunks after the ordinary resume point,
+but a file resumed without checksums for its prefix cannot supply another download (the
+region's other files can: each index is written when its file is complete). Old
+servers, static files and installations without indexes work as before. Room and progress
+still count the full installed files. If the answer isn't the range asked for (a proxy
+that drops the header), the same tap goes on with an ordinary download; a lost connection
+fails as before, and the next tap still reuses. Deleting either region leaves the other usable.
+
 Region downloads and manual updates default to unmetered Wi-Fi. Turn off “Download regions
 over Wi-Fi only” in Offline maps to allow mobile data and metered Wi-Fi. If the connection
 or setting changes during a download, the app stops a transfer that is no longer allowed.
 Tap Download again to resume. The list of regions and the separate consent rules for areas
 around routes are unchanged.
 
-A download goes on with the app in the background: `offline/OfflineDownloadService`, a
+**Keep regions up to date** is off by default. Consent applies to this device and server.
+Changing servers turns it off. With at least one installed region and offline mode off,
+`offline/RegionUpdateJob` schedules a daily check that survives reboot. Android picks the time
+while charging with unmetered connectivity and sufficient storage. The app compares the public
+catalog locally, without recording usage or sending a list of installed regions. Only the
+selected server receives the requests for updated files. Temporary areas around routes are
+excluded, and so are [selected areas](#selected-areas): they are in no catalog, so a check
+would send their cells to the server every day. Updates run one at a time, leaving 200 MiB
+free without asking Android to clear caches. Only an update with room for it asks for the
+layout of its new build, so regions updated in one check share data as above. “Wi-Fi only”
+holds for these updates too, but a blocked or stopped check says nothing and waits for the
+next one. A rollback or a build that would remove search or extra POIs needs a manual update.
+Interrupted transfers can resume on the next check or by hand.
+
+A manual download goes on with the app in the background: `offline/OfflineDownloadService`, a
 foreground service of type `dataSync`, runs while it does (started by the tap on the app's
 screen; without it Android freezes the process soon after the app leaves the screen). Its
 notification shows the progress and a "Stop"; when the download arrives or fails, a
@@ -1193,6 +1337,23 @@ address of a pin, a tapped label and typos (a wrong first letter too) work; resu
 link to Offline maps. A place card offline shows what the index has: name, kind, address,
 position, its details (opening hours, phone, …) and Wikipedia's first sentences; no photos
 or reviews.
+
+On a slow connection, a place in a downloaded region shows this text while the server's answer
+is on its way, labelled “Downloaded copy”. After 280 ms without a full answer, the phone looks in
+one map cell for the same OSM object with the same article, in the app's language. The request
+keeps running, and there is no second one. The server's article replaces the copy, and a full
+answer without an article takes it away. A first photo, an answer that lacks a source
+(`incomplete`) or a failed request leaves it there. Text that was there first stays above photos
+that come later.
+
+On the phone, if a typed search still has no rows 250 ms after the request starts,
+the app also checks downloaded regions (`RegionSuggestions`). Where the server's last answer
+took longer than 125 ms, it waits twice that time instead, at most a second: its rows are
+about to come. It labels these suggestions while the online search continues. Only direct
+name or address matches at the top of the regional results qualify. Short queries (under five
+characters) and plus codes wait for the full answer. While the user types on, the suggestions
+that still fit stay. The normal search replaces them as a unit once the user lifts their finger.
+Its deadlines, the one-minute fallback and which results can be reused stay the same.
 
 The phone's search is a port of the geocoder's (`apps/geocoder/src/search.rs`): a ranking
 change there is ported to `core/offline/search`. To compare the two on a region, serve the

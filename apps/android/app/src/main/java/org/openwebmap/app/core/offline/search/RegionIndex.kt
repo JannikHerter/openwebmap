@@ -248,6 +248,63 @@ internal class Lru<K, V>(private val max: Int) : LinkedHashMap<K, V>(16, 0.75f, 
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?) = size > max
 }
 
+/** A block of documents: its JSON lines and where each starts. */
+private class DocBlock(val bytes: ByteArray, val starts: IntArray) {
+    fun document(i: Int): DocJson {
+        val line = String(bytes, starts[i], starts[i + 1] - starts[i] - 1, Charsets.UTF_8)
+        return json.decodeFromString<DocJson>(line)
+    }
+}
+
+private fun IndexDb.readBlock(b: Int, docs: Int, docBlock: Int, buffer: ByteArray): DocBlock {
+    val z = query("SELECT z FROM doc WHERE b = ?", arrayOf(b.toString())) { it.blob(0) }.firstOrNull()
+        ?: throw DamagedIndexException("search index: no block $b")
+    val bytes = inflate(z, 0, buffer)
+    val starts = IntList(minOf(docBlock, bytes.size) + 1)
+    starts.add(0)
+    for (i in bytes.indices) if (bytes[i] == '\n'.code.toByte()) starts.add(i + 1)
+    // One line per document, each ended: a missing line would shift the others
+    // onto their neighbours' records (including their Wikipedia texts).
+    val lines = minOf(docBlock, docs - b * docBlock)
+    if (starts.size != lines + 1 || bytes.last() != '\n'.code.toByte()) {
+        throw DamagedIndexException("search index: block $b has ${starts.size - 1} documents, not $lines")
+    }
+    return DocBlock(bytes, starts.toArray())
+}
+
+private fun IndexDb.readWiki(id: Int): Map<String, WikiText> {
+    val z = query("SELECT z FROM wiki WHERE id = ?", arrayOf(id.toString())) { it.blob(0) }.firstOrNull() ?: return emptyMap()
+    return structure("wiki $id") {
+        json.decodeFromString<Map<String, WikiJson>>(inflate(z).decodeToString()).mapValues { WikiText(it.value.t, it.value.p) }
+    }
+}
+
+/**
+ * One online card mustn't open a whole region for search (20 bytes per document).
+ * Check just its z16 cell and decode only candidates with an article, in importance
+ * order. A miss can still use the wider offline search if the request fails.
+ */
+internal fun IndexDb.wikiInCell(lon: Double, lat: Double, matches: (DocJson) -> Boolean): Map<String, WikiText> {
+    val meta = query("SELECT k, v FROM meta WHERE k IN ('format','docs','doc_block','wiki_texts')", emptyArray()) {
+        it.text(0) to it.text(1).toIntOrNull()
+    }.toMap()
+    if (meta["format"] !in SEARCH_INDEX_FORMATS || (meta["wiki_texts"] ?: 0) <= 0) return emptyMap()
+    val docs = meta["docs"]?.takeIf { it > 0 } ?: return emptyMap()
+    val blockSize = meta["doc_block"]?.takeIf { it > 0 } ?: return emptyMap()
+    val (x, y) = tile(lon, lat, REV_ZOOM)
+    val ids = IntList()
+    query("SELECT d FROM rev WHERE c = ?", arrayOf(revCell(x, y).toString())) { decodePostings(it.blob(0), ids, docs) }
+    if (ids.size == 0) return emptyMap()
+    // Only validated integer document ids from the cell, never search text.
+    val candidates = query("SELECT id FROM wiki WHERE id IN (${ids.toArray().joinToString(",")}) ORDER BY id", emptyArray()) { it.long(0).toInt() }
+    val buffer = ByteArray(64 * 1024)
+    for ((b, group) in candidates.groupBy { it / blockSize }) {
+        val block = readBlock(b, docs, blockSize, buffer)
+        for (id in group) if (matches(block.document(id % blockSize))) return readWiki(id)
+    }
+    return emptyMap()
+}
+
 class RegionIndex(private val db: IndexDb) {
     val format: Int
     val region: String
@@ -337,9 +394,6 @@ class RegionIndex(private val db: IndexDb) {
 
     // ---- documents and house numbers ---------------------------------------------------------
 
-    /** A block of documents: its JSON lines and where each starts. */
-    private class DocBlock(val bytes: ByteArray, val starts: IntArray)
-
     /** A block of streets' house numbers: where each street's begin (-1: none). */
     private class HnBlock(val bytes: ByteArray, val starts: IntArray)
 
@@ -359,26 +413,8 @@ class RegionIndex(private val db: IndexDb) {
         if (id < 0 || id >= docs) return null
         docCache[id]?.let { return it }
         val b = id / docBlock
-        val block = docBlocks[b] ?: run {
-            // every document has its line in its block: one missing is damage, not "no place"
-            val z = db.query("SELECT z FROM doc WHERE b = ?", arrayOf(b.toString())) { it.blob(0) }.firstOrNull()
-                ?: throw DamagedIndexException("search index: no block $b")
-            val bytes = inflate(z, 0, blockBuffer)
-            val starts = IntList(docBlock + 1)
-            starts.add(0)
-            for (i in bytes.indices) if (bytes[i] == '\n'.code.toByte()) starts.add(i + 1)
-            // one line per document, each ended: a line missing would shift the others onto
-            // their neighbours' records
-            val lines = minOf(docBlock, docs - b * docBlock)
-            if (starts.size != lines + 1 || bytes.last() != '\n'.code.toByte()) {
-                throw DamagedIndexException("search index: block $b has ${starts.size - 1} documents, not $lines")
-            }
-            DocBlock(bytes, starts.toArray()).also { docBlocks[b] = it }
-        }
-        val i = id % docBlock
-        if (i + 1 >= block.starts.size) throw DamagedIndexException("search index: no document $id in block $b")
-        val line = String(block.bytes, block.starts[i], block.starts[i + 1] - block.starts[i] - 1, Charsets.UTF_8)
-        return structure("document $id") { toInfo(json.decodeFromString<DocJson>(line)) }.also { docCache[id] = it }
+        val block = docBlocks[b] ?: db.readBlock(b, docs, docBlock, blockBuffer).also { docBlocks[b] = it }
+        return structure("document $id") { toInfo(block.document(id % docBlock)) }.also { docCache[id] = it }
     }
 
     private fun toInfo(d: DocJson) = DocInfo(
@@ -615,13 +651,7 @@ class RegionIndex(private val db: IndexDb) {
     // ---- Wikipedia's texts ---------------------------------------------------------------------
 
     /** The short Wikipedia texts of a document by language (none: empty). */
-    fun wiki(id: Int): Map<String, WikiText> {
-        if (!hasWiki) return emptyMap()
-        val z = db.query("SELECT z FROM wiki WHERE id = ?", arrayOf(id.toString())) { it.blob(0) }.firstOrNull() ?: return emptyMap()
-        return structure("wiki $id") {
-            json.decodeFromString<Map<String, WikiJson>>(inflate(z).decodeToString()).mapValues { WikiText(it.value.t, it.value.p) }
-        }
-    }
+    fun wiki(id: Int): Map<String, WikiText> = if (hasWiki) db.readWiki(id) else emptyMap()
 
     // ---- typos ---------------------------------------------------------------------------------
 

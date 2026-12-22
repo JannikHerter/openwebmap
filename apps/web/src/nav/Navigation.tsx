@@ -31,6 +31,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { MapControls } from "../ui/MapControls.tsx";
 import { DriveSearch } from "./DriveSearch.tsx";
 import { gpsLost, usablePosition } from "./gps.ts";
 import { positionIcons } from "./positionIcons.ts";
@@ -470,6 +471,8 @@ export function Navigation() {
   const moved = useRef<{ from?: LngLat; deg?: number }>({});
   const [following, setFollowing] = useState(true);
   const [northUp] = useStored("navigation-north-up", false);
+  // Each trip starts tilted, or flat with north at the top.
+  const [follow3d, setFollow3d] = useState(!northUp);
   const banner = useRef<HTMLDivElement>(null);
   const spoken = useRef(new Set<string>());
   const marker = useRef<maplibregl.Marker | null>(null);
@@ -625,7 +628,7 @@ export function Navigation() {
       map.easeTo({
         center: position,
         bearing: northUp ? 0 : (progress?.bearing ?? map.getBearing()),
-        pitch: northUp ? 0 : 50,
+        pitch: follow3d ? 50 : 0,
         zoom: fast ? 15.5 : 17,
         padding: compact
           ? { top: Math.max(0, window.innerHeight - 80), bottom: 0, left: 0, right: 0 }
@@ -652,7 +655,7 @@ export function Navigation() {
     return () => {
       map.off("resize", resize);
     };
-  }, [map, fix, progress, following, markerElement, northUp]);
+  }, [map, fix, progress, following, follow3d, markerElement, northUp]);
 
   // Off the route keep the last spot on it, even when route metadata changes.
   const traveled = useRef<TraveledLine | undefined>(undefined);
@@ -1077,7 +1080,7 @@ export function Navigation() {
   // back on the route it is the one to follow, and nothing here calls the reroute off.)
   const live = !gps.problem;
 
-  return (
+  const overlay = (
     <section className="navigation" aria-label={t("start")}>
       {route && createPortal(positionIcon(route.costing, options.wheelchair), markerElement)}
       <div className="nav-banner" aria-live="polite" ref={banner}>
@@ -1296,5 +1299,11 @@ export function Navigation() {
         </button>
       </div>
     </section>
+  );
+  return (
+    <>
+      <MapControls navigation={{ following: following && !!fix, follow3d, setFollow3d }} />
+      {overlay}
+    </>
   );
 }

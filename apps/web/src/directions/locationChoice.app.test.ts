@@ -1,0 +1,174 @@
+// @vitest-environment happy-dom
+import { expect, test } from "vitest";
+import {
+  type AppOptions,
+  act,
+  box,
+  button,
+  click,
+  fill,
+  fix,
+  focused,
+  openApp,
+  option,
+  screen,
+  tick,
+  waitFor,
+} from "../test/app.tsx";
+
+/** Hold the browser's GPS replies until after the next user action. */
+function holdLocation() {
+  const replies: ((allowed: boolean) => void)[] = [];
+  navigator.geolocation.getCurrentPosition = (success, error) => {
+    replies.push((allowed) => {
+      if (allowed) success(fix([13.405, 52.52]));
+      else error?.({ code: 1 } as GeolocationPositionError);
+    });
+  };
+  navigator.geolocation.watchPosition = (success, error) => {
+    navigator.geolocation.getCurrentPosition(success, error);
+    return replies.length;
+  };
+  return (result: "allow" | "deny") =>
+    act(async () => {
+      const reply = replies.shift();
+      if (!reply) throw new Error("No pending location request");
+      reply(result === "allow");
+    });
+}
+
+async function chooseStart(path = "/?view=directions", options: AppOptions = {}) {
+  const app = await openApp(path, options);
+  const reply = holdLocation();
+  await click(box("Start"));
+  await click(await option("Your location"));
+  return { ...app, reply };
+}
+
+/** With a clock: past the delayed focus on the next empty stop. */
+const NOW = { now: "2026-03-10T12:00:00Z" };
+const focusSettled = () => tick(250);
+
+const TO_BERLIN = "/?dir=;13.405,52.52&names=|Berlin";
+
+test("a late fix cannot reopen Directions after Back", async () => {
+  const { reply, $ } = await chooseStart();
+  await click(button("Back"));
+  expect($(".home-panel")).not.toBeNull();
+  await reply("allow");
+  expect($(".home-panel")).not.toBeNull();
+});
+
+test("a late denial cannot take focus back from the next stop", async () => {
+  const { reply, $ } = await chooseStart("/?view=directions", {
+    stored: { recent: [{ id: "berlin", name: "Berlin", lngLat: [13.405, 52.52] }] },
+  });
+  await click(box("Start"));
+  await click(await option("Berlin"));
+  await focused(() => box("Destination"));
+  await reply("deny");
+  await focused(() => box("Destination"));
+  expect($(".place-input-error")).toBeNull();
+});
+
+test("a late fix cannot replace a waypoint moved into the field", async () => {
+  const { reply } = await chooseStart(TO_BERLIN);
+  await click(button("Swap start and destination"));
+  expect(box("Start").value).toBe("Berlin");
+  await reply("allow");
+  expect(box("Start").value).toBe("Berlin");
+});
+
+test("removing Start invalidates its fix even when the new Start is empty too", async () => {
+  const { reply } = await chooseStart("/?dir=;;");
+  await click(screen.getAllByRole("button", { name: "Remove stop" })[0]);
+  await reply("allow");
+  expect(box("Start").value).toBe("");
+});
+
+test("a Start fix skips a filled Destination after the empty stop is removed", async () => {
+  const { reply } = await chooseStart("/?dir=;;13.405,52.52&names=||Berlin", NOW);
+  await click(screen.getAllByRole("button", { name: "Remove stop" })[1]);
+  await reply("allow");
+  expect(box("Start").value).toBe("Your location");
+  await focusSettled();
+  expect(document.activeElement).not.toBe(box("Destination"));
+});
+
+test("adding a stop and switching map pickers leave a Start fix valid", async () => {
+  await openApp(TO_BERLIN);
+  const reply = holdLocation();
+  const pins = () => screen.getAllByRole("button", { name: "Click on the map to choose" });
+  await click(pins()[0]);
+  await click(box("Start"));
+  await click(await option("Your location"));
+  await click(button("Add stop"));
+  await click(pins().at(-1));
+  await reply("allow");
+  expect(box("Start").value).toBe("Your location");
+  expect(pins().at(-1)?.getAttribute("aria-pressed")).toBe("true");
+});
+
+test("only the latest location choice can fill the field or show an error", async () => {
+  const { reply, $ } = await chooseStart(TO_BERLIN);
+  await click(box("Start"));
+  await click(await option("Your location"));
+  await reply("allow");
+  expect(box("Start").value).toBe("");
+  await reply("deny");
+  expect($(".place-input-error")).not.toBeNull();
+  await focused(() => box("Start"));
+  await click(button("Swap start and destination"));
+  expect(box("Start").value).toBe("Berlin");
+  expect($(".place-input-error")).toBeNull();
+});
+
+test.each(["allow", "deny"] as const)(
+  "GPS for Start leaves typing in Destination alone (%s)",
+  async (result) => {
+    // With an empty stop in between, a fix would normally move focus there.
+    const { reply, $ } = await chooseStart("/?dir=;;", NOW);
+    await fill(box("Destination"), "Ber");
+    await reply(result);
+    if (result === "allow") expect(box("Start").value).toBe("Your location");
+    else expect($(".place-input-error")).not.toBeNull();
+    await focusSettled();
+    expect(document.activeElement).toBe(box("Destination"));
+    expect(box("Destination").value).toBe("Ber");
+  },
+);
+
+const searchBox = () => box("Search places and addresses");
+
+async function pizzaNearMe() {
+  const reply = holdLocation();
+  await fill(searchBox(), "pizza near me");
+  await click(await option(/Pizza.*Nearby/));
+  return reply;
+}
+
+test("a new search supersedes a pending near me search while typing", async () => {
+  const { $ } = await openApp("/");
+  const reply = await pizzaNearMe();
+  await fill(searchBox(), "Ber");
+  await reply("allow");
+  expect($(".home-panel")).not.toBeNull();
+  expect(searchBox().value).toBe("Ber");
+});
+
+test("a denied near me search cannot replace Settings", async () => {
+  await openApp("/");
+  const reply = await pizzaNearMe();
+  await click(button("Settings"));
+  await reply("deny");
+  expect(screen.queryByRole("heading", { name: "Settings" })).not.toBeNull();
+});
+
+test("a new category selection supersedes near me on the same page", async () => {
+  await openApp("/#map=14/52.517/13.39");
+  await click(button("Cafés"));
+  const reply = await pizzaNearMe();
+  await click(button("Things to do"));
+  await reply("allow");
+  await waitFor(() => expect(button("Things to do").getAttribute("aria-pressed")).toBe("true"));
+});

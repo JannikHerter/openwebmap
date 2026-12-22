@@ -181,6 +181,11 @@
     <string name="navigationRunning">Navigation is running</string>
     <string name="noLocalVoice">No spoken directions: this device has no voice for this language that works without the internet. Install one in the system\'s text-to-speech settings.</string>
     <string name="noLocalVoiceShort">No voice for this language on the phone</string>
+    <string name="placePronunciation">Pronunciation · %1$s</string>
+    <string name="playPlaceName">Play name</string>
+    <string name="playPlaceAddress">Play address</string>
+    <string name="stopPronunciation">Stop</string>
+    <string name="placeVoiceError">Couldn’t play this text. Check that an offline voice for this language is installed in text-to-speech settings.</string>
     <string name="noResults">No results</string>
     <string name="noRoute">No route found.</string>
     <string name="noSavedPlaces">No saved places yet.</string>
@@ -217,6 +222,8 @@
     <string name="offlineWifiRequired">Download stopped. Use unmetered Wi-Fi or turn off Wi-Fi only.</string>
     <string name="offlineModeOff">Offline mode is off</string>
     <string name="offlineModeHint">Maps and routes from this phone, also with a connection. Trips outside its regions still go to your server.</string>
+    <string name="regionUpdates">Keep regions up to date</string>
+    <string name="regionUpdatesHint">Check daily for updates to downloaded regions on your server. Only while charging on an unmetered network with enough space. Paused in offline mode. Areas you selected yourself aren’t updated.</string>
     <string name="offlineNoMapHere">Offline: no downloaded region covers this part of the map.</string>
     <string name="offlineNoneInstalled">No region downloaded yet.</string>
     <string name="offlineNoRegions">This server offers no regions for offline use.</string>
@@ -232,7 +239,10 @@
     <string name="routeArea">Area around a route</string>
     <string name="routeAreaKept">%1$s · kept until %2$s</string>
     <string name="routeAreaFailed">Interrupted. It goes on during the trip once the connection is back.</string>
-    <string name="routeAreaDelete">Delete the area around a route</string>
+    <string name="offlineRename">Rename %1$s</string>
+    <string name="offlineName">Name on this device</string>
+    <string name="offlineNameHint">Leave blank to use “%1$s”.</string>
+    <string name="offlineRenameFailed">Could not save the name. Try again.</string>
     <string name="openingHours">Opening hours</string>
     <string name="openNow">Open now</string>
     <string name="openAt">Open at…</string>
@@ -256,6 +266,7 @@
     <string name="busBay">Bay %1$s</string>
     <string name="busBayChanged">Bay %1$s (changed)</string>
     <string name="readMoreAt">More at %1$s</string>
+    <string name="downloadedCopy">Downloaded copy</string>
     <string name="recent">Recent</string>
     <string name="recentCleared">Recent places cleared</string>
     <string name="recenter">Re-centre</string>
@@ -285,6 +296,7 @@
     <string name="savedPlaces">Saved places</string>
     <string name="searchError">Search is not available right now.</string>
     <string name="searchOfflineHint">Offline: results from downloaded regions</string>
+    <string name="searchRegionsPending">Results from downloaded regions · Still searching online…</string>
     <string name="searchPlaceholder">Search places and addresses</string>
     <string name="searching">Searching…</string>
     <string name="server">Server</string>

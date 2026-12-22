@@ -1,0 +1,158 @@
+// @vitest-environment happy-dom
+import { expect, test } from "vitest";
+import {
+  type App,
+  act,
+  box,
+  button,
+  change,
+  click,
+  later,
+  openApp,
+  option,
+  screen,
+  waitFor,
+} from "../test/app.tsx";
+import {
+  DRIVE_FROM_HERE,
+  driveRoutes,
+  named,
+  OTHER_WAY,
+  recordDrive,
+  START,
+} from "../test/drive.ts";
+
+/** Plans the recorded drive from the device's position and starts it before the first turn. */
+async function startDriving({ $, device }: App) {
+  await click(box("Start"));
+  await click(await option("Your location"));
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  await device.move([9.402801, 48.23447], { accuracy: 3 });
+  await click(button("Start"));
+  await waitFor(() => expect($(".nav-main")?.textContent).toContain("Im Brünnle"));
+}
+
+test("alerts only speaks traffic near a turn and keeps directions on screen", async () => {
+  const app = await openApp(DRIVE_FROM_HERE, {
+    stored: { voiceMode: "muted" },
+    position: START,
+    routes: {
+      ...driveRoutes,
+      "/api/traffic/v1/events/along": {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [9.404526, 48.23364] },
+            properties: {
+              id: "jam",
+              active: true,
+              kind: "jam",
+              title: "Slow traffic",
+              description: [],
+            },
+          },
+        ],
+      },
+    },
+  });
+  const { $, device, speech } = app;
+  await startDriving(app);
+  await waitFor(() => expect($(".nav-traffic-title")?.textContent).toBe("Slow traffic"));
+  const picker = box("Voice guidance");
+  expect(speech.said).toEqual([]);
+
+  await change(picker, "Alerts only");
+  const report = expect.stringMatching(/^Traffic report ahead .*Slow traffic\.$/);
+  await waitFor(() => expect(speech.said).toEqual([report]));
+  // Pass the first turn and approach the next. The report isn't repeated.
+  await device.move([9.40328, 48.234245], { accuracy: 3 });
+  await waitFor(() => expect($(".nav-main")?.textContent).toContain("Maueräcker"));
+  await change(picker, "Directions and alerts");
+  await device.move([9.404047, 48.234181], { accuracy: 3 });
+  await waitFor(() =>
+    expect(speech.said).toEqual([report, expect.stringContaining("Kettenacker")]),
+  );
+  const before = speech.cancelled;
+  await change(picker, "Muted");
+  expect(speech.cancelled).toBeGreaterThan(before);
+});
+
+test("navigation takes over the route's lookups and doesn't repeat a turn when the comparison arrives", async () => {
+  const drive = recordDrive({ baseline: OTHER_WAY });
+  const app = await openApp(DRIVE_FROM_HERE, { position: START, routes: drive.routes });
+  const { $, $$, device, speech } = app;
+  // One GPS fix, 25 m before the first turn.
+  await startDriving(app);
+  await waitFor(() => expect($(".speed-sign")?.textContent).toBe("75"));
+  // The sign is already there with one fix, even while the lane lookup is pending.
+  expect($(".nav-lanes")).toBeNull();
+  await waitFor(() => expect(speech.said).toEqual([expect.stringContaining("Im Brünnle")]));
+  const calls = () => ["limits", "lanes", "reports"].map(drive.count);
+  const [limits = 0, lanes = 0, reports = 0] = calls();
+  expect(limits).toBeGreaterThan(0);
+  expect(lanes).toBeGreaterThan(0);
+  await drive.extras.resolve();
+  // One extra query checks the comparison line. The selected route is still current.
+  await waitFor(() => expect(calls()).toEqual([limits, lanes, reports + 1]));
+  await waitFor(() => expect($$(".nav-lanes .lane")).toHaveLength(2));
+  expect($$(".nav-lanes .lane").map((lane) => lane.classList.contains("valid"))).toEqual([
+    false,
+    true,
+  ]);
+  expect(calls()).toEqual([limits, lanes, reports + 1]);
+  expect($(".speed-sign")?.textContent).toBe("75");
+  expect(speech.said).toHaveLength(1);
+
+  await device.move([9.402801, 48.23447], { accuracy: 3_000 });
+  await waitFor(() => expect($(".nav-gps")).not.toBeNull());
+  expect($(".speed-sign")).toBeNull();
+});
+
+test("a late pin name does not count as another GPS fix toward a reroute", async () => {
+  const drive = recordDrive();
+  const address = later<void>();
+  const reroute = later<void>();
+  drive.router.reroute = reroute.promise;
+  const { $, map, device } = await openApp("/?dir=9.402225,48.234986;&names=Geisingen|&mode=auto", {
+    position: null,
+    routes: {
+      ...drive.routes,
+      "/api/search/reverse": async (_, at) => {
+        await address.promise;
+        return named("Named stop", at);
+      },
+    },
+  });
+  await click(screen.getAllByRole("button", { name: "Click on the map to choose" }).at(-1));
+  await act(async () => map.pointer("click", [9.21, 48.49]));
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  await click(button("Start"));
+  await waitFor(() => expect(device.watching()).toBeGreaterThan(0));
+  // Off the planned route. A different speed lets us see each position arrive.
+  const drift = async (speed: number) => {
+    await device.move([9.33 + speed / 100_000, 48.2], { speed, accuracy: 2 });
+    await waitFor(() => expect($(".speedometer")?.textContent).toContain(String(speed * 3.6)));
+  };
+  await drift(10);
+  expect($(".speed-sign")).toBeNull();
+  await address.resolve();
+  await waitFor(() => expect(location.search).toMatch(/Named(?:\+|%20)stop/));
+  await drift(20);
+  await drift(30);
+  // The new route starts from the third fix, never the second one.
+  await waitFor(() => expect(drive.starts).toHaveLength(2));
+  expect(drive.starts[1]).toBeCloseTo(9.3303, 5);
+  // Back on the original road while the reroute is pending, its limit applies again.
+  await device.move([9.402801, 48.23447], { speed: 5, accuracy: 2 });
+  await waitFor(() => expect($(".speed-sign")?.textContent).toBe("75"));
+  expect($(".nav-status")).not.toBeNull();
+  await reroute.resolve();
+  await waitFor(() => expect($(".speed-sign")?.textContent).toBe("30"));
+  // The old route's lanes finally arrive, completing its details (75 km/h).
+  await drive.extras.resolve();
+  await device.move([9.402801, 48.23447], { speed: 10, accuracy: 2 });
+  await waitFor(() => expect($(".speedometer")?.textContent).toContain("36"));
+  expect($(".speed-sign")?.textContent).toBe("30");
+  expect($(".nav-lanes")).toBeNull();
+});

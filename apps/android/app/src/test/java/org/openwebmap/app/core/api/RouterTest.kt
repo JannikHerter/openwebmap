@@ -2,6 +2,7 @@ package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
@@ -134,9 +135,101 @@ class RouterTest {
     }
 
     @Test
+    fun `motorway matches overlap across stops and late answers adjust the right turns`() = runTest {
+        val points = (0..3).map { LngLat(0.0, it.toDouble()) }
+        val legs = points.zipWithNext { a, b ->
+            val shape = encodePolyline(listOf(a, b), 6)
+            """{"shape":"$shape","maneuvers":[{"type":1,"begin_shape_index":0,"length":111,"time":4000}]}"""
+        }
+        http.on("/api/route/route") {
+            ok("""{"trip":{"summary":{"length":333,"time":12000,"has_highway":true},"legs":[${legs.joinToString()}]}}""")
+        }
+        val release = mutableMapOf<Int, CompletableDeferred<Unit>>()
+        http.on("/api/route/trace_attributes") {
+            val lat = decodePolyline(it.json["encoded_polyline"].text!!, 6).first().lat.toInt()
+            if ("date_time" in it.json) release.getOrPut(lat) { CompletableDeferred() }.await()
+            val normal = if (lat == 2) 90 else 100
+            val current = if (lat == 1) 50 else null
+            ok("""{"edges":[{"length":111,"use":"road","road_class":"motorway","speed_limit":"unlimited",
+                "speeds_non_faded":{"no_flow":$normal,"current_flow":$current}}]}""")
+        }
+        val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
+        lateinit var ready: Route
+        lateinit var route: Route
+        val job = launch { route = router.routes(points, TravelMode.CAR, options, onReady = { ready = it.single() }).single() }
+        runCurrent()
+        assertEquals(listOf(0, 1), release.keys.toList())
+        release.getValue(1).complete(Unit)
+        runCurrent()
+        release.getValue(2).complete(Unit)
+        release.getValue(0).complete(Unit)
+        job.join()
+        assertEquals(listOf(2224.0, 4000.0, 1780.0), route.maneuvers.map { it.timeS })
+        assertEquals(8004.0, route.timeS, 0.001)
+        assertEquals(6228.0, route.baselineTimeS)
+        // shown first with the adjusted times, which the labels then keep
+        assertNull(ready.baselineTimeS)
+        assertEquals(route.copy(baselineTimeS = null), ready)
+    }
+
+    @Test
+    fun `a reroute matches four legs at once, a stop preview and the phone's router one`() = runTest {
+        val points = (0..6).map { LngLat(0.0, it.toDouble()) }
+        val legs = points.zipWithNext { a, b ->
+            """{"shape":"${encodePolyline(listOf(a, b), 6)}","maneuvers":[{"type":1,"begin_shape_index":0,"length":111,"time":4000}]}"""
+        }
+        val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
+        for ((reroute, local, atOnce) in listOf(Triple(true, false, 4), Triple(false, false, 1), Triple(true, true, 1))) {
+            http.on("/api/route/route") {
+                val body = """{"trip":{"summary":{"length":666,"time":24000,"has_highway":true},"legs":[${legs.joinToString()}]}}"""
+                HttpResponse(200, body, local = local)
+            }
+            var running = 0
+            var most = 0
+            val asked = mutableListOf<Int>()
+            http.on("/api/route/trace_attributes") {
+                asked += decodePolyline(it.json["encoded_polyline"].text!!, 6).first().lat.toInt()
+                most = maxOf(most, ++running)
+                delay(100)
+                running--
+                ok("""{"edges":[{"length":111}]}""")
+            }
+            router.liveRoute(points, TravelMode.CAR, options, "live-1", reroute = reroute)
+            assertEquals(atOnce, most)
+            assertEquals((0..5).toList(), asked)
+        }
+    }
+
+    @Test
+    fun `native alternatives share five motorway match slots and stay in route order`() = runTest {
+        val points = (0..2).map { LngLat(0.0, it.toDouble()) }
+        val shape = encodePolyline(points, 6)
+        fun trip(time: Int) = """{"summary":{"length":222,"time":$time,"has_highway":true},
+            "legs":[{"shape":"$shape","maneuvers":[{"type":1,"begin_shape_index":0,"length":222,"time":$time}]}]}"""
+        http.on("/api/route/route") {
+            ok("""{"trip":${trip(8000)},"alternates":[{"trip":${trip(8100)}},{"trip":${trip(8200)}}]}""")
+        }
+        val gate = CompletableDeferred<Unit>()
+        http.on("/api/route/trace_attributes") {
+            gate.await()
+            ok("""{"edges":[{"length":111,"use":"road","road_class":"motorway","speed_limit":"unlimited","speeds_non_faded":{"no_flow":100}}]}""")
+        }
+        val options = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
+        val job = launch {
+            val routes = router.routes(listOf(points.first(), points.last()), TravelMode.CAR, options, PlannedTime(ten))
+            assertEquals(listOf(4448.0, 4548.0, 4648.0), routes.map { it.timeS })
+        }
+        runCurrent()
+        assertEquals(5, traceRequests().size) // two per trip, one still queued
+        gate.complete(Unit)
+        job.join()
+        assertEquals(6, traceRequests().size)
+    }
+
+    @Test
     fun `a partial motorway match keeps later chunks but cannot imply a traffic delay`() = runTest {
         val o = RouteOptions(speeds = mapOf(TravelMode.CAR to 180.0))
-        val shape = org.openwebmap.app.core.geo.encodePolyline(listOf(LngLat(0.0, 0.0), LngLat(0.0, 1.0), LngLat(0.0, 2.0)), 6)
+        val shape = encodePolyline(listOf(LngLat(0.0, 0.0), LngLat(0.0, 1.0), LngLat(0.0, 2.0)), 6)
         http.on("/api/route/route") {
             ok("""{"trip":{"summary":{"length":222,"time":8000,"has_highway":true},
                 "legs":[{"shape":"$shape","maneuvers":[{"type":1,"begin_shape_index":0,"length":111,"time":4000},
@@ -784,7 +877,8 @@ class RouterTest {
         answerMuenster()
         router.placeDuration(muensterHbf, dom, TravelMode.BIKE, RouteOptions())
         router.liveRoute(listOf(muensterHbf, dom), TravelMode.BIKE, RouteOptions(), "live")
-        assertEquals(listOf(false, false), routeRequests().map { it.background })
+        router.liveRoute(listOf(muensterHbf, dom), TravelMode.BIKE, RouteOptions(), "live", reroute = true)
+        assertEquals(listOf(false, false, false), routeRequests().map { it.background })
     }
 
     /** A trip with steps on its second maneuver. */
@@ -804,9 +898,9 @@ class RouterTest {
             val factor = request.json.at("costing_options", "pedestrian", "walkway_factor")?.jsonPrimitive?.doubleOrNull
             val weighed = muenster["weighed"]!!.jsonArray.map { it.jsonObject["trip"]!!.jsonObject }
             when {
-                // along footpaths: step-free; along streets: over steps
+                // favouring footpaths: step-free; favouring sidewalks: over steps
                 factor == 0.6 -> ok("""{"trip":${weighed[0]}}""")
-                factor == 1.5 -> ok("""{"trip":${stepped(weighed[1])}}""")
+                request.json.at("costing_options", "pedestrian", "sidewalk_factor").text == "0.6" -> ok("""{"trip":${stepped(weighed[1])}}""")
                 // a spot left out (the route has no steps to go round): an answer that can't be read
                 request.json["exclude_locations"] != null && canRead -> ok("""{"trip":{}}""")
                 else -> ok("""{"trip":$main}""")
@@ -1218,13 +1312,13 @@ class RouterTest {
     }
 
     @Test
-    fun `a hike allows mountain paths up to its SAC limit, a walk keeps Valhalla's default`() {
+    fun `walks and hikes favour footways, only a hike raises the SAC limit`() {
         val hike = RouteOptions(walkType = WalkType.HIKE, hikeDifficulty = 4)
         assertEquals(
-            """{"pedestrian":{"use_ferry":0.5,"max_hiking_difficulty":4,"use_tracks":0.8,"use_hills":0.8}}""",
+            """{"pedestrian":{"use_ferry":0.5,"walkway_factor":0.75,"sidewalk_factor":0.85,"use_tracks":0.8,"max_hiking_difficulty":4,"use_hills":0.8}}""",
             costingOptions(TravelMode.WALK, hike, live = false).toString(),
         )
-        assertEquals("""{"pedestrian":{"use_ferry":0.5}}""", costingOptions(TravelMode.WALK, RouteOptions(), live = false).toString())
+        assertEquals("""{"pedestrian":{"use_ferry":0.5,"walkway_factor":0.75,"sidewalk_factor":0.85,"use_tracks":0.8}}""", costingOptions(TravelMode.WALK, RouteOptions(), live = false).toString())
         // the wheelchair wins: no mountain paths in a wheelchair
         assertEquals(
             """{"pedestrian":{"use_ferry":0.5,"type":"wheelchair"}}""",
@@ -1469,11 +1563,11 @@ class RouterTest {
     }
 
     /** A closure scheduled on the first route's shape (points 10 to 14), one the router applies then. */
-    private fun closureOnRoute(routable: Boolean = true): String {
+    private fun closureOnRoute(routable: Boolean = true, id: String = "w1"): String {
         val shape = routeFixture("route/koeln-car.json").shape.subList(10, 15)
         val coords = shape.joinToString(",") { "[${it.lon},${it.lat}]" }
         return """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$coords]},""" +
-            """"properties":{"id":"w1","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"blocking":true,"routable":$routable}}]}"""
+            """"properties":{"id":"$id","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"blocking":true,"routable":$routable}}]}"""
     }
 
     private val trafficRouter = Router(http, { "en-US" }, TrafficApi(http)) { "" }
@@ -1488,6 +1582,8 @@ class RouterTest {
         val asked = http.to("/api/traffic/v1/events/along").first()
         assertEquals("2026-12-10T09:00:00Z", asked.param("at"))
         assertNull(asked.param("active"))
+        assertEquals(2, http.to("/api/traffic/v1/events/along").size)
+        assertEquals(2, routeRequests().size)
         val last = routeRequests().last()
         val excluded = last.json["exclude_locations"]!!.jsonArray
         assertEquals(3, excluded.size)
@@ -1499,7 +1595,85 @@ class RouterTest {
         http.on("/api/traffic/v1/events/along") { ok(closureOnRoute(routable = false)) }
         val plain = trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten)).first()
         assertTrue(routeRequests().none { it.json["exclude_locations"] != null })
+        assertEquals("2", routeRequests().last().json["alternates"].text)
         assertEquals(0, plain.plannedAvoided)
+    }
+
+    @Test
+    fun `arrive by checks every detour at its own departure and keeps the last directions and labels`() = runTest {
+        fun spots(r: Request) = r.json["exclude_locations"]?.jsonArray?.size ?: 0
+        http.on("/api/route/route") { ok(withTripTime(fixture("route/koeln-car.json"), 1200.0 + 60 * spots(it))) }
+        val along = "/api/traffic/v1/events/along"
+        http.on(along) { ok(closureOnRoute(id = if (http.to(along).size == 1) "one" else "two")) }
+        http.on("/api/route/trace_attributes") { ok("""{"edges":[{"names":["A 57"],"length":7}]}""") }
+        lateinit var ready: Route
+        val route = trafficRouter.routes(
+            listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten, arriveBy = true),
+        ) { ready = it.single() }.single()
+        assertEquals(listOf(0, 3, 6), routeRequests().map(::spots))
+        assertTrue(routeRequests().all { it.json.at("date_time", "type").text == "2" && !it.live })
+        assertEquals(listOf("08:40", "08:37", "08:34"), http.to(along).map { it.param("at")?.substring(11, 16) })
+        assertEquals(ten - 1_560_000, ready.departAt)
+        assertEquals(2, ready.plannedAvoided)
+        assertEquals(routeFixture("route/koeln-car.json").maneuvers, ready.maneuvers)
+        assertSame(ready.shape, route.shape)
+        assertEquals(listOf("A57"), route.via)
+    }
+
+    @Test
+    fun `asks for the detour again when a lookup failed or its answer was a way out`() = runTest {
+        val along = "/api/traffic/v1/events/along"
+        for (failure in listOf("schedule", "phone", "untimed", "truck", "speed")) {
+            http.requests.clear()
+            http.on("/api/route/route") {
+                val asked = routeRequests().size
+                if (asked == 2 && (failure == "untimed" || failure == "truck")) return@on error(442)
+                val trip = withTripTime(fixture("route/koeln-car.json"), asked * 600.0)
+                val body = if (failure == "speed") trip.replaceFirst("\"has_highway\":false", "\"has_highway\":true") else trip
+                HttpResponse(200, body, local = failure == "phone" && asked == 2)
+            }
+            http.on("/api/route/trace_attributes") { HttpResponse(503, "") }
+            http.on(along) { if (failure == "schedule" && http.to(along).size == 2) HttpResponse(503, "") else ok(closureOnRoute()) }
+            val options = RouteOptions(
+                avoidPlanned = true,
+                vehicle = if (failure == "truck") Vehicle.TRUCK else Vehicle.CAR,
+                speeds = if (failure == "speed") mapOf(TravelMode.CAR to 180.0) else emptyMap(),
+            )
+            val route = trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, options, PlannedTime(ten)).single()
+            val asked = if (failure == "untimed" || failure == "truck") 4 else 3
+            assertEquals(failure, asked, routeRequests().size)
+            assertEquals(failure, asked * 600.0, route.timeS, 0.001)
+            assertFalse(route.onPhone)
+            assertFalse(route.timeRestricted)
+            assertEquals(failure == "schedule", route.plannedIncomplete)
+        }
+    }
+
+    @Test
+    fun `a detour round closures found in the last look is still asked for`() = runTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        val along = "/api/traffic/v1/events/along"
+        http.on(along) { ok(closureOnRoute(id = "w${http.to(along).size}")) }
+        trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten))
+        assertEquals(listOf(0, 3, 6, 9), routeRequests().map { it.json["exclude_locations"]?.jsonArray?.size ?: 0 })
+    }
+
+    @Test
+    fun `a trip cancelled during the last look shows nothing`() = runTest {
+        http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
+        val along = "/api/traffic/v1/events/along"
+        var shown = 0
+        lateinit var trip: Job
+        http.on(along) {
+            if (http.to(along).size == 2) trip.cancel()
+            ok(closureOnRoute())
+        }
+        trip = launch {
+            trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten)) { shown++ }
+        }
+        trip.join()
+        assertEquals(2, http.to(along).size)
+        assertEquals(0, shown)
     }
 
     @Test
@@ -1559,6 +1733,46 @@ class RouterTest {
     }
 
     @Test
+    fun `walks go round a busy road without a sidewalk and keep a way through if necessary`() = runTest {
+        val straight = "__upzA_cidP?_|B?_|B"
+        fun trip(time: Int, shape: String = "__upzA_cidPo}@_|Bn}@_|B") = """{"summary":{"length":0.3,"time":$time},"legs":[{"shape":"$shape",
+            "maneuvers":[{"type":1,"street_names":["Rue du Moulin"],"begin_shape_index":0,"end_shape_index":2}]}]}"""
+        val road = trip(200, straight)
+        var kind = """"road_class":"secondary","speed_limit":90"""
+        var detour = trip(225)
+        var alternative = road
+        http.on("/api/route/route") { req ->
+            if (req.json["exclude_locations"] == null) ok("""{"trip":$road}""")
+            else ok("""{"trip":$detour,"alternates":[{"trip":$alternative}]}""")
+        }
+        http.on("/api/route/trace_attributes") { req ->
+            if (req.json["encoded_polyline"].text != straight) ok("""{"edges":[{"use":"footway","length":0.3}]}""")
+            else ok("""{"edges":[
+                {$kind,"use":"road","sidewalk":"left","length":0.15,"begin_shape_index":0,"end_shape_index":1},
+                {$kind,"use":"road","sidewalk":"none","length":0.15,"begin_shape_index":1,"end_shape_index":2}
+            ]}""")
+        }
+        suspend fun walk() = router.routes(listOf(LngLat(9.0, 48.0), LngLat(9.004, 48.0)), TravelMode.WALK, RouteOptions()).single()
+        assertEquals(225.0, walk().timeS, 0.0)
+        val spot = routeRequests().last().json["exclude_locations"]!!.jsonArray.single().jsonObject
+        assertEquals(9.003, spot["lon"]!!.jsonPrimitive.double, 1e-6)
+        // the road, the way round and its alternative: the labels take no request of their own
+        assertEquals(3, http.requests.count { it.path == "/api/route/trace_attributes" })
+        detour = road
+        assertEquals(200.0, walk().timeS, 0.0)
+        assertEquals(4, routeRequests().size)
+        alternative = trip(240)
+        assertEquals(240.0, walk().timeS, 0.0)
+        // a town street without the tag, and a quiet lane, are no reason to go round
+        for (quiet in listOf(""""road_class":"primary","speed_limit":50""", """"road_class":"unclassified","speed_limit":100""")) {
+            kind = quiet
+            val before = routeRequests().size
+            assertEquals(200.0, walk().timeS, 0.0)
+            assertEquals(before + 1, routeRequests().size)
+        }
+    }
+
+    @Test
     fun `a walk is asked in the UI language and comes with its alternatives`() = runTest {
         locale = "de-DE"
         http.on("/api/route/route") { ok(fixture("route/koeln-walk-de.json")) }
@@ -1566,13 +1780,51 @@ class RouterTest {
 
         val request = routeRequests().single()
         assertEquals("pedestrian", request.json["costing"].text)
-        assertEquals("""{"pedestrian":{"use_ferry":0.5}}""", request.json["costing_options"].toString())
+        assertEquals(costingOptions(TravelMode.WALK, RouteOptions(), false), request.json["costing_options"])
         assertEquals("de-DE", request.json.at("directions_options", "language").text)
         assertNull(request.json["date_time"])
         assertEquals(3, routes.size)
         assertTrue(routes.all { it.mode == TravelMode.WALK && it.baselineTimeS == null })
         assertEquals("Die Treppen nehmen.", routes[0].maneuvers.first().instruction)
         assertEquals(2_031.0, routes[0].lengthM, 1e-6)
+    }
+
+    @Test
+    fun `only complete online choices can be kept for a mode switch`() = runTest {
+        val walk = fixture("route/koeln-walk-de.json")
+        val names = """{"edges":[{"names":["B 55"],"length":1.0}]}"""
+        var directions = ok(walk)
+        var label = ok(names)
+        http.on("/api/route/route") { directions }
+        http.on("/api/route/trace_attributes") { label }
+        suspend fun preview(mode: TravelMode = TravelMode.WALK, options: RouteOptions = RouteOptions()) =
+            router.preview(listOf(dom, rheinpark), mode, options)
+
+        assertTrue(preview().reusable)
+        assertTrue(preview(TravelMode.BIKE).reusable)
+        assertFalse(preview(TravelMode.CAR).reusable)
+        assertFalse(preview(options = RouteOptions(wheelchair = true)).reusable)
+        label = HttpResponse(503, "")
+        val partial = preview()
+        assertTrue(partial.routes.first().via.isNotEmpty()) // still has the turns' names
+        assertFalse(partial.reusable)
+        label = HttpResponse(200, names, local = true)
+        assertFalse(preview().reusable)
+        label = ok(names)
+        directions = HttpResponse(200, walk, local = true)
+        assertFalse(preview().reusable)
+        // along a busy road: "no way round" is an answer, a failed search for one is not
+        label = ok("""{"edges":[{"names":["B 55"],"length":1.0,"use":"road","sidewalk":"none","road_class":"primary",
+            "begin_shape_index":0,"end_shape_index":1}]}""")
+        for ((round, kept) in listOf(HttpResponse(400, """{"error_code":442}""") to true, HttpResponse(503, "") to false)) {
+            http.on("/api/route/route") { if (it.json["exclude_locations"] == null) ok(walk) else round }
+            assertEquals(kept, preview().reusable)
+        }
+        http.on("/api/route/route") { directions }
+        label = ok(names)
+        // A single answer needs the normal extra probes even with a successful label.
+        directions = ok(JsonObject(fixtureJson("route/koeln-walk-de.json") - "alternates").toString())
+        assertFalse(preview().reusable)
     }
 
     @Test
@@ -2319,7 +2571,7 @@ class RouterTest {
             costingOptions(TravelMode.BIKE, RouteOptions(avoidTolls = true), live = true).toString(),
         )
         assertEquals(
-            """{"pedestrian":{"use_ferry":0.0}}""",
+            """{"pedestrian":{"use_ferry":0.0,"walkway_factor":0.75,"sidewalk_factor":0.85,"use_tracks":0.8}}""",
             costingOptions(TravelMode.WALK, RouteOptions(avoidFerries = true), live = true).toString(),
         )
     }

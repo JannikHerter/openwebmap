@@ -627,6 +627,24 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a card preview reads one reverse cell without loading the region's records`() {
+        OfflineSearchDb(fixture).use { db ->
+            val queries = mutableListOf<String>()
+            val counted = object : IndexDb {
+                override fun <T> query(sql: String, args: Array<String>, row: (IndexRow) -> T): List<T> {
+                    queries += sql
+                    return db.query(sql, args, row)
+                }
+            }
+            val texts = counted.wikiInCell(9.056, 48.5201) { it.o == "W29274390" }
+            assertEquals("Stiftskirche (Tübingen)", texts["de"]?.title)
+            assertEquals(1, queries.count { "FROM rev " in it })
+            assertEquals(1, queries.count { "FROM doc " in it })
+            assertFalse(queries.any { "FROM rec" in it })
+        }
+    }
+
+    @Test
     fun `the offline place card's text, for a place as the app knows it`() {
         val region = org.openwebmap.app.core.offline.OfflineRegion(
             "tuebingen-mitte", "Tübingen", listOf(9.045, 48.515, 9.065, 48.525), 1, 1, "20261202T095029Zee59f09b",

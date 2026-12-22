@@ -104,7 +104,7 @@ fun BoxScope.NavigationOverlay(
     state: NavState,
     following: Boolean,
     voiceUnavailable: Boolean,
-    satellite: Boolean,
+    layersAndCredits: @Composable () -> Unit,
     layout: PaneLayout,
     strings: AppStrings,
     onRecenter: () -> Unit,
@@ -141,7 +141,7 @@ fun BoxScope.NavigationOverlay(
                     OwmIcon(R.drawable.ic_search, stringResource(R.string.searchAlongDrive))
                 }
             }
-            MapCreditsButton(satellite = satellite)
+            layersAndCredits()
         }
     }
     val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, modifier, compact, arrival) }

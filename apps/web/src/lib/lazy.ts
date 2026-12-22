@@ -7,7 +7,14 @@ type AnyComponent = ComponentType<any>;
 
 /** Every view's loader, in the dev build (main.tsx: the e2e tests load them all up front). */
 const loaders: Array<() => Promise<unknown>> = [];
-export const loadAllViews = () => Promise.all(loaders.map((load) => load()));
+export async function loadAllViews(): Promise<void> {
+  // a view that loads can bring loaders of its own (the street photo viewer's sphere)
+  for (let done = 0; done < loaders.length; ) {
+    const next = loaders.slice(done);
+    done = loaders.length;
+    await Promise.all(next.map((load) => load()));
+  }
+}
 
 /** A lazily loaded view that can be fetched ahead of its first use. */
 export type LazyView<C extends AnyComponent> = ((
