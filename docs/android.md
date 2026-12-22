@@ -733,7 +733,7 @@ CI runs them on two emulators that Gradle creates, starts and shuts down itself 
 devices in `app/build.gradle.kts`): a small phone on Android 11 and a small tablet
 (960 × 600 dp) on the target Android, with Google APIs images and software rendering. The
 workflow (`.github/workflows/android-ui.yml`) runs only for changes under `apps/android`: the
-phone on a pull request, both on main ([why](development.md#ci-runners)). To run both on a
+phone on a pull request with the `ready-to-merge` label, both on main ([why](development.md#ci-runners)). To run both on a
 branch, for a change to a wide layout or outside `apps/android`, start it under Actions →
 Android UI tests. The same works locally, and can't reach a connected phone:
 

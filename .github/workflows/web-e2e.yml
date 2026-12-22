@@ -4,6 +4,9 @@
 # change is deployed. Writes are intercepted by the tests; the proxy refuses the ones that
 # would reach OSM or Mangrove (apps/web/vite.config.ts). Not required.
 #
+# A pull request runs it once it has the `ready-to-merge` label, not on every push before that
+# (AGENTS.md#merging, docs/development.md#ci-runners).
+#
 # A workflow of its own so it runs only when the app changes (the backend is production's
 # anyway), and a newer push to a PR cancels the older run, merge job included. On main one
 # run at a time, the next one for the newest merge.
@@ -24,6 +27,7 @@ on:
       - scripts/dev/cache.ts
       - .github/workflows/web-e2e.yml
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: *paths
   workflow_dispatch:
 
@@ -34,11 +38,20 @@ permissions:
 # waiting for it GitHub keeps only the newest: it tests the merges in between too
 # (docs/development.md#ci-runners). A run by hand has a group of its own.
 concurrency:
-  group: web-e2e-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: >-
+    web-e2e-${{ (github.event_name == 'workflow_dispatch'
+    || (github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge'))
+    && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   web-e2e-shard:
+    # On a pull request only with the `ready-to-merge` label: when it is set, and on every push
+    # after that. (Another label starts a run too, in a group of its own above, and skips.)
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ready-to-merge') ||
+      (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'ready-to-merge'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -92,7 +105,7 @@ jobs:
   # One result and one HTML report (traces included) for the shards above: `web-e2e`.
   web-e2e:
     needs: web-e2e-shard
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.web-e2e-shard.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
