@@ -761,6 +761,7 @@
   "lezGreenSticker": "groene milieusticker nodig",
   "lezZeroEmission": "zero-emissiezone voor bestel- en vrachtauto's",
   "lezCheckVehicle": "controleer of je voertuig erin mag",
+  "lezCarRules": "zonder toelating hebben auto’s minimaal {diesel} (diesel) of {petrol} (benzine) nodig. Controleer registratie en vrijstellingen. Regels uit OpenStreetMap, laatst bewerkt op {date}",
   "lezInfo": "Regels",
   "chargingLive": "Laadpunten",
   "chargingFree": "{n} van {total} vrij",

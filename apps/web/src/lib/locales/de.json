@@ -761,6 +761,7 @@
   "lezGreenSticker": "grüne Plakette nötig",
   "lezZeroEmission": "Null-Emissions-Zone für Transporter und Lkw",
   "lezCheckVehicle": "prüfen Sie, ob Ihr Fahrzeug einfahren darf",
+  "lezCarRules": "ohne Genehmigung brauchen Pkw mindestens {diesel} (Diesel) oder {petrol} (Benzin). Prüfen Sie Registrierung und Ausnahmen. Regeln aus OpenStreetMap, zuletzt bearbeitet am {date}",
   "lezInfo": "Regeln",
   "chargingLive": "Ladepunkte",
   "chargingFree": "{n} von {total} frei",

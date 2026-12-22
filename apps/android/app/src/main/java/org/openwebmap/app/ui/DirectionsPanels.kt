@@ -1112,7 +1112,9 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
             EnergySwitch(saving, ui.routes[saving.index], options.electric, locale) { vm.selectRoute(saving.index) }
         }
         if (withOuting(ui, prefs)) OutingCard(vm, ui)
-        if (ui.route?.mode == TravelMode.CAR && !ui.offline) RouteZones(vm)
+        ui.route?.takeIf { it.mode == TravelMode.CAR && !ui.offline }?.let { route ->
+            RouteZones(vm.routeZones.collectAsStateWithLifecycle().value, route, locale)
+        }
         ui.route?.let { route -> route.elevation?.let { ElevationChart(vm, route, it, locale) } }
         ui.route?.let { route ->
             val o = prefs.routing
