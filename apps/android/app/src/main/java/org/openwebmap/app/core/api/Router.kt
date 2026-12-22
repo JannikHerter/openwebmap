@@ -674,13 +674,11 @@ fun routeLimitM(mode: TravelMode, options: RouteOptions): Double =
  */
 private const val LONG_SEARCH_M = 40_000.0
 
-/** From here on it takes the longest: the gateway lets fewer of these run at once. */
-private const val FAR_SEARCH_M = 100_000.0
-
 /** How the router's queue sees this trip if nobody waits for it: null, not at all (always by car). */
-private fun backgroundSearch(mode: TravelMode, waypoints: List<LngLat>): BackgroundSearch? {
-    val straight = if (mode == TravelMode.CAR) 0.0 else lineLength(waypoints)
-    return if (straight > FAR_SEARCH_M) BackgroundSearch.FAR else if (straight > LONG_SEARCH_M) BackgroundSearch.LONG else null
+private fun backgroundSearch(mode: TravelMode, waypoints: List<LngLat>): BackgroundSearch? = when {
+    isSlowSearch(mode, waypoints) -> BackgroundSearch.FAR
+    mode != TravelMode.CAR && lineLength(waypoints) > LONG_SEARCH_M -> BackgroundSearch.LONG
+    else -> null
 }
 
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine): steps, escalator. */
@@ -714,6 +712,17 @@ fun closureSpots(geometry: EventGeometry): List<ExcludedSpot> {
 fun hasSteps(route: Route): Boolean = route.maneuvers.any { it.type in STEPS }
 
 private fun tripHasSteps(trip: VTrip) = trip.legs.any { leg -> leg.maneuvers.any { it.type in STEPS } }
+
+/**
+ * From this far on (straight line) a bike or walking search can need longer than the usual
+ * deadline: up to 16 s alone on openwebmap.org (web: valhalla.ts `SLOW_SEARCH_M`, with the
+ * measurements).
+ */
+private const val SLOW_SEARCH_M = 100_000.0
+
+/** Whether the router may need longer than the usual deadline for this trip (never by car). */
+internal fun isSlowSearch(mode: TravelMode, waypoints: List<LngLat>): Boolean =
+    mode != TravelMode.CAR && lineLength(waypoints) > SLOW_SEARCH_M
 
 // Auto waits for these details before enabling Start. Include any retries in one budget.
 private const val ROUTE_DETAIL_WAIT_MS = 5_000L
@@ -860,7 +869,12 @@ class Router(
             if (purpose.serverOnly) http.postJsonToServer("/api/route/route", body.toString()) else http.postJson("/api/route/route", body.toString())
         val res = try {
             val queue = if (purpose.speculative) backgroundSearch(mode, waypoints) else null
-            if (queue != null) withContext(queue) { post() } else post()
+            when {
+                queue != null -> withContext(queue) { post() }
+                // a far ride or walk: with the time the router needs for it (OkHttpApi `slowSearches`)
+                isSlowSearch(mode, waypoints) -> withContext(SlowSearch) { post() }
+                else -> post()
+            }
         } catch (e: ApiException) {
             throw RoutingException(e.message ?: "routing failed", cause = e)
         }

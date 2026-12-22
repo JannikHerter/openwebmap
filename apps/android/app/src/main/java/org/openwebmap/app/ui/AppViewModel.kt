@@ -42,6 +42,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.core.api.quickestS
+import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
+import org.openwebmap.app.core.api.isSlowSearch
 import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.imageryNote
 import org.openwebmap.app.core.api.AlongPlace
@@ -993,7 +995,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             c.location.hasPrecisePermission && c.location.isEnabled
 
     suspend fun placeDuration(from: Fix, to: LngLat, settings: Prefs): Double? =
-        withTimeoutOrNull(10_000) {
+        withTimeoutOrNull(if (isSlowSearch(settings.mode, listOf(from.lngLat, to))) SLOW_SEARCH_TIMEOUT_MS else 10_000L) {
             c.computeForServer(settings.serverUrl) {
                 if (canTimeTrip(from)) c.router.placeDuration(from.lngLat, to, settings.mode, settings.routing) else null
             }

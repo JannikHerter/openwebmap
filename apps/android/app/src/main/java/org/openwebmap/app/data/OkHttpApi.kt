@@ -23,6 +23,8 @@ import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
+import org.openwebmap.app.core.api.SlowSearch
 import org.openwebmap.app.core.offline.AreaRange
 import org.openwebmap.app.core.offline.AreaRanges
 import org.openwebmap.app.map.ArchiveVersions
@@ -50,12 +52,6 @@ internal fun contentRange(header: String?): ContentRange? {
 
 /** How long a public transport plan may take (the server's own budget, and some). */
 private const val TRANSIT_PLAN_TIMEOUT_S = 45L
-
-/**
- * How long a long bike or walking search that nobody is waiting for may take: it may wait for
- * its turn at the gateway, and can run for about 15 s itself (web: valhalla.ts).
- */
-private const val BACKGROUND_SEARCH_TIMEOUT_S = 45L
 
 /** The tile archives a range of bytes may be asked of (the terrain, for contour lines). */
 private val RANGE_PATH = Regex("^/tiles/[a-z0-9-]+\\.pmtiles$")
@@ -221,10 +217,16 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
     override suspend fun postJson(path: String, body: String): HttpResponse {
         val request = Request.Builder().url(url(path, emptyList())).post(body.toRequestBody("application/json".toMediaType()))
         // the gateway's queue for these (infra/caddy/Caddyfile); an older one ignores the header
-        currentCoroutineContext()[BackgroundSearch]?.let {
-            return execute(request.header("X-Owm-Lane", it.lane).build(), backgroundSearches)
-        }
-        return execute(request.build(), if (path == "/api/route/route" || path == "/api/route/optimized_route") foreground else client)
+        currentCoroutineContext()[BackgroundSearch]?.let { request.header("X-Owm-Lane", it.lane) }
+        return execute(request.build(), clientFor(path))
+    }
+
+    /** The client a POST to `path` goes through: its slots and its deadlines. */
+    internal suspend fun clientFor(path: String): OkHttpClient = when {
+        currentCoroutineContext()[BackgroundSearch] != null -> backgroundSearches
+        path == "/api/route/route" && currentCoroutineContext()[SlowSearch] != null -> slowSearches
+        path == "/api/route/route" || path == "/api/route/optimized_route" -> foreground
+        else -> client
     }
 
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
@@ -518,6 +520,17 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
     }
 
     /**
+     * For a far ride or walk ([SlowSearch]): the router sends nothing until it has the whole
+     * answer. The others' 15 s for the call, and OkHttp's 10 s for a read (the wait for the
+     * answer's first byte), would give up on routes the server finds. With slots of their own:
+     * a ride and its alternatives must not keep a search or a place card waiting that long.
+     */
+    private val slowSearches by lazy {
+        client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 })
+            .callTimeout(SLOW_SEARCH_TIMEOUT_MS, TimeUnit.MILLISECONDS).readTimeout(SLOW_SEARCH_TIMEOUT_MS, TimeUnit.MILLISECONDS).build()
+    }
+
+    /**
      * For public transport plans: the transit service finds the walks first, then MOTIS has 20 s
      * of its own, then the walks are checked for steps. The others' 15 s for the call (and
      * OkHttp's 10 s for a read, the wait for the answer's first byte among them) would give up
@@ -527,10 +540,9 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         foreground.newBuilder().callTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(TRANSIT_PLAN_TIMEOUT_S, TimeUnit.SECONDS).build()
     }
 
-    /** With slots of their own: waiting for the gateway, they must not keep the route to drive from being asked. */
+    /** With slots of their own: waiting for the gateway, they must not keep an opened route, near or far, from being asked. */
     private val backgroundSearches by lazy {
-        client.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 })
-            .callTimeout(BACKGROUND_SEARCH_TIMEOUT_S, TimeUnit.SECONDS).readTimeout(BACKGROUND_SEARCH_TIMEOUT_S, TimeUnit.SECONDS).build()
+        slowSearches.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
 
     private suspend fun execute(request: Request, via: OkHttpClient = client): HttpResponse = suspendCancellableCoroutine { cont ->
