@@ -149,7 +149,6 @@ import org.openwebmap.app.core.text.EventCause
 import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
-import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.humanizeCode
 import org.openwebmap.app.core.text.kindLabel
@@ -486,7 +485,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                             place,
                             placeIcon(place),
                             onClick = { if (vm.regionSuggestions.canChoose(downloaded)) choose(place) },
-                            trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
+                            trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { displayDistance(distanceM(it, place.lngLat), locale) },
                         )
                     }
                     return@LazyColumn
@@ -507,7 +506,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         placeIcon(place),
                         onClick = { choose(place) },
                         // (from the place searched around, if it was)
-                        trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
+                        trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { displayDistance(distanceM(it, place.lngLat), locale) },
                     )
                 }
                 // the one searched for may be missing from the map: easy to tell OpenStreetMap
@@ -634,7 +633,7 @@ private fun PlacePanel(
                 }
             }
             val here = fix?.takeIf { !expired && vm.hasLocationPermission }
-            val distance = here?.let { formatDistance(distanceM(it.lngLat, place.lngLat), locale) }
+            val distance = here?.let { displayDistance(distanceM(it.lngLat, place.lngLat), locale) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(
                     listOfNotNull(distance, coordinates).joinToString(" · "),
@@ -1050,7 +1049,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                         placeIcon(place, (categoryOf(place, ui.categories) ?: ui.categories.firstOrNull())?.icon ?: R.drawable.ic_pin),
                         onClick = { vm.showPlace(place) },
                         // from where the list was searched, as it is ordered (web: the search centre)
-                        trailing = (near?.lngLat ?: ui.categoryAt ?: fix?.lngLat)?.let { formatDistance(distanceM(it, place.lngLat), locale) },
+                        trailing = (near?.lngLat ?: ui.categoryAt ?: fix?.lngLat)?.let { displayDistance(distanceM(it, place.lngLat), locale) },
                         action = extra?.thumb?.let { path -> { RowThumb(vm, path, server) } },
                         extra = {
                             summary?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("rowSummary")) }
@@ -1283,7 +1282,7 @@ private fun StepsPanel(vm: AppViewModel, route: Route) {
                         tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language),
                         Modifier.weight(1f).padding(horizontal = 16.dp),
                     )
-                    if (m.lengthM > 0) Text(formatDistance(m.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    if (m.lengthM > 0) Text(displayDistance(m.lengthM, locale), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
                 HorizontalDivider(Modifier.padding(start = 58.dp))
             }

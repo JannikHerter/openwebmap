@@ -1,7 +1,8 @@
 import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useMemo, useState } from "react";
 import { chargingSourcesLine, isChargingStation } from "../charging/ChargingInfo.tsx";
-import { formatDecimal, formatDistance, formatDuration } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import { formatDecimal, formatDuration } from "../lib/format.ts";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -120,6 +121,7 @@ function useStopsLayer(stops: ChargingStop[] | null | undefined) {
 
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them. */
 export function EvStops({ route, rangeKm }: { route: Route; rangeKm: number }) {
+  const { formatDistance } = useDistances();
   const { waypoints } = useAppState();
   const dispatch = useDispatch();
   const [stops, setStops] = useState<ChargingStop[] | null | undefined>();

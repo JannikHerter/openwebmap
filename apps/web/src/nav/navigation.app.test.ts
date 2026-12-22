@@ -7,6 +7,7 @@ import {
   button,
   change,
   click,
+  fill,
   later,
   openApp,
   option,
@@ -32,28 +33,25 @@ async function startDriving({ $, device }: App) {
   await waitFor(() => expect($(".nav-main")?.textContent).toContain("Im Brünnle"));
 }
 
+/** Reported at the drive's third turn. */
+const JAM = {
+  type: "FeatureCollection",
+  features: [
+    {
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [9.404526, 48.23364] },
+      properties: { id: "jam", active: true, kind: "jam", title: "Slow traffic", description: [] },
+    },
+  ],
+};
+
 test("alerts only speaks traffic near a turn and keeps directions on screen", async () => {
   const app = await openApp(DRIVE_FROM_HERE, {
     stored: { voiceMode: "muted" },
     position: START,
     routes: {
       ...driveRoutes,
-      "/api/traffic/v1/events/along": {
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            geometry: { type: "Point", coordinates: [9.404526, 48.23364] },
-            properties: {
-              id: "jam",
-              active: true,
-              kind: "jam",
-              title: "Slow traffic",
-              description: [],
-            },
-          },
-        ],
-      },
+      "/api/traffic/v1/events/along": JAM,
     },
   });
   const { $, device, speech } = app;
@@ -196,4 +194,42 @@ test("with north at the top 3D only tilts the map", async () => {
   expect(view()).toEqual([0, 0, false]);
   await click($(".map-button.tilt"));
   await waitFor(() => expect(view()).toEqual([50, 0, false]));
+});
+
+test("miles chosen in Settings are kept for directions, the electric range and guidance", async () => {
+  await openApp();
+  await click(button("Settings"));
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Kilometres" }).checked).toBe(true);
+  await click(screen.getByRole("radio", { name: "Miles" }));
+
+  const drive = recordDrive();
+  const app = await openApp(`${DRIVE_FROM_HERE}&ev=300`, {
+    keepStorage: true,
+    position: START,
+    routes: { ...drive.routes, "/api/traffic/v1/events/along": JAM },
+  });
+  const { $, speech } = app;
+  await click(box("Start"));
+  await click(await option("Your location"));
+  await waitFor(() => expect($(".route-summary")?.textContent).toContain("24 mi"));
+  // 300 km shows as 186 mi, and typing that again doesn't turn it into 299 km
+  await click($(".options-toggle"));
+  const range = screen.getByLabelText<HTMLInputElement>("Electric car: range (mi)");
+  expect(range.value).toBe("186");
+  await fill(range, "18");
+  await fill(range, "186");
+  expect(location.search).toMatch(/[?&]ev=300\b/);
+  await fill(range, "200");
+  await waitFor(() => expect(location.search).toMatch(/[?&]ev=322\b/));
+  await change(screen.getByLabelText("Engine"), "Petrol");
+
+  await app.device.move([9.402801, 48.23447], { accuracy: 3 });
+  await click(button("Start"));
+  await waitFor(() => expect($(".nav-distance")?.textContent).toMatch(/^\d+ ft$/));
+  expect($(".nav-eta")?.textContent).toContain("24 mi");
+  await waitFor(() => expect($(".speed-sign")?.textContent).toBe("75"));
+  await change(box("Voice guidance"), "Alerts only");
+  await waitFor(() =>
+    expect(speech.said.at(-1)).toMatch(/^Traffic report ahead in \d+ feet: Slow traffic\.$/),
+  );
 });

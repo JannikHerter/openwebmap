@@ -43,7 +43,6 @@ import org.openwebmap.app.core.api.isMotorised
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.Route
-import org.openwebmap.app.core.text.formatDistance
 import org.openwebmap.app.map.Sketch
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -121,7 +120,7 @@ private fun SegmentedBar(title: String, parts: List<BreakdownPart>, locale: Loca
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        "${(p.meters / total * 100).roundToInt()} % · ${formatDistance(p.meters, locale)}",
+                        "${(p.meters / total * 100).roundToInt()} % · ${displayDistance(p.meters, locale)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

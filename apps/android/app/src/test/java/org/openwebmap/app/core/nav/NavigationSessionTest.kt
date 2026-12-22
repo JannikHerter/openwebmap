@@ -738,7 +738,7 @@ class NavigationSessionTest {
         settle()
         session.onFix(fix(onRoute(fork - 300)))
         assertEquals("jam", state.ahead?.event?.id)
-        assertEquals("Traffic report ahead in 600 m: A57 – Stau.", voice.texts.last())
+        assertEquals("Traffic report ahead in 600 metres: A57 – Stau.", voice.texts.last())
         session.onFix(fix(onRoute(fork - 40)))
         session.onFix(fix(onRoute(fork + 50)))
         assertEquals(2, voice.texts.size)
@@ -766,7 +766,7 @@ class NavigationSessionTest {
         assertEquals(emptyList<String>(), voice.texts)
         session.setVoiceMode(VoiceMode.ALERTS_ONLY)
         session.onFix(fix(onRoute(cum.first { it >= 5_000.0 } - 1_000)))
-        assertEquals(listOf("Traffic report ahead in 1 km: A57 – Stau."), voice.texts)
+        assertEquals(listOf("Traffic report ahead in 1 kilometres: A57 – Stau."), voice.texts)
     }
 
     @Test
@@ -1152,7 +1152,7 @@ class NavigationSessionTest {
         assertEquals(emptyList<String>(), voice.texts)
 
         session.onFix(fix(onRoute(jamAt - 1_500)))
-        assertEquals(listOf("Traffic report ahead in 1.5 km: A57 – Stau."), voice.texts)
+        assertEquals(listOf("Traffic report ahead in 1.5 kilometres: A57 – Stau."), voice.texts)
         assertEquals(1_500.0, state.ahead!!.aheadM, 5.0)
 
         session.onFix(fix(onRoute(jamAt - 1_000)))
@@ -1188,7 +1188,7 @@ class NavigationSessionTest {
         assertEquals(listOf("In 300 metres, bear left toward Zoobrücke."), voice.texts)
         // past the fork, the next turn is 4 km away
         session.onFix(fix(onRoute(fork + 50)))
-        assertEquals("Traffic report ahead in 250 m: A57 – Stau.", voice.texts.last())
+        assertEquals("Traffic report ahead in 250 metres: A57 – Stau.", voice.texts.last())
         assertEquals(2, voice.texts.size)
     }
 
@@ -1203,7 +1203,7 @@ class NavigationSessionTest {
         assertEquals(emptyList<String>(), voice.texts)
         voice.isSpeaking = false
         session.onFix(fix(onRoute(jamAt - 1_400)))
-        assertEquals(listOf("Traffic report ahead in 1.4 km: A57 – Stau."), voice.texts)
+        assertEquals(listOf("Traffic report ahead in 1.4 kilometres: A57 – Stau."), voice.texts)
     }
 
     @Test

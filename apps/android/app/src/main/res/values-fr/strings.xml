@@ -309,6 +309,14 @@
     <string name="skyThunder">orages</string>
     <string name="speedLimit">Limitation à %1$s km/h</string>
     <string name="spokenMetres">%1$s mètres</string>
+    <string name="distanceUnits">Unités de distance</string>
+    <string name="kilometres">Kilomètres</string>
+    <string name="miles">Miles</string>
+    <string name="spokenFeet">%1$s pieds</string>
+    <string name="spokenKilometre">%1$s kilomètre</string>
+    <string name="spokenKilometres">%1$s kilomètres</string>
+    <string name="spokenMile">%1$s mile</string>
+    <string name="spokenMiles">%1$s miles</string>
     <string name="start">Démarrer</string>
     <string name="startSimulated">Démarrer (simulé)</string>
     <string name="stayOn">Restez à bord</string>
@@ -492,7 +500,7 @@
     <string name="optimizeStops">Optimiser les étapes</string>
     <string name="optimizing">Optimisation…</string>
     <string name="optimizeFailed">Les étapes n\'ont pas pu être optimisées.</string>
-    <string name="evRange">Voiture électrique : autonomie (km)</string>
+    <string name="evRange">Voiture électrique : autonomie (%1$s)</string>
     <string name="evStops">Arrêts de recharge</string>
     <string name="evNeedsCharging">Plus long que l\'autonomie</string>
     <string name="evStopsN">Arrêts de recharge : %1$s</string>
@@ -824,7 +832,7 @@
     <string name="trackNotShared">Les liens partagés ne contiennent que le départ et l\'arrivée.</string>
     <string name="trackClear">Arrêter</string>
     <string name="trackInvalid">Ce fichier ne contient pas de trace GPX utilisable.</string>
-    <string name="trackTooLong">Les traces jusqu\'à 195 km peuvent être suivies.</string>
+    <string name="trackTooLong">Les traces jusqu\'à %1$s peuvent être suivies.</string>
     <string name="trackStart">Début de la trace</string>
     <string name="trackEnd">Fin de la trace</string>
     <string name="junctionsCycling">Points-nœuds vélo</string>
@@ -1078,8 +1086,8 @@
     <string name="offlinePickArea">Choisir une zone</string>
     <string name="offlineBoxName">Zone · %1$.3f°, %2$.3f°</string>
     <string name="offlineBoxHint">Faites glisser la carte sous le cadre. Ajustez sa taille par cases entières.</string>
-    <string name="offlineBoxWidth">Largeur · %1$d km</string>
-    <string name="offlineBoxHeight">Hauteur · %1$d km</string>
+    <string name="offlineBoxWidth">Largeur · %1$s</string>
+    <string name="offlineBoxHeight">Hauteur · %1$s</string>
     <string name="offlineBoxIncludes">Carte, navigation et itinéraires en voiture, à vélo et à pied dans la zone. Sans recherche hors ligne, lieux supplémentaires, transports en commun ni trafic en direct.</string>
     <string name="offlineBoxCost">Jusqu’à %1$s à télécharger\n%2$s sur ce téléphone</string>
     <string name="offlineBoxUnavailable">Zone indisponible. Vérifiez la connexion ou déplacez le cadre.</string>
