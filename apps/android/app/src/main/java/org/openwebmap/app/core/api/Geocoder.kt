@@ -328,6 +328,26 @@ fun nearStores(stores: List<Place>, center: LngLat): List<Place> {
     return stores.filter { distanceM(it.lngLat, center) <= max }
 }
 
+private val TOWN_NODES = setOf("place=city", "place=town", "place=village")
+
+/** Keep the municipality's card and outline, but route to the settlement (web: townCenters). */
+private fun townCenters(places: List<Place>, candidates: List<Place> = places): List<Place> {
+    val nodes = candidates.filter { it.osmType == "node" && it.category in TOWN_NODES }
+    if (nodes.isEmpty()) return places
+    val centers = HashMap<String, Place>()
+    for (p in places) {
+        if (p.kind != "city" || p.category != "boundary=administrative" || p.country == null) continue
+        val bounds = p.bounds ?: continue
+        val town = nodes.filter {
+            bounds.contains(it.lngLat) && it.country == p.country && it.name == p.name && it.city == null
+        }.distinctBy { it.id }.singleOrNull() ?: continue
+        val centered = p.copy(lngLat = town.lngLat)
+        centers[p.id] = centered
+        centers[town.id] = centered
+    }
+    return if (centers.isEmpty()) places else places.map { centers[it.id] ?: it }.distinctBy { it.id }
+}
+
 /**
  * Combines location-biased results (what's near the map view) with results of the same query
  * without bias. The bias is strong when zoomed in, so typing "Amsterdam" in Berlin would
@@ -423,7 +443,8 @@ fun mergeResults(
     }
     // the station itself instead of its building or a single stop of the same name; a landmark
     // beside the station it named stays itself
-    val stations = (global + biased + native).filter { it.category in STATION }
+    val candidates = global + biased + native
+    val stations = candidates.filter { it.category in STATION }
     fun asStation(p: Place): Place =
         if (stations.isEmpty() || p.category in STATION || !OF_STATION.containsMatchIn(p.category ?: "")) p
         else stations.firstOrNull {
@@ -456,7 +477,7 @@ fun mergeResults(
         seen += looks
         out += p
     }
-    return addressFirst(out, query, ::near).take(limit)
+    return addressFirst(townCenters(out, candidates), query, ::near).take(limit)
 }
 
 private val AIRPORT_CODE = Regex("^(?=.*[a-z])[a-z0-9]{3,4}$", RegexOption.IGNORE_CASE)
@@ -557,7 +578,7 @@ class Geocoder(
     internal suspend fun preview(key: SuggestionKey): List<Place> {
         val q = expandAbbreviations(key.text)
         val base = listOf("q" to q, "limit" to key.limit.toString(), "lang" to lang)
-        val near = key.center ?: return search(base, via = serverOnly).places
+        val near = key.center ?: return townCenters(search(base, via = serverOnly).places)
         val local = search(base + bias(near, key.zoom), via = serverOnly)
         return mergeResults(local.places, emptyList(), q, key.limit, searchView(near, key.zoom))
     }
@@ -578,7 +599,10 @@ class Geocoder(
     ): Found {
         val q = expandAbbreviations(query)
         val base = listOf("q" to q, "limit" to limit.toString(), "lang" to lang)
-        if (near == null) return search(base)
+        if (near == null) {
+            val result = search(base)
+            return Found(townCenters(result.places), result.fromPhone)
+        }
         // Strong location bias when zoomed in, weak when looking at the whole country; two
         // levels tighter than the view (see the web app).
         val bias = bias(near, zoom)
@@ -601,7 +625,7 @@ class Geocoder(
         if (phoneAnswers()) {
             val local = search(base + bias)
             // If the server answered after all, we skipped its other queries.
-            return if (local.fromPhone) phoneMode(local) else Found(local.places, complete = false)
+            return if (local.fromPhone) phoneMode(local) else Found(townCenters(local.places), complete = false)
         }
         // A successful empty answer is different from a missing one (null).
         suspend fun optional(fetch: suspend () -> List<Place>?): List<Place>? =
