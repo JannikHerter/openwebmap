@@ -183,7 +183,9 @@ internal fun PanelContent(
         Panel.SEARCH -> SearchPanel(vm, ui, saved, fix)
         // (a phone has the search bar and the chips over the map, a wide screen in the card)
         Panel.PLACE -> ui.place?.let { place ->
-            PlacePanel(
+            val directory = ui.directory
+            if (directory != null && directory.venue.id == place.id) VenueDirectoryPanel(vm, directory)
+            else PlacePanel(
                 vm, place, saved, prefs, fix, nearbyChips = layout != PaneLayout.Sheet,
                 extras = ui.placeExtras.takeIf { it.id == place.id },
                 tour = ui.tourDesign?.takeIf { it.goal.id == place.id },

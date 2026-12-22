@@ -513,6 +513,13 @@
     <string name="truckHeight">Hoogte (m)</string>
     <string name="truckWeight">Gewicht (t)</string>
     <string name="energyKwh">≈ %1$s kWh</string>
+    <string name="energyLitres">≈ %1$s l</string>
+    <string name="switchToRoute">Kies de route van %1$s</string>
+    <string name="lessLitres">≈ %1$s l minder</string>
+    <string name="lessKwh">≈ %1$s kWh minder</string>
+    <string name="driveFaster">%1$d min sneller</string>
+    <string name="driveSlower">%1$d min langzamer</string>
+    <string name="sameDriveTime">vergelijkbare rijtijd</string>
     <string name="energyPetrol">≈ %1$s l benzine · %2$s kg CO₂</string>
     <string name="energyDiesel">≈ %1$s l diesel · %2$s kg CO₂</string>
     <string name="energyHybrid">≈ %1$s l benzine (hybride) · %2$s kg CO₂</string>
@@ -728,6 +735,11 @@
     <string name="atThisPlace">Op deze locatie</string>
     <string name="viewAllN">Alles bekijken (%1$s)</string>
     <string name="showFewer">Minder tonen</string>
+    <string name="searchInside">Hier op naam zoeken</string>
+    <string name="insideLimit">Zoeken en filteren kan alleen binnen de eerste %1$s plaatsen.</string>
+    <string name="insideAll">Alle</string>
+    <string name="insideShops">Winkels</string>
+    <string name="insideArt">Kunst en monumenten</string>
     <string name="floorUnknown">Verdieping onbekend</string>
     <string name="floorPlan">Plattegrond</string>
     <string name="placeTime">Reistijd vanaf mijn locatie</string>

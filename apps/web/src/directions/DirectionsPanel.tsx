@@ -12,7 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import { formatDateTime, formatDuration, formatTime } from "../lib/format.ts";
+import { formatDateTime, formatDecimal, formatDuration, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { countryAt, inCountries } from "../lib/region.ts";
@@ -49,6 +49,7 @@ import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
 import { missedStop } from "./routeDetails.ts";
+import { routeEnergy } from "./routeEnergy.ts";
 import { TurnPreview } from "./TurnPreview.tsx";
 import {
   type BikeType,
@@ -988,6 +989,14 @@ export function DirectionsPanel() {
       : {}
     : { ...durations, ...(failed ? { [mode]: null } : {}) };
   const electric = mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0;
+  const energy = useMemo(
+    () =>
+      mode === "auto" && routeStatus === "ready"
+        ? routeEnergy(routes, selectedRoute, options)
+        : undefined,
+    [mode, routeStatus, routes, selectedRoute, options],
+  );
+  const saving = energy?.saving;
   // a walk or ride with an Outing starts when the Outing's Approach arrives, not now: its card
   // says when, so the summary leaves "Arrival" out
   const outingRoute = state.outing && (mode === "pedestrian" || mode === "bicycle");
@@ -1119,8 +1128,30 @@ export function DirectionsPanel() {
               >
                 <span className="route-time">{formatDuration(r.timeS)}</span>
                 <span className="route-distance">{formatDistance(r.lengthM)}</span>
-                {r.via.length ? (
-                  <span className="route-via">{t("viaRoads", { roads: r.via.join(", ") })}</span>
+                {energy?.tenths[i] || r.via.length ? (
+                  <span className="route-via">
+                    {energy?.tenths[i]
+                      ? t(electric ? "energyKwh" : "energyLitres", {
+                          n: formatDecimal(energy.tenths[i] / 10),
+                        })
+                      : null}
+                    {energy?.tenths[i] && r.via.length ? " · " : null}
+                    {r.via.length ? t("viaRoads", { roads: r.via.join(", ") }) : null}
+                  </span>
+                ) : null}
+                {saving?.index === i ? (
+                  <span className="route-via fact ok">
+                    <Icon name="eco" size={16} />
+                    <span>
+                      {t(electric ? "lessKwh" : "lessLitres", { n: formatDecimal(saving.less) })}
+                      {" · "}
+                      {saving.minutesExtra === 0
+                        ? t("sameDriveTime")
+                        : t(saving.minutesExtra < 0 ? "driveFaster" : "driveSlower", {
+                            min: Math.abs(saving.minutesExtra),
+                          })}
+                    </span>
+                  </span>
                 ) : null}
                 {i === fastest || i === choices?.shortest || r.hasToll || r.hasFerry ? (
                   <span className="route-badges">

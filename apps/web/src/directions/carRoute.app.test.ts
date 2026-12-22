@@ -59,6 +59,28 @@ test("car routes offer the fastest and shortest choices using the trip estimates
   expect(hint()).not.toBeNull();
 });
 
+test("car routes compare fuel and time with the selected route, for the chosen engine", async () => {
+  const { $, $$ } = await openApp(DRIVE, {
+    routes: {
+      ...driveRoutes,
+      "/api/route/route": { trip: recorded.trip, alternates: [recorded.trochtelfingen] },
+    },
+  });
+  const cards = () => $$(".route-option");
+  const texts = () => cards().map((card) => card.textContent);
+  await waitFor(() => expect(cards()).toHaveLength(2));
+  expect(texts()[0]).toContain("≈ 2.5 l");
+  expect(texts()[1]).toContain("≈ 2.9 l");
+  expect(texts().join()).not.toContain("less");
+  await click(cards()[1]);
+  expect(texts()[0]).toContain("≈ 0.4 l less · 11 min faster");
+  await click($(".options-toggle"));
+  await change(screen.getByLabelText("Engine"), "Diesel");
+  expect(texts()[1]).toContain("≈ 2.4 l");
+  await click(cards()[0]);
+  expect(texts().join()).not.toContain("less");
+});
+
 test("a dropped pin routes before its address arrives and keeps a new edit", async () => {
   const drive = recordDrive();
   const address = later<void>();
