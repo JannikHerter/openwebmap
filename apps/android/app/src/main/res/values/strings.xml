@@ -181,6 +181,11 @@
     <string name="navigationRunning">Navigation is running</string>
     <string name="noLocalVoice">No spoken directions: this device has no voice for this language that works without the internet. Install one in the system\'s text-to-speech settings.</string>
     <string name="noLocalVoiceShort">No voice for this language on the phone</string>
+    <string name="placePronunciation">Pronunciation · %1$s</string>
+    <string name="playPlaceName">Play name</string>
+    <string name="playPlaceAddress">Play address</string>
+    <string name="stopPronunciation">Stop</string>
+    <string name="placeVoiceError">Couldn’t play this text. Check that an offline voice for this language is installed in text-to-speech settings.</string>
     <string name="noResults">No results</string>
     <string name="noRoute">No route found.</string>
     <string name="noSavedPlaces">No saved places yet.</string>
@@ -256,6 +261,7 @@
     <string name="busBay">Bay %1$s</string>
     <string name="busBayChanged">Bay %1$s (changed)</string>
     <string name="readMoreAt">More at %1$s</string>
+    <string name="downloadedCopy">Downloaded copy</string>
     <string name="recent">Recent</string>
     <string name="recentCleared">Recent places cleared</string>
     <string name="recenter">Re-centre</string>

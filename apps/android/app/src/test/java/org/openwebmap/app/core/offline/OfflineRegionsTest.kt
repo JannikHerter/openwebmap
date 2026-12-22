@@ -87,6 +87,8 @@ class OfflineRegionsTest {
         // one entry that is no region at all: not a list to delete anything by
         assertNull(parseRegionList("""{"regions":[null]}"""))
         assertNull(parseRegionList("""{"regions":[{}]}"""))
+        assertNull(parseRegionList(encodeRegions(listOf(koeln.copy(poisBytes = -1)))))
+        assertNull(parseRegionList(encodeRegions(listOf(koeln.copy(routingBytes = Long.MAX_VALUE)))))
         assertNull(parseRegionList("""{"regions":[{"id":"koeln","name":"Köln","bbox":[6.8,50.85,7.1,51.05],"mapBytes":12,"routingBytes":240,"built":"20261128T130623Z"},{"id":"../x"}]}"""))
         assertNull(parseRegionList("""{"regions":[{"id":"koeln","bbox":"here"}]}"""))
         // and back: what the phone keeps of its own regions
@@ -447,8 +449,10 @@ class OfflineRegionsTest {
     fun `another server set is asked at once, whatever the one before did`() = runTest {
         http.on("/api/route/route") { throw ApiException("no connection") }
         assertEquals("from the phone", routing.postJson("/api/route/route", request).body)
+        assertTrue(routing.prefersPhone())
         // the server that is set now answers: asked before the phone, not a minute later
         serverUrl = "https://maps.example.org"
+        assertFalse(routing.prefersPhone())
         http.on("/api/route/route") { ok(serverRoute) }
         assertEquals(serverRoute, routing.postJson("/api/route/route", request).body)
         assertEquals(listOf("koeln.routing.tar /api/route/route"), asked)
@@ -460,9 +464,12 @@ class OfflineRegionsTest {
         http.on("/api/route/trace_attributes") { HttpResponse(502, "") }
         // the road names: from the phone, the server's answer being no answer
         assertTrue(routing.postJson("/api/route/trace_attributes", request).local)
+        assertTrue(routing.prefersPhone())
         // the next route: the server's, its router being fine
         assertFalse(routing.postJson("/api/route/route", request).local)
         assertEquals(1, http.to("/api/route/route").size)
+        now += RoutingHttp.SERVER_DOWN_MS
+        assertFalse(routing.prefersPhone())
     }
 
     @Test
