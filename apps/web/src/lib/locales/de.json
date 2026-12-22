@@ -865,6 +865,7 @@
   "stops_one": "{n} Halt",
   "stops_other": "{n} Halte",
   "walkFor": "{duration} zu Fuß",
+  "nearbyStationExit": "Ausgang in der Nähe",
   "driveTo": "{duration} mit dem Auto zu {place}",
   "transferMin": "Umstieg: {min} min",
   "timetableData": "Fahrplandaten:",

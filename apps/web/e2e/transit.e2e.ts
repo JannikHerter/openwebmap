@@ -99,6 +99,26 @@ test("only the regional connection shows the Deutschlandticket", async ({ page }
   await expect(covered.getByText("Deutschlandticket")).toBeVisible();
 });
 
+test("the nearby station exit belongs to the selected connection’s last walk", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+  const plan = structuredClone(connections);
+  const walk = plan.itineraries[0]?.legs.at(-1);
+  if (!walk) throw new Error("Missing final walk in the Köln fixture");
+  const nearbyExit = "Konrad-Adenauer-Platz, Treppe zur Straßenbahnhaltestelle";
+  Object.assign(walk, { nearbyExit });
+  await page.route("**/api/transit/v6/plan?*", (route) => route.fulfill({ json: plan }));
+  await page.goto(KOELN_DUESSELDORF);
+
+  const last = page.locator(".legs .walk-leg").last();
+  await expect(last).toContainText(`Nearby station exit · ${nearbyExit}`);
+  expect(await last.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+  await page.locator(".itinerary-option").nth(1).click();
+  await expect(page.getByText(nearbyExit)).toHaveCount(0);
+});
+
 test("wheelchair walks warn on each connection before selection, even for short walks", async ({
   page,
   isMobile,

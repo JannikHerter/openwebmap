@@ -672,6 +672,11 @@ function WalkLegView({ leg }: { leg: TransitLeg }) {
           ? t("driveTo", { duration: formatDuration(leg.durationS), place: leg.to.name })
           : t("walkFor", { duration: formatDuration(leg.durationS) })}
         {leg.distanceM ? <span className="muted"> · {formatDistance(leg.distanceM)}</span> : null}
+        {leg.nearbyExit ? (
+          <span className="station-exit">
+            {t("nearbyStationExit")} · <bdi>{leg.nearbyExit}</bdi>
+          </span>
+        ) : null}
         {leg.steps ? <span className="leg-alert">{t("walkHasSteps")}</span> : null}
         {leg.stepsUnchecked ? <span className="leg-alert">{t("walkStepsUnchecked")}</span> : null}
       </span>

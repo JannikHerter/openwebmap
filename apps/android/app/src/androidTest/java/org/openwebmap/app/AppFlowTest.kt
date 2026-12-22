@@ -2363,9 +2363,12 @@ class AppFlowTest {
         tap("itinerary-0")
         waitForTag("transitTripPanel")
         waitForText("Köln Messe/Deutz Bf")
+        // The fixture adds an exit description. It mustn't hide the steps warning.
+        scrollToInSheet(hasText(app.getString(R.string.nearbyStationExit, "Konrad-Adenauer-Platz")))
         // its last walk has steps (so the transit service says): said at that walk only
         assertEquals(1, shown("walkSteps"))
         compose.onNodeWithTag("walkSteps", useUnmergedTree = true).assertTextContains(app.getString(R.string.walkHasSteps))
+        saveScreen("transit-exit")
         pressBack()
         waitForTag("itinerary-0")
         // local and regional transport only: asked of MOTIS, and what it means said below

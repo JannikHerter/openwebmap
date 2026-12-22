@@ -30,9 +30,9 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 | `traffic/flow-shapes-utrecht.json`, `flow-speeds-utrecht.json` | `GET /api/traffic/v1/flow/shapes?…&format=polyline` and `/flow/speeds` for `bbox=4.9219,52.0313,5.2734,52.2070&zoom=11`, seven segments |
 | `transit/plan-*.json`, `transit/stoptimes-*.json` | the web app's fixtures (`apps/web/src/transit/fixtures`): MOTIS answers for Köln Hbf → Düsseldorf Hbf, Amsterdam Centraal → Utrecht Centraal, and the departure boards of Köln Hbf and Amsterdam Centraal, recorded on 2026-11-20 |
 
-`androidTest/assets/fixtures/transit-plan.json` is the Köln → Düsseldorf plan with one change by
-hand: the last walk of its first connection carries `"steps": true`, as our transit service
-marks a walk of a step-free plan that has steps (`apps/transit/src/plan.ts`).
+`androidTest/assets/fixtures/transit-plan.json` adds both `"steps": true` and an example
+`nearbyExit` to the last walk of the first Köln → Düsseldorf connection to check that the
+exit hint leaves the warning visible. The service omits exit hints on step-free plans.
 
 `androidTest/assets/fixtures/transit-berlin.json` contains the first two journeys from
 OpenWebMap’s `/api/transit/v6/plan` for Berlin Hauptbahnhof to Alexanderplatz on 2026-12-20

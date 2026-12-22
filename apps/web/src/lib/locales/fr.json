@@ -865,6 +865,7 @@
   "stops_one": "{n} arrêt",
   "stops_other": "{n} arrêts",
   "walkFor": "Marcher {duration}",
+  "nearbyStationExit": "Sortie à proximité",
   "driveTo": "{duration} en voiture jusqu’à {place}",
   "transferMin": "Correspondance : {min} min",
   "timetableData": "Horaires :",

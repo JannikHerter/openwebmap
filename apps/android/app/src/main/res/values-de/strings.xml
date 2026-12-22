@@ -364,6 +364,7 @@
     <string name="walk">Zu Fuß</string>
     <string name="walkFor">%1$s zu Fuß</string>
     <string name="driveTo">%1$s mit dem Auto zu %2$s</string>
+    <string name="nearbyStationExit">Ausgang in der Nähe · %1$s</string>
     <string name="walkHasSteps">Dieser Weg hat Stufen oder eine Rolltreppe.</string>
     <string name="walkOnly">Ganz zu Fuß: %1$s</string>
     <string name="walkStepsUnchecked">Ob dieser Weg stufenlos ist, konnte nicht geprüft werden.</string>

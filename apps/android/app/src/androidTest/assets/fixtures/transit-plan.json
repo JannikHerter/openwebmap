@@ -251,6 +251,7 @@
             "precision": 6,
             "length": 28
           },
+          "nearbyExit": "Konrad-Adenauer-Platz",
           "steps": true
         }
       ]

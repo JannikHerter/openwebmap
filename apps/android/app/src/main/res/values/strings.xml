@@ -376,6 +376,7 @@
     <string name="walk">Walk</string>
     <string name="walkFor">Walk %1$s</string>
     <string name="driveTo">Drive %1$s to %2$s</string>
+    <string name="nearbyStationExit">Nearby station exit · %1$s</string>
     <string name="walkHasSteps">This walk has steps or an escalator.</string>
     <string name="walkOnly">Walk all the way: %1$s</string>
     <string name="walkStepsUnchecked">Whether this walk is step-free couldn\'t be checked.</string>

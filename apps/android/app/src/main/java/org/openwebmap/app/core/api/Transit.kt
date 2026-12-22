@@ -85,6 +85,7 @@ internal data class MotisLeg(
     /** Set by our transit service on walks of a step-free plan (apps/transit/src/plan.ts). */
     val steps: Boolean? = null,
     val stepsUnchecked: Boolean? = null,
+    val nearbyExit: String? = null,
 )
 
 @Serializable
@@ -187,6 +188,8 @@ data class TransitLeg(
     val steps: Boolean = false,
     /** A walk that couldn't be checked for steps (wheelchair). */
     val stepsUnchecked: Boolean = false,
+    /** A station exit near the final walk, in the timetable's language. */
+    val nearbyExit: String? = null,
 )
 
 data class TransitItinerary(
@@ -398,6 +401,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         alerts = alertTexts(leg.alerts),
         steps = leg.steps == true,
         stepsUnchecked = leg.steps != true && leg.stepsUnchecked == true,
+        nearbyExit = leg.nearbyExit?.trim()?.takeIf { street == LegKind.WALK && it.isNotEmpty() },
     )
     if (leg.mode == "RENTAL") {
         val r = leg.rental
