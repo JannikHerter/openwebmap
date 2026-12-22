@@ -105,6 +105,7 @@
     <string name="fasterRoute">Snellere route gevonden: %1$s min sneller</string>
     <string name="fasterRouteSpoken">Verkeer verderop. Nieuwe route, %1$s minuten sneller.</string>
     <string name="fastest">Snelste</string>
+    <string name="shortest">Kortste</string>
     <string name="followingLocation">Volgt uw locatie</string>
     <string name="forecast">Weer</string>
     <string name="forecastSource">Verwachting: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>

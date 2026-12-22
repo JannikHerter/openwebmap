@@ -68,6 +68,7 @@ import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
+import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
 import org.openwebmap.app.core.api.namedStopsAhead
@@ -4052,11 +4053,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             val generation = trafficServerGeneration
-            fun showRoutes(routes: List<Route>, bounds: BBox) {
+            fun showRoutes(routes: List<Route>, bounds: BBox, selected: Int = 0) {
                 // Don't start follow-up requests for an old route on the new server.
                 if (generation != trafficServerGeneration) throw RoutingException("Server changed while routing")
                 routesFrom = start
-                _ui.update { it.copy(routes = routes, routeServer = server, selectedRoute = 0, routeLoad = RouteLoad.READY, incidents = emptyList(), modeTimes = it.modeTimes + (currentMode to routes.first().timeS)) }
+                _ui.update {
+                    it.copy(
+                        routes = routes, routeServer = server, selectedRoute = selected, routeLoad = RouteLoad.READY,
+                        incidents = emptyList(), modeTimes = it.modeTimes + (currentMode to routes[selected].timeS),
+                    )
+                }
                 _camera.trySend(CameraCommand.Fit(bounds))
                 loadIncidents()
                 planEv()
@@ -4072,6 +4078,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 fun updateRoutes(routes: List<Route>) {
                     if (generation != trafficServerGeneration) return
+                    val lone = _ui.value.routes.size == 1
                     _ui.update {
                         if (it.routes === routes || it.routes.firstOrNull()?.shape !== routes.first().shape) return@update it
                         // Auto can start a different trip over this preview. Finish the labels
@@ -4081,6 +4088,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         // when the user chose an alternative before the primary labels arrived.
                         it.copy(routes = shown, ev = it.ev?.copy(route = shown[it.selectedRoute]))
                     }
+                    // Alternatives only follow a lone route, so nobody has chosen between them yet.
+                    // Keep a trip already being inspected in Steps or a search along that route.
+                    if (mode != TravelMode.CAR || !lone || routes.size < 2 || nav.value != null || _ui.value.routes !== routes) return
+                    val fastest = routes.fastestRouteIndex()
+                    _ui.update { it.copy(modeTimes = it.modeTimes + (currentMode to routes[fastest].timeS)) }
+                    if (fastest != 0 && _ui.value.panel == Panel.DIRECTIONS && _ui.value.along == null) selectRoute(fastest)
                 }
                 val routes = c.computeForServer(server) {
                     c.router.routes(waypoints, mode, options, planned, findMore = { primary ->
@@ -4092,10 +4105,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             updateRoutes(choices)
                         }
                     }, onReady = { ready ->
-                        val bounds = bboxOf(ready.first().shape)
+                        val selected = if (mode == TravelMode.CAR) ready.fastestRouteIndex() else 0
+                        val bounds = bboxOf(ready[selected].shape)
                         withContext(Dispatchers.Main.immediate) {
                             c.ensureServer(server)
-                            showRoutes(ready, bounds)
+                            showRoutes(ready, bounds, selected)
                         }
                         c.ensureServer(server)
                     })
@@ -4188,6 +4202,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // can stop now, and ending guidance from the car or notification won't
         // bring back a panel waiting for those cancelled requests.
         val options = routing
+        val fastest = if (route.mode == TravelMode.CAR) s.routes.fastestRouteIndex() else 0
         home()
         c.places.update { it.copy(recent = withRecent(it.recent, to)) }
         c.navigation.start(
@@ -4195,7 +4210,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             waypoints = listOf(start) + s.via + to,
             options = options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
-            fastestTimeS = s.routes.firstOrNull()?.timeS?.takeIf { s.selectedRoute > 0 },
+            fastestTimeS = s.routes[fastest].timeS.takeIf { s.selectedRoute != fastest },
             simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null,
         )
     }

@@ -117,6 +117,7 @@
     <string name="fasterRoute">Faster route found: %1$s min quicker</string>
     <string name="fasterRouteSpoken">Traffic ahead. Taking a route that is %1$s minutes faster.</string>
     <string name="fastest">Fastest</string>
+    <string name="shortest">Shortest</string>
     <string name="followingLocation">Following your location</string>
     <string name="forecast">Weather</string>
     <string name="forecastSource">Forecast: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>

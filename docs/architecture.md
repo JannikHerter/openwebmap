@@ -98,9 +98,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   best route keeps steps it couldn't go round. Over 40 km these searches take seconds each:
   the app then marks them, like the Bike and Walk tabs' times, as something nobody waits for,
   and the gateway queues them so that other people's routes pass
-  ([hosting.md](hosting.md#router-queue)). The "fastest" badge goes to the quickest
-  route shown, not to the router's first (Android Auto's car list still badges the first). The
-  Android app does the same (`core/api/Alternatives.kt`).
+  ([hosting.md](hosting.md#router-queue)). For driving, the web app, Android and Android
+  Auto mark the fastest and shortest routes shown. The fastest is preselected using the
+  final estimates, including the driver's motorway speed. Ties use the other measure,
+  then router order. The list keeps that order because only the router's first route has
+  a traffic comparison. A later update to the road labels leaves the driver's choice alone.
   `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
   a few trips.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns

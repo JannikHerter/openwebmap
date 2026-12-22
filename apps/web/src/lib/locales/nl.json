@@ -60,6 +60,7 @@
   "routeError": "Routeplanning is nu niet beschikbaar.",
   "transitError": "OV-reisplanning is nu niet beschikbaar.",
   "fastest": "Snelste",
+  "shortest": "Kortste",
   "viaRoads": "via {roads}",
   "trafficDelay": "{min} min langzamer door verkeer",
   "noTrafficDelay": "Geen vertraging bekend uit live verkeersgegevens",

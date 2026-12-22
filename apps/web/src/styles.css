@@ -1539,6 +1539,7 @@ details[open] > summary:not(.plain)::after {
 .route-option .route-badges {
   grid-column: 3;
   grid-row: 1;
+  min-width: 0;
   display: flex;
   gap: 4px;
   flex-wrap: wrap;

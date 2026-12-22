@@ -1,6 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { routeChoices } from "../directions/alternatives.ts";
 import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
 import { showTraveled } from "../directions/RouteLayer.tsx";
 import {
@@ -881,9 +882,8 @@ export function Navigation() {
       const points = rest.flatMap((w) => (w ? [w.lngLat] : []));
       if (points.length < 2) return;
       // an alternative the driver picked on purpose: only a gain beyond its own extra time
-      const fastest = trip.routes[0];
-      const chosenGapS =
-        trip.selectedRoute > 0 && fastest ? Math.max(0, route.timeS - fastest.timeS) : 0;
+      const { fastest } = routeChoices(trip.routes);
+      const chosenGapS = route.timeS - (trip.routes[fastest]?.timeS ?? route.timeS);
       const remainingShape = route.shape.slice(p.snap.index);
       remainingShape[0] = p.snap.point;
       // both with the traffic of now: the planned times of the current route say nothing
@@ -933,7 +933,12 @@ export function Navigation() {
           let saving: number | undefined;
           if (
             closures.length &&
-            avoidsClosures(closures, candidate.shape, remainingShape, trip.selectedRoute === 0)
+            avoidsClosures(
+              closures,
+              candidate.shape,
+              remainingShape,
+              trip.selectedRoute === fastest,
+            )
           )
             saving = Number.POSITIVE_INFINITY;
           // no way round (or the bridge is beside our road): faster by the times, if at all
