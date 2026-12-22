@@ -4,8 +4,8 @@ import { type AreaPlan, type Bbox, saveArea } from "./offline.ts";
 export const wifiOnlyKey = "offline-wifi-only";
 
 // Only some browsers report the transport. effectiveType (e.g. "4g") measures speed.
-type Connection = EventTarget & { type?: string; saveData?: boolean; metered?: boolean };
-const connection = () => (navigator as Navigator & { connection?: Connection }).connection;
+export type Connection = EventTarget & { type?: string; saveData?: boolean; metered?: boolean };
+export const connection = () => (navigator as Navigator & { connection?: Connection }).connection;
 
 export function downloadNetwork() {
   if (readStored<boolean>(wifiOnlyKey, true) === false) return "any";

@@ -1,6 +1,6 @@
 import { withTimeout } from "../lib/http.ts";
 import { readStored, writeStored } from "../lib/storage.ts";
-import { currentDownload, runUpdate } from "./downloads.ts";
+import { type Connection, connection, currentDownload, runUpdate } from "./downloads.ts";
 import {
   archives,
   areasKey,
@@ -17,9 +17,6 @@ export const updatesKey = "offline-updates";
 const nextCheck = "offline-next-check";
 const pending = "offline-replacing";
 const hour = 60 * 60 * 1000;
-
-type Connection = EventTarget & { type?: string; metered?: boolean; saveData?: boolean };
-const connection = () => (navigator as Navigator & { connection?: Connection }).connection;
 
 export function updateNetwork(
   network: Pick<Connection, "type" | "saveData" | "metered"> | undefined = connection(),
