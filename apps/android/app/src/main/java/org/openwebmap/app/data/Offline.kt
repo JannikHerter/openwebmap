@@ -403,34 +403,28 @@ class OfflineStore(
     }
 
     /**
-     * Called on Main like the download buttons. Asks for the list once, and again with the
-     * layout of each region that has an update. Never falls back to a cached list.
-     * A tap while waiting for a list or another region takes priority over this run.
+     * Called on Main like the download buttons. Asks for the list once, with no fallback to a
+     * cached one. A tap while waiting for the list or another region takes priority over this run.
      */
     internal suspend fun updateInstalled(allowed: () -> Boolean) {
         val server = serverOf()
         // A picked area is in no catalogue: checking it would tell the server its cells every day.
         val regions = installed.value.filter { OfflineBox.fromId(it.id) == null }
-        fun mayGoOn() = allowed() && serverOf() == server && download.value?.let { it.problem == null } != true
-        if (regions.isEmpty() || downloadContext() == null || !mayGoOn()) return
+        fun busy() = download.value?.let { it.problem == null } == true
+        if (regions.isEmpty() || busy() || downloadContext() == null || !allowed()) return
         val before = wishes.toMap()
         available(null, prune = false) ?: return
         for (region in regions) {
+            currentCoroutineContext().ensureActive()
+            if (!allowed() || serverOf() != server || busy()) return
+            if (region !in installed.value || wishes[region.id] != before[region.id]) continue
+            val next = newest()?.firstOrNull { region.updatedBy(it) } ?: continue
             // Builds start with a UTC timestamp. Leave a rollback or loss of offline
             // search/POIs to the user's explicit Update button.
-            fun update() = newest()?.firstOrNull { region.updatedBy(it) }?.takeIf {
-                region in installed.value && wishes[region.id] == before[region.id] && it.built >= region.built &&
-                    (it.searchReadable || !region.searchReadable) && (it.poisBytes > 0 || region.poisBytes == 0L)
-            }
-            currentCoroutineContext().ensureActive()
-            if (!mayGoOn()) return
-            val found = update() ?: continue
-            // As on a tap: with its layout it copies what an installed neighbour already has.
-            val layouts = if (files is AreaRanges && found.files != region.files) available(region.id, prune = false)?.layouts else null
-            currentCoroutineContext().ensureActive()
-            if (!mayGoOn()) return
-            val next = update() ?: continue
-            val transfer = transfer(next, server, pruneOthers = true, layouts, automatic = true) ?: return
+            if (next.built < region.built || (region.searchReadable && !next.searchReadable) ||
+                (region.poisBytes > 0 && next.poisBytes == 0L)
+            ) continue
+            val transfer = transfer(next, server, pruneOthers = true, layouts = null, automatic = true) ?: return
             try {
                 transfer.join()
                 if (transfer.isCancelled) return
@@ -504,7 +498,11 @@ class OfflineStore(
                 val room = missing in 0..Long.MAX_VALUE - SPARE_BYTES &&
                     if (automatic) missing <= dir.usableSpace - SPARE_BYTES else reserve(missing + SPARE_BYTES)
                 if (!room) return@launch stop(had, OfflineDownload.Problem.NO_SPACE)
-                val plans = RegionLayout.read(layouts, region)
+                // An automatic update asks for its layout only now: a phone without room for it
+                // must not name the region to the server every day.
+                val wantsLayout = automatic && downloads is AreaRanges &&
+                    !(have(mapFile(region), region.mapBytes) && have(routingFile(region), region.routingBytes))
+                val plans = RegionLayout.read(if (wantsLayout) available(region.id, prune = false)?.layouts else layouts, region)
                 var before = 0L
                 for ((path, file, bytes, packed) in parts) {
                     // another server set meanwhile: not one file from each

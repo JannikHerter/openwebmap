@@ -74,6 +74,7 @@ class RegionDownloadTest {
         mapBytes = old.mapBytes + extra.size, routingBytes = old.routingBytes + 3 * extra.size,
         routingGzBytes = old.routingGzBytes + 3 * member.size, poisBytes = 4, searchBytes = 6, searchFormat = 2,
     )
+    private val outdated = next.copy(built = "a00", poisBytes = 0, searchBytes = 0)
     private val map = "new".toByteArray() + shared + extra
     private val graph = member + packed + member + member + end
     private val afterCopy = member.size + packed.size
@@ -212,15 +213,7 @@ class RegionDownloadTest {
 
     @Test
     fun `an automatic update asks for the layout of the new build only and copies from a neighbour`() = runBlocking {
-        install(old)
-        val outdated = next.copy(built = "a00", poisBytes = 0, searchBytes = 0)
-        for ((ending, bytes) in listOf("pmtiles" to outdated.mapBytes, "routing.tar" to outdated.routingBytes)) {
-            RandomAccessFile(File(folder.root, "${outdated.files}.$ending"), "rw").use { it.setLength(bytes) }
-        }
-        File(folder.root, "installed.json").writeText(encodeRegions(listOf(old, outdated)))
-        requests.clear()
-        val store = store()
-        assertEquals(listOf(old, outdated), store.installed.value)
+        val store = storeWithOutdated()
         store.updateInstalled { true }
         assertEquals(listOf("regions.json all") + gapsOnly, requests.toList())
         assertEquals(listOf(old, next), store.installed.value)
@@ -229,6 +222,27 @@ class RegionDownloadTest {
         // … and has its own index: the next region can copy from it in turn
         assertTrue(regionIndex(store.mapFile(next)).isFile && regionIndex(store.routingFile(next)).isFile)
         verify(store())
+    }
+
+    @Test
+    fun `an automatic update without room for it never names the region to the server`() = runBlocking {
+        val store = storeWithOutdated()
+        fault = "full"
+        store.updateInstalled { true }
+        assertEquals(listOf("regions.json all"), requests.toList())
+        assertEquals(listOf(old, outdated), store.installed.value)
+        assertNull(store.download.value)
+    }
+
+    /** `old` as downloaded, and an earlier build of `next` beside it. */
+    private suspend fun CoroutineScope.storeWithOutdated(): OfflineStore {
+        install(old)
+        for ((ending, bytes) in listOf("pmtiles" to outdated.mapBytes, "routing.tar" to outdated.routingBytes)) {
+            RandomAccessFile(File(folder.root, "${outdated.files}.$ending"), "rw").use { it.setLength(bytes) }
+        }
+        File(folder.root, "installed.json").writeText(encodeRegions(listOf(old, outdated)))
+        requests.clear()
+        return store().also { assertEquals(listOf(old, outdated), it.installed.value) }
     }
 
     @Test
