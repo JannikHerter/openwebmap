@@ -2970,8 +2970,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var loopBearing = 45.0
 
     /** The trip's start as a place: the chosen one, or where the device is. */
-    private fun startPlace(): Place? =
-        _ui.value.from ?: c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
+    private fun startPlace(): Place? = _ui.value.from ?: recentLocationPlace()
+
+    fun recentLocationPlace(): Place? =
+        c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
 
     /** A loop of about `km` from the start and back, through three stops on a circle (web: RoundTrip). */
     fun roundTrip(km: Int, stopName: String) {
@@ -4292,7 +4294,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 lateinit var bounds: BBox
                 val preview = c.computeForServer(server) {
-                    c.router.preview(waypoints, mode, options, planned, findMore = { primary ->
+                    c.router.preview(waypoints, mode, options, planned, previewScope = this@launch, findMore = { primary ->
                         c.ensureServer(server)
                         nav.value == null && _ui.value.routes.firstOrNull()?.shape === primary.shape
                     }, awaitShown = ::awaitDrawn, onProgress = { choices ->

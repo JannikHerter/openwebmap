@@ -1,5 +1,7 @@
 package org.openwebmap.app
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
@@ -85,6 +87,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.core.content.IntentCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
@@ -92,6 +95,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.intent.IntentStubberRegistry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -1706,6 +1710,54 @@ open class AppFlowTest : AppTest() {
             scrollToInSheet("pinRoute").assertIsEnabled()
         } else {
             compose.onNodeWithTag("pinRoute").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun aRideOnlySharesThePointsThatWereShownAfterChoosingAnApp() {
+        val phone = app.container.location as FakeLocation
+        runBlocking { phone.moveTo(LngLat(11.5581, 48.1402)) }
+        val trip = "http://localhost:8080/?dir=;11.5563,48.1768&names=|BMW%20Welt&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        val sent = mutableListOf<Intent>()
+        // Intercept both actions even on a phone with an actual ride app installed.
+        IntentStubberRegistry.load { intent ->
+            sent.add(intent)
+            Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+        }
+        try {
+            tap(hasText(app.getString(R.string.getRide)))
+            waitForText("48.14020, 11.55810")
+            waitForText("BMW Welt\n48.17680, 11.55630")
+            saveScreen("ride-preview")
+            assertTrue(sent.isEmpty())
+            runBlocking { phone.moveTo(LngLat(11.559, 48.141)) }
+            tap(hasText(app.getString(R.string.rideUber)))
+            val ride = sent.single()
+            assertEquals(Intent.ACTION_VIEW, ride.action)
+            assertEquals("com.ubercab", ride.`package`)
+            val uri = requireNotNull(ride.data)
+            assertEquals("uber://riderequest", uri.toString().substringBefore('?'))
+            assertEquals("48.14020", uri.getQueryParameter("pickup[latitude]"))
+            assertEquals("11.55810", uri.getQueryParameter("pickup[longitude]"))
+            assertEquals("48.17680", uri.getQueryParameter("dropoff[latitude]"))
+            assertEquals("11.55630", uri.getQueryParameter("dropoff[longitude]"))
+            assertEquals("BMW Welt", uri.getQueryParameter("dropoff[nickname]"))
+
+            tap("swap")
+            runBlocking { phone.moveTo(LngLat(11.560, 48.142)) }
+            tap(hasText(app.getString(R.string.getRide)))
+            waitForText("48.14200, 11.56000")
+            tap(hasText(app.getString(R.string.rideShare)))
+            val chooser = sent.last()
+            assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+            val share = requireNotNull(IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent::class.java))
+            assertEquals(Intent.ACTION_SEND, share.action)
+            val details = app.getString(R.string.rideDetails, "BMW Welt\n48.17680, 11.55630", "48.14200, 11.56000")
+            assertEquals(app.getString(R.string.rideRequest, details), share.getStringExtra(Intent.EXTRA_TEXT))
+        } finally {
+            IntentStubberRegistry.reset()
         }
     }
 

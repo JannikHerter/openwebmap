@@ -320,7 +320,11 @@ export default defineConfig({
             // The tiles module also runs in a short-lived worker. Keep the
             // polyfill (which needs document) in the page's language module.
             { name: "language", test: /src[\\/]lib[\\/]i18n\.ts$|modulepreload-polyfill/ },
-            { name: "tiles", test: /src[\\/](map[\\/](pmtiles|startup)|lib[\\/]http)\.ts$/ },
+            // (offline/ranges: offline/savedTiles needs it, in the embed too, without the shell)
+            {
+              name: "tiles",
+              test: /src[\\/](map[\\/](pmtiles|startup)|lib[\\/]http|offline[\\/]ranges)\.ts$/,
+            },
             // Group the static imports of App together. Otherwise every different set of
             // lazy views that shares a helper with App makes another file at startup.
             // The map and its helpers come first so the embed never pulls in the React UI.

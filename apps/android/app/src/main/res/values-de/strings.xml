@@ -797,6 +797,13 @@
     <string name="pinRoute">Route zum Startbildschirm hinzufügen</string>
     <string name="pinRouteFailed">Die Verknüpfung ist nicht verfügbar.</string>
     <string name="tripTools">Routen-Werkzeuge</string>
+    <string name="getRide">Fahrt anfragen</string>
+    <string name="rideDetails">Abholung · %1$s\n\nZiel · %2$s</string>
+    <string name="ridePrivacy">Die gewählte App erhält diese Namen und Koordinaten. Prüfen Sie dort den Preis und bestätigen Sie die Fahrt.</string>
+    <string name="rideUber">Uber-App öffnen</string>
+    <string name="rideShare">Fahrtanfrage teilen</string>
+    <string name="rideRequest">Können Sie mich fahren?\n\n%1$s</string>
+    <string name="rideUnavailable">App konnte nicht geöffnet werden. Versuchen Sie eine andere Option.</string>
     <string name="roundTrip">Rundtour</string>
     <string name="roundTripLength">Länge der Rundtour</string>
     <string name="roundTripPlan">Rundtour planen</string>

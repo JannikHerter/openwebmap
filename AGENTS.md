@@ -133,6 +133,11 @@ build, update-region) only there: through the links they change what the Docker 
 - Feed parsers are **pure functions** with unit tests against fixtures in
   `apps/traffic/test/fixtures` (real, trimmed samples of the feeds; hand-written in the feed's
   structure when its licence doesn't allow republishing, see the fixtures README).
+- No rules for single places: no OSM ids, Wikidata ids, names, coordinates or URLs of one place
+  in production code or hand-made tables. An example in a task (Berlin Zoo) shows the problem,
+  the solution has to work wherever the data exists. If there is no general data, say so instead
+  of building it (#500, #523). Fine: real places in tests and docs, and a server-side adapter
+  for one publisher's feed that maps the feed's ids.
 - Texts from external feeds are untrusted: never render them as HTML (use `textContent`).
 - Attribution lines that name a licence go through `LicensedText` (web) / `licensed()`
   (Android): CC BY and Datenlizenz Deutschland ask for a link to the licence, and both link the

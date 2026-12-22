@@ -210,6 +210,14 @@ describe("carryOverOverlays", () => {
     expect(ids(lite)).not.toContain(BUILDINGS_3D_LAYER);
   });
 
+  it("keeps the version that replaced a saved map", () => {
+    const previous = buildStyle(base);
+    const live = "pmtiles://https://owm.test/tiles/basemap.pmtiles?v=1";
+    previous.sources.protomaps = { type: "vector", url: live };
+    const next = carryOverOverlays(previous, buildStyle({ ...base, dark: true }));
+    expect(next.sources.protomaps).toMatchObject({ url: live, attribution: expect.any(String) });
+  });
+
   it("keeps app overlays but not the previous style's own layers", () => {
     const previous = buildStyle({ ...base, base: "satellite", terrain: true });
     previous.sources["owm-flow"] = {
