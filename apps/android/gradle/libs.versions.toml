@@ -43,7 +43,7 @@ androidx-window = { group = "androidx.window", name = "window", version.ref = "w
 androidx-car-app = { group = "androidx.car.app", name = "app", version.ref = "carApp" }
 androidx-car-app-testing = { group = "androidx.car.app", name = "app-testing", version.ref = "carApp" }
 maplibreGlJs = { group = "org.webjars.npm", name = "maplibre-gl", version.ref = "maplibreGlJs" }
-maplibre = "13.8.1-owm.63dfa308"
+maplibre = { group = "org.maplibre.gl", name = "android-sdk", version.ref = "maplibre" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-brotli = { group = "com.squareup.okhttp3", name = "okhttp-brotli", version.ref = "okhttp" }
 valhalla-mobile = { group = "io.github.rallista", name = "valhalla-mobile", version.ref = "valhallaMobile" }

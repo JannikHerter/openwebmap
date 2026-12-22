@@ -1,6 +1,7 @@
 package org.openwebmap.app.ui
 
 import android.graphics.PointF
+import android.hardware.display.DisplayManager
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -74,8 +75,7 @@ private class FrameLimit {
     private var limit: Int? = null
 
     fun apply(view: MapView) {
-        // (without a screen yet: MapSurface asks again once the view is attached)
-        val display = view.display ?: return
+        val display = view.renderView.display ?: return
         val next = followingFrameLimit(display.refreshRate, following, touched)
         if (next == limit) return
         limit = next
@@ -205,7 +205,19 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
     }
     LaunchedEffect(mapView, followingDrive) {
         frames.following = followingDrive
-        mapView.doOnAttach { frames.apply(mapView) }
+        // (the map's own view: that is the one MapLibre asks for the screen)
+        mapView.renderView.doOnAttach { frames.apply(mapView) }
+    }
+    // the screen can change its rate in the middle of a drive (battery saver, a phone that adapts it)
+    DisposableEffect(mapView) {
+        val displays = context.getSystemService(DisplayManager::class.java)
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = Unit
+            override fun onDisplayRemoved(displayId: Int) = Unit
+            override fun onDisplayChanged(displayId: Int) = frames.apply(mapView)
+        }
+        displays.registerDisplayListener(listener, null)
+        onDispose { displays.unregisterDisplayListener(listener) }
     }
     DisposableEffect(lifecycle, mapView) {
         var started = false
