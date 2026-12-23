@@ -18,7 +18,7 @@ scripts/data/install-transit-timer.sh # both daily (refresh-transit.sh), as a sy
 Plans go through the **transit service** (`apps/transit`, see [Streets](#streets)): it
 computes the walks and shared-vehicle rides to and from the stops with Valhalla and gives
 them to MOTIS, which has no street graph of its own. The service also filters duplicate
-DELFI trains on departure boards. Trips and stops come straight from MOTIS.
+trains on departure boards. Trips and stops come straight from MOTIS.
 
 > **Keep the static timetables fresh.** OpenOV rebuilds the Dutch GTFS every day with new
 > trip ids; with a static feed a few days old, MOTIS can't match most of the realtime trip
@@ -175,6 +175,15 @@ it). The legal notices link to the page too.
   platform and scheduled arrival and departure. It drops only timetable copies within
   that response, keeping any live reports, cancellations and alerts. Both trips stay in
   MOTIS for routing and realtime matching.
+- **Trains that two countries' files have.** A train across a border is in both, in one of them often only
+  to the border: at Basel SBB the Swiss "ICE 76 to Basel Bad Bf" and DELFI's to Hamburg. MOTIS can't tell
+  that they are one, so the service lists two files' trains once (`apps/transit/src/departures.ts`) if they
+  have the same number and leave the same station (within 500 m) within a minute. It keeps the one that goes
+  further, else the one of the file with most of the board's trains, with the other's platform if it has
+  none, and drops no live report. On 2026-12-29 at 23 stations in today's countries, Czechia and France,
+  230 of 6,531 train departures were such second listings (44 of 515 at Basel SBB, 83 of 470 in Luxembourg), and none
+  was dropped whose train wasn't still on the board. Trams and buses have no numbers to compare. Searches
+  need no such rule: in 36 in France and across its borders MOTIS offered no connection twice.
 
 - Download URL is a "sharing" link on opendata-oepnv.de that redirects to the newest file
   (`…/datasets/delfi/<date>_fahrplaene_gesamtdeutschland_gtfs.zip`, ~590 MB zipped). No login.

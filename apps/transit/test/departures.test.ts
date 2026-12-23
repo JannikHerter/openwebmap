@@ -121,4 +121,82 @@ describe("station departures", () => {
     ];
     expect(await board(...rows)).toEqual(rows);
   });
+
+  // Basel SBB on 29 Dec 2026: the Swiss file has the ICE to the border, DELFI has it to Hamburg
+  const swiss = {
+    mode: "LONG_DISTANCE",
+    routeShortName: "ICE",
+    tripShortName: "76",
+    tripId: "20261229_03:46_ch_1.TA",
+    headsign: "Basel Bad Bf",
+    tripTo: { stopId: "ch_8500090", lat: 47.567, lon: 7.607 },
+    realTime: false,
+    place: {
+      stopId: "ch_8500010:0:7",
+      lat: 47.5474,
+      lon: 7.5896,
+      track: "7",
+      scheduledTrack: "7",
+      scheduledDeparture: "2026-12-29T03:46:00Z",
+    },
+  };
+  const delfi = {
+    ...swiss,
+    mode: "HIGHSPEED_RAIL",
+    routeShortName: "20",
+    tripShortName: "000076",
+    tripId: "20261229_03:46_de_1",
+    headsign: "Hamburg Hbf",
+    tripTo: { stopId: "de_de:02000:10950", lat: 53.553, lon: 10.006 },
+    place: {
+      stopId: "de_ch:23005:6",
+      lat: 47.5478,
+      lon: 7.5906,
+      scheduledDeparture: "2026-12-29T03:47:00Z",
+    },
+  };
+
+  it("shows a train that two countries' files have once: the one that goes further, with the platform", async () => {
+    const once = { ...delfi, place: { ...delfi.place, track: "7", scheduledTrack: "7" } };
+    expect(await board(swiss, delfi)).toEqual([once]);
+    expect(await board(delfi, swiss)).toEqual([once]);
+  });
+
+  it("takes the board's main file when both go to the same place", async () => {
+    // Saarbrücken: SNCF calls the ICE "651B", DELFI "82"
+    const paris = { lat: 48.8767, lon: 2.3584 };
+    const de = { ...delfi, tripShortName: "009558", tripTo: { stopId: "de_x", ...paris } };
+    const fr = {
+      ...de,
+      routeShortName: "651B",
+      tripShortName: "9558",
+      tripTo: { stopId: "fr-sncf_x", lat: 48.8771, lon: 2.3591 },
+      place: { ...de.place, stopId: "fr-sncf_1" },
+    };
+    const other = { ...de, tripShortName: "009560" };
+    expect(await board(fr, de, other)).toEqual([de, other]);
+  });
+
+  it("drops no live report of a train that two files have", async () => {
+    const late = { ...swiss, realTime: true };
+    expect(await board(late, delfi)).toEqual([late]);
+    const alert = { ...delfi, alerts: [{ headerText: "Bauarbeiten" }] };
+    const [a, b] = (await board(late, alert)) as (typeof swiss)[];
+    expect([a?.tripId, b?.tripId]).toEqual([late.tripId, alert.tripId]);
+  });
+
+  it("leaves two files' trains alone that differ in number, time, class or station", async () => {
+    const s3 = { ...swiss, mode: "SUBURBAN", tripShortName: "3" };
+    const rows = [
+      swiss,
+      { ...delfi, tripShortName: "000078" },
+      { ...delfi, place: { ...delfi.place, scheduledDeparture: "2026-12-29T03:49:00Z" } },
+      { ...delfi, mode: "REGIONAL_RAIL" },
+      { ...delfi, place: { ...delfi.place, lat: 47.56 } },
+      { ...delfi, mode: "BUS" },
+      s3,
+      { ...s3, place: delfi.place },
+    ];
+    expect(await board(...rows)).toEqual(rows);
+  });
 });
