@@ -87,7 +87,12 @@ export function WarningCredits({ warnings }: { warnings: WeatherWarning[] }) {
   const lines = new Set(warnings.map(warningSource).filter(Boolean));
   if (warnings.some((w) => w.source === "meteoalarm")) lines.add(METEOALARM_DISCLAIMER);
   return [...lines].map((line) => (
-    <p key={line} className="muted small" dir="auto">
+    <p
+      key={line}
+      className="muted small"
+      dir="auto"
+      lang={line === METEOALARM_DISCLAIMER ? "en" : undefined}
+    >
       <LicensedText text={line} />
     </p>
   ));
