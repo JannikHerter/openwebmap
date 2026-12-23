@@ -769,7 +769,8 @@ links or send the URL to search. Only the place names go through the normal sear
 
 Needs the Android SDK (platform 37.2, as the SDK manager lists it: `platforms;android-37.2`;
 build tools; the NDK `ndk;29.0.14206865`, only to strip the debug symbols off Valhalla's
-native code, which is 127 MB per processor type otherwise) and a JDK. Gradle finds the SDK
+native code, which is 127 MB per processor type otherwise) and a JDK 21 with its compiler. Gradle
+finds the JDK among the installed ones, or through `JAVA_HOME`, and the SDK
 through `apps/android/local.properties` (`sdk.dir=…`, Android Studio writes it) or, when
 that file is missing (a fresh worktree), through `ANDROID_HOME`.
 
@@ -816,6 +817,9 @@ Many agents build on one machine, so `gradle.properties` is set for little CPU t
   builds (8 to 23 December, desktop) say how far apart builds are: with 30 min 12% of them had to start a
   daemon, with 10 min 23%, with 5 min 31%, with 3 min 36%. A start costs about 20 s of CPU time. In
   return daemons idle for 16 hours instead of 52.
+- **One JDK**, 21, named in `gradle/gradle-daemon-jvm.properties`. Builds share a daemon only on
+  the same JDK with the same settings: with `java` 27 in some shells and `JAVA_HOME` 21 in others
+  two pairs ran side by side. A machine without a JDK 21 gets an error that says so.
 
 ### Our MapLibre
 
