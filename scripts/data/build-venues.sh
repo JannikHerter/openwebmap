@@ -13,7 +13,8 @@
 #   scripts/data/build-venues.sh        (~4 min; needs data/valhalla/region.osm.pbf)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-DATA="$ROOT/data"
+# OWM_DATA: another data folder (a test build, a GitHub runner)
+DATA="${OWM_DATA:-$ROOT/data}"
 OUT="$DATA/venues"
 IMAGE="openwebmap/datatools:local"
 read -r -a COMPOSE <<<"${COMPOSE:-docker compose -f $ROOT/infra/docker-compose.yml}"
@@ -24,9 +25,12 @@ run() {
     -w /data/venues "$IMAGE" "$@"
 }
 
+source "$ROOT/scripts/data/filter-layer.sh"
+layers_input
 echo "==> filtering the OSM extract"
-# keep the list in step with venues::group_of (apps/geocoder) and VENUES (apps/web place/inside.ts)
-run osmium tags-filter /data/valhalla/region.osm.pbf \
+# keep the list in step with venues::group_of (apps/geocoder), VENUES (apps/web
+# place/inside.ts) and LAYER_FILTERS (filter-layer.sh)
+run osmium tags-filter "/data/$LAYERS_PBF" \
   wr/shop=mall,department_store wr/building=train_station wr/public_transport=station \
   wr/railway=station wr/aeroway=terminal,aerodrome wr/tourism=museum,zoo,theme_park \
   wr/amenity=hospital,university,exhibition_centre,conference_centre wr/leisure=stadium \
