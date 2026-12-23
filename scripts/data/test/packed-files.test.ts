@@ -203,13 +203,17 @@ describe("swap-staged.sh transit", () => {
   beforeEach(() => {
     mkdirSync(join(root, "scripts/data"), { recursive: true });
     for (const f of [
-      "packed-files",
-      "swap-staged",
-      "refresh-transit",
-      "transit-feeds",
-      "transit-lock",
+      "packed-files.sh",
+      "regions.sh",
+      "swap-staged.sh",
+      "refresh-transit.sh",
+      "transit-feeds.sh",
+      "transit-feeds.py",
+      "transit-feeds.jsonl",
+      "transit-hosts.json",
+      "transit-lock.sh",
     ])
-      copyFileSync(resolve(SCRIPT, `../${f}.sh`), join(root, `scripts/data/${f}.sh`));
+      copyFileSync(resolve(SCRIPT, `../${f}`), join(root, `scripts/data/${f}`));
     env = {
       PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
       PACKED_FILES_HELPER: join(root, "bin/helper"),

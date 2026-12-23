@@ -1,3 +1,4 @@
+import type { Credit } from "@openwebmap/shared/transit-attribution";
 import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
@@ -11,7 +12,7 @@ import {
   isElsewhere,
   sameDay,
 } from "../lib/format.ts";
-import { t, tn } from "../lib/i18n.ts";
+import { language, t, tn } from "../lib/i18n.ts";
 import { useCountryAt } from "../lib/region.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
@@ -39,7 +40,7 @@ import {
   type VehicleKind,
 } from "./motis.ts";
 import { MODE_KEY, MODES, usesPreferredMode } from "./preferences.ts";
-import { SHARING_SOURCES, timetableSources } from "./sources.ts";
+import { transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
 
 export const VEHICLE_ICON: Record<VehicleKind, string> = {
@@ -854,6 +855,34 @@ export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary })
   );
 }
 
+function Credits({ credits }: { credits: Credit[] }) {
+  return credits.map((c, i) => (
+    <Fragment key={`${c.name} ${c.licence}`}>
+      {i > 0 ? " · " : ""}
+      {c.url ? (
+        <a href={c.url} target="_blank" rel="noopener noreferrer">
+          {c.name}
+        </a>
+      ) : (
+        c.name
+      )}
+      {c.licence ? (
+        <>
+          {" "}
+          (<LicensedText text={c.licence} />)
+        </>
+      ) : null}
+    </Fragment>
+  ));
+}
+
+const MOTIS = {
+  name: "MOTIS",
+  licence: "MIT",
+  url: "https://github.com/motis-project/motis",
+};
+
+/** Whose timetables and shared vehicles these are, as the server says (CC BY requires it). */
 export function TransitAttribution({
   sharing = false,
   timetable = true,
@@ -861,37 +890,28 @@ export function TransitAttribution({
   sharing?: boolean;
   timetable?: boolean;
 }) {
+  const credits = transitCredits();
   return (
     <p className="transit-attribution muted">
-      {timetable ? t("timetableData") : null}{" "}
-      {timetable &&
-        timetableSources().map((s, i) => (
-          <Fragment key={s.name}>
-            {i > 0 ? " · " : ""}
-            <a href={s.url} target="_blank" rel="noopener noreferrer">
-              {s.name}
-            </a>
-            {s.licence ? (
-              <>
-                {" "}
-                (<LicensedText text={s.licence} />)
-              </>
-            ) : null}
-          </Fragment>
-        ))}
+      {timetable ? (
+        <>
+          {t("timetableData")} <Credits credits={credits.timetables} />
+          {credits.timetables.length ? " · " : null}
+          {credits.page ? (
+            <>
+              <a href={`${credits.page}?lang=${language}`} target="_blank" rel="noopener">
+                {t("timetablePublishers")}
+              </a>
+              {" · "}
+            </>
+          ) : null}
+          <Credits credits={[MOTIS]} />
+        </>
+      ) : null}
       {sharing ? (
         <>
           {timetable ? <br /> : null}
-          {t("sharingData")}{" "}
-          {SHARING_SOURCES.map((src, k) => (
-            <Fragment key={src.name}>
-              {k > 0 ? " · " : ""}
-              <a href={src.url} target="_blank" rel="noopener noreferrer">
-                {src.name}
-              </a>{" "}
-              (<LicensedText text={src.licence} />)
-            </Fragment>
-          ))}
+          {t("sharingData")} <Credits credits={credits.sharing} />
         </>
       ) : null}
     </p>

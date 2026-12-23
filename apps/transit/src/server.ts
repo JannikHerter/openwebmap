@@ -1,4 +1,5 @@
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
+import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
 import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
@@ -87,7 +88,11 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/api/v6/stoptimes", async (c) => {
     try {
       const board = await deps.motis.stopTimes(new URL(c.req.url).search, c.req.raw.signal);
-      return c.json({ ...board, stopTimes: departures(board.stopTimes) });
+      return c.json({
+        ...board,
+        stopTimes: departures(board.stopTimes),
+        credits: TRANSIT_CREDITS,
+      });
     } catch (e) {
       if (e instanceof MotisError)
         return c.body(e.body, e.status as 400, { "content-type": "application/json" });
@@ -110,7 +115,7 @@ export function createApp(deps: AppDeps): Hono {
     try {
       const res = await plan(deps, params, c.req.raw.signal);
       deps.addOccupancy?.(res);
-      return c.json(res);
+      return c.json({ ...res, credits: TRANSIT_CREDITS });
     } catch (e) {
       if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);
       // MOTIS' own answer for bad requests (unknown parameter values …), as it would be

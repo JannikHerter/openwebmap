@@ -1,3 +1,4 @@
+import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { describe, expect, it } from "vitest";
 import { Motis } from "../src/motis.ts";
 import { createApp } from "../src/server.ts";
@@ -45,8 +46,13 @@ async function board(...stopTimes: unknown[]) {
   });
   const res = await app.request(path);
   expect(res.status).toBe(200);
-  const result = (await res.json()) as { nextPageCursor: string; stopTimes: unknown[] };
+  const result = (await res.json()) as {
+    nextPageCursor: string;
+    stopTimes: unknown[];
+    credits: unknown;
+  };
   expect(result.nextPageCursor).toBe("more");
+  expect(result.credits).toEqual(TRANSIT_CREDITS);
   return result.stopTimes;
 }
 

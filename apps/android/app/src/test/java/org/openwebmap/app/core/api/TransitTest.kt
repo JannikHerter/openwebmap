@@ -499,6 +499,45 @@ class TransitTest {
     }
 
     @Test
+    fun `the server names the timetables' publishers, also ones the app wasn't built with`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val at = LngLat(2.3732, 48.8443)
+        assertEquals("DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data)", api.credits.value.timetables.line())
+        val named = """"timetables":[{"name":"SNCF","licence":"ODbL","url":"https://example.org"},{"licence":"?"}],"sharing":[{"name":"Vélib","licence":"ODbL"}]"""
+        http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"credits":{$named,"page":"/api/transit/v1/credits"}}""") }
+        http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[],"credits":{$named,"page":"//elsewhere.example"}}""") }
+        api.departures(at)
+        assertEquals(TransitCredits(listOf(Credit("SNCF", "ODbL")), listOf(Credit("Vélib", "ODbL")), "/api/transit/v1/credits"), api.credits.value)
+        // only a page of the server itself is linked
+        api.directRentals(at, at)
+        assertEquals(TransitCredits(listOf(Credit("SNCF", "ODbL")), listOf(Credit("Vélib", "ODbL"))), api.credits.value)
+        // another server, that doesn't name them yet
+        http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[]}""") }
+        api.planOnce(TransitQuery(at, at))
+        assertEquals(TRANSIT_CREDITS, api.credits.value)
+    }
+
+    @Test
+    fun `credits this app can't read don't cost the plan`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val plan = fixture("transit/plan-koeln-duesseldorf.json")
+        suspend fun creditsWith(sent: String): TransitCredits {
+            http.on("/api/transit/v6/plan") { ok(plan.replaceFirst("{", """{"credits":$sent,""")) }
+            assertEquals(3, api.planOnce(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199))).itineraries.size)
+            return api.credits.value
+        }
+        for (sent in listOf("null", "[]", "7", """{"timetables":["SNCF"]}""", """{"timetables":{"name":"SNCF"}}""", """{"timetables":[null,{"name":{"a":1}},{"name":" "}]}""")) {
+            assertEquals(sent, TRANSIT_CREDITS, creditsWith(sent))
+        }
+        // the name counts, whatever became of the licence; without vehicles' feeds the app's own
+        val named = creditsWith("""{"timetables":[{"name":"SNCF","licence":{"name":"ODbL"}}],"page":7}""")
+        assertEquals(TransitCredits(listOf(Credit("SNCF", "")), TRANSIT_CREDITS.sharing), named)
+        assertEquals("SNCF", named.timetables.line())
+    }
+
+    @Test
     fun `an answer of the 400s is no connection, a rate limit and anything else a failure to try again`() = runTest {
         val http = FakeHttp()
         val api = TransitApi(http) { "en" }
@@ -564,13 +603,6 @@ class TransitTest {
         assertEquals(CallTime(ms("2026-11-20T18:20:00Z"), null, false), trip.calls.last().arrival)
         assertNull(api.trip(row.copy(stationId = "other-station")))
         assertNull(api.trip(row.copy(scheduled = row.expected)))
-    }
-
-    @Test
-    fun `the timetables' publishers are named while they fit into a line`() {
-        assertEquals("A (CC0) · B (CC BY 4.0)", timetableCredits(listOf("A" to "CC0", "B" to "CC BY 4.0")))
-        // (then the line has only the link to the page that names them)
-        assertNull(timetableCredits(emptyList()))
     }
 
     @Test

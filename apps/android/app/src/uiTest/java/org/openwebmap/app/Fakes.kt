@@ -170,7 +170,11 @@ class FakeHttp(private val context: Context) : Http {
             // where Tours to a goal start: two stops an hour and a half's hike from it
             path == "/api/transit/v1/tour-starts" ->
                 """{"stops":[{"id":"a","name":"Köln West","lat":50.94,"lon":6.93,"timeS":5400},{"id":"b","name":"Köln Süd","lat":50.92,"lon":6.94,"timeS":6000}],"carParks":[]}"""
-            path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json")
+            // the server names a publisher the app wasn't built with, and its page with all of them
+            path == "/api/transit/v6/stoptimes" -> fixture("transit-stoptimes.json").replaceFirst(
+                "{",
+                """{"credits":{"timetables":[{"name":"DELFI e.V.","licence":"CC BY 4.0"},{"name":"SNCF","licence":"ODbL"}],"sharing":[],"page":"/api/transit/v1/credits"},""",
+            )
             // A short test run for the board's first S 12, with a call on each side of Köln Hbf.
             path == "/api/transit/v6/trip" && query.toMap()["tripId"] == "20261120_18:29_de_3485715792" ->
                 """{"legs":[{"tripId":"20261120_18:29_de_3485715792",
