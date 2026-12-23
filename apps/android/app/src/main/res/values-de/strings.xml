@@ -22,7 +22,7 @@
         <item>Niederlande – NDW</item>
         <item>Luxemburg – CITA</item>
         <item>Flandern – Verkeerscentrum, Meten-in-Vlaanderen und GIPOD</item>
-        <item>Frankreich – Bison Futé, Bordeaux Métropole und Rennes Métropole</item>
+        <item>Frankreich – Bison Futé, Bordeaux Métropole, Rennes Métropole und Eurométropole de Strasbourg</item>
         <item>Finnland – Fintraffic</item>
         <item>Litauen – Via Lietuva</item>
         <item>Island – Vegagerðin</item>
@@ -1092,7 +1092,7 @@
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelPrices">Spritpreise</string>
     <string name="fuelMaxPrices">Höchstpreise</string>
-    <string name="fuelMaxNote">%1$s: amtliche Höchstpreise ab %2$s. Tankstellen dürfen weniger verlangen.</string>
+    <string name="fuelMaxNote">%1$s: amtliche Höchstpreise ab %2$s – Tankstellen dürfen weniger verlangen.</string>
     <string name="fuelMaxBadge">%1$s Höchstpreis %2$s</string>
     <string name="fuelExample">Beispieldaten, keine echten Preise</string>
     <string name="fuelReportedFor">Gemeldet für %1$s</string>

@@ -371,4 +371,146 @@ describe("transit-prepare-feed.py", () => {
     run(zip, "--drop-agency", "Flixbus GmbH", "--first-day", "2026-12-10", "--days", "10");
     expect(out("trips.txt")).toContain("r2,now,t2");
   });
+
+  it("imports only the named operators of a collection", () => {
+    const zip = feed({
+      ...FILES,
+      "agency.txt":
+        "agency_id,agency_name,agency_url,agency_timezone\n" +
+        "A,A,https://a,Europe/Berlin\nB,B,https://b,Europe/Berlin\nC,C,https://c,Europe/Berlin\n",
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        "r1,A,1,,3\nr2,B,2,,3\nr3,C,3,,3\nr4,,4,,3\n",
+      "calendar.txt":
+        "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+        "now,1,1,1,1,1,1,1,20261201,20270301\n",
+      "calendar_dates.txt": "service_id,date,exception_type\n",
+      "trips.txt": "route_id,service_id,trip_id\nr1,now,t1\nr2,now,t2\nr3,now,t3\nr4,now,t4\n",
+      "stop_times.txt":
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+        "t1,08:00:00,08:00:00,a1,1\nt2,08:00:00,08:00:00,b1,1\nt3,08:00:00,08:00:00,c1,1\n",
+      "stops.txt":
+        "stop_id,stop_name,stop_lat,stop_lon,parent_station\n" +
+        'a,A,50,7,\na1,"A, 1",50,7,a\nb1,B,50,7,\nc1,C,50,7,\n',
+      "transfers.txt":
+        "from_stop_id,to_stop_id,transfer_type,min_transfer_time\na1,c1,2,60\na1,b1,2,60\n",
+    });
+    const window = ["--first-day", "2026-12-10", "--days", "10"];
+    const log = run(zip, "--only-agency", "A", "--only-agency", "C", ...window);
+    expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\nr3,now,t3\n");
+    expect(log).not.toContain("no agency");
+    // and only their stops, with the stations
+    expect(out("stops.txt")).toBe(
+      'stop_id,stop_name,stop_lat,stop_lon,parent_station\na,A,50,7,\na1,"A, 1",50,7,a\nc1,C,50,7,\n',
+    );
+    expect(out("transfers.txt")).toBe(
+      "from_stop_id,to_stop_id,transfer_type,min_transfer_time\na1,c1,2,60\n",
+    );
+    // one has another name now: the rest still comes, and the log says so
+    expect(run(zip, "--only-agency", "A", "--only-agency", "D", ...window)).toContain(
+      "no agency is named D",
+    );
+    expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\n");
+    // none is there: a broken feed, not an empty one
+    expect(() =>
+      execFileSync("python3", ["-I", SCRIPT, zip, join(dir, "o2"), "--only-agency", "D"], {
+        stdio: "pipe",
+      }),
+    ).toThrow();
+  });
+
+  it("classes all the plain rail of an operator with only such trains", () => {
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_long_name,route_type\n" +
+        'r1,A,"Paris, Lyon",2\nr2,A,Bus,3\nr3,A,Sleeper,105\n',
+    });
+    run(zip, "--rail-class", "101");
+    expect(out("routes.txt")).toBe(
+      "route_id,agency_id,route_long_name,route_type\n" +
+        'r1,A,"Paris, Lyon",101\nr2,A,Bus,3\nr3,A,Sleeper,105\n',
+    );
+  });
+
+  it("names the trains it classes, and nothing else", () => {
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        "r1,A,NLAMA -> FRPNO,Amsterdam -> Paris,2\nr2,A,Bus 1,,3\nr3,A,NJ,,105\n",
+    });
+    run(zip, "--rail-class", "101", "--rail-name", "Eurostar");
+    expect(out("routes.txt")).toBe(
+      "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        "r1,A,Eurostar,Amsterdam -> Paris,101\nr2,A,Bus 1,,3\nr3,A,NJ,,105\n",
+    );
+  });
+
+  it("classes SNCF's trains by the product in their stop ids", () => {
+    const products = {
+      t1: "Train TER",
+      t2: "Train TER",
+      t3: "Car TER", // a coach on the line of a regional train
+      t4: "TGV INOUI",
+      t5: "OUIGO",
+      t6: "INTERCITES",
+      t7: "INTERCITES de nuit", // on the line of the day train
+      t8: "INTERCITES",
+      t9: "TramTrain",
+      t10: "Car TER", // its line is a bus line already
+      t11: "Produit nouveau",
+    };
+    const line = {
+      ...{ t1: "K", t2: "K", t3: "K", t4: "G", t5: "O", t6: "I", t7: "I", t8: "I" },
+      ...{ t9: "T", t10: "B", t11: "N" },
+    };
+    const zip = feed({
+      ...FILES,
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        "G,A,612B,,2\nO,A,333B,,2\nI,A,555B,,2\nT,A,T3,,0\nB,A,C1,,3\nN,A,X,,2\n" +
+        "S,A,short\nK,A,K200,,2", // a row that isn't whole, and no line break at the end
+      "trips.txt":
+        "route_id,service_id,trip_id,trip_headsign\n" +
+        Object.entries(line)
+          .map(([t, r]) => `${r},now,${t},"x, y"\n`)
+          .join(""),
+      "stop_times.txt":
+        "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+        Object.entries(products)
+          .map(([t, p]) => `${t},08:00:00,08:00:00,StopPoint:OCE${p}-87686006,0\n`)
+          .join(""),
+    });
+    expect(run(zip, "--rail-class", "sncf", "--first-day", "2026-12-10", "--days", "10")).toContain(
+      "taken as regional: Produit nouveau",
+    );
+    expect(out("routes.txt")).toBe(
+      "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        "G,A,612B,,101\nO,A,333B,,101\nI,A,555B,,102\nI:105,A,555B,,105\n" +
+        "T,A,T3,,0\nB,A,C1,,3\nN,A,X,,2\nS,A,short\nK,A,K200,,2\nK:3,A,K200,,3\n",
+    );
+    const trips = out("trips.txt");
+    expect(trips).toContain('K:3,now,t3,"x, y"\n');
+    expect(trips).toContain('I:105,now,t7,"x, y"\n');
+    expect(trips.trim().split("\n")).toHaveLength(12);
+    expect(trips.match(/^(K|I),/gm)).toHaveLength(4);
+    // without the days too
+    rmSync(join(dir, "out"), { recursive: true });
+    run(zip, "--rail-class", "sncf");
+    expect(out("trips.txt")).toBe(trips);
+  });
+
+  it.each([
+    ["SNCF's headsigns are train numbers: the column gets that name", "sncf", "23376", true],
+    ["one says where the train goes: the column stays", "sncf", "Paris Est", false],
+    ["another publisher's numbers can be anything: they stay", "101", "23376", false],
+  ])("%s", (_, railClass, headsign, renamed) => {
+    const trips = `route_id,service_id,trip_id,trip_headsign\nr1,now,t1,105241\nr2,now,t3,${headsign}\n`;
+    const log = run(feed({ ...FILES, "trips.txt": trips }), "--rail-class", railClass);
+    expect(out("trips.txt")).toBe(
+      renamed ? trips.replace("trip_headsign", "trip_short_name") : trips,
+    );
+    expect(log.includes("trip_headsign stays")).toBe(railClass === "sncf" && !renamed);
+  });
 });

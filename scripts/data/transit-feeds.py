@@ -24,6 +24,13 @@ The list is transit-feeds.jsonl, one feed per line:
     required      the import doesn't run without it, and is reported as failed once its
                   last confirmed copy is older than max_age_days
     drop_agencies operators left out of the import: another feed has them
+    only_agencies the only operators imported: a region's collection for the networks without a
+                  feed of their own. A network it names otherwise one day is missing then
+    rail_class    what its plain rail (route_type 2, regional for MOTIS) is instead: a GTFS
+                  route_type for all of it ("101": high-speed), or "sncf": by the product in
+                  SNCF's stop ids (transit-prepare-feed.py, 3.)
+    rail_name     the line name of the trains rail_class classes, where the file has none that
+                  people know
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
     rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
                   and its page if that isn't licence_at. Without it they aren't used
@@ -149,7 +156,8 @@ def hosts():
 
 
 def shell():
-    """Lines for transit-feeds.sh: "feed id|url|licence|credit" and "rt id|url|gap"."""
+    """Lines for transit-feeds.sh: "feed id|url|licence|credit", "rt id|url|gap" and
+    "prepare id|option|value" (of transit-prepare-feed.py)."""
     known = hosts()
     feeds = active()
     for f in feeds:
@@ -160,7 +168,13 @@ def shell():
             print("rt", f"{f['id']}|{url}|{gap}")
     for f in feeds:
         for name in f.get("drop_agencies", []):
-            print("drop", f"{f['id']}|{name}")
+            print("prepare", f"{f['id']}|--drop-agency|{name}")
+        for name in f.get("only_agencies", []):
+            print("prepare", f"{f['id']}|--only-agency|{name}")
+        if f.get("rail_class"):
+            print("prepare", f"{f['id']}|--rail-class|{f['rail_class']}")
+        if f.get("rail_name"):
+            print("prepare", f"{f['id']}|--rail-name|{f['rail_name']}")
 
 
 def publishers():
@@ -220,7 +234,7 @@ def server(url):
     """The server a feed is downloaded from (for the limit per server)."""
     if url.startswith("data.public.lu:"):
         return "data.public.lu"
-    return urllib.parse.urlparse(re.sub(r"^(index|ckan):", "", url)).netloc
+    return urllib.parse.urlparse(re.sub(r"^(index|ckan|saved):", "", url)).netloc
 
 
 def resolve(url):
@@ -231,6 +245,9 @@ def resolve(url):
     ckan:https://PORTAL#DATASET         the newest zip of a dataset on a CKAN portal
     index:https://…/{year}/{month}/#RE  the last name matching RE in a web server's directory of
                                         this month, else of the month before
+    saved:https://…/api/datasets/DATASET#ID  the last copy France's access point saved of its
+                                        resource ID (it looks for a new file four times a day):
+                                        for a publisher whose server doesn't answer GitHub's
     """
     # (the timetable year changes at midnight in Switzerland)
     now = today() if os.environ.get("OWM_TODAY") else (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)).date()
@@ -240,6 +257,10 @@ def resolve(url):
         elif url.startswith("ckan:"):
             base, dataset = url[5:].split("#", 1)
             files = json.loads(get(f"{base}/api/3/action/package_show?id={dataset}"))["result"]["resources"]
+        elif url.startswith("saved:"):
+            dataset, rid = url[6:].split("#", 1)
+            copies = [c["payload"] for c in json.loads(get(dataset))["history"] if str(c["resource_id"]) == rid]
+            return max(copies, key=lambda p: p["download_datetime"])["permanent_url"]
         elif url.startswith("index:"):
             base, name = url[6:].split("#", 1)
             for day in (now, now.replace(day=1) - dt.timedelta(days=1)):
