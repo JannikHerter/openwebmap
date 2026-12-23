@@ -13,6 +13,7 @@ import type {
 } from "./motis.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
+import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import type { Costing, Valhalla } from "./valhalla.ts";
 
 /** How the walks to, from and between stops are made: on foot, or step-free. */
@@ -503,7 +504,25 @@ export async function plan(
   let res: MotisPlan;
   // MOTIS doesn't look for public transport when the fastest direct trip takes ≤ 5 min
   if (fromOffsets.length && toOffsets.length && fast.all > 300) {
+    // with the walks between stops of the import (transfers.ts). Not in a wheelchair: they are
+    // ways on foot, with whatever steps there are
+    query.set("useRoutedTransfers", String(!wheelchair));
     res = await deps.motis.plan(query, fromOffsets, toOffsets, signal);
+    if (!wheelchair) {
+      query.set("useRoutedTransfers", "false");
+      try {
+        res.itineraries = await withoutPointlessWalks(res.itineraries, query, window?.time, (q) =>
+          deps.motis.plan(q, fromOffsets, toOffsets, signal),
+        );
+      } catch (e) {
+        // (the trips are right, some may walk more than they need to)
+        if (signal?.aborted) throw e;
+        console.error(
+          `${new Date().toISOString()} plan without walks between stops failed:`,
+          e instanceof Error ? e.message : e,
+        );
+      }
+    }
   } else {
     // no stop in reach on one side (MOTIS would find nothing either), or right next door
     res = {
@@ -515,7 +534,8 @@ export async function plan(
   }
   const kept = withoutPointlessDrives(res.itineraries.filter((it) => !slowerThanDirect(it, fast)));
   const filled = await Promise.all(kept.map((it) => fillLegs(it, startSides, destSides)));
-  if (!wheelchair) return { ...res, direct, itineraries: filled };
+  if (!wheelchair)
+    return { ...res, direct, itineraries: await fillTransfers(deps.valhalla, filled, signal) };
   return { ...res, direct, itineraries: await withoutSteps(deps.valhalla, filled, signal, window) };
 }
 

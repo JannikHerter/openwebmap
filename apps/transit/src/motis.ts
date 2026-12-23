@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
-import { get as httpGet } from "node:http";
-import { get as httpsGet } from "node:https";
+import { get as httpGet, request as httpRequest } from "node:http";
+import { get as httpsGet, request as httpsRequest } from "node:https";
 import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
 
@@ -319,15 +319,32 @@ export class Motis {
     toOffsets: PlanOffset[],
     signal?: AbortSignal,
   ): Promise<MotisPlan> {
-    const res = await this.fetch(`${this.base}/api/v6/plan?${query}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ fromOffsets, toOffsets }),
-      // MOTIS itself stops at routing_max_timeout_seconds (20 s)
-      signal: withTimeout(signal, 30_000),
+    const url = `${this.base}/api/v6/plan?${query}`;
+    const request = url.startsWith("https:") ? httpsRequest : httpRequest;
+    // not with fetch: a plan can be large enough for the failed assertion too (getItems)
+    const [status, text] = await new Promise<[number, string]>((resolve, reject) => {
+      const req = request(
+        url,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          // MOTIS itself stops at routing_max_timeout_seconds (20 s)
+          signal: withTimeout(signal, 30_000),
+        },
+        (res) => {
+          let text = "";
+          res.setEncoding("utf8");
+          res.on("error", reject);
+          res.on("data", (c: string) => {
+            text += c;
+          });
+          res.on("end", () => resolve([res.statusCode ?? 0, text]));
+        },
+      );
+      req.on("error", reject);
+      req.end(JSON.stringify({ fromOffsets, toOffsets }));
     });
-    const text = await res.text();
-    if (!res.ok) throw new MotisError(res.status, text);
+    if (status < 200 || status > 299) throw new MotisError(status, text);
     return JSON.parse(text) as MotisPlan;
   }
 }

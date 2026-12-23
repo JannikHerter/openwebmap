@@ -13,6 +13,8 @@
 #   scripts/data/import-transit.sh build    only build into data/transit/build
 #   scripts/data/import-transit.sh swap     only swap a finished build in (checked with a
 #                                           plan, put back if that fails: swap-staged.sh)
+#   scripts/data/import-transit.sh walks    only ask Valhalla for the walks between stops the
+#                                           last import lacked, for the next one
 #   scripts/data/import-transit.sh osr      only MOTIS' street graph (TRANSIT_STREET_GRAPH=1)
 #
 # Resumable: MOTIS remembers which import steps are done (hashes of their inputs in
@@ -35,13 +37,17 @@
 #   TRANSIT_DAYS        days of timetable to import, from today (default 60)
 #   TRANSIT_FEED_WINDOW=0  import every trip of the feeds, also those that run on none of
 #                       these days (default: left out before the import, see prepare_feed)
+#   TRANSIT_WALKS_URL   the Valhalla that knows the walks between stops (default
+#                       http://localhost:8002; empty: don't ask)
+#   TRANSIT_WALKS_MINUTES  how long to ask it at most (default 20)
 #   TRANSIT_IMPORT_CONTAINER  the import container's name (default owm-transit-import)
 #   TRANSIT_STREET_GRAPH=1  MOTIS with its own street graph and GBFS (the setup before
 #                       apps/transit; ~5.5 GB more RAM for the motis service: 7 GB limit;
 #                       stop the transit service then, gbfs-feeds.json is written empty)
 #   MOTIS_IMAGE         MOTIS image: the shell variable, else MOTIS_IMAGE= in infra/.env (what
 #                       compose uses for the motis service), else the upstream release
-#                       (patched build: build-transit-motis.sh)
+#                       (patched build: build-transit-motis.sh; only that one adds walks
+#                       between stops)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -69,6 +75,10 @@ if [[ "${TRANSIT_RT_RELAY:-1}" == 0 || $STREET_GRAPH == 1 ]]; then RT_RELAY=0; f
 # the datasets the last write_config named (write_rt_feeds relays realtime only for those)
 CONFIG_DATASETS=()
 RT_RELAY_URL="${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
+# the walks between stops that are known, and the pairs the last import lacked
+# (transit-walks.py, docs/data-sources/transit.md#walks-between-stops)
+WALKS="$T/walks.txt"
+WALKS_WANTED="$T/build/walks-wanted.txt"
 what="${1:-all}"
 
 mkdir -p "$T/build" "$T/feeds" "$DATA/logs"
@@ -464,6 +474,7 @@ run_import() { # config file name (in data/transit/build), extra args...
   start=$(date +%s)
   # shellcheck disable=SC2086 # (options, split on purpose)
   docker run -d --name "$IMPORT_NAME" $limit --label "org.openwebmap.transit-import=$T" -u "$(id -u):$(id -g)" \
+    -e NIGIRI_WALKS=/transit/walks.txt -e NIGIRI_WALKS_WANTED=/transit/build/walks-wanted.txt \
     -v "$T:/transit" "${osm_mount[@]}" -w /transit/build \
     "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null ||
     { echo "the import container didn't start" >&2; exit 1; }
@@ -522,12 +533,15 @@ build() {
   # refresh imports again instead of skipping
   local feeds_used failed id new tries=0
   python3 -I "$ROOT/scripts/data/transit-feeds.py" required || exit 1
+  # (MOTIS doesn't count this file among the timetable's inputs)
+  touch -a "$WALKS"
+  if [[ $WALKS -nt $T/build/data/meta/tt.json ]]; then rm -f "$T/build/data/meta/tt.json"; fi
   while true; do
     feeds_used="$(cd "$T/feeds" && stat -c '%n %s %Y' -- *.gtfs.zip 2>/dev/null || true)"
     prepare_feeds
     write_config "$T/build/config.yml" 1
     grep -E '^    [a-z0-9-]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
-    rm -f "$T/build/data/logs/tt.txt"
+    rm -f "$T/build/data/logs/tt.txt" "$WALKS_WANTED"
     if run_import config.yml; then break; fi
     if disk_full "$T/build"; then no_room "the import"; fi
     [[ $KILLED == 0 ]] || { echo "the import was killed (out of memory? limit $MEM)" >&2; exit 1; }
@@ -588,6 +602,18 @@ build() {
   date -Is >"$T/build/data/.import-done"
 }
 
+# Asks for the walks the last import lacked. The next import adds them: a day later is soon
+# enough for a new stop, and Valhalla isn't needed for an import. Never fails: an import
+# without some walks is still a good one.
+walks() {
+  local url="${TRANSIT_WALKS_URL-http://localhost:8002}"
+  # (MOTIS without our patch lists none, nor does an import that had nothing to do)
+  [[ -n $url && -s $WALKS_WANTED ]] || return 0
+  echo "==> Walks between stops, for the next import"
+  python3 -I "$ROOT/scripts/data/transit-walks.py" "$WALKS" "$WALKS_WANTED" --url "$url" \
+    --minutes "${TRANSIT_WALKS_MINUTES:-20}" || echo "    failed: the walks stay as they are" >&2
+}
+
 swap() {
   [[ -f "$T/build/data/.import-done" ]] || { echo "no finished build in $T/build/data" >&2; exit 1; }
   echo "==> Swapping the new transit data in (data/transit/live)"
@@ -609,10 +635,12 @@ case "$what" in
   osr) build_osr ;;
   build) build ;;
   swap) swap ;;
+  walks) walks ;;
   # (not `build && swap`: errexit is off on the left of &&, a failed import would go on)
   all)
     build
     swap
+    walks
     ;;
   *) echo "unknown target: $what" >&2; exit 1 ;;
 esac

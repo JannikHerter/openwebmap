@@ -153,6 +153,7 @@ legal notices link to the page too.
   tolerance) for 51 before and 42 after. EFA changes buses within 1 min there too:
   that would have found a few more, but without delays for German buses (Realtime, below)
   the app couldn't say when such a change is missed.
+  [Walks between stops](#walks-between-stops) have since brought the 42 down to 35.
 - **Realtime:** DELFI's official GTFS-RT is only on [Mobilithek](https://mobilithek.info)
   (free registration, contract). We use the public mirror
   `stc.traines.eu/mirror/german-delfi-gtfs-rt/latest.original.gtfs-sa.pbf` that Transitous also
@@ -358,9 +359,11 @@ registers.
    false`, no `osm:` (see [Streets](#streets)).
 3. **Sharing feeds:** `gbfs-feeds.json` (from `TRANSIT_GBFS_FEEDS`) for the transit service.
 4. **Swap:** reflink-copy to `data/transit/live` and restart `motis` and `transit`.
+5. **Walks between stops** this import lacked, from Valhalla, for the next one
+   ([Walks between stops](#walks-between-stops)).
 
 Where it runs: daily on GitHub Actions (`.github/workflows/transit-import.yml`), which uploads
-the result to the box (`upload-transit.sh`); the box checks it and does step 4
+the result to the box (`upload-transit.sh`) and then does step 5; the box checks it and does step 4
 (`TRANSIT_REFRESH=upload`). Or on the box itself, the fallback
 (`refresh-transit.sh`, [hosting.md#updating-data](../hosting.md#updating-data)).
 
@@ -654,7 +657,8 @@ reclaim any of it. Everything else is `mmap`ed page cache. No newer release chan
 **Patched image.** `scripts/data/build-transit-motis.sh` builds
 `localhost/openwebmap-motis:2.11.4-mmap` with the patches in `scripts/data/transit-motis/` (and
 an upstream PR draft there): both files are mapped copy-on-write instead. The build checks
-afterwards that the memory patches and the [ticketing fix](#import) are still applied.
+afterwards that the memory patches, the [ticketing fix](#import) and the
+[walks between stops](#walks-between-stops) are still applied.
 The [optional builds and measurements](../../scripts/data/transit-motis/README.md#optional-builds-for-comparison)
 cover a more compact GTFS import and smaller per-query buffers. Both are off for the
 daily import and the server. Mixed requests can still lose journeys at the usual timeout.
@@ -841,6 +845,82 @@ deleted on 2026-12-18). Only `apps/transit/scripts/walkcmp.ts` is left (MOTIS wi
 `TRANSIT_STREET_GRAPH=1` ([Import](#import)) into a `data/transit` of its own:
 `import-transit.sh` always writes into `data/transit` (in a worktree, a link to the main
 checkout's), and its default target swaps the result into the running stack.
+
+## Walks between stops
+
+Two lines often don't meet at one stop: people walk a few minutes from one to the other.
+MOTIS links stops at most 100 m apart as the crow flies (`link_stop_distance`) and those the
+feed links in `transfers.txt`. In Heidelberg, line 37 stops at "Neuenheim, Hirschgasse", and the
+S-Bahn across the Neckar at "Heidelberg, Altstadt": 286 m straight across the water, 8 minutes
+over the bridge. No feed says so. With a larger `link_stop_distance` MOTIS would send people through
+the river, and it would treat stops that far apart as one.
+
+So the import adds walks with their time over real streets, from Valhalla:
+
+1. Our MOTIS (`nigiri.walks.patch`) looks, at the end of an import, for stops that aren't linked
+   yet and where a walk of at most **7 minutes** is the best way to change: from stop A, B must be the
+   nearest stop of some line and direction, and the other way round. That leaves few pairs in a
+   city, where nearly every line has a stop closer by.
+2. It takes the walks' times from `data/transit/walks.txt`, plus a minute to spare, but never less
+   than either stop's own time to change. Pairs it has no time for go to
+   `data/transit/build/walks-wanted.txt`.
+3. After the import `transit-walks.py` asks Valhalla for those pairs, for the **next** import
+   (a new stop gets its walks a day later). So an import needs no Valhalla. Pairs without a way
+   are remembered as such. After 90 days a walk is asked for again.
+
+The walks are in nigiri's second set of footpaths, the foot profile. The transit service asks for it
+with `useRoutedTransfers=true`. Without our patch, or without any known walks, that set is
+empty and MOTIS uses the default one: plans are as before. So the order of updating the image, the
+timetable and the service doesn't matter. Hikes and Tours by public transport still use the
+default set, and so do wheelchair plans: nobody checked these walks for steps.
+
+MOTIS compares trips by departure, arrival and changes, not by how far one walks. So a trip that
+walks 20 more minutes to leave 3 minutes later would replace the comfortable one. When a trip
+has a walk of 6 minutes or more to another stop, the service asks MOTIS a second time without our
+walks, only for the time around that trip (`withoutPointlessWalks` in `apps/transit/src/transfers.ts`).
+A trip that was pushed out comes back when it saves more minutes on foot than it loses (a change
+counts as 5). The one with the walk goes when it saves more than twice as many.
+The way on the map and its length come from Valhalla when the plan is made.
+
+**What it brings** (Baden-Württemberg, 2027-01-11, door to door, against EFA-BW as under
+[DE](#delfi-de)):
+
+| | before | with walks |
+|---|---|---|
+| EFA's connections missed, the 88 trips the feature was built with (348 connections) | 42 | 35 |
+| the same for 40 new random trips (186 connections) | 15 | 15 |
+| earlier suggestions that got worse (of 1,560) | | 0 |
+| trips that arrive ≥ 5 min earlier at some time, leaving within 4 hours (of 128) | | 19 |
+
+So it helps some trips a lot (mostly by 20 min or more) and most not at all: the 40 new
+trips show that the first row is no promise. Of the 35 still missed, 14 change between
+stops more than 100 m apart that the rules above don't link. Walks of up to 10 minutes would
+find one of the 35, with more long walks in the results.
+
+**What it costs** (DE + NL + LU + CH):
+
+| | before | with walks |
+|---|---|---|
+| `tt.bin` | 1,535 MB | 1,586 MB (350,000 walks) |
+| import | ~1 min | + 3 s, same peak memory |
+| MOTIS' heap at a 2 GB limit | 440–452 MB | 428 MB |
+| plan, rural trips, mean / p50 / p95 | 294 / 214 / 810 ms | 370 / 278 / 886 ms |
+| plan, city trips, mean / p95 (only 10 trips) | 523 / 1,748 ms | 594 / 2,198 ms |
+
+Nearly all of the extra time is the second search, in 9 of 31 rural plans. The first one
+takes about 4 ms longer.
+
+The first import wants ~550,000 pairs, ~100,000 requests. The daily run asks our server
+for 15 minutes, two at a time, so it takes about four days until all walks are there. A local
+import asks the local Valhalla for up to 20 minutes (`TRANSIT_WALKS_URL`,
+`TRANSIT_WALKS_MINUTES`; the whole list took 11 minutes here). `import-transit.sh walks` only asks.
+
+Check the import on a tiny feed, offline (a known walk is used, an unknown pair is asked
+for, a pair without a way isn't linked):
+
+```bash
+MOTIS_IMAGE=localhost/openwebmap-motis:2.11.4-mmap python3 -I scripts/ci/smoke-transit-walks.py
+```
 
 ## Local and regional transport only
 
@@ -1216,12 +1296,11 @@ Without upkeep the prices stop showing on their own (see "Dates"), they don't tu
   straight lines between their stops. MOTIS could compute missing shapes from OSM
   (`timetable.route_shapes`), at the cost of a much longer import.
 - **Belgium:** see "Not included".
-- **Walks between two stops while changing** only up to 100 m as the crow flies
-  (`link_stop_distance`), or where the feed lists them. EFA-BW also walks farther, on the
-  street network. A longer `link_stop_distance` would find more (300 m: 12 of the 42
-  connections still missed in the comparison under [DE](#delfi-de)), but MOTIS would
-  send people straight across rivers and railways and treat stops that far apart as one. It
-  needs walks from Valhalla.
+- **Walks between two stops while changing** take at most 7 minutes, where the feed doesn't
+  list a longer one ([Walks between stops](#walks-between-stops)). Stops at most 100 m apart are
+  still linked as the crow flies (`link_stop_distance`), whatever is between them: in
+  Baden-Württemberg 542 of 57,724 such pairs are more than 400 s apart by street. Wheelchair
+  plans, hikes and Tours only have these and the feeds' links.
 - **Via points** are ignored for public transport (start → destination only).
 - **Step-free:** only the walks to and from the stops (see Streets); transfers, stations and
   vehicles are not checked.

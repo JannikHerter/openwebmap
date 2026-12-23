@@ -8,6 +8,22 @@ This only changes the importer. Rebuild older `-mmap` images used for imports. O
 MOTIS pins a nigiri with that fix, drop this patch from the build and keep the
 [offline regression check](../../../docs/data-sources/transit.md#import).
 
+## Walks between stops
+
+`nigiri.walks.patch` is ours (`src/loader/add_walks.cc`), for the import only. At the end of an
+import it copies the default footpaths to nigiri's foot profile (`useRoutedTransfers=true` in
+MOTIS' API, otherwise empty here) and adds walks between stops that nothing links yet, with the
+times in the file `NIGIRI_WALKS`. It lists the pairs it lacks in `NIGIRI_WALKS_WANTED`.
+`import-transit.sh` sets both, `transit-walks.py` asks Valhalla for the list. How it picks the
+pairs, and what it brings and costs:
+[Walks between stops](../../../docs/data-sources/transit.md#walks-between-stops).
+
+The default profile and the timetable's format stay as they are: any 2.11.4 server reads the
+result. Without the patch or its variables an import has no such walks, and MOTIS falls back
+to the default profile. MOTIS can compute routed transfers itself (`osr_footpath`), but only
+with its own street graph, which we don't have (ADR 0012).
+`scripts/ci/smoke-transit-walks.py` checks it on a tiny feed.
+
 ## Memory patches
 
 MOTIS 2.11.4 (the latest release, and `master` as of 2026-11-18) reads its two biggest files
@@ -41,9 +57,8 @@ pages that were never touched show the new file contents). That rule already app
 every other MOTIS file (they're all `mmap`ed). `import-transit.sh` writes into
 `data/transit/build` and swaps in a copy, so the files the server maps are never touched.
 
-When an upstream release includes the memory and ticketing fixes, switch the import
-workflow and server back to the upstream image and remove the image cache, this directory and
-`build-transit-motis.sh`.
+When an upstream release includes the memory and ticketing fixes, the server can go back to the
+upstream image. The import needs its own image as long as it has `nigiri.walks.patch`.
 
 ## Optional builds for comparison
 
