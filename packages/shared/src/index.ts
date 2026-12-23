@@ -34,7 +34,12 @@ export type SourceId =
   | "cita-flow"
   | "dgt"
   | "bison-fute"
-  | "bison-fute-flow";
+  | "bison-fute-flow"
+  | "digitraffic"
+  | "digitraffic-tms"
+  | "eismoinfo"
+  | "eismoinfo-flow"
+  | "vegagerdin";
 
 export type TrafficEventKind =
   | "closure"

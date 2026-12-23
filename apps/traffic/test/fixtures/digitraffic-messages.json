@@ -1,0 +1,245 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [22.720628, 60.723778],
+            [22.720629, 60.72372],
+            [22.720612, 60.723631],
+            [22.720598, 60.723589],
+            [22.720501, 60.723379],
+            [22.720374, 60.723196],
+            [22.72026, 60.723053],
+            [22.720138, 60.7229],
+            [22.720002, 60.722736],
+            [22.719995, 60.722728]
+          ]
+        ]
+      },
+      "properties": {
+        "situationId": "GUID50473659",
+        "situationType": "TRAFFIC_ANNOUNCEMENT",
+        "trafficAnnouncementType": "GENERAL",
+        "version": 1,
+        "releaseTime": "2026-11-16T06:03:43.782Z",
+        "versionTime": "2026-11-16T06:03:43.692Z",
+        "announcements": [
+          {
+            "title": "Tie 2250, Pöytyä. Liikennetiedote. ",
+            "location": {
+              "countryCode": 6,
+              "locationTableNumber": 17,
+              "locationTableVersion": "1.11.45",
+              "description": "Tie 2250 välillä Tarvasjoki - Pöytyä, Pöytyä.\nTarkempi paikka: Paikasta Karhunoja, vaikutusalue 100 m, suuntaan Karhunojantie. Karhunojan silta."
+            },
+            "locationDetails": {
+              "roadAddressLocation": {
+                "primaryPoint": {
+                  "municipality": "Pöytyä",
+                  "province": "Varsinais-Suomi",
+                  "country": "Suomi",
+                  "roadAddress": {
+                    "road": 2250,
+                    "roadSection": 12,
+                    "distance": 2431
+                  },
+                  "alertCLocation": {
+                    "locationCode": 42333,
+                    "name": "Karhunoja",
+                    "distance": 0
+                  }
+                },
+                "secondaryPoint": {
+                  "municipality": "Pöytyä",
+                  "province": "Varsinais-Suomi",
+                  "country": "Suomi",
+                  "roadAddress": {
+                    "road": 2250,
+                    "roadSection": 12,
+                    "distance": 2307
+                  },
+                  "alertCLocation": {
+                    "locationCode": 42332,
+                    "name": "Karhunojantie",
+                    "distance": 2306
+                  }
+                },
+                "direction": "BOTH"
+              }
+            },
+            "locationOpenLr": {
+              "binary": "CxAoKysubhtwBv95/rUbPbE=",
+              "secondaryBinary": "CxAn7Cst0xt9BgCHAUsbcLEB"
+            },
+            "features": [
+              {
+                "name": "Tie on suljettu liikenteeltä"
+              },
+              {
+                "name": "Tapahtumapaikalla on käytössä kiertotie"
+              },
+              {
+                "name": "Kiertotien kuvaus",
+                "description": "Kiertotie teiden VT 9 ja MT 2254 kautta"
+              }
+            ],
+            "roadWorkPhases": [],
+            "comment": "Siltatyö\nSilta on suljettu liikenteeltä 16.11.-31.12.\n",
+            "timeAndDuration": {
+              "startTime": "2026-11-16T06:01:00Z",
+              "endTime": "2026-12-30T22:00:00Z"
+            }
+          }
+        ],
+        "dataUpdatedTime": "2026-11-16T06:04:11Z"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [25.801805, 60.952797]
+      },
+      "properties": {
+        "situationId": "GUID50475131",
+        "situationType": "TRAFFIC_ANNOUNCEMENT",
+        "trafficAnnouncementType": "ACCIDENT_REPORT",
+        "version": 1,
+        "releaseTime": "2026-12-23T10:35:58.992Z",
+        "versionTime": "2026-12-23T10:35:58.921Z",
+        "announcements": [
+          {
+            "title": "Tie 12, Lahti. Liikennetiedote onnettomuudesta. ",
+            "location": {
+              "countryCode": 6,
+              "locationTableNumber": 17,
+              "locationTableVersion": "1.11.45",
+              "description": "Tie 12 välillä Lahti - Kouvola, Lahti.\nTarkempi paikka: Paikasta Joutjärven liittymä 4,9 km, suuntaan Villähteen liittymä."
+            },
+            "locationDetails": {
+              "roadAddressLocation": {
+                "primaryPoint": {
+                  "municipality": "Lahti",
+                  "province": "Päijät-Häme",
+                  "country": "Suomi",
+                  "roadAddress": {
+                    "road": 12,
+                    "roadSection": 224,
+                    "distance": 5437
+                  },
+                  "alertCLocation": {
+                    "locationCode": 2053,
+                    "name": "Joutjärven liittymä",
+                    "distance": 4947
+                  }
+                },
+                "secondaryPoint": {
+                  "municipality": "Lahti",
+                  "province": "Päijät-Häme",
+                  "country": "Suomi",
+                  "roadAddress": {
+                    "road": 12,
+                    "roadSection": 224,
+                    "distance": 5437
+                  },
+                  "alertCLocation": {
+                    "locationCode": 37874,
+                    "name": "Villähteen liittymä",
+                    "distance": 2031
+                  }
+                },
+                "direction": "UNKNOWN"
+              }
+            },
+            "locationOpenLr": {
+              "binary": "IxJZFCtYHw=="
+            },
+            "features": [
+              {
+                "name": "Onnettomuus"
+              },
+              {
+                "name": "Onnettomuuspaikan pelastus- ja raivaustyöt käynnissä"
+              },
+              {
+                "name": "Tie on suljettu liikenteeltä"
+              },
+              {
+                "name": "Tapahtumapaikalla on käytössä kiertotie"
+              }
+            ],
+            "roadWorkPhases": [],
+            "timeAndDuration": {
+              "startTime": "2026-12-23T10:33:00Z"
+            }
+          }
+        ],
+        "dataUpdatedTime": "2026-12-23T10:36:21Z"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [28.385379, 61.604221]
+      },
+      "properties": {
+        "situationId": "GUID50475132",
+        "situationType": "TRAFFIC_ANNOUNCEMENT",
+        "trafficAnnouncementType": "GENERAL",
+        "version": 1,
+        "releaseTime": "2026-12-23T10:47:09.629Z",
+        "versionTime": "2026-12-23T10:47:09.527Z",
+        "announcements": [
+          {
+            "title": "Tie 15176, eli Kietäväläntie, Puumala. Liikennetiedote. ",
+            "location": {
+              "countryCode": 6,
+              "locationTableNumber": 17,
+              "locationTableVersion": "1.11.45",
+              "description": "Tie 15176, eli Kietäväläntie, Puumala.\nTarkempi paikka: Kietävälän lossi."
+            },
+            "locationDetails": {
+              "roadAddressLocation": {
+                "primaryPoint": {
+                  "municipality": "Puumala",
+                  "province": "Etelä-Savo",
+                  "country": "Suomi",
+                  "roadAddress": {
+                    "road": 15176,
+                    "roadSection": 3,
+                    "distance": 0
+                  },
+                  "roadName": "Kietäväläntie",
+                  "alertCLocation": {
+                    "locationCode": 28421,
+                    "name": "Kietävälän lossi",
+                    "distance": 0
+                  }
+                },
+                "direction": "UNKNOWN"
+              }
+            },
+            "locationOpenLr": {
+              "binary": "IxQvZyvOtQ=="
+            },
+            "features": [
+              {
+                "name": "Lauttaliikenne keskeytetään huoltotyön ajaksi"
+              }
+            ],
+            "roadWorkPhases": [],
+            "timeAndDuration": {
+              "startTime": "2026-12-23T10:46:00Z"
+            }
+          }
+        ],
+        "dataUpdatedTime": "2026-12-23T10:47:31Z"
+      }
+    }
+  ]
+}

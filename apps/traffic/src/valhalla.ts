@@ -87,14 +87,31 @@ export interface LocatedEdge {
   bridge: boolean;
   names: string[];
   roadClass?: string;
+  /** Where the edge heads at the point, in degrees clockwise from north. */
+  heading?: number;
+  /** "road", "ramp", "turn_channel" … */
+  use?: string;
+  lengthM?: number;
+  /** Speed Valhalla assumes for the edge, without live traffic. */
+  speedKph?: number;
+  speedLimitKph?: number;
+  /** The road's line, in the OSM way's direction (see `forward`; encoded polyline, 6 digits). */
+  polyline?: string;
 }
 
 interface LocateEdge {
   edge_id?: { value?: number };
   distance?: number;
   percent_along?: number;
-  edge?: { forward?: boolean; bridge?: boolean; classification?: { classification?: string } };
-  edge_info?: { way_id?: number; names?: string[] };
+  heading?: number;
+  edge?: {
+    forward?: boolean;
+    bridge?: boolean;
+    classification?: { classification?: string; use?: string };
+    geo_attributes?: { length?: number };
+    speeds?: { default?: number };
+  };
+  edge_info?: { way_id?: number; names?: string[]; shape?: string; speed_limit?: number | string };
 }
 
 const EDGE_ATTRIBUTES = [
@@ -233,6 +250,7 @@ export class ValhallaClient {
       const id = e.edge_id?.value;
       if (typeof id !== "number" || typeof e.distance !== "number") continue;
       const roadClass = e.edge?.classification?.classification;
+      const limit = e.edge_info?.speed_limit;
       edges.push({
         id,
         wayId: e.edge_info?.way_id ?? 0,
@@ -242,6 +260,12 @@ export class ValhallaClient {
         bridge: e.edge?.bridge === true,
         names: e.edge_info?.names ?? [],
         ...(roadClass ? { roadClass } : {}),
+        ...(e.heading !== undefined ? { heading: e.heading } : {}),
+        ...(e.edge?.classification?.use ? { use: e.edge.classification.use } : {}),
+        ...(e.edge?.geo_attributes?.length ? { lengthM: e.edge.geo_attributes.length } : {}),
+        ...(e.edge?.speeds?.default ? { speedKph: e.edge.speeds.default } : {}),
+        ...(typeof limit === "number" && limit > 0 ? { speedLimitKph: limit } : {}),
+        ...(e.edge_info?.shape ? { polyline: e.edge_info.shape } : {}),
       });
     }
     return edges.sort((a, b) => a.distanceM - b.distanceM);
