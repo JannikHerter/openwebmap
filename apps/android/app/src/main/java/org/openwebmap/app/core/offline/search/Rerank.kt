@@ -25,10 +25,11 @@ class View(
     val local: String? = null,
 )
 
-class RerankQuery(raw: String) {
-    val norm: String = normPhrase(raw)
-    val multiTerm: Boolean = raw.contains(',')
-    val full: Boolean = raw.endsWith(' ')
+class RerankQuery private constructor(val norm: String, val multiTerm: Boolean, val full: Boolean) {
+    constructor(raw: String) : this(normPhrase(raw), raw.contains(','), raw.endsWith(' '))
+
+    /** The same query in other words (folded). */
+    fun with(norm: String) = RerankQuery(norm, multiTerm, full)
 }
 
 private fun len(s: String): Double = s.codePointCount(0, s.length).toDouble()

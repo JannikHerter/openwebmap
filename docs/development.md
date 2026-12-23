@@ -568,6 +568,21 @@ country and category and inspect any losses. Keep the four-country suite above
 for its other categories, including reverse lookup. Keep queries and reports
 local because they include addresses and coordinates.
 
+A new country's addresses are a row in `apps/geocoder/src/countries.json` (each field is explained
+in `countries.rs`): postcode patterns, the languages spoken there beside German, Dutch, English
+and French, the order of an address, abbreviations and street words. The order also goes into
+`packages/shared/src/addresses.ts` and Android's `core/text/AddressOrder.kt` when it isn't
+"street number, postcode city" (a test compares the web's with the table). Rewrite the vectors the
+Android port is checked with (`GEOCODER_WRITE_VECTORS=1 cargo test`), then ask for real
+addresses of the country's dump, typed the ways people there write them:
+
+```bash
+node apps/geocoder/eval/gen-europe.ts --dumps data/photon --files czech-republic,portugal \
+  --out data/geocoder-eval/europe.jsonl
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/europe.jsonl \
+  --engine old=http://localhost:2322 --engine new=http://localhost:2325 --by-country --by-variant
+```
+
 Weights can be tried without rebuilding: `GEOCODER_WEIGHTS="text_idf=0.6,fuzzy=0.5"` in the
 container's environment (names in `apps/geocoder/src/search.rs`, `Weights`).
 

@@ -208,6 +208,9 @@ app and the places service.
 
 ### 5. Postcodes and search languages — wrong for CZ, SK, PL, SE, PT, UK; M
 
+**Done** (2026-12-23, [European addresses](2026-12-european-addresses.md)): one table,
+`apps/geocoder/src/countries.json`, a row per country. The rest of this section is how it was.
+
 - `apps/geocoder/src/search.rs:224` `is_postcode_word`: 4 or 5 digits, or Dutch 4 digits +
   2 letters (Android port: `core/offline/search/OfflineSearch.kt:171`). AT, CH, DK (4), FR
   (5) fit. `110 00` (CZ, SK), `114 55` (SE), `00-950` (PL), `1000-001` (PT), `SW1A 1AA` (UK)
@@ -236,6 +239,8 @@ Fix: country-aware postcode patterns (the index knows each document's country), 
 time and memory first; time-dependent A* over 500 km is the bidirectional one already).
 
 ### 7. Address format "street number, postcode city" — wrong for FR, LU, UK; S–M
+
+**Done** (2026-12-23): `packages/shared/src/addresses.ts` and Android `core/text/AddressOrder.kt`.
 
 `apps/web/src/search/photon.ts:72` and Android `core/api/Geocoder.kt:72` write
 `<street> <number>, <postcode> <city>`. France and Luxembourg write the number first
@@ -353,6 +358,9 @@ optional (an old copy is fine, a missing optional one is a warning). The CI runn
 is also the ceiling for the import (finding 14).
 
 ### 18. Eval query sets are four countries — missing, S–M
+
+**Done** for addresses, postcodes and names (2026-12-23): `apps/geocoder/eval/gen-europe.ts`
+works for every country with a dump.
 
 `apps/geocoder/eval/gen.ts:47` `FILES`, `:149` `LANGS`, `:518` `MAIN_LANG`, `:527`
 `CITIES`, `eval/common.ts` `COUNTRIES`. AGENTS.md requires every category to stay at least

@@ -560,7 +560,11 @@ pub fn house_cell_term(x: u32, y: u32) -> String {
 #[derive(Serialize, Deserialize, Default, Debug)]
 pub struct Meta {
     pub version: u32,
+    /// languages every place has names in
     pub languages: Vec<String>,
+    /// more languages, of towns, regions, countries and well-known places
+    #[serde(default)]
+    pub place_languages: Vec<String>,
     /// country code → names
     pub countries: BTreeMap<String, Names>,
     /// DocRec.country → country code
