@@ -89,9 +89,10 @@ time only.
   degrees and minutes). Committed:
   it changes rarely, and the service needs no second site at runtime. The list has no box:
   the service answers within the region's (`apps/places/src/region.ts`, 1.5° around it
-  included), so a new country needs nothing here. Germany, Austria, Switzerland, Luxembourg
-  and the Netherlands have a station within 40 km everywhere, Spain for 39 % of its land,
-  Romania 27 %, Bulgaria 16 % (0.3° grid, 2026-12-23): a place farther than 40 km from every
+  included), so a new country needs nothing here. Germany, Austria, Switzerland and
+  Luxembourg have a station within 40 km everywhere, the Netherlands and Belgium but for small
+  parts (1 % and 4 % of their land), Spain for 39 % of its land, Romania 27 %, Bulgaria 16 %
+  (grids of 0.1° and 0.3°, 2026-12-23): a place farther than 40 km from every
   station gets [MET Norway's forecast](#forecast-far-from-every-station-met-norway).
 - **How we use it:** `GET /api/places/v1/forecast?lon=&lat=` (`apps/places/src/weather/mosmix.ts`)
   takes the station best suited to the place (the next one if its file is missing), fetches

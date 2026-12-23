@@ -126,17 +126,15 @@ interface Cell {
 export class MetnoForecasts {
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
-  private readonly now: () => number;
   /** Least recently used first. */
   private readonly cells = new Map<string, Cell>();
   private readonly inflight = new Map<string, Promise<void>>();
   private readonly queue: PublisherQueue<string>;
   private refusedUntil = 0;
 
-  constructor(userAgent: string, fetchImpl: typeof fetch = fetch, now: () => number = Date.now) {
+  constructor(userAgent: string, fetchImpl: typeof fetch = fetch) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
-    this.now = now;
     // (its terms allow 20 a second)
     this.queue = new PublisherQueue({
       concurrency: 4,
@@ -144,14 +142,14 @@ export class MetnoForecasts {
       burst: 5,
       maxQueue: 40,
       maxWaitMs: 6_000,
-      now,
+      now: () => Date.now(),
     });
   }
 
   /** The forecast at a place; undefined when MET Norway has none or can't be asked. */
   async at(lon: number, lat: number, placeM?: number): Promise<ParsedForecast | undefined> {
     const query = metnoQuery(lon, lat, placeM);
-    if ((this.cells.get(query)?.until ?? 0) <= this.now()) {
+    if ((this.cells.get(query)?.until ?? 0) <= Date.now()) {
       let asked = this.inflight.get(query);
       if (!asked) {
         asked = this.refresh(query).finally(() => this.inflight.delete(query));
@@ -162,7 +160,7 @@ export class MetnoForecasts {
     const cell = this.cells.get(query);
     if (!cell) return undefined;
     this.keep(query, cell);
-    return cell.forecast && this.now() - cell.at < MAX_AGE_MS
+    return cell.forecast && Date.now() - cell.at < MAX_AGE_MS
       ? unpackForecast(cell.forecast)
       : undefined;
   }
@@ -177,9 +175,9 @@ export class MetnoForecasts {
   }
 
   private async refresh(query: string): Promise<void> {
-    if (this.now() < this.refusedUntil || !(await this.queue.wait(query).granted)) return;
+    if (Date.now() < this.refusedUntil || !(await this.queue.wait(query).granted)) return;
     // refused while this one waited
-    if (this.now() < this.refusedUntil) return this.queue.done(true);
+    if (Date.now() < this.refusedUntil) return this.queue.done(true);
     const old = this.cells.get(query);
     let ok = false;
     try {
@@ -187,7 +185,7 @@ export class MetnoForecasts {
       ok = true;
     } catch (err) {
       console.warn(`${new Date().toISOString()} MET Norway: ${(err as Error).message}`);
-      this.keep(query, { at: 0, ...old, until: this.now() + FAILED_TTL_MS });
+      this.keep(query, { at: 0, ...old, until: Date.now() + FAILED_TTL_MS });
     } finally {
       this.queue.done(ok);
     }
@@ -200,12 +198,12 @@ export class MetnoForecasts {
       headers,
       signal: AbortSignal.timeout(8_000),
     });
-    if (res.status === 429 || res.status === 403) this.refusedUntil = this.now() + REFUSED_MS;
+    if (res.status === 429 || res.status === 403) this.refusedUntil = Date.now() + REFUSED_MS;
     const expires = Date.parse(res.headers.get("expires") ?? "");
     // (at least ten minutes, whatever our clock says)
-    const until = Math.max(expires || 0, this.now() + 10 * 60_000);
+    const until = Math.max(expires || 0, Date.now() + 10 * 60_000);
     if (!res.ok) await res.body?.cancel();
-    if (res.status === 304 && old?.forecast) return { ...old, at: this.now(), until };
+    if (res.status === 304 && old?.forecast) return { ...old, at: Date.now(), until };
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     // its sign that this version of the API will be switched off
     if (res.status === 203) console.warn("MET Norway: Locationforecast 2.0 is deprecated");
@@ -214,7 +212,7 @@ export class MetnoForecasts {
     const lastModified = res.headers.get("last-modified");
     return {
       forecast: packForecast(forecast),
-      at: this.now(),
+      at: Date.now(),
       until,
       ...(lastModified ? { lastModified } : {}),
     };
