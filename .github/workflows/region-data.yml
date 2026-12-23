@@ -147,7 +147,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 2 # (with "routing" at most 3 of the account's 20 runners: CI needs them too)
+      max-parallel: 2 # (with "region-osm" or "routing" at most 3 of the account's 20 runners: CI needs them too)
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
     steps:
@@ -291,11 +291,12 @@ jobs:
 
   # ---- the routing graph ----
 
-  routing:
+  # all countries' extracts in one file, downloaded where Geofabrik takes connections
+  region-osm:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.parts), 'routing')
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
+    runs-on: ubuntu-26.04-arm # (as "plan")
+    timeout-minutes: 240
     env:
       LAYERS_READY: 0
     steps:
@@ -311,10 +312,36 @@ jobs:
           df -h /
       - env:
           OSM_DATE: ${{ needs.plan.outputs.osm_date }}
-          SWAP: 0
         run: |
           scripts/ci/measure.sh "routing: OSM extracts" scripts/data/download.sh osm
-          rm -rf data/osm/*-latest.osm.pbf
+      - uses: actions/upload-artifact@v7
+        with:
+          name: region-osm
+          path: |
+            data/valhalla/region.osm.pbf
+            data/valhalla/region.inputs
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+
+  routing:
+    needs: region-osm
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env:
+      LAYERS_READY: 0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - *space
+      - uses: actions/download-artifact@v8
+        with:
+          name: region-osm
+          path: data/valhalla
+      - env:
+          SWAP: 0
+        run: |
           VALHALLA_BUILD_MEMORY=14g scripts/ci/measure.sh "routing graph" scripts/data/build-routing.sh
           rm -rf data/valhalla data/valhalla-elevation data/valhalla-next/{valhalla_tiles,elevation_data}
           # what remote-build.sh leaves out too

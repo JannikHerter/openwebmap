@@ -797,7 +797,7 @@ the box starts the run and downloads the result like anybody could.
 box: region-update.sh ──start──► GitHub: region-data.yml
                                    plan ─► extracts (a job per group of countries) ─► layer-data
                                             ├─► layer: places, routes, transit, boundaries, small ─► layers
-                                            ├─► routing                      (all from one day's OSM data)
+                                            ├─► region-osm ─► routing        (all from one day's OSM data)
                                             └─► search (with the job "places")
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘
@@ -891,10 +891,10 @@ way back is `monthly-update.sh`, which needs nothing of this. To be sure, ask Gi
 support before a run for all of Europe.
 
 **Geofabrik refuses some runners.** A part of GitHub's x86 runners is on AWS (`Region: us-west-2`
-in the log's "Set up job"), and Geofabrik refuses every connection from there (6 of 6 jobs on
-2026-12-23, none on Azure). The jobs that only filter run on arm64 runners, which were all on
-Azure so far. The routing job needs an x86 one: refused, it ends within a minute and runs
-again on another.
+in the log's "Set up job"), and Geofabrik refuses every connection from there (9 of 9 jobs on
+2026-12-23, none on Azure). So everything that asks Geofabrik (`plan`, `extracts`,
+`region-osm`) runs on arm64 runners, which were all on Azure so far. If that changes, such a
+job ends within a minute, and `region-update.sh` starts it again, twice at most.
 
 ##### Disk during an update
 
