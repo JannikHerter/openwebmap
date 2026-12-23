@@ -819,6 +819,19 @@
       {
         "country": null,
         "same": {},
+        "seps": "  //, ",
+        "words": [
+          "mariahilferstrasse",
+          "12",
+          "3",
+          "5",
+          "1060",
+          "wien"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
         "seps": "   , ",
         "words": [
           "mariahilfer",
@@ -1420,6 +1433,254 @@
       }
     ],
     "seps": "     ,- "
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "ul. Kutina 21/9, Hruštín",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "21/9",
+        [
+          "ul",
+          "kutina",
+          "hrustin"
+        ]
+      ],
+      [
+        2,
+        "21-9",
+        [
+          "ul",
+          "kutina",
+          "hrustin"
+        ]
+      ],
+      [
+        2,
+        "21",
+        [
+          "ul",
+          "kutina",
+          "hrustin"
+        ]
+      ],
+      [
+        2,
+        "21",
+        [
+          "ul",
+          "kutina",
+          "9",
+          "hrustin"
+        ]
+      ],
+      [
+        3,
+        "9",
+        [
+          "ul",
+          "kutina",
+          "21",
+          "hrustin"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   /,",
+        "words": [
+          "ul",
+          "kutina",
+          "21",
+          "9",
+          "hrustin"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  /,",
+        "words": [
+          "kutina",
+          "21",
+          "9",
+          "hrustin"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   ,",
+        "words": [
+          "ul",
+          "kutina",
+          "21",
+          "hrustin"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ,",
+        "words": [
+          "kutina",
+          "21",
+          "hrustin"
+        ]
+      }
+    ],
+    "seps": "   /,"
+  },
+  {
+    "countries": "cz sk pl hu ro bg gr",
+    "in": "ul. Polna 35/1 m. 2",
+    "postcodes": [],
+    "readings": [
+      [
+        2,
+        "35/1",
+        [
+          "ul",
+          "polna",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        2,
+        "35-1",
+        [
+          "ul",
+          "polna",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        2,
+        "35",
+        [
+          "ul",
+          "polna",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        2,
+        "35",
+        [
+          "ul",
+          "polna",
+          "1",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        3,
+        "1m",
+        [
+          "ul",
+          "polna",
+          "35",
+          "2"
+        ]
+      ],
+      [
+        3,
+        "1",
+        [
+          "ul",
+          "polna",
+          "35",
+          "m",
+          "2"
+        ]
+      ],
+      [
+        5,
+        "2",
+        [
+          "ul",
+          "polna",
+          "35",
+          "1",
+          "m"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   /",
+        "words": [
+          "ul",
+          "polna",
+          "35",
+          "1"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  /",
+        "words": [
+          "polna",
+          "35",
+          "1"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "ul": [
+            "ulitsa",
+            "ulice",
+            "ulica"
+          ]
+        },
+        "seps": "   ",
+        "words": [
+          "ul",
+          "polna",
+          "35"
+        ]
+      },
+      {
+        "country": null,
+        "same": {},
+        "seps": "  ",
+        "words": [
+          "polna",
+          "35"
+        ]
+      }
+    ],
+    "seps": "   /  "
   },
   {
     "countries": "cz sk pl hu ro bg gr",

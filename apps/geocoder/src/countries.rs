@@ -289,7 +289,6 @@ impl Rules {
     }
 
     fn rewrites_in(&self, typed: &Words, q: &Words, country: Option<String>, out: &mut Vec<Rewrite>) {
-        let plain = self.without_extras(q);
         let same = |w: &Words| -> Vec<(String, Vec<String>)> {
             let mut out: Vec<(String, Vec<String>)> = Vec::new();
             for x in &w.words {
@@ -306,27 +305,32 @@ impl Rules {
                 out.push(r);
             }
         };
-        add(plain.clone());
-        let mut short = Words::default();
-        for (w, s) in plain.words.iter().zip(&plain.seps).filter(|(w, _)| !self.omit.contains(*w)) {
-            short.push(w.clone(), *s);
-        }
-        if short.words.iter().any(|w| w.chars().count() > 1 && w.chars().all(char::is_alphabetic)) {
-            add(short);
-        }
-        let mut glued = Words::default();
-        for (i, (w, s)) in plain.words.iter().zip(&plain.seps).enumerate() {
-            let before = i > 0 && plain.words[i - 1].chars().all(char::is_alphabetic);
-            match glued.words.last_mut() {
-                Some(last) if before && *s == ' ' && self.glued.contains(w) => last.push_str(w),
-                _ => glued.push(w.clone(), *s),
+        // "ul. Kutina 21/9": a house of that number before number 21, flat 9
+        for slash in [true, false] {
+            let plain = self.without_extras(q, slash);
+            add(plain.clone());
+            let mut short = Words::default();
+            for (w, s) in plain.words.iter().zip(&plain.seps).filter(|(w, _)| !self.omit.contains(*w)) {
+                short.push(w.clone(), *s);
             }
+            if short.words.iter().any(|w| w.chars().count() > 1 && w.chars().all(char::is_alphabetic)) {
+                add(short);
+            }
+            let mut glued = Words::default();
+            for (i, (w, s)) in plain.words.iter().zip(&plain.seps).enumerate() {
+                let before = i > 0 && plain.words[i - 1].chars().all(char::is_alphabetic);
+                match glued.words.last_mut() {
+                    Some(last) if before && *s == ' ' && self.glued.contains(w) => last.push_str(w),
+                    _ => glued.push(w.clone(), *s),
+                }
+            }
+            add(glued);
         }
-        add(glued);
     }
 
-    /// Without what an address says besides street, house number, postcode and town.
-    fn without_extras(&self, q: &Words) -> Words {
+    /// Without what an address says besides street, house number, postcode and town; with
+    /// `slash`, "12/3" stays the house's number.
+    fn without_extras(&self, q: &Words, slash: bool) -> Words {
         // abbreviations split at a dot, dash or slash in one: "P.za", "b-dul", "s/n"
         let mut w = Words::default();
         for (x, s) in q.words.iter().zip(&q.seps) {
@@ -361,6 +365,8 @@ impl Rules {
                 i += 1;
             } else if NUMBER_WORDS.contains(&x) && i > 0 && (number_next || next.is_some_and(|n| self.is_block(n))) {
                 keep[i] = false;
+            } else if slash && next.is_some_and(is_hn_word) && w.seps[i + 1] == '/' {
+                // (what is behind the number's second half)
             } else if is_hn_word(x) && i > 0 && !flat {
                 // the floor and door behind it: "12, 2. tv", "1, 3º B", "5 m. 3"
                 let end = (i + 1..w.words.len())

@@ -205,31 +205,37 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
     }
 
     private fun rewritesIn(typed: QueryWords, q: QueryWords, country: String?, out: ArrayList<Rewrite>) {
-        val plain = withoutExtras(q)
         fun add(w: QueryWords) {
             val others = LinkedHashMap<String, List<String>>()
             for (x in w.words) same[x]?.let { others.putIfAbsent(x, it) }
             val new = w.words != typed.words || others.isNotEmpty()
             if (new && out.none { it.query.words == w.words && it.country == country }) out += Rewrite(w, others, country)
         }
-        add(plain)
-        val short = plain.filter { plain.words[it] !in omit }
-        if (short.words.any { it.codePointCount(0, it.length) > 1 && isLetters(it) }) add(short)
-        val words = ArrayList<String>()
-        val seps = ArrayList<Char>()
-        for ((i, w) in plain.words.withIndex()) {
-            if (i > 0 && isLetters(plain.words[i - 1]) && plain.seps[i] == ' ' && w in glued) {
-                words[words.size - 1] += w
-            } else {
-                words += w
-                seps += plain.seps[i]
+        // "ul. Kutina 21/9": a house of that number before number 21, flat 9
+        for (slash in listOf(true, false)) {
+            val plain = withoutExtras(q, slash)
+            add(plain)
+            val short = plain.filter { plain.words[it] !in omit }
+            if (short.words.any { it.codePointCount(0, it.length) > 1 && isLetters(it) }) add(short)
+            val words = ArrayList<String>()
+            val seps = ArrayList<Char>()
+            for ((i, w) in plain.words.withIndex()) {
+                if (i > 0 && isLetters(plain.words[i - 1]) && plain.seps[i] == ' ' && w in glued) {
+                    words[words.size - 1] += w
+                } else {
+                    words += w
+                    seps += plain.seps[i]
+                }
             }
+            add(QueryWords(words, seps))
         }
-        add(QueryWords(words, seps))
     }
 
-    /** Without what an address says besides street, house number, postcode and town. */
-    private fun withoutExtras(q: QueryWords): QueryWords {
+    /**
+     * Without what an address says besides street, house number, postcode and town; with
+     * [slash], "12/3" stays the house's number.
+     */
+    private fun withoutExtras(q: QueryWords, slash: Boolean): QueryWords {
         // abbreviations split at a dot, dash or slash in one: "P.za", "b-dul", "s/n"
         val words = ArrayList<String>()
         val seps = ArrayList<Char>()
@@ -263,6 +269,8 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
                 i++
             } else if (x in NUMBER_WORDS && i > 0 && (numberNext || (next != null && isBlock(next)))) {
                 keep[i] = false
+            } else if (slash && next != null && isHnWord(next) && seps[i + 1] == '/') {
+                // (what is behind the number's second half)
             } else if (isHnWord(x) && i > 0 && !flat) {
                 // the floor and door behind it: "12, 2. tv", "1, 3º B", "5 m. 3"
                 val end = (i + 1 until words.size).firstOrNull { j ->

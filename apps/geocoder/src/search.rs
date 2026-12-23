@@ -2719,7 +2719,7 @@ mod address_vectors {
             "cz sk pl hu ro bg gr",
             &[
                 "Vinohradská 1234/12, 110 00 Praha 1", "ulice Vinohradská 12, 11000 Praha", "Hlavná č. 12, 811 01 Bratislava",
-                "Lhota č.ev. 681", "Masarykova 5 602 00 Brno", "ul. Długa 5 m. 3, 31-000 Kraków", "Fő u. 84/B, 1011 Budapest", "Str. Lungă nr. 12, ap. 5, Brașov",
+                "Lhota č.ev. 681", "Masarykova 5 602 00 Brno", "ul. Długa 5 m. 3, 31-000 Kraków", "ul. Kutina 21/9, Hruštín", "ul. Polna 35/1 m. 2", "Fő u. 84/B, 1011 Budapest", "Str. Lungă nr. 12, ap. 5, Brașov",
                 "Младост бл. 62, София", "ул. Витоша 10, 1000 София", "Ερμού 10, 104 31 Αθήνα", "b-dul Unirii 3",
             ],
         ),
