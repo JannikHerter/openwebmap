@@ -63,12 +63,9 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   await expect(search).toHaveValue("Amsterdam");
 });
 
-test("the first map still draws when the browser ends its startup worker", async ({
-  page,
-  devBuild,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "only phones load the first map in a worker");
+test("the first map still draws when the browser ends its startup worker", {
+  tag: "@phone",
+}, async ({ page, devBuild }) => {
   // iOS ends the workers of hidden pages without any event: do it on the first range
   await page.addInitScript(() => {
     const Original = Worker;
@@ -285,12 +282,10 @@ test("a tap on the map opens what is drawn there: a café, an office, a house, o
   await expect(pin).toContainText("Near Kettenacker Straße 34", { timeout: 15_000 });
 });
 
-test("mobile: the place sheet lets the map finish zooming to the search result", async ({
-  page,
-  isMobile,
-  devBuild,
-}) => {
-  test.skip(!isMobile || !devBuild, "needs a phone and the dev build's map");
+test("mobile: the place sheet lets the map finish zooming to the search result", {
+  tag: "@phone",
+}, async ({ page, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
   // Start far away. The sheet grows while the pin is still well outside the view.
   await page.goto("/#map=12/52.52/13.405");
   // Without a sheet the map's attribution could cover the traffic button: a real tap at its
@@ -319,12 +314,9 @@ test("mobile: the place sheet lets the map finish zooming to the search result",
     .toBe(true);
 });
 
-test("mobile: a long route and the traffic toggle stay above the bottom sheet", async ({
-  page,
-  isMobile,
-  devBuild,
-}) => {
-  test.skip(!isMobile, "mobile layout only");
+test("mobile: a long route and the traffic toggle stay above the bottom sheet", {
+  tag: "@phone",
+}, async ({ page, devBuild }) => {
   // the map starts in Berlin: the markers are only on the screen once it has fitted the route
   await page.goto(
     "/?dir=9.4370,54.7836;9.1750,47.6600&names=Flensburg|Konstanz&mode=auto#map=12/52.52/13.405",
@@ -363,8 +355,9 @@ test("mobile: a long route and the traffic toggle stay above the bottom sheet", 
   await toggle.click({ timeout: 5_000 });
 });
 
-test("mobile: search results cover the sheet below them (settings)", async ({ page, isMobile }) => {
-  test.skip(!isMobile, "mobile layout only");
+test("mobile: search results cover the sheet below them (settings)", { tag: "@phone" }, async ({
+  page,
+}) => {
   await page.route("**/api/search/api?*", (route) =>
     route.fulfill({
       json: {

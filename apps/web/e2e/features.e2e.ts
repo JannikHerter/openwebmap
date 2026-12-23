@@ -4,11 +4,9 @@ import { expect, jumpTo, type Locator, mapIdle, type Page, test } from "./fixtur
 const COLOGNE_DUESSELDORF =
   "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
 
-test("short landscape screens keep both turns, speed and position in view", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "small screens");
+test("short landscape screens keep both turns, speed and position in view", {
+  tag: "@phone",
+}, async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
   // with both warnings, the traffic and the street photos: the least room
   await page.route(/\/api\/traffic\/v1\/(events\?|flow\/)/, (route) =>
@@ -148,11 +146,9 @@ test("the settings' long buttons fit a narrow panel", { tag: "@desktop" }, async
   await fits(page.locator(".settings-panel"));
 });
 
-test("mobile: the nearby filters stay under the finger as results arrive", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "bottom sheet on phones only");
+test("mobile: the nearby filters stay under the finger as results arrive", {
+  tag: "@phone",
+}, async ({ page }) => {
   // the sheet used to grow with the results, moving a filter away in the middle of a tap
   let release = () => {};
   const wait = new Promise<void>((resolve) => {
@@ -634,11 +630,9 @@ async function swipe(page: Page, x: number, fromY: number, toY: number) {
   await cdp.detach();
 }
 
-test("mobile: the place card's handle swipes the sheet down and up again", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "bottom sheet on phones only");
+test("mobile: the place card's handle swipes the sheet down and up again", {
+  tag: "@phone",
+}, async ({ page }) => {
   // Late place details (e.g. air quality) can move the handle between boundingBox and touchStart.
   await page.route("**/api/places/v1/**", (route) => route.abort());
   await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");

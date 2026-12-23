@@ -166,8 +166,8 @@ then every thread pays for reruns and a fix of its own.
   runner, on every run) needs a sentence in the PR on what only a browser can show: layout,
   what the map draws or a real tap hits, a worker, the service worker, the production build, or a
   service of ours that no other e2e test asks. Add it to a journey that opens that view already
-  if there is one, and tag it `@desktop` unless the phone's layout is the point
-  (docs/development.md#web-tests).
+  if there is one, and tag it `@desktop` unless the phone's layout is the point (`@phone` when
+  it is only that; docs/development.md#web-tests).
 - The web's test files share worker processes, each with a fresh page, modules, React and globals
   (`apps/web/scripts/vitest-setup.ts`). An app test starts with `// @vitest-environment page`. If one
   fails only in a full run, compare with `--isolate` (docs/development.md#web-tests).
@@ -186,7 +186,9 @@ then every thread pays for reruns and a fix of its own.
   the fixture waits until the dev build's lazily loaded code is there (#189).
 - Web e2e tests don't draw the map: they ask MapLibre (`queryRenderedFeatures`). Tag one that
   looks at its pixels (a screenshot, `toDataURL`) `@draws`, and let it check them
-  (docs/development.md#the-map-in-the-e2e-tests).
+  (docs/development.md#the-map-in-the-e2e-tests). Don't return the map from `page.evaluate`
+  (`() => map.stop()` does): Playwright would serialize all of it
+  (docs/development.md#what-makes-an-e2e-test-expensive).
 - Android UI tests go into `AppFlowTest`, which runs on the JVM at a phone's and a tablet's
   width (a third of a second per test). Only what needs the drawn map, a real keyboard or
   Android itself goes into `AppDeviceTest` on the emulator, where a test costs 6 to 10 s
