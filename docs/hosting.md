@@ -1404,13 +1404,13 @@ from a home machine shrinks by ~10 GB (for all of Europe it would be most of the
   in a `node:24-bookworm-slim` container with a low CPU weight: the box has no Node.
   `TILES_REGION` (an outline file) is not sent along: use `TILES_ON=build` with it.
 - **The basemap made smaller:** `convert-tiles.sh` and the rules (`apps/tiles/keep.json`) go along
-  too and leave out of the new basemap what no app reads ([map-style.md](map-style.md#slim-tiles)),
-  after the shields are built. It runs in the `tiles` image of the version in the box's
+  too and leave out of the new basemap what no app reads ([map-style.md](map-style.md#slim-tiles))
+  while it is downloaded. It runs in the `tiles` image of the version in the box's
   `infra/.env` (else `TILES_IMAGE`), with a low CPU weight and 1 GB at most. The job stops before
-  the download if there is no such image: deploy first, or `SLIM_BASEMAP=0`. The whole and the slim
-  basemap are there at once for a while, which the disk check counts in (~21 GB for the seven
-  countries). A run cut short goes on where it was: the whole one waits in
-  `data/tiles/.next/*.full.pmtiles`.
+  the download if there is no such image: deploy first, or `SLIM_BASEMAP=0`. The whole
+  basemap is never on the disk, only the slim one as it grows (`basemap.slim.pmtiles.part` in
+  `data/tiles/.next`). A run cut short goes on from there, with the same Protomaps build as long as
+  they have it.
 - **The terrain gets smaller there** ([coarser height steps](data-sources/terrain.md#coarser-height-steps)):
   `convert-tiles.sh` runs CI's `tiles` image of the version the box runs (`infra/.env`), with a
   low CPU weight and at most 1 GB of memory. If that version has none yet, the extract is used as
