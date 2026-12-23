@@ -24,8 +24,8 @@ import type { SourceContext, SourceSnapshot, TrafficSource } from "./types.ts";
  *   "Numància (Diagonal a Travessera de les Corts)", see `orientSections`.
  * - 41 % of the states are "no data"; 157 sections never have one.
  * - State 6, "closed", stays for weeks where nothing is closed: not used.
- * - A section can hang: one was "very dense" day and night for the whole month, while no real jam
- *   lasted longer than 12 hours (`StuckSections`).
+ * - Some sections are broken: one was "very dense" for the whole month, others change between
+ *   "no data" and a jam, at night too (`FreeSections`).
  */
 
 const STATES_URL = "https://www.bcn.cat/transit/dades/dadestrams.dat";
@@ -34,7 +34,7 @@ const SECTIONS_URL =
 /** The sections change about once a year. */
 const SECTIONS_MAX_AGE_MS = 24 * 3600_000;
 const MAX_AGE_MS = 20 * 60_000;
-const STUCK_MS = 12 * 3600_000;
+const FREE_WITHIN_MS = 24 * 3600_000;
 
 /** 1 very fluid, 2 fluid, 3 dense, 4 very dense, 5 congested (0 no data, 6 closed: not used). */
 const STATES: Record<string, HamburgClass> = {
@@ -155,28 +155,29 @@ export function parseStates(
   );
 }
 
-/** Finds the sections that have reported the same jam for longer than any real one lasts. */
-export class StuckSections {
-  private readonly since = new Map<string, { state: string; at: number }>();
+/**
+ * Which slow states to believe: those of sections that were free within the last day. A broken one
+ * never is. After a restart a jam is missing until its street has been free once.
+ */
+export class FreeSections {
+  private readonly lastFree = new Map<string, number>();
 
-  isStuck(id: string, state: string, at: number): boolean {
-    const known = this.since.get(id);
-    if (known?.state === state) return Number(state) >= 3 && at - known.at > STUCK_MS;
-    this.since.set(id, { state, at });
-    return false;
+  believes(id: string, state: string, at: number): boolean {
+    if (STATES[state] === "fliessend") this.lastFree.set(id, at);
+    return at - (this.lastFree.get(id) ?? Number.NEGATIVE_INFINITY) <= FREE_WITHIN_MS;
   }
 }
 
 export function barcelonaSegments(
   sections: ReadonlyMap<string, Section>,
   states: ReturnType<typeof parseStates>,
-  stuck: StuckSections,
+  free: FreeSections,
 ): HamburgSegment[] {
   return states.flatMap(({ id, state, at }) => {
-    const hangs = stuck.isStuck(id, state, at);
+    const believed = free.believes(id, state, at);
     const section = sections.get(id);
     const known = STATES[state];
-    if (!section || !known || hangs) return [];
+    if (!section || !known || !believed) return [];
     return {
       key: segmentKey(section.line),
       id: `barcelona-flow:${id}`,
@@ -241,7 +242,7 @@ async function fetchText(url: string, ctx: SourceContext): Promise<string> {
 export function createBarcelonaFlowSource(): TrafficSource {
   let sections: ReadonlyMap<string, Section> = new Map();
   let loadedAt = Number.NEGATIVE_INFINITY;
-  const stuck = new StuckSections();
+  const free = new FreeSections();
 
   async function loadSections(ctx: SourceContext): Promise<void> {
     if (ctx.now() - loadedAt < SECTIONS_MAX_AGE_MS) return;
@@ -275,7 +276,7 @@ export function createBarcelonaFlowSource(): TrafficSource {
       if (!states.length) throw new Error("barcelona-flow: no current states");
       const readings: EdgeReading[] = [];
       const { matchErrors, pending, ...snapshot } = await hamburgSnapshot(
-        barcelonaSegments(sections, states, stuck),
+        barcelonaSegments(sections, states, free),
         followingMatcher(ctx.matcher),
         ctx.now(),
         undefined,

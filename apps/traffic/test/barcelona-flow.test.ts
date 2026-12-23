@@ -5,12 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   barcelonaSegments,
   createBarcelonaFlowSource,
+  FreeSections,
   followingMatcher,
   follows,
   orientSections,
   parseSections,
   parseStates,
-  StuckSections,
 } from "../src/sources/barcelona-flow.ts";
 import { pollContext, stubFetch } from "./poll-context.ts";
 
@@ -62,7 +62,9 @@ describe("Barcelona's states", () => {
     const at = Date.parse(NOW);
     const all = new Map([..."0123456"].map((s) => [s, { ...section, id: s }]));
     const states = [..."0123456"].map((s) => ({ id: s, state: s, at }));
-    const segments = barcelonaSegments(all, states, new StuckSections());
+    const free = new FreeSections();
+    for (const { id } of states) free.believes(id, "1", at - HOUR);
+    const segments = barcelonaSegments(all, states, free);
     expect(segments.map((s) => [s.id.split(":")[1], s.state])).toEqual([
       ["1", "fliessend"],
       ["2", "fliessend"],
@@ -72,15 +74,17 @@ describe("Barcelona's states", () => {
     ]);
   });
 
-  it("no longer believes a jam that lasts longer than any real one", () => {
-    const stuck = new StuckSections();
-    expect(stuck.isStuck("516", "4", 0)).toBe(false);
-    expect(stuck.isStuck("516", "4", 12 * HOUR)).toBe(false);
-    expect(stuck.isStuck("516", "4", 13 * HOUR)).toBe(true);
-    expect(stuck.isStuck("516", "2", 14 * HOUR)).toBe(false);
-    // a street can be empty all night
-    expect(stuck.isStuck("516", "2", 40 * HOUR)).toBe(false);
-    expect(stuck.isStuck("516", "4", 41 * HOUR)).toBe(false);
+  it("believes a jam only where the street was free within a day", () => {
+    const free = new FreeSections();
+    // broken: always jammed, or jammed whenever there is data
+    expect(free.believes("516", "4", 0)).toBe(false);
+    expect(free.believes("230", "0", 0)).toBe(false);
+    expect(free.believes("230", "5", HOUR)).toBe(false);
+    expect(free.believes("7", "2", 0)).toBe(true);
+    expect(free.believes("7", "5", 10 * HOUR)).toBe(true);
+    expect(free.believes("7", "5", 25 * HOUR)).toBe(false);
+    expect(free.believes("7", "1", 26 * HOUR)).toBe(true);
+    expect(free.believes("7", "3", 27 * HOUR)).toBe(true);
   });
 });
 
