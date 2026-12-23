@@ -4568,6 +4568,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
     fun setRememberRecent(on: Boolean) = c.settings.update { it.copy(rememberRecent = on) }
 
+    fun setGuidanceVoice(name: String?) = c.settings.update { it.copy(guidanceVoice = name) }
     fun setNavigationNorthUp(on: Boolean) = c.settings.update { it.copy(navigationNorthUp = on) }
 
     /** Saves the server address if it is one (and says so); false for one that is not. */

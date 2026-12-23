@@ -411,6 +411,14 @@
     <string name="tryAgain">Réessayer</string>
     <string name="viaRoads">par</string>
     <string name="voiceGuidance">Guidage vocal</string>
+    <string name="guidanceVoice">Voix de guidage</string>
+    <string name="voiceAutomatic">Automatique</string>
+    <string name="voiceLanguage">Voix hors ligne en %1$s</string>
+    <string name="voiceFallback">La voix enregistrée est indisponible. La sélection est automatique.</string>
+    <string name="voiceFailed">Impossible de lire cette voix. Essayez une autre voix ou vérifiez les paramètres de synthèse vocale.</string>
+    <string name="voiceSettings">Ouvrir les paramètres système</string>
+    <string name="voiceTest">Tester la voix</string>
+    <string name="voiceSample">Au prochain carrefour, tournez à droite.</string>
     <string name="voiceFull">Instructions et alertes</string>
     <string name="voiceAlertsOnly">Alertes uniquement</string>
     <string name="voiceMuted">Son coupé</string>
@@ -894,8 +902,8 @@
     <string name="junctionsFailed">L\'itinéraire par points-nœuds n\'a pas pu être planifié pour le moment.</string>
     <string name="directionsFromHere">Itinéraire depuis ici</string>
     <string name="measureDistance">Mesurer une distance</string>
-    <string name="measureHint">Touchez la carte pour ajouter des points.</string>
-    <string name="measureMore">Touchez pour ajouter d\'autres points.</string>
+    <string name="measureHint">Faites glisser la carte pour voir la distance totale ou touchez-la pour ajouter un point.</string>
+    <string name="measureAdd">Ajouter un point</string>
     <string name="undo">Annuler</string>
     <string name="done">Terminé</string>
     <string name="reachable">Accessible en</string>

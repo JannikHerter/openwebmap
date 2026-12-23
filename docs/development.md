@@ -149,16 +149,27 @@ An emulator can take ~5 GB and a Gradle build 3.5–4 GB. On a 16 GiB machine tw
 sessions exhausted RAM and 8 GiB of zram. Gradle and Kotlin daemons can still be using
 memory after a job releases its slot.
 
-- **Checks across worktrees.** On Linux, `pnpm check` always runs lint. It reuses each
-  workspace's successful typecheck and Vitest run and the script tests when their inputs
-  match. The key covers working files (including untracked edits), dependency lockfiles,
-  shared packages, scripts, infra, Node and configuration. Update the external inputs in
-  [check.ts](../scripts/dev/check.ts) when a test starts reading another workspace's files.
-  Two processes asking for the same key share one run. A changed input during a build
-  fails that run. Re-run it on stable files. TypeScript's incremental state stays local.
-  Run `OWM_CACHE=0 pnpm check` for fresh checks. CI and `pnpm test` run independently.
-  The cache lives under the clone's common Git directory in `owm-cache/`. A cache miss
-  removes outputs in that group unused for over a week.
+- **Checks across worktrees.** On Linux, `pnpm check` always runs lint. It reuses a
+  successful typecheck or Vitest run (one per workspace, one per test file of `scripts/`)
+  as long as nothing that run looked at has changed, in any worktree. Nobody keeps a list:
+  [record-reads.c](../scripts/dev/lib/record-reads.c) has the kernel report every path the
+  run and its children ask for, and [recorded.ts](../scripts/dev/recorded.ts) keeps what was
+  there: a file's content, a folder's names, where a link leads, "nothing". So a new test, a
+  config that would take precedence or another version of a library count too. The run sees
+  only the settings named in `recorded.ts` (`OWM_*`, `NODE_*`, `TZ` …), which count as well.
+  `pnpm check` says what changed: `Running apps/places/test (apps/places/src/png.ts changed)`.
+  A recording is valid for a week.
+  - Some runs can't be recorded: they read `.git`, list `/tmp`, or talk to a server that isn't
+    theirs, or there is no `cc` or seccomp. `pnpm check` says so. Then the key of all files in
+    the folders listed in [check.ts](../scripts/dev/check.ts) counts, as for the tests that
+    are never recorded (`unrecorded` there). Only those lists need care: add what such a test
+    reads from another workspace.
+  - A file changed during a run: the pass isn't kept, or the run fails and needs a repeat on
+    stable files. Two processes asking for the same share one run.
+  - Run `OWM_CACHE=0 pnpm check` for fresh checks. CI and `pnpm test` always run everything.
+  - The cache lives under the clone's common Git directory in `owm-cache/recorded`, with at most
+    30 files per check (about 50 checks) of up to 0.1 MB. TypeScript's incremental state stays
+    local.
 - **Web servers.** Run `pnpm --filter @openwebmap/web test:e2e` directly. After it gets
   a slot, Playwright starts a server and stops it on exit. On Linux it serves a cached
   Vite bundle with the map hooks and API proxies, without Brotli or a service worker.
@@ -846,7 +857,7 @@ Three kinds, the cheapest that can show the bug:
 MapLibre, the services and the GPS replaced (`src/test/app.tsx`):
 
 ```ts
-// @vitest-environment happy-dom
+// @vitest-environment page
 const { $, asked, device } = await openApp("/?place=…", { mobile: true, routes: { "/api/places/v1/fuel": answer } });
 await click(button("Directions"));
 await waitFor(() => expect($(".route-summary")).not.toBeNull());
@@ -859,6 +870,15 @@ drive, `app.map` is the stub map: `map.data(source)`, `map.features` for what a 
 *not* happen, first wait for proof that the app got that far. `OWM_TEST_WAIT=1500` makes a wait that
 can't succeed fail sooner while you write one.
 
+**Test files share processes** (`isolate: false`): a full run costs half of one process per file.
+`apps/web/scripts/vitest-setup.ts` has each file start from scratch all the same: fresh modules, a
+page and a React of its own, and globals, prototypes, `process.env`, listeners and timers as they
+were before the first file, also after a file whose test hung or timed out. A change that can't be
+undone fails the file that made it. Only what other libraries in `node_modules` remember is shared.
+If a test fails in a full run but not alone, try `--isolate`, which gives each file a process: when
+that helps, a library keeps something (add it to `server.deps.inline` in `vite.config.ts`). The
+environment is `page`, not `happy-dom`: with that one Vitest makes a single page per worker.
+
 **When an e2e test is justified.** Say in the pull request what only a browser can show. First look
 for a journey that opens the same view and add the check there: most of a test's time is loading the
 app. Until 2026-12-22 the suite had 314 tests, 521 with the phone's copies and ~50 minutes of runners
@@ -866,15 +886,17 @@ for each run. Most checked requests and texts, and nearly all of the failures in
 slow answers of real services or a changed button name. Those tests are app tests now, and the
 suite has 52. A branch that adds to a spec that is gone: port the test to an app test when you merge main.
 
-The e2e tests run in both layouts, desktop and phone, except those tagged `@desktop`
+The e2e tests run in both layouts, desktop and phone, except those tagged `@desktop` or `@phone`
 (`test("…", { tag: "@desktop" }, async …)`). Leave a test untagged only when it is about where
-something is in both layouts; one about the phone alone starts with `test.skip(!isMobile, …)`.
+something is in both layouts. Tag one about the phone alone, don't `test.skip(!isMobile, …)` it:
+that starts a browser for the desktop layout only to skip there.
 
 The e2e tests import `test` and `expect` from `apps/web/e2e/fixtures.ts`, not from
 `@playwright/test`. After each `page.goto()`/`reload()` it waits until the dev build has
 loaded all of its lazily loaded code, so an assertion's 5 s only wait for the app, however
-busy the machine is. Wait for a condition, never for time: `mapIdle(page)` before reading or
-clicking the map, `waitForResponse`, a count of events. A failure the environment caused is
+busy the machine is. In the test bundle (the default on Linux), where a view is a file or two, it
+waits for MapLibre, and once per test process for all views, so that one that can't be loaded
+fails. Wait for a condition, never for time: `mapIdle(page)` before reading or clicking the map, `waitForResponse`, a count of events. A failure the environment caused is
 tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (only
 outside a network of its own, below), or a service's rate limit answered 429.
 
@@ -910,9 +932,42 @@ and their collisions, clicks, events and thrown errors are real.
 - **Screenshots and traces** of the other tests show an empty map. `OWM_E2E_DRAW=1` draws it in
   every test, for a look at a failure here.
 - The 360° street photos (WebGL 1) are always drawn.
+- **The map has one worker** in a test without `@draws` or `@workers`: the page sees a machine with
+  two cores (`oneMapWorker`), where the app itself takes one instead of up to four. Each worker
+  compiles MapLibre and the style again, a fifth of a test's CPU work. What a worker does is the
+  same code. A bug that needs several (one of them doesn't get a message) only shows in the
+  tests with those tags: tag a test about what is spread over the workers `@workers`.
 - Main draws no more than a pull request: with the map's canvas hidden or its layers transparent,
   the other tests passed with drawing too (2026-12-22). They would only notice a shader that
   doesn't compile, which `drawing.e2e.ts` does for each kind of layer.
+
+### What makes an e2e test expensive
+
+Loading the app once more: most of a test's CPU work is V8 compiling and MapLibre's worker
+preparing tiles. Beyond that, two mistakes that no failure shows:
+
+- **`page.evaluate(() => map.stop())` returns the map**, as most of MapLibre's methods do, and
+  Playwright serializes all of it. Two such lines cost a third of `layers.e2e.ts`. Use braces
+  (`() => { map.stop(); }`) or `jumpTo` from the fixtures.
+- **`page.route(url => …, …)` with a function** sends every request of the page through the test
+  process, each script and map tile. A string or an expression is matched before that.
+
+What this section and the one above saved, in billions (G) of user instructions of the whole
+process tree (2026-12-23, `OWM_E2E_WORKERS=1`, openwebmap.org as the gateway). They depend far
+less on the machine's load and heat than seconds do, but a page on a quiet machine draws more
+frames: compare two versions in turns.
+
+| Job | Before | After | |
+| --- | --- | --- | --- |
+| `smoke` | 240 G | 144 G | 1.7 × |
+| `routing -g "a route from a shared place"` | 72 G | 53 G | 1.4 × |
+| `features -g "short landscape screens"` | 64 G | 44 G | 1.4 × |
+| `layers` | 362 G | 178 G | 2.0 × |
+| `transit` | 73 G | 42 G | 1.8 × |
+
+Medians of five runs each. Left out: V8 without its optimizing compiler (0 to 6 % less) and
+Node's compile cache (1 G). Not tried: keeping the page from one test to the next, since tests
+could then affect each other.
 
 ### E2e and Docker
 

@@ -23,7 +23,7 @@ import {
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration, formatTime } from "../lib/format.ts";
 import { bboxOf, bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
-import { direction, speechLanguage, speechLocale, t, tSpeech } from "../lib/i18n.ts";
+import { direction, speechLanguage, t, tSpeech } from "../lib/i18n.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -62,7 +62,7 @@ import {
   shownAhead,
   worthSwitching,
 } from "./traffic.ts";
-import { useVoice, useVoiceMode, voiceModes } from "./voice.ts";
+import { speak, useVoice, useVoiceMode, voiceModes } from "./voice.ts";
 import {
   LANDMARK_FILTER,
   spokenInstruction,
@@ -136,24 +136,6 @@ function useGuidance(selected: Route | undefined): Guidance | undefined {
       selected?.passesClosure,
     ],
   );
-}
-
-/** `voice`: see `useVoice`; `null` (only online voices) means silence. */
-function speak(
-  text: string | undefined,
-  {
-    mode,
-    voice,
-  }: { mode: (typeof voiceModes)[number]["id"]; voice: SpeechSynthesisVoice | null | undefined },
-  { alert = false, interrupt = true } = {},
-) {
-  if (mode === "muted" || (mode === "alerts" && !alert)) return;
-  if (!text || voice === null || typeof speechSynthesis === "undefined") return;
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = speechLocale;
-  if (voice) utterance.voice = voice;
-  if (interrupt) speechSynthesis.cancel();
-  speechSynthesis.speak(utterance);
 }
 
 /** Something is being said right now (or the browser can't tell). */
@@ -643,7 +625,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   fixRef.current = fix;
   const [voiceMode, setVoiceMode] = useVoiceMode();
   const mode = voiceMode.id;
-  const voice = useVoice(speechLocale);
+  const { voice } = useVoice();
   // Read when speaking, including after a route lookup. A late voice or a change of
   // mode must not repeat a turn or the arrival.
   const speech = useRef({ mode, voice });
@@ -945,7 +927,8 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
 
   // voice prompts
   useEffect(() => {
-    if (!progress?.next || !route) return;
+    // Keep the first prompt available while the browser is still loading voices.
+    if (!progress?.next || !route || !voice) return;
     // Only on the route, and not while a new one is asked for (a detour may cross the old
     // route): there the progress is the nearest spot on a road the car is not on, and its
     // next turn is not one to say on this one (the same for stops and traffic).
@@ -981,7 +964,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       // into an earlier street
       speak(alert && withDistance(alert, distanceToNext, units), speech.current, { interrupt });
     }
-  }, [progress, route, fix, routeStatus, units]);
+  }, [progress, route, fix, routeStatus, voice, units]);
 
   // As on Android, warn when the only route back takes a restricted or closed road.
   useEffect(() => {
@@ -1098,9 +1081,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     );
     if (!next) return;
     // Leave room for spoken turns only in full guidance. A report that is still ahead
-    // when the driver turns sound back on can still be heard.
-    if (mode === "muted" || (mode === "full" && progress.distanceToNext < 400) || speaking())
-      return;
+    // when the driver turns sound back on, or a voice loads, can still be heard.
+    if (mode === "muted" || !voice || speaking()) return;
+    if (mode === "full" && progress.distanceToNext < 400) return;
     announced.current.add(next.event.id);
     speak(
       tSpeech("trafficAhead", {
@@ -1110,7 +1093,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       speech.current,
       { alert: true },
     );
-  }, [shown, progress, mode, routeStatus, fix?.accuracyM, formatSpokenDistance]);
+  }, [shown, progress, mode, voice, routeStatus, fix?.accuracyM, formatSpokenDistance]);
 
   // Now and then: would the router, with the traffic of now, take another way that is clearly
   // faster? Then switch to it (no tap needed while driving) and say so.
@@ -1411,9 +1394,6 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
             ) : null}
           </div>
         ) : null}
-        {voice === null && mode !== "muted" ? (
-          <div className="nav-status">{t("noLocalVoice")}</div>
-        ) : null}
         {routeStatus !== "ready" ? (
           <div className="nav-status" role="status">
             {routeStatus !== "loading"
@@ -1527,6 +1507,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           <div className="nav-then">
             {t("thenLabel")} <Icon name={maneuverIcon(progress.after.type)} size={18} />
           </div>
+        ) : null}
+        {!voice && mode !== "muted" ? (
+          <div className="nav-no-voice">{t("noLocalVoice")}</div>
         ) : null}
       </div>
 

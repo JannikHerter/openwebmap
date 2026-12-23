@@ -287,7 +287,7 @@ export function LiveViewer() {
   const marker = useRef<maplibregl.Marker | undefined>(undefined);
   const centred = useRef(false);
   /** Where the map was before it went to the shared position: back there on closing. */
-  const before = useRef<{ center: [number, number]; zoom: number } | undefined>(undefined);
+  const before = useRef<maplibregl.JumpToOptions | undefined>(undefined);
   const [following, setFollowing] = useState(true);
 
   useEffect(() => {
@@ -331,7 +331,7 @@ export function LiveViewer() {
     if (!centred.current) {
       centred.current = true;
       const c = map.getCenter();
-      before.current = { center: [c.lng, c.lat], zoom: map.getZoom() };
+      before.current = { center: [c.lng, c.lat], zoom: map.getZoom(), padding: map.getPadding() };
       map.easeTo({ center: [position.lon, position.lat], zoom: Math.max(map.getZoom(), 15) });
     } else if (following) map.easeTo({ center: [position.lon, position.lat], duration: 800 });
   }, [map, position, closed, following]);

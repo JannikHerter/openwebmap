@@ -1,14 +1,12 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
-import { expect, jumpTo, type Locator, type Page, test } from "./fixtures.ts";
+import { expect, jumpTo, type Locator, mapIdle, type Page, test } from "./fixtures.ts";
 
 const COLOGNE_DUESSELDORF =
   "/?dir=6.9603,50.9375;6.7735,51.2277&names=Cologne|Düsseldorf&mode=auto";
 
-test("short landscape screens keep both turns, speed and position in view", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "small screens");
+test("short landscape screens keep both turns, speed and position in view", {
+  tag: "@phone",
+}, async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
   // with both warnings, the traffic and the street photos: the least room
   await page.route(/\/api\/traffic\/v1\/(events\?|flow\/)/, (route) =>
@@ -148,11 +146,9 @@ test("the settings' long buttons fit a narrow panel", { tag: "@desktop" }, async
   await fits(page.locator(".settings-panel"));
 });
 
-test("mobile: the nearby filters stay under the finger as results arrive", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "bottom sheet on phones only");
+test("mobile: the nearby filters stay under the finger as results arrive", {
+  tag: "@phone",
+}, async ({ page }) => {
   // the sheet used to grow with the results, moving a filter away in the middle of a tap
   let release = () => {};
   const wait = new Promise<void>((resolve) => {
@@ -242,6 +238,70 @@ test("place card: send to phone fits the whole QR code on a short screen", {
   await expect(close).toBeInViewport({ ratio: 1 });
   await close.click();
   await expect(dialog).toBeHidden();
+});
+
+// The rest of measuring is an app test (measure.app.test.ts): here a real drag, and the target in
+// the part of the map the panels leave free.
+test("dragging the map measures to the target", async ({ page, isMobile, devBuild }) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  await page.goto("/#map=14/50.9413/6.9583");
+  await mapIdle(page);
+  const canvas = page.locator(".maplibregl-canvas");
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("no map");
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const menu = page.getByRole("button", { name: "Measure distance" });
+  const touch = isMobile ? await page.context().newCDPSession(page) : null;
+  const finger = (type: "touchStart" | "touchMove" | "touchEnd", dy = 0) =>
+    touch?.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ x, y: y + dy, id: 1 }],
+    });
+  await page.mouse.click(x, y, { button: "right" });
+  await menu.click();
+  const bar = page.getByRole("status", { name: "Measure distance" });
+  const total = bar.locator(".measure-total");
+  const add = bar.getByRole("button", { name: "Add point" });
+  await expect(total).toHaveText("0 m");
+  if (touch) {
+    // Sent together: a pause between them would be a long press.
+    await Promise.all([finger("touchStart"), finger("touchMove", -60)]);
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 60, { steps: 6 });
+  }
+  // Two readings before release, and still just the starting point.
+  await expect(page.locator(".measure-aim")).toBeVisible();
+  await expect(total).not.toHaveText("0 m");
+  const first = (await total.textContent()) ?? "";
+  if (touch) await finger("touchMove", -120);
+  else await page.mouse.move(x, y - 120, { steps: 6 });
+  await expect(total).not.toHaveText(first);
+  if (touch) {
+    await finger("touchEnd");
+    await touch.detach();
+  } else await page.mouse.up();
+  await mapIdle(page);
+  const covered = await page
+    .locator(".measure-aim circle")
+    .last()
+    .evaluate((dot) => {
+      const at = dot.getBoundingClientRect();
+      const top = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+      return top?.matches(".maplibregl-canvas") ? null : (top?.outerHTML ?? "off the screen");
+    });
+  expect(covered).toBeNull();
+  const preview = (await total.textContent()) ?? "";
+  if (!isMobile) {
+    await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    await mapIdle(page);
+    await expect(total).toHaveText(preview);
+  }
+  await add.click();
+  await expect(page.locator(".measure-aim")).toBeHidden();
+  await expect(total).toHaveText(preview);
 });
 
 test("bike route shows way types and surface with shares", { tag: "@desktop" }, async ({
@@ -451,7 +511,8 @@ test("navigation keeps a long turn in its banner and the map buttons above the t
   const trip = { summary: { length: 1.2, time: 120 }, legs: [{ shape, maneuvers }] };
   await page.route("**/api/route/route", (route) => route.fulfill({ json: { trip } }));
   // The car stays there: a simulated drive redraws the map every second, which slows the
-  // trial clicks on CI.
+  // trial clicks on CI. The page's clock stands too: guidance stops when its position gets old.
+  await page.clock.setFixedTime(new Date());
   await context.setGeolocation({ longitude: 6.958, latitude: 50.943, accuracy: 5 });
   await page.addInitScript(() => {
     localStorage.setItem("owm:map-layers", JSON.stringify({ air: true }));
@@ -570,11 +631,9 @@ async function swipe(page: Page, x: number, fromY: number, toY: number) {
   await cdp.detach();
 }
 
-test("mobile: the place card's handle swipes the sheet down and up again", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "bottom sheet on phones only");
+test("mobile: the place card's handle swipes the sheet down and up again", {
+  tag: "@phone",
+}, async ({ page }) => {
   // Late place details (e.g. air quality) can move the handle between boundingBox and touchStart.
   await page.route("**/api/places/v1/**", (route) => route.abort());
   await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");

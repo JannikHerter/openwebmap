@@ -415,6 +415,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 RouteTimeLabels(c.map, ui, area, vm.strings, vm::selectRoute)
             }
         }
+        // A tap, Add point or Undo changes the committed line. Aim again on the next gesture.
+        val measureTarget = remember(controller, ui.panel, ui.measure, windowWidthPx, windowHeightPx) { mutableStateOf<LngLat?>(null) }
+        if (ui.panel == Panel.MEASURE && !navigating) {
+            controller?.let { map -> ui.measure?.let { MeasureOverlay(map, it.last(), measureTarget) } }
+        }
         // Independent of the button column: a place sheet can leave room only for the scale.
         // Keep clear of the browsing buttons and, in navigation, the speed and recenter controls.
         val scaleBottom = maxOf(windowHeightPx - freeMap.bottom, insetBottomPx.toFloat())
@@ -554,7 +559,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     },
                 ) {
                     val needsDistance = ui.panel == Panel.SEARCH || ui.panel == Panel.PLACE || ui.panel == Panel.CATEGORY
-                    PanelContent(vm, ui, prefs, saved, if (needsDistance) fix.value else null, layout, requestLocation, steps)
+                    PanelContent(vm, ui, prefs, saved, if (needsDistance) fix.value else null, layout, requestLocation, steps, measureTarget)
                 }
             }
             // pinned under the panel's content (directions: the chosen route and "Start")

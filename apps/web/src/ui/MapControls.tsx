@@ -6,6 +6,7 @@ import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
+import { visibleCentre } from "../map/MapKeyboard.tsx";
 import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
 import { GUIDANCE_MAX_ACCURACY_M } from "../nav/gps.ts";
 import { lastPosition, notePosition } from "../search/pivot.ts";
@@ -48,7 +49,9 @@ export function MapControls({
     prepareView(map.getCenter().toArray(), map.getZoom() + step);
     // like MapLibre's own buttons: tells the user's zoom from the app's camera moves
     const by = { originalEvent: nativeEvent };
-    if (step === 1) map.zoomIn({}, by);
+    const aim = measure && visibleCentre(map);
+    if (aim) map.easeTo({ zoom: map.getZoom() + step, around: map.unproject([aim.x, aim.y]) }, by);
+    else if (step === 1) map.zoomIn({}, by);
     else map.zoomOut({}, by);
   };
 
@@ -91,6 +94,8 @@ export function MapControls({
         get padding() {
           return mapPadding();
         },
+        // not added to the one a flight left on the map (see fitPadding)
+        absolutePadding: true,
       },
       trackUserLocation: true,
       showAccuracyCircle: true,

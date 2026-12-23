@@ -438,7 +438,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   15, 30 or 60 minutes by car, bike or on foot, with the route options and, by car, live
   traffic); a pin's card also has "Directions from here" and "Measure distance" (what the web
   app's map menu offers at a spot: the phone's long press opens that pin's card). While
-  measuring every tap on the map is a point; a dashed line, its length, undo and done.
+  measuring, drag the map to preview the total distance to the target. "Add point" fixes
+  that point on the dashed line. Tapping the map adds a point directly. Undo removes the
+  last point and Done returns to the pin.
 - **Street photos** (Panoramax, through the places service; the web app's `street/`): the
   layers menu's "Street photos" draws blue lines where there are photos (from zoom 10, the
   photos as dots from 17; not offline), and every card has a "Street photos" chip. A tap on a
@@ -778,7 +780,7 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 
 ### Our MapLibre
 
-The app's MapLibre is MapLibre Native's release 13.8.0 with a few patches (ADR 0021). They are in
+The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0021). They are in
 `maplibre/patches`, applied in the order of their names:
 
 | Patch | What it does |
@@ -1198,12 +1200,15 @@ install it from the track's opt-in link on the phone.
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
   backup, so nothing moves there). Requests go only to the configured server; map tiles too.
+- Settings → Navigation → Guidance voice lists installed offline voices for the app's
+  language. Test voice speaks a fixed example even when directions are muted. The choice
+  stays on this phone. If it disappears or the language changes, Automatic picks a
+  compatible offline voice, preferring the app's region and then voice quality. Without
+  one, the navigation banner and car screen warn that directions are silent. Network
+  voices would send street names to their maker, so the app never selects them.
 - Settings → Your data → “Remember recent places” is on by default. Turn it off to stop
   adding search selections and navigation destinations to Recent, including on Android Auto.
   Earlier entries stay until cleared. Saving places and recording a timeline work independently.
-- Voices that need the network are not used for spoken directions (they would send street
-  names to their maker). Without an on-device voice for the language there is no speech, and
-  the navigation banner (and the car screen) says so.
 - Credits for the map are behind the ⓘ button on the map, also while navigating (with aerial
   photos: their publishers too), and under Settings → About. The car's templates leave no
   room on the map: it says "Map data © OpenStreetMap contributors" when it connects.

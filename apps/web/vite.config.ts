@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import { createReadStream, statSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
+import { availableParallelism, totalmem } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -211,8 +212,39 @@ const geocoder = process.env.OWM_GEOCODER;
 // `TRAFFIC_PORT=18090 TRAFFIC_TAR=off pnpm dev:traffic` and OWM_TRAFFIC=http://127.0.0.1:18090
 const traffic = process.env.OWM_TRAFFIC;
 
+// A test worker needs up to 0.5 GB, and several threads test at once: one per 3.5 GiB of memory.
+// On the 16 GiB laptop (12 threads) that is 4 instead of 11. Where the memory holds `vitest run`'s
+// default, nothing changes. (Vitest ignores this setting in the root's config, and projects with
+// different ones can't share a group: `pnpm test` runs this one after the others.)
+const byMemory = Math.max(1, Math.floor(totalmem() / 3.5 / 1024 ** 3));
+const workers =
+  byMemory < availableParallelism() - 1
+    ? { maxWorkers: byMemory, sequence: { groupOrder: 1 } }
+    : {};
+
+const local = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+
 export default defineConfig({
-  test: { setupFiles: "./scripts/vitest-setup.ts" },
+  test: {
+    ...workers,
+    // The files of a worker share its process: scripts/vitest-setup.ts has each start from scratch
+    isolate: false,
+    injectCjsGlobals: false, // `require` and the like for each module of the app: 2 % of a run
+    setupFiles: "./scripts/vitest-setup.ts",
+    execArgv: ["--max-semi-space-size=8"], // less memory for young objects
+    // evaluated for each file, not once per worker
+    server: { deps: { inline: [/@testing-library/, /node_modules\/react(-dom)?\//] } },
+    alias: {
+      "vitest-environment-page": local("scripts/page-environment.ts"),
+      // its CommonJS build brings a second copy of @testing-library/dom, with the first page
+      "@testing-library/react": local(
+        "node_modules/@testing-library/react/dist/@testing-library/react.esm.js",
+      ),
+      "@testing-library/dom": local(
+        "node_modules/@testing-library/dom/dist/@testing-library/dom.esm.js",
+      ),
+    },
+  },
   plugins: [
     react(),
     compactDictionaries(),

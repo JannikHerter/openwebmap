@@ -173,7 +173,8 @@ describe("cells", () => {
 });
 
 describe("a corridor's files", () => {
-  it("are those of the box inside its cells", async () => {
+  // Starts Python twice, which can take over 5 s on a busy machine (like beforeAll).
+  it("are those of the box inside its cells", { timeout: 60_000 }, async () => {
     const corridors = new OfflineCorridors(dir, 7);
     const info = await corridors.info(NAME);
     expect(info).toMatchObject({ bbox: [5.75, 49.5, 6.5, 50.25], cells: CELLS.length });

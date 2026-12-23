@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -2923,16 +2924,52 @@ open class AppFlowTest : AppTest() {
         tap("measureChip")
         waitForTag("measurePanel")
         waitForText(app.getString(R.string.measureHint))
+        val total = compose.onNodeWithTag("measureTotal")
+        fun reading() = total.fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        total.assertTextEquals("0 m")
+        compose.onNodeWithTag("measureAdd").assertIsNotEnabled()
+        // MapLibre checks the pressure ratio between moves. Compose's performTouchInput
+        // leaves both pressures at zero, so send a finger with pressure to the MapView.
+        val view = onMap { _, view -> view }
+        val downTime = android.os.SystemClock.uptimeMillis()
+        var time = downTime
+        // Each touch is an event of its own, as from a finger. On the tablet the map is still flying to
+        // the place: MapLibre ends that at one touch, and says at a later one that a finger moves it.
+        fun touch(action: Int, step: Int) = compose.runOnIdle {
+            val x = view.width * 0.75f - step * 6f * view.resources.displayMetrics.density
+            val event = MotionEvent.obtain(downTime, time, action, x, view.height * 0.25f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+            time += 16
+        }
+        // Keep the finger down across two moves. Waiting for camera idle would miss both.
+        touch(MotionEvent.ACTION_DOWN, 0)
+        for (step in 1..8) touch(MotionEvent.ACTION_MOVE, step)
+        compose.waitUntil(5_000) { reading() != "0 m" }
+        val first = reading()
+        for (step in 9..16) touch(MotionEvent.ACTION_MOVE, step)
+        compose.waitUntil(5_000) { reading() != first }
+        // End the gesture at rest, without a fling.
+        repeat(10) { touch(MotionEvent.ACTION_MOVE, 16) }
+        touch(MotionEvent.ACTION_UP, 16)
+        assertEquals(1, vm.ui.value.measure?.size)
+        compose.onNodeWithTag("measureUndo").assertIsNotEnabled()
+        saveScreen("measure-preview")
+        val preview = reading()
+        tap("measureAdd")
+        compose.waitUntil(5_000) { vm.ui.value.measure?.size == 2 }
+        total.assertTextEquals(preview)
+        compose.onNodeWithTag("measureAdd").assertIsNotEnabled()
+        tap("measureUndo")
+        total.assertTextEquals("0 m")
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             vm.onMapTapped(LngLat(6.95, 50.94))
             vm.onMapTapped(LngLat(6.96, 50.94))
         }
         compose.waitUntil(5_000) { vm.ui.value.measure?.size == 3 }
-        waitForText(app.getString(R.string.measureMore))
         tap("measureUndo")
         compose.waitUntil(5_000) { vm.ui.value.measure?.size == 2 }
-        // about 700 m between the two points left
-        compose.onNodeWithTag("measureTotal").assertTextEquals("700 m")
+        total.assertTextEquals("701 m")
         tap("measureDone")
         waitForTag("placePanel")
         assertNull(vm.ui.value.measure)

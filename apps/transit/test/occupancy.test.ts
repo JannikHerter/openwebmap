@@ -6,9 +6,11 @@ import { expect, it } from "vitest";
 import type { MotisLeg } from "../src/motis.ts";
 import { loadOccupancy } from "../src/occupancy.ts";
 
-it("matches only the second-class forecast for this train leaving this stop", ({
-  onTestFinished,
-}) => {
+// Starts Python twice, which can take over 5 s on a busy machine. Same timeout as the scripts
+// project in vitest.config.ts.
+it("matches only the second-class forecast for this train leaving this stop", {
+  timeout: 60_000,
+}, ({ onTestFinished }) => {
   const dir = mkdtempSync(join(tmpdir(), "owm-occupancy-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const archive = join(dir, "forecast.zip");

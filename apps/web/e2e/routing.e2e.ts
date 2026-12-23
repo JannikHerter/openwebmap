@@ -48,11 +48,13 @@ test("a route from a shared place fits clear of the directions panel", async ({
   await page.route("**/api/route/route", (route) =>
     route.fulfill({ json: { trip: recorded.trip } }),
   );
+  // The app doesn't take a position older than 10 seconds, and Chromium timestamps it when set:
+  // with the page's clock standing, it doesn't get old on a slow machine.
+  await page.clock.setFixedTime(new Date());
   await page.goto("/?place=9.211414,48.491951&name=Reutlingen");
   await expect(page.locator(".marker.pin")).toBeInViewport();
   await page.getByRole("button", { name: "Directions", exact: true }).first().click();
   await page.getByRole("combobox", { name: "Start", exact: true }).click();
-  // Chromium timestamps the fix when set, and the app doesn't take one older than 10 seconds.
   await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
   await page.getByRole("option", { name: "Your location" }).click();
   await expect(page.locator(".route-summary")).toBeVisible();

@@ -69,6 +69,10 @@ function distances(units: DistanceUnits) {
     return `${value < 10 ? numberFmt.format(value) : Math.round(value)} ${long}`;
   }
 
+  const thousandths = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 3,
+    maximumFractionDigits: 3,
+  });
   const precise = (meters: number) => `${miles ? Math.round(meters / 0.3048) : meters} ${short}`;
   return {
     units,
@@ -80,6 +84,13 @@ function distances(units: DistanceUnits) {
     // Keep single metres between close turns so a short stretch never reads "0 m".
     formatManeuverDistance: (meters: number) =>
       meters < 10 ? precise(meters) : format(meters, false),
+    // The ruler keeps single metres or feet, so you can aim for a particular distance.
+    formatMeasuredDistance(meters: number) {
+      const value = Math.round(miles ? meters / 0.3048 : meters);
+      return (miles ? meters < 402.336 : value < 1000)
+        ? `${value} ${short}`
+        : `${thousandths.format(meters / (kmPerUnit * 1000))} ${long}`;
+    },
   };
 }
 
