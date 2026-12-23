@@ -72,9 +72,6 @@ internal class FrameLimit(private val view: MapView) {
             field = value
             apply()
         }
-    /** Whether the drive on the screen has fewer frames now (also while a finger on the map gets all of them). */
-    var active = false
-        private set
     private val sparing = Sparing()
     private var limit: Int? = null
     private val main = Handler(Looper.getMainLooper())
@@ -83,9 +80,7 @@ internal class FrameLimit(private val view: MapView) {
     private fun apply() {
         val display = view.renderView.display ?: return
         val now = SystemClock.elapsedRealtime()
-        val spare = sparing.on(now)
-        active = followingFrameLimit(display.refreshRate, following, touched = false, spare) != null
-        val next = followingFrameLimit(display.refreshRate, following, touched, spare)
+        val next = followingFrameLimit(display.refreshRate, following, touched, sparing.on(now))
         main.removeCallbacks(again)
         sparing.waitMs(now)?.takeIf { it > 0 }?.let { main.postDelayed(again, it) }
         if (next == limit) return

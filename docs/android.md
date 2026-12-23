@@ -53,6 +53,20 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   to a flat map centred on the position. The vehicle still points along the road.
   Moving the map pauses following. Recentring resumes it with the saved orientation.
   3D in the Layers menu changes the phone's tilt for the rest of the trip.
+- **The vehicle is shown where it is now** (`map/RidePath.kt`). Positions come about once a second,
+  and each is already a little old. From the last one the vehicle goes on along the route as fast as it was, getting
+  faster or slower as before, and turns with the road. If the next position says otherwise, the difference
+  goes away within a second or two, without a jump. Without a new position it stops after two seconds. After hard
+  braking it stands a few metres too far ahead (up to 9 m in an emergency stop from 50 km/h) and
+  waits there: it doesn't drive backwards. Whoever misses a turn sees the vehicle turn
+  for two to four seconds: the first positions past the corner still look like the turn (`MissedTurn`).
+  Slower than 3 m/s it waits at the corner until the route counts as left.
+  On a simulated drive with braking and errors of the positions it was 0.9 m off on average, the latest position 8 m.
+  The camera is set at every refresh of the screen (`MapController.lead`): MapLibre's own moves
+  can't be joined without a jerk. The vehicle stands still on the screen, as a view over the map
+  (`map/VehicleView.kt`): drawn on the map it would have to be laid out anew for every frame.
+  When the camera no longer follows, it is a symbol on the map again, from the next position on at the latest one, as
+  always on Android Auto and for a walk with the compass beam.
 - **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
   screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
   app shows nothing but the navigation, and ending the trip brings the lock back), and the
@@ -797,6 +811,7 @@ key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 By default the map draws every refresh of the screen. On a screen with 110 Hz or more it draws every second one
 while it follows a drive by itself **and** battery saver is on or the phone is warm (`ui/FrameLimit.kt`). That is
 about half the work for the graphics chip. With a finger on the map, or after moving it away, it draws every frame.
+The map and the vehicle move the same way with fewer frames.
 
 - **Warm** is Android's thermal status "light" or higher (`PowerManager`, API 29 on; before that only battery saver
   counts). On a Galaxy A52s that is about 38 °C at the skin sensor (the next status, "moderate", came
@@ -806,15 +821,6 @@ about half the work for the graphics chip. With a finger on the map, or after mo
   for phones that keep 120 Hz.
 - The limit has to come from MapLibre: apps can't switch an A52s to 60 Hz (`Surface.setFrameRate` and
   `preferredRefreshRate` do nothing there).
-
-With fewer frames the map moves in another way (`MapController.ride`). Normally the symbol jumps to each new
-position, about once a second, and the map slides after it, fast at first. With 60 frames that looks jerky. So then
-the camera drives along the route at an even pace (`map/RidePath.kt`), each step a tenth longer than positions take
-to come, so a late one doesn't stop it. That shows the vehicle about a second behind its latest position. The camera
-is set at every refresh of the screen (`MapController.lead`): MapLibre's own moves can't be joined without a jerk.
-The vehicle stands still on the screen, as a view over the map (`map/VehicleView.kt`): drawn on the map it would have
-to be laid out anew for every frame. It changes over with the next position. Android Auto and a walk with the compass
-beam never do this.
 
 To try it: `adb -s <serial> shell cmd thermalservice override-status 1` (back with `cmd thermalservice reset`), and
 `cmd power set-mode 1` (back with `0`). To see whether the steps are even, compare the time each frame's camera
@@ -863,15 +869,18 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0003-vulkan-keep-compiled-shaders-on-disk` | the map appears sooner from the second start on: compiled shaders stay in the app's code cache directory (`code_cache/maplibre-shaders`) |
 | `0004-symbols-match-only-new-labels` | from zoom 16 on, a frame no longer matches all labels of a tile again because one of them is off the screen |
 | `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
-| `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
+| `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s while the map moves, takes half the time |
 | `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
 | `0008-pmtiles-load-each-tile-once` | a map tile is downloaded, unpacked and prepared once instead of twice, and its download stops when the tile isn't needed any more (maplibre/maplibre-native#5192, with the tile loader's cache and network steps kept apart) |
 | `0009-pmtiles-share-directory-requests` | tiles that need the same directory of an archive wait for one download instead of starting one each |
 | `0010-fills-skip-invisible-layers` | dragging the zoomed-out map is smoother: areas that fade in further down aren't drawn while they are still transparent (as in MapLibre GL JS). They can still be queried, which finds a building's floors (`owm-indoor-hit`) |
 | `0011-expressions-read-values-in-place` | preparing a tile takes less CPU: the style's expressions read their lists and strings where they are instead of copying them for every feature |
 | `0012-symbols-less-work-per-tile` | the same: features are sorted once instead of on every insert, finished labels are moved instead of copied, a layer without labels in a tile makes nothing (that part: maplibre/maplibre-native#5130) |
+| `0013-symbols-draw-only-shown-letters` | the graphics chip no longer works through the letters of hidden labels in every frame, in a city most of them (94 %) |
+| `0020-android-compile-for-speed` | preparing tiles takes about half the CPU time, drawing a frame 7–16 % less: compiled for speed (`-O2`), not for the smallest code (`-Oz`). The names of its internal functions are left out, so the library is smaller than before all the same (12.4 instead of 13.2 MB for arm64, 2.4 MB less in the APK) |
 | `0021-storage-save-access-times-together` | the map appears sooner when its tiles are stored on the phone: reading a tile no longer waits until the phone has saved when the tile before it was used (backport of maplibre/maplibre-native#4748) |
-| `0023-android-even-frame-limit` | a frame limit (`setMaximumFps`) moves the map in even steps (maplibre/maplibre-native#4617): during navigation it draws every second refresh of a 120 Hz screen |
+| `0022-no-frames-without-a-change` | the map stops drawing when nothing moves: a moving location dot or a turning compass takes one frame, not up to 300 ms of them |
+| `0023-android-even-frame-limit` | a frame limit (`setMaximumFps`) moves the map in even steps (maplibre/maplibre-native#4617): on a warm phone it draws every second refresh of a 120 Hz screen during navigation |
 | `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
@@ -881,6 +890,12 @@ the map was fast before too (ADR 0021's drive is measured there). The drives sho
 same places. When two labels of equal rank want the same spot, now and then a different one gets it than in
 plain MapLibre: there, labels with the same text close together can swap their ids when a tile is matched
 again, and a tilted map places labels with a new id before the hidden ones. With `0004` labels keep their ids.
+
+`0013` helps where labels are dense: tiles for zoom 15 carry many more than find a place. On the same phone,
+drives through Stuttgart need 31 % less work of the graphics chip per frame (4.2 → 2.9 million clock cycles;
+7.8 → 5.9 ms, at a lower clock), and 37 % less with the map seen from straight above. On the motorway, with
+few labels, it is 3 %. Leaving out the roads, areas and buildings beside the screen was measured too: it saves
+7 to 19 % at best, with every triangle checked, so there is no patch for it.
 
 With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
 show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.
@@ -899,6 +914,12 @@ a Galaxy A52s, the tiles of a drive take 25 % less with 3D buildings and 29 % le
 a city 15 % less (there, a quarter of the work is cutting areas into triangles). In the app, these threads used 20 %
 less CPU while zooming over Stuttgart (the whole app 7 %) and 14 % less in a simulated drive, where they are only about
 3 % of the app's CPU.
+
+`0020` changes only MapLibre's build files. On the A52s, five alternating runs (13.8.0 with `0001` to `0007` and
+the patch that loads each tile once): the tile workers' CPU time went from 355 to 178 ms at the app's start,
+from 2.7 to 1.6 s in 7 s of zooming in and out, and from 1.2 to 0.6 s in 9 s of a simulated drive through
+Stuttgart, which ran at 96 instead of 84 frames per second. `-O3` was only 1 % faster than `-O2`, and a build
+guided by a recorded profile at best 6 %.
 
 `0023` is for a phone that gets warm on a drive, see [Sparing a warm phone](#sparing-a-warm-phone).
 
@@ -945,7 +966,8 @@ has. If one no longer applies, `build.sh source` stops at it. Then measure again
 for: the start, new terrain, zooming, the simulated drive (ADR 0021 has the numbers of 13.8.0).
 
 **Crashes in native code:** the release also has `symbols-<version>.tar.gz`, the same libraries with
-their symbols, for `ndk-stack` and simpleperf.
+their symbols, for `ndk-stack` and simpleperf. The app's own copy has none: in a crash report from a phone,
+MapLibre's functions are only addresses until you run it through `ndk-stack`.
 
 ## Tests
 

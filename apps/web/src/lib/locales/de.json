@@ -898,6 +898,7 @@
   "reportView": "Hinweis ansehen",
   "reportFailed": "Der Hinweis konnte nicht gesendet werden. Bitte später erneut versuchen.",
   "reportTooMany": "Zu viele Hinweise in kurzer Zeit. Bitte später erneut versuchen.",
+  "addStreetNumber": "Hausnummer hinzufügen",
   "addPlaceTitle": "Fehlenden Ort hinzufügen",
   "addPlaceMissing": "Nicht gefunden? Fehlenden Ort hinzufügen",
   "addPlaceHere": "Hier einen Ort hinzufügen",

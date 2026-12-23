@@ -59,7 +59,7 @@ export function transitLayers(dark: boolean): {
 }
 
 /** POIs that belong to public transport; the others wait until zoom 17 on the transit map. */
-const TRANSIT_POIS = [
+export const TRANSIT_POIS = [
   "station",
   "halt",
   "bus_station",

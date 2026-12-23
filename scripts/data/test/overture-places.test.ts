@@ -140,13 +140,15 @@ const PLACES: Fixture[] = [
     at: [6.9201, 50.9501],
     hierarchy: ["automotive", "automotive_repair", "tire_shop"],
   },
-  // not taken: unsure, closed, abroad, a dropped and an unlisted category
+  // not taken: unsure (the one confidence all of Foursquare's places have), closed, abroad, a
+  // dropped and an unlisted category
   {
     id: "ov-unsure",
-    name: "Kiosk 7",
+    name: "Trafik Sieben",
     at: [6.961, 50.945],
-    hierarchy: ["shopping"],
-    confidence: 0.5,
+    hierarchy: ["shopping", "tobacco_shop"],
+    confidence: 0.77,
+    dataset: "Foursquare",
   },
   {
     id: "ov-closed",

@@ -46,7 +46,8 @@ const local = (url: string) => (url.startsWith("/") ? url.slice(1) : undefined);
 /**
  * The JS and CSS files a page of the build loads on its own: its scripts, module preloads
  * and stylesheets, and what those scripts import statically (Vite lists those in the page,
- * the map's files are added by vite.config.ts; followed here as well so none goes uncounted).
+ * the map's files are added by vite.config.ts, in the app's page under a `rel` of their own that
+ * src/map/startup.ts turns into a preload; followed here as well so none goes uncounted).
  * Not the views loaded on first use (`import()`).
  */
 export function pageFiles(dist: string, page: string): string[] {
@@ -65,7 +66,8 @@ export function pageFiles(dist: string, page: string): string[] {
     const text = tag[0];
     if (/\btype="application\/json"/.test(text)) continue;
     const rel = /\brel="([^"]+)"/.exec(text)?.[1];
-    if (text.startsWith("<link") && rel !== "modulepreload" && rel !== "stylesheet") continue;
+    if (text.startsWith("<link") && !/^(?:(?:owm-)?modulepreload|stylesheet)$/.test(rel ?? ""))
+      continue;
     const url = /\b(?:src|href)="([^"]+)"/.exec(text)?.[1];
     add(url && local(url));
   }

@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { distanceLonLatM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { bboxContains } from "../src/gbfs/geofence.ts";
 import { parseMultiPolygon } from "../src/gbfs/parse.ts";
 import { buildSystem, circleBox, GbfsStore } from "../src/gbfs/store.ts";
@@ -437,6 +437,7 @@ describe("GbfsStore.status / fromSnapshot", () => {
 
   it("loads a saved snapshot (never stale)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "gbfs-snap-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
     const files = [
       "system_information",
       "vehicle_types",

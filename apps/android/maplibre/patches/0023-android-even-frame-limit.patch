@@ -353,7 +353,7 @@ index 23e0e27..4978df8 100644
      // mln::gfx::RendererBackend implementation
  public:
 diff --git a/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp b/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
-index 6fc93a9..35c8975 100644
+index f930786..3b221b9 100644
 --- a/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
 +++ b/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
 @@ -2,10 +2,12 @@
@@ -400,8 +400,8 @@ index 6fc93a9..35c8975 100644
  void MapRenderer::requestSnapshot(SnapshotCallback callback) {
      auto self = ActorRef<MapRenderer>(*this, mailboxData.getMailbox());
      self.invoke(
-@@ -285,6 +311,15 @@ void MapRenderer::render(JNIEnv&) {
-         framebufferSizeChanged = false;
+@@ -288,6 +314,15 @@ void MapRenderer::render(JNIEnv&) {
+         framesAfterResize = 8;
      }
  
 +    // A paced frame is shown a fixed time after the refresh its camera belongs to, however long it takes to
@@ -415,8 +415,8 @@ index 6fc93a9..35c8975 100644
 +
      renderer->render(params);
  
-     // Deliver the snapshot if requested
-@@ -412,7 +447,9 @@ void MapRenderer::registerNative(jni::JNIEnv& env) {
+     if (framesAfterResize > 0 && --framesAfterResize > 0) {
+@@ -419,7 +454,9 @@ void MapRenderer::registerNative(jni::JNIEnv& env) {
          METHOD(&MapRenderer::onSurfaceCreated, "nativeOnSurfaceCreated"),
          METHOD(&MapRenderer::onSurfaceChanged, "nativeOnSurfaceChanged"),
          METHOD(&MapRenderer::onSurfaceDestroyed, "nativeOnSurfaceDestroyed"),
@@ -428,7 +428,7 @@ index 6fc93a9..35c8975 100644
  
  MapRenderer& MapRenderer::getNativePeer(JNIEnv& env, const jni::Object<MapRenderer>& jObject) {
 diff --git a/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp b/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
-index 94c78e6..33fa2a9 100644
+index c363c07..deced95 100644
 --- a/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
 +++ b/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
 @@ -2,6 +2,7 @@
@@ -656,10 +656,10 @@ index d3d9062..4f99d1d 100644
  
      float queuePriority = 1.0f;
 diff --git a/test/map/map.test.cpp b/test/map/map.test.cpp
-index 0d6b67a..5373526 100644
+index 9c20d1d..e238180 100644
 --- a/test/map/map.test.cpp
 +++ b/test/map/map.test.cpp
-@@ -2629,3 +2629,38 @@ TEST(Map, TileSelectionOptionsPublishUpdates) {
+@@ -2895,3 +2895,38 @@ TEST(Map, TileSelectionOptionsPublishUpdates) {
      check(&Map::setTileLodZoomShift, &UpdateParameters::tileLodZoomShift, 1.0);
      check(&Map::setTileLodMode, &UpdateParameters::tileLodMode, TileLodMode::Distance);
  }

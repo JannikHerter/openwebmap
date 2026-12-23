@@ -48,6 +48,8 @@ test("shared directions wait for a match for each stop, then open in order", asy
   const app = await openApp(`/#share_url=${encodeURIComponent(link)}`, {
     routes: { ...straightRoutes(), "/api/search/api": twoMatches },
   });
+  // not in the home page's search box behind the dialog
+  expect(document.activeElement).toBe(box("Start"));
   const names = ["Alexanderplatz, Berlin", "Brandenburg Gate, Berlin", "Berlin Zoo"];
   for (const name of names) {
     expect(await askedRouter(app)).toEqual([]);

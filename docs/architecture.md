@@ -50,7 +50,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Search as you type** (`src/search/PlaceInput.tsx`, `asYouType.ts`): a search starts on the
   first key and then at least every 300 ms while typing (120 ms after a pause), without
   cancelling the one before; an older answer never replaces a newer one, and the results
-  shown are filtered by the letters typed since. Answers are kept for 5 minutes.
+  shown are filtered by the letters typed since. Answers are kept for 5 minutes. A street
+  offers "Add street number" (`streetNumber.ts`): it completes the text to "Hauptstraße |,
+  10827 Berlin", with the cursor where the number goes.
 - **State** is a single reducer (`src/state.tsx`): which panel is shown, the selected place,
   waypoints, routes. URL ⇄ state sync in `src/lib/url.ts` makes every view shareable.
 - **Search** calls the geocoder (Photon's API) with a location bias towards the user's

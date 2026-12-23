@@ -366,7 +366,7 @@ class FakeLocation(at: LngLat?) : LocationProvider {
     override fun onPermissionChanged() = Unit
     override fun lastKnown(): Fix? = flow.replayCache.lastOrNull()
 
-    suspend fun moveTo(at: LngLat, elapsedMs: Long? = null, speedMps: Double = 0.0) {
-        flow.emit(Fix(at, speedMps = speedMps, accuracyM = 5.0, elapsedMs = elapsedMs))
+    suspend fun moveTo(at: LngLat, elapsedMs: Long? = null, speedMps: Double = 0.0, bearingDeg: Double? = null) {
+        flow.emit(Fix(at, speedMps = speedMps, accuracyM = 5.0, bearingDeg = bearingDeg, elapsedMs = elapsedMs))
     }
 }

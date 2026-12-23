@@ -1,6 +1,6 @@
 /**
- * Parts of the app add to the basemap POI layer's filter (the indoor floor, the open
- * category). The style sets the filter anew when the map's look changes, so each part adds
+ * Parts of the app add to the basemap POI layer's filter (the indoor floor, the quiet
+ * map while a list or a found place is open). The style sets the filter anew when the map's look changes, so each part adds
  * itself again on `styledata`. A part is marked (a constant true at its end), so it is found
  * and replaced where it is, also inside another part's, and taken out again without
  * touching the rest: putting back a filter saved before would undo what the style or another

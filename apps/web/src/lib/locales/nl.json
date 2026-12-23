@@ -898,6 +898,7 @@
   "reportView": "Melding bekijken",
   "reportFailed": "De melding kon niet worden verzonden. Probeer het later opnieuw.",
   "reportTooMany": "Te veel meldingen in korte tijd. Probeer het later opnieuw.",
+  "addStreetNumber": "Huisnummer toevoegen",
   "addPlaceTitle": "Ontbrekende plek toevoegen",
   "addPlaceMissing": "Niet gevonden? Ontbrekende plek toevoegen",
   "addPlaceHere": "Hier een plek toevoegen",

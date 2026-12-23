@@ -11,10 +11,10 @@ drawn as before.
 A tile's symbols are also matched with those of other tiles once per frame instead of once per key.
 
 diff --git a/src/mln/layout/symbol_layout.cpp b/src/mln/layout/symbol_layout.cpp
-index e65269d..9935f1a 100644
+index c1c79ee..fdad32f 100644
 --- a/src/mln/layout/symbol_layout.cpp
 +++ b/src/mln/layout/symbol_layout.cpp
-@@ -93,6 +93,16 @@ inline Immutable<style::SymbolLayoutProperties::PossiblyEvaluated> createLayout(
+@@ -92,6 +92,16 @@ inline Immutable<style::SymbolLayoutProperties::PossiblyEvaluated> createLayout(
      return layout;
  }
  
@@ -39,7 +39,7 @@ index e65269d..9935f1a 100644
      const bool zOrderByViewportY = symbolZOrder == SymbolZOrderType::ViewportY ||
                                     (symbolZOrder == SymbolZOrderType::Auto && !sortFeaturesByKey);
      sortFeaturesByY = zOrderByViewportY && (layout->get<TextAllowOverlap>() || layout->get<IconAllowOverlap>() ||
-@@ -1095,7 +1106,7 @@ void SymbolLayout::createBucket(const ImagePositions&,
+@@ -1098,7 +1109,7 @@ void SymbolLayout::createBucket(const ImagePositions&,
                                         ? pi_v<float> / 2
                                         : 0.0f;
                  iconSymbol.startIndex = addSymbols(
@@ -48,7 +48,7 @@ index e65269d..9935f1a 100644
              };
  
              placeIcon(*symbolInstance.iconQuads(), symbolInstance.refPlacedIconIndex(), WritingModeType::None);
-@@ -1245,7 +1256,7 @@ std::size_t SymbolLayout::addSymbolGlyphQuads(SymbolBucket& bucket,
+@@ -1252,7 +1263,7 @@ std::size_t SymbolLayout::addSymbolGlyphQuads(SymbolBucket& bucket,
              lastAddedSection = symbolQuad.sectionIndex;
          }
          const std::size_t index = addSymbol(
@@ -58,7 +58,7 @@ index e65269d..9935f1a 100644
              placedSymbol.startIndex = index;
              firstSymbol = false;
 diff --git a/src/mln/layout/symbol_layout.hpp b/src/mln/layout/symbol_layout.hpp
-index d195d57..9ca4579 100644
+index 4d9c0f4..d893d90 100644
 --- a/src/mln/layout/symbol_layout.hpp
 +++ b/src/mln/layout/symbol_layout.hpp
 @@ -87,6 +87,10 @@ private:
@@ -72,7 +72,7 @@ index d195d57..9ca4579 100644
      // Adds placed items to the buffer.
      size_t addSymbol(SymbolBucket::Buffer&,
                       Range<float> sizeData,
-@@ -136,6 +140,7 @@ private:
+@@ -137,6 +141,7 @@ private:
      bool iconsNeedLinear = false;
      bool sortFeaturesByY = false;
      bool sortFeaturesByKey = false;
@@ -81,10 +81,10 @@ index d195d57..9ca4579 100644
      bool iconsInText = false;
      std::vector<style::TextWritingModeType> placementModes;
 diff --git a/src/mln/text/cross_tile_symbol_index.cpp b/src/mln/text/cross_tile_symbol_index.cpp
-index 5a3d0e2..9aaf97d 100644
+index c41c59a..64a4f2c 100644
 --- a/src/mln/text/cross_tile_symbol_index.cpp
 +++ b/src/mln/text/cross_tile_symbol_index.cpp
-@@ -240,6 +240,10 @@ auto CrossTileSymbolIndex::addLayer(const RenderLayer& layer, float lng) -> AddL
+@@ -345,6 +345,10 @@ auto CrossTileSymbolIndex::addLayer(const RenderLayer& layer, float lng) -> AddL
      layerIndex.handleWrapJump(lng);
  
      for (const auto& item : layer.getPlacementData()) {
@@ -96,10 +96,10 @@ index 5a3d0e2..9aaf97d 100644
          Bucket& bucket = item.bucket;
          auto pair = bucket.registerAtCrossTileIndex(layerIndex, renderTile);
 diff --git a/test/map/map.test.cpp b/test/map/map.test.cpp
-index dc5f12d..0d6b67a 100644
+index dc5f12d..542fccf 100644
 --- a/test/map/map.test.cpp
 +++ b/test/map/map.test.cpp
-@@ -2377,6 +2377,208 @@ TEST(Map, RenderingStatisticsTrackDrawsAcrossFrames) {
+@@ -2377,6 +2377,220 @@ TEST(Map, RenderingStatisticsTrackDrawsAcrossFrames) {
      EXPECT_EQ(second.totalDrawCalls, empty.totalDrawCalls);
  }
  
@@ -242,10 +242,13 @@ index dc5f12d..0d6b67a 100644
 +
 +TEST(Map, SymbolSortKeyChangeOfOverlapAtRuntime) {
 +    constexpr int content = SymbolSortKeyTest::SdfIcon | SymbolSortKeyTest::Text;
-+    SymbolSortKeyTest overlapping(100, 0.5, content);
-+    overlapping.layer->setTextAllowOverlap(true);
-+    overlapping.layer->setIconAllowOverlap(true);
-+    const auto expected = overlapping.render();
++    // One map after the other: two open at once share an event loop, and break it for the next tests
++    const auto expected = [&] {
++        SymbolSortKeyTest overlapping(100, 0.5, content);
++        overlapping.layer->setTextAllowOverlap(true);
++        overlapping.layer->setIconAllowOverlap(true);
++        return overlapping.render();
++    }();
 +
 +    SymbolSortKeyTest test(100, 0.5, content);
 +    const auto before = test.render();
@@ -266,20 +269,29 @@ index dc5f12d..0d6b67a 100644
 +    // 1,296 labels of 52 letters (spaces aren't drawn) are more than the 65,535 that fit one segment
 +    const std::string text = "The quick brown fox jumps over the lazy dog and runs into woods.";
 +    ASSERT_EQ(text.size() - std::count(text.begin(), text.end(), ' '), 52u);
-+    SymbolSortKeyTest test(1296, 4, SymbolSortKeyTest::Text, text);
-+    test.layer->setTextAnchor(SymbolAnchorType::Center);
-+    test.layer->setTextMaxWidth(8.0f);
-+    const auto all = test.render();
-+    // Two segments, halo and letters (OpenGL, without instancing, needs more segments)
-+    EXPECT_EQ(all.stats.numDrawCalls, 4);
++    const auto centerOf = [](int side) {
++        return LatLng{side * 40.0, side * 60.0};
++    };
++    std::vector<HeadlessFrontend::RenderResult> parts;
++    {
++        SymbolSortKeyTest test(1296, 4, SymbolSortKeyTest::Text, text);
++        test.layer->setTextAnchor(SymbolAnchorType::Center);
++        test.layer->setTextMaxWidth(8.0f);
++        const auto all = test.render();
++        // Two segments, halo and letters (OpenGL, without instancing, needs more segments)
++        EXPECT_EQ(all.stats.numDrawCalls, 4);
++        for (const auto side : {-1, 0, 1}) {
++            test.map.jumpTo(CameraOptions().withCenter(centerOf(side)));
++            parts.push_back(test.render());
++        }
++    }
 +
 +    // Those in view look the same if there are no others
 +    using namespace style::expression::dsl;
 +    for (const auto side : {-1, 0, 1}) {
 +        SCOPED_TRACE(side);
-+        const auto center = LatLng{side * 40.0, side * 60.0};
-+        test.map.jumpTo(CameraOptions().withCenter(center));
-+        const auto part = test.render();
++        const auto center = centerOf(side);
++        const auto& part = parts.at(side + 1);
 +        SymbolSortKeyTest small(1296, 4, SymbolSortKeyTest::Text, text);
 +        small.layer->setTextAnchor(SymbolAnchorType::Center);
 +        small.layer->setTextMaxWidth(8.0f);

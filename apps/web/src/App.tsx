@@ -21,6 +21,7 @@ import { MapKeyboard } from "./map/MapKeyboard.tsx";
 import { currentView, MapFailure, MapView, useMap } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
+import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineMaps.tsx";
 import { kindLabel } from "./place/osmLabels.ts";
@@ -188,9 +189,10 @@ function UrlSync() {
   return null;
 }
 
-function SearchBar() {
+/** `opening`: the site has just been opened, on the home page. */
+function SearchBar({ opening }: { opening: boolean }) {
   const state = useAppState();
-  const { view, place, anchor, areaFrom } = state;
+  const { view, place, anchor, areaFrom, searched } = state;
   const dispatch = useDispatch();
   const [recent, setRecent] = useStored<Place[]>("recent", []);
   const [saved] = useSaved();
@@ -212,9 +214,9 @@ function SearchBar() {
     if (view === "place") return closePlace();
     // A list around a place returns to that place. "Near me" has no place card.
     if (view === "category" && anchor && !anchor.isMyLocation)
-      return dispatch({ type: "showPlace", place: anchor });
+      return dispatch({ type: "showPlace", place: anchor, searched });
     if (view === "category" && areaFrom) return dispatch({ type: "backFromArea" });
-    if (view === "reach" && place) return dispatch({ type: "showPlace", place });
+    if (view === "reach" && place) return dispatch({ type: "showPlace", place, searched });
     if (view === "addPlace") return dispatch({ type: "closeAddPlace" });
     dispatch({ type: "home" });
   }
@@ -250,6 +252,15 @@ function SearchBar() {
         // Toggling a category changes the selection within the same history entry.
         choiceKey={`${pageKey(state)}:${state.categories.join(",")}`}
         initialQuery={initialQuery}
+        // Ready to type at once. Not on touch screens: that would open the keyboard. And not
+        // behind the dialog of a shared directions link: a browser wouldn't move the focus out
+        // of it anyway, but the tests' DOM does.
+        quietFocus={
+          opening &&
+          !initialQuery &&
+          !state.tripImport &&
+          window.matchMedia("(pointer: fine)").matches
+        }
         onFocusChange={(focused) => {
           if (!focused) return;
           void PlaceCard.preload();
@@ -310,7 +321,7 @@ function SearchBar() {
           if (readStored("remember-recent", true)) {
             setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
           }
-          dispatch({ type: "showPlace", place: p });
+          dispatch({ type: "showPlace", place: p, searched: true });
         }}
         // around the place the query named ("in Köln") or the user ("near me"), else the
         // selected place if one is open, else the map centre
@@ -476,6 +487,11 @@ function Panel({
   /** The directions body is scrolled: a line under the header shows where its content goes. */
   const [scrolled, setScrolled] = useState(false);
   const sheetSwipe = useSheetSwipe(expanded, setExpanded);
+  // The search bar also appears later, e.g. when directions close.
+  const opened = useRef(false);
+  useEffect(() => {
+    opened.current = true;
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-expand the sheet when the content changes
   useEffect(() => {
@@ -539,7 +555,7 @@ function Panel({
 
   return (
     <main className={`panel${view === "home" ? " home-panel" : ""}${expanded ? "" : " collapsed"}`}>
-      <SearchBar />
+      <SearchBar opening={!opened.current && view === "home"} />
       {view === "home" ? <MapFailure /> : null}
       <SearchChips />
       <button
@@ -615,6 +631,7 @@ export function App() {
           <PlaceOutline />
           <SharedListMarkers />
           <Markers />
+          <QuietPois />
           <MapInteractions />
           <MapKeyboard />
           {view !== "navigating" ? <MapControls /> : null}
