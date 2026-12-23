@@ -28,15 +28,17 @@ const stub = (path: string, body: string) => {
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "owm-overlays-"));
-  for (const d of ["bin", "data/bin", "data/osm", "data/tiles/junctions"])
+  for (const d of ["bin", "data/bin", "data/osm", "data/layers", "data/tiles/junctions"])
     mkdirSync(join(root, d), { recursive: true });
   writeFileSync(join(root, "data/osm/admin-boundaries.osm.pbf"), "x");
+  writeFileSync(join(root, "data/layers/layers.osm.pbf"), "x");
   stub(
     join(root, "bin/docker"),
     `echo "$*" >>"${root}/docker.log"
 [[ $* == *"osmium fileinfo"* ]] && echo yes # in OSM order
 cd "${root}/data/overlays" && touch {routes,junctions,boundaries}.raw.geojsonl \\
-  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq carparks.geojsonseq`,
+  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq carparks.geojsonseq \\
+  {routes,indoor,junctions,pois}.mbtiles`,
   );
   stub(join(root, "data/bin/pmtiles"), `echo new >"$3"`);
   // the previous build's
@@ -45,12 +47,13 @@ cd "${root}/data/overlays" && touch {routes,junctions,boundaries}.raw.geojsonl \
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function build() {
-  const r = spawnSync("bash", [SCRIPT], {
+function build(...parts: string[]) {
+  const r = spawnSync("bash", [SCRIPT, ...parts], {
     env: {
       PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
       HOME: root,
       OWM_DATA: join(root, "data"),
+      LAYERS_READY: "1",
     },
     encoding: "utf8",
   });
@@ -88,4 +91,25 @@ it("refuses a Node without import.meta.main before it changes anything", () => {
   expect(r.out).toContain("needs Node >= 24.2 (this is v24.1.0)");
   expect(existsSync(join(root, "docker.log"))).toBe(false);
   expect(readdirSync(tiles()).sort()).toEqual(["boundaries.pmtiles", "junctions"]);
+});
+
+it("builds single parts, each without the others' files", () => {
+  const r = build("carparks", "boundaries");
+  expect(r.code, r.out).toBe(0);
+  expect(readFileSync(tiles("boundaries.pmtiles"), "utf8")).toBe("new\n");
+  expect(existsSync(tiles("carparks.json"))).toBe(true);
+  expect(existsSync(tiles("overlays.pmtiles"))).toBe(false);
+  expect(readFileSync(join(root, "docker.log"), "utf8")).not.toContain("routes");
+});
+
+it("joins only when every layer is there, and refuses a part it doesn't know", () => {
+  stub(join(root, "bin/docker"), "exit 0");
+  mkdirSync(join(root, "data/overlays"));
+  for (const f of ["routes", "indoor", "junctions"])
+    writeFileSync(join(root, "data/overlays", `${f}.mbtiles`), "");
+  const r = build("join");
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("pois.mbtiles (build-overlays.sh pois)");
+  expect(existsSync(tiles("overlays.pmtiles"))).toBe(false);
+  expect(build("rivers").out).toContain("unknown part: rivers");
 });

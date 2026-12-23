@@ -7,10 +7,17 @@
 #   scripts/data/download.sh boundaries  only the admin boundaries for Valhalla's admins.sqlite
 #   scripts/data/download.sh photon    only geocoder dumps
 #   scripts/data/download.sh tiles     only the basemap (PMTiles extract)
+#   scripts/data/download.sh basemap-build  print which Protomaps build "tiles" would take
 #   scripts/data/download.sh pmtiles   only install the PMTiles command
 #   scripts/data/download.sh terrain   only the terrain (Mapterhorn extract, download-terrain.sh)
 #   scripts/data/download.sh assets    only map fonts and sprites
 #   scripts/data/download.sh lez       only low-emission zones (OSM + NDW) → data/tiles/lez.geojson
+#   scripts/data/download.sh layers <extract …>   only what the map layers need of these
+#                                      country extracts → data/layers/parts/, one after the
+#                                      other, each extract deleted once filtered
+#   scripts/data/download.sh layers-merge  those parts → data/layers/layers.osm.pbf and the admin
+#                                      boundaries: the layer builds without the region's own
+#                                      extract (.github/workflows/region-data.yml)
 #
 # Sizes for DE + NL + BE + LU: OSM ~7.2 GB, Photon dumps ~3 GB, tiles ~10 GB, terrain ~1.5 GB.
 #
@@ -18,6 +25,9 @@
 # of this script on the serve host), TILES_OUT (where the basemap and the world overview go,
 # default data/tiles; remote-build.sh stages them in data/tiles/.next), EXTRACT_RESERVE_GB
 # (check each extract's size first and keep that much disk free: extract_fits in regions.sh).
+# OSM_DATE=yymmdd: Geofabrik's extracts of that day (it keeps the last seven, and the first of
+# some months) instead of its latest: jobs on several machines get the same data.
+# BASEMAP_BUILD=20261223.pmtiles: that Protomaps build instead of the newest.
 # OSM_KEEP_EXTRACTS=0: release this run's country downloads after merging them. Keeps the
 # merged file and any pre-existing cache. Re-run "osm" to resume an interrupted update.
 # OSM_BOUNDARY_OVERPASS: complete the local country outlines with one historical query
@@ -112,11 +122,95 @@ download_and_merge() {
 
 download_extract() {
   local extract=${GEOFABRIK_EXTRACTS[$2]} file="$1/${OSM_INPUTS[$2]}"
+  if [[ -n ${OSM_DATE:-} ]]; then download_dated "$extract" "$file"; return; fi
   echo "==> OSM extract $extract"
   # Geofabrik first; the openstreetmap.fr mirror (same layout) if Geofabrik fails
   curl -fL --retry 3 --max-redirs 5 -o "$file.part" "https://download.geofabrik.de/$extract-latest.osm.pbf" ||
     curl -fL --retry 3 --max-redirs 5 -o "$file.part" "https://download.openstreetmap.fr/extracts/$extract-latest.osm.pbf"
   mv "$file.part" "$file"
+}
+
+# download_dated <extract> <file>: Geofabrik's file of OSM_DATE, checked against its MD5. No
+# mirror: none has the dated files. Geofabrik refuses connections from some networks (AWS,
+# where a part of GitHub's runners are): trying again from there is no use, so a second
+# refusal ends it, and the job has to run again on another machine.
+download_dated() {
+  local url="https://download.geofabrik.de/$1-$OSM_DATE.osm.pbf" file=$2 try sum code=0 refused=0
+  [[ $OSM_DATE =~ ^[0-9]{6}$ ]] || { echo "OSM_DATE must be yymmdd, not $OSM_DATE" >&2; return 1; }
+  echo "==> OSM extract $1 of $OSM_DATE"
+  for try in 1 2 3 4 5; do
+    code=0
+    sum="$(curl -fsSL --max-redirs 5 --connect-timeout 30 "$url.md5")" || code=$?
+    sum=${sum%% *}
+    if [[ $code == 7 ]] && ((++refused == 2)); then
+      echo "download.geofabrik.de refuses connections from here: run this on another machine" >&2
+      return 1
+    fi
+    if [[ $code == 0 ]]; then
+      # (a complete one that wasn't checked yet: there is nothing to resume, the server refuses)
+      if [[ -s $file.part && $(md5sum <"$file.part" | cut -d' ' -f1) == "$sum" ]]; then
+        mv "$file.part" "$file"
+        return 0
+      fi
+      # (resumes what the last try left)
+      if curl -fL --max-redirs 5 --connect-timeout 30 --speed-limit 10000 --speed-time 60 \
+        -C - -sS -o "$file.part" "$url"; then
+        if [[ $(md5sum <"$file.part" | cut -d' ' -f1) == "$sum" ]]; then
+          mv "$file.part" "$file"
+          return 0
+        fi
+        echo "$url: wrong MD5, downloading it again" >&2
+        rm -f "$file.part"
+      fi
+    fi
+    [[ $try == 5 ]] || sleep $((try * 30))
+  done
+  echo "$url: download failed" >&2
+  return 1
+}
+
+# Only what the map layers need of the given extracts (LAYER_FILTERS): 47 countries' extracts
+# are 36 GB, more than a machine that builds one layer wants to download or keep. An object on
+# a border is in both countries' files, so filtering each and merging gives what filtering
+# their merge does.
+download_layers() {
+  local extract name dir="$DATA/layers/parts"
+  source "$ROOT/scripts/data/filter-layer.sh"
+  mkdir -p "$dir"
+  for extract in "$@"; do
+    [[ " ${GEOFABRIK_EXTRACTS[*]} " == *" $extract "* ]] || { echo "$extract isn't in regions.sh" >&2; return 1; }
+    name=${extract##*/}
+    if [[ -s $dir/$name.osm.pbf && -s $dir/$name.timestamp ]]; then echo "==> $name: filtered already"; continue; fi
+    download_dated "$extract" "$dir/$name.raw"
+    echo "==> $(date +%H:%M:%S) $name: what the layers need"
+    osmium_run -v "$dir:/parts" -- sh -ec '
+      name=$1; shift
+      osmium fileinfo -F pbf -g header.option.osmosis_replication_timestamp "$name.raw" >"$name.timestamp"
+      osmium tags-filter -F pbf "$name.raw" "$@" -f pbf -o "$name.part" --overwrite
+      mv "$name.part" "$name.osm.pbf"' sh "/parts/$name" "${LAYER_FILTERS[@]}"
+    ls -la "$dir/$name.raw" "$dir/$name.osm.pbf"
+    rm -f "$dir/$name.raw"
+  done
+}
+
+merge_layers() {
+  local dir="$DATA/layers/parts" out="$DATA/layers/layers.osm.pbf" extract name names=() times
+  for extract in "${GEOFABRIK_EXTRACTS[@]}"; do
+    name=${extract##*/}
+    names+=("$name")
+    [[ -s $dir/$name.osm.pbf && -s $dir/$name.timestamp ]] || { echo "no $dir/$name.osm.pbf (download.sh layers $extract)" >&2; return 1; }
+  done
+  # two versions of one border object otherwise (check_snapshots)
+  times=$(cd "$dir" && cat "${names[@]/%/.timestamp}" | sort -u)
+  [[ $times == *Z && $times != *$'\n'* ]] || { echo "the extracts are of different times: $times" >&2; return 1; }
+  echo "==> Merging ${#names[@]} countries' layer data of $times"
+  names=("${names[@]/#//parts/}")
+  osmium_run -v "$dir:/parts:ro" -v "$DATA/layers:/out" -- osmium merge "${names[@]/%/.osm.pbf}" \
+    --output-header="osmosis_replication_timestamp=$times" -f pbf -o /out/.layers.osm.pbf --overwrite
+  mv "$DATA/layers/.layers.osm.pbf" "$out"
+  ls -la "$out"
+  LAYERS_READY=1
+  download_boundaries
 }
 
 # osmium-tool in a container (the host doesn't need it): osmium_run <docker args...> -- <osmium args...>
@@ -208,6 +302,8 @@ merge_osm() {
 download_boundaries() {
   local dir="$DATA/osm/boundaries" out="$DATA/osm/admin-boundaries.osm.pbf"
   local region="$DATA/valhalla/region.osm.pbf"
+  # (the layers' extract has all of them)
+  [[ ${LAYERS_READY:-0} != 1 ]] || region="$DATA/layers/layers.osm.pbf"
   [[ -s "$region" ]] || { echo "no $region — run: $0 osm" >&2; exit 1; }
   if [[ -n ${OSM_BOUNDARY_OVERPASS:-} ]]; then
     complete_boundaries "$region" "$out"
@@ -239,13 +335,14 @@ download_boundaries() {
   fi
   echo "==> Building data/osm/admin-boundaries.osm.pbf"
   # apply-changes: the newer version of each object wins (the API copy is newer)
-  osmium_run -v "$DATA/valhalla:/in:ro" -v "$DATA/osm:/osm" -v "$dir:/boundaries:ro" -- sh -c '
+  osmium_run -v "${region%/*}:/in:ro" -v "$DATA/osm:/osm" -v "$dir:/boundaries:ro" -- sh -c '
     set -e
-    osmium tags-filter /in/region.osm.pbf r/boundary=administrative,political \
+    in=$1; shift
+    osmium tags-filter "$in" r/boundary=administrative,political \
       -o /osm/.admin-extract.osm.pbf --overwrite
     osmium apply-changes /osm/.admin-extract.osm.pbf "$@" -o /osm/admin-boundaries.osm.pbf.part \
       -f pbf --overwrite
-    rm /osm/.admin-extract.osm.pbf' sh "${files[@]}"
+    rm /osm/.admin-extract.osm.pbf' sh "/in/${region##*/}" "${files[@]}"
   mv "$out.part" "$out"
   rm -f "$out.local"
 }
@@ -303,19 +400,27 @@ download_photon() {
   done
 }
 
+# the Protomaps build to take: BASEMAP_BUILD if it is still there, else the newest
+basemap_build() {
+  local build
+  build="$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | python3 -c '
+import json, sys
+builds = [b for b in json.load(sys.stdin) if str(b.get("version", "")).split(".")[0] == sys.argv[1]]
+builds = [b for b in builds if sys.argv[2] in ("", b["key"])]
+print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR" "${BASEMAP_BUILD:-}")"
+  if [[ -z "$build" ]]; then
+    echo "No Protomaps build ${BASEMAP_BUILD:-} with tile schema v$TILE_SCHEMA_MAJOR: check docs/map-style.md" >&2
+    return 1
+  fi
+  echo "$build"
+}
+
 download_tiles() {
   ensure_pmtiles
   # the newest build of the tile schema our map style is written for (ADR 0015,
   # docs/map-style.md): a new major version can rename layers or kinds, so it is not taken
   # unchecked. The list says each build's schema version.
-  build="$(curl -fsSL https://build-metadata.protomaps.dev/builds.json | python3 -c '
-import json, sys
-builds = [b for b in json.load(sys.stdin) if str(b.get("version", "")).split(".")[0] == sys.argv[1]]
-print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
-  if [[ -z "$build" ]]; then
-    echo "No Protomaps build with tile schema v$TILE_SCHEMA_MAJOR: check docs/map-style.md" >&2
-    exit 1
-  fi
+  build="$(basemap_build)"
   area="$(tiles_area)"
   mkdir -p "$TILES_OUT"
   # the road shields are built from the extract below: fail now rather than after it
@@ -347,11 +452,13 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
 # Low-emission zones for route warnings: OSM boundary=low_emission_zone (DE/BE/LU, ODbL) from
 # the merged region extract, plus the official NDW emission zones API for NL (CC0). ~1 min.
 download_lez() {
-  [[ -s "$DATA/valhalla/region.osm.pbf" ]] || { echo "no region.osm.pbf — run '$0 osm' first" >&2; exit 1; }
   mkdir -p "$DATA/lez"
+  source "$ROOT/scripts/data/filter-layer.sh"
+  run() { osmium_run -v "$DATA:/data" -- "$@"; }
+  layers_input
   echo "==> Low-emission zones from OSM"
-  osmium_run -v "$DATA/valhalla:/in:ro" -v "$DATA/lez:/out" -- sh -c '
-    osmium tags-filter /in/region.osm.pbf r/boundary=low_emission_zone w/boundary=low_emission_zone \
+  osmium_run -v "$DATA/${LAYERS_PBF%/*}:/in:ro" -v "$DATA/lez:/out" -- sh -c '
+    osmium tags-filter /in/layers.osm.pbf r/boundary=low_emission_zone w/boundary=low_emission_zone \
       -o /out/osm-lez.osm.pbf --overwrite &&
     osmium export /out/osm-lez.osm.pbf -o /out/osm-lez.geojson -f geojson --overwrite --geometry-types=polygon \
       --attributes=timestamp'
@@ -379,6 +486,9 @@ case "$what" in
   tiles) download_tiles ;;
   assets) download_assets ;;
   lez) download_lez ;;
+  layers) download_layers "${@:2}" ;;
+  layers-merge) merge_layers ;;
+  basemap-build) basemap_build; exit ;;
   terrain) "$ROOT/scripts/data/download-terrain.sh" ;;
   all) download_assets; download_osm; download_photon; download_tiles; download_lez; "$ROOT/scripts/data/download-terrain.sh" ;;
   *) echo "unknown target: $what" >&2; exit 1 ;;

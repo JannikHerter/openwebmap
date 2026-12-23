@@ -40,8 +40,6 @@ DUCKDB="$DATA/bin/duckdb"
 BUCKET="https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com"
 log() { echo "==> $(date +%H:%M:%S) $*"; }
 
-PBF="$DATA/valhalla/region.osm.pbf"
-[[ -s $PBF ]] || { echo "no $PBF — run: scripts/data/download.sh osm" >&2; exit 1; }
 mkdir -p "$OUT/search" "$WORK" "$DATA/bin"
 
 # ---- DuckDB's command line tool, in the pinned version ----
@@ -84,11 +82,13 @@ docker build -q -t "$IMAGE" "$ROOT/infra/datatools" >/dev/null
 run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" -w /data/overture-build "$IMAGE" "$@"
 }
+source "$ROOT/scripts/data/filter-layer.sh"
+layers_input
 # (disused:*: a closed shop OSM still knows of isn't Overture's open one either; its name is
 # often disused:name or old_name by then. Factory sites and industrial land: a firm Overture
 # lists is often OSM's "Liebherr-Werk Ehingen" as man_made=works or a named landuse area. The
-# name tags: NAME_KEYS in overture-osm.ts.)
-run osmium tags-filter /data/valhalla/region.osm.pbf nwr/shop nwr/amenity nwr/office \
+# name tags: NAME_KEYS in overture-osm.ts. A new filter also goes into LAYER_FILTERS.)
+run osmium tags-filter "/data/$LAYERS_PBF" nwr/shop nwr/amenity nwr/office \
   nwr/healthcare nwr/craft nwr/tourism nwr/leisure nwr/club nwr/disused:shop \
   nwr/disused:amenity nwr/man_made=works nwr/industrial \
   nwr/landuse=industrial,commercial,retail -o pois.osm.pbf --overwrite

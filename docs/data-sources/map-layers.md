@@ -5,6 +5,15 @@ extract (`data/valhalla/region.osm.pbf`) in the `infra/datatools` image (osmium,
 tippecanoe); it takes about 5 minutes and is served at `/tiles/overlays.pmtiles` like the
 basemap. Licence: © OpenStreetMap contributors, ODbL.
 
+**One small extract for all layers.** The layer scripts don't read the region's extract
+themselves but `data/layers/layers.osm.pbf`, which has only what any of them asks for
+(`LAYER_FILTERS` in `scripts/data/filter-layer.sh`, about a tenth of the region's; made once
+per extract by whichever script comes first). A new tag in a layer's filter has to go into
+that list too, `scripts/data/test/filter-layer.test.ts` fails otherwise. It can also be made
+country by country (`download.sh layers`, then `layers-merge`), so no machine needs the whole
+region's extract. And `build-overlays.sh <part …>` builds single layers, `join` puts them
+together.
+
 | Layer | Content | Zooms |
 |---|---|---|
 | `routes` | Route relations `route=hiking/foot/bicycle/mtb` as multilinestrings with `name`, `ref`, `network`, `osmc:symbol`, `colour` | by network: international/national from z5–6, regional from z8, local from z10 (`overlay-zooms.ts`) |

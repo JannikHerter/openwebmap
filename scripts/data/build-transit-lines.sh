@@ -4,12 +4,12 @@
 # track (scripts/data/transit-lines.ts), and stations and tram stops.
 # Licence: OpenStreetMap contributors, ODbL (same as the basemap).
 #
-#   scripts/data/build-transit-lines.sh   (needs data/valhalla/region.osm.pbf)
+#   scripts/data/build-transit-lines.sh   (needs data/valhalla/region.osm.pbf; reads what
+#                                         layers_input keeps of it, filter-layer.sh)
 #   IN=… WORK=… OUT=… scripts/data/build-transit-lines.sh   (another extract, folder or output)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
-IN="$(realpath "${IN:-$DATA/valhalla/region.osm.pbf}")"
 WORK="${WORK:-$DATA/transit-lines}"
 OUT="${OUT:-$DATA/tiles/transit.pmtiles}"
 IMAGE="openwebmap/datatools:local"
@@ -17,6 +17,16 @@ mkdir -p "$WORK" "$(dirname "$OUT")"
 WORK="$(realpath "$WORK")"
 "$ROOT/scripts/data/download.sh" pmtiles
 docker build -q -t "$IMAGE" "$ROOT/infra/datatools" >/dev/null
+source "$ROOT/scripts/data/filter-layer.sh"
+if [[ -z ${IN:-} ]]; then
+  # (with a run of its own: the one below has no data folder)
+  LAYERS_PBF="$(
+    run() { docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" "$IMAGE" "$@"; }
+    layers_input >&2 && echo "$LAYERS_PBF"
+  )"
+  IN="$DATA/$LAYERS_PBF"
+fi
+IN="$(realpath "$IN")"
 run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$(dirname "$IN"):/in:ro" -v "$WORK:/work" \
     -w /work "$IMAGE" "$@"
@@ -24,7 +34,6 @@ run() {
 PBF="/in/$(basename "$IN")"
 
 echo "==> filtering the OSM extract"
-source "$ROOT/scripts/data/filter-layer.sh"
 filter_layer "$WORK" "$PBF" \
   r/route=train,light_rail,subway,tram,monorail,bus,trolleybus,ferry r/route_master \
   n/railway=station,halt,tram_stop
@@ -47,7 +56,7 @@ node --max-old-space-size=4000 "$ROOT/scripts/data/build-transit-lines.ts" \
 
 echo "==> tiles"
 # lines must not get gaps: no dropping; tippecanoe simplifies them per zoom instead
-run tippecanoe -o transit.mbtiles -Z5 -z14 --simplification=4 --force \
+run tippecanoe -t /work -o transit.mbtiles -Z5 -z14 --simplification=4 --force \
   -L lines:lines.geojsonl -L stops:stops.geojsonl
 "$DATA/bin/pmtiles" convert "$WORK/transit.mbtiles" "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
