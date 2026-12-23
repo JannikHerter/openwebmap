@@ -66,6 +66,11 @@ describe("transit-feeds.jsonl", () => {
       expect(f.credit, f.id).toBeTruthy();
       for (const url of f.rt ?? []) expect(url, f.id).toMatch(/^https?:\/\//);
       if (f.rt_licence) expect(licences, f.id).toContain(f.rt_licence);
+      // share-alike: ODbL only with the French access point's conditions, CC BY-SA not before the
+      // credits page names the licence of our own rights (docs/data-sources/transit-timetable.md)
+      if (f.licence?.startsWith("ODbL"))
+        expect(f.licence_at, f.id).toMatch(/^https:\/\/transport\.data\.gouv\.fr\/datasets\//);
+      expect(f.licence, f.id).not.toMatch(/BY-SA/);
     }
     // no key or token in an address
     for (const f of feeds) {
