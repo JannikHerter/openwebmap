@@ -25,7 +25,10 @@ type DevMap = {
   }[];
 };
 
-test("every shield of a road with two or three numbers is drawn", async ({ page }) => {
+test("every shield of a road with two or three numbers is drawn", {
+  // @workers: every worker lays out a part of the labels
+  tag: ["@desktop", "@workers"],
+}, async ({ page }) => {
   // countryside south of Geisingen (Pfronstetten): few labels of its own
   await page.goto("/#map=16/48.3/9.37");
   await page.waitForFunction(

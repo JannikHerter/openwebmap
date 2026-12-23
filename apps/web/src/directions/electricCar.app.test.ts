@@ -1,0 +1,157 @@
+// @vitest-environment page
+import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
+import { decodePolyline } from "@openwebmap/shared/polyline";
+import { expect, test } from "vitest";
+import { densify, type LngLat } from "../lib/geo.ts";
+import {
+  type App,
+  act,
+  change,
+  click,
+  fill,
+  focused,
+  openApp,
+  screen,
+  waitFor,
+  within,
+} from "../test/app.tsx";
+import { askedRouter, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
+
+const ALONG = "/api/places/v1/charging/along";
+const COLOGNE_BERLIN = "/?dir=6.9603,50.9375;13.3777,52.5163&names=Köln|Berlin&mode=auto";
+const planned = ({ $ }: App) => waitFor(() => expect($(".route-summary")).not.toBeNull());
+
+/** A charger in the middle of the stretch asked about. */
+function chargerOn(url: URL): ChargingResponse {
+  const line = decodePolyline(url.searchParams.get("line") ?? "", 5) as LngLat[];
+  const lngLat = line[Math.floor(line.length / 2)] as LngLat;
+  const charger: ChargeLocation = {
+    id: `bnetza:${lngLat[0]}`,
+    name: `Charger ${lngLat[0].toFixed(1)}`,
+    lngLat,
+    connectors: [{ plug: "ccs", powerKw: 150, dc: true, total: 4 }],
+    source: "bnetza",
+  };
+  return { locations: [charger], fetched: { bnetza: "2026-12-01T00:00:00Z" } };
+}
+
+test("an electric car gets charging stops on a long drive, and can add them", async () => {
+  const options = {
+    routes: {
+      ...straightRoutes((body) => {
+        const stops = stopsOf(body);
+        // a point every few km, as a real road has
+        const lines = stops.slice(1).map((to, i) => densify([stops[i] as LngLat, to], 3000));
+        return { trip: straightTrip(stops, { lines, speed: 100 }) };
+      }),
+      [ALONG]: (_: Request, url: URL) => chargerOn(url),
+    },
+  };
+  // 480 km with 200 usable: two stops
+  let app = await openApp(`${COLOGNE_BERLIN}&ev=250`, options);
+  const stops = () => screen.findByRole("region", { name: "Charging stops" });
+  const estimates = async () =>
+    within(await stops())
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+  expect((await stops()).textContent).toContain("Charging stops: 2");
+  // one lookup along each stretch of the route, not a box every few km
+  // (React's StrictMode plans twice)
+  const lookups = app.asked("/api/places/v1/charging*").map((url) => url.pathname + url.search);
+  expect(new Set(lookups).size).toBe(2);
+  for (const lookup of lookups) expect(lookup).toContain(ALONG);
+  expect(app.asked(ALONG)[0]?.searchParams.get("minKw")).toBe("50");
+  expect(app.map.data("owm-ev-stops").map((f) => f.properties.n)).toEqual(["1", "2"]);
+
+  await click(within(await stops()).getByRole("button", { name: "Add them to the route" }));
+  await waitFor(async () =>
+    expect((await askedRouter(app)).some((body) => body.locations.length === 4)).toBe(true),
+  );
+  await waitFor(async () => expect((await stops()).textContent).toContain("cover the trip"));
+  expect(within(await stops()).queryByRole("button")).toBeNull();
+  expect(app.$(".route-summary")?.textContent).toContain("Driving only");
+  const total = /driving .* charging\. Total with stops/;
+  expect((await stops()).querySelector(".ev-total")?.textContent).toMatch(total);
+  const added = await estimates();
+  expect(added).toEqual([
+    expect.stringMatching(/^Charger .*150 kW.*≈ \d+ min charging/),
+    expect.stringMatching(/^Charger .*150 kW.*≈ \d+ min charging/),
+  ]);
+
+  // the link keeps the stops, what they charge with and so their times
+  app = await openApp(location.pathname + location.search, { ...options, keepStorage: true });
+  await waitFor(async () => expect(await estimates()).toEqual(added));
+  expect((await stops()).querySelector(".ev-total")?.textContent).toMatch(total);
+});
+
+test("changing the engine or typing an electric car's range keeps the route", async () => {
+  const trip = "/?dir=6.9603,50.9375;7.0982,50.7374&names=Cologne|Bonn&mode=auto";
+  const routes = straightRoutes();
+  const app = await openApp(trip, { routes });
+  const { $, $$ } = app;
+  const drives = async () =>
+    (await askedRouter(app)).filter((b) => b.costing === "auto" && b.alternates).length;
+  const energy = () =>
+    $$(".route-facts .fact").find((fact) => fact.textContent?.includes("≈"))?.textContent;
+  const engine = () => screen.getByLabelText<HTMLSelectElement>("Engine");
+  const range = () => screen.getByLabelText<HTMLInputElement>("Electric car: range (km)");
+  await planned(app);
+  const original = await drives();
+  expect(original).toBeGreaterThan(0);
+  await click($(".options-toggle"));
+  expect(energy()).toContain("l petrol ·");
+  await change(engine(), "Diesel");
+  expect(energy()).toMatch(/l diesel · \d+ kg CO₂/);
+  await change(engine(), "Petrol hybrid");
+  expect(energy()).toMatch(/l petrol \(hybrid\) · \d+ kg CO₂/);
+  expect(location.search).not.toMatch(/diesel|hybrid/);
+  await change(engine(), "Electric");
+  // leaving without a range goes back to the fuel in effect
+  await focused(range);
+  await act(async () => range().blur());
+  expect(engine().value).toBe("hybrid");
+  await change(engine(), "Electric");
+  // "3" and "30" are no range yet: the field keeps them, and the route stays
+  for (const typed of ["3", "30"]) {
+    await fill(range(), typed);
+    expect(range().value).toBe(typed);
+    expect(location.search).not.toContain("ev=");
+    expect(energy()).toContain("petrol (hybrid)");
+  }
+  await fill(range(), "300");
+  await waitFor(() => expect(location.search).toMatch(/[?&]ev=300\b/));
+  expect(energy()).toContain("kWh");
+  await fill(range(), "");
+  await waitFor(() => expect(location.search).not.toContain("ev="));
+  expect(energy()).toContain("petrol (hybrid)");
+  expect($(".route-summary")).not.toBeNull();
+  expect(await drives()).toBe(original);
+
+  const again = await openApp(trip, { routes, keepStorage: true });
+  await planned(again);
+  expect(
+    again.$$(".route-facts .fact").some((f) => f.textContent?.includes("petrol (hybrid)")),
+  ).toBe(true);
+});
+
+test("a city route counts the traffic lights on the way", async () => {
+  const app = await openApp(
+    "/?dir=6.9475,50.9361;6.9150,50.9500&names=Neumarkt|Ehrenfeld&mode=auto",
+    {
+      routes: {
+        ...straightRoutes(),
+        "/api/route/trace_attributes": {
+          edges: [
+            { length: 1, road_class: "secondary", traffic_signal: true },
+            { length: 1, road_class: "secondary" },
+            { length: 0.5, road_class: "secondary", end_node: { traffic_signal: true } },
+          ],
+        },
+      },
+    },
+  );
+  await waitFor(() =>
+    expect(app.$(".route-signals")?.textContent).toBe("2 traffic lights on the way"),
+  );
+  await waitFor(() => expect(app.map.data("owm-route-signals")).toHaveLength(2));
+});

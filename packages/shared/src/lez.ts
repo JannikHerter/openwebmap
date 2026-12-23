@@ -20,7 +20,17 @@ export interface LezProperties {
   validFrom?: string;
   validTo?: string;
   url?: string;
+  /** What passenger cars need to enter without a permit, where the source has rules we can read. */
+  car?: LezCarRules;
   source: "osm" | "ndw";
+}
+
+export interface LezCarRules {
+  /** Lowest Euro class. */
+  diesel: number;
+  petrol: number;
+  /** Day (YYYY-MM-DD) the zone was last edited in the source; the rules can be older. */
+  edited: string;
 }
 
 type Ring = Array<[number, number]>;
@@ -52,6 +62,78 @@ function roundGeometry(g: InFeature["geometry"]): LezFeature["geometry"] | undef
   return undefined;
 }
 
+/**
+ * Whether a conditional restriction (`no @ (fuel=diesel AND emissions<euro_5); …`) keeps out a
+ * vehicle. Throws on anything but fuels and Euro classes (hours, weights, other access values):
+ * half a rule would be a wrong one.
+ */
+function keptOut(rule: string, fuel: string, euro: number): boolean {
+  const tokens = rule.match(/[();@]|[^\s();@]+/g) ?? [];
+  let i = 0;
+  const next = (pattern: RegExp) => {
+    const m = pattern.exec(tokens[i++] ?? "");
+    if (!m) throw new Error(`can't read the rule: ${rule}`);
+    return m;
+  };
+  const term = (): boolean => {
+    if (tokens[i] === "(") {
+      i++;
+      const v = or(true);
+      next(/^\)$/);
+      return v;
+    }
+    const [, isFuel, below] = next(/^(?:fuel=(\w+)|emissions<euro_(\d))$/);
+    return isFuel ? isFuel === fuel : euro < Number(below);
+  };
+  const and = (): boolean => {
+    let v = term();
+    while (/^and$/i.test(tokens[i] ?? "")) {
+      i++;
+      v = term() && v;
+    }
+    return v;
+  };
+  // inside brackets mappers also write ";" for "or"; outside it starts the next restriction
+  const or = (nested: boolean): boolean => {
+    let v = and();
+    while (/^or$/i.test(tokens[i] ?? "") || (nested && tokens[i] === ";")) {
+      i++;
+      v = and() || v;
+    }
+    return v;
+  };
+  let out = false;
+  do {
+    const value = next(/^(yes|no|permit)$/)[1];
+    next(/^@$/);
+    // of several that match, the last one counts
+    if (or(false)) out = value !== "yes";
+  } while (i < tokens.length && next(/^;$/));
+  return out;
+}
+
+/** The lowest Euro class a rule lets in for a fuel, if it is a plain "from this class on". */
+function minEuro(rule: string, fuel: string): number | undefined {
+  const out = Array.from({ length: 10 }, (_, euro) => keptOut(rule, fuel, euro));
+  const min = out.indexOf(false);
+  return min > 0 && !out.includes(true, min) ? min : undefined;
+}
+
+function carRules(p: Record<string, unknown>): LezCarRules | undefined {
+  const rule = str(p["motorcar:conditional"]) ?? str(p["motor_vehicle:conditional"]);
+  // osmium's attribute, in seconds
+  const edited = p["@timestamp"];
+  if (!rule || typeof edited !== "number") return undefined;
+  try {
+    const diesel = minEuro(rule, "diesel");
+    const petrol = minEuro(rule, "petrol");
+    if (!diesel || !petrol) return undefined;
+    return { diesel, petrol, edited: new Date(edited * 1000).toISOString().slice(0, 10) };
+  } catch {
+    return undefined;
+  }
+}
+
 /** A zone from OSM (osmium export), or undefined if it isn't one we use. */
 export function fromOsm(f: InFeature): LezFeature | undefined {
   const p = f.properties ?? {};
@@ -70,12 +152,18 @@ export function fromOsm(f: InFeature): LezFeature | undefined {
   if (sign.startsWith("NL:") || /^milieuzone\b/i.test(name)) return undefined;
   const german =
     p.access === "green_sticker_germany" || /umweltzone/i.test(name) || sign.startsWith("DE:270");
-  const allVehicles = german || p["motor_vehicle:conditional"] !== undefined || p.access === "yes";
-  const goodsOnly =
-    !allVehicles &&
-    (p.low_emission_zone === "hgv" ||
-      p["hgv:conditional"] !== undefined ||
-      p["goods:conditional"] !== undefined);
+  // a rule for one of these modes: conditional, or a plain value like hgv=delivery or hgv=no
+  const restricts = (...modes: string[]) =>
+    modes.some((mode) => {
+      const value = str(p[mode]);
+      return (
+        p[`${mode}:conditional`] !== undefined ||
+        (value !== undefined && !["yes", "designated", "permissive"].includes(value))
+      );
+    });
+  const allVehicles =
+    german || p.access === "yes" || restricts("access", "vehicle", "motor_vehicle", "motorcar");
+  const goodsOnly = !allVehicles && (p.low_emission_zone === "hgv" || restricts("hgv", "goods"));
   const props: LezProperties = {
     name,
     kind: "environmental",
@@ -87,6 +175,9 @@ export function fromOsm(f: InFeature): LezFeature | undefined {
   if (url?.startsWith("https://")) props.url = url;
   const start = str(p.start_date);
   if (start && /^\d{4}-\d{2}-\d{2}$/.test(start)) props.validFrom = start;
+  // the sticker decides there, whatever the Euro class
+  const car = german ? undefined : carRules(p);
+  if (car) props.car = car;
   return { type: "Feature", geometry, properties: props };
 }
 

@@ -1,7 +1,9 @@
+import { encodePolyline } from "@openwebmap/shared/polyline";
+import { REGION_BOX } from "@openwebmap/shared/region";
 import recorded from "../src/directions/fixtures/alternatives-geisingen-reutlingen.json" with {
   type: "json",
 };
-import { expect, mapIdle, test } from "./fixtures.ts";
+import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
 /**
  * Where a route and its markers end up on the real map and next to the panel. What the app asks
@@ -46,21 +48,82 @@ test("a route from a shared place fits clear of the directions panel", async ({
   await page.route("**/api/route/route", (route) =>
     route.fulfill({ json: { trip: recorded.trip } }),
   );
+  // The app doesn't take a position older than 10 seconds, and Chromium timestamps it when set:
+  // with the page's clock standing, it doesn't get old on a slow machine.
+  await page.clock.setFixedTime(new Date());
   await page.goto("/?place=9.211414,48.491951&name=Reutlingen");
   await expect(page.locator(".marker.pin")).toBeInViewport();
   await page.getByRole("button", { name: "Directions", exact: true }).first().click();
   await page.getByRole("combobox", { name: "Start", exact: true }).click();
-  // Chromium timestamps the fix when set, and the app doesn't take one older than 10 seconds.
   await context.setGeolocation({ longitude: 9.402225, latitude: 48.234986 });
   await page.getByRole("option", { name: "Your location" }).click();
   await expect(page.locator(".route-summary")).toBeVisible();
   if (devBuild) await mapIdle(page);
+  await expectReachableMarkers(page);
+});
+
+async function expectReachableMarkers(page: Page) {
   // A marker can be inside the viewport but underneath the directions sheet.
   for (const selector of [".marker.start", ".marker.end"]) {
     const marker = page.locator(selector);
-    await expect(marker).toBeInViewport({ ratio: 1 });
+    await expect(marker).toBeInViewport({ ratio: 1, timeout: 30_000 });
     await marker.click({ trial: true, timeout: 10_000 });
   }
+}
+
+test("a route across the region fits clear of the sidebar and bottom sheet", async ({ page }) => {
+  // The graph need not have roads at the corners of the configured map.
+  const [w, s, e, n] = REGION_BOX;
+  // Points about a kilometre apart, as roads have them: comparing routes indexes the box
+  // around each segment, and one across the region would block the page for 20 s.
+  const shape = encodePolyline(
+    Array.from({ length: 1001 }, (_, i) => [w + ((e - w) * i) / 1000, s + ((n - s) * i) / 1000]),
+    6,
+  );
+  const trip = { summary: { time: 36000, length: 1000 }, legs: [{ shape, maneuvers: [] }] };
+  await page.route("**/api/route/route", (route) => route.fulfill({ json: { trip } }));
+  await page.route("**/api/route/trace_*", (route) =>
+    route.fulfill({ json: { edges: [], matchings: [] } }),
+  );
+  await page.route("**/api/traffic/v1/events/along?*", (route) =>
+    route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
+  );
+  await page.goto(`/?dir=${w},${s};${e},${n}&names=Start|End&mode=auto`);
+  await expect(page.locator(".route-summary")).toBeVisible();
+  await expectReachableMarkers(page);
+});
+
+test("a previewed turn is clear of the panel, and Back finds its row below late choices", async ({
+  page,
+  devBuild,
+}) => {
+  const { trip, trochtelfingen } = recorded;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/route/route", async (route) => {
+    if (!route.request().postDataJSON().exclude_locations)
+      return route.fulfill({
+        json: { trip: { ...trip, summary: { ...trip.summary, time: 3900 } } },
+      });
+    await held;
+    return route.fulfill({ json: trochtelfingen });
+  });
+  await page.goto(
+    "/?dir=9.402225,48.234986;9.211414,48.491951&names=Geisingen|Reutlingen&mode=auto",
+  );
+  const row = page.locator(".maneuvers button").nth(2);
+  await row.click();
+  await expect(page.locator(".maneuvers")).toBeHidden();
+  if (devBuild) await mapIdle(page);
+  await page.locator(".turn-marker").click({ trial: true, timeout: 10_000 });
+  // The new choices push the hidden list down.
+  release();
+  await expect(page.locator(".route-option")).toHaveCount(2);
+  await page.locator(".turn-preview").getByRole("button", { name: "Back" }).click();
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport();
 });
 
 test("a stop halfway along a route leaves the travel time visible", { tag: "@desktop" }, async ({

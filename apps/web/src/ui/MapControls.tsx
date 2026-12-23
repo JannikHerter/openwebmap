@@ -1,11 +1,12 @@
 import type * as maplibregl from "maplibre-gl";
 import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { formatDistance } from "../lib/format.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
+import { visibleCentre } from "../map/MapKeyboard.tsx";
 import { prepareView, TILT_3D, useMap } from "../map/MapView.tsx";
 import { GUIDANCE_MAX_ACCURACY_M } from "../nav/gps.ts";
 import { lastPosition, notePosition } from "../search/pivot.ts";
@@ -28,6 +29,7 @@ export function MapControls({
 }: {
   navigation?: { following: boolean; follow3d: boolean; setFollow3d: (on: boolean) => void };
 }) {
+  const { formatDistance } = useDistances();
   const map = useMap();
   const { trafficVisible, view, measure, picking } = useAppState();
   const navigating = !!navigation;
@@ -47,7 +49,9 @@ export function MapControls({
     prepareView(map.getCenter().toArray(), map.getZoom() + step);
     // like MapLibre's own buttons: tells the user's zoom from the app's camera moves
     const by = { originalEvent: nativeEvent };
-    if (step === 1) map.zoomIn({}, by);
+    const aim = measure && visibleCentre(map);
+    if (aim) map.easeTo({ zoom: map.getZoom() + step, around: map.unproject([aim.x, aim.y]) }, by);
+    else if (step === 1) map.zoomIn({}, by);
     else map.zoomOut({}, by);
   };
 

@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
+import { DistanceSettings } from "./lib/DistanceSettings.tsx";
 import { direction, language, languageReady } from "./lib/i18n.ts";
 import { loadAllViews } from "./lib/lazy.ts";
 import { takeShare } from "./lib/shareTarget.ts";
@@ -32,10 +33,12 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) {
 
 // The dev build loads the views and MapLibre later as hundreds of single modules: seconds on
 // a fresh page. The e2e tests wait for all of it after a page load (e2e/fixtures.ts), so that
-// no assertion depends on how fast the machine serves them.
+// no assertion depends on how fast the machine serves them. In their bundle, a few files, they
+// wait for the views once per test process.
 if (import.meta.env.DEV) {
-  (window as unknown as { __owmLoadAll?: () => Promise<unknown> }).__owmLoadAll = () =>
-    Promise.all([loadAllViews(), loadGl()]);
+  (window as unknown as { __owmLoadAll?: (views: boolean) => Promise<unknown> }).__owmLoadAll = (
+    views,
+  ) => Promise.all([views && loadAllViews(), loadGl()]);
 }
 
 // a share from another app becomes the address read below (or the page reloads with it)
@@ -54,7 +57,9 @@ if (!share?.own) {
     createRoot(root).render(
       <StrictMode>
         <AppStateProvider initial={initial}>
-          <App />
+          <DistanceSettings>
+            <App />
+          </DistanceSettings>
         </AppStateProvider>
       </StrictMode>,
     );

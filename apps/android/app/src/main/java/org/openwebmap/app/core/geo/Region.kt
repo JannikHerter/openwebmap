@@ -1,15 +1,5 @@
 package org.openwebmap.app.core.geo
 
-/**
- * Region the deployment has data for: Germany, the Netherlands, Belgium, Luxembourg, Austria,
- * Switzerland and Liechtenstein. Keep in sync with apps/web/src/config.ts and TILES_BBOX in
- * scripts/data/regions.sh; outside it there are no map tiles and no routes.
- */
-val REGION_BOUNDS = BBox(2.5, 45.8, 17.2, 55.1)
-
-/** The countries themselves: the first view of a new user. */
-val COUNTRIES_BOUNDS = BBox(2.54, 45.82, 17.16, 55.06)
-
 /*
  * The countries of the region, a port of apps/web/src/lib/region.ts: rough outlines (about
  * 1–3 km off along the borders; border towns can come out wrong). Good enough for coverage
@@ -315,10 +305,32 @@ private val COUNTRIES = arrayOf(
     Country("at", AUSTRIA),
 )
 
-/** The country of a point in our region: "de", "nl", "be", "lu", "at", "ch" or "li". */
+/** A generated polygon. Only decode its rings on the first hit in its box. */
+internal class CountryArea(val code: String, private val bounds: BBox, lines: List<Pair<Int, String>>) {
+    private val rings by lazy { lines.map { (precision, line) -> decodePolyline(line, precision) } }
+
+    fun contains(p: LngLat): Boolean {
+        if (!bounds.contains(p)) return false
+        val outline = rings
+        if (!insideRing(p, outline.first())) return false
+        for (i in 1 until outline.size) if (insideRing(p, outline[i])) return false
+        return true
+    }
+}
+
+internal val expandedRegion = ADDITIONAL_AREAS.isNotEmpty()
+
+/** The country of a point in our region. */
 fun countryAt(p: LngLat): String {
+    for (area in ADDITIONAL_AREAS) if (area.contains(p)) return area.code
     for (country in COUNTRIES) {
         if (country.bounds.contains(p) && insideRing(p, country.outline)) return country.code
     }
     return "de"
+}
+
+/** Only the OSM rings have sub-kilometre precision. Never use the default as border evidence. */
+internal fun insideOtherCountry(p: LngLat, known: String): Boolean = when (val code = countryAt(p)) {
+    "at", "ch", "li" -> code != known
+    else -> false
 }

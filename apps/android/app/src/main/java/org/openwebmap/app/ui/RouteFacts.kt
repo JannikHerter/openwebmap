@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.BreakdownPart
 import org.openwebmap.app.core.api.LezZone
@@ -43,8 +42,10 @@ import org.openwebmap.app.core.api.isMotorised
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.Route
-import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.map.Sketch
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -121,7 +122,7 @@ private fun SegmentedBar(title: String, parts: List<BreakdownPart>, locale: Loca
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Text(
-                        "${(p.meters / total * 100).roundToInt()} % · ${formatDistance(p.meters, locale)}",
+                        "${(p.meters / total * 100).roundToInt()} % · ${displayDistance(p.meters, locale)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -190,10 +191,9 @@ internal fun lezRuleOf(z: LezZone): Int = when {
 
 /** "Passes through Umweltzone Köln · green sticker required" (cars). */
 @Composable
-fun RouteZones(vm: AppViewModel) {
-    val context = LocalContext.current
-    val zones by vm.routeZones.collectAsStateWithLifecycle()
+internal fun RouteZones(zones: List<LezZone>, route: Route, locale: Locale) {
     if (zones.isEmpty()) return
+    val context = LocalContext.current
     val title = stringResource(R.string.lowEmissionZones)
     // (a list with a name, as the web app's aria-label)
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).semantics { paneTitle = title }.testTag("routeZones")) {
@@ -202,7 +202,12 @@ fun RouteZones(vm: AppViewModel) {
                 OwmIcon(R.drawable.ic_leaf, null, size = 16.dp)
                 Column(Modifier.padding(start = 8.dp).weight(1f)) {
                     Text(stringResource(R.string.lezOnRoute, z.name), style = MaterialTheme.typography.bodyMedium)
-                    Text(stringResource(lezRuleOf(z)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val rule = z.car?.takeIf { route.costing == Vehicle.CAR.costing }?.let {
+                        val edited = it.edited.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+                        // (whole names: lint takes a bare number for a count that needs plurals)
+                        stringResource(R.string.lezCarRules, "Euro ${it.diesel}", "Euro ${it.petrol}", edited)
+                    } ?: stringResource(lezRuleOf(z))
+                    Text(rule, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 z.url?.let { url ->
                     Text(

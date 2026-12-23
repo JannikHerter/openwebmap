@@ -29,6 +29,35 @@ class WordingTest {
     @After
     fun restore() = Locale.setDefault(systemLocale)
 
+    @Test
+    fun `the ruler measures to the metre or foot`() {
+        val km = DistanceUnits.KILOMETRES
+        assertEquals("250 m", formatMeasuredDistance(249.6, Locale.ENGLISH, km))
+        assertEquals("1.000 km", formatMeasuredDistance(999.6, Locale.ENGLISH, km))
+        assertEquals("1.001 km", formatMeasuredDistance(1000.5, Locale.ENGLISH, km))
+        assertEquals("12,346 km", formatMeasuredDistance(12_345.6, Locale.GERMANY, km))
+        assertEquals("1312 ft", formatMeasuredDistance(400.0, Locale.ENGLISH, DistanceUnits.MILES))
+        assertEquals("0.250 mi", formatMeasuredDistance(402.336, Locale.ENGLISH, DistanceUnits.MILES))
+    }
+
+    @Test
+    fun `miles use local decimals and feet near the turn`() {
+        val units = DistanceUnits.MILES
+        assertEquals("108 mi", formatDistance(173_100.0, Locale.ENGLISH, units))
+        assertEquals("173 km", formatDistance(173_100.0, Locale.US))
+        assertEquals("1,5 mi", formatDistance(2414.016, Locale.GERMANY, units))
+        assertEquals("0 ft", formatDistance(0.0, Locale.US, units))
+        assertEquals("1300 ft", formatDistance(400.0, Locale.US, units))
+        assertEquals("0.3 mi", formatDistance(402.336, Locale.US, units))
+        val miles = EnglishStrings(units)
+        assertEquals("In 800 feet, turn right.", withDistance("Turn right.", 245.0, miles))
+        assertEquals("In 0.5 miles, turn left.", withDistance("Turn left.", 805.0, miles))
+        val joined = "Turn right. Then, in 30 meters, turn left."
+        assertEquals("Turn right. Then, in 100 feet, turn left.", spokenInstruction(joined, miles))
+        assertEquals("Then, in less than 30 feet, turn left.", spokenInstruction("Then, in less than 10 meters, turn left.", miles))
+        assertEquals(joined, spokenInstruction(joined, english))
+    }
+
     // ---- street names in one language ----
 
     @Test

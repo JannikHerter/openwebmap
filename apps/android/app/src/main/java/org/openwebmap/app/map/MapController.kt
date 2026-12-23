@@ -117,6 +117,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.Snap
+import org.openwebmap.app.core.geo.expandedRegion
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.EventGeometry
@@ -368,7 +369,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             isCompassEnabled = false
             isTiltGesturesEnabled = true
         }
-        map.setMinZoomPreference(3.0)
+        // At zoom 3 a 30° trip already spans 341 dp, before the sheet and controls.
+        map.setMinZoomPreference(if (expandedRegion) 1.0 else 3.0)
         map.setMaxZoomPreference(19.5)
         map.addOnCameraIdleListener {
             syncBackdrop()
@@ -1269,7 +1271,6 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         val features = ArrayList<Feature>()
         for (leg in transitLegs) {
             if (leg.shape.size < 2) continue
-            val ride = leg.kind == LegKind.TRANSIT
             // a drive (P+R, an Outing's) solid grey, a bike or scooter solid teal, walks dashed
             val color = when (leg.kind) {
                 LegKind.CAR -> "#475569"
@@ -1283,7 +1284,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                     addProperty("color", color)
                 },
             )
-            if (ride) {
+            // Mark the exact pickup and return points, including rides without station names.
+            if (leg.kind == LegKind.TRANSIT || leg.kind == LegKind.RENTAL) {
                 for (stop in listOf(leg.from, leg.to)) {
                     features += Feature.fromGeometry(
                         Point.fromLngLat(stop.lngLat.lon, stop.lngLat.lat),
@@ -1495,6 +1497,16 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      * left half under it.
      */
     private var intent: ((animate: Boolean) -> Unit)? = null
+
+    /** After browsing turns, restore the route fit (including a fit still animating) or the user's own view. */
+    fun saveView(): () -> Unit {
+        val previous = intent
+        val position = map.cameraPosition
+        return {
+            intent = previous
+            if (previous != null) previous(false) else move(CameraPosition.Builder(position), 0)
+        }
+    }
 
     /** The user moved the map by hand: the camera is theirs now. */
     fun onUserMoved() {

@@ -14,7 +14,8 @@ import { unbundled } from "./scripts/test-bundle.ts";
  */
 const baseURL = process.env.OWM_BASE_URL ?? devUrl.replace(/\/$/, "");
 const devServer = !process.env.OWM_BASE_URL;
-// The map's WebGL on the GPU where there is one (docs/development.md#shared-machine):
+// Most tests don't draw the map (e2e/fixtures.ts). For those that do (`@draws`): on the GPU
+// where there is one (docs/development.md#shared-machine):
 // SwiftShader, headless Chromium's default, renders it on the CPU, ~8 cores per browser
 // while the map moves. CI has no GPU. OWM_E2E_GPU=1/0 forces it on or off.
 const gpu =
@@ -31,12 +32,6 @@ const workers = workersEnv
   : process.env.CI
     ? undefined
     : 3;
-
-// Without a GPU the phone's sharp screen (2.625 pixels per CSS pixel) costs ~40 % of its tests'
-// time: 7 times the pixels, drawn on the CPU. OWM_E2E_PHONE_DPR=1 draws the same layout with
-// one; CI sets it on pull requests, main tests the real screen (web-e2e.yml). Tests tagged
-// `@sharp` always have the real one (e2e/fixtures.ts).
-const phoneDpr = Number(process.env.OWM_E2E_PHONE_DPR) || devices["Pixel 7"].deviceScaleFactor;
 
 export default defineConfig({
   testDir: "e2e",
@@ -55,14 +50,12 @@ export default defineConfig({
     storageState: fullMapStorage(baseURL),
   },
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
+    // Without the tests of the phone's layout, tagged `@phone`. (A test that skips itself here
+    // costs a browser and a page all the same.)
+    { name: "desktop", grepInvert: /@phone/, use: { ...devices["Desktop Chrome"] } },
     // Without the tests tagged `@desktop`: what they check (requests, the URL, saved data, map
     // layers, texts) is the same code in both layouts (docs/development.md#tests).
-    {
-      name: "mobile",
-      grepInvert: /@desktop/,
-      use: { ...devices["Pixel 7"], deviceScaleFactor: phoneDpr },
-    },
+    { name: "mobile", grepInvert: /@desktop/, use: { ...devices["Pixel 7"] } },
   ],
   // after webServer has started (or found) the server: is it this checkout's? And does the
   // Docker stack run old code (a notice)?
@@ -71,6 +64,9 @@ export default defineConfig({
     ? {
         webServer: {
           command: unbundled ? "pnpm dev" : "node scripts/e2e-server.ts",
+          // the bundler's threads are of no use to the server, and starting them costs more CPU
+          // than all else it does (the build itself uses them all, scripts/e2e-server.ts)
+          env: unbundled ? {} : { ROLLDOWN_WORKER_THREADS: "1" },
           url: devUrl,
           reuseExistingServer: true,
           timeout: 180_000,

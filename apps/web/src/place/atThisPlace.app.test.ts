@@ -1,6 +1,6 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { expect, test } from "vitest";
-import { button, click, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
+import { button, click, fill, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
 
 /** "At this place": the shops and services inside a venue on its card. */
 
@@ -75,6 +75,42 @@ test("a museum's card lists what's inside it, by floor, with the floor plan", as
   // a place in the list opens its own card
   await click(items().find((item) => item.textContent.includes("Het Café")));
   expect($(".place-card h2")?.textContent).toBe("Het Café");
+});
+
+test("a venue search combines name and category and survives Back from a result", async () => {
+  // One OSM object with two tags comes back twice: neither row may outlive a filter.
+  const fountain = [
+    feature(7, "Triton", "tourism", "artwork", { level: "0" }),
+    feature(7, "Triton", "amenity", "fountain", { level: "0" }),
+  ];
+  const { asked, $, $$ } = await openApp(MUSEUM, {
+    routes: { [INSIDE_API]: { ...INSIDE, features: [...fountain, ...INSIDE.features] } },
+  });
+  await click(await screen.findByRole("button", { name: "View all (8)" }));
+  const before = asked(INSIDE_API).length;
+  const search = () =>
+    screen.getByRole<HTMLInputElement>("searchbox", { name: "Search by name here" });
+  const names = () => $$(".at-this-place .result-name").map((n) => n.textContent);
+  await fill(search(), "school");
+  expect(names()).toEqual(["Teekenschool"]);
+  await click(button("Food and drink"));
+  expect(names()).toEqual([]);
+  expect($(".at-this-place [role=status]")?.textContent).toBe("No results");
+  await fill(search(), "");
+  expect(names()).toEqual(["Rijks", "Het Café", "Coffee Corner"]);
+  await fill(search(), "cafe");
+  expect(names()).toEqual(["Het Café"]);
+  expect($$(".at-this-place h4").map((h) => h.textContent)).toEqual(["Floor 1"]);
+  expect(asked(INSIDE_API)).toHaveLength(before);
+  expect(location.href).not.toContain("cafe");
+
+  await click($(".at-this-place .list-item"));
+  expect($(".place-card h2")?.textContent).toBe("Het Café");
+  await click($(".search-bar button[aria-label=Back]"));
+  await waitFor(() => expect($(".place-card h2")?.textContent).toBe("Rijksmuseum"));
+  await waitFor(() => expect(search().value).toBe("cafe"));
+  expect(button(/Food and drink/).getAttribute("aria-pressed")).toBe("true");
+  expect(names()).toEqual(["Het Café"]);
 });
 
 test("the zoo's limited access stays separate from accessible toilets inside", async () => {

@@ -6,6 +6,7 @@ import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
 import { showTraveled } from "../directions/RouteLayer.tsx";
 import {
   fetchRouteDetails,
+  type Lane,
   laneIcon,
   type RouteDetails,
   speedLimitAt,
@@ -15,12 +16,14 @@ import { fetchLiveTimeS } from "../directions/routeTraffic.ts";
 import {
   fetchLiveRoute,
   isMotorised,
+  type Maneuver,
   type ManeuverSign,
   type Route,
 } from "../directions/valhalla.ts";
-import { formatDistance, formatDuration, formatSpokenDistance, formatTime } from "../lib/format.ts";
-import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
-import { speechLanguage, speechLocale, t, tSpeech } from "../lib/i18n.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import { formatDuration, formatTime } from "../lib/format.ts";
+import { bboxOf, bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
+import { direction, speechLanguage, t, tSpeech } from "../lib/i18n.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -33,6 +36,10 @@ import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { MapControls } from "../ui/MapControls.tsx";
 import { DriveSearch } from "./DriveSearch.tsx";
+import "./drive3d.css";
+import "./steps.css";
+import "./tripBar.css";
+import { driveCamera, turnExtent, useTurnArrow } from "./drive3d.ts";
 import { gpsLost, usablePosition } from "./gps.ts";
 import { positionIcons } from "./positionIcons.ts";
 import {
@@ -44,6 +51,7 @@ import {
   traveledLine,
   tripFrom,
 } from "./progress.ts";
+import { useStreetScene } from "./streetScene.ts";
 import {
   ANNOUNCE_M,
   avoidsClosures,
@@ -54,8 +62,14 @@ import {
   shownAhead,
   worthSwitching,
 } from "./traffic.ts";
-import { useVoice, useVoiceMode, voiceModes } from "./voice.ts";
-import { LANDMARK_FILTER, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
+import { speak, useVoice, useVoiceMode, voiceModes } from "./voice.ts";
+import {
+  LANDMARK_FILTER,
+  spokenInstruction,
+  withDistance,
+  withLandmark,
+  withOneLanguage,
+} from "./wording.ts";
 
 const OFF_ROUTE_M = 50;
 /** Moved this far, the direction from where the car was says where it is going (not GPS jitter). */
@@ -122,24 +136,6 @@ function useGuidance(selected: Route | undefined): Guidance | undefined {
       selected?.passesClosure,
     ],
   );
-}
-
-/** `voice`: see `useVoice`; `null` (only online voices) means silence. */
-function speak(
-  text: string | undefined,
-  {
-    mode,
-    voice,
-  }: { mode: (typeof voiceModes)[number]["id"]; voice: SpeechSynthesisVoice | null | undefined },
-  { alert = false, interrupt = true } = {},
-) {
-  if (mode === "muted" || (mode === "alerts" && !alert)) return;
-  if (!text || voice === null || typeof speechSynthesis === "undefined") return;
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = speechLocale;
-  if (voice) utterance.voice = voice;
-  if (interrupt) speechSynthesis.cancel();
-  speechSynthesis.speak(utterance);
 }
 
 /** Something is being said right now (or the browser can't tell). */
@@ -347,8 +343,9 @@ function useRouteDetails(route: Guidance | undefined): RouteDetails | undefined 
     const publish = (details: RouteDetails) => {
       if (!controller.signal.aborted) setResult({ trace, details });
     };
+    // The road markings come with the lanes: both decide what is painted.
     fetchRouteDetails(trace, controller.signal, (speedLimits) =>
-      publish({ speedLimits, lanes: new Map() }),
+      publish({ speedLimits, streets: [], lanes: new Map() }),
     )
       .then(publish)
       .catch(() => {});
@@ -372,6 +369,80 @@ function SignLine({ sign }: { sign: ManeuverSign }) {
       ))}
       {sign.toward.length ? <span className="toward">{sign.toward.join(" / ")}</span> : null}
     </div>
+  );
+}
+
+/** Keep guidance mounted. The dialog leaves with its button when the turn is no longer live. */
+function NavigationSteps({
+  maneuvers,
+  nextIndex,
+  distanceToNext,
+  eta,
+}: Pick<Route, "maneuvers"> & { nextIndex: number; distanceToNext: number; eta: string }) {
+  const { formatDistance, formatManeuverDistance } = useDistances();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (open) ref.current?.showModal();
+  }, [open]);
+  // Like progress.next, fall back to the last maneuver at the end of the shape.
+  const first = nextIndex < 0 ? maneuvers.length - 1 : nextIndex;
+  return (
+    <>
+      <button
+        type="button"
+        className="nav-steps"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        {t("navSteps")}
+      </button>
+      {/* Keep the list out of the banner's live region. Only the next turn is announced. */}
+      {open &&
+        createPortal(
+          <dialog
+            ref={ref}
+            className="nav-steps-dialog"
+            aria-labelledby="nav-steps-title"
+            onClose={() => setOpen(false)}
+          >
+            <header>
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("back")}
+                onClick={() => ref.current?.close()}
+              >
+                <Icon name="back" />
+              </button>
+              <h2 id="nav-steps-title">{t("navSteps")}</h2>
+              <strong>{eta}</strong>
+            </header>
+            <ol className="maneuvers">
+              {maneuvers.slice(first).map((m, offset) => {
+                // Valhalla lengths run from a maneuver to the one after it.
+                const previous = offset > 0 ? maneuvers[first + offset - 1] : undefined;
+                return (
+                  <li key={`${m.beginShapeIndex}-${m.endShapeIndex}-${m.type}`}>
+                    <Icon name={maneuverIcon(m.type)} />
+                    <div>
+                      <strong>
+                        {previous
+                          ? formatManeuverDistance(previous.lengthM)
+                          : formatDistance(distanceToNext)}
+                      </strong>
+                      <bdi lang={speechLanguage}>
+                        {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
+                      </bdi>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          </dialog>,
+          document.body,
+        )}
+    </>
   );
 }
 
@@ -404,7 +475,80 @@ function SpeedDisplay({ limit, speedMps }: { limit?: number | "none"; speedMps?:
   );
 }
 
-function positionIcon(costing: string, wheelchair: boolean) {
+function Lanes({ lanes }: { lanes: Lane[] }) {
+  return (
+    <div className="nav-lanes" role="img" aria-label={t("lanes")} dir="ltr">
+      {lanes.map((lane, i) => (
+        <span
+          // biome-ignore lint/suspicious/noArrayIndexKey: lanes are positional
+          key={i}
+          className={`lane${lane.valid ? " valid" : ""}`}
+        >
+          <Icon name={laneIcon(lane)} size={22} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** The trace gives lane order at this junction, not surveyed positions of individual
+ * lanes. Pin a sign to the junction and keep the vehicle on the snapped route. */
+function JunctionSign({
+  map,
+  at,
+  turn,
+  lanes,
+}: {
+  map: maplibregl.Map;
+  at: LngLat;
+  turn: Maneuver;
+  lanes: Lane[] | undefined;
+}) {
+  const [element] = useState(() => document.createElement("div"));
+  useEffect(() => {
+    element.className = "junction-sign";
+    element.setAttribute("aria-hidden", "true");
+    const sign = new gl.Marker({ element, anchor: "bottom", offset: [0, -76] })
+      .setLngLat(at)
+      .addTo(map);
+    return () => {
+      sign.remove();
+    };
+  }, [map, at, element]);
+  const name = turn.sign?.toward[0] ?? turn.streetNames[0];
+  return createPortal(
+    <>
+      {name ? (
+        <div className="junction-name">
+          <Icon name={maneuverIcon(turn.type)} size={20} />
+          <bdi>{name}</bdi>
+        </div>
+      ) : null}
+      {lanes ? <Lanes lanes={lanes} /> : null}
+    </>,
+    element,
+  );
+}
+
+function positionIcon(costing: string, wheelchair: boolean, driving3d: boolean) {
+  if (driving3d && costing === "auto") {
+    return (
+      <svg role="img" aria-label={t("car")} viewBox="0 0 56 56" width="40" height="40">
+        <path
+          fill="#10284d"
+          stroke="#fff"
+          strokeWidth="2.5"
+          d="M7 43V31L5 28V25L10 24L14 12Q15 7 21 7H35Q41 7 42 12L46 24L51 25V28L49 31V43Q49 48 45 48H40L38 45H18L16 48H11Q7 48 7 43Z"
+        />
+        <path fill="#237bfa" d="M9 34L16 12Q17 9 22 9H34Q39 9 40 12L47 34V40H9Z" />
+        <path fill="#85d7ff" d="M13 25L17 13Q18 11 22 11H34Q38 11 39 13L43 25Q28 21 13 25Z" />
+        <path fill="#10284d" d="M14 26Q28 23 42 26L45 33H11ZM17 16L19 12H37L39 16Z" />
+        <path fill="#1548b6" d="M9 35H47V42H9Z" />
+        <path fill="#ff4d52" d="M9 34L21 35V38H9ZM47 34L35 35V38H47Z" />
+        <path fill="#fff" d="M23 38H33V41H23Z" />
+      </svg>
+    );
+  }
   switch (costing) {
     case "bicycle":
       return positionSvg("bike", t("bike"));
@@ -440,7 +584,32 @@ function positionSvg(name: keyof typeof positionIcons, label: string) {
   );
 }
 
-export function Navigation() {
+/** Leave room for the destination pin above its point and the vehicle on either side.
+ * On a landscape phone the turn sits beside the map, the trip bar below it. */
+function overviewPadding() {
+  const banner = document.querySelector(".nav-banner")?.getBoundingClientRect();
+  const footer = document.querySelector(".nav-footer")?.getBoundingClientRect();
+  const speed = document.querySelector(".nav-speed")?.getBoundingClientRect();
+  const side = matchMedia(
+    "(max-height: 480px) and (orientation: landscape) and (min-width: 541px)",
+  ).matches;
+  const height = window.innerHeight;
+  const start = side ? (banner?.width ?? 0) + 40 : 32;
+  const end = (document.querySelector(".map-controls")?.getBoundingClientRect().width ?? 0) + 44;
+  const bottom = Math.min(
+    height - Math.min(footer?.top ?? height, speed?.top ?? height) + 32,
+    height / 2,
+  );
+  return {
+    // Even a long sign on a short screen must leave a positive area to fit.
+    top: Math.min((side ? 0 : (banner?.bottom ?? 0)) + 48, height - bottom - 48),
+    bottom,
+    ...(direction === "rtl" ? { left: end, right: start } : { left: start, right: end }),
+  };
+}
+
+export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void }) {
+  const { formatDistance, formatSpokenDistance, units } = useDistances();
   const map = useMap();
   const { routes, selectedRoute, waypoints, routeStatus, options } = useAppState();
   const dispatch = useDispatch();
@@ -456,7 +625,7 @@ export function Navigation() {
   fixRef.current = fix;
   const [voiceMode, setVoiceMode] = useVoiceMode();
   const mode = voiceMode.id;
-  const voice = useVoice(speechLocale);
+  const { voice } = useVoice();
   // Read when speaking, including after a route lookup. A late voice or a change of
   // mode must not repeat a turn or the arrival.
   const speech = useRef({ mode, voice });
@@ -469,7 +638,10 @@ export function Navigation() {
   const lastAlong = useRef<{ shape?: unknown; m?: number }>({});
   /** Where the car was when it had last moved `MOVED_M`, and in which direction it moved then. */
   const moved = useRef<{ from?: LngLat; deg?: number }>({});
-  const [following, setFollowing] = useState(true);
+  const [cameraMode, setCameraMode] = useState<"follow" | "overview" | "free">("follow");
+  const following = cameraMode === "follow";
+  // From the overview until Re-centre: the driving style hides road names and numbers.
+  const [plainMap, setPlainMap] = useState(false);
   const [northUp] = useStored("navigation-north-up", false);
   // Each trip starts tilted, or flat with north at the top.
   const [follow3d, setFollow3d] = useState(!northUp);
@@ -486,6 +658,12 @@ export function Navigation() {
   const total = cum[cum.length - 1] ?? 0;
   const details = useRouteDetails(route);
   const motorised = route ? isMotorised(route.costing) : false;
+  // With north at the top 3D only tilts the map: the driving view looks along the road.
+  const immersive = motorised && follow3d && !northUp;
+  useEffect(() => {
+    onDriving3d(immersive && !plainMap);
+    return () => onDriving3d(false);
+  }, [immersive, plainMap, onDriving3d]);
   const incidents = useRouteIncidents(
     motorised ? selected : undefined,
     motorised ? INCIDENTS_REFRESH_MS : undefined,
@@ -531,7 +709,7 @@ export function Navigation() {
   useEffect(() => {
     if (!map) return;
     const pause = (e: { originalEvent?: unknown }) => {
-      if (e.originalEvent) setFollowing(false);
+      if (e.originalEvent) setCameraMode("free");
     };
     map.on("dragstart", pause);
     if (northUp) {
@@ -544,6 +722,23 @@ export function Navigation() {
       map.off("pitchstart", pause);
     };
   }, [map, northUp]);
+
+  // The follow camera takes a zoom back with the next position. The overview stays as the user
+  // left it, also after a reroute or a resize.
+  useEffect(() => {
+    if (!map || cameraMode !== "overview") return;
+    const leave = (e: { originalEvent?: unknown }) => {
+      if (e.originalEvent) setCameraMode("free");
+    };
+    map.on("zoomstart", leave);
+    map.on("rotatestart", leave);
+    map.on("pitchstart", leave);
+    return () => {
+      map.off("zoomstart", leave);
+      map.off("rotatestart", leave);
+      map.off("pitchstart", leave);
+    };
+  }, [map, cameraMode]);
 
   const stops = useMemo(
     () => (route && waypoints.length > 2 ? stopPositions(route, waypoints) : []),
@@ -585,19 +780,28 @@ export function Navigation() {
     const next =
       nextIndex >= 0 ? route.maneuvers[nextIndex] : route.maneuvers[route.maneuvers.length - 1];
     const after = nextIndex >= 0 ? route.maneuvers[nextIndex + 1] : undefined;
+    const previous = route.maneuvers[nextIndex - 1];
     const distanceToNext = next
       ? Math.max(0, (cum[next.beginShapeIndex] ?? total) - snap.alongM)
       : 0;
     const remainingM = Math.max(0, total - snap.alongM);
     const remainingS = remainingTime(route, nextIndex, distanceToNext, remainingM, total);
     const a = route.shape[snap.index] as LngLat;
-    const b = (route.shape[snap.index + 1] ?? a) as LngLat;
+    // At a U-turn the shape can start with two identical points.
+    const b =
+      cum[snap.index + 1] === cum[snap.index]
+        ? pointAlong(route.shape, cum, snap.alongM + 2, snap.index).point
+        : (route.shape[snap.index + 1] ?? a);
+    const lastTurn = previous && nextIndex > 1 && !isArrival(previous.type) ? previous : undefined;
+    const tip = lastTurn && turnExtent(route.shape, cum, lastTurn, next?.beginShapeIndex)?.tip;
     return {
       snap,
       next,
       nextIndex,
       after,
       distanceToNext,
+      sinceTurn: tip === undefined ? Infinity : snap.alongM - tip,
+      turning: tip !== undefined && snap.alongM < tip ? lastTurn : undefined,
       remainingM,
       remainingS,
       bearing: bearingDeg(a, b),
@@ -607,8 +811,8 @@ export function Navigation() {
   // camera + position marker
   useEffect(() => {
     if (!map || !fix) return;
-    const position =
-      progress && progress.snap.distanceM < OFF_ROUTE_M ? progress.snap.point : fix.lngLat;
+    const snapped = progress && progress.snap.distanceM < OFF_ROUTE_M;
+    const position = snapped ? progress.snap.point : fix.lngLat;
     if (!marker.current) {
       marker.current = new gl.Marker({
         element: markerElement,
@@ -618,35 +822,57 @@ export function Navigation() {
         .setLngLat(position)
         .addTo(map);
     }
-    marker.current.setLngLat(position).setRotation(progress?.bearing ?? 0);
+    const camera =
+      immersive && snapped && shape
+        ? driveCamera(
+            shape,
+            cum,
+            progress.snap,
+            progress.distanceToNext,
+            fix.speedMps ?? 13,
+            progress.bearing,
+            progress.sinceTurn,
+          )
+        : {
+            bearing: northUp ? 0 : (progress?.bearing ?? map.getBearing()),
+            pitch: immersive ? 62 : follow3d ? 50 : 0,
+            zoom: (fix.speedMps ?? 0) > 22 ? 15.5 : 17,
+          };
+    marker.current
+      .setLngLat(position)
+      .setRotation(northUp ? (progress?.bearing ?? 0) : camera.bearing);
     if (!following) return;
-    const fast = (fix.speedMps ?? 0) > 22;
     const follow = (duration: number) => {
       // Narrow landscape: the bottom row leaves a gap for the marker in its centre.
       const landscape = matchMedia("(max-height: 480px) and (orientation: landscape)").matches;
       const compact = landscape && matchMedia("(max-width: 540px)").matches;
-      map.easeTo({
-        center: position,
-        bearing: northUp ? 0 : (progress?.bearing ?? map.getBearing()),
-        pitch: follow3d ? 50 : 0,
-        zoom: fast ? 15.5 : 17,
-        padding: compact
-          ? { top: Math.max(0, window.innerHeight - 80), bottom: 0, left: 0, right: 0 }
-          : northUp
-            ? {
-                // The road ahead can be in any direction. Centre between the controls.
-                top: landscape
-                  ? 0
-                  : Math.round(banner.current?.getBoundingClientRect().bottom ?? 0),
-                bottom: landscape ? 0 : 80,
-                left: 0,
-                right: 0,
-              }
-            : { top: Math.round(window.innerHeight * 0.45), bottom: 80, left: 0, right: 0 },
-        // The marker moves immediately on each fix. Easing across a turn would
-        // put it behind the buttons until the camera caught up.
-        duration: landscape ? 0 : duration,
-      });
+      map.easeTo(
+        {
+          center: position,
+          ...camera,
+          padding: compact
+            ? { top: Math.max(0, window.innerHeight - 80), bottom: 0, left: 0, right: 0 }
+            : northUp
+              ? {
+                  // The road ahead can be in any direction. Centre between the controls.
+                  top: landscape
+                    ? 0
+                    : Math.round(banner.current?.getBoundingClientRect().bottom ?? 0),
+                  bottom: landscape ? 0 : 80,
+                  left: 0,
+                  right: 0,
+                }
+              : {
+                  top: Math.round(window.innerHeight * (immersive ? 0.54 : 0.45)),
+                  bottom: 80,
+                  left: 0,
+                  right: 0,
+                },
+          // In landscape the marker must stay between the two panels even on a large jump.
+          duration: landscape ? 0 : duration,
+        },
+        { driving: true },
+      );
     };
     follow(900);
     // Rotation can move the controls even with no new GPS fix.
@@ -655,7 +881,7 @@ export function Navigation() {
     return () => {
       map.off("resize", resize);
     };
-  }, [map, fix, progress, following, follow3d, markerElement, northUp]);
+  }, [map, fix, progress, following, markerElement, northUp, follow3d, immersive, cum, shape]);
 
   // Off the route keep the last spot on it, even when route metadata changes.
   const traveled = useRef<TraveledLine | undefined>(undefined);
@@ -701,7 +927,8 @@ export function Navigation() {
 
   // voice prompts
   useEffect(() => {
-    if (!progress?.next || !route) return;
+    // Keep the first prompt available while the browser is still loading voices.
+    if (!progress?.next || !route || !voice) return;
     // Only on the route, and not while a new one is asked for (a detour may cross the old
     // route): there the progress is the nearest spot on a road the car is not on, and its
     // next turn is not one to say on this one (the same for stops and traffic).
@@ -722,7 +949,9 @@ export function Navigation() {
         next.streetNames,
         speechLanguage,
       );
-      speak(withLandmark(text, landmarkRef.current), speech.current, { interrupt });
+      speak(withLandmark(spokenInstruction(text, units), landmarkRef.current), speech.current, {
+        interrupt,
+      });
     } else if (
       distanceToNext < Math.max(400, speed * 25) &&
       distanceToNext > 150 &&
@@ -733,9 +962,9 @@ export function Navigation() {
         next.verbalAlert && withOneLanguage(next.verbalAlert, next.streetNames, speechLanguage);
       // the early prompt says how far: the same words as at the turn could make drivers turn
       // into an earlier street
-      speak(alert && withDistance(alert, distanceToNext), speech.current, { interrupt });
+      speak(alert && withDistance(alert, distanceToNext, units), speech.current, { interrupt });
     }
-  }, [progress, route, fix, routeStatus]);
+  }, [progress, route, fix, routeStatus, voice, units]);
 
   // As on Android, warn when the only route back takes a restricted or closed road.
   useEffect(() => {
@@ -852,9 +1081,9 @@ export function Navigation() {
     );
     if (!next) return;
     // Leave room for spoken turns only in full guidance. A report that is still ahead
-    // when the driver turns sound back on can still be heard.
-    if (mode === "muted" || (mode === "full" && progress.distanceToNext < 400) || speaking())
-      return;
+    // when the driver turns sound back on, or a voice loads, can still be heard.
+    if (mode === "muted" || !voice || speaking()) return;
+    if (mode === "full" && progress.distanceToNext < 400) return;
     announced.current.add(next.event.id);
     speak(
       tSpeech("trafficAhead", {
@@ -864,7 +1093,7 @@ export function Navigation() {
       speech.current,
       { alert: true },
     );
-  }, [shown, progress, mode, routeStatus, fix?.accuracyM]);
+  }, [shown, progress, mode, voice, routeStatus, fix?.accuracyM, formatSpokenDistance]);
 
   // Now and then: would the router, with the traffic of now, take another way that is clearly
   // faster? Then switch to it (no tap needed while driving) and say so.
@@ -1065,7 +1294,35 @@ export function Navigation() {
   }, [arrived]);
 
   const next = progress?.next;
+  const eta = progress ? formatTime(new Date(Date.now() + progress.remainingS * 1000)) : "";
   const destination = waypoints[waypoints.length - 1];
+  // Fit on entry or a new route. Position updates still move the marker and update
+  // guidance, without taking the overview away or zooming on every fix.
+  useEffect(() => {
+    if (!map || !shape || cameraMode !== "overview" || arrived) return;
+    const fit = (duration: number) => {
+      const snap = progressRef.current?.snap;
+      const onRoute = snap && snap.distanceM < OFF_ROUTE_M;
+      const ahead = onRoute ? shape.slice(snap.index + 1) : shape.slice();
+      const position = onRoute ? snap.point : fixRef.current?.lngLat;
+      if (position) ahead.push(position);
+      if (destination) ahead.push(destination.lngLat);
+      map.fitBounds(bboxOf(ahead), {
+        absolutePadding: true,
+        padding: overviewPadding(),
+        bearing: 0,
+        pitch: 0,
+        maxZoom: 16,
+        duration,
+      });
+    };
+    fit(700);
+    const resize = () => fit(0);
+    map.on("resize", resize);
+    return () => {
+      map.off("resize", resize);
+    };
+  }, [map, shape, cameraMode, destination, arrived]);
   const limit =
     details && progress && !gps.problem && progress.snap.distanceM <= OFF_ROUTE_M
       ? speedLimitAt(details.speedLimits, progress.snap.alongM)
@@ -1079,10 +1336,47 @@ export function Navigation() {
   // (While a new route is on its way the old one's turn stays, unlike in the Android app:
   // back on the route it is the one to follow, and nothing here calls the reroute off.)
   const live = !gps.problem;
+  const scene =
+    immersive &&
+    live &&
+    following &&
+    !arrived &&
+    routeStatus === "ready" &&
+    progress &&
+    progress.snap.distanceM < OFF_ROUTE_M;
+  const turn =
+    scene && progress.distanceToNext < 300 && next && !isArrival(next.type) ? next : undefined;
+  const junction = turn && shape?.[turn.beginShapeIndex];
+  const turning = scene ? progress.turning : undefined;
+  const arrow = turning ?? turn;
+  const laneOffset = useStreetScene(
+    map,
+    shape,
+    cum,
+    details,
+    scene ? progress.snap.alongM : undefined,
+    arrow && cum[arrow.beginShapeIndex],
+    turning && progress ? details?.lanes.get(progress.nextIndex - 1) : lanes,
+  );
+  useTurnArrow(
+    map,
+    shape,
+    cum,
+    arrow,
+    (turning ? next : progress?.after)?.beginShapeIndex,
+    laneOffset,
+  );
 
   const overlay = (
     <section className="navigation" aria-label={t("start")}>
-      {route && createPortal(positionIcon(route.costing, options.wheelchair), markerElement)}
+      {route &&
+        createPortal(
+          positionIcon(route.costing, options.wheelchair, immersive && following),
+          markerElement,
+        )}
+      {map && turn && junction && (turn.streetNames[0] || turn.sign?.toward[0] || lanes) ? (
+        <JunctionSign map={map} at={junction} turn={turn} lanes={lanes} />
+      ) : null}
       <div className="nav-banner" aria-live="polite" ref={banner}>
         {gps.problem ? (
           <div className="nav-gps" role="alert">
@@ -1099,9 +1393,6 @@ export function Navigation() {
               </button>
             ) : null}
           </div>
-        ) : null}
-        {voice === null && mode !== "muted" ? (
-          <div className="nav-status">{t("noLocalVoice")}</div>
         ) : null}
         {routeStatus !== "ready" ? (
           <div className="nav-status" role="status">
@@ -1155,6 +1446,15 @@ export function Navigation() {
           <div className="nav-instruction">
             <Icon name={maneuverIcon(next.type)} size={40} />
             <div>
+              {routeStatus === "ready" && progress && progress.snap.distanceM <= OFF_ROUTE_M ? (
+                <NavigationSteps
+                  key={route.id}
+                  maneuvers={route.maneuvers}
+                  nextIndex={progress.nextIndex}
+                  distanceToNext={progress.distanceToNext}
+                  eta={eta}
+                />
+              ) : null}
               <div className="nav-distance">{formatDistance(progress?.distanceToNext ?? 0)}</div>
               {/* Valhalla's language, English in an Arabic UI: its own direction */}
               <div className="nav-main">
@@ -1174,17 +1474,7 @@ export function Navigation() {
         )}
         {lanes && !arrived && live ? (
           // lanes in their order on the road, left to right, in every language
-          <div className="nav-lanes" role="img" aria-label={t("lanes")} dir="ltr">
-            {lanes.map((lane, i) => (
-              <span
-                // biome-ignore lint/suspicious/noArrayIndexKey: lanes are positional
-                key={i}
-                className={`lane${lane.valid ? " valid" : ""}`}
-              >
-                <Icon name={laneIcon(lane)} size={22} />
-              </span>
-            ))}
-          </div>
+          <Lanes lanes={lanes} />
         ) : null}
         {faster && !arrived ? (
           <div className="nav-status nav-faster" role="status">
@@ -1218,6 +1508,9 @@ export function Navigation() {
             {t("thenLabel")} <Icon name={maneuverIcon(progress.after.type)} size={18} />
           </div>
         ) : null}
+        {!voice && mode !== "muted" ? (
+          <div className="nav-no-voice">{t("noLocalVoice")}</div>
+        ) : null}
       </div>
 
       {!arrived ? <SpeedDisplay limit={limit} speedMps={fix?.speedMps} /> : null}
@@ -1225,7 +1518,7 @@ export function Navigation() {
       <div className="nav-footer">
         {progress ? (
           <div className="nav-eta">
-            <strong>{formatTime(new Date(Date.now() + progress.remainingS * 1000))}</strong>
+            <strong>{eta}</strong>
             <span>
               {formatDuration(progress.remainingS)} · {formatDistance(progress.remainingM)}
             </span>
@@ -1257,9 +1550,29 @@ export function Navigation() {
           />
         ) : null}
         {!following ? (
-          <button type="button" className="action nav-recenter" onClick={() => setFollowing(true)}>
+          <button
+            type="button"
+            className="action nav-recenter"
+            onClick={() => {
+              setCameraMode("follow");
+              setPlainMap(false);
+            }}
+          >
             <Icon name="locate" size={16} />
             <span>{t("recenter")}</span>
+          </button>
+        ) : !arrived ? (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("routeOverview")}
+            title={t("routeOverview")}
+            onClick={() => {
+              setCameraMode("overview");
+              setPlainMap(true);
+            }}
+          >
+            <Icon name="directions" />
           </button>
         ) : null}
         <span className="icon-button nav-voice">
@@ -1302,7 +1615,17 @@ export function Navigation() {
   );
   return (
     <>
-      <MapControls navigation={{ following: following && !!fix, follow3d, setFollow3d }} />
+      <MapControls
+        navigation={{
+          following: following && !!fix,
+          follow3d,
+          setFollow3d: (on) => {
+            setFollow3d(on);
+            // tilted by the button, the overview is the user's own view too
+            setCameraMode((mode) => (mode === "overview" ? "free" : mode));
+          },
+        }}
+      />
       {overlay}
     </>
   );

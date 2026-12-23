@@ -62,6 +62,54 @@ describe("low-emission zones", () => {
     ).toBeUndefined();
   });
 
+  it("reads the Euro classes cars need from OSM's conditional restrictions", () => {
+    const car = (rule: string, more = {}) =>
+      fromOsm({
+        geometry: square,
+        properties: {
+          boundary: "low_emission_zone",
+          name: "Zone",
+          "@timestamp": 1705945149,
+          "motor_vehicle:conditional": rule,
+          ...more,
+        },
+      })?.properties.car;
+    // Gent and Antwerpen, then Brussel (2026-12-22)
+    const flemish = "no @ (fuel=diesel AND emissions<euro_5; fuel=petrol AND emissions<euro_2)";
+    expect(car(flemish)).toEqual({ diesel: 5, petrol: 2, edited: "2024-01-22" });
+    expect(
+      car(
+        "yes @ (fuel=electric OR fuel=hydrogen); permit @ (((fuel=diesel OR fuel=diesel_hybrid) AND emissions<euro_6) OR ((fuel=petrol OR fuel=petrol_hybrid OR fuel=lpg OR fuel=cng OR fuel=lng OR fuel=bioethanol) AND emissions<euro_3))",
+      ),
+    ).toMatchObject({ diesel: 6, petrol: 3 });
+    // a rule we only half understand, or can't date, isn't shown
+    for (const rule of [
+      "no @ (Mo-Fr 07:00-19:00 AND fuel=diesel AND emissions<euro_5; fuel=petrol AND emissions<euro_2)",
+      `${flemish}; destination @ (weight<3.5)`,
+      "no @ (fuel=diesel AND emissions<euro_5)",
+      "no @ (fuel=diesel; fuel=petrol AND emissions<euro_2)",
+      "no @ (fuel=diesel AND emissions<euro_5",
+    ])
+      expect(car(rule)).toBeUndefined();
+    expect(car(flemish, { "@timestamp": undefined })).toBeUndefined();
+    // German zones with Euro classes for some streets still need the sticker
+    expect(car(flemish, { access: "green_sticker_germany" })).toBeUndefined();
+  });
+
+  it("reads plain access tags: a lorry ban is for goods vehicles, unless cars are restricted too", () => {
+    const vehicles = (tags: Record<string, string>) =>
+      fromOsm({
+        geometry: square,
+        properties: { boundary: "low_emission_zone", name: "X", ...tags },
+      })?.properties.vehicles;
+    // "LKW-Fahrverbot Stuttgart"
+    expect(vehicles({ hgv: "delivery" })).toBe("goods");
+    expect(vehicles({ hgv: "no", motor_vehicle: "yes" })).toBe("goods");
+    expect(vehicles({ hgv: "no", motor_vehicle: "permit" })).toBe("all");
+    expect(vehicles({ hgv: "yes" })).toBe("all");
+    expect(vehicles({})).toBe("all");
+  });
+
   it("reads NDW zones with validity and open-ended dates", () => {
     const z = fromNdw({
       geometry: square,

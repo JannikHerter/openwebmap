@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { expect, test } from "vitest";
 import {
   type App,
@@ -7,13 +7,16 @@ import {
   button,
   change,
   click,
+  fill,
   later,
   openApp,
   option,
   screen,
+  voice,
   waitFor,
 } from "../test/app.tsx";
 import {
+  DRIVE,
   DRIVE_FROM_HERE,
   driveRoutes,
   named,
@@ -32,28 +35,25 @@ async function startDriving({ $, device }: App) {
   await waitFor(() => expect($(".nav-main")?.textContent).toContain("Im Brünnle"));
 }
 
+/** Reported at the drive's third turn. */
+const JAM = {
+  type: "FeatureCollection",
+  features: [
+    {
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [9.404526, 48.23364] },
+      properties: { id: "jam", active: true, kind: "jam", title: "Slow traffic", description: [] },
+    },
+  ],
+};
+
 test("alerts only speaks traffic near a turn and keeps directions on screen", async () => {
   const app = await openApp(DRIVE_FROM_HERE, {
     stored: { voiceMode: "muted" },
     position: START,
     routes: {
       ...driveRoutes,
-      "/api/traffic/v1/events/along": {
-        type: "FeatureCollection",
-        features: [
-          {
-            type: "Feature",
-            geometry: { type: "Point", coordinates: [9.404526, 48.23364] },
-            properties: {
-              id: "jam",
-              active: true,
-              kind: "jam",
-              title: "Slow traffic",
-              description: [],
-            },
-          },
-        ],
-      },
+      "/api/traffic/v1/events/along": JAM,
     },
   });
   const { $, device, speech } = app;
@@ -95,8 +95,9 @@ test("navigation takes over the route's lookups and doesn't repeat a turn when t
   await drive.extras.resolve();
   // One extra query checks the comparison line. The selected route is still current.
   await waitFor(() => expect(calls()).toEqual([limits, lanes, reports + 1]));
-  await waitFor(() => expect($$(".nav-lanes .lane")).toHaveLength(2));
-  expect($$(".nav-lanes .lane").map((lane) => lane.classList.contains("valid"))).toEqual([
+  // The sign at the junction shows the lanes too.
+  await waitFor(() => expect($$(".nav-banner .lane")).toHaveLength(2));
+  expect($$(".nav-banner .lane").map((lane) => lane.classList.contains("valid"))).toEqual([
     false,
     true,
   ]);
@@ -107,6 +108,25 @@ test("navigation takes over the route's lookups and doesn't repeat a turn when t
   await device.move([9.402801, 48.23447], { accuracy: 3_000 });
   await waitFor(() => expect($(".nav-gps")).not.toBeNull());
   expect($(".speed-sign")).toBeNull();
+});
+
+test("the first turn waits for an offline voice and is said once, in the chosen one", async () => {
+  const app = await openApp(DRIVE_FROM_HERE, {
+    stored: { "guidanceVoice:en": JSON.stringify(["Lou", "en-GB", "Lou"]) },
+    position: START,
+    routes: driveRoutes,
+  });
+  const { speech } = app;
+  await speech.load([voice("Online", "en-US", false)]);
+  await startDriving(app);
+  expect(screen.getByText("No offline voice for spoken directions.")).not.toBeNull();
+  expect(speech.said).toEqual([]);
+  await speech.load([voice("Chris", "en-US"), voice("Lou", "en-GB")]);
+  await waitFor(() => expect(speech.said).toEqual([expect.stringContaining("Im Brünnle")]));
+  expect(speech.voices).toEqual(["Lou"]);
+  expect(screen.queryByText("No offline voice for spoken directions.")).toBeNull();
+  await speech.load([voice("Chris", "en-US")]);
+  expect(speech.said).toHaveLength(1);
 });
 
 test("a late pin name does not count as another GPS fix toward a reroute", async () => {
@@ -155,4 +175,122 @@ test("a late pin name does not count as another GPS fix toward a reroute", async
   await waitFor(() => expect($(".speedometer")?.textContent).toContain("36"));
   expect($(".speed-sign")?.textContent).toBe("30");
   expect($(".nav-lanes")).toBeNull();
+});
+
+test("the 3D driving view stays off for the trip once switched off, and the next trip has it again", async () => {
+  const app = await openApp(DRIVE_FROM_HERE, { position: START, routes: driveRoutes });
+  const { $, map, device } = app;
+  const view = () => ({ steep: map.getPitch() > 60, arrow: !!map.getLayer("owm-turn-arrow") });
+  const driving = { steep: true, arrow: true };
+  const tilt = () => $(".map-button.tilt");
+  await startDriving(app);
+  await waitFor(() => expect(view()).toEqual(driving));
+  await click(tilt());
+  await waitFor(() => expect(view()).toEqual({ steep: false, arrow: false }));
+  const distance = $(".nav-distance")?.textContent;
+  await device.move([9.402225, 48.234986], { accuracy: 3 });
+  await waitFor(() => expect($(".nav-distance")?.textContent).not.toBe(distance));
+  expect(map.getPitch()).toBe(0);
+  expect(tilt()?.getAttribute("aria-pressed")).toBe("false");
+  await click(tilt());
+  await waitFor(() => expect(view()).toEqual(driving));
+
+  await click(tilt());
+  await click(button("End"));
+  await waitFor(() => expect($(".nav-banner")).toBeNull());
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await waitFor(() => expect(view()).toEqual(driving));
+});
+
+test("with north at the top 3D only tilts the map", async () => {
+  const app = await openApp(DRIVE_FROM_HERE, {
+    stored: { "navigation-north-up": true },
+    position: START,
+    routes: driveRoutes,
+  });
+  const { $, map } = app;
+  const view = () => [map.getPitch(), map.getBearing(), !!map.getLayer("owm-turn-arrow")];
+  await startDriving(app);
+  await waitFor(() => expect(map.getZoom()).toBe(17));
+  expect(view()).toEqual([0, 0, false]);
+  await click($(".map-button.tilt"));
+  await waitFor(() => expect(view()).toEqual([50, 0, false]));
+});
+
+test("miles chosen in Settings are kept for directions, the electric range and guidance", async () => {
+  await openApp();
+  await click(button("Settings"));
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Kilometres" }).checked).toBe(true);
+  await click(screen.getByRole("radio", { name: "Miles" }));
+
+  const drive = recordDrive();
+  const app = await openApp(`${DRIVE_FROM_HERE}&ev=300`, {
+    keepStorage: true,
+    position: START,
+    routes: { ...drive.routes, "/api/traffic/v1/events/along": JAM },
+  });
+  const { $, speech } = app;
+  await click(box("Start"));
+  await click(await option("Your location"));
+  await waitFor(() => expect($(".route-summary")?.textContent).toContain("24 mi"));
+  // 300 km shows as 186 mi, and typing that again doesn't turn it into 299 km
+  await click($(".options-toggle"));
+  const range = screen.getByLabelText<HTMLInputElement>("Electric car: range (mi)");
+  expect(range.value).toBe("186");
+  await fill(range, "18");
+  await fill(range, "186");
+  expect(location.search).toMatch(/[?&]ev=300\b/);
+  await fill(range, "200");
+  await waitFor(() => expect(location.search).toMatch(/[?&]ev=322\b/));
+  await change(screen.getByLabelText("Engine"), "Petrol");
+
+  await app.device.move([9.402801, 48.23447], { accuracy: 3 });
+  await click(button("Start"));
+  await waitFor(() => expect($(".nav-distance")?.textContent).toMatch(/^\d+ ft$/));
+  expect($(".nav-eta")?.textContent).toContain("24 mi");
+  await waitFor(() => expect($(".speed-sign")?.textContent).toBe("75"));
+  await change(box("Voice guidance"), "Alerts only");
+  await waitFor(() =>
+    expect(speech.said.at(-1)).toMatch(/^Traffic report ahead in \d+ feet: Slow traffic\.$/),
+  );
+});
+
+test.each([
+  ["kilometres", "60 m", "100 m"],
+  ["miles", "200 ft", "300 ft"],
+])("Steps reads ahead in %s without leaving guidance", async (distanceUnits, live, next) => {
+  const { $, device } = await openApp(DRIVE, {
+    position: null,
+    routes: driveRoutes,
+    stored: { distanceUnits },
+  });
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await device.move(START);
+  await click(button("Steps"));
+  const list = () => screen.queryByRole("dialog", { name: "Steps" });
+  const rows = () => [...(list()?.querySelectorAll("li") ?? [])].map((li) => li.textContent);
+  // the distance to the next turn counts down, the others run from one turn to the next
+  expect(rows()).toHaveLength(17);
+  expect(rows()[0]).toContain(`${live}Bear right onto Im Brünnle`);
+  expect(rows()[1]).toContain(`${next}Turn right onto Maueräcker`);
+  expect(rows().at(-1)).toContain("destination");
+  const eta = () => $(".nav-eta strong")?.textContent;
+  expect(eta()).toMatch(/\d/);
+  expect(list()?.querySelector("header strong")?.textContent).toBe(eta());
+
+  // a turn passed while reading drops off
+  await device.move([9.40328, 48.234245]);
+  expect(rows()).toHaveLength(16);
+  expect(rows()[0]).toContain("Maueräcker");
+  expect(list()?.querySelector("header strong")?.textContent).toBe(eta());
+  await click(button("Back"));
+  expect(list()).toBeNull();
+  expect($(".nav-main")?.textContent).toContain("Maueräcker");
+
+  // no turn to count on without a position: the list goes with it
+  await click(button("Steps"));
+  expect(list()).not.toBeNull();
+  await device.move([9.45, 48.24], { accuracy: 3_000 });
+  expect(list()).toBeNull();
+  expect(screen.queryByRole("button", { name: "Steps" })).toBeNull();
 });

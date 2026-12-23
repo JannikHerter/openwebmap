@@ -11,6 +11,7 @@ import type { LngLat } from "./lib/geo.ts";
 import type { NavigationLink } from "./lib/incoming.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
 import type { OutingSettings } from "./outing/outing.ts";
+import type { DirectoryFilters } from "./place/inside.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
 import type { TransitItinerary } from "./transit/motis.ts";
@@ -99,11 +100,17 @@ export interface AppState {
   /** A town label has a name and a spot, but no destination or bounds yet. */
   pendingLabel?: Place;
   /** What the pending label covers: dismissing it shows this again. */
-  underLabel?: Pick<AppState, "view" | "place" | "fromAlongRoute" | "nearbyList">;
+  underLabel?: Pick<
+    AppState,
+    "view" | "place" | "fromAlongRoute" | "nearbyList" | "directory" | "fromDirectory"
+  >;
   /** This card was opened from an along-route result. Back resumes the trip. */
   fromAlongRoute?: boolean;
   /** The list being resumed, or the one immediately behind a result's card in history. */
   nearbyList?: NearbyList;
+  /** The venue directory to restore, or a result with its venue immediately behind it. */
+  directory?: DirectoryFilters;
+  fromDirectory?: boolean;
   /** The place card whose tags MapInteractions is looking up (a tapped map label). */
   lookingUp?: string;
   /**
@@ -140,6 +147,12 @@ export interface AppState {
   fewerTransfers: boolean;
   /** "Leave now" stays anchored to the initial request when paging. */
   transitRequestedAt: number;
+  /** A preview over Bike or Transit. Browser history's Back restores the original selection. */
+  rentals?: {
+    status: "loading" | "ready" | "error";
+    itineraries: TransitItinerary[];
+    selectedRoute: number;
+  };
   /** Paging cursors of the current transit plan (earlier / later connections). */
   transitCursors?: { earlier?: string | undefined; later?: string | undefined };
   /** Departure / arrival time for public transport (undefined time = now). */
@@ -212,6 +225,7 @@ export type Action =
       lookingUp?: true;
       fromAlongRoute?: true;
       fromNearby?: NearbyList;
+      fromDirectory?: true;
     }
   /** Close the card. A pending label only uncovers what was there before the tap. */
   | { type: "closePlace" }
@@ -276,6 +290,9 @@ export type Action =
   | { type: "closeAddPlace" }
   | { type: "setReachMinutes"; minutes: number }
   | { type: "setMode"; mode: TravelMode }
+  | { type: "openRentals" }
+  | { type: "rentalsLoaded"; itineraries?: TransitItinerary[] }
+  | { type: "selectRental"; index: number }
   | { type: "setOptions"; options: Partial<RouteOptions> }
   | { type: "routesLoading" }
   /** More about the place being shown (looked up after it came from a link). */
@@ -293,9 +310,9 @@ export type Action =
   | { type: "routesLoaded"; routes: Route[] }
   /**
    * The same routes with their extras (time without traffic, road labels), maybe followed by
-   * alternatives we found ourselves.
+   * alternatives we found ourselves. `inspecting`: a turn of the shown route is open on the map.
    */
-  | { type: "routesEnriched"; routes: Route[] }
+  | { type: "routesEnriched"; routes: Route[]; inspecting?: boolean }
   | { type: "routesFailed"; noRoute: boolean; tooFar?: boolean }
   | {
       type: "itinerariesLoaded";
@@ -415,7 +432,7 @@ function withWaypoints(
 }
 
 function clearRoutes(state: AppState): AppState {
-  const { transitCursors: _cursors, destinationQuery: _query, ...rest } = state;
+  const { transitCursors: _cursors, destinationQuery: _query, rentals: _rentals, ...rest } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
 }
 
@@ -482,6 +499,8 @@ function home(state: AppState): AppState {
     underLabel: _under,
     fromAlongRoute: _along,
     nearbyList: _nearby,
+    directory: _directory,
+    fromDirectory: _fromDirectory,
     anchor: _anchor,
     areaCenter: _area,
     areaFrom: _from,
@@ -578,14 +597,16 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     case "showLabel": {
       const { place, ...rest } = labelPending(state) ? dismissLabel(state) : state;
-      const { view, fromAlongRoute, nearbyList } = rest;
+      const { view, fromAlongRoute, nearbyList, directory, fromDirectory } = rest;
       return {
         ...rest,
         view: "place",
         pendingLabel: action.label,
-        underLabel: { view, place, fromAlongRoute, nearbyList },
+        underLabel: { view, place, fromAlongRoute, nearbyList, directory, fromDirectory },
         fromAlongRoute: false,
         nearbyList: undefined,
+        directory: undefined,
+        fromDirectory: false,
       };
     }
     case "showPlace": {
@@ -604,6 +625,8 @@ export function reducer(state: AppState, action: Action): AppState {
         view: "place",
         place: action.place,
         fromAlongRoute: action.fromAlongRoute ?? false,
+        directory: undefined,
+        fromDirectory: action.fromDirectory ?? false,
         nearbyList: state.view === "category" ? action.fromNearby : undefined,
         ...(action.lookingUp ? { lookingUp: action.place.id } : {}),
       };
@@ -731,7 +754,8 @@ export function reducer(state: AppState, action: Action): AppState {
       const destination = waypoints.length - 1;
       waypoints.splice(destination, 0, null);
       const picking = state.picking === destination ? destination + 1 : state.picking;
-      return { ...state, waypoints, picking };
+      const { rentals: _rentals, ...rest } = state;
+      return { ...rest, waypoints, picking };
     }
     case "removeWaypoint": {
       const waypoints = [...state.waypoints];
@@ -831,7 +855,8 @@ export function reducer(state: AppState, action: Action): AppState {
       if (from === "home" || ((from === "place" || from === "reach") && !rest.place))
         return home(rest);
       // A new card entry now follows the cancelled form, not the nearby list.
-      if (from === "place") return { ...rest, view: from, nearbyList: undefined };
+      if (from === "place")
+        return { ...rest, view: from, nearbyList: undefined, fromDirectory: false };
       return { ...rest, view: from };
     }
     case "stopMeasure": {
@@ -854,10 +879,29 @@ export function reducer(state: AppState, action: Action): AppState {
       const next = { ...state, options: { ...state.options, ...action.options } };
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
     }
-    case "retryRoutes": {
-      const { here } = action;
+    case "openRentals":
+      return { ...state, rentals: { status: "loading", itineraries: [], selectedRoute: 0 } };
+    case "rentalsLoaded":
+      if (!state.rentals) return state;
       return {
         ...state,
+        rentals: {
+          status: action.itineraries ? "ready" : "error",
+          itineraries: action.itineraries ?? [],
+          selectedRoute: 0,
+        },
+      };
+    case "selectRental":
+      return state.rentals
+        ? { ...state, rentals: { ...state.rentals, selectedRoute: action.index } }
+        : state;
+    case "retryRoutes": {
+      const { here } = action;
+      // Refresh only the preview unless the underlying trip also has a new GPS position.
+      const next = state.rentals ? reducer(state, { type: "openRentals" }) : state;
+      if (state.rentals && !here) return next;
+      return {
+        ...next,
         ...(here
           ? {
               // The route still on screen belongs to the previous GPS position.
@@ -885,9 +929,13 @@ export function reducer(state: AppState, action: Action): AppState {
         routes:
           state.view === "navigating" ? action.routes.slice(0, state.routes.length) : action.routes,
         // Only the first transition from one route to a choice. Later labels and
-        // traffic details must leave a route picked on the map or in the list alone.
+        // traffic details must leave a route picked on the map or in the list alone, and a
+        // faster one found late mustn't take away the turn someone is looking at.
         selectedRoute:
-          state.mode === "auto" && state.view === "directions" && state.routes.length === 1
+          state.mode === "auto" &&
+          state.view === "directions" &&
+          state.routes.length === 1 &&
+          !action.inspecting
             ? routeChoices(action.routes).fastest
             : state.selectedRoute,
       };
@@ -1005,6 +1053,7 @@ export function reducer(state: AppState, action: Action): AppState {
         // Back can leave navigation without Stop. The snapshot already has the planned trip.
         plannedTransitTime: _plannedTime,
         plannedWaypoints: _plannedStops,
+        rentals: _rentals,
         place: _place,
         pendingLabel: _label,
         underLabel: _under,
@@ -1030,6 +1079,8 @@ export function reducer(state: AppState, action: Action): AppState {
         view: action.snapshot.view,
         fromAlongRoute: action.snapshot.fromAlongRoute ?? false,
         nearbyList: action.snapshot.nearbyList,
+        directory: action.snapshot.directory,
+        fromDirectory: action.snapshot.fromDirectory ?? false,
         waypoints: action.snapshot.waypoints,
         mode: action.snapshot.mode,
         options,

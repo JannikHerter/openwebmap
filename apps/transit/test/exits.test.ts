@@ -5,7 +5,11 @@ import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
 import { loadStationExits, nearbyExit } from "../src/exits.ts";
 
-it("follows directed pathways inside one station, stopping at street exits", async () => {
+// Starts Python, which can take over 5 s on a busy machine. Same timeout as the scripts
+// project in vitest.config.ts.
+it("follows directed pathways inside one station, stopping at street exits", {
+  timeout: 60_000,
+}, async () => {
   const dir = mkdtempSync(join(tmpdir(), "owm-exits-"));
   try {
     writeFileSync(

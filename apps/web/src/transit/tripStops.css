@@ -1,0 +1,46 @@
+/* A service's stops, opened from a departure (Departures.tsx). Loaded with the place card, not at
+ * the start; the dialog itself is styles.css' .journey-dialog. */
+.trip-stops h2 {
+  flex: 1;
+}
+.trip-stops-body {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px 16px;
+  font-variant-numeric: tabular-nums;
+}
+.trip-stops .link-button {
+  min-height: 44px;
+}
+.trip-stops ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.trip-stops li {
+  position: relative;
+  padding-block: 10px;
+  padding-inline: 30px 12px;
+}
+.trip-stops li::before,
+.trip-stops li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 11px;
+  inset-block-start: 17px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.trip-stops li:not(:last-child)::after {
+  inset-inline-start: 15px;
+  inset-block-start: 27px;
+  width: 2px;
+  height: calc(100% - 10px);
+  background: var(--border);
+}
+.trip-stops .boarding {
+  background-color: var(--accent-soft);
+  border-radius: 8px;
+}

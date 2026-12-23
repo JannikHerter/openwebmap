@@ -1,5 +1,6 @@
+import { REGION_CODES } from "@openwebmap/shared/region";
 import { describe, expect, it } from "vitest";
-import { outsideTransitCoverage } from "./coverage.ts";
+import { outsideTransitCoverage, timetableNotice } from "./coverage.ts";
 
 describe("outsideTransitCoverage", () => {
   it("knows Belgian cities and not the neighbours", () => {
@@ -15,7 +16,6 @@ describe("outsideTransitCoverage", () => {
       [6.0839, 50.7753], // Aachen
       [5.6913, 50.8514], // Maastricht
       [6.1296, 49.6116], // Luxembourg
-      [3.0573, 50.6292], // Lille
       [4.7762, 51.5719], // Breda
       [8.5417, 47.3769], // Zürich
       [9.5215, 47.141], // Vaduz
@@ -23,6 +23,17 @@ describe("outsideTransitCoverage", () => {
       [12.9, 47.72], // Freilassing (next to Salzburg)
     ] as const)
       expect(outsideTransitCoverage([[p[0], p[1]]])).toBeUndefined();
+    const countries: readonly string[] = REGION_CODES;
+    expect(outsideTransitCoverage([[3.0573, 50.6292]])).toBe(
+      countries.includes("fr") ? "fr" : undefined, // Lille
+    );
+  });
+
+  it("uses a general warning for additional countries until they have local timetables", () => {
+    expect(timetableNotice("fr", true)).toBe("transitTimetablesMissing");
+    expect(timetableNotice("pl", false)).toBe("transitTimetablesMissing");
+    expect(timetableNotice("be", false)).toBe("transitNotInBelgium");
+    expect(timetableNotice("at", true)).toBe("transitPartlyAustria");
   });
 
   it("knows Austrian cities", () => {

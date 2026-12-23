@@ -1,19 +1,26 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -22,8 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.Inside
+import org.openwebmap.app.core.api.InsideKind
 import org.openwebmap.app.core.api.MAX_INSIDE
-import org.openwebmap.app.core.api.groupByFloor
+import org.openwebmap.app.core.api.filteredFloors
+import org.openwebmap.app.core.api.insideKind
 import org.openwebmap.app.core.api.levelsOfPlace
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.text.cuisineLabel
@@ -39,44 +48,113 @@ private const val FIRST = 4
  */
 @Composable
 internal fun AtThisPlaceSection(vm: AppViewModel, venue: Place, inside: Inside) {
-    var all by rememberSaveable(venue.id) { mutableStateOf(false) }
-    val language = vm.strings.language
     Text(
         stringResource(R.string.atThisPlace),
         Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).semantics { heading() }.testTag("atThisPlace"),
         style = MaterialTheme.typography.titleSmall,
     )
-    if (all) {
-        val floors = remember(inside) { groupByFloor(inside.places) }
-        for (floor in floors) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    floor.level?.let { stringResource(R.string.indoorLevelN, it) } ?: stringResource(R.string.floorUnknown),
-                    Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                floor.level?.let { level ->
-                    TextButton(onClick = { vm.showIndoorFloor(level, floor.places) }, Modifier.testTag("floorPlan")) {
-                        Text(stringResource(R.string.floorPlan))
-                    }
-                }
-            }
-            for (p in floor.places) InsideRow(vm, p, language)
-        }
-    } else {
-        for (p in inside.places.take(FIRST)) InsideRow(vm, p, language)
-    }
+    for (p in inside.places.take(FIRST)) InsideRow(p, vm.strings.language) { vm.showPlace(p) }
     if (inside.places.size > FIRST) {
         val n = if (inside.places.size >= MAX_INSIDE) "$MAX_INSIDE+" else inside.places.size.toString()
-        TextButton(onClick = { all = !all }, Modifier.padding(horizontal = 8.dp).testTag("atThisPlaceAll")) {
-            Text(if (all) stringResource(R.string.showFewer) else stringResource(R.string.viewAllN, n))
+        val raiseSheet = LocalRaiseSheet.current
+        TextButton(onClick = {
+            vm.setDirectory(VenueDirectory(venue, inside, parent = vm.ui.value.directory))
+            raiseSheet()
+        }, Modifier.padding(horizontal = 8.dp).testTag("atThisPlaceAll")) {
+            Text(stringResource(R.string.viewAllN, n))
         }
     }
 }
 
 @Composable
-private fun InsideRow(vm: AppViewModel, p: Place, language: String) {
+internal fun VenueDirectoryPanel(vm: AppViewModel, directory: VenueDirectory) {
+    val focus = LocalFocusManager.current
+    val floors = remember(directory) { directory.inside.filteredFloors(directory.query, directory.kind) }
+    Column {
+        PanelHeader(directory.venue.name, onBack = { vm.back() })
+        LazyColumn(Modifier.fillMaxWidth().testTag("directory")) {
+            item {
+                OutlinedTextField(
+                    value = directory.query,
+                    onValueChange = { vm.setDirectory(directory.copy(query = it)) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("directorySearch"),
+                    label = { Text(stringResource(R.string.searchInside)) },
+                    leadingIcon = { OwmIcon(R.drawable.ic_search, null) },
+                    singleLine = true,
+                    trailingIcon = {
+                        if (directory.query.isNotEmpty()) {
+                            IconButton(onClick = { vm.setDirectory(directory.copy(query = "")) }) {
+                                OwmIcon(R.drawable.ic_close, stringResource(R.string.clearSearch))
+                            }
+                        }
+                    },
+                )
+                DirectoryFilters(directory) { vm.setDirectory(directory.copy(kind = it)) }
+                if (directory.inside.places.size >= MAX_INSIDE) {
+                    StatusRow(stringResource(R.string.insideLimit, MAX_INSIDE.toString()))
+                }
+            }
+            if (floors.isEmpty()) item { StatusRow(stringResource(R.string.noResults)) }
+            for (floor in floors) {
+                if (floor.level != null || floors.size > 1) item {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            floor.level?.let { stringResource(R.string.indoorLevelN, it) } ?: stringResource(R.string.floorUnknown),
+                            Modifier.weight(1f).semantics { heading() },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        floor.level?.let { level ->
+                            TextButton(onClick = { vm.showIndoorFloor(level, floor.places) }, Modifier.testTag("floorPlan")) {
+                                Text(stringResource(R.string.floorPlan))
+                            }
+                        }
+                    }
+                }
+                items(floor.places) { p ->
+                    InsideRow(p, vm.strings.language) {
+                        focus.clearFocus()
+                        vm.showPlace(p, directory = directory)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DirectoryFilters(directory: VenueDirectory, select: (InsideKind?) -> Unit) {
+    val kinds = remember(directory.inside) { directory.inside.places.map(::insideKind).distinct().sorted() }
+    if (kinds.size < 2) return
+    val options = listOf(null) + kinds
+    LazyRow(
+        state = rememberLazyListState(initialFirstVisibleItemIndex = options.indexOf(directory.kind)),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(options) { kind ->
+            val label = when (kind) {
+                null -> R.string.insideAll
+                InsideKind.FOOD -> R.string.addPlaceFood
+                InsideKind.SHOPS -> R.string.insideShops
+                InsideKind.SIGHTS -> R.string.sights
+                InsideKind.ART -> R.string.insideArt
+                InsideKind.TOILETS -> R.string.toilets
+                InsideKind.OTHER -> R.string.addPlaceOther
+            }
+            val selected = directory.kind == kind
+            FilterChip(
+                selected = selected,
+                onClick = { select(if (selected) null else kind) },
+                label = { Text(stringResource(label)) },
+                leadingIcon = if (selected) ({ OwmIcon(R.drawable.ic_check, null, size = 18.dp) }) else null,
+            )
+        }
+    }
+}
+
+@Composable
+private fun InsideRow(p: Place, language: String, onClick: () -> Unit) {
     val floor = levelsOfPlace(p).takeIf { it.isNotEmpty() }?.let { stringResource(R.string.indoorLevelN, it.joinToString(" / ")) }
     val detail = remember(p.id, language, floor) {
         listOfNotNull(kindLabel(p.category, language), cuisineLabel(p.tags["cuisine"], language), floor).joinToString(" · ")
@@ -85,7 +163,7 @@ private fun InsideRow(vm: AppViewModel, p: Place, language: String) {
     PlaceRow(
         p.copy(address = detail.ifEmpty { null }),
         placeIcon(p),
-        onClick = { vm.showPlace(p) },
+        onClick = onClick,
         testTag = "insidePlace",
         extra = {
             p.tags["opening_hours"]?.let { openState(it) }?.let { (open, text) ->

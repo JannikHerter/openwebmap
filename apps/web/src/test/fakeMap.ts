@@ -42,8 +42,12 @@ class Evented {
 
 const EMPTY = { type: "FeatureCollection", features: [] };
 
+const ALLOWED = Symbol.for("owm.allowedLayers");
+
 /** Throws on what MapLibre's style spec doesn't allow: a typo in a layer draws nothing. */
 function check(style: Any) {
+  const key = JSON.stringify(style, exact);
+  if (allowed.has(key)) return;
   const [error] = validateStyleMin({
     version: 8,
     glyphs: "https://localhost/{fontstack}/{range}.pbf",
@@ -51,7 +55,18 @@ function check(style: Any) {
     ...style,
   });
   if (error) throw new Error(`not in MapLibre's style spec: ${error.message}`);
+  allowed.add(key);
 }
+/** What passed the check in this worker: the app sets the same few layers in every test. */
+const worker = globalThis as { [ALLOWED]?: Set<string> };
+worker[ALLOWED] ??= new Set();
+const allowed = worker[ALLOWED];
+/** Keeps apart what JSON alone writes the same: no value, undefined, a function; NaN, null. */
+const exact = (_: string, value: unknown) =>
+  ["undefined", "function"].includes(typeof value) ||
+  (typeof value === "number" && !Number.isFinite(value))
+    ? `not JSON: ${value}`
+    : value;
 
 const keys = (type: string, layers: string | string[] | undefined) =>
   layers === undefined ? [type] : [layers].flat().map((layer) => `${type}:${layer}`);
@@ -403,6 +418,7 @@ export class FakeMap extends Evented {
   private move(kind: string, options: Any, data?: Any) {
     this.moves.push({ kind, options });
     this.fire("movestart", data);
+    this.fire("zoomstart", data);
     if (options.center) this.center = LngLat.convert(options.center);
     if (options.zoom !== undefined) this.zoom = options.zoom;
     if (options.bearing !== undefined) this.bearing = options.bearing;
@@ -675,7 +691,7 @@ class Popup extends Evented {
 
 /** A control that is only an element in its corner. */
 class Control extends Evented {
-  private element = document.createElement("div");
+  protected element = document.createElement("div");
   onAdd() {
     this.element.className = "maplibregl-ctrl";
     return this.element;
@@ -683,8 +699,18 @@ class Control extends Evented {
   onRemove() {
     this.element.remove();
   }
-  setUnit() {}
   trigger = () => true;
+}
+
+/** Says its unit ("metric") instead of a distance: nothing is measured here. */
+class ScaleControl extends Control {
+  override onAdd() {
+    super.onAdd().classList.add("maplibregl-ctrl-scale");
+    return this.element;
+  }
+  setUnit(unit: string) {
+    this.element.textContent = unit;
+  }
 }
 
 /** The device's position on the map: a dot from the first fix on (its accuracy isn't drawn). */
@@ -733,7 +759,7 @@ export const fakeMapLibre = {
   Popup,
   LngLat,
   LngLatBounds,
-  ScaleControl: Control,
+  ScaleControl,
   NavigationControl: Control,
   GeolocateControl,
   AttributionControl: Control,

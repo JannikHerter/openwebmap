@@ -17,6 +17,7 @@ export const updatesKey = "offline-updates";
 const nextCheck = "offline-next-check";
 const pending = "offline-replacing";
 const hour = 60 * 60 * 1000;
+const lock = "owm-map-updates";
 
 export function updateNetwork(
   network: Pick<Connection, "type" | "saveData" | "metered"> | undefined = connection(),
@@ -47,6 +48,13 @@ async function cleanUp() {
   writeStored(pending, []);
 }
 
+/** Also when there is nothing to update any more. If another tab is updating, this waits for it.
+ * Only online: without a connection a map may still be reading the older generation. */
+export async function removeLeftovers() {
+  if (!navigator.onLine || !readStored<string[]>(pending, []).length) return;
+  await navigator.locks.request(lock, cleanUp).catch(() => {});
+}
+
 async function changed(area: OfflineArea, versions: Map<string, string>) {
   for (const [url, etag] of versions) {
     const header = await caches.match(rangeKey(url, "bytes=0-16383"), {
@@ -57,8 +65,8 @@ async function changed(area: OfflineArea, versions: Map<string, string>) {
   return false;
 }
 
-/** Offline reads pin one archive version across all areas. Stage the changed set
- * together so a failed update doesn't leave the other areas on an unusable version. */
+/** Offline reads prefer one archive version across all areas (sw.js, savedTiles.ts). Stage the
+ * changed set together so a failed update doesn't leave neighbouring areas on different ones. */
 export async function refresh(signal: AbortSignal) {
   await cleanUp();
   const areas = readAreas();
@@ -110,7 +118,8 @@ async function refreshAreas(areas: OfflineArea[], signal: AbortSignal) {
       const running = AbortSignal.any([signal, cancel]);
       const replacements = new Map<string, OfflineArea>();
       for (const { area, id } of updates) {
-        if (!allowed() || running.aborted || !readAreas().some((a) => a.id === area.id)) return;
+        if (!allowed() || running.aborted) return;
+        if (!readAreas().some((a) => a.id === area.id)) continue; // deleted meanwhile
         progress(0, area.tiles);
         const saved = await saveArea(area.name, area.bbox, area, progress, running, {
           id,
@@ -122,7 +131,7 @@ async function refreshAreas(areas: OfflineArea[], signal: AbortSignal) {
       // The service worker ignores a replacement without this mark. Marked one by one, it could
       // settle on the new version while offline and lose it when a later area fails.
       await Promise.all(
-        updates.map(async ({ id }) =>
+        [...replacements.values()].map(async ({ id }) =>
           (await caches.open(cacheName(id))).put("/__owm/complete", new Response("1")),
         ),
       );
@@ -156,7 +165,7 @@ export function watchUpdates() {
     const stop = new AbortController();
     active = stop;
     void navigator.locks
-      .request("owm-map-updates", { signal: stop.signal }, async () => {
+      .request(lock, { signal: stop.signal }, async () => {
         if (stop.signal.aborted) return;
         await refresh(stop.signal);
       })

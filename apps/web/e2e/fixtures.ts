@@ -1,13 +1,20 @@
 import { existsSync } from "node:fs";
-import { type APIResponse, test as base, devices, type Page, type Route } from "@playwright/test";
+import {
+  type APIResponse,
+  type BrowserContext,
+  test as base,
+  type Page,
+  type Route,
+} from "@playwright/test";
 
 export { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 /**
- * The test runner the e2e suites use: Playwright's, with six additions.
+ * The test runner the e2e suites use: Playwright's, with seven additions.
  *
  * 1. Every `page.goto()` and `page.reload()` returns only once the app's lazily loaded code is
- *    in (dev build). The dev build serves the app as hundreds of single modules; the views
+ *    in (dev build; in the test bundle all views only for a process's first page, `codeLoaded`
+ *    below). The dev build serves the app as hundreds of single modules; the views
  *    most visits never open (directions, place card, panels …) and MapLibre load after the
  *    page's `load` event. On a fresh page the first view took 3–5 s to appear on an idle
  *    machine and several times that under load: more than an assertion's 5 s, so whether a
@@ -34,9 +41,8 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  *    stops: only where `test:e2e` couldn't run in a network of its own, own-network.sh), or
  *    one of our services refused a request with 429 (its per-client rate limit: all tests are
  *    one client).
- * 6. A phone test tagged `@sharp` has the phone's real screen (2.6 device pixels per pixel) also
- *    where the others run with one, on CI's pull requests (OWM_E2E_PHONE_DPR in
- *    playwright.config.ts): for tests of what a sharp screen gets.
+ * 6. The map isn't drawn, except in a test tagged `@draws`: `undrawn` below.
+ * 7. The map has one worker, except in a test tagged `@draws` or `@workers`: `oneMapWorker` below.
  *
  * And the `devBuild` fixture: whether the server under test serves the dev build (which has
  * `window.__owmMap` and `__owmLoadAll`), asked from the server, not from OWM_BASE_URL. That
@@ -44,10 +50,6 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  * build, a worktree often at its own Vite dev server.
  */
 export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
-  deviceScaleFactor: async ({ deviceScaleFactor }, use, testInfo) => {
-    const sharp = testInfo.project.name === "mobile" && testInfo.tags.includes("@sharp");
-    await use(sharp ? devices["Pixel 7"].deviceScaleFactor : deviceScaleFactor);
-  },
   devBuild: [
     async ({ playwright }, use, workerInfo) => {
       const { baseURL } = workerInfo.project.use;
@@ -64,12 +66,19 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
   ],
   settled: [
     async ({ page }, use, testInfo) => {
+      drawn =
+        testInfo.tags.includes("@draws") ||
+        process.env.OWM_E2E_DRAW === "1" ||
+        Boolean(process.env.OWM_SHOTS); // some tests save pictures there
+      allWorkers = testInfo.tags.includes("@draws") || testInfo.tags.includes("@workers");
       // on the prototype: also the pages a test opens itself (browser.newPage(), a context)
       const proto = Object.getPrototypeOf(page) as Page & { [PATCHED]?: true };
       if (!proto[PATCHED]) {
         proto[PATCHED] = true;
         const { goto, reload } = proto;
         proto.goto = async function (this: Page, ...args: Parameters<Page["goto"]>) {
+          if (!drawn) await undrawn(this.context());
+          if (!allWorkers) await oneMapWorker(this.context());
           const response = await goto.apply(this, args);
           await codeLoaded(this);
           return response;
@@ -80,11 +89,11 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
           return response;
         };
       }
-      await page.route((url) => url.pathname === "/api/transit/v6/plan", transitPlan);
-      await page.route(
-        (url) => PLACES_LIMITED.test(url.pathname) || url.pathname.startsWith(TRAFFIC_API),
-        (route) => withoutRateLimit(route),
-      );
+      // Expressions, not functions: with a function Playwright hands every request of the page
+      // to this process first, each script and map tile
+      await page.route(TRANSIT_PLAN, transitPlan);
+      await page.route(PLACES_LIMITED, (route) => withoutRateLimit(route));
+      await page.route(TRAFFIC_API, (route) => withoutRateLimit(route));
       const networkChanged: string[] = [];
       const limited: string[] = [];
       const at = () => new Date().toISOString();
@@ -118,6 +127,63 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
 });
 
 const PATCHED = Symbol("owm:settles-navigations");
+
+/** Whether the running test draws the map (a worker runs one test at a time). */
+let drawn = false;
+const UNDRAWN = new WeakSet<BrowserContext>();
+
+/**
+ * Lets MapLibre do all its work except the drawing: its WebGL calls do nothing. Without a GPU,
+ * as on CI, Chrome draws on the CPU, and that took over half of the suite's time, for pictures
+ * no test there looked at (docs/development.md#the-map-in-the-e2e-tests). MapLibre never reads
+ * anything back from WebGL: what `queryRenderedFeatures`, `project`, events, tiles and `idle` say
+ * is the same. The canvas stays empty, in screenshots and traces too: a test that looks at it
+ * (a screenshot, `toDataURL`) needs `@draws`. OWM_E2E_DRAW=1 draws in every test.
+ *
+ * Only WebGL 2, which MapLibre uses. The 360° street photos (WebGL 1) are always drawn: they
+ * are cheap, and fall back to a flat picture when their shaders don't compile.
+ */
+async function undrawn(context: BrowserContext): Promise<void> {
+  if (UNDRAWN.has(context)) return;
+  UNDRAWN.add(context);
+  await context.addInitScript(() => {
+    const gl = WebGL2RenderingContext.prototype;
+    // what MapLibre asks about its shaders (src/webgl/program.ts): fine, and without inputs
+    const answers: Record<string, (program: unknown, key: number) => unknown> = {
+      getProgramParameter: (_, key) => (key === gl.LINK_STATUS ? true : 0),
+      getAttribLocation: () => -1,
+      getUniformLocation: () => null,
+      getUniformBlockIndex: () => gl.INVALID_INDEX,
+    };
+    for (const [name, { value }] of Object.entries(Object.getOwnPropertyDescriptors(gl))) {
+      if (typeof value !== "function" || name === "constructor") continue;
+      // still real: its limits, its renderer's name, whether it is lost, its objects' handles
+      if (!(name in answers) && /^(get|is|create|delete)/.test(name)) continue;
+      Object.defineProperty(gl, name, { value: answers[name] ?? (() => {}), writable: true });
+    }
+  });
+}
+
+/** Whether the running test's map has as many workers as the app gives it on this machine. */
+let allWorkers = false;
+const ONE_WORKER = new WeakSet<BrowserContext>();
+
+/**
+ * The page sees a machine with two cores, where the app lays out the map's tiles in one worker
+ * (mapWorkerCount in src/map/gl.ts) instead of up to four. All tiles are the same, but each
+ * worker compiles MapLibre and the style anew: a fifth of a test's CPU work
+ * (docs/development.md#the-map-in-the-e2e-tests). `@workers` keeps the machine's number, for a
+ * test on what is spread over the workers.
+ */
+async function oneMapWorker(context: BrowserContext): Promise<void> {
+  if (ONE_WORKER.has(context)) return;
+  ONE_WORKER.add(context);
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "hardwareConcurrency", { get: () => 2 });
+  });
+}
+
+const TRANSIT_PLAN = /^https?:\/\/[^/]+\/api\/transit\/v6\/plan(\?|$)/;
 
 /**
  * swap-staged.sh marks the swap before restarting MOTIS and transit. A plan already in
@@ -153,13 +219,13 @@ async function transitPlan(route: Route): Promise<void> {
  * have a limit of their own.
  */
 const PLACES_LIMITED =
-  /^\/api\/places\/v1\/(media|reviews(\/summary)?|street(\/(?!tiles\/)[^/]+\/[^/]+)?|parking|forecast|charging\/along)$/;
+  /^https?:\/\/[^/]+\/api\/places\/v1\/(media|reviews(\/summary)?|street(\/(?!tiles\/)[^/?]+\/[^/?]+)?|parking|forecast|charging\/along)(\?|$)/;
 
 /**
  * The traffic service: every request counts against a client's limit (apps/traffic/src/server.ts:
  * 180, then three a second; the sources list 60, then one a second).
  */
-const TRAFFIC_API = "/api/traffic/v1/";
+const TRAFFIC_API = /^https?:\/\/[^/]+\/api\/traffic\/v1\//;
 
 /**
  * A request the places or traffic service refused for the client's rate limit is asked again
@@ -198,8 +264,14 @@ export async function retryRateLimit(
   }
 }
 
+/** Whether a page of this worker process has loaded every view of the test bundle. */
+let viewsLoaded = false;
+
 /**
- * Waits until the dev build has loaded all of its lazily loaded code (src/main.tsx). The app may
+ * Waits until the dev build has loaded all of its lazily loaded code (src/main.tsx). In the test
+ * bundle, where a view is a file or two, only MapLibre: a view loads when the test opens it, as
+ * it does for users. Only the first page of a worker process loads them all, so that a view that
+ * can't be loaded still fails every run, also one that no test here opens. The app may
  * load the page again as it starts (a share of one of its own links, src/lib/shareTarget.ts):
  * then the wait goes on in the new page. A page that has the app's entry but no `__owmLoadAll`
  * fails here instead of on the boot screen: src/main.tsx didn't run. The embed and the
@@ -210,25 +282,27 @@ export async function retryRateLimit(
  * stopping on the machine don't make Chrome drop requests.
  */
 async function codeLoaded(page: Page): Promise<void> {
+  const views = !viewsLoaded;
   for (let attempt = 1; ; attempt++) {
     try {
-      const entryRan = await page.evaluate(async () => {
+      const { entryRan, bundled } = await page.evaluate(async (first) => {
+        const bundled = Boolean(document.querySelector('meta[name="owm-e2e"]'));
         // The static homepage test deliberately disables JavaScript.
-        if (matchMedia("(scripting: none)").matches) return true;
-        const app = window as unknown as { __owmLoadAll?: () => Promise<unknown> };
+        if (matchMedia("(scripting: none)").matches) return { entryRan: true, bundled: false };
+        const app = window as unknown as { __owmLoadAll?: (views: boolean) => Promise<unknown> };
         if (app.__owmLoadAll) {
-          await app.__owmLoadAll();
-          return true;
+          await app.__owmLoadAll(first || !bundled);
+          return { entryRan: true, bundled };
         }
         // A dev server that saw a file change since it started names it "/src/main.tsx?t=<time>".
-        return !document.querySelector(
-          'script[type="module"][src^="/src/main.tsx"],meta[name="owm-e2e"]',
-        );
-      });
+        const devServer = document.querySelector('script[type="module"][src^="/src/main.tsx"]');
+        return { entryRan: !devServer && !bundled, bundled: false };
+      }, views);
       if (!entryRan)
         throw new Error(
           "src/main.tsx did not run: a module it imports failed to load, or it threw",
         );
+      if (bundled) viewsLoaded = true;
       return;
     } catch (err) {
       const reloaded =

@@ -18,6 +18,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.REGION_BOUNDS
+import org.openwebmap.app.core.geo.expandedRegion
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.car.RecordingRenderer.Camera
@@ -164,6 +166,16 @@ class RoutePreviewScreenTest : CarTest() {
         assertEquals(RUDOLFPLATZ, container.places.places.value.recent.first())
         assertTrue(screens.top is NavigationScreen)
         assertEquals(2, screens.stackSize)
+    }
+
+    @Test
+    fun `pausing recent places on the phone also applies to a route already previewed in the car`() {
+        val screen = preview()
+        container.settings.update { it.copy(rememberRecent = false) }
+        screen.template().navigateAction!!.click()
+        idle()
+        assertEquals(RUDOLFPLATZ, container.navigation.state.value!!.waypoints.last())
+        assertTrue(container.places.places.value.recent.isEmpty())
     }
 
     @Test
@@ -318,10 +330,11 @@ class RoutePreviewScreenTest : CarTest() {
 
     @Test
     fun `a destination outside the region is refused without asking the router`() {
-        val paris = Place(id = "test:paris", name = "Paris", lngLat = LngLat(2.3522, 48.8566))
+        val beyond = Place(id = "test:outside", name = "Outside", lngLat = LngLat(REGION_BOUNDS.west - 1, 48.8566))
         assertEquals(
-            "No route: OpenWebMap covers Germany, Austria, Switzerland, Liechtenstein and the Benelux countries.",
-            preview(Target.Known(paris), asks = false).problem(),
+            if (expandedRegion) "A stop is outside the area where OpenWebMap can plan routes."
+            else "No route: OpenWebMap covers Germany, Austria, Switzerland, Liechtenstein and the Benelux countries.",
+            preview(Target.Known(beyond), asks = false).problem(),
         )
         assertTrue(http.requests.isEmpty())
     }

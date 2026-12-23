@@ -79,6 +79,50 @@ describe("AndroidReleases", () => {
     expect(gh.calls()).toBe(2);
   });
 
+  /** Answers like GitHub: pages of the list, with a Link header to the next one. */
+  const paged = (list: () => GithubRelease[]) => {
+    const pages: number[] = [];
+    const fetchFn = (async (url: string) => {
+      const query = new URL(url).searchParams;
+      const size = Number(query.get("per_page"));
+      const page = Number(query.get("page") ?? 1);
+      pages.push(page);
+      const next = `<https://api.github.com/repositories/1/releases?page=${page + 1}>; rel="next"`;
+      return Response.json(list().slice((page - 1) * size, page * size), {
+        headers: page * size < list().length ? { link: next } : {},
+      });
+    }) as unknown as typeof fetch;
+    return { fetchFn, pages };
+  };
+  const mapLibre = (count: number) =>
+    Array.from({ length: count }, (_, i) => release(`maplibre-1-owm.${i}`, "2026-12-22T00:00:00Z"));
+
+  it("finds the app behind pages of other releases, and reads no further", async () => {
+    const list = [...mapLibre(250), ...RELEASES, ...mapLibre(200)];
+    const gh = paged(() => list);
+    const releases = new AndroidReleases("JannikHerter/openwebmap", "test", gh.fetchFn);
+    expect((await releases.latest())?.url).toBe(APK_010);
+    expect(gh.pages).toEqual([1, 2, 3]);
+  });
+
+  it("keeps the known app when GitHub lists none, and stops after 10 pages", async () => {
+    let list = RELEASES;
+    let now = 0;
+    const gh = paged(() => list);
+    const releases = new AndroidReleases("JannikHerter/openwebmap", "test", gh.fetchFn, () => now);
+    await releases.latest();
+
+    list = mapLibre(5);
+    now += 61 * 60_000;
+    expect((await releases.latest())?.url).toBe(APK_010);
+    expect(gh.pages).toEqual([1, 1]);
+
+    list = mapLibre(2000);
+    now += 61 * 60_000;
+    expect((await releases.latest())?.url).toBe(APK_010);
+    expect(gh.pages).toHaveLength(12);
+  });
+
   const appWith = (android: AndroidReleases) =>
     createApp({
       android,
@@ -104,7 +148,7 @@ describe("AndroidReleases", () => {
     const app2 = appWith(offline);
     const res2 = await app2.request("/v1/android/latest");
     expect(res2.headers.get("location")).toBe(
-      "https://github.com/JannikHerter/openwebmap/releases",
+      "https://github.com/JannikHerter/openwebmap/releases?q=apk",
     );
   });
 

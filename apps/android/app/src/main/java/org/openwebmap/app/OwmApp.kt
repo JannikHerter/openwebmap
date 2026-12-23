@@ -23,7 +23,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
 import okhttp3.Call
 import org.openwebmap.app.core.api.FileDownloads
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.model.withRecent
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.regionNear
 import org.openwebmap.app.core.offline.AREA_RETRY_MS
@@ -116,7 +118,7 @@ class AppContainer(
     private val unexpected = CoroutineExceptionHandler { _, e -> Log.e("OpenWebMap", "unexpected error", e) }
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + unexpected)
     val settings = Settings(context)
-    val strings = AndroidStrings(context)
+    val strings = AndroidStrings(context, settings)
     val http: Http = httpOverride ?: OkHttpApi { settings.serverUrl }
 
     /** The builds of the server's tile archives the maps read (see `ArchiveVersions`). */
@@ -233,6 +235,7 @@ class AppContainer(
     )
     val charging = ChargingApi(http)
     val parking = ParkingApi(http)
+    val occupancy = org.openwebmap.app.core.api.OccupancyApi(http)
     val fuel = org.openwebmap.app.core.api.FuelApi(http)
     val lez = org.openwebmap.app.core.api.LezZones(http) { settings.serverUrl }
     val junctions = org.openwebmap.app.core.trip.JunctionNetworks(http) { settings.serverUrl }
@@ -241,6 +244,12 @@ class AppContainer(
     val reviewKeys = ReviewKeys(context)
     val images = Images(http) { settings.serverUrl }
     val places = PlaceStore(context, scope)
+
+    /** Search picks and navigation starts on the phone and Android Auto share one Recent list. */
+    fun recordRecent(place: Place) {
+        if (settings.prefs.value.rememberRecent) places.update { it.copy(recent = withRecent(it.recent, place)) }
+    }
+
     val location: LocationProvider = locationOverride ?: LocationSource(context, scope)
     val heading = HeadingSource(context)
 
@@ -252,7 +261,7 @@ class AppContainer(
 
     /** Ask to show notifications when navigation starts (UI tests can't answer system dialogs). */
     var askForNotifications = true
-    private val voice = TtsVoice(context) { strings.locale }
+    private val voice = TtsVoice(context, { strings.locale }) { settings.prefs.value.guidanceVoice }
     /** The maps on the screens, for landmarks at turns. */
     val mapPois = org.openwebmap.app.map.MapPois()
     private val navigationSession = NavigationSession(scope, router, traffic, strings, voice, knownTraffic) { !offlineActive }.also { it.landmarks = mapPois }

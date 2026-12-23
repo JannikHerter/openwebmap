@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { formatAgo, formatDateTime, formatDistance, formatManeuverDistance } from "./format.ts";
+import { formatAgo, formatDateTime, kilometres, miles } from "./format.ts";
+
+const { formatDistance, formatManeuverDistance } = kilometres;
 
 describe("formatAgo", () => {
   const now = Date.parse("2026-11-25T12:00:00Z");
@@ -22,6 +24,24 @@ describe("formatDateTime", () => {
 });
 
 describe("formatDistance", () => {
+  it("measures to the metre or foot", () => {
+    expect(kilometres.formatMeasuredDistance(249.6)).toBe("250 m");
+    expect(kilometres.formatMeasuredDistance(999.6)).toBe("1.000 km");
+    expect(kilometres.formatMeasuredDistance(1000.5)).toBe("1.001 km");
+    expect(kilometres.formatMeasuredDistance(12_345.6)).toBe("12.346 km");
+    expect(miles.formatMeasuredDistance(400)).toBe("1312 ft");
+    expect(miles.formatMeasuredDistance(402.336)).toBe("0.250 mi");
+  });
+
+  it("uses feet up to a quarter mile, then tenths and whole miles", () => {
+    expect(miles.formatDistance(400)).toBe("1300 ft");
+    expect(miles.formatDistance(402.336)).toBe("0.3 mi");
+    expect(miles.formatDistance(173_100)).toBe("108 mi");
+    expect(miles.formatManeuverDistance(2)).toBe("7 ft");
+    expect(miles.formatSpokenDistance(1609.344)).toBe("1 mile");
+    expect(miles.formatSpokenDistance(2414.016)).toBe("1.5 miles");
+  });
+
   it("rounds metres and switches to km before showing '1000 m'", () => {
     expect(formatDistance(64)).toBe("60 m");
     expect(formatDistance(940)).toBe("950 m");

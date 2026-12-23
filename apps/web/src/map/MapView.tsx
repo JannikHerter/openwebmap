@@ -4,8 +4,11 @@ import { gl, glLoaded, loadGl } from "./gl.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { CAMERA_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { t } from "../lib/i18n.ts";
+import { useStored } from "../lib/storage.ts";
 import { isDark, useDark } from "../lib/theme.ts";
+import { trackSavedMap } from "../offline/savedMap.ts";
 import { desktopQuery, isMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
@@ -93,7 +96,15 @@ function initialStyleOptions(canvas: HTMLCanvasElement): StyleOptions {
 }
 
 /** Rebuilds the style when the colour scheme, the chosen layers or the tilt change. */
-function MapStyle({ map }: { map: MapLibreMap }) {
+function MapStyle({
+  map,
+  directions,
+  driving3d,
+}: {
+  map: MapLibreMap;
+  directions: boolean;
+  driving3d: boolean;
+}) {
   // the world backdrop only while the view reaches beyond the region (see style.ts)
   useEffect(() => {
     const update = () => syncBackdrop(map);
@@ -138,6 +149,7 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     const options: StyleOptions = {
       dark,
       base: layers.base,
+      ...(driving3d && { driving3d }),
       terrain: layers.terrain,
       terrain3d: layers.terrain && tilted,
       lite,
@@ -155,10 +167,11 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     // diffed by MapLibre: toggling a layer doesn't reload the whole map
     map.setStyle(buildStyle(options), {
       transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
-        carryOverOverlays(previous, next),
+        carryOverOverlays(previous, next, driving3d),
     });
   }, [
     map,
+    driving3d,
     dark,
     layers.base,
     layers.terrain,
@@ -174,12 +187,16 @@ function MapStyle({ map }: { map: MapLibreMap }) {
     lite,
   ]);
 
+  // maxBounds constrains the whole screen, including the part behind the sidebar
+  // or sheet. Let fitTrip use that space for padding even on a region-wide trip.
+  useEffect(() => {
+    const wide = layers.globe || directions;
+    map.setMaxBounds(wide ? null : cameraBounds());
+    map.setMinZoom(wide ? 1 : null);
+  }, [map, layers.globe, directions]);
+
   // the globe when zoomed out (MapLibre switches to flat by itself as you zoom in)
   useEffect(() => {
-    // the globe shows the whole world (world overview tiles below zoom 6), so the region's
-    // camera bounds don't apply; zoomed out further than 1 it is a dot on white
-    map.setMaxBounds(layers.globe ? null : cameraBounds());
-    map.setMinZoom(layers.globe ? 1 : null);
     const apply = () => map.setProjection({ type: layers.globe ? "globe" : "mercator" });
     apply();
     map.on("style.load", apply);
@@ -345,9 +362,40 @@ export function MapFailure() {
   );
 }
 
-export function MapView({ children }: { children?: ReactNode }) {
+export function MapView({
+  children,
+  directions,
+  driving3d,
+}: {
+  children?: ReactNode;
+  directions: boolean;
+  driving3d: boolean;
+}) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
+  const scale = useRef<maplibregl.ScaleControl>(null);
+  const { units } = useDistances();
+  const [alwaysShowScale] = useStored("always-show-scale", true);
+  const [recentZoom, setRecentZoom] = useState(false);
+  useEffect(() => {
+    if (!map || alwaysShowScale) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const show = () => {
+      clearTimeout(timer);
+      setRecentZoom(true);
+    };
+    const hideLater = () => {
+      timer = setTimeout(() => setRecentZoom(false), 2500);
+    };
+    map.on("zoomstart", show);
+    map.on("zoomend", hideLater);
+    return () => {
+      clearTimeout(timer);
+      map.off("zoomstart", show);
+      map.off("zoomend", hideLater);
+      setRecentZoom(false);
+    };
+  }, [map, alwaysShowScale]);
   const [failed, setFailed] = useState(false);
   const [tilesFailed, setTilesFailed] = useState(false);
   /** The basemap has drawn: until then (and after a second) say that it's coming. */
@@ -461,12 +509,14 @@ export function MapView({ children }: { children?: ReactNode }) {
       drawn.current = true;
       setTilesLoaded(true);
     });
-    instance.addControl(new gl.ScaleControl({ unit: "metric" }), "bottom-left");
+    scale.current = new gl.ScaleControl();
+    instance.addControl(scale.current, "bottom-left");
     // not "load": that waits for every tile in view, and one slow aerial photo publisher
     // would keep the layer picker, traffic and routes off the map until it answers
     instance.once("style.load", () => setMap(instance));
     collapseAttributionOnPhones(instance);
     retryBusyImagery(instance);
+    trackSavedMap(instance);
     // the basemap style names a few icons its sprite doesn't have: a similar one, or nothing
     instance.setMissingStyleImageResolver((id) => {
       if (instance.hasImage(id)) return;
@@ -488,7 +538,11 @@ export function MapView({ children }: { children?: ReactNode }) {
         });
       else instance.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
     });
-    const onPitch = () => syncBuildings3d(instance);
+    const onPitch = () => {
+      syncBuildings3d(instance);
+      const haze = Math.max(0, Math.min(1, (instance.getPitch() - 57) / 10));
+      instance.getContainer().style.setProperty("--haze", String(haze));
+    };
     instance.on("pitch", onPitch);
     // First load and switching from lite to full detail create the layer hidden.
     instance.on("styledata", onPitch);
@@ -503,16 +557,21 @@ export function MapView({ children }: { children?: ReactNode }) {
     };
   }, [glReady]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: glReady is when the map above, and with it a new scale, is made
+  useEffect(() => {
+    scale.current?.setUnit(units === "miles" ? "imperial" : "metric");
+  }, [glReady, units]);
+
   const failure = failed ? "map" : tilesFailed ? "tiles" : null;
   return (
     <MapContext.Provider value={map}>
-      <div ref={container} className="map" />
+      <div ref={container} className="map" data-hide-scale={!alwaysShowScale && !recentZoom} />
       {!failure && slow && !tilesLoaded ? (
         <p className="map-failed map-loading" aria-live="polite">
           {t("mapLoading")}
         </p>
       ) : null}
-      {map ? <MapStyle map={map} /> : null}
+      {map ? <MapStyle map={map} directions={directions} driving3d={driving3d} /> : null}
       {/* Children render immediately (search works before the style has loaded); map-dependent
           components get null from useMap() until then and must handle it. */}
       <FailureContext.Provider value={failure}>{children}</FailureContext.Provider>

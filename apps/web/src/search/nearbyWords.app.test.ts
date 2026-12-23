@@ -1,0 +1,217 @@
+// @vitest-environment page
+import { expect, test } from "vitest";
+import type { LngLat } from "../lib/geo.ts";
+import {
+  type App,
+  act,
+  box,
+  button,
+  click,
+  fill,
+  goBack,
+  goForward,
+  later,
+  openApp,
+  option,
+  press,
+  screen,
+  waitFor,
+} from "../test/app.tsx";
+
+/** A place as the geocoder answers it. */
+const place = (id: number, name: string, tag: string, at: LngLat, more: object = {}) => ({
+  type: "Feature",
+  geometry: { type: "Point", coordinates: at },
+  properties: {
+    ...{ osm_type: "N", osm_id: id, osm_key: tag.split("=")[0], osm_value: tag.split("=")[1] },
+    ...{ name, countrycode: "DE", ...more },
+  },
+});
+const found = (features: object[]) => ({ type: "FeatureCollection", features });
+/** Answers the list's lookups (not the start screen's for the town in view). */
+const nearby = (features: object[]) => ({
+  "/api/search/reverse": (_: Request, { searchParams }: URL) =>
+    found(searchParams.has("osm_tag") ? features : []),
+});
+
+const names = ({ $$ }: App) => $$(".category .result-name").map((row) => row.textContent);
+const addresses = ({ $$ }: App) => $$(".category .result-address").map((a) => a.textContent);
+const pressed = (name: string) => button(name).getAttribute("aria-pressed");
+const search = (text: string) => fill(box("Search places and addresses"), text);
+const options = () => screen.getAllByRole("option").map((o) => o.textContent);
+/** Where the list's lookups were made. */
+const centres = ({ asked }: App) =>
+  new Set(
+    asked("/api/search/reverse").flatMap(({ searchParams: q }) =>
+      q.has("osm_tag") ? [`${q.get("lon")},${q.get("lat")}`] : [],
+    ),
+  );
+
+test("a category word lists the places nearby, Back from one returns to the filtered list", async () => {
+  const pharmacy = (id: number, name: string, opening_hours: string) =>
+    place(id, name, "amenity=pharmacy", [9.475 + id * 0.005, 48.276], { extra: { opening_hours } });
+  const app = await openApp("/#map=15/48.276/9.478", {
+    position: null,
+    routes: nearby([pharmacy(1, "Markt-Apotheke", "off"), pharmacy(2, "Park-Apotheke", "24/7")]),
+  });
+  // German in an English app
+  await search("Apotheke");
+  await click(await option(/^Pharmacies/));
+  await waitFor(() => expect(names(app)).toEqual(["Markt-Apotheke", "Park-Apotheke"]));
+  expect(app.asked("/api/search/reverse").at(-1)?.searchParams.getAll("osm_tag")).toContain(
+    "amenity:pharmacy",
+  );
+  await click(button("Open now"));
+  await waitFor(() => expect(names(app)).toEqual(["Park-Apotheke"]));
+  const card = () => app.$(".place-card h2")?.textContent;
+  const openCard = async () => {
+    await click(screen.getByText("Park-Apotheke"));
+    await waitFor(() => expect(card()).toBe("Park-Apotheke"));
+  };
+  const listAgain = async () => {
+    await waitFor(() => expect(names(app)).toEqual(["Park-Apotheke"]));
+    expect(pressed("Open now")).toBe("true");
+  };
+  await openCard();
+  await goBack();
+  await listAgain();
+  await goForward();
+  await waitFor(() => expect(card()).toBe("Park-Apotheke"));
+  // the card's arrow and Escape follow the same path
+  await click(app.$(".search-bar button[aria-label=Back]"));
+  await listAgain();
+  await openCard();
+  await press("Escape", document.body);
+  await listAgain();
+  expect(centres(app)).toEqual(new Set(["9.478000,48.276000"]));
+  // One step back from the list leaves it, without reopening the same card.
+  await goBack();
+  await waitFor(() => expect(app.$(".home-panel")).not.toBeNull());
+});
+
+test("typing a chain's name offers all its stores, nearest first", async () => {
+  const store = (id: number, city: string, at: LngLat) =>
+    place(id, "IKEA", "shop=furniture", at, { type: "house", city, extra: { brand: "IKEA" } });
+  const stores = [store(1, "Ulm", [10.0249, 48.3903]), store(2, "Sindelfingen", [9.0036, 48.6935])];
+  const routes = {
+    "/api/search/brand": (_: Request, { searchParams }: URL) =>
+      found(searchParams.get("q")?.toLowerCase() === "ikea" ? stores : []),
+  };
+  const app = await openApp("/#map=12/48.1554/9.4746", { routes, position: null });
+  await search("ikea");
+  const all = await option(/^IKEA.*All locations/);
+  // it comes first, then the nearest store
+  expect(options().slice(0, 2)).toEqual([all.textContent, expect.stringContaining("Ulm")]);
+  // asked near the map
+  expect(app.asked("/api/search/brand").at(-1)?.searchParams.get("lat")).toMatch(/^48\.155/);
+  await click(all);
+  expect(app.$(".category h2")?.textContent).toBe("IKEA");
+  // where each store is tells them apart
+  await waitFor(() =>
+    expect(addresses(app)).toEqual([
+      expect.stringMatching(/Ulm.*km/),
+      expect.stringMatching(/Sindelfingen.*km/),
+    ]),
+  );
+
+  // a route to "IKEA": the nearest store first, no "All locations" (the field picks a place)
+  await openApp("/?dir=9.4746,48.1554;&names=Riedlingen|#map=12/48.1554/9.4746", { routes });
+  await fill(box("Destination"), "ikea");
+  await option(/Ulm/);
+  expect(options()[0]).toContain("Ulm");
+  expect(screen.queryByRole("option", { name: /All locations/ })).toBeNull();
+});
+
+test("'pizza near me' looks around the user, not the map", async () => {
+  // the user is in Berlin, the map in Cologne
+  const app = await openApp("/#map=14/50.9413/6.9583", {
+    routes: nearby([
+      place(1, "Da Mario", "amenity=restaurant", [13.406, 52.521], { extra: { cuisine: "pizza" } }),
+      // a geocoder that doesn't know the cuisine filter
+      place(2, "Sushi Bar", "amenity=restaurant", [13.405, 52.52], { extra: { cuisine: "sushi" } }),
+    ]),
+  });
+  await search("pizza near me");
+  await click(await option(/^Pizza.*Nearby/));
+  await waitFor(() => expect(names(app)).toEqual(["Da Mario"]));
+  expect(pressed("Pizza")).toBe("true");
+  expect(centres(app)).toEqual(new Set(["13.405000,52.520000"]));
+  expect(app.map.getCenter().lat).toBeCloseTo(52.52, 1);
+});
+
+test("a cuisine is searched by name too, while the radius is still being decided", async () => {
+  const restaurant = (id: number, name: string, east: number, where: object) =>
+    place(id, name, "amenity=restaurant", [6.958 + east, 50.941], where);
+  const cologne = { city: "Köln" };
+  const radius = later();
+  const app = await openApp("/#map=15/50.941/6.958", {
+    position: null,
+    routes: {
+      "/api/search/reverse": (_, { searchParams }) =>
+        searchParams.has("osm_tag") ? radius.promise : found([]),
+      "/api/search/api": (_, { searchParams }) => {
+        if (!searchParams.has("osm_tag")) return found([]);
+        // one name's lookup failing leaves the others
+        if (searchParams.get("q") === "pizza") return new Response("", { status: 503 });
+        return found([
+          restaurant(1, "Pizzeria duplicate", 0, cologne),
+          // beyond 1 km, inside the final radius
+          restaurant(2, "Pizzeria Roma", 0.05, { locality: "Kalk" }),
+          restaurant(3, "Pizzeria too far", 1, cologne),
+        ]);
+      },
+    },
+  });
+  await search("pizza");
+  await click(await option(/^Pizza.*Nearby/));
+  const words = () =>
+    app
+      .asked("/api/search/api")
+      .flatMap(({ searchParams: q }) => (q.has("osm_tag") ? [q.get("q")] : []));
+  await waitFor(() => expect(new Set(words())).toEqual(new Set(["pizza", "pizzeria"])));
+  expect(names(app)).toEqual([]);
+  await radius.resolve(found([restaurant(1, "Pizza Napoli", 0, cologne)]));
+  await waitFor(() => expect(names(app)).toEqual(["Pizza Napoli", "Pizzeria Roma"]));
+  expect(addresses(app)).toEqual([
+    expect.stringMatching(/ · Köln · /),
+    expect.stringMatching(/ · Kalk · /),
+  ]);
+
+  // pointing at a row marks its pin
+  const marked = () =>
+    ["N1", "N2"].filter((id) => app.map.getFeatureState({ source: "owm-nearby", id }).hover);
+  const point = (type: "pointerover" | "pointerout", row: number) =>
+    act(async () => {
+      const at = app.$$(".category .list-item")[row];
+      at?.dispatchEvent(new PointerEvent(type, { bubbles: true }));
+      at?.dispatchEvent(new MouseEvent(type.replace("pointer", "mouse"), { bubbles: true }));
+    });
+  await point("pointerover", 0);
+  expect(marked()).toEqual(["N1"]);
+  await point("pointerout", 0);
+  await point("pointerover", 1);
+  expect(marked()).toEqual(["N2"]);
+  await point("pointerout", 1);
+  expect(marked()).toEqual([]);
+});
+
+test("modifiers become filters that can be switched off, words OSM can't answer a note", async () => {
+  const cafe = (id: number, name: string, extra: object) =>
+    place(id, name, "amenity=cafe", [6.9583 + id / 1000, 50.9413], { extra });
+  const app = await openApp("/#map=15/50.9413/6.9583", {
+    position: null,
+    routes: nearby([
+      cafe(1, "Terrace", { opening_hours: "24/7", outdoor_seating: "yes" }),
+      cafe(2, "Indoors", { opening_hours: "24/7" }),
+      cafe(3, "Closed", { opening_hours: "off", outdoor_seating: "yes" }),
+    ]),
+  });
+  await search("günstiges Café mit Terrasse jetzt geöffnet");
+  await click(await option(/^Cafés.*Outdoor seating.*Open now/));
+  await waitFor(() => expect(names(app)).toEqual(["Terrace"]));
+  expect(pressed("Open now")).toBe("true");
+  expect(pressed("Outdoor seating")).toBe("true");
+  expect(app.$(".intent-note")?.textContent).toContain("Prices aren't in OpenStreetMap");
+  await click(button("Outdoor seating"));
+  await waitFor(() => expect(names(app)).toEqual(["Terrace", "Indoors"]));
+});

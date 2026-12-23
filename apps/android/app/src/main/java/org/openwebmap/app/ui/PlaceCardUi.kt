@@ -138,12 +138,14 @@ private val ATTRIBUTE_ICONS = mapOf(
 /** "Restaurant · Italian", then the place's features as small labels (web: the card's subtitle and place-attributes). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PlaceKind(place: Place, language: String) {
+fun PlaceKind(place: Place, language: String, hasReservationLink: Boolean) {
     if (place.isPin || place.isMyLocation) return
     val subtitle = remember(place.id, language) {
         listOfNotNull(kindLabel(place.category, language), cuisineLabel(place.tags["cuisine"], language)).joinToString(" · ")
     }
-    val attributes = remember(place.id, language) { placeAttributes(place.tags, language) }
+    val attributes = remember(place.tags, language, hasReservationLink) {
+        placeAttributes(place.tags, language, hasReservationLink)
+    }
     val line = listOfNotNull(subtitle.ifEmpty { null }, hotelLabel(place)).joinToString(" · ")
     if (line.isNotEmpty()) {
         Text(

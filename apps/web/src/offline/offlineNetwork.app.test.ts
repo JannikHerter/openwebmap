@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { expect, onTestFinished, test, vi } from "vitest";
 import { act, button, click, later, openApp, screen, waitFor } from "../test/app.tsx";
 
@@ -6,7 +6,8 @@ import { act, button, click, later, openApp, screen, waitFor } from "../test/app
 function stubConnection() {
   const connection = Object.assign(new EventTarget(), { effectiveType: "4g" });
   Object.defineProperty(navigator, "connection", { configurable: true, value: connection });
-  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: {} });
+  const serviceWorker = new EventTarget(); // savedMap.ts listens to it
+  Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: serviceWorker });
   onTestFinished(() => {
     Reflect.deleteProperty(navigator, "connection");
     Reflect.deleteProperty(navigator, "serviceWorker");

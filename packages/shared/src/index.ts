@@ -533,16 +533,35 @@ export interface WeeklyOccupancy {
   id: string;
   /**
    * Mean per weekday (0 = Monday) and hour, null where too few days were counted.
-   * Car parks use percent taken, Zürich pools use sensor counts.
+   * Car parks use percent taken, other venues their sensors' counts.
    */
   week: Array<Array<number | null>>;
   /** The first day counted ("2026-11-22"): how much there is behind the chart. */
   since: string;
 }
 
-/** /v1/zurich-pools, keyed by city sensor uid. Level is the city's 1–4 scale. */
-export interface PoolOccupancy {
-  live?: { updated: string; count: number; level: number };
+// --- Busyness of other places (apps/places /v1/occupancy) ---------------------------------
+
+/** Every venue with open live counts, by OSM object ("w10696509": n, w or r, then the id). */
+export interface OccupancyResponse {
+  venues: Record<string, VenueOccupancy>;
+}
+
+/** What a card needs to show a venue, whoever counts there: the apps know no publisher. */
+export interface VenueOccupancy {
+  /** Whom to credit, with the licence ("Stadt … (CC BY 4.0)"). */
+  source: string;
+  /** The venue's IANA time zone: the hours of `typical` are its local ones. */
+  timeZone: string;
+  live?: {
+    /** When it was counted, and from when on the reading is too old to show (ISO). */
+    updated: string;
+    until: string;
+    /** The sensors' count. It can include someone twice and has no maximum. */
+    count: number;
+    /** The publisher's own scale, e.g. 2 of 4. */
+    level?: { value: number; of: number };
+  };
   typical?: WeeklyOccupancy;
 }
 

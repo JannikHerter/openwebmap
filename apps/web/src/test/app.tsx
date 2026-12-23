@@ -1,9 +1,12 @@
-import { act, configure, render, screen, waitFor } from "@testing-library/react";
+import { setFlagsFromString } from "node:v8";
+import * as testing from "@testing-library/react";
+import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
+import * as React from "react";
 import { StrictMode } from "react";
 import { expect, onTestFinished, vi } from "vitest";
 import { FakeMap, fakeMapLibre } from "./fakeMap.ts";
 
-export { act, screen, waitFor, within } from "@testing-library/react";
+export { screen, waitFor, within } from "@testing-library/react";
 export type { FakeFeature } from "./fakeMap.ts";
 
 /**
@@ -14,7 +17,7 @@ export type { FakeFeature } from "./fakeMap.ts";
  * nothing goes to a network), and layout: CSS isn't loaded, every element is 300 × 40 px at
  * the top left, nothing covers anything. Whatever is about those belongs in e2e/ (docs/development.md#web-tests).
  *
- * A test file starts with `// @vitest-environment happy-dom` and is named `*.app.test.ts`.
+ * A test file starts with `// @vitest-environment page` and is named `*.app.test.ts`.
  */
 
 /**
@@ -26,7 +29,39 @@ configure({
   // the whole page as text would bury the message
   getElementError: (message) => new Error(message?.split("\n\nIgnored nodes:")[0] ?? ""),
 });
-vi.setConfig({ testTimeout: 60_000 });
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
+// V8's slowest and best compiler (Turbofan) costs more here than its code saves (8 % more
+// instructions). Not for files that calculate for long (basemap.test.ts needs a third more
+// without it): the flag is the whole process's, and these workers run only app tests.
+setFlagsFromString("--no-turbofan");
+
+/**
+ * React's development build makes an Error for every element, for the stack in its warnings: a
+ * fifth of an app test's instructions. It stops at 10,000 a second by itself, here at none. The
+ * warnings still come, with the component's name.
+ */
+const internals = (React as unknown as Record<string, { recentlyCreatedOwnerStacks?: number }>)
+  .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+if (internals?.recentlyCreatedOwnerStacks === undefined)
+  throw new Error("React counts its owner stacks elsewhere now: look at jsxDEV in its source");
+Object.defineProperty(internals, "recentlyCreatedOwnerStacks", {
+  get: () => Number.POSITIVE_INFINITY,
+  set() {},
+  configurable: true,
+});
+
+/** This file's page. A test that timed out goes on, and must not do so on the next file's. */
+const page = document;
+function stillOpen() {
+  if (document !== page) throw new Error("the tests of this page are over");
+}
+
+/** React's, for the page of this test. */
+export const act = ((...args: Parameters<typeof testing.act>) => {
+  stillOpen();
+  return testing.act(...args);
+}) as typeof testing.act;
 
 /** An answer to a request: a Response, or a value sent as JSON. */
 type Answer = Response | object;
@@ -64,6 +99,7 @@ let closeApp: (() => void) | undefined;
 export async function openApp(url = "/", options: AppOptions = {}) {
   const { stored = {}, routes = {}, mobile = false, position = [13.405, 52.52] } = options;
   const { now, keepStorage } = options;
+  stillOpen();
   // a new page: modules read the URL and the storage once, when they load
   vi.resetModules();
   vi.doMock("maplibre-gl", () => fakeMapLibre);
@@ -141,35 +177,32 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   const [
     { App },
     { AppStateProvider, reducer, restoredTrack },
+    { DistanceSettings },
     { takeShare },
     { stateFromUrl },
     { languageReady },
     { loadAllViews },
+    { loadGl },
   ] = await Promise.all([
     import("../App.tsx"),
     import("../state.tsx"),
+    import("../lib/DistanceSettings.tsx"),
     import("../lib/shareTarget.ts"),
     import("../lib/url.ts"),
     import("../lib/i18n.ts"),
     import("../lib/lazy.ts"),
+    import("../map/gl.ts"),
   ]);
   // Once per file it compiles the views: not in a test's waits.
-  await Promise.all([languageReady, loadAllViews()]);
+  await Promise.all([languageReady, loadAllViews(), loadGl()]);
   // as main.tsx: a share from another app becomes the address and the trip, and a followed GPX
   // track outlives a reload (`keepStorage`)
   const link = takeShare()?.navigation;
   const track = restoredTrack();
   const state = { ...stateFromUrl(location.search), ...(track && { track }) };
-  const view = render(
-    <StrictMode>
-      <AppStateProvider initial={link ? reducer(state, { type: "openNavigation", link }) : state}>
-        <App />
-      </AppStateProvider>
-    </StrictMode>,
-  );
   closeApp = () => {
     closeApp = undefined;
-    view.unmount();
+    cleanup();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     vi.useRealTimers();
@@ -179,8 +212,20 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     // what React has scheduled still runs, and after a file's last test the window is gone
     await new Promise((done) => setImmediate(done));
   });
-  await waitFor(() => expect(FakeMap.made.some((m) => !m.removed)).toBe(true));
-  await act(async () => {});
+  // Awaited: the map's style and the views arrive after the first render, and only `act` waits
+  // until React has run their effects too (the map's listeners). On its own React puts those
+  // off on a busy machine, and a test's first click on the map went nowhere.
+  await act(async () =>
+    render(
+      <StrictMode>
+        <AppStateProvider initial={link ? reducer(state, { type: "openNavigation", link }) : state}>
+          <DistanceSettings>
+            <App />
+          </DistanceSettings>
+        </AppStateProvider>
+      </StrictMode>,
+    ),
+  );
 
   return {
     get map() {
@@ -256,15 +301,36 @@ function stubDevice(start: AppOptions["position"]) {
   };
 }
 
-/** What the app says aloud. */
+/** A voice of the browser; an online one sends what it says to its maker. */
+export const voice = (name: string, lang: string, localService = true) => ({
+  name,
+  lang,
+  voiceURI: name,
+  localService,
+  default: false,
+});
+
+/** What the app says aloud, and in which voice. The device has one offline voice, English. */
 function stubSpeech() {
   const said: string[] = [];
-  const calls = { said, cancelled: 0 };
+  let voices = [voice("Chris", "en-US")];
+  const calls = {
+    said,
+    voices: [] as (string | undefined)[],
+    cancelled: 0,
+    /** The browser's list changes, as when it loads late. */
+    load: (list: typeof voices) =>
+      act(async () => {
+        voices = list;
+        speechSynthesis.dispatchEvent(new Event("voiceschanged"));
+      }),
+  };
   vi.stubGlobal(
     "SpeechSynthesisUtterance",
     class extends EventTarget {
       text: string;
       lang = "";
+      voice: SpeechSynthesisVoice | null = null;
       constructor(text: string) {
         super();
         this.text = text;
@@ -274,8 +340,11 @@ function stubSpeech() {
   vi.stubGlobal(
     "speechSynthesis",
     Object.assign(new EventTarget(), {
-      getVoices: () => [],
-      speak: (utterance: { text: string }) => said.push(utterance.text),
+      getVoices: () => voices,
+      speak: (utterance: SpeechSynthesisUtterance) => {
+        said.push(utterance.text);
+        calls.voices.push(utterance.voice?.name);
+      },
       cancel: () => calls.cancelled++,
       speaking: false,
       pending: false,

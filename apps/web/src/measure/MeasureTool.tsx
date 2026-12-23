@@ -1,19 +1,59 @@
-import type { GeoJSONSource } from "maplibre-gl";
-import { useEffect } from "react";
-import { formatDistance } from "../lib/format.ts";
-import { lineLength } from "../lib/geo.ts";
+import type { GeoJSONSource, MapMovementEvent } from "maplibre-gl";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDistances } from "../lib/DistanceSettings.tsx";
+import { distanceM, type LngLat, lineLength } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { visibleCentre } from "../map/MapKeyboard.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
+import { useSheetHeight } from "../ui/layout.ts";
+import "./measureTool.css";
 
 const SOURCE = "owm-measure";
 
-/** Distance measuring: points from map clicks, a dashed line and the total length. */
+interface Preview {
+  from: { x: number; y: number };
+  aim: { x: number; y: number };
+  at: LngLat;
+}
+
+/** Leave committed points in MapLibre. Only the provisional segment moves with the camera. */
 export function MeasureTool() {
+  const { formatMeasuredDistance } = useDistances();
   const map = useMap();
   const { measure } = useAppState();
   const dispatch = useDispatch();
-  const total = measure ? lineLength(measure) : 0;
+  const total = useMemo(() => (measure ? lineLength(measure) : 0), [measure]);
+  const last = measure?.at(-1);
+  const [preview, setPreview] = useState<Preview>();
+  const bar = useRef<HTMLDivElement>(null);
+  const aim = useRef<Preview["aim"]>(undefined);
+  // Read the layout at the start of a gesture and when the panels resize, not every frame.
+  const update = useCallback(
+    (e?: MapMovementEvent) => {
+      if (!map || !last || (!aim.current && !e?.originalEvent)) return;
+      if (!aim.current || !e) aim.current = visibleCentre(map);
+      if (!aim.current) return setPreview(undefined);
+      const at = map.unproject([aim.current.x, aim.current.y]).toArray();
+      setPreview({ from: map.project(last), aim: aim.current, at });
+    },
+    [map, last],
+  );
+  useSheetHeight(update);
+
+  useEffect(() => {
+    if (!map || !last) return;
+    // A tap, Add point or Undo starts a fresh leg. Don't start one on an automatic camera move.
+    aim.current = undefined;
+    setPreview(undefined);
+    const resize = new ResizeObserver(() => update());
+    if (bar.current) resize.observe(bar.current);
+    map.on("move", update);
+    return () => {
+      resize.disconnect();
+      map.off("move", update);
+    };
+  }, [map, last, update]);
 
   useEffect(() => {
     if (!map) return;
@@ -92,28 +132,68 @@ export function MeasureTool() {
     return () => document.removeEventListener("keydown", onKey);
   }, [dispatch]);
 
-  if (!measure) return null;
+  const reading = formatMeasuredDistance(
+    total + (last && preview ? distanceM(last, preview.at) : 0),
+  );
+  // Screen readers hear the total once the map rests. Emptied first: adding the point keeps
+  // the total, and the same words again are only read if the region changes.
+  const [spoken, setSpoken] = useState("");
+  useEffect(() => {
+    if (!measure) return;
+    setSpoken("");
+    const timer = setTimeout(() => setSpoken(reading), 400);
+    return () => clearTimeout(timer);
+  }, [measure, reading]);
+
+  if (!measure || !last) return null;
+  const leg = preview && `M${preview.from.x} ${preview.from.y} L${preview.aim.x} ${preview.aim.y}`;
   return (
-    <div className="measure-bar" role="status" aria-label={t("measureDistance")}>
-      <div>
-        <strong className="measure-total">{formatDistance(total)}</strong>
-        <span className="muted">{measure.length < 2 ? t("measureHint") : t("measureMore")}</span>
+    <>
+      {preview ? (
+        <svg className="measure-aim" aria-hidden="true" fill="none">
+          <path d={leg} stroke="white" strokeWidth="5" />
+          <path d={leg} stroke="#111827" strokeWidth="2" />
+          <g transform={`translate(${preview.aim.x} ${preview.aim.y})`}>
+            <circle r="11" stroke="white" strokeWidth="5" />
+            <circle r="11" stroke="#111827" strokeWidth="2" />
+            <circle r="3" fill="#111827" stroke="white" strokeWidth="1.5" />
+          </g>
+        </svg>
+      ) : null}
+      <div
+        ref={bar}
+        className="measure-bar"
+        role="status"
+        aria-label={t("measureDistance")}
+        aria-live="off"
+      >
+        <div>
+          <strong className="measure-total">{reading}</strong>
+          <span className="muted">{t("measureHint")}</span>
+        </div>
+        <button
+          type="button"
+          className="action primary"
+          disabled={!preview}
+          onClick={() => preview && dispatch({ type: "measureAdd", at: preview.at })}
+        >
+          {t("measureAdd")}
+        </button>
+        <button
+          type="button"
+          className="link-button"
+          disabled={measure.length < 2}
+          onClick={() => dispatch({ type: "measureUndo" })}
+        >
+          {t("undo")}
+        </button>
+        <button type="button" className="action" onClick={() => dispatch({ type: "stopMeasure" })}>
+          {t("done")}
+        </button>
       </div>
-      <button
-        type="button"
-        className="link-button"
-        disabled={measure.length < 2}
-        onClick={() => dispatch({ type: "measureUndo" })}
-      >
-        {t("undo")}
-      </button>
-      <button
-        type="button"
-        className="action primary"
-        onClick={() => dispatch({ type: "stopMeasure" })}
-      >
-        {t("done")}
-      </button>
-    </div>
+      <span className="visually-hidden" aria-live="polite" data-testid="measure-announcement">
+        {spoken}
+      </span>
+    </>
   );
 }

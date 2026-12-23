@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useDistances, useSetDistanceUnits } from "../lib/DistanceSettings.tsx";
 import { download, mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
 import { withTimeout } from "../lib/http.ts";
 import {
@@ -8,22 +9,26 @@ import {
   languagePreference,
   type MessageKey,
   setLanguagePreference,
+  speechLanguage,
   t,
   tn,
+  tSpeech,
 } from "../lib/i18n.ts";
 import { readStored, useStored } from "../lib/storage.ts";
 import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
 import { LiveShare } from "../live/LiveShare.tsx";
 import { type MapDetail, useMapDetail, usesSoftwareRendering } from "../map/renderer.ts";
-import { useVoiceMode, voiceModes } from "../nav/voice.ts";
+import { speak, useVoice, useVoiceMode, voiceId, voiceModes } from "../nav/voice.ts";
 import { OfflineMaps } from "../offline/OfflineMaps.tsx";
 import { MAX_SAVED } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
+import { Icon } from "./Icon.tsx";
 import { QrDialog } from "./QrDialog.tsx";
 
-/** Backup/transfer of saved places as files (there is no account to sync them). */
+/** Recent searches and backup/transfer of saved places in this browser. */
 function DataSettings() {
+  const [rememberRecent, setRememberRecent] = useStored("remember-recent", true);
   const [saved, setSaved] = useStored<Place[]>("saved", []);
   const [message, setMessage] = useState<string | undefined>();
   const [transfer, setTransfer] = useState<string>();
@@ -107,6 +112,72 @@ function DataSettings() {
           {message}
         </p>
       ) : null}
+      <label className="settings-option">
+        <input
+          type="checkbox"
+          checked={rememberRecent}
+          aria-describedby="remember-recent-hint"
+          onChange={(e) => setRememberRecent(e.target.checked)}
+        />
+        <span>{t("rememberRecent")}</span>
+      </label>
+      <p className="hint" id="remember-recent-hint">
+        {t("rememberRecentHint")}
+      </p>
+    </fieldset>
+  );
+}
+
+function GuidanceVoice() {
+  const { voices, voice, selected, preferred, setPreferred } = useVoice();
+  const [failed, setFailed] = useState(false);
+  const language = LANGUAGES.find((l) => l.id === speechLanguage)?.name ?? speechLanguage;
+
+  return (
+    <fieldset className="settings-group settings-voice">
+      <legend>{t("guidanceVoice")}</legend>
+      {voice ? (
+        <>
+          <select
+            aria-label={t("guidanceVoice")}
+            value={selected ? preferred : ""}
+            onChange={(event) => {
+              setFailed(false);
+              setPreferred(event.target.value);
+            }}
+          >
+            <option value="">{t("voiceAutomatic", { name: voices[0]?.name ?? "" })}</option>
+            {voices.map((v) => (
+              <option key={voiceId(v)} value={voiceId(v)} dir="auto">
+                {v.name} ({v.lang})
+              </option>
+            ))}
+          </select>
+          {preferred && !selected ? <p className="hint">{t("voiceFallback")}</p> : null}
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              setFailed(false);
+              speak(
+                tSpeech("voiceSample"),
+                { mode: "full", voice },
+                { onError: () => setFailed(true) },
+              );
+            }}
+          >
+            <Icon name="volume" size={18} />
+            {t("voiceTest")}
+          </button>
+          {failed ? (
+            <p role="alert" className="hint">
+              {t("voiceFailed")}
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <p className="hint">{t("voiceInstall", { language })}</p>
+      )}
     </fieldset>
   );
 }
@@ -172,9 +243,12 @@ function legalPage(page: "legal-notice" | "privacy"): string {
 export function SettingsPanel() {
   const current = languagePreference();
   const [detail, setDetail] = useMapDetail();
+  const [alwaysShowScale, setAlwaysShowScale] = useStored("always-show-scale", true);
   const [theme, setTheme] = useTheme();
   const [voiceMode, setVoiceMode] = useVoiceMode();
   const [northUp, setNorthUp] = useStored("navigation-north-up", false);
+  const { units } = useDistances();
+  const setUnits = useSetDistanceUnits();
   const options: Array<{ id: LanguageId | "auto"; name: string }> = [
     { id: "auto", name: t("languageAuto") },
     ...LANGUAGES,
@@ -196,6 +270,21 @@ export function SettingsPanel() {
             <span lang={o.id === "auto" ? undefined : o.id} dir="auto">
               {o.name}
             </span>
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="settings-group">
+        <legend>{t("distanceUnits")}</legend>
+        {(["kilometres", "miles"] as const).map((choice) => (
+          <label key={choice} className="settings-option">
+            <input
+              type="radio"
+              name="distance-units"
+              value={choice}
+              checked={units === choice}
+              onChange={() => setUnits(choice)}
+            />
+            <span>{t(choice)}</span>
           </label>
         ))}
       </fieldset>
@@ -233,6 +322,20 @@ export function SettingsPanel() {
         ) : null}
       </fieldset>
       <fieldset className="settings-group">
+        <legend>{t("mapScale")}</legend>
+        {[true, false].map((always) => (
+          <label key={String(always)} className="settings-option">
+            <input
+              type="radio"
+              name="map-scale"
+              checked={alwaysShowScale === always}
+              onChange={() => setAlwaysShowScale(always)}
+            />
+            <span>{t(always ? "mapScaleAlways" : "mapScaleZoom")}</span>
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="settings-group">
         <legend>{t("voiceGuidance")}</legend>
         {voiceModes.map(({ id, label }) => (
           <label key={id} className="settings-option">
@@ -247,6 +350,7 @@ export function SettingsPanel() {
           </label>
         ))}
       </fieldset>
+      <GuidanceVoice />
       <fieldset className="settings-group">
         <legend>{t("navigation")}</legend>
         <label className="settings-option">

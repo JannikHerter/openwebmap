@@ -6,7 +6,7 @@ import { distanceM, type LngLat } from "./lib/geo.ts";
 import { t } from "./lib/i18n.ts";
 import { incomingFromSearch, parseNavigationUri } from "./lib/incoming.ts";
 import { lazyNamed } from "./lib/lazy.ts";
-import { useStored } from "./lib/storage.ts";
+import { readStored, useStored } from "./lib/storage.ts";
 import {
   type HistorySnapshot,
   pageKey,
@@ -203,9 +203,9 @@ function SearchBar() {
 
   // Use the list's existing entry so browser Back doesn't reopen the card we just left.
   const closePlace = useCallback(() => {
-    if (state.nearbyList) window.history.back();
+    if (state.nearbyList || state.fromDirectory) window.history.back();
     else dispatch({ type: "closePlace" });
-  }, [state.nearbyList, dispatch]);
+  }, [state.nearbyList, state.fromDirectory, dispatch]);
 
   function goBack() {
     if (view === "place") return closePlace();
@@ -306,7 +306,9 @@ function SearchBar() {
         }
         onChange={(p) => {
           if (!p) return;
-          setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
+          if (readStored("remember-recent", true)) {
+            setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
+          }
           dispatch({ type: "showPlace", place: p });
         }}
         // around the place the query named ("in Köln") or the user ("near me"), else the
@@ -468,7 +470,7 @@ function Panel({
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { view, place, pendingLabel } = useAppState();
+  const { view, place, pendingLabel, rentals } = useAppState();
   const dispatch = useDispatch();
   /** The directions body is scrolled: a line under the header shows where its content goes. */
   const [scrolled, setScrolled] = useState(false);
@@ -491,11 +493,11 @@ function Panel({
             type="button"
             className="icon-button"
             aria-label={t("back")}
-            onClick={() => dispatch({ type: "home" })}
+            onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
           >
             <Icon name="back" />
           </button>
-          <h1>{t("directions")}</h1>
+          <h1>{t(rentals ? "directRentals" : "directions")}</h1>
           <RefreshRoute />
           <button
             type="button"
@@ -558,6 +560,8 @@ function Panel({
 
 export function App() {
   const { view, trafficVisible, measure, report, mode } = useAppState();
+  /** The 3D driving view is on: streets at their real width, with markings (`Navigation` says). */
+  const [driving3d, setDriving3d] = useState(false);
   const watchingLive = useViewingLive();
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
@@ -598,11 +602,14 @@ export function App() {
       </button>
       {/* directions has its panel title as the page heading; elsewhere panels start at h2 */}
       {view !== "directions" ? <h1 className="visually-hidden">OpenWebMap</h1> : null}
-      <MapView>
+      <MapView directions={view === "directions"} driving3d={driving3d}>
         {view !== "home" ? <MapFailure /> : null}
         <SheetExpanded.Provider value={setExpanded}>
-          <TrafficLayer visible={trafficVisible && !unmotorised && !watchingLive} />
-          <RouteLayer />
+          <TrafficLayer
+            visible={trafficVisible && !unmotorised && !watchingLive}
+            driving3d={driving3d}
+          />
+          <RouteLayer driving3d={driving3d} />
           <TransitLayer />
           <PlaceOutline />
           <SharedListMarkers />
@@ -613,7 +620,7 @@ export function App() {
           <ErrorBoundary>
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}
-            {view === "navigating" ? <Navigation /> : null}
+            {view === "navigating" ? <Navigation onDriving3d={setDriving3d} /> : null}
           </ErrorBoundary>
           <ImageryCredit />
           <OfflineNotice />
