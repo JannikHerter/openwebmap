@@ -6,6 +6,8 @@ WORKDIR /src
 ENV CARGO_BUILD_JOBS=4
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
+# (a test reads it: every rule must be one the tool understands)
+COPY keep.json ./
 # the unit tests too: CI builds the image whenever the crate changes
 RUN cargo test --release --locked && cargo build --release --locked && cp target/release/owm-tiles /owm-tiles
 
