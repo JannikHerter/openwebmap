@@ -15,11 +15,15 @@ it("leaves the cursor between the street and its town", () => {
   expect(`${text.slice(0, caret)}5${text.slice(caret)}`).toBe("Hauptstraße 5, 10827 Berlin");
 });
 
-it("is offered until a number follows the street", () => {
+it("is offered until a number is typed", () => {
+  const juni = { ...street, name: "Straße des 17. Juni" };
+  expect(withoutNumber(juni, "Straße des 17")).toBeDefined();
+  expect(withoutNumber(juni, "Straße des 17. Juni 135")).toBeUndefined();
   for (const typed of ["Hauptstraße", "hauptstraße Berlin", "Hauptstraße 10827"])
     expect(withoutNumber(street, typed), typed).toBeDefined();
   for (const typed of [
-    "hauptstraße 5",
+    "Hauptstr. 5",
+    "5 hauptstrasse",
     "Hauptstraße 12a, 10827 Berlin",
     "Hauptstraße , 10827 Berlin",
   ])

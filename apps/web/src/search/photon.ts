@@ -164,7 +164,7 @@ const SETTLEMENT_KINDS = new Set([...MAJOR_KINDS, "county", "district", "localit
 export const firstSettlement = (places: Place[]): Place | undefined =>
   places.find((p) => SETTLEMENT_KINDS.has(p.kind ?? "")) ?? places[0];
 
-export const normalize = (s: string) =>
+const normalize = (s: string) =>
   s
     .toLocaleLowerCase()
     .normalize("NFKD")

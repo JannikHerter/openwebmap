@@ -25,10 +25,13 @@ class StreetNumberTest {
     }
 
     @Test
-    fun `is offered until a number follows the street`() {
+    fun `is offered until a number is typed`() {
+        val juni = street.copy(name = "Straße des 17. Juni")
+        assertNotNull(withoutNumber(juni, "Straße des 17"))
+        assertNull(withoutNumber(juni, "Straße des 17. Juni 135"))
         for (typed in listOf("Hauptstraße", "hauptstraße Berlin", "Hauptstraße 10827"))
             assertNotNull(typed, withoutNumber(street, typed))
-        for (typed in listOf("hauptstraße 5", "Hauptstraße 12a, 10827 Berlin", "Hauptstraße , 10827 Berlin"))
+        for (typed in listOf("Hauptstr. 5", "5 hauptstrasse", "Hauptstraße 12a, 10827 Berlin", "Hauptstraße , 10827 Berlin"))
             assertNull(typed, withoutNumber(street, typed))
     }
 

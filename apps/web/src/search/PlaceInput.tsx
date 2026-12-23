@@ -552,6 +552,7 @@ export function PlaceInput({
       caret.current = next.caret;
       setText(next.text);
       setActive(-1);
+      enterPending.current = false;
       picked.current = false;
       return;
     }
