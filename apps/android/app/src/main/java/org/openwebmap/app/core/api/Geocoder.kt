@@ -823,7 +823,7 @@ class Geocoder(
             // (a place without a name is called by its address, "12 Rue Haute")
             places.filter {
                 it.name.isNotEmpty() &&
-                    (!STARTS_WITH_NUMBER.containsMatchIn(it.name) || it.name == "${it.addr?.housenumber} ${it.addr?.street}")
+                    (!STARTS_WITH_NUMBER.containsMatchIn(it.name) || it.name == tidyName("${it.addr?.housenumber} ${it.addr?.street}"))
             },
             answers.any { it.first.fromPhone },
             nearbyLimitReached = unique.size >= limit || answers.any { it.first.places.size >= limit },

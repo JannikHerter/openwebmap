@@ -1024,7 +1024,8 @@ export async function nearbyStep(
     // (a place without a name is called by its address, "12 Rue Haute")
     answer: places.filter(
       (p) =>
-        p.name && (!/^-?\d/.test(p.name) || p.name === `${p.addr?.housenumber} ${p.addr?.street}`),
+        p.name &&
+        (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`)),
     ),
     km: km === radius || (km !== undefined && widen?.steps.includes(km)) ? km : undefined,
     full: places.length >= limit || answers.some((a) => a.places.length >= limit),

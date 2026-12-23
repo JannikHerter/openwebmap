@@ -557,13 +557,17 @@ describe("nearbyPlaces", () => {
       },
     });
     const address = { street: "Rue Haute", housenumber: "12", countrycode: "FR" };
-    const features = [feature(1, address), feature(2, { ...address, name: "7" })];
+    const features = [
+      feature(1, address),
+      feature(2, { ...address, name: "7" }),
+      feature(3, { ...address, housenumber: "12;14" }),
+    ];
     vi.stubGlobal(
       "fetch",
       async () => new Response(JSON.stringify({ type: "FeatureCollection", features })),
     );
     const found = await nearbyPlaces([3.06, 50.63], ["shop:bakery"], { radiusKm: 1 });
-    expect(found.map((p) => p.name)).toEqual(["12 Rue Haute"]);
+    expect(found.map((p) => p.name)).toEqual(["12 Rue Haute", "12 / 14 Rue Haute"]);
   });
 
   it("gives a place the index has twice once (a list's rows are keyed by it)", async () => {
