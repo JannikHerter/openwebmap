@@ -93,6 +93,8 @@ describe("regions.sh", () => {
     expect(timetables({ OWM_COUNTRIES: `${FIRST_SEVEN} fr mc` })).toBe(FIRST_SEVEN);
     expect(timetables({ OWM_COUNTRIES: "lu" })).toBe("lu");
     expect(timetables({ TRANSIT_COUNTRIES: "fr mc" })).toBe("fr mc");
+    // the coaches across borders have an entry of their own, which only a person adds
+    expect(today).not.toContain("eu");
   });
 
   it("stops a build on a country that is unknown, listed twice or missing", () => {

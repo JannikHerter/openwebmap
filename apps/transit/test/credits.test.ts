@@ -48,6 +48,15 @@ it("says how the timetable is made, and that ODbL databases stay under the ODbL"
   }
 });
 
+it("puts our own rights under CC BY-SA once a timetable under it is loaded, not for its alerts", () => {
+  const bySa = 'href="https://creativecommons.org/licenses/by-sa/4.0/"';
+  const slovenia = { country: "si", credit: "DUJPP", licence: "CC BY-SA 4.0" };
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    expect(creditsPage(FEEDS, lang), lang).not.toContain(bySa);
+    expect(creditsPage([...FEEDS, slovenia], lang), lang).toContain(bySa);
+  }
+});
+
 it("speaks the language asked for, then the browser's", async () => {
   const app = createApp({ credits: FEEDS } as AppDeps);
   const ask = async (query: string, header = "") => {

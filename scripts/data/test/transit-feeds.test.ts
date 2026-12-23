@@ -37,12 +37,16 @@ interface Feed {
   max_age_days?: number;
   drop_agencies?: string[];
   only_agencies?: string[];
+  replaces?: Record<string, string[]>;
   rail_class?: string;
   rail_name?: string;
+  bus_class?: string;
+  headsigns?: string;
   rt?: string[];
   rt_licence?: string;
   rt_licence_at?: string;
   off?: string;
+  waits_for?: string;
 }
 
 const python = (code: string, ...args: string[]) =>
@@ -71,11 +75,10 @@ describe("transit-feeds.jsonl", () => {
       if (f.rail_name) expect(f.rail_class, f.id).toMatch(/^1\d\d$/);
       for (const url of f.rt ?? []) expect(url, f.id).toMatch(/^https?:\/\//);
       if (f.rt_licence) expect(licences, f.id).toContain(f.rt_licence);
-      // share-alike: ODbL only with the French access point's conditions, CC BY-SA not before the
-      // credits page names the licence of our own rights (docs/data-sources/transit-timetable.md)
+      // share-alike: ODbL only with the French access point's conditions
+      // (docs/data-sources/transit-timetable.md)
       if (f.licence?.startsWith("ODbL"))
         expect(f.licence_at, f.id).toMatch(/^https:\/\/transport\.data\.gouv\.fr\/datasets\//);
-      expect(f.licence, f.id).not.toMatch(/BY-SA/);
     }
     // no key or token in an address
     for (const f of feeds) {
@@ -99,6 +102,33 @@ describe("transit-feeds.jsonl", () => {
       expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
     }
   });
+});
+
+it("takes the coaches across borders only where the countries have eu, as coaches", async () => {
+  list(
+    { id: "a" },
+    { id: "c", country: "eu", bus_class: "200", headsigns: "none", replaces: { a: ["C-de"] } },
+  );
+  const without = (await run(["shell"])).out;
+  expect(without).toContain("feed a|");
+  expect(without).not.toMatch(/feed c|prepare/);
+  const { out } = await run(["shell"], { TRANSIT_COUNTRIES: "de eu" });
+  expect(out).toMatch(/^feed c\|/m);
+  // whose trips the country's own file then leaves out
+  expect(out).toMatch(/^prepare a\|--drop-agency\|C-de$/m);
+  expect(out).toMatch(/^prepare c\|--bus-class\|200\nprepare c\|--headsigns\|none$/m);
+});
+
+it("leaves out the feeds that wait for an answer, until it is a yes", async () => {
+  list({ id: "a" }, { id: "b", waits_for: "transfer-times" });
+  expect((await run(["shell"])).out).not.toContain("feed b|");
+  const script = join(root, "scripts/data/transit-feeds.py");
+  const source = readFileSync(script, "utf8");
+  writeFileSync(script, source.replace(/("transfer-times": )\w+/, "$1True"));
+  expect((await run(["shell"])).out).toContain("feed b|");
+  // a typing error doesn't switch a feed on
+  list({ id: "b", waits_for: "transfer-time" });
+  expect((await run(["shell"])).code).not.toBe(0);
 });
 
 it("uses a feed's realtime only once its own licence was read", async () => {
