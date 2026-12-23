@@ -38,7 +38,7 @@ reads it back from disk when it's needed again.
 | Patch | Change |
 |---|---|
 | `cista.patch` | `mmap::protection::PRIVATE` (Linux/macOS `MAP_PRIVATE`, Windows `PAGE_WRITECOPY` + `FILE_MAP_COPY`; never resizes or writes the file) and a `prot` parameter for `read_mmap()` |
-| `nigiri.patch` | `timetable::read()` uses `read_mmap(…, PRIVATE)` |
+| `nigiri.patch` | `timetable::read()` uses `read_mmap(…, PRIVATE)` and doesn't compare the file's checksum, which would read all of it on each start (cista's `SKIP_INTEGRITY`; the box compares every uploaded file's SHA-256 already, `refresh-transit.sh`) |
 | `osr.patch` | `ways::routing::read()` uses `read_mmap(…, PRIVATE)` |
 
 Effect (`docs/data-sources/transit.md#memory`): 0.2 GB heap instead of 3.2 GB, identical
