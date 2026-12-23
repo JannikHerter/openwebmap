@@ -86,7 +86,7 @@ pnpm --filter @openwebmap/web export-native-style   # the Android app's map styl
 pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR that changes it)
-apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ tests without Gradle, queues automatically on a cache miss
+apps/android/scripts/core-test.sh [<test class or folder> …]   # core/ tests without Gradle, compiles only what changed (docs/android.md#core-tests-without-gradle)
 apps/android/maplibre/build.sh [version|source|archive]   # our MapLibre: its release with maplibre/patches (docs/android.md#our-maplibre)
 apps/android/scripts/light-avd.sh                  # prepare the small OWM_Light_API_30 phone for the Device panel
 apps/android/scripts/connected-test.sh <serial>     # its device tests on one device or emulator
@@ -305,7 +305,7 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
   Run heavy jobs (Gradle builds and tests, Rust builds in Docker) through
   `scripts/dev/heavy-lock.sh --`, never a `flock` of your own. Run `test:e2e`,
   `connected-test.sh`, `emulator-test.sh` and `core-test.sh` directly. They take a slot themselves
-  (`core-test.sh` only when it needs to compile). A job is stopped after 90 min in its slot
+  (`core-test.sh` only when it has to compile everything). A job is stopped after 90 min in its slot
   (30 focused, 60 web; web tests also after 20 idle): ask for more with `--max-hold MIN`
   (docs/development.md).
   Run focused web tests directly with

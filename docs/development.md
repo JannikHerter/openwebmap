@@ -302,9 +302,9 @@ memory after a job releases its slot.
   (`pnpm exec vitest run <file>`) 1 s, `pnpm typecheck` 7 s, even the whole `pnpm check`
   (~45 s, about one core: most of `pnpm test` is tests that wait).
 - Run [Android core tests](android.md#core-tests-without-gradle) directly with
-  `apps/android/scripts/core-test.sh`. A cached jar skips the queue. On a cache miss the
-  script takes an Android slot automatically. Different worktrees can each need a Kotlin
-  compiler with over 1 GiB of resident memory, even for a single test.
+  `apps/android/scripts/core-test.sh`. After an edit it compiles only what changed and needs
+  no slot (up to 0.5 GB). It takes an Android slot by itself for a full compile, for
+  example after a Kotlin update.
 - **Leave to CI what CI runs.** `./gradlew :app:lintDebug :app:testDebugUnitTest
   :app:assembleDebug` is CI's `android` job, on every PR that changes the app: push (a draft PR when the change
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21

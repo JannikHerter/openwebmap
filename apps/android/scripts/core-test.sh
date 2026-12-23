@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs unit tests of the app's pure Kotlin code (core/) without Gradle: compiles core/ and the
 # chosen tests with the Kotlin compiler from Gradle's cache, then runs them with JUnit.
-# A cold run queues for an Android slot and takes about half a minute once started.
-# Cached runs skip the queue (docs/android.md#core-tests-without-gradle).
+# After an edit it compiles only what the edit affects. A full compile queues for an Android
+# slot (docs/android.md#core-tests-without-gradle).
 #
 #   apps/android/scripts/core-test.sh [<test> …]
 #   apps/android/scripts/core-test.sh --bench [<scenario prefix> …]   # host timings, not device tests
@@ -26,7 +26,8 @@
 #   a Gradle build once. A POM Gradle's cache lacks (its cleanup drops them, as on CI) is
 #   fetched from Maven Central (Google's mirror first) into the clone's owm-cache.
 # - Runs in app/ with app/src/test/resources on the classpath, as Gradle does.
-#   Worktrees of one clone reuse the jar for identical inputs. JUnit runs every time.
+#   Worktrees of one clone share compiled classes. JUnit runs every time.
+# - OWM_CORE_TEST_FULL=1 compiles everything from scratch.
 set -euo pipefail
 
 usage() {
@@ -48,7 +49,7 @@ cache="${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1"
 main_src=app/src/main/java/org/openwebmap/app
 test_src=app/src/test/java/org/openwebmap/app
 out=build/core-test
-# shared by the worktrees of this clone: compiled jars, fetched POMs
+# shared by the worktrees of this clone: compiled classes, fetched POMs
 shared="$(git rev-parse --path-format=absolute --git-common-dir)/owm-cache"
 poms="$shared/poms"
 mkdir -p "$out"
@@ -164,18 +165,19 @@ fi
 
 # --- sources -----------------------------------------------------------------------------
 # what needs Android or the app's other packages (ui, data, car …) compiles only with Gradle
-android_import='^import (android|androidx|org\.robolectric)\.|^import org\.openwebmap\.app\.([a-z]+\.|(BuildConfig|R)\b)'
-own_import='^import org\.openwebmap\.app\.(core|testing)\.'
-needs_android() { grep -qE "$android_import" "$1" && grep -E "$android_import" "$1" | grep -qvE "$own_import"; }
+# (for awk: \. and \b differ between its versions)
+android_import='^import (android|androidx|org[.]robolectric)[.]|^import org[.]openwebmap[.]app[.]([a-z]+[.]|(BuildConfig|R)([^A-Za-z0-9_]|$))'
+own_import='^import org[.]openwebmap[.]app[.](core|testing)[.]'
 plain_files() { # <dir> [maxdepth]: its .kt files that compile without Android
-  local f
-  while IFS= read -r f; do
-    if needs_android "$f"; then
-      echo "core-test: left out ${f#app/src/} (needs Android or the app's other packages: Gradle only)" >&2
-    else
-      printf '%s\n' "$f"
-    fi
-  done < <(find "$1" ${2:+-maxdepth "$2"} -name '*.kt' | sort)
+  find "$1" ${2:+-maxdepth "$2"} -name '*.kt' | sort | awk -v android="$android_import" -v own="$own_import" '
+    {
+      file = $0; needs = 0
+      while ((getline line <file) > 0) if (line ~ android && line !~ own) { needs = 1; break }
+      close(file)
+      if (!needs) { print file; next }
+      sub("^app/src/", "", file)
+      print "core-test: left out " file " (needs Android or the app\047s other packages: Gradle only)" >"/dev/stderr"
+    }'
 }
 mapfile -t main_files < <(plain_files "$main_src/core")
 
@@ -229,58 +231,198 @@ done
 ((${#classes[@]} + ${#bench[@]})) || die "no test class to run here among: $*"
 
 # --- compile -----------------------------------------------------------------------------
+# The compiled classes of every set of sources are kept for all worktrees of the clone, with
+# what Kotlin's incremental compiler needs to continue from them. A run whose sources aren't
+# there starts from the classes that differ least (mostly main's, or this checkout's before the
+# last edit) and compiles only what the difference affects.
 args=(-nowarn -no-stdlib -no-reflect -jvm-target 17 -module-name app -Xplugin="$plugin" -cp "$libs_cp")
 sources=("${main_files[@]}" "${test_files[@]}")
-# Gradle's artifact paths include the jar content hashes. Include the compiler itself,
-# JVM version and each source path and hash, even for an uncommitted edit.
-input_key() {
-  {
-    printf '%s\n' "$compiler_cp" "${args[@]}"
-    java -version 2>&1
-    sha256sum scripts/core-test.sh "${sources[@]}"
-  } | sha256sum | cut -d' ' -f1
-}
-store="$shared/core-test"
-mkdir -p "$store"
-key="$(input_key)"
-jar="$store/$key.jar"
-exec 8>"$jar.lock"
-flock 8
-if [[ -f $jar ]]; then
-  [[ $(input_key) == "$key" ]] || die "sources changed while waiting, run again"
-  echo "core-test: reusing compiled Kotlin from this clone"
-  touch "$jar"
-elif [[ ${OWM_HEAVY_LOCKED:-} != 1 ]]; then
-  # Different jars can otherwise start a compiler each across all worktrees. Drop both
-  # locks before queueing: a job already in a slot may need this checkout or jar.
-  # Restart with the original paths and options to pick up edits and newly cached jars.
-  exec 8>&- 9>&-
+driver_src=scripts/core-test/CoreCompile.java
+
+# The incremental compiler comes with Kotlin's Gradle plugin. CI has no earlier classes to
+# continue from: it uses the plain compiler.
+ic_cp=""
+if [[ -z ${CI:-} ]]; then
+  ic_jars=()
+  for artifact in kotlin-build-tools-{impl,api,cri-impl} kotlin-tooling-core kotlin-compiler-runner kotlin-daemon-client; do
+    has_jar "$K" "$artifact" "$kotlin" || { ic_jars=() && break; }
+    ic_jars+=("$(file_of "$K" "$artifact" "$kotlin" jar)")
+  done
+  ic_cp="$(IFS=: && printf '%s' "${ic_jars[*]}")"
+  [[ -n $ic_cp ]] && command -v javac >/dev/null ||
+    { ic_cp="" && echo "core-test: no javac or no kotlin-build-tools-impl $kotlin in Gradle's cache, every edit compiles everything" >&2; }
+fi
+
+# Everything but the sources that decides what comes out. Gradle's artifact paths include the
+# jars' content hashes. Classes are never continued with another toolchain.
+toolchain="$({
+  printf '%s\n' "$compiler_cp" "$ic_cp" "${args[@]}"
+  java -version 2>&1
+  sha256sum scripts/core-test.sh ${ic_cp:+"$driver_src"}
+} | sha256sum | cut -d' ' -f1)"
+store="$shared/core-test-classes"
+tools="$store/$toolchain"
+states="$tools/states"
+mkdir -p "$states" "$tools/locks"
+touch "$tools"
+
+manifest() { sha256sum "${sources[@]}"; } # also of uncommitted edits: "<hash>  <path>" lines
+sources_now="$(manifest)"
+key="$(printf '%s\n' "$sources_now" | sha256sum | cut -d' ' -f1)"
+# <key>/classes.jar, and if another compile can continue from it <key>/ic.zip and <key>/sources
+# (the manifest)
+state="$states/$key"
+
+run_again() { # start over, with the original paths and options: picks up edits and new classes
+  # Drop the locks first: a job already in a slot may need this checkout or these classes.
+  exec 7>&- 8>&- 9>&-
+  [[ -z ${tmp:-} ]] || rm -rf "$tmp" "$new"
   cd "$here"
-  exec "$android/../../scripts/dev/heavy-lock.sh" --profile android -- \
-    "$android/scripts/core-test.sh" "${original[@]}"
+  exec "$@" "$android/scripts/core-test.sh" "${original[@]}"
+}
+nearest_state() { # "<bytes to compile> <bytes of all sources> <state>" of the state that differs least
+  local lists=("$states"/*/sources)
+  [[ -e ${lists[0]} ]] || return 0
+  awk '
+    function finish() {
+      if (name == "") return
+      cost = total - same + 1000 * gone # a removed file costs a look at what used it
+      if (best == "" || cost < least) { best = name; least = cost }
+    }
+    FILENAME == ARGV[1] { size[$2] = $1; if ($2 != "total") total += $1; next }
+    { path = substr($0, 67) }
+    FILENAME == ARGV[2] { now[path] = $1; next }
+    FNR == 1 { finish(); name = FILENAME; same = gone = 0 }
+    !(path in now) { gone++; next }
+    now[path] == $1 { same += size[path] }
+    END { finish(); sub("/sources$", "", best); print least, total, best }
+  ' <(wc -c "${sources[@]}") <(printf '%s\n' "$sources_now") "${lists[@]}"
+}
+clean_up() { # what nobody used for a while; the lock keeps it from states that are being copied
+  local old
+  exec 7>"$tools/.lock"
+  if flock -n 7; then
+    # the 60 used last stay (about 5 MB each)
+    # (moved first: a kill must not leave a state with half its files)
+    while IFS= read -r old; do
+      mv "$old" "$tools/.new-old-$$" && rm -rf "$tools/.new-old-$$"
+    done < <(ls -dt "$states"/* | tail -n +61)
+    exec 7>&-
+    # what killed runs left
+    find "$tools" -mindepth 1 -maxdepth 1 -name '.new-*' -mtime +0 -exec rm -rf {} +
+    find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'owm-core-compile-*' -user "$(id -u)" -mtime +0 -exec rm -rf {} +
+    # other toolchains, and the jars that older versions of this script kept
+    find "$store" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} +
+    [[ ! -d $shared/core-test ]] || find "$shared/core-test" -maxdepth 1 -type f -mtime +7 -delete
+  fi
+  exec 7>&-
+}
+
+# one compile at a time for the same sources (256 locks, not a file for each key)
+exec 8>"$tools/locks/${key:0:2}"
+flock 8
+if [[ -f $state/classes.jar && ${OWM_CORE_TEST_FULL:-} != 1 ]]; then
+  [[ $(manifest) == "$sources_now" ]] || die "sources changed while waiting, run again"
+  echo "core-test: reusing compiled Kotlin from this clone"
+  touch -c "$state"
 else
-  echo "core-test: compiling ${#main_files[@]} files of core/ and ${#test_files[@]} test files (Kotlin $kotlin)"
-  tmp="$(mktemp -d "$store/.building-XXXXXXXX")"
-  trap 'rm -rf "$tmp"' EXIT
-  # A rebase can change and restore files between the two checkout hashes.
+  seed="" bytes=0 all_bytes=0
+  # held until the seed is copied
+  exec 7>"$tools/.lock"
+  flock -s 7
+  if [[ -n $ic_cp && ${OWM_CORE_TEST_FULL:-} != 1 ]]; then
+    read -r bytes all_bytes seed < <(nearest_state) || true
+  fi
+  # Compiling everything takes a minute of CPU time and about 1 GB. After a compiler update
+  # all worktrees want that at once: they queue, and those that waited then continue from the
+  # first one's classes. What an edit affects is far less and doesn't queue.
+  if [[ -z $seed || $((bytes * 4)) -gt $all_bytes ]] && [[ ${OWM_HEAVY_LOCKED:-} != 1 ]]; then
+    run_again "$android/../../scripts/dev/heavy-lock.sh" --profile android --
+  fi
+  # The compiler wants its 2500 class files unpacked (30 MB, while it runs). /tmp is in memory
+  # on most Linux systems, which spares the disk writing and deleting them on every edit.
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/owm-core-compile-XXXXXXXX")"
+  new="$(mktemp -d "$tools/.new-XXXXXXXX")"
+  trap 'rm -rf "$tmp" "$new"' EXIT
+  # A rebase can change and restore files while the compiler reads them.
   # Compile a private copy and verify that the copy itself matches the locked key.
-  cp --parents scripts/core-test.sh "${sources[@]}" "$tmp"
-  [[ $(cd "$tmp" && input_key) == "$key" ]] || die "sources changed while copying, run again"
+  cp --parents "${sources[@]}" "$tmp"
+  [[ $(cd "$tmp" && manifest) == "$sources_now" ]] || die "sources changed while copying, run again"
+  mkdir "$tmp/state"
+  if [[ -n $seed ]]; then
+    mkdir "$tmp/seed"
+    cp "$seed/classes.jar" "$seed/ic.zip" "$tmp/seed/"
+    awk '{ path = substr($0, 67) } NR == FNR { had[path] = $1; next } had[path] != $1 { print path }' \
+      "$seed/sources" <(printf '%s\n' "$sources_now") >"$tmp/changed"
+    awk '{ path = substr($0, 67) } NR == FNR { now[path]; next } !(path in now) { print path }' \
+      <(printf '%s\n' "$sources_now") "$seed/sources" >"$tmp/removed"
+    touch -c "$seed"
+  fi
+  exec 7>&-
+
   # C1 only: for one short compile it is faster than C2 and takes a quarter of the CPU
   # Compiling the full suite can exhaust the 48 MiB code cache that JDK 21 gives C1.
-  jvm=(-XX:TieredStopAtLevel=1 -XX:+UseParallelGC -XX:ReservedCodeCacheSize=96m)
+  jvm=(-XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=96m)
   # (newer JDKs warn about the compiler's Unsafe and native calls; older ones don't know the flags)
   if java --sun-misc-unsafe-memory-access=allow -version >/dev/null 2>&1; then
-    jvm+=(--sun-misc-unsafe-memory-access=allow --enable-native-access=ALL-UNNAMED)
+    jvm+=(--sun-misc-unsafe-memory-access=allow)
+    # (with this one the JVM can use only half of the archive below, without it doesn't warn there)
+    [[ -n $ic_cp ]] || jvm+=(--enable-native-access=ALL-UNNAMED)
   fi
-  (cd "$tmp" && java "${jvm[@]}" -cp "$compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-    "${args[@]}" -d classes.jar "${sources[@]}") ||
-    die "compile failed"
-  [[ $(input_key) == "$key" ]] || die "sources changed while compiling, run again"
-  mv "$tmp/classes.jar" "$jar"
-  rm -rf "$tmp"
+  if [[ -z $seed ]]; then
+    echo "core-test: compiling ${#main_files[@]} files of core/ and ${#test_files[@]} test files (Kotlin $kotlin)"
+  else
+    # a few files: most of the compiler's methods run too rarely to be worth compiling even in C1
+    jvm+=(-XX:CompileThresholdScaling=4)
+    echo "core-test: compiling $(wc -l <"$tmp/changed") changed and $(wc -l <"$tmp/removed") removed files and what they affect (Kotlin $kotlin)"
+  fi
+  rc=0
+  if [[ -z $ic_cp ]]; then
+    (cd "$tmp" && java "${jvm[@]}" -XX:+UseParallelGC -cp "$compiler_cp" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+      "${args[@]}" -d state/classes.jar "${sources[@]}") || rc=$?
+  else
+    driver="$tools/core-compile.jar"
+    if [[ ! -f $driver ]]; then
+      javac -d "$tmp/driver" -cp "$ic_cp:$compiler_cp" "$driver_src"
+      jar -cf "$new/core-compile.jar" -C "$tmp/driver" .
+      mv -n "$new/core-compile.jar" "$driver" # (the archive below belongs to one jar)
+    fi
+    # The first full compile also stores the JVM's view of the compiler's classes (class data
+    # sharing): later ones start faster and share that memory.
+    archive="$tools/compiler.jsa"
+    # Compiling everything fits in 512 MB. Without a limit the heap grows to 2 GB instead.
+    # (no JVM log: it lists every class it can't archive)
+    jvm+=(-XX:+UseSerialGC -Xmx640m -Xlog:disable)
+    if [[ -f $archive ]]; then
+      jvm+=(-XX:SharedArchiveFile="$archive")
+    elif [[ -z $seed ]]; then
+      jvm+=(-XX:ArchiveClassesAtExit="$new/compiler.jsa")
+    fi
+    printf '%s\n' "${args[@]}" >"$tmp/args"
+    printf '%s\n' "${sources[@]}" >"$tmp/sources"
+    java "${jvm[@]}" -cp "$driver:$ic_cp:$compiler_cp" CoreCompile "$tmp" || rc=$?
+    [[ ! -f $new/compiler.jsa ]] || mv "$new/compiler.jsa" "$archive"
+    printf '%s\n' "$sources_now" >"$tmp/state/sources"
+  fi
+  ((rc != 130 && rc != 143)) || die "interrupted"
+  if ((rc != 0)) && [[ -n $seed ]]; then
+    ((rc != 1)) || die "compile failed (incremental, OWM_CORE_TEST_FULL=1 compiles everything)"
+    echo "core-test: the incremental compile broke (exit $rc), compiling everything" >&2
+    # maybe damaged: no other run continues from it (another status: killed, out of memory …)
+    ((rc != 2)) || mv "$seed" "$new/" 2>/dev/null || true
+    export OWM_CORE_TEST_FULL=1
+    run_again
+  fi
+  ((rc == 0)) || die "compile failed"
+  # these classes belong to the verified copy, whatever happened in the checkout meanwhile
+  mv "$tmp/state" "$new/state"
+  sync "$new/state"/* # a crash or power cut must not leave a state with half its content
+  [[ ! -e $state ]] || mv "$state" "$new/replaced"
+  mv -T "$new/state" "$state"
+  rm -rf "$tmp" "$new"
   trap - EXIT
-  find "$store" -maxdepth 1 -name '*.jar' -mtime +7 -delete
+  clean_up || true # (other runs delete their folders while it looks)
+  [[ $(manifest) == "$sources_now" ]] || die "sources changed while compiling, run again"
 fi
 exec 8>&-
 
@@ -288,8 +430,8 @@ exec 8>&-
 cd app
 bench_jvm=(-Xms512m -Xmx512m)
 if [[ -n $build_dir ]]; then
-  # a copy: the store drops jars after a week
-  cp "$jar" "$build_dir/bench.jar"
+  # a copy: the store drops classes nobody uses
+  cp "$state/classes.jar" "$build_dir/bench.jar"
   {
     echo '#!/usr/bin/env bash'
     echo "# the host benchmarks of $(git rev-parse --short HEAD 2>/dev/null || echo '?'), built by core-test.sh --bench-build"
@@ -302,8 +444,9 @@ if [[ -n $build_dir ]]; then
   exit 0
 fi
 if ((${#bench[@]})); then
-  exec java "${bench_jvm[@]}" -cp "$jar:src/test/resources:src/main/assets:$libs_cp" "${bench[@]}"
+  exec java "${bench_jvm[@]}" -cp "$state/classes.jar:src/test/resources:src/main/assets:$libs_cp" "${bench[@]}"
 fi
 # assertions on, as in Gradle's test task: they also turn on kotlinx.coroutines' debug mode,
-# which rethrows a copy of an exception that crosses withContext
-exec java -ea -cp "$jar:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"
+# which rethrows a copy of an exception that crosses withContext. C1 only, as for the compiler:
+# the tests are done before C2's code pays off (all of them: 7 instead of 17 s of CPU time).
+exec java -ea -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -cp "$state/classes.jar:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"
