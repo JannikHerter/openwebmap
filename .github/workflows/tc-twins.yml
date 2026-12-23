@@ -1,0 +1,26 @@
+name: Trial - timetables of new countries, local lines in two files
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/twins.run]
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  twins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/feeds, key: transit-feeds-none, restore-keys: transit-feeds- }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release download trial-transit-countries -p trial-feeds.tar -O - | tar -x
+          read -r C <trial/twins.run; mkdir out
+          for d in 2026-12-29 2027-01-05; do python3 -I trial/twins.py data/transit/feeds "$C" "out/twins-$d.json" "$d" >"out/twins-$d.txt" 2>&1 & done; wait
+          cut -c1-260 out/twins-*.txt | sed -n 1,200p
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: twins, path: out, retention-days: 1 }
