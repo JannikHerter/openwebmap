@@ -32,8 +32,17 @@ import org.jetbrains.kotlin.buildtools.api.jvm.operations.JvmCompilationOperatio
  * <p>Exit status: 0 compiled, 1 errors in the sources, 2 anything else (out of memory, a bug).
  */
 public final class CoreCompile {
-  public static void main(String[] args) throws Exception {
-    Path root = Path.of(args[0]).toRealPath();
+  public static void main(String[] args) {
+    int status = 2;
+    try {
+      status = compile(Path.of(args[0]).toRealPath());
+    } catch (Throwable broken) { // not 1, Java's own status for it: that means errors in the sources
+      broken.printStackTrace();
+    }
+    System.exit(status);
+  }
+
+  private static int compile(Path root) throws Exception {
     List<String> arguments = Files.readAllLines(root.resolve("args"));
     List<Path> sources = paths(root, "sources");
     Path build = root.resolve("build");
@@ -79,12 +88,11 @@ public final class CoreCompile {
       pack(classes, state.resolve("classes.jar"));
       pack(ic, state.resolve("ic.zip"));
     }
-    System.exit(
-        switch (result) {
-          case COMPILATION_SUCCESS -> 0;
-          case COMPILATION_ERROR -> 1;
-          default -> 2;
-        });
+    return switch (result) {
+      case COMPILATION_SUCCESS -> 0;
+      case COMPILATION_ERROR -> 1;
+      default -> 2;
+    };
   }
 
   private static List<Path> paths(Path root, String list) throws IOException {

@@ -303,7 +303,10 @@ clean_up() { # what nobody used for a while; the lock keeps it from states that 
   exec 7>"$tools/.lock"
   if flock -n 7; then
     # the 60 used last stay (about 5 MB each)
-    while IFS= read -r old; do rm -rf "$old"; done < <(ls -dt "$states"/* | tail -n +61)
+    # (moved first: a kill must not leave a state with half its files)
+    while IFS= read -r old; do
+      mv "$old" "$tools/.new-old-$$" && rm -rf "$tools/.new-old-$$"
+    done < <(ls -dt "$states"/* | tail -n +61)
     exec 7>&-
     # what killed runs left
     find "$tools" -mindepth 1 -maxdepth 1 -name '.new-*' -mtime +0 -exec rm -rf {} +
@@ -318,10 +321,10 @@ clean_up() { # what nobody used for a while; the lock keeps it from states that 
 # one compile at a time for the same sources (256 locks, not a file for each key)
 exec 8>"$tools/locks/${key:0:2}"
 flock 8
-if [[ -d $state && ${OWM_CORE_TEST_FULL:-} != 1 ]]; then
+if [[ -f $state/classes.jar && ${OWM_CORE_TEST_FULL:-} != 1 ]]; then
   [[ $(manifest) == "$sources_now" ]] || die "sources changed while waiting, run again"
   echo "core-test: reusing compiled Kotlin from this clone"
-  touch "$state"
+  touch -c "$state"
 else
   seed="" bytes=0 all_bytes=0
   # held until the seed is copied
@@ -353,7 +356,7 @@ else
       "$seed/sources" <(printf '%s\n' "$sources_now") >"$tmp/changed"
     awk '{ path = substr($0, 67) } NR == FNR { now[path]; next } !(path in now) { print path }' \
       <(printf '%s\n' "$sources_now") "$seed/sources" >"$tmp/removed"
-    touch "$seed"
+    touch -c "$seed"
   fi
   exec 7>&-
 
@@ -405,17 +408,20 @@ else
   if ((rc != 0)) && [[ -n $seed ]]; then
     ((rc != 1)) || die "compile failed (incremental, OWM_CORE_TEST_FULL=1 compiles everything)"
     echo "core-test: the incremental compile broke (exit $rc), compiling everything" >&2
+    # maybe damaged: no other run continues from it (another status: killed, out of memory …)
+    ((rc != 2)) || mv "$seed" "$new/" 2>/dev/null || true
     export OWM_CORE_TEST_FULL=1
     run_again
   fi
   ((rc == 0)) || die "compile failed"
   # these classes belong to the verified copy, whatever happened in the checkout meanwhile
   mv "$tmp/state" "$new/state"
-  [[ ! -d $state ]] || mv "$state" "$new/replaced"
+  sync "$new/state"/* # a crash or power cut must not leave a state with half its content
+  [[ ! -e $state ]] || mv "$state" "$new/replaced"
   mv -T "$new/state" "$state"
   rm -rf "$tmp" "$new"
   trap - EXIT
-  clean_up
+  clean_up || true # (other runs delete their folders while it looks)
   [[ $(manifest) == "$sources_now" ]] || die "sources changed while compiling, run again"
 fi
 exec 8>&-
