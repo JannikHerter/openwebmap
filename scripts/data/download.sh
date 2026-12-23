@@ -478,6 +478,7 @@ slim_basemap() {
     "$ROOT/scripts/data/convert-tiles.sh" slim "$tmp" "$slim"
     rm -f "$tmp"
   else
+    # (asks for room for the whole extract: a sixth more than the slim one takes)
     EXTRACT_HAVE="$slim.part" extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
     "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "${area#--bbox=}"
   fi
