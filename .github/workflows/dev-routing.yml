@@ -12,6 +12,8 @@ on:
   pull_request:
     paths:
       - .github/workflows/dev-routing.yml
+      - scripts/data/build-routing-valhalla.sh
+      - scripts/data/valhalla-build/**
 permissions:
   contents: read
 
@@ -25,6 +27,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # Compiling our Valhalla for builds takes ~6 min: keep the image.
+      - uses: actions/cache@v6
+        with:
+          path: valhalla-build.tar.zst
+          key: valhalla-build-${{ hashFiles('infra/valhalla/Dockerfile', 'scripts/data/build-routing-valhalla.sh', 'scripts/data/valhalla-build/Dockerfile', 'scripts/data/valhalla-build/build.patch') }}
+      - name: Load or compile Valhalla
+        run: |
+          if [[ -s valhalla-build.tar.zst ]]; then
+            zstd -dc valhalla-build.tar.zst | docker load
+          else
+            image=$(scripts/data/build-routing-valhalla.sh)
+            docker save "$image" | zstd -T0 -3 >valhalla-build.tar.zst
+          fi
       - name: Build a single-country graph in the disposable checkout
         run: |
           # Keep the declaration itself so the extract, input filename, ISO code
