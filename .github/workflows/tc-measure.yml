@@ -1,0 +1,46 @@
+name: Trial - timetables of new countries, measure
+on:
+  push:
+    branches: [t3/transit-countries-trial]
+    paths: [trial/measure.run]
+permissions: { contents: read }
+defaults: { run: { shell: bash } }
+jobs:
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions: { contents: write, actions: read }
+    strategy:
+      fail-fast: false
+      matrix: { image: [production, faster] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: transit-motis-670beb3ca1f79cf0f8daa4ef9f553bdc5093471f8324a050f5a64be41c8bdb26, fail-on-cache-miss: true }
+      - name: Data and image
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p w out; read -r NEW FASTER <trial/measure.run
+          docker load -qi motis.tar; rm motis.tar; docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/motis:production
+          if [[ ${{ matrix.image }} == faster ]]; then
+            gh run download "$FASTER" -n image -D w/image; zstd -dc w/image/image.tar.zst | docker load -q; docker tag localhost/openwebmap-motis:sparse localhost/motis:faster; rm -r w/image
+          fi
+          for f in today with; do gh release download trial-transit-countries -p "$f-$NEW.tar.zst" -O - | tar -C w --zstd -x & done; wait
+          ls w; sudo swapoff -a; lscpu | grep Model | tee out/summary.txt; df -h / | tail -1
+      - name: Ask in turns, then four clients
+        run: |
+          args=()
+          serve() { docker run -d --name "$1" --cpus 3 --memory 2g --memory-swap 2g -v "$PWD/w/$2:/data" -p "127.0.0.1:$3:8080" "localhost/motis:${{ matrix.image }}" /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$3/api/v1/health" --timeout 300 >/dev/null || docker logs --tail 30 "$1"
+            args+=("x-$1=$3=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"); }
+          serve today today 18201; serve new new 18202
+          cat trial/q60.txt trial/q-near.txt >w/q.txt
+          python3 -I trial/europe.py out w/q.txt 60 "${args[@]}" 2>&1 | tee -a out/summary.txt
+          for x in today new; do c=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' $x).scope; echo "$x $(awk '$1=="anon"||$1=="file"{printf "%s %d MiB ", $1, $2/1048576}' $c/memory.stat) peak $(($(cat $c/memory.peak) / 1048576)) MiB, $(grep oom_kill $c/memory.events | tr '\n' ' '), restarts $(docker inspect -f '{{.RestartCount}} {{.State.Status}}' $x)"; done | tee -a out/summary.txt
+          python3 -I trial/cmp.py out/answers.json x-today x-new | tee out/compare.txt
+          cat out/summary.txt out/compare.txt >>"$GITHUB_STEP_SUMMARY"
+      # answers to a few hundred questions, no timetable
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "measure-${{ matrix.image }}", path: out, retention-days: 1 }

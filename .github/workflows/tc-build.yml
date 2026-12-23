@@ -5,11 +5,11 @@ on:
     paths: [trial/build.run]
 permissions: { contents: read }
 defaults: { run: { shell: bash } }
-concurrency: { group: tc-build, cancel-in-progress: false }
 env:
   MOTIS_IMAGE: localhost/openwebmap-motis:2.11.4-mmap
 jobs:
   motis:
+    if: contains(github.event.head_commit.message, '[motis]')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -39,14 +39,16 @@ jobs:
       - if: steps.c.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: motis.tar, key: transit-motis-670beb3ca1f79cf0f8daa4ef9f553bdc5093471f8324a050f5a64be41c8bdb26, fail-on-cache-miss: true }
-      - name: Feeds, today's from the daily import's store
+      # this morning's files of today's four, from the daily import
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/feeds, key: transit-feeds-none, restore-keys: transit-feeds- }
+      - name: Feeds, images and room
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           mkdir -p out; echo "importing image: ${{ steps.c.outputs.cache-hit == 'true' && 'main' || 'production' }}" | tee out/summary.txt
           docker load -qi motis.tar; rm motis.tar
           read -r NEW <trial/build.run; echo "NEW=$NEW" >>"$GITHUB_ENV"
-          scripts/ci/runner-swap.sh; scripts/ci/runner-disk.sh
-          python3 -I scripts/data/transit-store.py restore
+          scripts/ci/runner-swap.sh
           ls -la data/transit/feeds | head -20
       - name: The new countries' feeds
         run: |
@@ -59,6 +61,7 @@ jobs:
           TRANSIT_ONLY_FEEDS="$only" scripts/data/download-transit.sh 2>&1 | tee out/download.log | tail -25
       - name: Import today's and with them
         run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL; scripts/ci/runner-disk.sh
           imp() { # name countries
             local s=$SECONDS
             TRANSIT_COUNTRIES="$2" scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >"out/$1.log" || { tail -40 "out/$1.log"; return 1; }
