@@ -63,6 +63,11 @@ const SOURCE_NAMES: Record<string, string> = {
   dgt: "Dirección General de Tráfico (DGT)",
   "bison-fute": "Bison Futé (DIR)",
   "bison-fute-flow": "Bison Futé (DIR)",
+  digitraffic: "Fintraffic (Digitraffic)",
+  "digitraffic-tms": "Fintraffic (Digitraffic)",
+  eismoinfo: "Via Lietuva (eismoinfo.lt)",
+  "eismoinfo-flow": "Via Lietuva (eismoinfo.lt)",
+  vegagerdin: "Vegagerðin",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };

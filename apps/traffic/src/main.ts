@@ -13,6 +13,10 @@ import { createBwRoadworksSource } from "./sources/bw-roadworks.ts";
 import { createCitaSource } from "./sources/cita.ts";
 import { createCitaFlowSource } from "./sources/cita-flow.ts";
 import { createDgtSource } from "./sources/dgt.ts";
+import { createDigitrafficSource } from "./sources/digitraffic.ts";
+import { createDigitrafficTmsSource } from "./sources/digitraffic-tms.ts";
+import { createEismoinfoSource } from "./sources/eismoinfo.ts";
+import { createEismoinfoFlowSource } from "./sources/eismoinfo-flow.ts";
 import { createGipodSource } from "./sources/gipod.ts";
 import { createHamburgSource } from "./sources/hamburg.ts";
 import { createHamburgFlowSource } from "./sources/hamburg-flow.ts";
@@ -21,6 +25,7 @@ import { createNdwSpeedSource, createNdwTravelTimeSource } from "./sources/ndw.t
 import { createNdwBridgesSource } from "./sources/ndw-bridges.ts";
 import { createNdwClosuresSource } from "./sources/ndw-closures.ts";
 import type { SourceContext, TrafficSource } from "./sources/types.ts";
+import { createVegagerdinSource } from "./sources/vegagerdin.ts";
 import { createVerkeerscentrumSource } from "./sources/verkeerscentrum.ts";
 import { TrafficState } from "./state.ts";
 import { ValhallaClient } from "./valhalla.ts";
@@ -45,6 +50,11 @@ const allSources: TrafficSource[] = [
   createDgtSource(),
   createBisonFuteSource(),
   createBisonFuteFlowSource(),
+  createDigitrafficSource(),
+  createDigitrafficTmsSource(),
+  createEismoinfoSource(),
+  createEismoinfoFlowSource(),
+  createVegagerdinSource(),
 ];
 const enabled = enabledSources(allSources, config.sources, config.countries);
 

@@ -3,7 +3,13 @@ import { distanceM } from "@openwebmap/shared/geo";
 import type { Matcher } from "../matcher.ts";
 import { distanceToLineM } from "../polyline.ts";
 import type { MatchedEdge, MatchResult } from "../valhalla.ts";
-import { emptySnapshot, flowCompactor, mapConcurrent, type SourceSnapshot } from "./types.ts";
+import {
+  type EdgeSpeed,
+  emptySnapshot,
+  flowCompactor,
+  mapConcurrent,
+  type SourceSnapshot,
+} from "./types.ts";
 
 /**
  * Point detectors (loops, magnetometers) on motorway carriageways: Meten-in-Vlaanderen and
@@ -57,6 +63,8 @@ export interface Detector {
   /** Missing when the detector has no valid value now (no vehicles, defect). */
   speedKph?: number;
   measuredAt?: string;
+  /** The speed of free traffic here, when the feed knows it (a winter speed limit). */
+  freeFlowKph?: number;
   /** How far a link's match may pass from this detector, when not `MAX_SNAP_M`. */
   maxSnapM?: number;
 }
@@ -241,13 +249,39 @@ export function splitLink(match: MatchResult) {
   };
 }
 
+/** An edge's speed without a jam: its limit, or the feed's own free-flow speed when lower. */
+export function referenceSpeed(
+  edge: { speedKph: number; speedLimitKph?: number },
+  feedKph?: number,
+) {
+  const limit = edge.speedLimitKph ?? edge.speedKph;
+  return feedKph !== undefined && feedKph < limit ? feedKph : limit;
+}
+
+/**
+ * Writes a measured speed onto an edge, when it is a slow-down (below 85% of `freeFlowKph`, as
+ * for NDW). The slowest measurement wins.
+ */
+export function addSlowEdge(
+  edgeSpeeds: Map<number, EdgeSpeed>,
+  edgeId: number,
+  speedKph: number,
+  freeFlowKph: number,
+  origin: string,
+): void {
+  if (!(speedKph < freeFlowKph * 0.85)) return;
+  const known = edgeSpeeds.get(edgeId);
+  if (known && known.speedKph <= speedKph) return;
+  edgeSpeeds.set(edgeId, { speedKph: Math.max(3, speedKph), freeFlowKph, origin });
+}
+
 type MatchLike = Pick<Matcher, "cached" | "match">;
 
 /**
  * Map-matches the links and turns each detector's speed into flow segments and slow edges.
  * Only slow-downs are written to the router (below 85% of the limit, as for NDW); free flow
  * keeps Valhalla's own speeds. `itemCount` counts detectors with a current value,
- * `matchedCount` those drawn on at least one matched link.
+ * `matchedCount` those drawn on at least one matched link; `drawn` collects them.
  */
 export async function detectorSnapshot(
   source: SourceId,
@@ -255,6 +289,7 @@ export async function detectorSnapshot(
   matcher: MatchLike,
   now: number,
   budget = { remaining: MATCH_BUDGET_PER_POLL },
+  drawn = new Set<string>(),
 ): Promise<SourceSnapshot & { matchErrors: number; pending: number }> {
   const snapshot = { ...emptySnapshot(), matchErrors: 0, pending: 0 };
   const compactFlow = flowCompactor();
@@ -265,16 +300,15 @@ export async function detectorSnapshot(
     return rest;
   });
   snapshot.itemCount = detectors.filter((d) => d.speedKph !== undefined).length;
-  const drawn = new Set<Detector>();
   const links = linkDetectors(detectors).filter(
     (l) => l.from.speedKph !== undefined || l.to.speedKph !== undefined,
   );
 
   const add = (d: Detector, part: { edges: MatchedEdge[]; shape: Position[] }, id: string) => {
     if (d.speedKph === undefined || !d.measuredAt || part.shape.length < 2) return;
-    drawn.add(d);
+    drawn.add(d.id);
     const first = part.edges[0];
-    const freeFlowKph = first ? (first.speedLimitKph ?? first.speedKph) : undefined;
+    const freeFlowKph = first ? referenceSpeed(first, d.freeFlowKph) : undefined;
     const segment: FlowSegment = {
       id,
       source,
@@ -286,17 +320,14 @@ export async function detectorSnapshot(
     if (freeFlowKph) segment.freeFlowKph = freeFlowKph;
     if (first?.roadClass) segment.roadClass = first.roadClass;
     snapshot.flow.push(compactFlow(segment));
-    for (const edge of part.edges) {
-      const limit = edge.speedLimitKph ?? edge.speedKph;
-      if (!(d.speedKph < limit * 0.85)) continue;
-      const known = snapshot.edgeSpeeds.get(edge.id);
-      if (known && known.speedKph <= d.speedKph) continue;
-      snapshot.edgeSpeeds.set(edge.id, {
-        speedKph: Math.max(3, d.speedKph),
-        freeFlowKph: limit,
-        origin: segment.id,
-      });
-    }
+    for (const edge of part.edges)
+      addSlowEdge(
+        snapshot.edgeSpeeds,
+        edge.id,
+        d.speedKph,
+        referenceSpeed(edge, d.freeFlowKph),
+        segment.id,
+      );
   };
 
   await mapConcurrent(links, 8, async (link) => {

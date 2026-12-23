@@ -1,7 +1,8 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
+import { LineIndex } from "../along.ts";
 import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
-import type { MatchedEdge, MatchResult } from "../valhalla.ts";
+import type { MatchedEdge, MatchOptions, MatchResult } from "../valhalla.ts";
 import {
   child,
   childrenNamed,
@@ -209,54 +210,108 @@ const isRamp = (e: MatchedEdge) => e.use === "ramp" || e.use === "turn_channel";
  *
  * `oneWay`: the feed gives each closed direction as its own line in driving direction
  * (BW's DATEX II), so only the line's own direction is closed.
+ *
+ * `maxSnapM`: for feeds whose lines lie on the road itself but say nothing about the driving
+ * direction (both carriageways drawn the same way). In each direction of the line the edges this
+ * close to it count, whatever the other direction gave: a line drawn against the traffic of its
+ * carriageway only matches reversed, forwards it lands on the opposite one.
  */
 export async function closureEdges(
   closure: NdwClosure,
   matcher: ClosureMatcher,
-  opts: { oneWay?: boolean } = {},
+  opts: ClosureMatchOptions = {},
 ): Promise<ClosureEdges> {
   const result: ClosureEdges = { edges: new Map(), applied: false, errors: 0 };
   const speed: EdgeSpeed = closure.event.blocking
     ? { speedKph: 0, closed: true, origin: closure.event.id }
     : { speedKph: closure.penaltyKph ?? PENALTY_SPEED_KPH, origin: closure.event.id };
   const keep = (e: MatchedEdge) => !closure.rampOnly || isRamp(e);
-
-  for (const line of closure.lines) {
-    const coords = thinLine(line, 15);
-    const expectedLengthM = lineLengthM(coords);
-    let forward: MatchResult | undefined;
-    try {
-      forward = await matcher.match({ coords, expectedLengthM });
-    } catch {
-      result.errors++;
-      continue;
-    }
-    if (!forward) continue;
-    const forwardWays = new Set(forward.edges.map((e) => e.wayId));
-    for (const edge of forward.edges) {
+  const { maxSnapM, match: options } = opts;
+  const close = (edges: readonly MatchedEdge[]) => {
+    for (const edge of edges) {
       if (!keep(edge)) continue;
       result.edges.set(edge.id, speed);
       result.applied = true;
     }
+  };
+
+  for (const line of closure.lines) {
+    const coords = thinLine(line, 15);
+    const expectedLengthM = lineLengthM(coords);
+    const request = (c: Position[]): MatchRequest => ({
+      coords: c,
+      expectedLengthM,
+      ...(options ? { options } : {}),
+    });
+    const road = maxSnapM === undefined ? undefined : new LineIndex(line, maxSnapM);
+    let forward: MatchResult | undefined;
+    try {
+      forward = await matcher.match(request(coords));
+    } catch {
+      result.errors++;
+      continue;
+    }
+    if (!forward && !road) continue;
+    if (forward) close(road ? edgesOnLine(forward, road) : forward.edges);
     if (opts.oneWay) continue;
 
     let reverse: MatchResult | undefined;
     try {
-      reverse = await matcher.match({ coords: [...coords].reverse(), expectedLengthM });
+      reverse = await matcher.match(request([...coords].reverse()));
     } catch {
       result.errors++;
       continue;
     }
     if (!reverse?.edges.length) continue;
-    // same physical road ⇔ every reversed edge lies on one of the forward ways
-    if (!reverse.edges.every((e) => forwardWays.has(e.wayId))) continue;
-    for (const edge of reverse.edges) {
-      if (!keep(edge)) continue;
-      result.edges.set(edge.id, speed);
-      result.applied = true;
+    if (road) {
+      close(edgesOnLine(reverse, road));
+      continue;
     }
+    // same physical road ⇔ every reversed edge lies on one of the forward ways
+    const forwardWays = new Set(forward?.edges.map((e) => e.wayId));
+    if (reverse.edges.every((e) => forwardWays.has(e.wayId))) close(reverse.edges);
   }
   return result;
+}
+
+export interface ClosureMatchOptions {
+  oneWay?: boolean;
+  maxSnapM?: number;
+  match?: MatchOptions;
+}
+
+/**
+ * An end of the match that runs over the junction by less than this (and less than a fifth of the
+ * match) is not part of the closure. Without the check, a side road's closure drawn up to the
+ * middle of the main road would close the main road to its next junction, kilometres away in the
+ * country.
+ */
+const STUB_M = 30;
+
+/** `edges` without the stub at its start (see `STUB_M`). */
+function withoutStub(edges: readonly MatchedEdge[], stubM: number): readonly MatchedEdge[] {
+  let cut = 0;
+  let i = 0;
+  while (i < edges.length - 1) {
+    cut += (edges[i] as MatchedEdge).lengthM;
+    if (cut >= stubM) break;
+    i++;
+  }
+  return edges.slice(i);
+}
+
+/**
+ * The edges of a match that lie on the line: all of an edge's points near it. Edges elsewhere (a
+ * detour round a bend the map draws differently, another road) are left out, so a long closure
+ * with one odd spot still closes the road.
+ */
+export function edgesOnLine(match: MatchResult, line: LineIndex): MatchedEdge[] {
+  const stubM = Math.min(STUB_M, match.lengthM / 5);
+  const edges = withoutStub(withoutStub(match.edges, stubM).toReversed(), stubM).toReversed();
+  return edges.filter((e) => {
+    const shape = match.shape.slice(e.beginShapeIndex, e.endShapeIndex + 1);
+    return shape.length > 0 && shape.every((p) => line.near(p));
+  });
 }
 
 export function createNdwClosuresSource(): TrafficSource {

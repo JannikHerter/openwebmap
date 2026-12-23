@@ -1,0 +1,281 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Position } from "@openwebmap/shared";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { lineLengthM } from "../src/polyline.ts";
+import {
+  createDigitrafficSource,
+  type DigitrafficFeature,
+  digitrafficSnapshot,
+  parseDigitraffic,
+  phaseLines,
+  pointEdges,
+  withinHours,
+} from "../src/sources/digitraffic.ts";
+import type { SourceContext } from "../src/sources/types.ts";
+import type { LocatedEdge } from "../src/valhalla.ts";
+import { pollContext, stubFetch } from "./poll-context.ts";
+
+const load = (name: string): DigitrafficFeature[] =>
+  JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", name), "utf8")).features;
+const messages = load("digitraffic-messages.json");
+const roadworks = load("digitraffic-roadworks.json");
+const byId = (id: string) => {
+  const f = [...messages, ...roadworks].find((x) => x.properties.situationId === id);
+  if (!f) throw new Error(`no ${id} in the fixtures`);
+  return structuredClone(f);
+};
+const BRIDGE = "GUID50473659";
+const ACCIDENT = "GUID50475131";
+const FERRY = "GUID50475132";
+const E18_NIGHTS = "GUID50466953";
+const PORI = "GUID50469839";
+
+/** Wednesday 23 December 2026, 14:14 in Finland. */
+const NOW = Date.parse("2026-12-23T12:14:00Z");
+const announcement = (f: DigitrafficFeature) => {
+  const a = f.properties.announcements?.[0];
+  if (!a) throw new Error("no announcement");
+  return a;
+};
+
+const located = (id: number, over: Partial<LocatedEdge> = {}): LocatedEdge => ({
+  id,
+  wayId: 1,
+  distanceM: 2,
+  percentAlong: 0.5,
+  forward: true,
+  bridge: false,
+  names: ["12", "Lahdenväylä"],
+  ...over,
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Digitraffic announcements", () => {
+  it("closes a road whose announcement says it is closed, both ways and near its line", () => {
+    const [item, ...rest] = parseDigitraffic(byId(BRIDGE), NOW);
+    expect(rest).toEqual([]);
+    expect(item?.event).toMatchObject({
+      id: `digitraffic:${BRIDGE}`,
+      kind: "closure",
+      road: "2250",
+      title: "Tie 2250, Pöytyä",
+      measure: "roadClosed",
+      active: true,
+      blocking: true,
+      routable: true,
+    });
+    expect(item).toMatchObject({ closure: "hard", oneWay: false, maxSnapM: 12 });
+    expect(item?.lines.length).toBe(1);
+  });
+
+  it("only shows what doesn't close a road: a ferry that isn't running", () => {
+    const [item] = parseDigitraffic(byId(FERRY), NOW);
+    expect(item?.event).toMatchObject({ kind: "other", blocking: false });
+    expect(item?.closure).toBeUndefined();
+    expect(item?.lines).toEqual([]);
+  });
+
+  it("doesn't close on an unconfirmed report, and drops ended and withdrawn ones", () => {
+    const f = byId(BRIDGE);
+    f.properties.trafficAnnouncementType = "UNCONFIRMED_OBSERVATION";
+    expect(parseDigitraffic(f, NOW)[0]?.closure).toBeUndefined();
+    f.properties.trafficAnnouncementType = "ENDED";
+    expect(parseDigitraffic(f, NOW)).toEqual([]);
+    f.properties.trafficAnnouncementType = "RETRACTED";
+    expect(parseDigitraffic(f, NOW)).toEqual([]);
+    const over = byId(BRIDGE);
+    expect(parseDigitraffic(over, Date.parse("2027-01-05T00:00:00Z"))).toEqual([]);
+  });
+
+  it("shows a closure that starts later without closing the road", () => {
+    const [item] = parseDigitraffic(byId(BRIDGE), Date.parse("2026-11-10T00:00:00Z"));
+    expect(item?.event).toMatchObject({ active: false, blocking: false, routable: true });
+    expect(item?.lines).toEqual([]);
+  });
+
+  it("closes one direction the way it drives", () => {
+    const line: Position[] = [
+      [25, 60],
+      [25, 60.01],
+    ];
+    const f = byId(BRIDGE);
+    f.geometry = { type: "LineString", coordinates: line };
+    const location = announcement(f).locationDetails?.roadAddressLocation;
+    if (!location) throw new Error("no road address");
+    location.primaryPoint = { roadAddress: { road: 2250, roadSection: 1, distance: 100 } };
+    location.secondaryPoint = { roadAddress: { road: 2250, roadSection: 1, distance: 1200 } };
+    location.direction = "POS";
+    expect(parseDigitraffic(f, NOW)[0]).toMatchObject({ oneWay: true, lines: [line] });
+    location.direction = "NEG";
+    expect(parseDigitraffic(f, NOW)[0]).toMatchObject({
+      oneWay: true,
+      lines: [line.toReversed()],
+    });
+    // without a way to tell the line's direction nothing is closed
+    location.secondaryPoint = location.primaryPoint;
+    expect(parseDigitraffic(f, NOW)[0]?.lines).toEqual([]);
+  });
+});
+
+describe("Digitraffic roadworks", () => {
+  const closures = (id: string, now: number) =>
+    parseDigitraffic(byId(id), now).filter((i) => i.event.kind === "closure");
+
+  it("closes the E18 only in the nights the phase works", () => {
+    // Wednesday 14:14: both night phases are open
+    const byDay = closures(E18_NIGHTS, NOW);
+    expect(byDay.length).toBe(2);
+    for (const i of byDay) {
+      expect(i.closure).toBeUndefined();
+      expect(i.event).toMatchObject({ active: false, blocking: false });
+      // a trip planned for the day must not avoid it
+      expect(i.event.routable).toBeUndefined();
+    }
+    // Tuesday 23:30 in Finland, and Wednesday 05:30, still Tuesday's night
+    for (const night of ["2026-12-22T21:30:00Z", "2026-12-23T03:30:00Z"])
+      expect(closures(E18_NIGHTS, Date.parse(night)).map((i) => i.closure)).toEqual([
+        "hard",
+        "hard",
+      ]);
+  });
+
+  it("cuts a phase's stretch out of the roadwork's line", () => {
+    const night = Date.parse("2026-12-22T21:30:00Z");
+    const f = byId(E18_NIGHTS);
+    const lines = f.geometry?.coordinates;
+    if (!Array.isArray(lines)) throw new Error("no lines");
+    const whole = (lines as Position[][]).map((l) => lineLengthM(l));
+    const [first] = closures(E18_NIGHTS, night);
+    expect(first?.lines.length).toBe(whole.length);
+    expect(lineLengthM(first?.lines[0] ?? [])).toBeLessThanOrEqual((whole[0] ?? 0) + 1);
+  });
+
+  it("doesn't place a phase that lies outside the roadwork's line", () => {
+    const [phase] = closures(PORI, NOW);
+    expect(phase).toMatchObject({ closure: "hard", lines: [] });
+  });
+
+  it("avoids a road closed in the daytime outside the hours: it may still be dug up", () => {
+    const evening = closures(PORI, Date.parse("2026-12-23T18:00:00Z"));
+    expect(evening[0]).toMatchObject({ closure: "soft" });
+    expect(evening[0]?.event).toMatchObject({ blocking: false, penalized: true });
+  });
+
+  it("reports the works next to their closures", () => {
+    const works = parseDigitraffic(byId(E18_NIGHTS), NOW).filter(
+      (i) => i.event.kind === "roadworks",
+    );
+    expect(works.length).toBe(1);
+    expect(works[0]?.event.measure).toBe("ConstructionWorks");
+  });
+});
+
+describe("phaseLines", () => {
+  const at = (from: number, to: number, roadSection = 1) => ({
+    roadAddressLocation: {
+      primaryPoint: { roadAddress: { road: 9, roadSection, distance: from } },
+      secondaryPoint: { roadAddress: { road: 9, roadSection, distance: to } },
+    },
+  });
+  const line: Position[] = [
+    [25, 60],
+    [25, 60.01],
+  ];
+
+  it("cuts by the metres of the road address, in either order", () => {
+    const [cut] = phaseLines([line], at(1000, 2000), at(1250, 1500));
+    expect(cut?.[0]?.[1]).toBeCloseTo(60.0025, 5);
+    expect(cut?.at(-1)?.[1]).toBeCloseTo(60.005, 5);
+    // a road described against the address: the line starts at 2000
+    const [back] = phaseLines([line], at(2000, 1000), at(1500, 1250));
+    expect(back?.[0]?.[1]).toBeCloseTo(60.005, 5);
+    expect(back?.at(-1)?.[1]).toBeCloseTo(60.0075, 5);
+  });
+
+  it("gives nothing for a stretch elsewhere", () => {
+    expect(phaseLines([line], at(1000, 2000), at(2500, 3000))).toEqual([]);
+    expect(phaseLines([line], at(1000, 2000), at(1250, 1500, 2))).toEqual([]);
+  });
+
+  it("gives nothing when the lines are pieces of road one after the other", () => {
+    const next: Position[] = [
+      [25, 60.02],
+      [25, 60.03],
+    ];
+    expect(phaseLines([line, next], at(1000, 2000), at(1250, 1500))).toEqual([]);
+  });
+});
+
+describe("withinHours", () => {
+  it("reads the hours in Finnish time, across midnight and across the day", () => {
+    const night = [{ weekday: "TUESDAY", startTime: "22:00:00", endTime: "06:00:00" }];
+    expect(withinHours(night, Date.parse("2026-12-22T19:59:00Z"))).toBe(false);
+    expect(withinHours(night, Date.parse("2026-12-22T20:00:00Z"))).toBe(true);
+    expect(withinHours(night, Date.parse("2026-12-23T03:59:00Z"))).toBe(true);
+    expect(withinHours(night, Date.parse("2026-12-23T04:00:00Z"))).toBe(false);
+    expect(withinHours(night, Date.parse("2026-12-23T20:30:00Z"))).toBe(false);
+  });
+});
+
+describe("closures at a point", () => {
+  const at = { point: [25.66, 60.98] as Position, road: "12" };
+  const matcher = (edges: LocatedEdge[]) => ({ locate: async () => edges });
+
+  it("closes both directions of the road with the report's number", async () => {
+    const edges = [located(1), located(2, { forward: false })];
+    expect(await pointEdges(at, matcher(edges))).toEqual([1, 2]);
+  });
+
+  it("closes nothing on another road, further away or on a carriageway of its own", async () => {
+    const pair = (over: Partial<LocatedEdge>) => [
+      located(1, over),
+      located(2, { ...over, forward: false }),
+    ];
+    expect(await pointEdges(at, matcher(pair({ names: ["Mukkulankatu"] })))).toEqual([]);
+    expect(await pointEdges(at, matcher(pair({ distanceM: 16 })))).toEqual([]);
+    expect(await pointEdges(at, matcher([located(1), located(9, { wayId: 2 })]))).toEqual([]);
+  });
+
+  it("closes an accident's road at its point, or counts it as not placed", async () => {
+    const items = parseDigitraffic(byId(ACCIDENT), NOW);
+    expect(items[0]).toMatchObject({ at: { road: "12" }, event: { cause: "accident" } });
+    const { ctx } = pollContext("2026-12-23T12:14:00Z");
+    const withEdges = (edges: LocatedEdge[]) =>
+      ({
+        ...ctx,
+        matcher: { ...ctx.matcher, locate: async () => edges },
+      }) as unknown as SourceContext;
+    const placed = await digitrafficSnapshot(
+      items,
+      withEdges([located(1), located(2, { forward: false })]),
+    );
+    expect([...placed.edgeSpeeds.keys()]).toEqual([1, 2]);
+    expect(placed.edgeSpeeds.get(1)).toMatchObject({ closed: true, speedKph: 0 });
+    expect(placed).toMatchObject({ matchedCount: 1, unmatched: [] });
+    const lost = await digitrafficSnapshot(items, withEdges([]));
+    expect(lost.edgeSpeeds.size).toBe(0);
+    expect(lost.unmatched).toEqual([`digitraffic:${ACCIDENT}`]);
+  });
+});
+
+describe("Digitraffic polls", () => {
+  it("asks for the announcements every time and the roadworks every 15 minutes", async () => {
+    const { ctx, advance } = pollContext("2026-12-23T12:14:00Z");
+    const matcher = { ...ctx.matcher, locate: async () => [] };
+    const urls = stubFetch((url) =>
+      Response.json({ features: url.includes("ROAD_WORK") ? roadworks : messages }),
+    );
+    const source = createDigitrafficSource();
+    const all = await source.poll({ ...ctx, matcher } as unknown as SourceContext);
+    expect(urls.filter((u) => u.includes("ROAD_WORK")).length).toBe(1);
+    advance(180_000);
+    const again = await source.poll({ ...ctx, matcher } as unknown as SourceContext);
+    expect(urls.length).toBe(3);
+    expect(again.itemCount).toBe(all.itemCount);
+    advance(15 * 60_000);
+    await source.poll({ ...ctx, matcher } as unknown as SourceContext);
+    expect(urls.filter((u) => u.includes("ROAD_WORK")).length).toBe(2);
+  });
+});
