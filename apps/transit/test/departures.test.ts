@@ -162,6 +162,14 @@ describe("station departures", () => {
     expect(await board(delfi, swiss)).toEqual([once]);
   });
 
+  it("finds the number in the line's name where the file has it there", async () => {
+    // Ljubljana: Slovenia's file has the train to the border
+    const { tripShortName: _, ...unnumbered } = swiss;
+    const slovenia = { ...unnumbered, routeShortName: "ICE 76" };
+    expect(await board(slovenia, delfi)).toHaveLength(1);
+    expect(await board({ ...slovenia, routeShortName: "ICE 78" }, delfi)).toHaveLength(2);
+  });
+
   it("takes the board's main file when both go to the same place", async () => {
     // Saarbrücken: SNCF calls the ICE "651B", DELFI "82"
     const paris = { lat: 48.8767, lon: 2.3584 };

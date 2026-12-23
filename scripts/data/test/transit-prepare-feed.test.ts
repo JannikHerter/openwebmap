@@ -498,6 +498,17 @@ describe("transit-prepare-feed.py", () => {
     );
   });
 
+  it("classes trains whose line has the train's number in its name", () => {
+    const routes = (types: number[]) =>
+      "route_id,route_short_name,route_type\n" +
+      ["EC 114", "EN 415", "ICS 11", "IC 503", "IC", "LP 3164", "RE 5"]
+        .map((name, i) => `r${i + 1},${name},${types[i]}\n`)
+        .join("");
+    run(feed({ ...FILES, "routes.txt": routes([2, 2, 2, 2, 2, 2, 2]) }));
+    // "IC" alone can be a regional network's line
+    expect(out("routes.txt")).toBe(routes([102, 105, 102, 102, 2, 2, 2]));
+  });
+
   it("empties the colours of white lines, which GTFS means by no colour", () => {
     const routes = (rows: string[]) =>
       `route_id,route_short_name,route_type,route_color,route_text_color\n${rows.join("\n")}`;

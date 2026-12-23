@@ -392,6 +392,7 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       { id: "a", url: `ckan:${host}#set` },
       { id: "b", url: `index:${host}/{year}/{month}/#b_[0-9]+\\.zip` },
       { id: "c", url: `saved:${host}/api/datasets/set#7` },
+      { id: "d", url: `udata:${host}#set` },
     );
     const copy = (resource_id: number, day: string) => ({
       resource_id,
@@ -413,12 +414,13 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     files["/api/3/action/package_show?id=set"] = {
       body: Buffer.from(JSON.stringify({ result: { resources } })),
     };
+    files["/api/1/datasets/set/"] = { body: Buffer.from(JSON.stringify({ resources })) };
     // (no folder for December yet)
     files["/2026/11/"] = {
       body: Buffer.from('<a href="b_1.zip"><a href="b_3.zip"><a href="b_2.zip"><a href="c_9.zip">'),
     };
     files["/new.zip"] = files["/2026/11/b_3.zip"] = { body: gtfs(3) };
-    expect((await run(["download"])).out).toContain("3 up to date, 0 failed");
+    expect((await run(["download"])).out).toContain("4 up to date, 0 failed");
   });
 });
 
