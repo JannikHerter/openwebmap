@@ -64,7 +64,9 @@ import androidx.lifecycle.ViewModelProvider
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.bearingDeg
+import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.ui.Panel
 import org.openwebmap.app.ui.RouteLoad
@@ -1386,37 +1388,48 @@ open class AppFlowTest : AppTest() {
     @Test
     @RecordedOnly("moves the phone along the recorded drive")
     fun theVehicleRidesWithFastPositionsAndGoesStraightOnPastAMissedTurn() {
+        // (its first corner is a right angle)
+        fakeHttp().routeFixture = "route/koeln-car.json"
         launch()
         startGuidanceFromSearch()
         val phone = app.container.location as FakeLocation
         val shape = app.container.navigation.state.value!!.route.shape
         fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
+        fun camera() = onMap { map, _ -> map.cameraPosition.target!! }.let { LngLat(it.longitude, it.latitude) }
+        fun along(meters: Double) = pointAlong(shape, cumulative(shape), meters).point
         // (the camera is on its way to the first position when the next ones come)
         var sent = 0
         var next = SystemClock.uptimeMillis()
         compose.waitUntil(15_000) {
             if (SystemClock.uptimeMillis() >= next) {
-                runBlocking { phone.moveTo(shape[sent++ % 2]) }
+                runBlocking { phone.moveTo(along(5.0 + sent++), speedMps = 3.0) }
                 next += 300
             }
             rides()
         }
         assertTrue("$sent positions", sent < 6)
 
-        val corner = (1 until shape.lastIndex).first { i ->
-            distanceM(shape[i - 1], shape[i]) > 10 && distanceM(shape[i], shape[i + 1]) > 10 &&
-                angleDiff(bearingDeg(shape[i - 1], shape[i]), bearingDeg(shape[i], shape[i + 1])) in 70.0..110.0
+        val corner = shape[1]
+        val course = bearingDeg(shape[0], corner)
+        assertEquals(90.0, angleDiff(course, bearingDeg(corner, shape[2])), 10.0)
+        fun past(meters: Double) = Math.toRadians(course).let {
+            LngLat(corner.lon + sin(it) * meters / (111_195 * cos(Math.toRadians(corner.lat))), corner.lat + cos(it) * meters / 111_195)
         }
-        val course = bearingDeg(shape[corner - 1], shape[corner])
-        fun past(meters: Double) = shape[corner].let {
-            LngLat(it.lon + sin(Math.toRadians(course)) * meters / (111_195 * cos(Math.toRadians(it.lat))), it.lat + cos(Math.toRadians(course)) * meters / 111_195)
-        }
-        runBlocking { phone.moveTo(shape[corner], speedMps = 3.0, bearingDeg = course) }
+        // Past it at 3 m/s. No other position comes, so it goes on for two seconds.
         runBlocking { phone.moveTo(past(20.0), speedMps = 3.0, bearingDeg = course) }
-        compose.waitUntil(15_000) { app.container.navigation.state.value!!.fix!!.lngLat == past(20.0) }
+        compose.waitUntil(15_000) { distanceM(camera(), past(26.0)) < 2 }
         assertTrue(app.container.navigation.state.value!!.progress!!.onRoute)
-        // two seconds on from there, as no other position comes
-        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.target!! }.let { distanceM(LngLat(it.longitude, it.latitude), past(26.0)) < 2 } }
+
+        // It stops there while the camera is elsewhere: recentring goes there, and not in a jump.
+        compose.onNodeWithTag("navOverview").performClick()
+        compose.waitUntil(15_000) { !rides() }
+        runBlocking { phone.moveTo(past(25.0)) }
+        compose.waitUntil(15_000) { app.container.navigation.state.value!!.fix!!.speedMps == 0.0 }
+        val tappedAt = SystemClock.uptimeMillis()
+        compose.onNodeWithTag("navRecenter").performClick()
+        compose.waitUntil(15_000) { rides() }
+        assertTrue("the camera jumped", SystemClock.uptimeMillis() - tappedAt >= 500)
+        compose.waitUntil(15_000) { distanceM(camera(), past(25.0)) < 2 }
     }
 
     @Test

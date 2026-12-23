@@ -60,6 +60,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   braking it stands a few metres too far ahead (up to 9 m in an emergency stop from 50 km/h) and
   waits there: it doesn't drive backwards. Whoever misses a turn sees the vehicle turn
   for two to four seconds: the first positions past the corner still look like the turn (`MissedTurn`).
+  Slower than 3 m/s it waits at the corner until the route counts as left.
   On a simulated drive with braking and errors of the positions it was 0.9 m off on average, the latest position 8 m.
   The camera is set at every refresh of the screen (`MapController.lead`): MapLibre's own moves
   can't be joined without a jerk. The vehicle stands still on the screen, as a view over the map

@@ -1573,8 +1573,8 @@ class MapController(
         val path = path
         if (path == null) {
             // (a position that comes on the way there doesn't start the way anew)
-            val left = if (intent != null && intent === followed) catchUpUntilMs - now else -1
-            if (left <= -SOON_MS) catchUpUntilMs = now + CATCH_UP_MS
+            val left = if (intent != null && intent === followed) catchUpUntilMs - now else null
+            if (left == null || left <= -SOON_MS) catchUpUntilMs = now + CATCH_UP_MS
             follow(to.at, bearing, to.zoom, to.tilt, (catchUpUntilMs - now).toInt().coerceAtLeast(SOON_MS)) { startRiding(to, shape) }
         } else {
             path.fix(to, shape, now.toDouble())
