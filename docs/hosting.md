@@ -403,7 +403,8 @@ of the three places first, then in the same queue as the others.
   128 MB, 2,000 got it killed, and the map and the search with it (measured on 2026-12-23 with a
   router that never answers; with the limit 52 MB). A load test of the whole stack killed it that way on a
   runner with 4 cores at 20 times openwebmap.org's busiest minute. It is no protection against an
-  attack: 5,000 connections opened at once still kill the gateway.
+  attack: 5,000 connections opened at once still kill the gateway. The numbers are for 128 MB: with
+  the 8 GB file's 64 MB, full queues and many large downloads together can still be too much.
 - An older app sends no mark and an older gateway ignores it: both work as before
   ([Deploying](#deploying)).
 
