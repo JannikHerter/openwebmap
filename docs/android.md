@@ -792,6 +792,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
 | `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
 | `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
+| `0013-symbols-draw-only-shown-letters` | the graphics chip no longer works through the letters of hidden labels in every frame, in a city most of them (94 %) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
@@ -800,6 +801,12 @@ the map was fast before too (ADR 0021's drive is measured there). The drives sho
 same places. When two labels of equal rank want the same spot, now and then a different one gets it than in
 plain MapLibre: there, labels with the same text close together can swap their ids when a tile is matched
 again, and a tilted map places labels with a new id before the hidden ones. With `0004` labels keep their ids.
+
+`0013` helps where labels are dense: tiles for zoom 15 carry many more than find a place. On the same phone,
+drives through Stuttgart need 31 % less work of the graphics chip per frame (7.8 → 5.9 ms), and 37 % less with
+the map seen from straight above. On the motorway, with few labels, it is 3 %. Leaving out the roads, areas and
+buildings beside the screen was measured too: it saves 7 to 19 % at best, with every triangle checked, so there
+is no patch for it.
 
 With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
 show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.

@@ -330,10 +330,26 @@ index 6f462ec..36103fd 100644
      ${PROJECT_SOURCE_DIR}/test/sprite/sprite_loader.test.cpp
      ${PROJECT_SOURCE_DIR}/test/sprite/sprite_parser.test.cpp
 diff --git a/test/map/map.test.cpp b/test/map/map.test.cpp
-index 0d6b67a..fdc2621 100644
+index 0d6b67a..e2c02bf 100644
 --- a/test/map/map.test.cpp
 +++ b/test/map/map.test.cpp
-@@ -2579,6 +2579,45 @@ TEST(Map, SymbolSortKeyMoreSymbolsThanFitASegment) {
+@@ -2562,8 +2562,13 @@ TEST(Map, SymbolSortKeyMoreSymbolsThanFitASegment) {
+         const auto lower = small.render();
+         small.layer->setFilter(style::Filter(gt(number(get("rank")), literal(0.5))));
+         const auto upper = small.render();
+-        EXPECT_EQ(lower.stats.numDrawCalls, 2);
+-        EXPECT_EQ(upper.stats.numDrawCalls, 2);
++        if (side == 0) {
++            EXPECT_EQ(lower.stats.numDrawCalls, 2);
++            EXPECT_EQ(upper.stats.numDrawCalls, 2);
++        } else {
++            // One of them has no label in view: nothing is drawn
++            EXPECT_EQ(lower.stats.numDrawCalls + upper.stats.numDrawCalls, 2);
++        }
+         ASSERT_EQ(part.image.size, lower.image.size);
+         std::size_t missing = 0;
+         std::size_t drawn = 0;
+@@ -2579,6 +2584,45 @@ TEST(Map, SymbolSortKeyMoreSymbolsThanFitASegment) {
      }
  }
  
