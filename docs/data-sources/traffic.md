@@ -448,8 +448,8 @@ Rules (`src/sources/bison-fute.ts`):
   (`lifeCycleManagement/end`): dropped. Comments of type `internalNote` aren't shown.
 - Closures: as for the DGT, but one without an end isn't applied at all from 30 days after its last
   update: records are kept up to date here, and the N22 was still "closed" six weeks after its
-  diversion had ended. Hours given in words only ("Uniquement de nuit") aren't applied either. A `contraflow` in the situation means its traffic runs on the other
-  carriageway.
+  diversion had ended. Hours given in words only ("Uniquement de nuit") aren't applied either.
+  A `contraflow` in the situation means its traffic runs on the other carriageway.
 - `closedPermanentlyForTheWinter` (Iseran, Mont-Cenis, …) is a point on the pass: shown, not applied.
 - A queue's `queueLength` is its length along the road, which checks the match like kilometre points do.
 - Queues are updated while they last (at most 93 min before the file was written, 2026-12-23): one counts
@@ -581,7 +581,7 @@ Measured on the feeds of 2026-12-23 (Spain without the Canary Islands, and Franc
 | Counting stations | – | 437 of 465 (94 %) |
 
 None of the edges taken for the 1,055 different stretches lacks the road's number. In Spain the
-length found is 0.95 to 1.05 times the one from the kilometre points (5th to 95th percentile),
+length found is 0.94 to 1.05 times the one from the kilometre points (5th to 95th percentile),
 and reports for both directions never share an edge. 64 stretches looked at on a map follow the
 named road; that check alone had missed that a few led over other roads for 150 to 1,600 m,
 hence the rule on the longest piece. With the service running on the recorded Spanish feed, a
