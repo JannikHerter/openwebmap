@@ -8,6 +8,7 @@ import {
   createRennesFlowSource,
   parseCityFlow,
   rennesReading,
+  strasbourgReading,
 } from "../src/sources/french-cities-flow.ts";
 import type { SourceContext } from "../src/sources/types.ts";
 import type { LocatedEdge, MatchedEdge } from "../src/valhalla.ts";
@@ -17,6 +18,7 @@ const load = (name: string) =>
   JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", name), "utf8"));
 const bordeaux = load("bordeaux-flow.json");
 const rennes = load("rennes-flow.json");
+const strasbourg = load("strasbourg-flow.json");
 const NOW = "2026-12-23T12:21:00Z";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -50,6 +52,26 @@ describe("city traffic states", () => {
     const alone = structuredClone(rennes);
     for (const f of alone.features) f.properties.vehicleprobemeasurement = 1;
     expect(parse(alone)).toEqual([["rennes-flow:10273_D", "fliessend", 82]]);
+  });
+
+  it("reads Strasbourg's states, without detectors that send nothing or hang", () => {
+    const parse = (json: unknown) =>
+      parseCityFlow(
+        json,
+        strasbourgReading,
+        "strasbourg-flow",
+        "ident",
+        Date.parse("2026-12-23T22:02:00Z"),
+      ).map((x) => [x.id, x.state]);
+    expect(parse(strasbourg)).toEqual([
+      ["strasbourg-flow:18", "fliessend"],
+      ["strasbourg-flow:14", "dicht"],
+      ["strasbourg-flow:347", "zäh"],
+      // 17: "dense" with the rate -1; 1133: saturated without a vehicle; a cycle path; no line
+    ]);
+    const quiet = structuredClone(strasbourg);
+    for (const f of quiet.features) f.properties.debitlisse = 0;
+    expect(parse(quiet)).toEqual([["strasbourg-flow:18", "fliessend"]]); // an empty street
   });
 });
 

@@ -1,0 +1,149 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "coordinates": [[7.7259529589, 48.574728126], [7.7228790533, 48.5740294011]],
+        "type": "LineString"
+      },
+      "properties": {
+        "ident": 18,
+        "name": "Schirmeck18 - Sortie Ville",
+        "etat": 1,
+        "debit": 11,
+        "taux": 3,
+        "debitlisse": 116,
+        "tauxlisse": 1,
+        "vitessebrp": 21.425789,
+        "ts": "2026-12-23T21:54:30+00:00",
+        "etatexp": 0,
+        "dmajetatexp": "2026-12-09T14:26:13+00:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "coordinates": [[7.7161025143, 48.572831456], [7.7143604878, 48.5722558536]],
+        "type": "LineString"
+      },
+      "properties": {
+        "ident": 14,
+        "name": "Schirmeck14 - Sortie Ville",
+        "etat": 2,
+        "debit": 17,
+        "taux": 20,
+        "debitlisse": 308,
+        "tauxlisse": 7,
+        "vitessebrp": 7.4823947,
+        "ts": "2026-12-23T21:54:30+00:00",
+        "etatexp": 0,
+        "dmajetatexp": "2026-12-09T14:26:13+00:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "coordinates": [[7.691072514, 48.5829809071], [7.6872814099, 48.5847459962]],
+        "type": "LineString"
+      },
+      "properties": {
+        "ident": 347,
+        "name": "Wasselonne->Eckbo",
+        "etat": 3,
+        "debit": 2,
+        "taux": 69,
+        "debitlisse": 44,
+        "tauxlisse": 57,
+        "vitessebrp": 0.2892054,
+        "ts": "2026-12-23T21:54:30+00:00",
+        "etatexp": 0,
+        "dmajetatexp": "2026-12-09T14:26:13+00:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "coordinates": [[7.7229070966, 48.5738842723], [7.7259280646, 48.574594499]],
+        "type": "LineString"
+      },
+      "properties": {
+        "ident": 17,
+        "name": "Schirmeck17 - Entree Ville",
+        "etat": 2,
+        "debit": 0,
+        "taux": -1,
+        "debitlisse": 0,
+        "tauxlisse": -1,
+        "vitessebrp": 0.0,
+        "ts": "2026-12-23T21:54:30+00:00",
+        "etatexp": 0,
+        "dmajetatexp": "2026-12-09T14:26:13+00:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "coordinates": [
+          [7.6771139822, 48.5545133065],
+          [7.6709471531, 48.5553766455],
+          [7.6703971164, 48.55550156],
+          [7.6698896902, 48.5557968653],
+          [7.6678005183, 48.5569438464]
+        ],
+        "type": "LineString"
+      },
+      "properties": {
+        "ident": 1133,
+        "name": "Rue de Holtzheim->Holtzheim",
+        "etat": 3,
+        "debit": 0,
+        "taux": 100,
+        "debitlisse": 0,
+        "tauxlisse": 100,
+        "vitessebrp": 0.0,
+        "ts": "2026-12-23T21:54:30+00:00",
+        "etatexp": 0,
+        "dmajetatexp": "2026-12-09T14:26:13+00:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "coordinates": [[7.7551556188, 48.5751883072], [7.7558261629, 48.5734562792]],
+        "type": "LineString"
+      },
+      "properties": {
+        "ident": 226,
+        "name": "Cyclistes Rue de Vienne -> Centre",
+        "etat": 1,
+        "debit": 4,
+        "taux": 0,
+        "debitlisse": 60,
+        "tauxlisse": 0,
+        "vitessebrp": 0.0,
+        "ts": "2026-12-23T21:54:30+00:00",
+        "etatexp": 0,
+        "dmajetatexp": "2026-12-09T14:26:13+00:00"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": null,
+      "properties": {
+        "ident": 102,
+        "name": null,
+        "etat": 1,
+        "debit": 5,
+        "taux": 0,
+        "debitlisse": 76,
+        "tauxlisse": 0,
+        "vitessebrp": 40.0,
+        "ts": "2026-12-23T21:54:30+00:00",
+        "geo_shape": null,
+        "etatexp": 0,
+        "dmajetatexp": "2026-12-09T14:26:13+00:00"
+      }
+    }
+  ]
+}

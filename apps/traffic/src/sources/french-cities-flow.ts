@@ -15,7 +15,7 @@ import {
 } from "./types.ts";
 
 /**
- * The traffic state of the streets of two French cities, as GeoJSON lines from their open data
+ * The traffic state of the streets of three French cities, as GeoJSON lines from their open data
  * portals (Opendatasoft, no registration). Same idea as Verkehrslage Hamburg, so the matching
  * and the rules for what slows the router are the same (`hamburgSnapshot`).
  *
@@ -25,6 +25,8 @@ import {
  * - **Bordeaux** (`bordeaux-flow`): 687 segments with a state only: the ring road and the main streets.
  * - **Rennes** (`rennes-flow`): 2,859 segments with km/h from floating cars (Autoroutes Trafic),
  *   the number of cars and the state, 3 minutes old.
+ * - **Strasbourg** (`strasbourg-flow`): 430 segments of the city's traffic control (SIRAC) with a
+ *   state, the vehicles counted and how long the detectors were occupied, every 3 minutes.
  */
 
 const exportUrl = (portal: string, dataset: string) =>
@@ -67,6 +69,20 @@ export function rennesReading(p: Properties): Reading | undefined {
   if (state !== "fliessend" && !(Number(p.vehicleprobemeasurement) >= MIN_CARS_FOR_JAM))
     return undefined;
   return state && { state, speedKph, at: p.datetime };
+}
+
+/**
+ * One of Strasbourg's features. A detector that sends nothing has the state "dense" and the rate
+ * -1 (18 of the 21 "dense" ones on 2026-12-23, 22:54), and one that hangs is occupied all the time
+ * without a vehicle in half an hour: neither is a slow-down. `vitessebrp` isn't documented (it
+ * is computed, never above 50), so not used. "Cycl…" are cycle paths.
+ */
+export function strasbourgReading(p: Properties): Reading | undefined {
+  const states: Record<string, HamburgClass> = { 1: "fliessend", 2: "dicht", 3: "zäh" };
+  const state = states[String(p.etat)];
+  if (!state || !(Number(p.taux ?? -1) >= 0) || /^cycl/i.test(String(p.name))) return undefined;
+  if (state !== "fliessend" && !(Number(p.debitlisse) > 0)) return undefined;
+  return { state, at: p.ts };
 }
 
 const isPosition = (p: unknown): p is Position =>
@@ -205,4 +221,19 @@ export const createRennesFlowSource = () =>
     exportUrl("data.rennesmetropole.fr", "etat-du-trafic-en-temps-reel"),
     rennesReading,
     "predefinedlocationreference",
+  );
+
+export const createStrasbourgFlowSource = () =>
+  cityFlowSource(
+    {
+      id: "strasbourg-flow",
+      name: "Strasbourg – SIRAC, trafic en temps réel",
+      publisher: "Ville et Eurométropole de Strasbourg",
+      license: "Licence Ouverte",
+      attribution: "Ville et Eurométropole de Strasbourg (Licence Ouverte)",
+      homepage: "https://data.strasbourg.eu/explore/dataset/sirac_flux_trafic/",
+    },
+    exportUrl("data.strasbourg.eu", "sirac_flux_trafic"),
+    strasbourgReading,
+    "ident",
   );
