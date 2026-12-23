@@ -21,8 +21,9 @@ written. Everything else of Europe was measured, with the seven countries' graph
    2 to 5 times as long as today, a search 4 to 6 times.
 3. **That rest is CPU, not memory:** for the same requests one at a time, MOTIS needs 5 times the CPU with
    Europe's timetable and the geocoder 5 times with Europe's index (at 5× both about 4 times). A bigger limit doesn't change that.
-4. One at a time, routes, map tiles and departures take about as long as today. Under load routes get slower
-   too (up to 1.8 times at 5×), because MOTIS and the geocoder take the cores.
+4. One at a time, map tiles and departures take about as long as today, routes up to a quarter longer. Under load
+   routes get slower too (up to twice as long at 5×). Probably because MOTIS and the geocoder compete for the
+   processor: the router itself answers as fast as main's (see below).
 5. The gateway is killed when over a thousand requests wait, with today's data too (fixed in #746).
 
 ## Today's data and Europe's on the same machine
@@ -73,8 +74,12 @@ At the busiest minute itself (1×) nothing failed in either run; in B a typing r
 boards and refused 862 searches; in run B the runner's 4 cores were full with today's data already (3.9
 busy), so its 10× says nothing about Europe.
 
-The two failures in B, and one or two in most columns, are car routes "round a jam" that don't exist
-(HTTP 400): the same with both datasets.
+The two failures in B are one trip in Antwerp, with and without a jam, and not the data's or the images' fault: its start can only be
+left at certain hours, the requests say "now", and this was the first phase after 18:00. The same requests sent to
+main's Valhalla and to the combined branch's (#730, #744) on one machine
+([51395778935](https://github.com/JannikHerter/openwebmap/actions/runs/51395778935)) gave the same answer
+1,497 of 1,497 times, these refusals included, and took equally long (112 s in all, one at a time). Another car route
+"round a jam" never exists; it is the one failure in most other columns of the runs.
 
 CPU seconds for the same requests in run B, today → Europe:
 
@@ -83,6 +88,12 @@ CPU seconds for the same requests in run B, today → Europe:
 | MOTIS | 18 → 90 | 13 → 49 |
 | geocoder | 3 → 17 | 20 → 86 |
 | Valhalla | 29 → 32 | 114 → 134 |
+
+**Only the search index changed**
+([51391081592](https://github.com/JannikHerter/openwebmap/actions/runs/51391081592), main's images, today's graph
+and timetable, a faster CPU: Xeon 6975P): a typing round takes 9.5 → 30 ms one at a time (p95 28 → 63) and 7.1 → 21 ms
+at 5× (23 → 79), for 4 times the CPU. Routes, plans, departures and tiles take as long as before, and nothing
+failed. So the larger index makes the search itself slower and nothing else.
 
 ## Memory
 
@@ -124,6 +135,7 @@ data. "Feeds" are the services that hold live feeds in production and don't here
 - The map file held random bytes, 8 GB of them.
 - **The road matchings repeated themselves:** 394 different ones, so at 5× each was sent about 7 times and
   came from memory. The test now draws 15 times as many, which matters for Europe's larger graph.
+- Routes leave "now", so the two halves of a run ask for slightly different times of day.
 - **Two runs can't be compared.** The same data and requests at 10× took up to five times as long (p95) on
   an EPYC 7763 as on an EPYC 9V74
   ([51368062484](https://github.com/JannikHerter/openwebmap/actions/runs/51368062484),
