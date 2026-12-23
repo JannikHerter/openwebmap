@@ -155,12 +155,13 @@ test_stack() {
   echo 'TRAFFIC_SOURCES=none' >.env
   sudo swapoff -a
   # nothing the containers do reaches a public server
-  sudo iptables -I DOCKER-USER -s 172.16.0.0/12 ! -d 172.16.0.0/12 -j REJECT
+  local block=(DOCKER-USER -s 172.16.0.0/12 ! -d 172.16.0.0/12 -j REJECT)
+  sudo iptables -I "${block[@]}"
   docker events --filter event=oom --filter event=die \
     --format '{{.Time}} {{.Action}} {{.Actor.Attributes.name}}' >"$out/events.txt" &
   local events=$!
   # shellcheck disable=SC2064
-  trap "kill $events 2>/dev/null || true" EXIT
+  trap "kill $events 2>/dev/null || true; sudo iptables -D ${block[*]}" EXIT
   {
     echo "$(nproc) CPUs ($(sed -n 's/^model name.*: //p' /proc/cpuinfo | head -1)), $(awk '/MemTotal/{print int($2 / 1024)}' /proc/meminfo) MB"
     disk_speed data/tiles/basemap.pmtiles
