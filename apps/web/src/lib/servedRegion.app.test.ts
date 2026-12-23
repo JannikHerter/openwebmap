@@ -63,7 +63,9 @@ test("another region than the build's leaves the view and the chosen layers as t
   });
   await waitFor(() => expect(detailed(app)).toEqual(EUROPE.bounds));
   const { layers, sources } = app.map.getStyle();
-  expect(layers.map((l) => l.id)).toEqual(expect.arrayContaining(["owm-imagery", "owm-hillshade"]));
+  expect(layers.map((l: { id: string }) => l.id)).toEqual(
+    expect.arrayContaining(["owm-imagery", "owm-hillshade"]),
+  );
   expect(sources["owm-imagery"]).toMatchObject({ bounds: margin(EUROPE.bounds) });
   expect(app.map.getZoom()).toBe(12);
   expect(app.map.getCenter().lng).toBeCloseTo(13.405);
