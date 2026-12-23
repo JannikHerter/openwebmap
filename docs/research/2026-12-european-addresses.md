@@ -12,28 +12,43 @@ words, words written in one with the name, double house numbers, blocks. How the
 ## Before and after
 
 Queries are real addresses and names of each country's Photon dump (2026-12-19), typed the ways people
-there write them (`eval/gen-europe.ts`, 40 per country and variant). "Before" is main's geocoder with an
+there write them (`eval/gen-europe.ts`, 40 per country and variant, 100 for the British Isles and Poland, 150 for France and Monaco). "Before" is main's geocoder with an
 index it built, "after" this branch's with its own. Recall@1 in percent: the first answer is the right one.
 
 | country | queries | address | postcode | multilingual | full_name | all |
 |---|---:|---:|---:|---:|---:|---:|
-| **all** | 5840 | 76.8 → 97.7 | 99.1 → 99.1 | 36.3 → 96.8 | 86.6 → 86.6 | 75.7 → 96.7 |
+| **the 14 small ones** | 5840 | 76.8 → 97.7 | 99.1 → 99.1 | 36.3 → 96.8 | 86.6 → 86.6 | 75.7 → 96.7 |
 | ad | 285 | 89.0 → 98.5 | 85.7 → 85.7 | 9.7 → 96.8 | 95.0 → 95.0 | 81.1 → 97.2 |
 | al | 415 | 82.9 → 98.8 | 100 → 100 | 9.1 → 92.7 | 92.5 → 92.5 | 77.3 → 97.6 |
 | bg | 476 | 60.4 → 91.9 | 100 → 100 | 84.9 → 100 | 82.5 → 82.5 | 72.7 → 93.7 |
 | cy | 470 | 79.6 → 97.1 | 97.5 → 97.5 | 40.0 → 90.9 | 77.5 → 77.5 | 73.2 → 94.0 |
 | fo | 333 | 74.0 → 100 | 100 → 100 | 61.5 → 100 | 87.5 → 87.5 | 81.4 → 98.5 |
+| fr | 1251 | 83.7 → 98.5 | 86.3 → 86.3 | 19.6 → 94.1 | 83.3 → 83.3 | 81.7 → 93.6 |
+| gb | 1010 | 61.3 → 98.1 | 100 → 100 | 16.1 → 96.8 | 88.0 → 88.0 | 70.2 → 97.4 |
+| gg | 857 | 77.0 → 99.8 | 100 → 100 | 80.0 → 100 | 93.0 → 93.0 | 84.2 → 99.1 |
 | gr | 496 | 69.3 → 99.3 | 100 → 100 | 43.0 → 93.5 | 82.5 → 82.5 | 70.4 → 97.0 |
 | hr | 382 | 82.1 → 97.5 | 96.3 → 96.3 | 13.6 → 95.5 | 80.0 → 80.0 | 80.9 → 95.3 |
 | ie | 401 | 67.8 → 98.7 | 100 → 100 | 9.3 → 96.3 | 95.0 → 95.0 | 69.1 → 98.3 |
+| im | 801 | 62.1 → 99.4 | 100 → 100 | 0.0 → 100 | 91.0 → 91.0 | 74.0 → 98.5 |
 | is | 412 | 68.5 → 99.5 | 98.8 → 98.8 | 22.8 → 100 | 85.0 → 85.0 | 65.8 → 98.1 |
+| je | 793 | 65.1 → 98.6 | 100 → 100 | – | 92.0 → 92.0 | 77.3 → 98.1 |
+| mc | 837 | 91.4 → 99.3 | 100 → 100 | 66.7 → 100 | 96.0 → 96.0 | 92.1 → 98.7 |
 | me | 411 | 81.3 → 98.8 | 98.8 → 98.8 | 3.9 → 98.0 | 90.0 → 90.0 | 75.9 → 97.8 |
 | mk | 444 | 70.1 → 91.0 | 100 → 100 | 68.8 → 98.8 | 90.0 → 90.0 | 77.0 → 93.9 |
 | mt | 459 | 93.9 → 99.6 | 100 → 100 | 38.9 → 99.1 | 87.5 → 87.5 | 81.5 → 98.5 |
+| pl | 1159 | 72.8 → 97.5 | 91.5 → 91.5 | 45.8 → 94.9 | 81.0 → 81.0 | 75.3 → 94.9 |
 | pt | 427 | 77.6 → 99.3 | 100 → 100 | 26.7 → 100 | 87.5 → 87.5 | 79.2 → 98.4 |
 | si | 429 | 82.9 → 99.2 | 100 → 100 | 31.9 → 98.6 | 80.0 → 80.0 | 77.6 → 97.4 |
 
-What the kinds of query are:
+France and Monaco (2,088 queries) went from 85.9 to 95.6 %, the British Isles and Poland (4,620) from 76.0 to 97.4 %, both without a
+lost query. French postcodes with their town are at 73 % before and after because the town itself comes first, not its postcode area.
+These two groups ran on GitHub's runners, with a build from before the review's last fixes (which changed none of the small countries'
+answers); their slowest queries got faster (p99 105 → 27 ms and 113 → 32 ms).
+
+**Not measured yet:** BA BY CZ DK EE ES FI GE GI HU IT LT LV MD NO RO RS RU SE SK SM TR UA VA XK. They have their row in the table, but
+nobody has compared their real addresses before and after.
+
+What the kinds of query are (the 14 small countries):
 
 | kind | example | before | after |
 |---|---|---|---|
@@ -76,7 +91,7 @@ three tiers:
 3. The other 34 (`PLACE_LANGUAGES`) only for towns, regions, countries and places of some importance (0.3 and more): that is where
    exonyms are searched ("Gümülcine", "Leghorn", "Рейкьявик").
 
-Measured on the index of the 13 small countries (1.0 = today's four languages):
+Measured on the index of the 14 small countries (1.0 = today's four languages):
 
 | index | size | names in other languages, R@1 |
 |---|---:|---:|
@@ -86,6 +101,9 @@ Measured on the index of the 13 small countries (1.0 = today's four languages):
 
 The countries' names alone cost 18 %, because each address contains its country. Now the search takes a country's name off the end of the
 query and looks in that country only (`Rules::country_words`).
+
+France's index grows by 11 % (1,868 → 2,065 MB), the one of the British Isles and Poland by 0.3 % (2,047 → 2,052 MB). An index with all
+38 languages for every place, and a comparison with Photon, were not measured.
 
 Greek, Cyrillic and Georgian names also get a Latin key (`translit.rs`), so "Ermou 10, Athina" is found; it is part of the +8 %.
 
