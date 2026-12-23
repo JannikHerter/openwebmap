@@ -627,7 +627,7 @@ Rules (`src/sources/a22.ts`), from those 2,158 reports:
   its last change.
 - `chiusura tratto stradale` closes the section for a night: the 85 reports (52 different closures) have a planned
   end, at most 9 h after the start, and were usually announced hours before. One without a start or an end, for
-  more than a day, for certain hours (`fascia oraria`) or for lorries (`mezzi`, tonnes) is only shown.
+  more than a day, for certain hours (`fascia oraria`) or for lorries (`mezzi`, `autocarri`, tonnes …) is only shown.
 - Shown, not applied: closed ramps (the report doesn't say where on the interchange), lorry queues, slow
   traffic (sections of 10 to 130 km), works (one carriageway led over the other), weather, `uscita
   obbligatoria`.
@@ -637,8 +637,7 @@ Measured with 1,682 reports on a graph of north-eastern Italy (2026-12-23), coun
 closures and 541 of 580 queues are placed. 11 and 23 of the rest lie in Lombardy, which that graph doesn't
 have. The 358 different stretches take 887 edges: all motorway, none for both directions. Replayed one at a
 time through the service, 14 closures (12 different stretches) sent a trip from before them to after them off
-the motorway (8 to 40 min longer), and the other direction stayed open. After one of them (Trento Nord – Trento
-Sud) the router doesn't use the next ramp back, probably because the stretch ends 68 m into the edge behind it.
+the motorway and back (8 to 38 min and at most 8 km longer), and the other direction stayed open.
 
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
@@ -744,7 +743,8 @@ missing one, so a stretch that fails one check isn't placed:
 Some feeds also have points in between (`via`, the A22's). The trace then runs through them, and what it
 drives at either end without the road's number is cut off: an end at an interchange lies on a ramp as
 often as on the road (without this 19 of the A22's 83 closures were placed, with it 68). Each of these points
-has to lie within 40 m of what is left, and the ends within 50 m of the trace.
+has to lie within 40 m of what is left, and the ends within 50 m of the trace. An end edge counts from 300 m
+on (or half of it) instead of 60, so that a closure up to an interchange leaves the ramp behind it open.
 
 Of the road found, only the edges that carry the number are taken, so a closure can't close a road
 it crosses. An edge at either end that the stretch barely touches (less than half of it and less
