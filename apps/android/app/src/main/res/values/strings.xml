@@ -837,6 +837,8 @@
     <string name="editOsm">Improve this place on OpenStreetMap</string>
     <string name="addPhoto">Add a photo on MapComplete</string>
     <string name="features">Features</string>
+    <string name="accessPrivate">Private access. Permission required.</string>
+    <string name="accessNoPublic">No public access.</string>
     <string name="accessibility">Accessibility</string>
     <string name="wheelchairYes">Wheelchair accessible</string>
     <string name="wheelchairLimited">Limited wheelchair access</string>

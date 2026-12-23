@@ -477,6 +477,8 @@
   "previousPhoto": "الصورة السابقة",
   "nextPhoto": "الصورة التالية",
   "features": "المزايا",
+  "accessPrivate": "الدخول بإذن خاص فقط.",
+  "accessNoPublic": "غير مفتوح للجمهور.",
   "reserveTable": "احجز طاولة",
   "menuLink": "قائمة الطعام",
   "admissionFree": "الدخول مجاني عادةً",

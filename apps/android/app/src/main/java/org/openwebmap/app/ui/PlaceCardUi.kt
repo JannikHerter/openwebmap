@@ -65,8 +65,10 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.normalizeQuery
 import org.openwebmap.app.core.place.OVERTURE_ID
+import org.openwebmap.app.core.place.VisitorAccess
 import org.openwebmap.app.core.place.overtureCredit
 import org.openwebmap.app.core.place.overtureSource
+import org.openwebmap.app.core.place.visitorAccess
 import org.openwebmap.app.core.text.cuisineLabel
 import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.placeAttributes
@@ -154,6 +156,24 @@ fun PlaceKind(place: Place, language: String, hasReservationLink: Boolean) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
+    }
+    visitorAccess(place)?.let { access ->
+        val context = LocalContext.current
+        val message = when (access) {
+            VisitorAccess.PRIVATE -> R.string.accessPrivate
+            VisitorAccess.NO_PUBLIC_ACCESS -> R.string.accessNoPublic
+        }
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { openPage(context, osmUrl(place)) }
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OwmIcon(R.drawable.ic_info, null, size = 20.dp)
+            Column {
+                Text(stringResource(message), style = MaterialTheme.typography.bodyMedium)
+                Text("OpenStreetMap", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
     if (attributes.isEmpty()) return
     val features = stringResource(R.string.features)

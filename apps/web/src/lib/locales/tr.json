@@ -437,6 +437,8 @@
   "previousPhoto": "Önceki fotoğraf",
   "nextPhoto": "Sonraki fotoğraf",
   "features": "Özellikler",
+  "accessPrivate": "Özel alan. Giriş için izin gerekir.",
+  "accessNoPublic": "Halka kapalıdır.",
   "reserveTable": "Masa ayırt",
   "menuLink": "Menü",
   "admissionFree": "Giriş genellikle ücretsiz",
