@@ -942,6 +942,41 @@ Locally the same script compares two builds on a quiet machine:
 `scripts/ci/bench-ab.sh <dist A> <dist B> <out folder>`. Its timings on a busy machine say
 nothing.
 
+### Serving load test
+
+Can one machine serve this data? The "Serving load test" workflow (`serving-load-test.yml`, by hand
+only) starts the whole stack on a runner with the limits of `infra/compose.16gb.yml`, on data that
+other workflow runs left as artifacts, and sends routes, public transport plans, departures,
+searches, map tiles and the traffic service's road matching at the same time. Run it before the
+region grows, before a memory limit changes, or with a changed MOTIS image:
+
+```bash
+gh workflow run serving-load-test.yml -f countries="de nl be lu at ch li" \
+  -f routing=<run id>/<artifact> -f timetable=<run id>/<artifact> -f search=<run id>/<artifact>
+```
+
+- **What it sends** (`scripts/bench/stack/requests.ts`): first every request once with nothing in the
+  page cache (cold) and again (warm), then arrivals at 1, 5 and 10 times production's busiest
+  minute, whether or not the earlier ones are answered. The requests are drawn from a seed.
+- **Comparing with today's data:** `before="<graph> <timetable> <index>"` (artifacts as above) measures
+  those first, on the same machine and with the same requests, and the summary puts both next to each
+  other. Don't compare two runs: GitHub's runners have different CPUs. With the same data
+  and requests at 10×, some p95 were five times as high on an older one. To try other limits or another MOTIS on the requests
+  of an earlier run, pass `requests=<run id>/load-test` and the same `countries`.
+- **What it reports** (the run's summary and its artifact `load-test`): p50, p95 and p99 per kind,
+  failed requests, and per container its memory, major faults, disk reads, how often it was held at
+  its limit and whether it was killed. A service that doesn't start is reported, and the others are
+  measured without it.
+- **What it leaves out:** no public feed is asked, so there are no live speeds, realtime or shared
+  vehicles. The memory those take in the Node services is held by a process that does nothing. The
+  map file holds random bytes.
+- **A runner isn't the serve host:** the same 16 GB, but 4 vCPU instead of 8, shared with the load
+  generator, and another disk (the report has its speed). What the services hold in memory
+  carries over; latencies say something only next to `before`'s.
+
+First results, and why the rates are what they are:
+[research/2026-12-europe-one-box.md](research/2026-12-europe-one-box.md).
+
 ### Performance budgets
 
 CI's `budgets` job guards what can be counted instead of timed: the same commit gives the
