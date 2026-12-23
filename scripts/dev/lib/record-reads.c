@@ -532,6 +532,7 @@ int main(int argc, char **argv) {
   struct msghdr message = {.msg_iov = &io, .msg_iovlen = 1, .msg_control = space, .msg_controllen = sizeof space};
   /* Processes whose parent has ended become children of this one, not of init: where Yama is on
    * (ptrace_scope 1, as on Arch, Manjaro, Ubuntu) only a process's ancestors may look at it. */
+  signal(SIGCHLD, SIG_DFL); /* (ignored, it would take the exit codes away) */
   if (prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)) die("subreaper");
   pid_t child = fork();
   if (child < 0) die("fork");
@@ -583,7 +584,8 @@ int main(int argc, char **argv) {
       while (read(exited, &info, sizeof info) > 0) {}
       int one;
       for (pid_t pid; (pid = waitpid(-1, &one, WNOHANG)) > 0;)
-        if (pid == child) status = one, ended = 1, end = time(NULL);
+        if (!ended && pid == child) /* (later its number can be another's) */
+          status = one, ended = 1, end = time(NULL);
     }
     struct pollfd p[] = {{listener, POLLIN, 0}, {exited, POLLIN, 0}};
     if (poll(p, 2, ended ? 1000 : -1) < 0 && errno != EINTR) die("poll");

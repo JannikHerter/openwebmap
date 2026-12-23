@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -153,56 +153,88 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     const FILE = "node_modules/lib/index.js";
     const longAgo = new Date("2026-01-01");
     /** Puts a file into pnpm's store, under its content's name, and returns its path there. */
-    const stored = (text: string) => {
+    const stored = (text: string, program = false) => {
       const name = createHash("sha512").update(text).digest("hex");
       const path = join(top, "store/files", name.slice(0, 2), name.slice(2));
-      mkdirSync(dirname(path), { recursive: true });
-      rmSync(path, { force: true }); // the last test may have changed it
-      writeFileSync(path, text);
-      utimesSync(path, longAgo, longAgo);
-      return path;
+      const file = program ? `${path}-exec` : path;
+      mkdirSync(dirname(file), { recursive: true });
+      rmSync(file, { force: true }); // the last test may have changed it
+      writeFileSync(file, text, { mode: program ? 0o755 : 0o644 });
+      utimesSync(file, longAgo, longAgo);
+      return file;
     };
-    /** Records a check that reads the package's file while `meanwhile` happens. */
-    const during = async (meanwhile: string) => {
-      rmSync(join(root, "node_modules"), { recursive: true, force: true });
+    const paths = {
+      FILE: "",
+      OTHER: "",
+      INSTALLED: join(top, "installed"),
+      ADDED: join(top, "added"),
+    };
+    beforeEach(() => {
       write("node_modules/.modules.yaml", JSON.stringify({ storeDir: join(top, "store") }));
       write("node_modules/lib/package.json");
-      linkSync(stored("module one"), join(root, FILE));
-      const [installed, added] = [join(top, "installed"), join(top, "added")];
-      for (const path of [installed, added]) rmSync(path, { force: true });
-      linkSync(join(root, FILE), installed);
-      const other = stored("module two");
+      write("node_modules/program/package.json");
+      paths.FILE = join(root, FILE);
+      paths.OTHER = stored("module two");
+      for (const path of [paths.INSTALLED, paths.ADDED]) rmSync(path, { force: true });
+      linkSync(stored("module one"), paths.FILE);
+      linkSync(paths.FILE, paths.INSTALLED);
       execFileSync("sleep", ["0.02"]);
-      const env = {
-        ...ENV,
-        OWM_FILE: FILE,
-        OWM_OTHER: other,
-        OWM_INSTALLED: installed,
-        OWM_ADDED: added,
-      };
-      return record(check(`cat "$OWM_FILE"; ${meanwhile}`, env));
+    });
+    /** Records a check that reads the package's file, and lets another program do `meanwhile`. */
+    const during = async (meanwhile: string, file = FILE) => {
+      const [read, done] = [join(root, "../read"), join(root, "../done")];
+      execFileSync("mkfifo", [read, done]);
+      const script = `read -r _ < ${read}; ${meanwhile}; echo > ${done}`;
+      const other = spawn("bash", ["-ec", script], { env: { ...ENV, ...paths } });
+      // ("<>" writes, too: the pipes count as the check's own temporary files)
+      const recorded = record(check(`cat ${file}; echo > ${read}; read -r _ <> ${done}`));
+      expect((await once(other, "close"))[0]).toBe(0);
+      return recorded;
     };
-    const TOUCH = 'touch -d 2026-01-01 "$OWM_FILE"';
+    const TOUCH = 'touch -d 2026-01-01 "$FILE"';
 
     it.each([
-      ["another worktree is installed", 'ln "$OWM_FILE" "$OWM_ADDED"'],
-      ["another worktree is deleted", 'rm "$OWM_INSTALLED"'],
+      ["another worktree is installed", 'ln "$FILE" "$ADDED"'],
+      ["another worktree is deleted", 'rm "$INSTALLED"'],
     ])("keeps the recording when %s", async (_, meanwhile) => {
       expect(await during(meanwhile)).toBeUndefined();
     });
 
+    it("keeps the recording of a program, too", async () => {
+      const file = "node_modules/program/run";
+      linkSync(stored("#!/bin/sh", true), join(root, file));
+      execFileSync("sleep", ["0.02"]);
+      expect(await during(`ln ${join(root, file)} "$ADDED"`, file)).toBeUndefined();
+    });
+
     it.each([
-      ["changed", 'echo changed > "$OWM_FILE"'],
-      ["changed, with its old time", `echo changed > "$OWM_FILE"; ${TOUCH}`],
-      [
-        "changed to the same length, with its old time",
-        `printf 'module 1ne' > "$OWM_FILE"; ${TOUCH}`,
-      ],
-      ["replaced by another of the store", 'ln -f "$OWM_OTHER" "$OWM_FILE"'],
-      ["replaced in one step", 'ln "$OWM_OTHER" "$OWM_FILE.new"; mv "$OWM_FILE.new" "$OWM_FILE"'],
-      ["made a program", 'chmod +x "$OWM_FILE"'],
+      ["changed", 'echo changed > "$FILE"'],
+      ["changed, with its old time", `echo changed > "$FILE"; ${TOUCH}`],
+      ["changed to the same length, with its old time", `printf 'module 1ne' > "$FILE"; ${TOUCH}`],
+      ["replaced by another of the store", 'ln -f "$OTHER" "$FILE"'],
+      ["replaced in one step", 'ln "$OTHER" "$FILE.new"; mv "$FILE.new" "$FILE"'],
+      ["made a program", 'chmod +x "$FILE"'],
     ])("keeps no recording when the file is %s", async (_, meanwhile) => {
       expect(await during(meanwhile)).toMatch(/node_modules\/lib.* changed meanwhile$/);
+    });
+
+    it("notices a file replaced after it looked at the folder", () => {
+      const tree = new Tree(root, Date.now());
+      tree.state("node_modules/lib", false);
+      execFileSync("sleep", ["0.02"]);
+      execFileSync("ln", ["-f", paths.OTHER, paths.FILE]);
+      tree.state(FILE, false);
+      expect(tree.changed).toBeUndefined();
+      tree.lookAgain();
+      expect(tree.changed).toBe(join(root, "node_modules/lib"));
+    });
+
+    it("notices a file replaced in a folder where the check writes itself", () => {
+      const tree = new Tree(root, Date.now(), new Set([join(root, "node_modules/lib")]));
+      execFileSync("sleep", ["0.02"]);
+      execFileSync("ln", ["-f", paths.OTHER, paths.FILE]);
+      tree.state(FILE, false);
+      expect(tree.changed).toBe(paths.FILE);
     });
   });
 

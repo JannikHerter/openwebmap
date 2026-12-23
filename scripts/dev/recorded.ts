@@ -99,7 +99,8 @@ type Found = { real: string; stat?: Stats; links?: string };
 
 /**
  * What is on the disk now, each path looked up once. With `since`, `changed` names the first
- * path that was changed after that moment (ctime: no program can set it back).
+ * path that was changed after that moment (ctime: no program can set it back). For files that
+ * pnpm installed see `onlyLinked`.
  */
 export class Tree {
   changed: string | undefined;
@@ -111,6 +112,8 @@ export class Tree {
   private written: Set<string>;
   /** Where pnpm keeps the packages. */
   private store: string | undefined;
+  /** The files `onlyLinked` let pass, with their ctime. */
+  private linked = new Map<string, number>();
 
   constructor(root: string, since = Number.POSITIVE_INFINITY, written = new Set<string>()) {
     this.root = root;
@@ -127,13 +130,16 @@ export class Tree {
 
   /**
    * All worktrees share the files pnpm installs (hard links to its store), so installing or
-   * deleting another worktree changes their ctime. The store names a file after its content:
-   * if that still fits, the file is what was installed, whatever its times say. (Another file
-   * in its place shows in its folder's ctime.)
+   * deleting another worktree changes their ctime. The store names a file after its content: if
+   * that still fits, it is the file that was installed. (Not noticed: a file changed in place and
+   * back again during the run, with its old time or only its rights.)
    */
   private onlyLinked(path: string, stat: Stats): boolean {
     if (!stat.isFile() || stat.nlink < 2 || stat.mtimeMs >= this.since) return false;
-    if (!inside(path, join(this.root, "node_modules"))) return false;
+    const folder = dirname(path);
+    // Another file in its place shows in the folder's ctime, where that counts.
+    if (!inside(path, join(this.root, "node_modules")) || this.written.has(folder)) return false;
+    if (this.linked.get(path) === stat.ctimeMs) return true;
     try {
       this.store ??= String(
         JSON.parse(readFileSync(join(this.root, "node_modules/.modules.yaml"), "utf8")).storeDir,
@@ -143,9 +149,27 @@ export class Tree {
       const stored = lstatSync(
         join(this.store, "files", name.slice(0, 2), name.slice(2) + program),
       );
-      return stored.ino === stat.ino && stored.dev === stat.dev;
+      if (stored.ino !== stat.ino || stored.dev !== stat.dev) return false;
     } catch {
       return false; // not from the store, or not in the way this knows
+    }
+    this.linked.set(path, stat.ctimeMs);
+    return true;
+  }
+
+  /**
+   * Call it at the end: looks again at the folders of the files that `onlyLinked` let pass, which
+   * it may have looked at before one of them was replaced.
+   */
+  lookAgain() {
+    const folders = new Set<string>();
+    for (const path of this.linked.keys())
+      for (let dir = dirname(path); dir !== this.root && !folders.has(dir); dir = dirname(dir))
+        folders.add(dir);
+    for (const dir of folders) {
+      const stat = lstatSync(dir, { throwIfNoEntry: false });
+      if (stat) this.note(dir, stat);
+      else this.changed ??= dir;
     }
   }
 
@@ -404,6 +428,7 @@ export function describe(
   if (beside) lines.push(`in\t${dirname(root)}`);
   for (const name of above) lines.push(`above\t${name}`);
   for (const name of tools) lines.push(`tool ${tree.tool(name, path)}\t${name}`);
+  tree.lookAgain();
   if (tree.changed) return `${tree.changed} changed ${MEANWHILE}`;
   if (problem) return problem;
   // What changes most first: a recording that doesn't fit is put aside after a few files.
