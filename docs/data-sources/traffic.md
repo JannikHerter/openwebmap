@@ -420,12 +420,14 @@ Rules (`src/sources/dgt.ts`; placing: [stretches](#stretches-given-by-their-two-
 - **A closed carriageway isn't a closed road.** Works on a dual carriageway close one side and lead its
   traffic over the other; only the situation's other records say so
   (`useOfSpecifiedLanesOrCarriagewaysAllowed`, lanes closed opposite). A `carriagewayClosures`
-  closes the road in routing when the opposite direction is closed too, or when it stands alone and
-  lasts at most 30 days. `roadClosed` always does.
+  closes the road in routing when the opposite direction of the same road is closed too, or when it
+  stands alone and lasts at most 30 days. `roadClosed` always does.
 - What lasts longer than 30 days isn't applied where the stretch is mostly motorway: nobody closes a
   motorway for months without leading its traffic past, and the records don't say how. After a
-  year a closure is a penalty instead of a barrier (nobody ended it).
-- Closures for some vehicles only (`heavyVehicle`) and on slip roads are shown, not applied.
+  year, or without an end 30 days after its last update, a closure is a penalty instead of a barrier
+  (it may have been forgotten).
+- Closures for some vehicles only (`heavyVehicle`, or above a weight, width or length) and on slip
+  roads are shown, not applied.
 - Slow traffic is a speed of 40 km/h until 4 h after its report. The feed doesn't update a queue: one
   of 2016 was still in it.
 
@@ -444,7 +446,9 @@ Rules (`src/sources/dgt.ts`; placing: [stretches](#stretches-given-by-their-two-
 Rules (`src/sources/bison-fute.ts`):
 - The records use v3's names, so the v3 reader reads them. Ended records stay in the file
   (`lifeCycleManagement/end`): dropped. Comments of type `internalNote` aren't shown.
-- Closures: as for the DGT. A `contraflow` in the situation means its traffic runs on the other
+- Closures: as for the DGT, but one without an end isn't applied at all from 30 days after its last
+  update: records are kept up to date here, and the N22 was still "closed" six weeks after its
+  diversion had ended. Hours given in words only ("Uniquement de nuit") aren't applied either. A `contraflow` in the situation means its traffic runs on the other
   carriageway.
 - `closedPermanentlyForTheWinter` (Iseran, Mont-Cenis, …) is a point on the pass: shown, not applied.
 - A queue's `queueLength` is its length along the road, which checks the match like kilometre points do.
@@ -556,31 +560,33 @@ missing one, so a stretch that fails one check isn't placed:
 
 - the points aren't against the stated compass direction (otherwise the report contradicts itself);
 - both ends are at most 40 m from the road found, and it is driven without a gap or a U-turn;
-- at least 90 % of its length carries the road's number in OSM;
+- at least 90 % of its length carries the road's number in OSM, and no piece of more than 200 m
+  lacks it (a way round on other roads);
 - its length fits the kilometre points or the stated queue length (± 250 m ± 15 %); without
   either it is at most 1.6 times the straight line, or 4 times on a two-way road that carries
   the number all along (hairpins up a pass);
 - at most 40 km.
 
-An edge at either end that the stretch barely touches (less than half of it and less than 60 m) isn't
-taken, so a closure doesn't close the junction before it.
+Of the road found, only the edges that carry the number are taken, so a closure can't close a road
+it crosses. An edge at either end that the stretch barely touches (less than half of it and less
+than 60 m) isn't taken either: a closure doesn't close the junction before it.
 
 Measured on the feeds of 2026-12-23 (Spain without the Canary Islands, and France), per direction:
 
 | | Spain | France |
 |---|---|---|
-| Closures | 98 of 135 (73 %) | 3 of 4 |
-| Queues | 57 of 72 (79 %) | 13 of 13 |
-| All events | 596 of 784 (76 %) | 229 of 274 (84 %) |
+| Closures | 90 of 135 (67 %) | 3 of 4 |
+| Queues | 56 of 72 (78 %) | 13 of 13 |
+| All events | 565 of 784 (72 %) | 221 of 274 (81 %) |
 | Counting stations | – | 437 of 465 (94 %) |
 
-Of the placed ones, 64 were looked at on a map (16 closures, 16 queues, 16 French events, 16
-stations): all follow the named road from end to end. In Spain the length found is 0.95 to 1.05
-times the one from the kilometre points (5th to 95th percentile), and reports for both
-directions never share an edge (120 pairs). A graph with only France's main roads places 21
-more event directions and 5 more stations; none of the others lies elsewhere there, so more
-roads cost matches, not correctness. With the service running on the recorded Spanish feed, a
-route with live traffic avoids 67 of the 68 closures applied; the other one is on a dead end.
+None of the edges taken for the 1,055 different stretches lacks the road's number. In Spain the
+length found is 0.95 to 1.05 times the one from the kilometre points (5th to 95th percentile),
+and reports for both directions never share an edge. 64 stretches looked at on a map follow the
+named road; that check alone had missed that a few led over other roads for 150 to 1,600 m,
+hence the rule on the longest piece. With the service running on the recorded Spanish feed, a
+route with live traffic avoids 54 of the 55 closures applied; the other one is on a dead end.
+The French feed had no closure left to apply, only queues and speeds.
 
 Most of what isn't placed: the shortest way between the ends leaves the road (a service road,
 the old road next to it, a bus carriageway), or OSM gives the road another number. A report that isn't
