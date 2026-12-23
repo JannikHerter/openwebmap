@@ -771,7 +771,8 @@ links or send the URL to search. Only the place names go through the normal sear
 
 Needs the Android SDK (platform 37.2, as the SDK manager lists it: `platforms;android-37.2`;
 build tools; the NDK `ndk;29.0.14206865`, only to strip the debug symbols off Valhalla's
-native code, which is 127 MB per processor type otherwise) and a JDK. Gradle finds the SDK
+native code, which is 127 MB per processor type otherwise) and a JDK 21 with its compiler. Gradle
+finds the JDK among the installed ones, or through `JAVA_HOME`, and the SDK
 through `apps/android/local.properties` (`sdk.dir=…`, Android Studio writes it) or, when
 that file is missing (a fresh worktree), through `ANDROID_HOME`.
 
@@ -818,6 +819,37 @@ beam never do this.
 To try it: `adb -s <serial> shell cmd thermalservice override-status 1` (back with `cmd thermalservice reset`), and
 `cmd power set-mode 1` (back with `0`). To see whether the steps are even, compare the time each frame's camera
 stands for with the time it is shown: the distance has to stay the same, an average frame rate hides uneven steps.
+
+### Cheap builds
+
+Many agents build on one machine, so `gradle.properties` is set for little CPU time and memory:
+
+- **C1 and the serial collector** for Gradle and the Kotlin compiler. Java's optimising compiler
+  (C2) and its parallel collector work on threads of their own, for a gain that a build of a
+  minute doesn't live to see. Medians of 3 runs in turns (2026-12-23, desktop with 12 threads), with new
+  daemons / with the daemons of the build before:
+
+  | One UI test or core test after | CPU s before | CPU s now | peak memory before | now |
+  |---|---|---|---|---|
+  | an edit in `ui/` | 86 / 37 | 38 / 16 | 2.2 / 2.5 GB | 1.7 / 1.9 GB |
+  | an edit in `core/` | 90 / 35 | 33 / 12 | 1.8 / 2.2 GB | 1.5 / 1.6 GB |
+  | both | 106 / 56 | 50 / 22 | 2.5 / 3.0 GB | 1.8 / 1.9 GB |
+  | nothing built yet, no build cache | 366 | 146 | 3.7 GB | 2.7 GB |
+
+  It holds for daemons that live long, too: the eighth edit in a row took 29 s before and 16 s now. A
+  release build takes half the CPU time (890 and 427 s) in the same 2.5 min. Only a build that
+  compiles everything takes longer on the clock when the machine is idle (103 and 121 s).
+  The APKs are the same byte for byte, debug and release, and the same tests pass.
+- **CI's `android` job keeps C2 for Gradle.** Lint analyses the app inside Gradle for minutes, and
+  took 1.6 to 2 times as long without it. For a full run with lint on a machine of your own:
+  `./gradlew -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" :app:lintDebug …`.
+- **Idle daemons exit after 5 min**, not 30. An idle pair held up to 4 GB. The daemons' logs of 469
+  builds (8 to 23 December, desktop) say how far apart builds are: with 30 min 12% of them had to start a
+  daemon, with 10 min 23%, with 5 min 31%, with 3 min 36%. A start costs about 20 s of CPU time. In
+  return daemons idle for 16 hours instead of 52.
+- **One JDK**, 21, named in `gradle/gradle-daemon-jvm.properties`. Builds share a daemon only on
+  the same JDK with the same settings: with `java` 27 in some shells and `JAVA_HOME` 21 in others
+  two pairs ran side by side. A machine without a JDK 21 gets an error that says so.
 
 ### Our MapLibre
 
