@@ -1,7 +1,9 @@
 /**
  * Writes whom the apps name under every public transport result, from the feeds of the region
  * (transit-feeds.jsonl + regions.sh): packages/shared/src/transit-credits.ts for the web app and
- * the services, TransitCredits.kt for Android. After a change of either:
+ * the services, TransitCredits.kt for Android, and all of them, however many, for the server's page
+ * when an import doesn't say what it is made of (apps/transit/src/publishers.ts). After a change of
+ * either:
  *
  *   node scripts/data/transit-credits.ts
  *
@@ -23,6 +25,7 @@ const MAX = 6;
 const root = join(import.meta.dirname, "../..");
 export const FILES = {
   ts: join(root, "packages/shared/src/transit-credits.ts"),
+  page: join(root, "apps/transit/src/publishers.ts"),
   kt: join(root, "apps/android/app/src/main/java/org/openwebmap/app/core/api/TransitCredits.kt"),
 };
 
@@ -54,13 +57,15 @@ const DOC = [
 
 const REALTIME_DOC = "The publishers of their delays and alerts, whose licence can be another one.";
 
-export function clientCredits({ timetables, realtime }: Publishers): { ts: string; kt: string } {
+export function clientCredits({ timetables, realtime }: Publishers): {
+  ts: string;
+  page: string;
+  kt: string;
+} {
   const line = (all: Publisher[]) => (all.length <= MAX ? all : []);
   const q = (s: string) => JSON.stringify(s);
   const ts = (all: Publisher[]) =>
-    `Array<{ name: string; licence: string; url: string }> = [${line(all).length ? "\n" : ""}${line(
-      all,
-    )
+    `Array<{ name: string; licence: string; url: string }> = [${all.length ? "\n" : ""}${all
       .map(
         (p) =>
           `  {\n    name: ${q(p.name)},\n    licence: ${q(p.licence)},\n    url: ${q(p.url)},\n  },\n`,
@@ -76,8 +81,11 @@ export function clientCredits({ timetables, realtime }: Publishers): { ts: strin
   const doc = `/**\n * ${DOC.join("\n * ")}\n */`;
   return {
     ts:
-      `// ${HEAD}\n\n${doc}\nexport const TIMETABLE_PUBLISHERS: ${ts(timetables)}` +
-      `\n/** ${REALTIME_DOC} */\nexport const REALTIME_PUBLISHERS: ${ts(realtime)}`,
+      `// ${HEAD}\n\n${doc}\nexport const TIMETABLE_PUBLISHERS: ${ts(line(timetables))}` +
+      `\n/** ${REALTIME_DOC} */\nexport const REALTIME_PUBLISHERS: ${ts(line(realtime))}`,
+    page:
+      `// ${HEAD}\n\n/** All of the timetables' publishers. */\nexport const TIMETABLES: ${ts(timetables)}` +
+      `\n/** ${REALTIME_DOC} */\nexport const REALTIME: ${ts(realtime)}`,
     kt:
       `// ${HEAD}\npackage org.openwebmap.app.core.api\n\n${doc}\nval TIMETABLE_PUBLISHERS: ${kt(timetables)}` +
       `\n/** ${REALTIME_DOC} */\nval REALTIME_PUBLISHERS: ${kt(realtime)}`,
@@ -85,7 +93,8 @@ export function clientCredits({ timetables, realtime }: Publishers): { ts: strin
 }
 
 if (import.meta.main) {
-  const { ts, kt } = clientCredits(publishers());
+  const { ts, page, kt } = clientCredits(publishers());
   writeFileSync(FILES.ts, ts);
+  writeFileSync(FILES.page, page);
   writeFileSync(FILES.kt, kt);
 }

@@ -126,9 +126,10 @@ feed's fault.
 
 **The report** (`transit-feeds.py report`): every feed that failed, with the file used instead.
 It ends up on the workflow run's page and in the box's log. It calls for a look (exit 1, the
-monitor alerts) only when a `required` feed is missing, has ended or was last confirmed longer
-ago than its `max_age_days` (the Dutch 1, Prague's 7, the other three 3), or when more than 5 % of the feeds
-and more than three failed at once. Until December 2026 any failed download alerted.
+monitor alerts) only when a watched feed is missing, has ended, loses most of its trips within days
+or was last confirmed longer ago than its `max_age_days` (the Dutch 1, Prague's 7, the other three 3),
+or when more than 5 % of the feeds and more than three failed at once. Watched are the `required` ones and
+those with `max_age_days`: Prague's isn't required, so without it the other countries' timetables are still renewed. Until December 2026 any failed download alerted.
 
 **Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
 limit): all 363 feeds that were on, 23 countries, 5.9 GB zipped. Downloaded in 6:45 min (353 of
@@ -154,14 +155,14 @@ import would never run.
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 
 Attribution: under every transit result and every departures list the app shows "Timetables:
-DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP Luxembourg (CC BY 4.0) · opentransportdata.swiss (open
-data) · all publishers and licences · MOTIS (MIT)", and below it "Delays and alerts: DELFI e.V.
+all publishers and licences · MOTIS (MIT)", with the publishers' names before it while there are at most
+six ("DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · …"), and below it "Delays and alerts: DELFI e.V.
 (CC BY-SA 4.0) · OpenOV (CC0)": the apps quote the alerts' texts, and their licence isn't the
 timetable's. The names come from the server: the
 transit service sends `credits` with every plan and departure board
 (`packages/shared/src/transit-attribution.ts`), so an installed app also names the publishers of a
 country added after it was built. They are generated from the feed list
-(`scripts/data/transit-credits.ts`; more than six publishers aren't named in the line). The
+(`scripts/data/transit-credits.ts`). The
 Android app's own copy (`TRANSIT_CREDITS` in `core/api/Transit.kt`) is only for a server that
 doesn't send any yet. "All publishers and licences" (`credits.page`) links to
 `/api/transit/v1/credits` (`apps/transit/src/credits.ts`), which names every feed of the running
@@ -342,12 +343,13 @@ it). The legal notices link to the page too.
 **Czechia is covered in part**: Prague with Central Bohemia, South Moravia and the city of Plzeň. The
 apps say so under every result there (`PARTLY` in `apps/web/src/transit/coverage.ts` and Android's
 `TransitCoverage.kt`). Trains are in it as far as the two regions' tariffs reach, and those across the
-border that DELFI has. No national long-distance trains or coaches.
+border that DELFI has, FlixBus' coaches among them (Prague to Brno or Olomouc too). The country's own
+long-distance trains and coaches are missing.
 
 **Prague's metro, trams, buses and ferries are there for 14 days only**, its trains to the end of the
 timetable year (file of 2026-12-23: until 2027-01-05). A search for a later day finds trains and coaches, but
-no metro. So the notice in the apps says "some only for the next two weeks", and the file has to be
-downloaded daily. Brno's reaches four months ahead, Plzeň's six.
+no metro. So the notice in the apps says "some only for the next two weeks", the file has to be
+downloaded daily, and the import's report calls for a look when most of its trips end within days. Brno's reaches four months ahead, Plzeň's six.
 
 - **Licences**, read at the publishers on 2026-12-23. Prague: "Data, která lze stáhnout přímo zde z webu,
   jsou … opatřena licencí CC-BY", naming the author and any changes. Brno: "CC BY". Plzeň: "Data jsou
@@ -358,7 +360,7 @@ downloaded daily. Brno's reaches four months ahead, Plzeň's six.
   region's page didn't answer.
 - **Transfers between two trips** (`trip_transfers`). Prague's and Brno's files say for single pairs of
   trips that one waits for the other. MOTIS takes such a row for everybody at the stop: 0 min to change
-  at 231 of Prague's stops and 394 of Brno's. So the import leaves out these rows (6,207 and 91,966).
+  at 231 of Prague's stops and 365 of Brno's. So the import leaves out these rows (6,207 and 91,966).
   The apps don't promise the connection the publisher guarantees, but show it when the time is enough.
 - **A few trains are there twice.** At Praha hl.n. it was about a dozen of 600 departures on 2026-12-29: DELFI has the
   trains to Bayerisch Eisenstein, some to Mladá Boleslav and Mělník, and two railjets to and from Dresden, and

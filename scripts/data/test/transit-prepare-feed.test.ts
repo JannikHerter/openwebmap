@@ -132,13 +132,14 @@ describe("transit-prepare-feed.py", () => {
       "s1,s1,2,180,,\n" + // the stop's own time
       "s1,s2,2,240,,\n" +
       "s2,s1,1,,t1,t2\n" + // the only link from s2 to s1
-      "s1,s2,4,,t1,t2\n"; // the vehicle runs on
+      "s1,s2,4,,t1,t2\n" + // the vehicle runs on
+      "s1,s3,4,,t1,t2\ns1,s3,3,,,\ns1,s3,2,0,t1,t2\n"; // neither of the first two is a way to change
     const zip = feed({
       ...FILES,
-      "transfers.txt": `${head}s1,s1,2,0,t1,t2\n${kept}s1,s2,2,0,t1,\ns2,s2,1,,t1,t2\n`,
+      "transfers.txt": `${head}s1,s1,2,0,t1,t2\n${kept}s1,s2,2,0,t1,\ns2,s2,1,,t1,t2\ns2,s2,5,,t1,t2\n`,
     });
     expect(run(zip, "--trip-transfers", "drop")).toContain(
-      "3 transfers between two trips left out",
+      "4 transfers between two trips left out",
     );
     expect(out("transfers.txt")).toBe(head + kept);
   });

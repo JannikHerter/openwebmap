@@ -26,10 +26,10 @@ test("public transport in Czechia says that many timetables are missing", async 
   const note = /Czechia: only the timetables of some regions and cities are included so far/;
   await openApp(PRAGUE_BRNO, { routes: driveRoutes });
   expect(await screen.findByText("No route found.")).toBeTruthy();
-  expect(screen.getByText(note)).toBeTruthy();
+  expect(await screen.findByText(note)).toBeTruthy();
   const { $ } = await openApp(PRAGUE_BRNO, { routes: { ...driveRoutes, [PLAN]: connections } });
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
-  expect(screen.getByText(note)).toBeTruthy();
+  expect(await screen.findByText(note)).toBeTruthy();
 });
 
 test("the server names the timetables' publishers, also ones the app wasn't built with", async () => {

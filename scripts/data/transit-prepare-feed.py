@@ -52,7 +52,7 @@ what it changed. Six reasons (docs/data-sources/transit.md#import-memory):
 6. **Transfers between two trips** (--trip-transfers drop, `trip_transfers` in
    transit-feeds.jsonl): "bus 401 waits for train S4" is a transfer row that names both trips,
    often with 0 minutes. MOTIS reads it as the time to change between those stops for everybody:
-   0 minutes at 394 stops of Brno's file and 231 of Prague's. Rows for the change within one stop
+   0 minutes at 365 stops of Brno's file and 231 of Prague's. Rows for the change within one stop
    are left out, and those between two stops that have a time for all trips. The other rows stay,
    for the link: between two stops MOTIS takes at least 2 minutes and the walk.
 
@@ -254,11 +254,13 @@ def filter_trip_transfers(src, dst):
         r = fields(line)
         return {name: r[i] for name, i in cols.items() if len(r) > i}
 
-    def names_trips(r):
-        return bool(r.get("from_trip_id") or r.get("to_trip_id")) and trim(r.get("transfer_type", "")) not in ("4", "5")
+    def names_trips(r):  # (a stay-seated row is about the vehicle, not about a change)
+        return bool(r.get("from_trip_id") or r.get("to_trip_id")) and not is_seated(r.get("transfer_type", ""))
 
     start = src.tell()
-    general = {(r.get("from_stop_id"), r.get("to_stop_id")) for r in map(row, src) if not names_trips(r)}
+    # (MOTIS doesn't read type 3, "not possible")
+    general = {(r.get("from_stop_id"), r.get("to_stop_id")) for r in map(row, src)
+               if not names_trips(r) and trim(r.get("transfer_type", "")) not in ("3", "4")}
     src.seek(start)
     left = 0
     for line in src:
@@ -522,10 +524,6 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
                 with z.open(name) as raw, open(path, "wb") as dst:
                     rows, kept = filter_stops(io.BufferedReader(raw, 1 << 20), dst, stops)
                 print(f"    {name}: {kept} of {rows} rows are of stops with trips")
-            elif name == "transfers.txt" and trip_transfers == "drop" and not unrollable and stops is None:
-                with z.open(name) as raw, open(path, "wb") as dst:
-                    left = filter_trip_transfers(raw, dst)
-                print(f"    {left} transfers between two trips left out: MOTIS would take them for all trips")
             elif name == "transfers.txt" and unrollable:
                 with z.open(name) as raw, open(path, "wb") as dst:
                     left = filter_seated(io.BufferedReader(raw, 1 << 20), dst, unrollable)
@@ -536,6 +534,12 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
             else:
                 with z.open(name) as src, open(path, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1 << 20)
+            if name == "transfers.txt" and trip_transfers == "drop":
+                os.rename(path, path + ".all")
+                with open(path + ".all", "rb") as src, open(path, "wb") as dst:
+                    left = filter_trip_transfers(src, dst)
+                os.remove(path + ".all")
+                print(f"    {left} transfers between two trips left out: MOTIS would take them for all trips")
     with open(__file__, "rb") as me:
         salt = zlib.crc32(me.read() + f"{first_day} {days} {drop_agencies} {only_agencies} {rail_class} {rail_name} {trip_transfers}".encode()) % 100_000
     t = os.stat(feed).st_mtime_ns + salt * 1_000_000_000
