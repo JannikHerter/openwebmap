@@ -794,6 +794,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
 | `0008-pmtiles-load-each-tile-once` | a map tile is downloaded, unpacked and prepared once instead of twice, and its download stops when the tile isn't needed any more (maplibre/maplibre-native#5192, with the tile loader's cache and network steps kept apart) |
 | `0009-pmtiles-share-directory-requests` | tiles that need the same directory of an archive wait for one download instead of starting one each |
+| `0010-fills-skip-invisible-layers` | dragging the zoomed-out map is smoother: areas that fade in further down aren't drawn while they are still transparent (as in MapLibre GL JS). They can still be queried, which finds a building's floors (`owm-indoor-hit`) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
@@ -810,6 +811,8 @@ With `0008` and `0009`, opening the map over Cologne, panning and zooming (empty
 of 5 and 93 requests instead of 119 on a 20 Mbit/s connection, and the tile workers 2.0 s of CPU time instead of
 5.6 s (Galaxy A52s, medians of three). Lower zoom levels are no longer downloaded just in case: zooming out over a slow
 connection (3 Mbit/s, 300 ms) shows less of the map in the first seconds, but all of it after 6 instead of 12.
+With `0010`, dragging the map over southern Germany on the same phone went from 111 to 120 frames per second at
+zoom 5 (the screen's maximum), from 91 to 97 at zoom 7 and from 95 to 109 at zoom 9.
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
