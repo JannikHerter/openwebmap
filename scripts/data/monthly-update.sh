@@ -65,7 +65,7 @@ ua=""
 [[ -n ${WIKI_USER_AGENT:-} ]] && ua="WIKI_USER_AGENT=$(printf '%q' "$WIKI_USER_AGENT")"
 # As with the tiles and search jobs, the serve host's checkout can predate
 # the expansion. Send only these files and leave its checkout untouched.
-files=(build-offline.sh offline-regions.tsv offline-virtual.py offline-wiki-texts.py pack-routing.py)
+files=(build-offline.sh offline-regions.tsv offline-virtual.py offline-wiki-texts.py pack-routing.py regions.sh)
 sums="$(cd "$ROOT/scripts/data" && sha256sum "${files[@]}")"
 script="$(cat <<EOF
 set -e

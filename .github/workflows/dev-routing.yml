@@ -27,11 +27,10 @@ jobs:
           persist-credentials: false
       - name: Build a single-country graph in the disposable checkout
         run: |
-          # Keep the declaration itself so the extract, input filename, ISO code
+          # regions.sh's row of the country: the extract, input filename, ISO code
           # and boundary relation all describe the same single-country build.
           region=scripts/data/regions.sh
-          awk -v target="europe/$COUNTRY" '$1 != "country" || $4 == target' "$region" > "$region.one"
-          mv "$region.one" "$region"
+          export OWM_COUNTRIES="$(awk -v name="$COUNTRY" 'NF == 5 && $3 == name { print $1; exit }' "$region")"
           source "$region"
           [[ ${#GEOFABRIK_EXTRACTS[@]} == 1 && ${GEOFABRIK_EXTRACTS[0]} == "europe/$COUNTRY" ]]
           [[ ${#COUNTRY_CODES[@]} == 1 && ${#COUNTRY_RELATIONS[@]} == 1 ]]

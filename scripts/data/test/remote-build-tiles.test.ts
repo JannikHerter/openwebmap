@@ -26,10 +26,12 @@ import { NODE_BUNDLES_ONCE } from "./bundle-once.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
 /** The region's box, as regions.sh has it. */
-const TILES_BBOX = /^TILES_BBOX="([^"]+)"/m.exec(
-  readFileSync(join(SCRIPTS, "regions.sh"), "utf8"),
-)?.[1];
-const bounds = TILES_BBOX?.split(",").map(Number) ?? [];
+const TILES_BBOX = execFileSync(
+  "bash",
+  ["-ec", 'source "$1"; echo "$TILES_BBOX"', "bash", join(SCRIPTS, "regions.sh")],
+  { encoding: "utf8" },
+).trim();
+const bounds = TILES_BBOX.split(",").map(Number);
 
 // A PMTiles v3 WebP header and enough payload to test truncation.
 function archive(payload: string, area = bounds, max = 12) {

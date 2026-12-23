@@ -203,7 +203,16 @@ cut_search() { # id build bbox
   mv "$OUT/$1.$2.search.sqlite.part" "$OUT/$1.$2.search.sqlite"
 }
 
-regions=$(grep -v '^#' "$scripts/offline-regions.tsv" | grep -v '^$')
+# the regions of the countries we serve (regions.sh): id, name, box, and the countries whose
+# whole land it is, if any
+regions=$(
+  # shellcheck source=regions.sh
+  source "$scripts/regions.sh"
+  awk -F'\t' -v served=" ${COUNTRY_CODES[*]} " '
+    /^#/ || !NF { next }
+    { n = split($4, codes, ","); for (i = 1; i <= n; i++) if (index(served, " " codes[i] " ")) {
+        print $1 "\t" $2 "\t" $3 "\t" $5; next } }' "$scripts/offline-regions.tsv"
+)
 if [[ -n ${REGION:-} ]]; then
   # one entry per region: a second one of an id would be built and listed twice
   if awk -F'\t' -v id="${REGION%%$'\t'*}" '$1 == id { found = 1 } END { exit !found }' <<<"$regions"; then
@@ -298,7 +307,7 @@ fi
 export ROUTING_SRC MAP_SRC POIS_SRC
 
 completed=()
-while IFS=$'\t' read -r id name bbox; do
+while IFS=$'\t' read -r id name bbox country; do
   [[ -z $id ]] && continue
   if (($# > 0)) && [[ ! " $* " == *" $id "* ]]; then continue; fi
   [[ $id =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]] || { echo "not a region id: $id" >&2; exit 1; }
@@ -331,11 +340,12 @@ while IFS=$'\t' read -r id name bbox; do
   fi
   # what this build was cut with, beside it: the list takes the box from here, never from a
   # line of offline-regions.tsv edited since
-  python3 - "$name" "$bbox" "$with_pois" "$OUT/$id.$build.json" <<'PY'
+  python3 - "$name" "$bbox" "$with_pois" "$country" "$OUT/$id.$build.json" <<'PY'
 import json, sys
-_, name, box, pois, path = sys.argv
+_, name, box, pois, country, path = sys.argv
 with open(path, "w", encoding="utf-8") as f:
-    json.dump({"name": name, "bbox": list(map(float, box.split(","))), "pois": pois == "1"}, f, ensure_ascii=False)
+    json.dump({"name": name, "bbox": list(map(float, box.split(","))), "pois": pois == "1",
+               **({"country": country} if country else {})}, f, ensure_ascii=False)
 PY
   if [[ $OFFLINE_FILES != 0 ]]; then
     mv "$files.pmtiles.part" "$files.pmtiles"
@@ -352,10 +362,10 @@ check_search_source
 # OFFLINE_FILES=1 nothing needs them)
 keep_sources=("$ROUTING_SRC" "$MAP_SRC" ${POIS_SRC:+"$POIS_SRC"})
 [[ $OFFLINE_FILES == 0 ]] || keep_sources=()
-python3 -I - "$scripts/offline-virtual.py" "$OUT" "$scripts/offline-regions.tsv" "${REGION:-}" "${completed[*]}" "${keep_sources[@]}" <<'PY'
+python3 -I - "$scripts/offline-virtual.py" "$OUT" "$regions" "${completed[*]}" "${keep_sources[@]}" <<'PY'
 import glob, json, os, re, runpy, sys
 fmt = runpy.run_path(sys.argv[1])["search_format"]
-out, definitions, extra, completed, *sources_now = sys.argv[2:]
+out, definitions, completed, *sources_now = sys.argv[2:]
 current = dict(pair.split(".", 1) for pair in completed.split())
 def fsize(path):
     # a file, or its recipe (offline-virtual.py: the size is in its first line)
@@ -365,9 +375,7 @@ def fsize(path):
         with open(path + ".virtual", "rb") as f:
             return json.loads(f.readline())["size"]
     return None
-lines = [l for l in open(definitions, encoding="utf-8").read().splitlines() if l and not l.startswith("#")]
-if extra:
-    lines.append(extra)
+lines = definitions.splitlines()
 # a region built with REGION=… on an earlier run stays in the list as long as its files do
 try:
     before = json.load(open(f"{out}/regions.json", encoding="utf-8"))["regions"]
@@ -380,7 +388,7 @@ said = {(r["id"], r["built"]): r for r in before}
 lines += ["\t".join([r["id"], r["name"], ",".join(str(v) for v in r["bbox"])]) for r in before if r["id"] not in named]
 regions, keep, gone = [], {"regions.json"}, []
 for line in lines:
-    rid, name, bbox = line.split("\t")
+    rid, name, bbox = line.split("\t")[:3]
     # Check the exact output from this run. A clock adjustment or a second
     # build in the same second can put a stale build last in filename order.
     builds = [current[rid]] if rid in current else sorted(
@@ -395,7 +403,7 @@ for line in lines:
     def cut_with(build):
         try:
             meta = json.load(open(f"{out}/{rid}.{build}.json", encoding="utf-8"))
-            return {"name": meta["name"], "bbox": meta["bbox"], "pois": meta.get("pois")}
+            return {"name": meta["name"], "bbox": meta["bbox"], "pois": meta.get("pois"), "country": meta.get("country")}
         except (OSError, ValueError, KeyError):
             return said.get((rid, build))
     known = [(b, cut_with(b)) for b in builds]
@@ -418,6 +426,8 @@ for line in lines:
         "routingBytes": fsize(rt),
         "built": build,
     }
+    if meta.get("country"):
+        entry["country"] = meta["country"]
     # its extra POIs (a build from before them, or of a server without them, has none)
     poi_bytes = fsize(po)
     if poi_bytes is not None:
