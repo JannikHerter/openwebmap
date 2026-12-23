@@ -88,7 +88,7 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
-  it("gives the region today's four feeds and Czechia's three", () => {
+  it("gives the region today's four feeds, Czechia's three and Slovenia's", () => {
     const sh = execFileSync(
       "bash",
       [
@@ -102,7 +102,7 @@ describe("transit-feeds.jsonl", () => {
     // (France's 376 files and their realtime apart)
     const ids = sh.trim().split("\n");
     expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual(
-      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 23"),
+      "de nl lu ch cz-brno cz-pid cz-pmdp si-nap de nl nl nl".split(" ").concat("prepare 23"),
     );
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

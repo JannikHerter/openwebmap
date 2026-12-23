@@ -41,5 +41,9 @@ class TransitCoverageTest {
         val paris = LngLat(2.3522, 48.8566)
         assertEquals(null, outsideTransitCoverage(listOf(paris)))
         assertEquals("fr", partialTransitCoverage(listOf(paris)))
+        assertEquals("sk", partialTransitCoverage(listOf(LngLat(21.2611, 48.7164)))) // Košice
+        val vilnius = LngLat(25.2797, 54.6872)
+        assertEquals(null, outsideTransitCoverage(listOf(vilnius)))
+        assertEquals(null, partialTransitCoverage(listOf(vilnius)))
     }
 }
