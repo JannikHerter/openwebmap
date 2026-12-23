@@ -394,6 +394,21 @@ downloaded daily, and the import's report calls for a look when most of its trip
   file counts: its line in the list leaves out the other copy (`replaces_lines`).
   Trains across the border are also in two files, see [DELFI](#delfi-de).
 
+**What France costs the searches of today's countries** (240 searches, 60 of them near the French border, days
+from 27 December to 5 January; two servers on one GitHub runner asked in turns, each with 2 GB and 3 processors; 2026-12-24).
+"Faster search" is the MOTIS build with the changes for all of Europe. Compare within a row only, each ran on another runner:
+
+| | Processor time, city / mid / long / near | Long trips, slowest 20th | Four clients, median / slowest 20th | Over 3 s, four clients | Memory, peak |
+|---|---|---|---|---|---|
+| Today's MOTIS, without → with France | ×1.29 / 1.21 / 1.19 / 1.21 | 2.6 → 3.2 s | 1.0 / 3.9 → 1.2 / 4.9 s | 33 → 44 | 1,031 → 1,346 MiB |
+| The faster search, without → with France | ×1.19 / 1.12 / 1.13 / 1.09 | 3.0 → 3.2 s | 0.5 / 3.2 → 0.6 / 3.9 s | 20 → 23 | 402 → 503 MiB |
+| **Today's MOTIS without France → the faster search with it** | ×0.57 / 0.45 / 0.70 / 0.49 | 2.5 → 2.5 s | 0.9 / 3.7 → 0.4 / 2.8 s | 26 → 10 | 1,028 → 497 MiB |
+
+So France comes with the faster search or after it, not before. The slowest single search of the last row took
+longer with four clients (6.0 → 7.6 s). The answers: 200 the same, 32 with a better or an additional trip, 6 with another name
+for a stop, and 2 where a trip starts or arrives one minute differently, because the French file has a stop a bit
+further away. No errors, never out of memory. Not measured yet: with the French realtime addresses.
+
 ### Occupancy forecasts at departure
 
 The daily timetable import with `ch` downloads SBB's [occupancy forecast](https://opentransportdata.swiss/en/cookbook/realtime-prediction-cookbook/belegungsprognose/)
