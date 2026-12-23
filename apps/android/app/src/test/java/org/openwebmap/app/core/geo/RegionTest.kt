@@ -52,7 +52,7 @@ class RegionTest {
         assertNull(outsideRegion(listOf(berlin, lisbon), more))
         assertEquals(OutsideRegion("pl"), outsideRegion(listOf(berlin, warsaw), more))
         assertNull(outsideRegion(listOf(berlin, warsaw, lisbon), europe))
-        for (broken in listOf("", "<html>", "{}", regionJson("").replace("\"de\"", "\"DE\""), regionJson("").replace("55.1", "5.1"))) {
+        for (broken in listOf("", "<html>", "{}", regionJson("lu").replace("\"lu\"", "\"LU\""), regionJson("lu").replace("50.2", "5.2"))) {
             assertNull(broken, parseRegion(broken))
         }
     }

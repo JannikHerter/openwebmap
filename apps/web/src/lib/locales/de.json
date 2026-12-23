@@ -987,6 +987,7 @@
   "transferMin": "Umstieg: {min} min",
   "timetableData": "Fahrplandaten:",
   "timetablePublishers": "alle Herausgeber und Lizenzen",
+  "realtimeData": "Verspätungen und Meldungen:",
   "transitNoStops": "ÖPNV-Verbindungen gehen vom Start zum Ziel; Zwischenstopps werden ausgelassen.",
   "earlierConnections": "Frühere Verbindungen",
   "laterConnections": "Spätere Verbindungen",

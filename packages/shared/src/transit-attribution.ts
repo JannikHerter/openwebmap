@@ -1,4 +1,4 @@
-import { TIMETABLE_PUBLISHERS } from "./transit-credits.ts";
+import { REALTIME_PUBLISHERS, TIMETABLE_PUBLISHERS } from "./transit-credits.ts";
 
 export interface Credit {
   name: string;
@@ -14,6 +14,8 @@ export interface Credit {
  */
 export interface TransitCredits {
   timetables: Credit[];
+  /** Their delays and alerts (GTFS-RT), whose licence can be another one (DELFI's alerts: CC BY-SA). */
+  realtime: Credit[];
   /** Shared bikes and scooters (GBFS), named when a connection uses one. */
   sharing: Credit[];
   /** The server's page that names all publishers (apps/transit/src/credits.ts). */
@@ -22,6 +24,7 @@ export interface TransitCredits {
 
 export const TRANSIT_CREDITS: TransitCredits = {
   timetables: TIMETABLE_PUBLISHERS,
+  realtime: REALTIME_PUBLISHERS,
   sharing: [
     { name: "MobiData BW", licence: "DL-DE-BY-2.0", url: "https://mobidata-bw.de" },
     { name: "nextbike", licence: "CC0", url: "https://www.nextbike.de" },
@@ -52,6 +55,8 @@ export function parseTransitCredits(value: unknown): TransitCredits | undefined 
   const sharing = named(sent.sharing);
   const credits: TransitCredits = {
     timetables: named(sent.timetables),
+    // (a server from before this list relays the same feeds)
+    realtime: sent.realtime === undefined ? TRANSIT_CREDITS.realtime : named(sent.realtime),
     sharing: sharing.length ? sharing : TRANSIT_CREDITS.sharing,
   };
   // a path on the server, not an address elsewhere
