@@ -72,6 +72,7 @@ const SOURCE_NAMES: Record<string, string> = {
   eismoinfo: "Via Lietuva (eismoinfo.lt)",
   "eismoinfo-flow": "Via Lietuva (eismoinfo.lt)",
   vegagerdin: "Vegagerðin",
+  a22: "Autostrada del Brennero (A22)",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };

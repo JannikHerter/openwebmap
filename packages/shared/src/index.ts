@@ -42,7 +42,8 @@ export type SourceId =
   | "digitraffic-tms"
   | "eismoinfo"
   | "eismoinfo-flow"
-  | "vegagerdin";
+  | "vegagerdin"
+  | "a22";
 
 export type TrafficEventKind =
   | "closure"

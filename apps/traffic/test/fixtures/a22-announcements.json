@@ -1,0 +1,392 @@
+{
+  "Items": [
+    {
+      "Id": "urn:announcements:a22:e6a65a39-7141-56a0-94e1-1b020f989f1f",
+      "StartTime": "2026-12-23T14:15:00Z",
+      "EndTime": "2026-12-23T18:40:00.369Z",
+      "LastChange": "2026-12-23T18:40:00.5548691+00:00",
+      "FirstImport": "2026-12-23T14:20:00.526106+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Situazione Attuale - A22, km 311.0-313.1, Sud",
+          "BaseText": "delle 15:15 - code  per traffico intenso  tra Carpi e allacciamento A1  carreggiata sud di 2 km"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "0633624751550",
+          "MetroFine": "313.1",
+          "Iddirezione": "Sud",
+          "MetroInizio": "311.0"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "LINESTRING (10.8498 44.6861, 10.8498 44.6857, 10.8476 44.6768, 10.8431 44.6689)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:f98367cf-9de0-5074-bf71-107cc569d461",
+      "StartTime": "2026-12-20T11:37:59Z",
+      "EndTime": "2026-12-20T12:50:00.341Z",
+      "LastChange": "2026-12-20T12:50:00.4342439+00:00",
+      "FirstImport": "2026-12-20T11:50:00.5162928+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Situazione Attuale - A22, km 15.9-0.0, Nord",
+          "BaseText": "delle 12:38 - code  per traffico intenso  tra Vipiteno e Brennero  carreggiata nord di 2 km"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "0633295751134",
+          "MetroFine": "0.0",
+          "Iddirezione": "Nord",
+          "MetroInizio": "15.9"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "LINESTRING (11.5081 47.0049, 11.4805 46.9755, 11.4516 46.9461, 11.4336 46.9139, 11.4352 46.8850)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:5707a3d9-c184-5402-b15b-16fe6d8b04de",
+      "StartTime": "2026-12-16T15:02:00Z",
+      "EndTime": "2026-12-16T17:30:00.331Z",
+      "LastChange": "2026-12-16T17:30:00.5232455+00:00",
+      "FirstImport": "2026-12-16T15:10:00.4850903+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Situazione Attuale - A22, km 77.5-72.0, Nord",
+          "BaseText": "delle 16:02 - coda di mezzi pesanti  per lavori in corso  tra Bolzano Nord e Chiusa/Valgardena  carreggiata nord"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "0632303750636",
+          "MetroFine": "72.0",
+          "Iddirezione": "Nord",
+          "MetroInizio": "77.5"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "LINESTRING (11.4667 46.5091, 11.4563 46.5031, 11.4356 46.4928, 11.4128 46.4938, 11.4072 46.4938)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:05920615-ae62-591b-9e7d-cf34de709c98",
+      "StartTime": "2026-11-04T22:30:00Z",
+      "EndTime": "2026-11-05T04:00:00Z",
+      "LastChange": "2026-11-05T03:30:00.6725833+00:00",
+      "FirstImport": "2026-11-04T05:20:00.5112843+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Cantiere Stradale - A22, km 179.1-166.7, Nord",
+          "BaseText": "Dalle ore 23:31 del 04/11/2026 alle ore 05:00 del 05/11/2026  chiusura tratto stradale    tra Ala/Avio e Rovereto Sud  carreggiata nord"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "1627475743370",
+          "MetroFine": "166.7",
+          "Iddirezione": "Nord",
+          "MetroInizio": "179.1"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "LINESTRING (11.0011 45.8446, 11.0040 45.8238, 11.0197 45.7994, 11.0120 45.7737, 10.9896 45.7524, 10.9800 45.7461)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:1d2bedd0-5c35-5b7f-bcda-ffb486562810",
+      "StartTime": "2026-05-04T19:59:59Z",
+      "EndTime": "2026-05-05T03:40:00.416Z",
+      "LastChange": "2026-05-05T03:40:00.6742188+00:00",
+      "FirstImport": "2026-05-04T07:30:00.9946335+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Situazione Attuale - A22, km 131.4-142.0, Entrambe le direzioni",
+          "BaseText": "Dalle ore 22:00 del 04/05/2026 alle ore 06:00 del 05/05/2026 chiusura tratto stradale per lavori di pavimentazione tra Trento Nord e Trento Sud in entrambe le carreggiate"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "0600479708065",
+          "MetroFine": "142.0",
+          "Iddirezione": "Entrambe",
+          "MetroInizio": "131.4"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "LINESTRING (11.0854 46.1203, 11.0947 46.0977, 11.1072 46.0728, 11.1118 46.0465, 11.1215 46.0305)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:d330fe4d-3e67-56a1-9220-4aaa8da231e8",
+      "StartTime": "2026-04-23T19:59:59Z",
+      "EndTime": "2026-04-24T02:10:00.409Z",
+      "LastChange": "2026-04-24T02:10:00.7900784+00:00",
+      "FirstImport": "2026-04-23T09:30:00.7139419+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Situazione Attuale - A22, km 77.5-85.3, Sud",
+          "BaseText": "Dalle ore 22:00 alle ore 05:00 dal 23/04/2026 al 24/04/2026 chiusura tratto stradale  tra Bolzano Nord e Bolzano Sud carreggiata sud"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "0598357705504",
+          "MetroFine": "85.3",
+          "Iddirezione": "Sud",
+          "MetroInizio": "77.5"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "LINESTRING (11.4072 46.4938, 11.3874 46.4930, 11.3619 46.4913, 11.3369 46.4872, 11.3174 46.4762, 11.3156 46.4742)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:4e29b191-d021-52d9-9990-c9035d76156f",
+      "StartTime": "2026-12-17T19:59:59Z",
+      "EndTime": "2026-12-18T04:59:59Z",
+      "LastChange": "2026-12-18T01:30:00.5022866+00:00",
+      "FirstImport": "2026-12-17T12:50:01.418855+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Cantiere Stradale - A22, km 38.0-38.0, Sud",
+          "BaseText": "Dalle ore 21:00 del 17/12/2026 alle ore 06:00 del 18/12/2026  chiusura svincolo in entrata  della stazione autostradale di Bressanone   carreggiata sud"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "1632695750329",
+          "MetroFine": "38.0",
+          "Iddirezione": "Sud",
+          "MetroInizio": "38.0"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "POINT (11.6382 46.7639)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:acbda5d2-0af8-5c63-8d6a-92d4a4dbd4cb",
+      "StartTime": "2026-12-08T08:28:59Z",
+      "EndTime": "2026-12-08T21:40:00.365Z",
+      "LastChange": "2026-12-08T21:40:00.6168387+00:00",
+      "FirstImport": "2026-12-08T08:40:00.6072315+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Situazione Attuale - A22, km 157.9-206.7, Sud",
+          "BaseText": "delle 09:29 - traffico rallentato  per traffico intenso  tra Rovereto Nord e Affi  carreggiata sud"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "0632004749408",
+          "MetroFine": "206.7",
+          "Iddirezione": "Sud",
+          "MetroInizio": "157.9"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "LINESTRING (11.0390 45.9163, 11.0040 45.8238, 10.9581 45.7379, 10.8837 45.6462, 10.8008 45.5605, 10.7898 45.5487)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:1bf9b9e0-9ca7-5d0f-a6ed-d456cfe29ba8",
+      "StartTime": "2026-12-21T20:21:59Z",
+      "EndTime": "2026-12-21T21:10:00.457Z",
+      "LastChange": "2026-12-21T21:10:00.5961596+00:00",
+      "FirstImport": "2026-12-21T20:30:00.6820261+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Cantiere Stradale - A22, km 0.0-15.9, Entrambe le direzioni",
+          "BaseText": "delle 21:22 - neve  tra Brennero e Vipiteno"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "1633445751314",
+          "MetroFine": "15.9",
+          "Iddirezione": "Entrambe",
+          "MetroInizio": "0.0"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "LINESTRING (11.5081 47.0049, 11.4805 46.9755, 11.4516 46.9461, 11.4336 46.9139, 11.4352 46.8850)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:8785af55-af9b-59d3-b662-c2bc46df4e50",
+      "StartTime": "2026-12-09T19:59:00Z",
+      "EndTime": "2026-12-10T04:59:59Z",
+      "LastChange": "2026-12-10T04:30:00.6628356+00:00",
+      "FirstImport": "2026-12-09T20:10:00.6164455+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Cantiere Stradale - A22, km 63.4-62.9, Nord",
+          "BaseText": "Dalle ore 20:59 del 09/12/2026 alle ore 06:00 del 10/12/2026  scambio di carreggiata    dal km 63.38 al km 62.942 tra Bolzano Nord e Chiusa/Valgardena  carreggiata nord"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "1631190748354",
+          "MetroFine": "62.9",
+          "Iddirezione": "Nord",
+          "MetroInizio": "63.4"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "LINESTRING (11.5235 46.5763, 11.5234 46.5751, 11.5222 46.5720)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:bca3c5c8-9b9b-5d87-8dd4-b1da769058c8",
+      "StartTime": "2026-12-01T02:28:00Z",
+      "EndTime": "2026-12-01T05:20:00.365Z",
+      "LastChange": "2026-12-01T05:20:00.5677304+00:00",
+      "FirstImport": "2026-12-01T02:40:00.4081774+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Situazione Attuale - A22, km 145.0-145.0, Nord",
+          "BaseText": "delle 03:28 - traffico bloccato  per incidente  al km 139 tra Trento Sud e Trento Nord  carreggiata nord"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "0631139748291",
+          "MetroFine": "145.0",
+          "Iddirezione": "Nord",
+          "MetroInizio": "145.0"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "POINT (11.1209 46.0036)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:f808fec8-59c9-52c6-8cee-1ed346023567",
+      "StartTime": "2026-12-19T11:51:00Z",
+      "LastChange": "2026-12-19T12:10:00.5243977+00:00",
+      "FirstImport": "2026-12-19T12:10:00.5243977+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Cantiere Stradale - A22, km 128.9-128.9, Nord",
+          "BaseText": "Dalle ore 12:51 del 19/12/2026 - area di servizio Paganella Est non eroga metano carreggiata nord"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "1633223751029",
+          "MetroFine": "128.9",
+          "Iddirezione": "Nord",
+          "MetroInizio": "128.9"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "POINT (11.0870 46.1420)"
+        }
+      }
+    },
+    {
+      "Id": "urn:announcements:a22:2e38a4b0-9885-5b3f-af61-a6e0939ebc1f",
+      "StartTime": "2024-11-21T16:32:59Z",
+      "LastChange": "2026-10-08T09:20:00.8651102+00:00",
+      "FirstImport": "2026-04-02T07:40:00.5504865+00:00",
+      "LicenseInfo": {
+        "License": "CC0",
+        "ClosedData": false
+      },
+      "Detail": {
+        "it": {
+          "Title": "Cantiere Stradale - A22, km 0.0-15.9, Entrambe le direzioni",
+          "BaseText": "Colonnine SOS fuori servizio  tra Brennero e Vipiteno  in entrambe le carreggiate"
+        }
+      },
+      "Mapping": {
+        "ProviderA22Open": {
+          "Id": "1542687636638",
+          "MetroFine": "15.9",
+          "Iddirezione": "Entrambe",
+          "MetroInizio": "0.0"
+        }
+      },
+      "Geo": {
+        "position": {
+          "Geometry": "LINESTRING (11.5081 47.0049, 11.4805 46.9755, 11.4516 46.9461, 11.4336 46.9139, 11.4352 46.8850)"
+        }
+      }
+    }
+  ]
+}

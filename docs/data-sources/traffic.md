@@ -615,6 +615,40 @@ Rules (`src/sources/vegagerdin.ts`):
 - Of the other states only extremely slippery and heavy going are shown. In winter two of three
   stretches are slippery somewhere.
 
+### A22, the Brenner motorway (IT) — `a22`
+
+| | |
+|---|---|
+| Publisher | Autostrada del Brennero SpA, through the [Open Data Hub](https://opendatahub.com/) of South Tyrol (NOI Techpark) |
+| Endpoint | `https://tourism.api.opendatahub.com/v1/Announcement?source=a22&begin=<now>`, JSON, no registration (without one: 10 requests a second). `begin` leaves out what has ended and keeps what is announced |
+| Content | Queues with their length, closed sections and ramps, works, slow traffic, snow and fog on the 313 km from the Brenner to Modena: 2,158 reports from March to December 2026 (none from June), some of them twice |
+| Locations | A line or a point, with the kilometres of its ends and the carriageway (`Nord`, `Sud`, `Entrambe`) |
+| Refresh | The hub reads the operator's reports every 10 min; we poll every 5 min (3 KB gzipped) |
+| Licence | CC0, in the `LicenseInfo` of every record: "The data is in the public domain and can be freely reused without restrictions." ([licensing](https://docs.opendatahub.com/licensing), read 2026-12-23) |
+
+Rules (`src/sources/a22.ts`), from those 2,158 reports:
+- What a report says is only in its Italian text, from a small fixed vocabulary.
+- **The line runs southwards whatever the carriageway** (kilometre 0 is the Brenner), so its ends are
+  swapped for `Nord`. It has a point per kilometre (median 4 m from the motorway, 97 % within 49 m); they
+  keep the trace off the state road beside it ([stretches](#stretches-given-by-their-two-ends)).
+- "Coda di 2 km" often fills only a part of the section it is reported for (2 of 15.9 km, 100 of 586
+  queues): the section gets the average speed of 20 km/h in the queue and 110 on the rest.
+- Half of the queues end within 2 h and 95 % within 8. Two stood for weeks, so one counts for 6 h after
+  its last change.
+- `chiusura tratto stradale` closes the section for a night: the 85 reports (52 different closures) have a planned
+  end, at most 9 h after the start, and were usually announced hours before. One without a start or an end, for
+  more than a day, for certain hours (`fascia oraria`) or for lorries (`mezzi`, `autocarri`, tonnes …) is only shown.
+- Shown, not applied: closed ramps (the report doesn't say where on the interchange), lorry queues, slow
+  traffic (sections of 10 to 130 km), works (one carriageway led over the other), weather, `uscita
+  obbligatoria`.
+- Closed toilets, empty petrol pumps and speed cameras are left out.
+
+Measured with 1,682 reports on a graph of north-eastern Italy (2026-12-23), counted per direction: 68 of 83
+closures and 541 of 580 queues are placed. 11 and 23 of the rest lie in Lombardy, which that graph doesn't
+have. The 358 different stretches take 887 edges: all motorway, none for both directions. Replayed one at a
+time through the service, 14 closures (12 different stretches) sent a trip from before them to after them off
+the motorway and back (8 to 38 min and at most 8 km longer), and the other direction stayed open.
+
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
 The Landesmeldestellen of the police write the traffic reports radio stations read out
@@ -715,6 +749,12 @@ missing one, so a stretch that fails one check isn't placed:
   either it is at most 1.6 times the straight line, or 4 times on a two-way road that carries
   the number all along (hairpins up a pass);
 - at most 40 km.
+
+Some feeds also have points in between (`via`, the A22's). The trace then runs through them, and what it
+drives at either end without the road's number is cut off: an end at an interchange lies on a ramp as
+often as on the road (without this 19 of the A22's 83 closures were placed, with it 68). Each of these points
+has to lie within 40 m of what is left, and the ends within 50 m of the trace. An end edge counts from 300 m
+on (or half of it) instead of 60, so that a closure up to an interchange leaves the ramp behind it open.
 
 Of the road found, only the edges that carry the number are taken, so a closure can't close a road
 it crosses. An edge at either end that the stretch barely touches (less than half of it and less
@@ -840,6 +880,7 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | ES (Catalonia, Basque Country) | Servei Català de Trànsit, Trafikoa | Their own reports: not in the DGT's feed | Not looked at |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ live (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
+| FR | DiaLog (traffic orders of towns and départements, transport.data.gouv.fr) | ~7,000 orders, DATEX II 3 | Licence Ouverte, but **not used: an order in force doesn't mean a closed road** (checked 2026-12-23). End dates are placeholders (a pass "closed" until 25 December had opened on 12 June; the order that lifts it is another one), hours the export can't read are dropped (5 of 13 night closures looked up in the orders themselves were published as round the clock). What passes stricter rules is 5 to 31 closures in all of France. Worth another look when orders get lifted in the feed |
 | FR | Bordeaux, Rennes, Strasbourg | Traffic states of city streets, in Rennes with km/h | ✅ live (`bordeaux-flow`, `rennes-flow`, `strasbourg-flow`) |
 | FR | Lyon `pvotrafic` | Traffic state of the main streets, every minute | Account (401 without, 2026-12-23) |
 | FR | Info route of Loire-Atlantique, works in Sarthe, closed roads in Mayenne | 19, 3 and 11 reports | Licence Ouverte; points only, or too few to be worth a source (2026-12-23) |
@@ -848,7 +889,13 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ written, needs Lithuania in the region (`eismoinfo`, `eismoinfo-flow`) |
 | IS | Vegagerðin | Road conditions, incidents | ✅ written, needs Iceland in the region (`vegagerdin`) |
 | AT | ASFINAG | DATEX II, traffic message RSS | Registration |
+| IT | Autostrada del Brennero | Queues, closures, works on the A22 | ✅ written, needs Italy in the region (`a22`) |
+| IT | Open Data Hub: A22 level of service (`lds_leggeri_desc`, 90 sections, every 5 min) | Free, slow or queued | CC0, but **noise**: "slow" in 35 % of the readings at 3 in the morning and 10 % at noon, and free flow in 19 of 25 during a reported queue (5 days, 2026-12-23). The speeds behind it aren't open |
+| IT | Open Data Hub: Province of South Tyrol (`PROVINCE_BZ`) | Closures and works on state and provincial roads | CC0; points only, the closure only in the text, many about cycle paths: display at best |
 | UK | National Highways (NTIS), NAP TDT | DATEX II | Registration |
+| UK (Wales) | Traffic Wales RSS (`traffic.wales`) | Incidents and roadworks, one point each | No registration, OGL, credit asked; 1 incident and 1 roadwork on 2026-12-23: display at best |
+| UK (Northern Ireland) | TrafficwatchNI RSS (`rss.trafficwatchni.com`) | 1,610 roadworks, incidents as text (2026-12-23) | No registration, OGL; **no coordinates**, not usable |
+| SK, RO | National access points | — | No open live feed found (2026-12-23). The EU's monitoring page has Slovakia's with "no operations running" |
 | US | 511 APIs, WZDx feed registry, NYC DOT speeds | Work zones, incidents, speeds | Mostly API key |
 
 The best index of open feeds: <https://github.com/graphhopper/open-traffic-collection>.
