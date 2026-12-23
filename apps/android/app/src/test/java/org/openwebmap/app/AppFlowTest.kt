@@ -1927,14 +1927,18 @@ open class AppFlowTest : AppTest() {
             // "navigate to Bahnhof" from an assistant (google.navigation:q=Bahnhof)
             vm.onIncoming(checkNotNull(parseNavigationUri("google.navigation:q=Bahnhof")))
         }
-        // the best match is looked for (limit 1) beside the typed search
-        compose.waitUntil(10_000) { fakeHttp().searchAsked.any { it["limit"] == "1" } }
+        // Wait for both searches. The airport lookup also asks for one result and can arrive first.
+        val searches = fakeHttp().searchAsked
+        compose.waitUntil(10_000) {
+            vm.ui.value.searchLoad == org.openwebmap.app.ui.Load.DONE &&
+                searches.any { it["limit"] == "1" && "osm_tag" !in it }
+        }
         // around the phone (in Cologne), never the sharer: the server isn't told where they are
-        for (asked in fakeHttp().searchAsked.filter { it.containsKey("lat") }) {
+        assertTrue(searches.any { it["limit"] == "1" && "lat" in it })
+        for (asked in searches.filter { "lat" in it || "lon" in it }) {
             assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), 1e-3)
             assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), 1e-3)
         }
-        assertTrue(fakeHttp().searchAsked.any { it["limit"] == "1" && it.containsKey("lat") })
     }
 
     @Test

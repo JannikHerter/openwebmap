@@ -5,6 +5,7 @@ import type {
   AirStationsResponse,
   ImagerySourcesResponse,
   StreetPictureResponse,
+  StreetViewpointsResponse,
 } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
@@ -44,6 +45,7 @@ import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
 import { allowedSource, type ImageCache, UpstreamBusy, verify } from "./proxy.ts";
 import { RADAR_FOREIGN_SOURCES, type RadarService } from "./radar.ts";
+import { REGION } from "./region.ts";
 import {
   type ReviewMirror,
   type ReviewQuery,
@@ -238,6 +240,7 @@ export function createApp(
     "/v1/reviews",
     "/v1/reviews/summary",
     "/v1/street",
+    "/v1/street/viewpoints",
     "/v1/street/:collection/:id",
     "/v1/parking",
     "/v1/forecast",
@@ -833,6 +836,29 @@ export function createApp(
       "content-type": "application/vnd.mapbox-vector-tile",
       "cache-control": "public, max-age=21600",
     });
+  });
+
+  /** Individual photos near the centre of the street layer, including isolated panoramas. */
+  app.get("/v1/street/viewpoints", async (c) => {
+    const lat = num(c.req.query("lat"));
+    const lon = num(c.req.query("lon"));
+    if (
+      lat === undefined ||
+      lon === undefined ||
+      lat < REGION.south ||
+      lat > REGION.north ||
+      lon < REGION.west ||
+      lon > REGION.east
+    )
+      return c.json({ error: "map centre outside the region" }, 400);
+    try {
+      const pictures = await street.viewpoints(lon, lat, c.req.query("close") === "1");
+      c.header("cache-control", "public, max-age=60");
+      return c.json({ pictures } satisfies StreetViewpointsResponse);
+    } catch (err) {
+      logUpstream("street viewpoints", err);
+      return c.json({ error: "street pictures unavailable" }, 502);
+    }
   });
 
   /** Best street-level picture within 150 m of a point. */

@@ -440,6 +440,11 @@ export interface StreetPictureResponse {
   picture: StreetPicture | null;
 }
 
+/** Licensed photos around the rounded map centre, including isolated panoramas. */
+export interface StreetViewpointsResponse {
+  pictures: StreetPicture[];
+}
+
 // --- EV charging (apps/places /v1/charging) ---------------------------------------------
 
 /** Plug standard, simplified for display. */
