@@ -24,7 +24,7 @@ index de0c9bc..74644e5 100644
    optimized_route_action.cc
    optimizer.cc
 diff --git a/src/thor/bidirectional_astar.cc b/src/thor/bidirectional_astar.cc
-index fc211bf..ed26e84 100644
+index fc211bf..986a387 100644
 --- a/src/thor/bidirectional_astar.cc
 +++ b/src/thor/bidirectional_astar.cc
 @@ -55,7 +55,7 @@ BidirectionalAStar::BidirectionalAStar(const boost::property_tree::ptree& config
@@ -91,7 +91,7 @@ index fc211bf..ed26e84 100644
    adjacencylist_reverse_.reuse(mincostr, range, bucketsize, &edgelabels_reverse_);
  
    edgestatus_forward_.clear();
-@@ -314,8 +343,12 @@ inline bool BidirectionalAStar::ExpandInner(baldr::GraphReader& graphreader,
+@@ -314,8 +343,11 @@ inline bool BidirectionalAStar::ExpandInner(baldr::GraphReader& graphreader,
    // Find the sort cost (with A* heuristic) using the lat,lng at the
    // end node of the directed edge.
    float dist = 0.0f;
@@ -99,14 +99,13 @@ index fc211bf..ed26e84 100644
 -                                           : astarheuristic_reverse_.Get(end_node_ll, dist));
 +  const float remaining = Remaining<FORWARD>(end_node_ll, meta.edge->endnode(), dist);
 +  if (remaining == std::numeric_limits<float>::infinity()) {
-+    // There is no way from here to the other end. (The same answer as at the end of the function.)
-+    return !(pred.not_thru_pruning() && meta.edge->not_thru());
++    return false; // no way from here to the other end: a dead end, where a U-turn is allowed
 +  }
 +  float sortcost = newcost.cost + remaining + (FORWARD ? 0.f : RemainingTurn(opp_edge_id));
  
    // not_thru_pruning_ is only set to false on the 2nd pass in route_action.
    // We allow settling not_thru edges so we can connect both trees on them.
-@@ -521,6 +554,7 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -521,6 +553,7 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
                       origin.correlation().edges(0).ll().lat());
    PointLL destination_new(destination.correlation().edges(0).ll().lng(),
                            destination.correlation().edges(0).ll().lat());
@@ -114,7 +113,7 @@ index fc211bf..ed26e84 100644
    Init(origin_new, destination_new);
  
    // we use a non varying time for all time dependent routes until we can figure out how to vary the
-@@ -727,7 +761,7 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -727,7 +760,7 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
      // Note: If one direction is exhausted, we force search in the remaining
      // direction
      if (!forward_exhausted &&
@@ -123,7 +122,7 @@ index fc211bf..ed26e84 100644
           force_forward || reverse_exhausted)) {
        // Expand forward - set to get next edge from forward adj. list on the next pass
        expand_forward = true;
-@@ -745,6 +779,10 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -745,6 +778,10 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
                              TravelMode::TravelMode_INT_MAX_SENTINEL_DO_NOT_USE_);
        }
  
@@ -134,7 +133,7 @@ index fc211bf..ed26e84 100644
        // Prune path if predecessor is not a through edge or if the maximum
        // number of upward transitions has been exceeded on this hierarchy level.
        if ((fwd_pred.not_thru() && fwd_pred.not_thru_pruning()) ||
-@@ -764,7 +802,8 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -764,7 +801,8 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
            float route_lower_bound =
                edgelabels_forward_[fwd_pred.predecessor()].cost().cost +
                fwd_pred.transition_cost().cost + rev_pred.sortcost() -
@@ -144,7 +143,7 @@ index fc211bf..ed26e84 100644
            // Prune this edge if estimated lower bound cost exceeds the cost threshold.
            if (route_lower_bound > cost_threshold_) {
              continue;
-@@ -795,6 +834,10 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -795,6 +833,10 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
                              TravelMode::TravelMode_INT_MAX_SENTINEL_DO_NOT_USE_);
        }
  
@@ -155,7 +154,7 @@ index fc211bf..ed26e84 100644
        // Prune path if predecessor is not a through edge
        if ((rev_pred.not_thru() && rev_pred.not_thru_pruning()) ||
            (!ignore_hierarchy_limits_ &&
-@@ -821,7 +864,8 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
+@@ -821,7 +863,8 @@ BidirectionalAStar::GetBestPath(valhalla::Location& origin,
            float route_lower_bound =
                edgelabels_reverse_[rev_pred.predecessor()].cost().cost +
                rev_pred.transition_cost().cost + fwd_pred.sortcost() -
@@ -165,7 +164,7 @@ index fc211bf..ed26e84 100644
            // Prune this edge if estimated lower bound cost exceeds the cost threshold.
            if (route_lower_bound > cost_threshold_) {
              continue;
-@@ -884,14 +928,14 @@ bool BidirectionalAStar::SetForwardConnection(GraphReader& graphreader, const BD
+@@ -884,14 +927,14 @@ bool BidirectionalAStar::SetForwardConnection(GraphReader& graphreader, const BD
    // Set thresholds to extend search
    if (cost_threshold_ == std::numeric_limits<float>::max() || c < best_connections_.front().cost) {
      if (desired_paths_count_ == 1) {
@@ -183,7 +182,7 @@ index fc211bf..ed26e84 100644
      }
    }
  
-@@ -958,14 +1002,14 @@ bool BidirectionalAStar::SetReverseConnection(GraphReader& graphreader, const BD
+@@ -958,14 +1001,14 @@ bool BidirectionalAStar::SetReverseConnection(GraphReader& graphreader, const BD
    // Set thresholds to extend search
    if (cost_threshold_ == std::numeric_limits<float>::max() || c < best_connections_.front().cost) {
      if (desired_paths_count_ == 1) {
@@ -201,7 +200,7 @@ index fc211bf..ed26e84 100644
      }
    }
  
-@@ -1045,7 +1089,11 @@ void BidirectionalAStar::SetOrigin(GraphReader& graphreader,
+@@ -1045,7 +1088,11 @@ void BidirectionalAStar::SetOrigin(GraphReader& graphreader,
      // TODO: assumes 1m/s which is a maximum penalty this could vary per costing model
      cost.cost += edge.distance();
      float dist = astarheuristic_forward_.GetDistance(nodeinfo->latlng(endtile->header()->base_ll()));
@@ -214,7 +213,7 @@ index fc211bf..ed26e84 100644
  
      // Add EdgeLabel to the adjacency list. Set the predecessor edge index
      // to invalid to indicate the origin of the path.
-@@ -1153,7 +1201,12 @@ void BidirectionalAStar::SetDestination(GraphReader& graphreader,
+@@ -1153,7 +1200,12 @@ void BidirectionalAStar::SetDestination(GraphReader& graphreader,
  
      const auto& end_node_ll = tile->get_node_ll(opp_dir_edge->endnode());
      float dist = astarheuristic_reverse_.GetDistance(end_node_ll);
