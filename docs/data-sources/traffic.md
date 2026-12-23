@@ -611,7 +611,7 @@ Rules (`src/sources/vegagerdin.ts`):
 |---|---|
 | Publisher | Autostrada del Brennero SpA, through the [Open Data Hub](https://opendatahub.com/) of South Tyrol (NOI Techpark) |
 | Endpoint | `https://tourism.api.opendatahub.com/v1/Announcement?source=a22&begin=<now>`, JSON, no registration (without one: 10 requests a second). `begin` leaves out what has ended and keeps what is announced |
-| Content | Queues with their length, closed sections and ramps, works, slow traffic, snow and fog on the 313 km from the Brenner to Modena: 2,158 reports from March to December 2026 |
+| Content | Queues with their length, closed sections and ramps, works, slow traffic, snow and fog on the 313 km from the Brenner to Modena: 2,158 reports from March to December 2026 (none from June), some of them twice |
 | Locations | A line or a point, with the kilometres of its ends and the carriageway (`Nord`, `Sud`, `Entrambe`) |
 | Refresh | The hub reads the operator's reports every 10 min; we poll every 5 min (3 KB gzipped) |
 | Licence | CC0, in the `LicenseInfo` of every record: "The data is in the public domain and can be freely reused without restrictions." ([licensing](https://docs.opendatahub.com/licensing), read 2026-12-23) |
@@ -625,8 +625,9 @@ Rules (`src/sources/a22.ts`), from those 2,158 reports:
   queues): the section gets the average speed of 20 km/h in the queue and 110 on the rest.
 - Half of the queues end within 2 h and 95 % within 8. Two stood for weeks, so one counts for 6 h after
   its last change.
-- `chiusura tratto stradale` closes the section. All 85 had a planned end, at most 9 h after the start, and were
-  usually announced hours before. One that names hours for several days isn't applied.
+- `chiusura tratto stradale` closes the section for a night: the 85 reports (52 different closures) have a planned
+  end, at most 9 h after the start, and were usually announced hours before. One without a start or an end, for
+  more than a day, for certain hours (`fascia oraria`) or for lorries (`mezzi`, tonnes) is only shown.
 - Shown, not applied: closed ramps (the report doesn't say where on the interchange), lorry queues, slow
   traffic (sections of 10 to 130 km), works (one carriageway led over the other), weather, `uscita
   obbligatoria`.
@@ -634,8 +635,10 @@ Rules (`src/sources/a22.ts`), from those 2,158 reports:
 
 Measured with 1,682 reports on a graph of north-eastern Italy (2026-12-23), counted per direction: 68 of 83
 closures and 541 of 580 queues are placed. 11 and 23 of the rest lie in Lombardy, which that graph doesn't
-have. The 358 different stretches take 887 edges: all motorway, none for both directions. With the closures
-replayed one direction at a time, the router left the motorway in that direction only.
+have. The 358 different stretches take 887 edges: all motorway, none for both directions. Replayed one at a
+time through the service, 14 closures sent a trip from before them to after them off the motorway (8 to 40 min
+longer), and the other direction stayed open. In one of them (Trento Nord – Trento Sud) the ramp back onto the
+motorway counts as closed too: the stretch ends 68 m into the edge behind it.
 
 ### Traffic reports of the police reporting offices (DE) — `bw-incidents`, `hamburg`
 
