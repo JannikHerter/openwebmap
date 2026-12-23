@@ -59,6 +59,8 @@ describe("Overture's addresses, per country", () => {
     ["es", ["CASERIO SAHUCO, EL", "9"], "Caserio el Sahuco 9, , Town"],
     ["es", ["LUGAR TAMEIRON,O", "9"], "Lugar o Tameiron 9, , Town"],
     ["es", ["PUERTO MAJOR", "9"], "Carrer Major 9, , Town"],
+    ["es", ["CALLE ERES, DE LES", "2"], "Calle de les Eres 2, , Town"],
+    ["es", ["CARRER DELS PINS", "3"], "Carrer dels Pins 3, , Town"],
     // no number, a sector and a plot of the cadastre: nobody's address
     ["es", ["CALLE MAYOR", "S-N"], undefined],
     ["es", ["DISEMINADOS SECTOR NUM 1", "2146"], undefined],

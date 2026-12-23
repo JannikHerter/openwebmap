@@ -184,27 +184,29 @@ in an index of the country's Photon dump alone and then with the register added:
 
 | Country | Addresses used | Covered, OSM alone → with the register | R@1 | House numbers added | Index |
 |---|---|---|---|---|---|
-| Italy | 23.73 M | 16.4 → 98.9 % | 16.7 → 96.6 % | 19.84 M | 797 → 1,214 MB |
-| Spain | 14.65 M | 15.2 → 99.8 % | 6.9 → 77.5 % | 12.65 M | 769 → 1,071 MB |
-| Portugal | 2.47 M | 15.9 → 99.9 % | 11.8 → 87.9 % | 2.04 M | 177 → 248 MB |
-| Croatia | 1.68 M | 13.0 → 99.9 % | 12.1 → 92.8 % | 1.43 M | 59 → 90 MB |
+| France | 25.11 M | 44.5 → 99.0 % | 42.8 → 95.0 % | 13.18 M | 1,868 → 2,194 MB |
+| Italy | 23.73 M | 16.4 → 98.9 % | 16.7 → 96.8 % | 19.84 M | 797 → 1,214 MB |
+| Spain | 14.65 M | 15.2 → 99.8 % | 6.9 → 77.7 % | 12.65 M | 769 → 1,074 MB |
+| Portugal | 2.47 M | 15.9 → 99.8 % | 12.4 → 86.9 % | 2.04 M | 177 → 245 MB |
+| Croatia | 1.68 M | 13.0 → 99.8 % | 12.1 → 92.7 % | 1.43 M | 59 → 90 MB |
 | Slovenia | 0.58 M | 75.5 → 99.9 % | 74.4 → 95.5 % | 0.15 M | 36 → 40 MB |
 | Estonia | 0.29 M | 76.9 → 96.9 % | 24.2 → 33.3 % | 0.06 M | +1.6 MB |
 | Iceland | 0.11 M | 85.1 → 99.4 % | 75.4 → 86.6 % | 0.015 M | 19.9 → 20.4 MB |
 | Finland | 1.92 M | 41.4 → 97.4 % | 36.6 → 79.0 % | 1.09 M | 192 → 226 MB |
 | Poland | 8.63 M | 94.6 → 99.6 % | 85.3 → 89.2 % | 0.49 M | 634 → 649 MB |
 | Slovakia | 1.70 M | 91.4 → 99.2 % | 78.7 → 85.6 % | 0.13 M | 124 → 128 MB |
-@@MORE@@
+
+Together 51 M house numbers and 1.2 GB of index (Europe from OSM alone: 114 M and 15.1 GB).
 
 Spain's and Estonia's R@1 asks in the register's words ("Calle Muntaner 7 Sitges", "Kalda tänav
 66"), where OSM and people say "Carrer Muntaner" and "Kalda 66": the houses are there under
-OSM's name of the street (@@EE@@).
+OSM's name of the street (Estonia without "tänav": 72.6 → 90.1 %).
 
-The houses OSM has already are still found: of those among 3,000 drawn addresses (IT 421, ES
-124, PT 239, HR 370, SI 2,189, SK 2,410, EE 778), at most 1.3 % have another first answer than
-before for "street number, town", most of them another OSM object of the same address or a
-second street of the name in the town. The register's point is 1–8 m from OSM's house in the
-middle, 95 % within 53 m.
+The houses OSM has already are still found: of those among 3,000 drawn addresses (IT 393, ES 132, FR 1,315,
+PT 247, HR 324, SI 2,214, SK 2,397, FI 1,235, PL 2,644, EE 773), at most 1 % (Estonia: 1.9 %)
+have another first answer than before for "street number, town", most of them another OSM object
+of the same address or a second street of the name in the town. The register's point is 1–9 m
+from OSM's house in the middle, 95 % within 60 m.
 
 ### Left out
 
@@ -225,17 +227,20 @@ One runner of GitHub's (4 cores), per country, one after the other:
 
 | | Convert | Conflate | Build before → with the register |
 |---|---|---|---|
-| Italy | 2 min, 1.6 GB | 7 min, 1.2 GB | 5 min 40 s → 10 min 11 s, 6.2 → 5.7 GB |
-| Spain | 1 min 11 s, 1.6 GB | 4 min 37 s, 1.2 GB | 6 min 44 s → 9 min, 6.2 → 6.0 GB |
-| Portugal | 18 s, 1.5 GB | 44 s, 0.6 GB | 1 min 1 s → 1 min 52 s, 1.7 → 2.1 GB |
-| Croatia | 9 s, 0.7 GB | 15 s, 0.2 GB | 20 s → 44 s, 0.7 → 0.9 GB |
-@@MORETIME@@
+| France | 103 s, 1.7 GB | 7 min, 1.8 GB | 14 min 25 s → 20 min 42 s, 6.2 → 5.9 GB |
+| Italy | 82–120 s, 1.6 GB | 5–7 min, 1.2 GB | 5 min 40 s → 7–10 min, 6.2 → 5.7–6.1 GB |
+| Spain | 49–71 s, 1.6 GB | 3.5–4.5 min, 1.2 GB | 6 min 44 s → 6–9 min, 6.2 → 6.0–6.2 GB |
+| Portugal | 10–18 s, 1.5 GB | 26–44 s, 0.6 GB | 61 s → 68–112 s, 1.7 → 1.8–2.1 GB |
+| Poland | 48 s, 1.6 GB | 61 s, 1.0 GB | 4 min 24 s → 6 min 48 s, 4.3 → 4.4 GB |
+| Finland | 14 s, 1.3 GB | 16 s, 0.5 GB | 1 min 21 s → 2 min 3 s, 2.2 → 2.4 GB |
+| Croatia | 5–9 s, 0.7 GB | 8–15 s, 0.2 GB | 20 s → 24–44 s, 0.7 → 0.8–0.9 GB |
 
-(Peak RSS; the build with `--mem-mb 4000`.) The converted file of Italy is 3.17 GB, 262 MB
-compressed as we keep it. @@DISK@@ An import needs free, beyond what the dumps ask, about three
+(Two runs where there are two numbers: one runner is up to 1.8x as fast as another. Peak RSS;
+the build with `--mem-mb 4000`.) The converted file of Italy is 3.17 GB, 262 MB
+compressed as we keep it (France 333 MB). DuckDB sorts on up to 4.0 GB of disk (Italy; Spain 2.8 GB), which are
+free again before the import. An import needs free, beyond what the dumps ask, about three
 times the compressed files (`remote-build.sh` checks it): their part of the index (1.6x), the
 conflated lines (1x) and temporary files.
-
 
 ### What the converter does
 
@@ -248,7 +253,8 @@ them is not. The rules per country:
 - **Names in capitals** (Italy, Spain, Portugal; towns in Finland) are written as
   people do: "VIA XX SETTEMBRE" → "Via XX Settembre", "LOCALITA' CIPRESSINO" → "Località
   Cipressino". Portugal's abbreviated types are spelled out ("TV" → "Travessa"), Spain's
-  article is put back in front ("CALLE PRADO DEL" → "Calle del Prado").
+  article is put back in front ("CALLE PRADO DEL" → "Calle del Prado"). The Balearic Islands'
+  part of Spain's register says "PUERTO" for every street ("PUERTO MAJOR" is Carrer Major).
 - **The number in another column**: Italy's and Spain's letters ("157" + "E"). A flat in that
   column is left out, so its house is written once.
 - **Not an address somebody can look for**: no number ("S-N"), a farm's name as a number
@@ -299,8 +305,8 @@ France (Base Adresse Nationale). The others have terms of their own:
 ### A new release
 
 `OVERTURE_ADDRESSES_RELEASE` in `download-addresses.sh` pins the release, because the source
-notes name it. Overture's bucket keeps a release for about 60 days. Until then every import
-reuses the conversion, afterwards too, but a fresh host can't make one: the script then fails
+notes name it. Overture's bucket keeps a release for about 60 days. A host that has converted it
+keeps using its conversion after that; a new host can't make one any more, and the script fails
 and names the releases that are there. To take a new one: change the release there and in the
 ten source notes (and the day in Overture's
 [attribution list](https://docs.overturemaps.org/attribution/#addresses)), check that list for

@@ -68,7 +68,7 @@ const town = (city: string, loc?: string): Place =>
 /** Small words within French, Spanish, Portuguese and Italian names, lower case there. */
 const SMALL = new Set(
   (
-    "a al alla alle allo ai agli da dal dalla de del dell della delle dello dei degli di do dos das " +
+    "a al alla alle allo ai agli da dal dalla de del dell della delle dello dels dei degli di do dos das " +
     "du des e ed el en et i in it la las le les lo los na nel nell nella no o os por sul " +
     "sulla sull um y"
   ).split(" "),
@@ -130,7 +130,7 @@ function spanishStreet(s: string): LocalNames | undefined {
         // (Galicia: "LUGAR OUTEIRO, O - PQ PIÑEIRO")
         .replace(/^(\p{L}+) ([^,]+), ?(D?[OA]S?)(?= - |$)/u, "$1 $3 $2")
         .replace(
-          /^(\p{L}+) (.+?)(?: |, ?)\(?(DE LAS?|DE LOS|DELS?|DE|LAS?|LOS|EL|ELS|LES)\)?$/u,
+          /^(\p{L}+) (.+?)(?: |, ?)\(?(DE LAS?|DE LOS|DE LES|DELS?|DE|LAS?|LOS|EL|ELS|LES)\)?$/u,
           "$1 $3 $2",
         )
         .replace(/,$/, ""),

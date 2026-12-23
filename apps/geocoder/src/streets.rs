@@ -108,7 +108,7 @@ const ESTONIAN: Kinds =
     &[("street", "tanav tn"), ("road", "tee"), ("highway", "maantee mnt"), ("boulevard", "puiestee pst")];
 
 /// (no one-letter words, they are initials: "Via A. Manzoni"; "d'" and "l'" go in `street`)
-const SMALL: &str = "al alla alle ai agli da dal dalla das de del della delle dei degli dello des di do dos du \
+const SMALL: &str = "al alla alle ai agli da dal dalla das de del della delle dei degli dello dels des di do dos du \
     el els en il in la las le les lo los nel na os sulla";
 /// Spellings of one word, the first (in full) stands for all of them.
 const SAME: &[&str] = &[
@@ -348,6 +348,7 @@ mod tests {
         assert!(same("it", "Via D'Azeglio", "Via Azeglio"));
         assert!(same("it", "Via Battisti Cesare", "Via Cesare Battisti"));
         assert!(same("es", "Carrer Església", "Carrer de l'Església"));
+        assert!(same("es", "Calle Olivars", "Carrer dels Olivars"));
         assert!(same("es", "Calle Pi y Margall", "Carrer de Pi i Margall"));
         assert!(same("es", "Calle Ntra Sra del Pilar", "Calle Nuestra Señora del Pilar"));
         assert!(same("it", "Via I Maggio", "Via 1 Maggio") && same("it", "Via I Maggio", "Via Primo Maggio"));
