@@ -36,6 +36,20 @@
         <item>Geoportal Berlin (dl-de/zero-2-0)</item>
         <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
         <item>©swisstopo</item>
+        <item>Andere landen van de kaart via Overture Maps, uitgave 2026-12-16.0:</item>
+        <item>Maa- ja Ruumiamet, Aadressiandmete süsteem (ADS) (CC0 1.0)</item>
+        <item>Syke, Rakennetun ympäristön tietojärjestelmä (Ryhti), osoitteet (CC BY 4.0)</item>
+        <item>adresse.data.gouv.fr, Base Adresse Nationale (Licence Ouverte 2.0)</item>
+        <item>Byggir á upplýsingum frá HMS, Staðfangaskrá (Leiðbeiningar um endurnot opinberra upplýsinga). Byggt á gögnum frá Byggðastofnun</item>
+        <item>Istat, Agenzia delle Entrate, ANNCSU (CC BY 4.0)</item>
+        <item>Državna geodetska uprava, Adrese INSPIRE (Otvorena dozvola)</item>
+        <item>© Kartverket, Matrikkelen – Adresse (CC BY 4.0)</item>
+        <item>Główny Urząd Geodezji i Kartografii, Państwowy Rejestr Granic</item>
+        <item>Instituto Nacional de Estatística – Portugal, Base Nacional de Moradas (CC BY 4.0)</item>
+        <item>Geodetska uprava Republike Slovenije (GURS), Register naslovov (CC BY 4.0)</item>
+        <item>Ministerstvo vnútra Slovenskej republiky, Register adries (CC0 1.0)</item>
+        <item>Instituto Geográfico Nacional, Direcciones, Centro de Descargas del CNIG (CC BY 4.0 scne.es)</item>
+        <item>Český úřad zeměměřický a katastrální (ČÚZK), RÚIAN (CC BY 4.0)</item>
     </string-array>
     <string name="aboutAddressLicences">In het colofon vind je de datasets en de bijbehorende licenties.</string>
     <string name="aboutOvertureTitle">Plaatsen die nog niet in OpenStreetMap staan</string>

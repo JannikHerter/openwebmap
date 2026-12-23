@@ -415,8 +415,9 @@ are Nominatim's:
   Format version 3 (2026-12): 43 % of version 2's size with the same answers
   ([research/2026-12-search-index-size.md](research/2026-12-search-index-size.md)); the
   geocoder still reads version 2 indexes.
-- House numbers OSM lacks can come from the official address registers (LU, BE, German
-  states; `docs/data-sources/addresses.md`): `geocoder conflate` skips what the index already
+- House numbers OSM lacks can come from the official address registers (LU, BE, AT, CH,
+  LI and German states from the publishers, further countries through Overture's `addresses`
+  theme; `docs/data-sources/addresses.md`): `geocoder conflate` skips what the index already
   has and writes the rest as dump lines under the address of the OSM street they belong to;
   the build reads them after the dumps and drops a register number its street has from OSM.
   They have no OSM id, and conflate doesn't count them, so the next import (which compares

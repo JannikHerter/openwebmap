@@ -161,12 +161,146 @@ the publishers don't offer directly.
   the old date);
   swisstopo: "©swisstopo", the office and the dataset, its OGD terms linked.
 - `import-geocoder.sh` takes every `*.jsonl` in `data/addresses/jsonl`: a source dropped from
-  `download-addresses.sh` must have its file deleted there too.
+  `download-addresses.sh` must have its file deleted there too. Of Overture's
+  (`ov-<country>.jsonl.zst`) it takes those of the countries in `regions.sh`.
 - **Mixing with OSM (ODbL)**: the index is a derivative database of OSM; adding CC BY / dl-de
   data to it is allowed (they ask only for attribution, ODbL adds no restriction they forbid).
   We don't contribute the register data to OSM itself (that would need the OSMF's
   compatibility process). The offline search files for Android contain the data as well, so
   the same attribution goes there.
+
+## Overture
+
+The countries beyond the seven above come from one place: the `addresses` theme of
+[Overture Maps](https://docs.overturemaps.org/guides/addresses/), which collects the official
+registers (most through OpenAddresses) into one GeoParquet layout. One integration instead of
+a parser per country: `download-addresses.sh` writes `ov-<country>.jsonl.zst` for each country
+of `regions.sh` that `apps/geocoder/addresses/overture.ts` has rules for. The seven countries
+above keep their own registers (fresher, with postcodes and localities Overture lacks).
+
+"Covered" and "R@1" are measured with `coverage.ts` on 1,000 addresses drawn from each register
+(a house of the number near the point; the house as the first answer to "street number town"),
+in an index of the country's Photon dump alone and then with the register added:
+
+| Country | Addresses used | Covered, OSM alone → with the register | R@1 | House numbers added | Index |
+|---|---|---|---|---|---|
+| Italy | 23.73 M | 16.4 → 98.9 % | 16.7 → 96.6 % | 19.84 M | 797 → 1,214 MB |
+| Spain | 14.65 M | 15.2 → 99.8 % | 6.9 → 77.5 % | 12.65 M | 769 → 1,071 MB |
+| Portugal | 2.47 M | 15.9 → 99.9 % | 11.8 → 87.9 % | 2.04 M | 177 → 248 MB |
+| Croatia | 1.68 M | 13.0 → 99.9 % | 12.1 → 92.8 % | 1.43 M | 59 → 90 MB |
+| Slovenia | 0.58 M | 75.5 → 99.9 % | 74.4 → 95.5 % | 0.15 M | 36 → 40 MB |
+| Estonia | 0.29 M | 76.9 → 96.9 % | 24.2 → 33.3 % | 0.06 M | +1.6 MB |
+| Iceland | 0.11 M | 85.1 → 99.4 % | 75.4 → 86.6 % | 0.015 M | 19.9 → 20.4 MB |
+| Slovakia | 1.70 M | 91.4 → 99.2 % | 78.7 → 85.6 % | 0.13 M | 124 → 128 MB |
+@@MORE@@
+
+Spain's and Estonia's R@1 asks in the register's words ("Calle Muntaner 7 Sitges", "Kalda tänav
+66"), where OSM and people say "Carrer Muntaner" and "Kalda 66": the houses are there under
+OSM's name of the street (@@EE@@).
+
+The houses OSM has already are still found: of those among 3,000 drawn addresses (IT 421, ES
+124, PT 239, HR 370, SI 2,189, SK 2,410, EE 778), at most 1.3 % have another first answer than
+before for "street number, town", most of them another OSM object of the same address or a
+second street of the name in the town. The register's point is 1–8 m from OSM's house in the
+middle, 95 % within 53 m.
+
+### Left out
+
+| Country | Covered by OSM alone | Why |
+|---|---|---|
+| Faroe Islands | 100.0 % | 7 of 26,487 addresses were new |
+| Latvia | 99.9 % | 135 of 323,683 were new |
+| Denmark | 99.7 % | 2,881 of 2.6 M were new; its terms also ask for the agency's name on the front page of a service that names other sources there |
+| Serbia | 96.7 % | 76,852 of 2.5 M were new |
+| Lithuania | 93.6 % | towns in the genitive ("Plikių" for Plikiai): 64,915 addresses would show a town's name nobody writes |
+| Germany | not measured | the theme has the ten states we have no register of; left for later |
+
+### Size and time
+
+One runner of GitHub's (4 cores), per country, one after the other:
+
+| | Convert | Conflate | Build before → with the register |
+|---|---|---|---|
+| Italy | 2 min, 1.6 GB | 7 min, 1.2 GB | 5 min 40 s → 10 min 11 s, 6.2 → 5.7 GB |
+| Spain | 1 min 11 s, 1.6 GB | 4 min 37 s, 1.2 GB | 6 min 44 s → 9 min, 6.2 → 6.0 GB |
+| Portugal | 18 s, 1.5 GB | 44 s, 0.6 GB | 1 min 1 s → 1 min 52 s, 1.7 → 2.1 GB |
+| Croatia | 9 s, 0.7 GB | 15 s, 0.2 GB | 20 s → 44 s, 0.7 → 0.9 GB |
+@@MORETIME@@
+
+(Peak RSS; the build with `--mem-mb 4000`.) The converted file of Italy is 3.17 GB, 262 MB
+compressed as we keep it. @@DISK@@ An import needs free, beyond what the dumps ask, about three
+times the compressed files (`remote-build.sh` checks it): their part of the index (1.6x), the
+conflated lines (1x) and temporary files.
+
+
+### What the converter does
+
+`scripts/data/overture-addresses.sql` (DuckDB) reads one country's rows from Overture's bucket
+and sorts them by town and street, on disk beyond `OVERTURE_ADDRESSES_MEMORY` (1.5 GB).
+`convert.ts overture` then holds one street at a time, whatever the size of the country, and
+writes compressed `Address` JSONL. The columns are the same for all countries, what stands in
+them is not. The rules per country:
+
+- **Names in capitals** (Italy, Spain, Portugal; towns in Finland and Norway) are written as
+  people do: "VIA XX SETTEMBRE" → "Via XX Settembre", "LOCALITA' CIPRESSINO" → "Località
+  Cipressino". Portugal's abbreviated types are spelled out ("TV" → "Travessa"), Spain's
+  article is put back in front ("CALLE PRADO DEL" → "Calle del Prado").
+- **The number in another column**: Italy's and Spain's letters ("157" + "E"), Czechia's
+  orientation number ("1109" + "36" → "1109/36"). A flat in that column is left out, so its
+  house is written once.
+- **Not an address somebody can look for**: no number ("S-N"), a farm's name as a number
+  (Estonia), Spain's cadastral sectors and plots ("DISEMINADOS", "PARCELA 12").
+- **Villages without street names** (Czechia, Slovakia, Poland): the number belongs to the
+  village, which stands in for the street, as in OSM's `addr:place`.
+- **Repeated**: the same number of a street within 150 m is one house (a flat, an entrance).
+- **Guessed points**: a point that four or more numbers of a street share is the street's, not
+  a house's. Those are left out: the search then shows the street, which is honest.
+
+### Where it contradicts OSM
+
+OSM wins. `geocoder conflate` drops a register's address when OSM has that number on the
+street within 1.5 km, whatever the register's point says, and when any OSM house with that
+number stands within 30 m, whatever the register's street is called. For these countries the
+street names are compared by their parts (`apps/geocoder/src/streets.rs`), since the registers
+spell them differently from OSM: "Kolodvorska" is "Kolodvorska ulica", "Via XXV Aprile" is "Via
+25 Aprile", "Calle Parra" is "Carrer de la Parra", but "Via Roma" isn't "Piazza Roma". Without
+it, a register's street would stand next to OSM's as a second one. House numbers likewise:
+"157/E" is "157e", Slovakia's "236/70" is also "236" or "70". The seven countries above are
+compared by whole names, as before.
+
+### Licences
+
+Read at the publishers on 2026-12-23. The legal notice pages and the Android about screen name
+every source, the release and the day Overture collected it (`overture.test.ts` fails when one
+is missing).
+
+CC BY 4.0: Italy (Istat and Agenzia delle Entrate, ANNCSU), Spain ("CC BY 4.0 scne.es"),
+Portugal, Slovenia, Czechia, Finland, Norway. CC0: Estonia, Slovakia. Licence Ouverte 2.0:
+France (Base Adresse Nationale). The others have terms of their own:
+
+- **Portugal** (INE, "Base Nacional de Moradas", [record in the national geodata
+  catalogue](https://snig.dgterritorio.gov.pt/rndg/srv/por/catalog.search#/metadata/1b772914-e3e9-4663-8557-a6aef5aa596a)):
+  "Acesso público sem restrições", "Licença de utilização - CC-BY-4.0".
+- **Croatia** (Državna geodetska uprava, Otvorena dozvola, Narodne novine 67/2017 no. 1577):
+  "Informacije i metapodaci mogu se koristiti u komercijalnu i nekomercijalnu svrhu …
+  prilagođavati i povezivati s vlastitim podacima i podacima trećih osoba". Asks for the source,
+  its date, a link, and that changes are named.
+- **Iceland** (HMS, Staðfangaskrá, the dataset's metadata): "ótímabundna heimild til varanlegrar
+  notkunar", also commercially, also to "setja þær saman við aðrar upplýsingar". The note:
+  "Byggir á upplýsingum frá HMS", and "Byggt á gögnum frá Byggðastofnun."
+- **Poland** (GUGiK, Państwowy Rejestr Granic, geoportal.gov.pl): "Dane PRG są dostępne
+  bezpłatnie i do dowolnego wykorzystania." By law too: Prawo geodezyjne i kartograficzne, art.
+  40a ust. 2 pkt 1 lit. a (free), art. 40c ust. 3 (name the source).
+
+### A new release
+
+`OVERTURE_ADDRESSES_RELEASE` in `download-addresses.sh` pins the release, because the source
+notes name it. Overture's bucket keeps a release for about 60 days. Until then every import
+reuses the conversion, afterwards too, but a fresh host can't make one: the script then fails
+and names the releases that are there. To take a new one: change the release there and in the
+ten source notes (and the day in Overture's
+[attribution list](https://docs.overturemaps.org/attribution/#addresses)), check that list for
+changed licences, run the script and compare the counts it prints with the ones above.
 
 ## Pipeline
 
@@ -218,7 +352,7 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
   house OSM deleted or renumbered since the last import is still skipped as "OSM has it", and
   the register's copy comes back with the next import. Without a usable live index (the first
   import, a fresh `remote-build.sh` build host, an older index format, or one without a
-  register's country: the first 2,000 addresses of each register are conflated with it first,
+  register's country: 2,000 random addresses of each register are conflated with it first,
   and a country of which none is an OSM house nearby, as AT and CH before their dumps were
   imported, would otherwise be added whole) it builds an OSM-only index first and conflates
   against that (+~18 min). `GEOCODER_ADDRESSES=` (empty) builds
