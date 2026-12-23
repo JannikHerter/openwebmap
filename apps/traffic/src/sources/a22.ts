@@ -15,7 +15,7 @@ import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts"
  * - What a report says is only in its Italian text, from a fixed vocabulary ("coda di 2 km",
  *   "chiusura tratto stradale", "chiusura svincolo in entrata").
  * - The line always runs southwards (kilometre 0 is the Brenner), whatever direction the report
- *   is about, and cuts bends: only its ends are used.
+ *   is about. Its points lie on the motorway (median 4 m, 97 % within 50 m), up to 1 km apart.
  * - Closed toilets, empty petrol pumps and speed cameras come as traffic reports too.
  * - `EndTime` of a report without a planned end is set once the operator drops it. A few never are.
  */
@@ -44,13 +44,11 @@ export interface OdhAnnouncement {
   };
 }
 
-/** "LINESTRING (11.5 47.0, 11.4 46.9)" or "POINT (11.5 47.0)" → its first and last position. */
-export function wktEnds(wkt: string | undefined): [Position, Position] | undefined {
-  const positions = [...(wkt ?? "").matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map(
+/** The positions of "LINESTRING (11.5 47.0, 11.4 46.9)" or "POINT (11.5 47.0)". */
+export function wktPositions(wkt: string | undefined): Position[] {
+  return [...(wkt ?? "").matchAll(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g)].map(
     (m): Position => [Number(m[1]), Number(m[2])],
   );
-  const [first, last] = [positions[0], positions.at(-1)];
-  return first && last && [first, last];
 }
 
 type Report = Pick<TrafficEvent, "kind"> & {
@@ -104,9 +102,9 @@ const TIMES =
 /** One announcement → one report. Pure, unit-tested. */
 export function parseA22(a: OdhAnnouncement, now: number): StretchItem | undefined {
   const text = (a.Detail?.it?.BaseText ?? "").replace(/\s+/g, " ").trim();
-  const ends = wktEnds(a.Geo?.position?.Geometry);
+  const southwards = wktPositions(a.Geo?.position?.Geometry);
   const report = text && reportOf(text);
-  if (!a.Id || !ends || !report) return undefined;
+  if (!a.Id || !southwards.length || !report) return undefined;
   const start = Date.parse(a.StartTime ?? "");
   const end = Date.parse(a.EndTime ?? "");
   if (now >= end || (!Number.isFinite(end) && !freshJam(a.LastChange, now, OPEN_MAX_MS)))
@@ -117,7 +115,8 @@ export function parseA22(a: OdhAnnouncement, now: number): StretchItem | undefin
   const lengthKm = Math.abs((kms[1] as number) - (kms[0] as number));
   const way = place?.Iddirezione;
   const north = way === "Nord";
-  const [from, to] = north ? [ends[1], ends[0]] : ends;
+  const line = north ? southwards.toReversed() : southwards;
+  const [from, to] = [line[0] as Position, line.at(-1) as Position];
 
   // "Dalle ore 21:00 alle ore 06:00 dal 04/05/2026 al 10/05/2026": every night, not all along
   const daily = /^dalle ore \S+ alle ore \S+ dal /i.test(text);
@@ -148,6 +147,7 @@ export function parseA22(a: OdhAnnouncement, now: number): StretchItem | undefin
   item.stretch = {
     from,
     to,
+    via: line.slice(1, -1),
     both,
     road: "A22",
     lengthM: lengthKm * 1000,

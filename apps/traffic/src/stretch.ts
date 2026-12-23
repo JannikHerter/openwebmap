@@ -22,6 +22,11 @@ export interface Stretch {
   /** Both ends, in driving direction. */
   from: Position;
   to: Position;
+  /**
+   * Points on the road in between, in driving direction, where the feed has them: the shortest
+   * way between two ends can be another road alongside.
+   */
+  via?: Position[];
   /** Road number as the feed writes it ("A-7", "N12"). */
   road?: string;
   /** The direction the feed names, in degrees clockwise from north (southBound = 180). */
@@ -87,6 +92,7 @@ export const stretchKey = (s: Stretch): string =>
     s.road && roadKey(s.road),
     s.compassDeg,
     s.lengthM && Math.round(s.lengthM),
+    ...(s.via?.length ? [s.via.map((p) => p.map((c) => c.toFixed(5)))] : []),
   ].join("|");
 
 const rejected = (reason: string): Placement => ({ rejected: reason });
@@ -100,7 +106,7 @@ export async function placeStretch(tracer: Tracer, s: Stretch): Promise<Placemen
   if (s.compassDeg !== undefined && opposed(headingDeg(s.from, s.to), s.compassDeg))
     return rejected("direction contradicts the ends");
 
-  const trace = await tracer.trace([s.from, s.to], {
+  const trace = await tracer.trace([s.from, ...(s.via ?? []), s.to], {
     searchRadiusM: SEARCH_RADIUS_M,
     breakageDistanceM: Math.max(6000, chord * 2),
   });

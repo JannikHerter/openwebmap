@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createA22Source, type OdhAnnouncement, parseA22, wktEnds } from "../src/sources/a22.ts";
+import {
+  createA22Source,
+  type OdhAnnouncement,
+  parseA22,
+  wktPositions,
+} from "../src/sources/a22.ts";
 
 const { Items } = JSON.parse(
   readFileSync(join(import.meta.dirname, "fixtures", "a22-announcements.json"), "utf8"),
@@ -34,6 +39,10 @@ describe("A22 reports", () => {
       to: [11.5081, 47.0049],
       compassDeg: 0,
     });
+    // the points in between are turned round too: ever further north
+    const lats = north?.stretch?.via?.map((p) => p[1]) ?? [];
+    expect(lats.length).toBeGreaterThan(1);
+    expect(lats).toEqual(lats.toSorted((a, b) => a - b));
     expect(north?.event.direction).toBe("Brennero");
   });
 
@@ -122,16 +131,14 @@ describe("A22 reports", () => {
     );
   });
 
-  it("reads the ends of a line and a point", () => {
-    expect(wktEnds("LINESTRING (11.5 47, 11.45 46.9, 11.4 46.8)")).toEqual([
+  it("reads lines and points", () => {
+    expect(wktPositions("LINESTRING (11.5 47, 11.45 46.9, 11.4 46.8)")).toEqual([
       [11.5, 47],
+      [11.45, 46.9],
       [11.4, 46.8],
     ]);
-    expect(wktEnds("POINT (11.5 47)")).toEqual([
-      [11.5, 47],
-      [11.5, 47],
-    ]);
-    expect(wktEnds("POINT EMPTY")).toBeUndefined();
+    expect(wktPositions("POINT (11.5 47)")).toEqual([[11.5, 47]]);
+    expect(wktPositions("POINT EMPTY")).toEqual([]);
   });
 
   it("belongs to Italy", () => {
