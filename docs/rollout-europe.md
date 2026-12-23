@@ -36,9 +36,7 @@ of 400 km that the router still refuses, and road shields keep their old look.
 ### Step 0: keep a way back
 
 The updates delete the previous version once the new one passed its check. These hard links keep it.
-They take no room until step 3, then about 26 GB. Look first that no update is under way or waiting to be
-swapped in (`ls -d data/tiles/.next data/geocoder/index.next data/valhalla-next`): steps 1, 2 and 4 leave
-those alone, step 3 replaces them.
+They take no room until step 3, then about 30 GB (measured).
 
 ```bash
 ssh $box
@@ -49,15 +47,31 @@ cp -alx data/valhalla data/geocoder/index data/keep/   # -x: not into a packed g
 cp -al data/tiles/*.pmtiles data/tiles/*.json data/tiles/lez.geojson* data/tiles/junctions data/keep/tiles/
 ```
 
-Is there a `data/keep` from an earlier update? Delete it first (`rm -rf data/keep`).
+Is there a `data/keep` from an earlier update? Delete it first (`rm -rf data/keep`), or, while it is the only copy from before
+2026-12-23, move it: `mv data/keep data/keep-before`.
+
+Then look whether another update is under way or waits to be swapped in. These print nothing if not:
+
+```bash
+ls -d data/tiles/.next/*.pmtiles* data/geocoder/index.next* data/valhalla-next* 2>/dev/null
+for p in data/jobs/*.pid; do
+  [ -e "${p%.pid}.exit" ] || ! kill -0 "$(cat "$p")" 2>/dev/null || echo "running: $p"
+done
+```
+
+Steps 1, 2 and 4 leave that data alone. Step 3 replaces it: ask whose it is before you start step 3.
 
 Not in it: the timetables (a new one comes every day) and the offline regions (built again in 1–3 h). To go back with the whole
 map, our own layers included, for example after a change of countries:
 
 ```bash
-rm -rf data/tiles/junctions data/tiles/region.json   # (no region.json before the first update with #712)
+rm -rf data/tiles/junctions data/tiles/region.json data/tiles/lez.geojson.br   # the copy may not have the last two
 cp -alf data/keep/tiles/. data/tiles/
+ls data/tiles/region.json
 ```
+
+No `region.json` (the copy is from before the first update with #712)? Then the apps take the countries that the running version was built with.
+If those are more than the old map has, write one: the command is at the end of [section 2](#2-adding-the-next-country).
 
 ### Step 1: deploy
 
@@ -211,7 +225,7 @@ server packs what it gets (#717). To see it earlier: Actions → "Transit import
 After a few good days, on the server. The first line ends the way back of step 0.
 
 ```bash
-rm -rf data/keep                              # ~26 GB
+rm -rf data/keep                              # ~30 GB
 rm -rf data/geocoder/index.v2                 # 6.2 GB, the index format before December
 rm -rf data/transit/build data/transit/feeds  # 3.4 GB, from imports on the server until 2026-12-10
 ```
@@ -274,8 +288,8 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 7. **Watch the memory for a day:** `docker stats --no-stream`, and
    `grep workingset_refault_file` in the `memory.stat` of MOTIS and Valhalla. If it keeps growing, the limit is too small.
 
-**Go back:** the data of step 0. `region.json` returns with
-`(. scripts/data/regions.sh; region_json 20261211 >data/tiles/region.json)` in the old commit's checkout.
+**Go back:** the data of step 0. Only if that has no `region.json`, write it with the old countries, on the server:
+`(OWM_COUNTRIES="de nl be lu at ch li"; . scripts/data/regions.sh; region_json 20261211 >data/tiles/region.json)`.
 
 ## 3. What fits on the server
 
