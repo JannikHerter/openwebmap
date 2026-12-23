@@ -778,6 +778,25 @@ The release build is minified (R8). To try one without a release key, sign it wi
 key: `zipalign -f 4 app-release-unsigned.apk owm.apk && apksigner sign --ks
 ~/.android/debug.keystore --ks-pass pass:android owm.apk`.
 
+### Sparing a warm phone
+
+By default the map draws every refresh of the screen. On a screen with 110 Hz or more it draws every second one
+while it follows a drive by itself **and** battery saver is on or the phone is warm (`ui/FrameLimit.kt`). That is
+about half the work for the graphics chip. With a finger on the map, or after moving it away, it draws every frame.
+
+- **Warm** is Android's thermal status "light" or higher (`PowerManager`, API 29 on; before that only battery saver
+  counts). On a Galaxy A52s that is about 38 °C at the skin sensor (the next status, "moderate", came
+  at 40 °C). Ten minutes of a simulated drive indoors reached 35.4 °C, so a normal drive stays below it.
+- **Cool again** counts after three minutes below that status, or the map would switch back and forth.
+- **Battery saver** switches the A52s' whole screen to 60 Hz by itself, so the limit has nothing to do there. It is
+  for phones that keep 120 Hz.
+- The limit has to come from MapLibre: apps can't switch an A52s to 60 Hz (`Surface.setFrameRate` and
+  `preferredRefreshRate` do nothing there).
+
+To try it: `adb -s <serial> shell cmd thermalservice override-status 1` (back with `cmd thermalservice reset`), and
+`cmd power set-mode 1` (back with `0`). To see whether the steps are even, compare the time each frame's camera
+stands for with the time it is shown: the distance has to stay the same, an average frame rate hides uneven steps.
+
 ### Our MapLibre
 
 The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0021). They are in
@@ -805,12 +824,7 @@ again, and a tilted map places labels with a new id before the hidden ones. With
 With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
 show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.
 
-`0023` is for long drives: while the map follows the drive by itself on a screen with 110 Hz or more, the app
-limits it to half the screen's rate (`followingFrameLimit` in `MapSurface.kt`), so the phone has about half the
-work. With a finger on the map, or after moving it away, it draws every frame again. The limit has to come from
-MapLibre: apps can't switch a Galaxy A52s to 60 Hz (`Surface.setFrameRate` and `preferredRefreshRate` do nothing
-there). To see whether the steps are even, compare the time each frame's camera stands for with the time it is
-shown: the distance has to stay the same, an average frame rate hides uneven steps.
+`0023` is for a phone that gets warm on a drive, see [Sparing a warm phone](#sparing-a-warm-phone).
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
