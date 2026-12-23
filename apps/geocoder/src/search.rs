@@ -1744,6 +1744,19 @@ fn score(
     let pre_n = (p.limit.max(6) * w.pre_n).max(40);
     let (mut streets, mut rest): (Vec<_>, Vec<_>) =
         pre.into_iter().partition(|(_, _, fl, d)| fl.hn && d.flags & store::F_HAS_HN != 0);
+    // the best-known names with the typed words always stay, among them the places of exactly
+    // that name (`best_known`, below): dozens of streets around the map score more here
+    if rest.len() > pre_n {
+        let mut known: Vec<(f64, usize)> = (0..rest.len())
+            .filter(|&i| rest[i].2.rank == 3)
+            .map(|i| (e.importance(&rest[i].3), i))
+            .filter(|&(imp, _)| imp >= w.known_from)
+            .collect();
+        known.sort_by(|a, b| b.0.total_cmp(&a.0).then(rest[a.1].1.cmp(&rest[b.1].1)));
+        for &(_, i) in known.iter().take(w.best_known * 2) {
+            rest[i].0 += 50.0;
+        }
+    }
     for (list, n) in [(&mut streets, pre_n), (&mut rest, pre_n)] {
         if list.len() > n {
             list.select_nth_unstable_by(n, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
@@ -2004,11 +2017,10 @@ fn score(
         (0..cands.len()).filter(|&i| cands[i].rr >= 0.95 && cands[i].imp >= w.known_from).collect();
     known.sort_by(|&a, &b| cands[b].imp.total_cmp(&cands[a].imp).then(a.cmp(&b)));
     known.truncate(w.best_known);
-    let mut last = (0..head).rev().filter(|i| !known.contains(i)).collect::<Vec<_>>().into_iter();
-    for &i in known.iter().filter(|&&i| i >= head) {
-        if let Some(j) = last.next() {
-            cands.swap(i, j);
-        }
+    known.sort_unstable();
+    for i in known {
+        // to the front: the last ones of the head become the first of the reserve
+        cands[..=i].rotate_right(1);
     }
     cands.truncate(keep + p.limit * w.reserve);
     // the segments of one feature (same name and class) share the highest importance among

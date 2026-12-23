@@ -495,11 +495,13 @@ An index of many countries needs four more rules, none of them about single plac
   "Saint-Denis" 200 km away counts as nearly as near as the one 20 km away.
 - **A short name typed in full, far away** ("Ton", a village in Italy, from Cologne) loses up to 0.5
   while the word may go on ("Tongasse"): in part from 600 km, in full from 900 km on.
-- Neither is for well-known places (importance from 0.45, none left at 0.6): "Lissabon" is found from
-  anywhere, and the two best-known places of exactly the typed name are always ranked.
+- **Well-known places lose nothing for being abroad or far away** (less from importance 0.45, nothing
+  from 0.6): "Lissabon" is found from anywhere. The two best-known places of exactly the typed name are
+  always ranked, from importance 0.5 on, however many streets around the map are called so.
 
-At zoom 4 and below a position says only the country: no location score, but places abroad lose
-0.25 (well-known ones don't). The apps ask their "anywhere" request that way, with the map's centre to 0.1°.
+At zoom 4 and below a position gives no location score. It says the country (places abroad lose
+0.25, well-known ones nothing) and how far away a short name is (the third rule). The apps ask their
+"anywhere" request that way, with the map's centre to 0.1°.
 
 Typos: like Photon's lenient retry
 (fuzzy words, one word may be missing), when nothing matched every word with a good name match,

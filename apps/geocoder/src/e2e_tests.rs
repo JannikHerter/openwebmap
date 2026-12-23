@@ -1082,8 +1082,10 @@ fn places_of_other_countries() {
     places.push(dumped("fr", 200, "place=city", 0.75, "Lutèce", (2.35, 48.85)));
     places.push(dumped("fr", 201, "tourism=museum", 0.5, "Musée", (2.35, 48.85)));
     places.extend((0..80).map(|i| dumped("fr", 300 + i, "amenity=school", 0.1, "Europaschule", (3.0 + i as f64 * 0.03, 43.5))));
-    places.extend((0..40).map(|i| {
-        dumped("de", 400 + i, "highway=bus_stop", 0.0, "Krakau", (koeln.0 + 0.05 + i as f64 * 0.02, koeln.1))
+    // (more than the pre-selection keeps, too far apart to be merged)
+    places.extend((0..120).map(|i| {
+        let (x, y) = ((i % 11) as f64 - 5.0, (i / 11) as f64 - 5.0);
+        dumped("de", 400 + i, "highway=bus_stop", 0.0, "Krakau", (koeln.0 + x * 0.02, koeln.1 + y * 0.015))
     }));
     let (_dir, e) = index_of("countries", places);
 

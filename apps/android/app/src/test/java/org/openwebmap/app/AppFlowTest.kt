@@ -1863,8 +1863,10 @@ open class AppFlowTest : AppTest() {
         // around the phone (in Cologne), never the sharer: the server isn't told where they are
         assertTrue(searches.any { it["limit"] == "1" && "lat" in it })
         for (asked in searches.filter { "lat" in it || "lon" in it }) {
-            assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), 1e-3)
-            assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), 1e-3)
+            // (the search for places anywhere rounds it to 0.1°)
+            val near = if (asked["zoom"] == "4") 0.051 else 1e-3
+            assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), near)
+            assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), near)
         }
     }
 

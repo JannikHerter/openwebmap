@@ -1329,7 +1329,7 @@ class OfflineSearch(val index: RegionIndex) {
         // pre-selection from the records alone (they don't have the country: a region has few)
         val postcodes = index.rules.postcodes(ctx.query).map { ctx.words.subList(it.first, it.last + 1).joinToString("") }
         val pcQuery = postcodes.isNotEmpty()
-        class Pre(val s: Double, val id: Int, val f: Found)
+        class Pre(var s: Double, val id: Int, val f: Found)
         val pre = found.map { (id, fl) ->
             var s = W.PRE[fl.rank] + W.SEL_FACTOR * wimp * index.importance(id)
             if (bias != null) s += W.SEL_FACTOR * (1.0 - wimp) * bias.decay(index.lon(id), index.lat(id))
@@ -1338,6 +1338,13 @@ class OfflineSearch(val index: RegionIndex) {
         }
         val preN = max(max(p.limit, 6) * W.PRE_N, 40)
         val (streets, rest) = pre.partition { it.f.hn && index.flags(it.id) and F_HAS_HN != 0 }
+        // the best-known names with the typed words always stay, among them the places of exactly
+        // that name (BEST_KNOWN, below): dozens of streets around the map score more here
+        if (rest.size > preN) {
+            rest.filter { it.f.rank == 3 && index.importance(it.id) >= W.KNOWN_FROM }
+                .sortedWith(compareByDescending<Pre> { index.importance(it.id) }.thenBy { it.id })
+                .take(W.BEST_KNOWN * 2).forEach { it.s += 50.0 }
+        }
         val order = compareByDescending<Pre> { it.s }.thenBy { it.id }
         val kept = streets.sortedWith(order).take(preN) + rest.sortedWith(order).take(preN)
         val cands = ArrayList<Cand>(preN * 2)
@@ -1493,8 +1500,8 @@ class OfflineSearch(val index: RegionIndex) {
         // the best-known places of exactly that name are ranked whatever is around the map
         val known = cands.indices.filter { cands[it].rr >= 0.95 && cands[it].imp >= W.KNOWN_FROM }
             .sortedWith(compareByDescending<Int> { cands[it].imp }.thenBy { it }).take(W.BEST_KNOWN)
-        val last = (head - 1 downTo 0).filter { it !in known }.iterator()
-        for (i in known) if (i >= head && last.hasNext()) java.util.Collections.swap(cands, i, last.next())
+        // to the front: the last ones of the head become the first of the reserve
+        for (i in known.sorted()) java.util.Collections.rotate(cands.subList(0, i + 1), 1)
         while (cands.size > keep + p.limit * W.RESERVE) cands.removeAt(cands.size - 1)
         // a street name typed in full: its streets share the highest importance among them
         if (p.zoom >= 13 && !fuzzy && bias != null) {
