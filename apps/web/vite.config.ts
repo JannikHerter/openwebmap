@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 import { createReadStream, statSync } from "node:fs";
 import { readdir, readFile, writeFile } from "node:fs/promises";
-import { availableParallelism, totalmem } from "node:os";
+import { availableParallelism, freemem, totalmem } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -11,6 +11,7 @@ import { Features } from "lightningcss";
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries } from "./dictionaries.ts";
+import { testWorkers } from "./scripts/test-workers.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
 import { thirdPartyLicenses } from "./third-party-licenses.ts";
 
@@ -212,11 +213,10 @@ const geocoder = process.env.OWM_GEOCODER;
 // `TRAFFIC_PORT=18090 TRAFFIC_TAR=off pnpm dev:traffic` and OWM_TRAFFIC=http://127.0.0.1:18090
 const traffic = process.env.OWM_TRAFFIC;
 
-// A test worker needs up to 0.5 GB, and several threads test at once: one per 3.5 GiB of memory.
-// On the 16 GiB laptop (12 threads) that is 4 instead of 11. Where the memory holds `vitest run`'s
-// default, nothing changes. (Vitest ignores this setting in the root's config, and projects with
-// different ones can't share a group: `pnpm test` runs this one after the others.)
-const byMemory = Math.max(1, Math.floor(totalmem() / 3.5 / 1024 ** 3));
+// As many test workers as fit into the memory (scripts/test-workers.ts). Where that holds `vitest
+// run`'s default, nothing changes. (Vitest ignores this setting in the root's config, and projects
+// with different ones can't share a group: `pnpm test` runs this one after the others.)
+const byMemory = testWorkers({ total: totalmem(), free: freemem() });
 const workers =
   byMemory < availableParallelism() - 1
     ? { maxWorkers: byMemory, sequence: { groupOrder: 1 } }
