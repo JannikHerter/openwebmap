@@ -237,6 +237,16 @@ describe("swap-staged.sh transit", () => {
     expect(log().at(-1)).toBe(`unmount ${live()}.old`);
   });
 
+  it("leaves the files plain when infra/.env says so", () => {
+    mkdirSync(join(root, "infra"));
+    writeFileSync(join(root, "infra/.env"), "PACK_GRAPH=1\nPACK_TIMETABLES=0\n");
+    stage("one");
+    const r = swap();
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("PACK_TIMETABLES=0");
+    expect(lstatSync(join(live(), "tt.bin")).isFile()).toBe(true);
+  });
+
   it("goes back to the packed previous data if the new one fails its check", () => {
     stage("one");
     expect(swap().code).toBe(0);

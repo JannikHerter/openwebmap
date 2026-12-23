@@ -812,6 +812,14 @@ then on the swaps pack what they are about to put into service (`scripts/data/pa
 - **If something fails**, the plain files stay and the swap goes on with them (`WARNING: … stays
   unpacked` in its log). A plain file only goes once its mounted copy was compared with it byte for
   byte. A host that isn't set up keeps plain files.
+- **Choose per data set** in `infra/.env`: `PACK_GRAPH=0` or `PACK_TIMETABLES=0` keeps that one plain
+  from the next swap on (`unpack`, below, for the live files). Packed costs no speed as long as the
+  pages in use fit in the service's memory limit. If they don't, plain files are faster: MOTIS with half
+  the memory it needs took 1.5 times as long packed, Valhalla 15 % longer
+  ([measurements](research/2026-12-packed-data-files.md)). So with the timetables of many countries
+  and a tight limit for MOTIS, raise the limit or set `PACK_TIMETABLES=0`, if the disk has room for them
+  (4 times the size). Too tight means that `workingset_refault_file` in the container's
+  `memory.stat` keeps growing.
 - **After a reboot** the service mounts them. If Valhalla or MOTIS don't find their files, look at
   `systemctl status owm-packed-files` and `findmnt -t erofs`.
 - **Delete such a folder** with `scripts/data/packed-files.sh drop <dir>`. `rm -rf` stops at the
@@ -971,7 +979,7 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
 
 On the box, `owm-transit-upload.path` starts `owm-transit-refresh` when a manifest is waiting
 (also after a reboot). The refresh takes the manifest out of the upload directory, copies the
-data to `data/transit/live.upload`, accepts it only if the copy holds exactly the files the
+data to `data/transit/upload.partial`, accepts it (as `live.upload`) only if the copy holds exactly the files the
 manifest lists with those contents (regular files only), and only if its MOTIS config and
 feed lists name no address that the box's own `transit-feeds.sh` doesn't list (or the
 transit service's realtime relay), and only if it is newer than the live data; then it

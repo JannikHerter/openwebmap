@@ -53,9 +53,10 @@ Looked at (measurements: [research](../research/2026-12-packed-data-files.md)):
   for ~0.15 ms, and reads half as much from the disk. The first pass of test requests took 5–6 % longer, later ones
   the same as before.
 - **The pages in use have to fit in memory**, more than before. With too little of it, so that they are read
-  again and again, requests take ~15 % longer than with plain files. The serve host has room to spare (no page read
-  back in 5 hours). Watch `workingset_refault_file` in Valhalla's cgroup when countries are added, and
-  `unpack` if it keeps growing.
+  again and again, Valhalla takes ~15 % longer than with plain files, MOTIS up to 1.5 times as long. On the serve
+  host they fit: in 5 hours Valhalla read no page back and MOTIS 11 MB. But MOTIS is at its limit of 2 GB, so
+  give it more memory as countries are added. Watch `workingset_refault_file` in both cgroups. If it keeps
+  growing, `PACK_GRAPH=0` or `PACK_TIMETABLES=0` in `infra/.env` turns packing off for that data set.
 - A swap takes longer before it stops anything: ~12 min for the graph, 2.5 min for the timetables, one
   core at low priority. The unpacked files and the image lie next to each other for that time.
 - Setting it up needs root once. `owm` is in the `docker` group, which is as good as root, so the

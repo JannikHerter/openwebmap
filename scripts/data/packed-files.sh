@@ -14,6 +14,10 @@
 # plain files stay and it exits 1 (the caller goes on with them). Run again after an
 # interruption, it goes on where it was. The folder can be renamed while it is mounted.
 #
+# PACK_GRAPH=0 and PACK_TIMETABLES=0 (environment, else infra/.env) keep these files plain: with
+# too little memory for the pages in use, plain ones are faster. For the next swap; `unpack`
+# does it to the live ones.
+#
 # For tests: PACKED_FILES_HELPER (instead of `sudo owm-packed-files`).
 set -euo pipefail
 
@@ -21,6 +25,15 @@ HELPER=/usr/local/sbin/owm-packed-files
 if [[ -n ${PACKED_FILES_HELPER:-} ]]; then helper=("$PACKED_FILES_HELPER")
 elif [[ $(id -u) == 0 ]]; then helper=("$HELPER")
 else helper=(sudo -n "$HELPER"); fi
+
+wanted() { # <dir>: does this host want its files packed?
+  local name=PACK_TIMETABLES value env
+  [[ ${1##*/} != valhalla* ]] || name=PACK_GRAPH
+  env="$(dirname "$0")/../../infra/.env"
+  value="${!name:-}"
+  if [[ -z $value && -f $env ]]; then value="$(sed -n "s/^$name=//p" "$env" | tail -n 1 | tr -d "\"'")"; fi
+  [[ $value != 0 ]] || { echo "==> $name=0: $1 stays unpacked"; return 1; }
+}
 
 # at a low priority: on a serving box the live services come first
 gently() { nice -n 10 ionice -c 3 "$@"; }
@@ -34,6 +47,7 @@ pack() {
     if [[ -f $dir/$name && ! -L $dir/$name ]] && (($(stat -c %s "$dir/$name") >= 1 << 20)); then plain+=("$name"); fi
   done
   ((${#plain[@]})) || return 0
+  wanted "$dir" || return 0
   "${helper[@]}" check || { echo "$HELPER doesn't work here: run scripts/setup-packed-files.sh as root" >&2; return 1; }
   rm -rf "$dir/packed.src" "$dir/packed.erofs.part"
   if [[ ! -f $dir/packed.erofs ]]; then

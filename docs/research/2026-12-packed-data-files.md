@@ -20,7 +20,8 @@ Numbers are measured unless they say _(estimate)_. The serve host was only looke
 - **A first read from the disk** takes the kernel longer and reads half as much. The first pass of
   239 requests after a cold start took 5–6 % longer.
 - **With too little memory for the pages in use it is slower**: 14–15 % for a pass, 14–18 % for p95 at
-  8 clients (means of two runs, two runners). The serve host isn't there (no page was read back in 5 hours). A host that is gets
+  8 clients (means of two runs, two runners), and 1.5 times as long for MOTIS with half its memory. The
+  serve host isn't there (hardly a page read back in 5 hours). A host that is gets
   more from plain files, or from lz4.
 - **btrfs with zstd is no alternative** for these files: with little memory it took twice as long.
 - `traffic.tar` is written to, so it stays plain. With holes for its zeros it takes 222 of 765 MB.
@@ -45,6 +46,8 @@ on 200 MB of the graph:
 `ztailpacking`, `fragments` and `dedupe` save something for many small files or repeated blocks, and here is
 one large file. Level 9 takes five times as long for 3 % less. lzma saves another 20 %, but took five
 times as long to pack too, and it is the slowest to unpack of these (how slow wasn't measured here).
+For the timetables' `tt.bin` (200 MB): zstd level 3 0.159 with 4 KiB and 0.169 with 64 KiB, level 9 0.156,
+lz4hc 0.380, lzma 0.071.
 
 Whole files, as the scripts pack them (zstd level 3, 4 KiB):
 
@@ -115,13 +118,24 @@ in 7.4 hours.
 
 ## MOTIS
 
-80 plans, departures and trips on the full timetables, a limit of 2 GB as on the serve host, VM (two
-runs, the PC under heavy load). All answers had the same digest.
+80 plans, departures and trips on the full timetables, on the runner (two runs of ext4 and zstd 4K). All
+answers had the same digest. With a limit of 2 GB, as on the serve host:
 
-| | p50 / p95, cold, 1 client | 4 clients: p50 | Read | File cache |
-|---|---|---|---|---|
-| ext4 | 67–69 / 2082–2215 ms | 587–610 ms | 500–551 MB | 1519 MB |
-| EROFS | 65–68 / 2039–2275 ms | 432–635 ms | 188–398 MB | 1534 MB |
+| | Cold, 1 client | Read | Warm, 1 client: p95 | 4 clients: time, p95 | 8 clients: time, p95 |
+|---|---|---|---|---|---|
+| ext4 | 65.0 / 63.9 s | 137 / 122 MB | 1190 / 1174 ms | 26.5 / 26.4 s, 1877 / 1866 ms | 26.1 / 26.1 s, 2171 / 2287 ms |
+| EROFS zstd 4K | 63.7 / 63.8 s | 63 / 63 MB | 1169 / 1163 ms | 26.4 / 26.7 s, 1927 / 1893 ms | 26.0 / 26.1 s, 2212 / 2181 ms |
+| btrfs zstd | 64.5 s | 144 MB | 1187 ms | 26.3 s, 1905 ms | 26.1 s, 2247 ms |
+
+MOTIS starts in 3.3–3.5 s instead of 4.0 s. With 1.1 GB, far too little (ext4 reads 28 GB again for 80
+requests):
+
+| | Cold, 1 client | 4 clients | 8 clients |
+|---|---|---|---|
+| ext4 | 68.4 / 68.8 s | 78.7 / 78.4 s | 73.7 / 69.4 s |
+| EROFS zstd 4K | 71.8 / 72.1 s | 121.0 s | 111.5 s |
+| EROFS lz4 4K | 71.6 s | 99.1 s | 92.7 s |
+| btrfs zstd | 104.1 s | 252.5 s | 247.2 s |
 
 ## The same answers
 
