@@ -23,12 +23,19 @@ Before the import, per file
 
 1. Trips that run on none of the next 60 days (and a week on either side) are left out, unless a
    stay-seated transfer names them. A file with no trip in that time stays whole.
-2. Operators that another file has are left out (`drop_agencies` in the list).
+2. Operators that another file has are left out (`drop_agencies` in the list). Of a region's collection
+   only the networks without a usable file of their own are taken, with their stops
+   (`only_agencies`).
 3. Trains named ICE, TGV, Eurostar, Nightjet … that the file calls plain rail (`route_type` 2) get
-   the class of a long-distance train.
+   the class of a long-distance train. Two more ways (`rail_class`): all plain rail in the file of an operator
+   that has only such trains, and in SNCF's file the class of the product that the stop ids name.
+   There a line with trains of two classes, or trains and coaches, becomes two lines. Eurostar's and
+   Trenitalia's trains get those names for a line name too (`rail_name`): the files have "NLAMA -> FRPNO"
+   and "Milano Centrale/Paris-Gare-de-Lyon". SNCF's file has the train numbers in the column for the
+   direction (`trip_headsign`): that column is named `trip_short_name`, and MOTIS shows the last stop.
 4. Stay-seated transfers that link trips in more than 10,000 ways, or in a circle, are left out.
 
-Everything else is copied byte for byte: stops, names, coordinates, times.
+Everything else is copied byte for byte: stops, their names and coordinates, times.
 
 In the import ([MOTIS](https://github.com/motis-project/motis) 2.11.4, open source, with the
 settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes; its loader is
@@ -49,7 +56,10 @@ settings that [`import-transit.sh`](../../scripts/data/import-transit.sh) writes
 7. **Bikes on board**: where a file says nothing, regional trains, S-Bahn, metro, trams and ferries take
    them ([transit.md](transit.md#bikes)).
 8. A trip that two files have is shown once (`merge_dupes_inter_src`) when both have the same number of
-   stops, each within 600 m of the other's, at about the same times.
+   stops, each within 600 m of the other's, at about the same times. When only one file allows boarding
+   or alighting somewhere, that file's copy stays, and when each allows something the other doesn't,
+   both do
+   ([our patch, and which copy stays otherwise](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)).
 
 While the server runs, delays, cancellations and alerts from the publishers' realtime feeds are
 applied to the copy in memory.
@@ -71,7 +81,7 @@ countries, `TRANSIT_ONLY_FEEDS="fr-star fr-tag"` exactly these files. More in
 ## What the ODbL asks
 
 140 French files are under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). They are
-on since 2026-12-23 and used as soon as France is one of the region's countries. The owner decided
+on since 2026-12-23 and used as soon as France's timetables are (`TIMETABLES` in `regions.sh`). The owner decided
 that, for ODbL files published at France's national access point, transport.data.gouv.fr. This is our
 reading of the texts, not legal advice.
 
@@ -118,7 +128,8 @@ how many was not counted.
 
 Seven regions also publish one file with all their networks. 80 to 99 % of their trips are in the
 networks' own files, so the collections are off: loaded together they would double the trips, and
-the networks' own files have the realtime. What only a collection has is missing:
+the networks' own files have the realtime. Normandy's is on for seven networks without a usable file of
+their own (`only_agencies`), Caen above all. Saint-Lô's and Vire's own files are broken. What only the others have is missing:
 
 | Collection (`fr-agregat-…`) | Trips in own files | Only in the collection |
 |---|---|---|
@@ -127,11 +138,12 @@ the networks' own files have the realtime. What only a collection has is missing
 | `centre-val-loire` | 97 % | one line of the network MOVE (to a TGV station) |
 | `nouvelle` (Nouvelle-Aquitaine) | 98 % | the network named TAC |
 | `pays-loire` | 99 % | Sovetours, héoh |
-| `normandie` (Licence Ouverte) | 80 % | **Caen**, Alençon, Saint-Lô, Vire, Bayeux, Pont-Audemer, most of Flers |
+| `normandie` (Licence Ouverte) | 80 % | On: **Caen**, Alençon, Saint-Lô, Vire, Bayeux, Pont-Audemer, Bagnoles de l'Orne. Missing: most of Flers, whose own file has less |
 | `grand-est` (Licence Ouverte) | 84 % (90 % with Metz, whose own file didn't answer that day) | most of Moselle's coaches, Sélestat, the network named KEOLIS, a car-sharing service near Reims |
 
-Switching one on with the networks we have in `drop_agencies` would bring those. Caen is the one city of
-size among them: its own file states no licence, the region's does.
+Another collection can be switched on in the same way. Caen is the one city of size among them: its own
+file states no licence, the region's does. When a network's own file is switched on, the
+network has to leave the collection's `only_agencies`.
 
 ## Feeds that stay off
 
@@ -142,7 +154,10 @@ size among them: its own file states no licence, the region's does.
 - **FlixBus and BlaBlaCar Bus** (`eu-flixbus`, `eu-blablacar-bus`): ODbL at the access point, but not
   part of the owner's decision, which was about France's files. For today's seven countries they would
   bring the table below (per day, 21 days from 2026-12-26). DELFI already has most of FlixBus
-  in Germany.
+  in Germany. FlixBus' address at the access point leads to the very file at Flix (checked 2026-12-23).
+  Both companies published their files there themselves, under the ODbL. Neither file names a
+  licence, and we found no page of theirs that does. So the access point is the one place that
+  gives us a licence, with its conditions.
 - **Paris**: the Licence Mobilités (see its `off`).
 - **CC BY-SA 4.0**: `si-nap` and `al-tirana` are ready but off until the credits page says under which
   licence our own rights in the merged timetable are. `es-autobus-urbano-de` and

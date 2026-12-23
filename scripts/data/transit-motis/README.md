@@ -8,6 +8,22 @@ This only changes the importer. Rebuild older `-mmap` images used for imports. O
 MOTIS pins a nigiri with that fix, drop this patch from the build and keep the
 [offline regression check](../../../docs/data-sources/transit.md#import).
 
+## The same train in two feeds
+
+`nigiri-merge.patch` (import only) changes which copy stays when two feeds have the same train
+(`merge_dupes_inter_src`). nigiri keeps the copy whose days include all of the other's. On equal days,
+and for the common days when each has days of its own, it is usually the one whose feed id comes later in
+the alphabet (MOTIS sorts them). It doesn't look at the copies' boarding rules, so a
+ride that one feed allows can disappear: a TGV that the Swiss feed lets people board in Mulhouse for Basel
+was replaced by SNCF's copy, which forbids it that day.
+
+With the patch a copy can stand for the other one only if passengers can board and alight wherever the
+other one lets them. When each allows something the other doesn't, both stay. Copies with the same
+rules are merged as before, and so are copies within one feed. nigiri's `master` still has the
+old rule (2026-12-23). An image built before this patch has the same name, so rebuild older `-mmap`
+images used for imports. The patch has a test (`loader.merge_inter_src_keeps_boarding`); the image
+build doesn't run it.
+
 ## Memory patches
 
 MOTIS 2.11.4 (the latest release, and `master` as of 2026-11-18) reads its two biggest files

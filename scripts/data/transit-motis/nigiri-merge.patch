@@ -1,0 +1,258 @@
+diff --git a/src/loader/merge_duplicates.cc b/src/loader/merge_duplicates.cc
+index 7d3649e4..0f6d6aa0 100644
+--- a/src/loader/merge_duplicates.cc
++++ b/src/loader/merge_duplicates.cc
+@@ -63,9 +63,15 @@ void repoint_trips(timetable& tt,
+   }
+ }
+ 
++// `a_can_win`, `b_can_win`: whether this copy can stand for the other one, see
++// `allows_all_of` below. At least one of them can.
+ transport_idx_t merge(timetable& tt,
+                       transport_idx_t const a,
+-                      transport_idx_t const b) {
++                      transport_idx_t const b,
++                      bool const a_can_win,
++                      bool const b_can_win) {
++  assert(a_can_win || b_can_win);
++
+   auto const& bf_a = tt.bitfields_[tt.transport_traffic_days_[a]];
+   auto const& bf_b = tt.bitfields_[tt.transport_traffic_days_[b]];
+   auto const shared = bf_a & bf_b;
+@@ -75,19 +81,24 @@ transport_idx_t merge(timetable& tt,
+   auto const rest_b = bf_b & ~shared;
+ 
+   // CASE (1): A is subset of B => A disappears
+-  if (rest_a.none()) {
++  if (b_can_win && rest_a.none()) {
+     tt.transport_traffic_days_[a] = kEmptyBitfieldIdx;
+     repoint_trips(tt, a, b);
+     return a;
+   }
+ 
+   // CASE (2): B is subset of A => B disappears
+-  if (rest_b.none()) {
++  if (a_can_win && rest_b.none()) {
+     tt.transport_traffic_days_[b] = kEmptyBitfieldIdx;
+     repoint_trips(tt, b, a);
+     return b;
+   }
+ 
++  // Only A can win: B gives up the common days (CASE (3) the other way round).
++  if (!b_can_win) {
++    return merge(tt, b, a, false, true);
++  }
++
+   // CASE (3): Both trips survive (not 100% the same or subset relation)
+   // => 3.1 Remove intersection from A (-> B now represents A for common days)
+   // => 3.2 Point A's trip transport ranges to B
+@@ -139,6 +150,8 @@ void merge_route_pair(timetable& tt,
+                       route_idx_t const b_route,
+                       stop_idx_t const n_stops,
+                       duration_t const threshold,
++                      bool const a_can_win,
++                      bool const b_can_win,
+                       vector_map<transport_idx_t, bitfield_idx_t> const& before,
+                       merge_stats& stats) {
+   auto const budget = static_cast<int>(2U * (n_stops - 1U)) * threshold.count();
+@@ -183,7 +196,7 @@ void merge_route_pair(timetable& tt,
+         continue;
+       }
+ 
+-      auto const absorbed = merge(tt, a_t, b_t);
++      auto const absorbed = merge(tt, a_t, b_t, a_can_win, b_can_win);
+ 
+       ++stats.n_merges_;
+       if (absorbed != transport_idx_t::invalid()) {
+@@ -358,6 +371,23 @@ void merge_duplicates(timetable& tt,
+     return true;
+   };
+ 
++  // Whether passengers can board and alight with A wherever they can with B.
++  // Only then A can stand for B: the copy of another feed may forbid boarding
++  // on a cross-border section, which would lose that ride.
++  auto const allows_all_of = [&](route_idx_t const a, route_idx_t const b) {
++    auto const sa = tt.route_location_seq_[a];
++    auto const sb = tt.route_location_seq_[b];
++    for (auto i = 0U; i != sa.size(); ++i) {
++      auto const x = stop{sa[i]};
++      auto const y = stop{sb[i]};
++      if ((i + 1U != sa.size() && y.in_allowed() && !x.in_allowed()) ||
++          (i != 0U && y.out_allowed() && !x.out_allowed())) {
++        return false;
++      }
++    }
++    return true;
++  };
++
+   auto const routes_of = [&](location_idx_t const root) {
+     return std::ranges::equal_range(route_starts, root, {},
+                                     &route_start::root_);
+@@ -393,13 +423,20 @@ void merge_duplicates(timetable& tt,
+           continue;
+         }
+ 
++        // Within one feed the rules are the same here.
++        auto const a_can_win = same_src || allows_all_of(a_route, b_route);
++        auto const b_can_win = same_src || allows_all_of(b_route, a_route);
++        if (!a_can_win && !b_can_win) {
++          continue;
++        }
++
+         // Merge a vs b route transport pairs.
+         ++stats.n_route_pairs_;
+         auto const threshold = std::min(
+             clasz_threshold[static_cast<unsigned>(tt.route_clasz_[a_route])],
+             clasz_threshold[static_cast<unsigned>(tt.route_clasz_[b_route])]);
+         merge_route_pair(tt, a_route, b_route, a.n_stops_, threshold,
+-                         traffic_days_before, stats);
++                         a_can_win, b_can_win, traffic_days_before, stats);
+       }
+     }
+   };
+diff --git a/test/loader/merge_duplicates_test.cc b/test/loader/merge_duplicates_test.cc
+index af53b4f7..2768b172 100644
+--- a/test/loader/merge_duplicates_test.cc
++++ b/test/loader/merge_duplicates_test.cc
+@@ -1,6 +1,8 @@
+ #include "boost/json.hpp"
+ #include <filesystem>
+ #include <fstream>
++#include <map>
++#include <ranges>
+ #include "gtest/gtest.h"
+ 
+ #include "utl/to_vec.h"
+@@ -914,3 +916,132 @@ TEST(loader, merge_intra_src_attrs_differ) {
+   EXPECT_EQ(0U, n_merged("1", "0"));
+   EXPECT_EQ(0U, n_merged("0", "1"));
+ }
++
++// the same train in two feeds, one of which forbids boarding at S2 (or
++// alighting there): the copy that allows it stays, whichever feed comes first
++// and whichever has more days. A ride one feed sells must not get lost.
++TEST(loader, merge_inter_src_keeps_boarding) {
++  using days_t = std::vector<unsigned>;
++  constexpr auto const kFirst = date::sys_days{2024_y / September / 1};
++
++  auto const feed = [](std::string_view const tag, days_t const& days,
++                       std::string_view const rule) {
++    auto dates = std::string{};
++    for (auto const d : days) {
++      dates += fmt::format("SVC,2024090{},1\n", d);
++    }
++    return mem_dir::read(fmt::format(
++        R"__(
++# agency.txt
++agency_id,agency_name,agency_url,agency_timezone
++AG,Agency {0},https://example.com,Europe/Berlin
++
++# calendar_dates.txt
++service_id,date,exception_type
++{1}
++# routes.txt
++route_id,agency_id,route_short_name,route_long_name,route_type
++R,AG,1,,101
++
++# stops.txt
++stop_id,stop_name,stop_lat,stop_lon
++S1_{0},Stop 1,48.844841,2.374067
++S2_{0},Stop 2,47.741954,7.343045
++S3_{0},Stop 3,47.545848,7.592336
++
++# trips.txt
++route_id,service_id,trip_id
++R,SVC,T_{0}
++
++# stop_times.txt
++trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type
++T_{0},09:00:00,09:00:00,S1_{0},1,0,1
++T_{0},09:10:00,09:12:00,S2_{0},2,{2}
++T_{0},09:20:00,09:20:00,S3_{0},3,1,0
++)__",
++        tag, dates, rule));
++  };
++
++  struct run {
++    bool in_allowed_, out_allowed_;
++    source_idx_t src_;
++  };
++
++  // The runs left on each day.
++  auto const merged = [&](days_t const& days_a, std::string_view const rule_a,
++                          days_t const& days_b, std::string_view const rule_b) {
++    auto tt = timetable{};
++    tt.date_range_ = {kFirst, date::sys_days{2024_y / September / 8}};
++    register_special_stations(tt);
++    load_timetable({}, source_idx_t{0}, feed("a", days_a, rule_a), tt);
++    load_timetable({}, source_idx_t{1}, feed("b", days_b, rule_b), tt);
++    finalize(tt, false, false, true);
++
++    auto runs = std::map<unsigned, std::vector<run>>{};
++    for (auto r = route_idx_t{0U}; r != tt.n_routes(); ++r) {
++      auto const s = stop{tt.route_location_seq_[r][1]};
++      for (auto const t : tt.route_transport_ranges_[r]) {
++        for (auto d = 1U; d != 8U; ++d) {
++          auto const day = tt.day_idx(kFirst + date::days{d - 1U});
++          if (tt.bitfields_[tt.transport_traffic_days_[t]].test(
++                  to_idx(day))) {
++            runs[d].push_back({s.in_allowed(), s.out_allowed(),
++                               tt.locations_.src_[s.location_idx()]});
++          }
++        }
++      }
++    }
++
++    // Every trip still finds its transport on each of its days.
++    for (auto const& [src, id, days] :
++         {std::tuple{source_idx_t{0}, "T_a", days_a},
++          std::tuple{source_idx_t{1}, "T_b", days_b}}) {
++      for (auto const d : days) {
++        auto td = transit_realtime::TripDescriptor();
++        *td.mutable_trip_id() = id;
++        auto const [x, trp] = rt::gtfsrt_resolve_run(
++            kFirst + date::days{d - 1U}, tt, nullptr, src, td);
++        EXPECT_TRUE(x.valid()) << id << " on day " << d;
++      }
++    }
++    return runs;
++  };
++
++  constexpr auto const kFree = "0,0";
++  constexpr auto const kNoIn = "1,0";
++  constexpr auto const kNoOut = "0,1";
++
++  auto const day_sets =
++      std::vector<std::pair<days_t, days_t>>{{{2, 3}, {2, 3}},
++                                             {{2, 3, 4}, {3}},
++                                             {{3}, {2, 3, 4}},
++                                             {{2, 3}, {3, 4}}};
++  for (auto const& [a, b] : day_sets) {
++    for (auto const rule : {kNoIn, kNoOut}) {
++      for (auto const a_is_free : {true, false}) {
++        auto const runs = merged(a, a_is_free ? kFree : rule,  //
++                                 b, a_is_free ? rule : kFree);
++        auto const free_src = source_idx_t{a_is_free ? 0U : 1U};
++        auto const& free_days = a_is_free ? a : b;
++        for (auto const& [d, x] : runs) {
++          ASSERT_EQ(1U, x.size()) << "day " << d;
++          auto const is_free = std::ranges::count(free_days, d) != 0;
++          EXPECT_EQ(is_free, x[0].in_allowed_ && x[0].out_allowed_);
++          EXPECT_EQ(is_free, x[0].src_ == free_src);
++        }
++      }
++    }
++
++    // Each forbids something else: neither can stand for the other.
++    for (auto const& [d, x] : merged(a, kNoIn, b, kNoOut)) {
++      auto const both =
++          std::ranges::count(a, d) != 0 && std::ranges::count(b, d) != 0;
++      EXPECT_EQ(both ? 2U : 1U, x.size()) << "day " << d;
++    }
++
++    // The same rules: one copy per day, as before.
++    for (auto const& [d, x] : merged(a, kFree, b, kFree)) {
++      EXPECT_EQ(1U, x.size()) << "day " << d;
++    }
++  }
++}

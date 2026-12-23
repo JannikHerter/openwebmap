@@ -154,7 +154,7 @@ print()' >"$out"
 # zip itself if the feed can't be unpacked: that import needs more memory, but works). Fails when
 # a feed with stay-seated transfers can't be unpacked: from the zip MOTIS gets the groups it
 # can't unroll too (the Swiss feed: an hour and 10 GB instead of a minute). Likewise one with
-# operators to leave out. Then the feed counts as broken (prepare_feeds). Returns 28 (ENOSPC)
+# options of its own (TRANSIT_PREPARE). Then the feed counts as broken (prepare_feeds). Returns 28 (ENOSPC)
 # when the disk is full.
 FIRST_DAY="$(date -u +%F)"
 # Whether a feed's zip has stay-seated transfers (transfer_type 4 in transfers.txt).
@@ -184,22 +184,23 @@ prepare_feed() { # feed id
   # on the same day reuses it)
   stamp="$(stat -c '%s %Y' "$src") $(sha1sum <"$ROOT/scripts/data/transit-prepare-feed.py" | cut -c1-12)"
   if [[ ${TRANSIT_FEED_WINDOW:-1} != 0 ]]; then stamp+=" $FIRST_DAY $DAYS"; fi
-  local options=(--first-day "$FIRST_DAY" --days "$DAYS") drop=() line rc=0
+  local options=(--first-day "$FIRST_DAY" --days "$DAYS") own=() line rest rc=0
   if [[ ${TRANSIT_FEED_WINDOW:-1} == 0 ]]; then options=(); fi
-  for line in "${TRANSIT_DROP_AGENCIES[@]}"; do
-    if [[ ${line%%|*} == "$id" ]]; then drop+=(--drop-agency "${line#*|}"); fi
+  for line in "${TRANSIT_PREPARE[@]}"; do
+    rest="${line#*|}"
+    if [[ ${line%%|*} == "$id" ]]; then own+=("${rest%%|*}" "${rest#*|}"); fi
   done
-  stamp+="${drop[*]}"
+  stamp+="${own[*]}"
   echo "/transit/build/feeds/$id" >"$out.path"
   if [[ -d $out && -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then return; fi
   rm -rf "$out" "$out.from"
-  python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${options[@]}" "${drop[@]}" >&2 || rc=$?
+  python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${options[@]}" "${own[@]}" >&2 || rc=$?
   if [[ $rc == 0 ]]; then
     echo "$stamp" >"$out.from"
   elif [[ $rc == 28 ]]; then
     return 28
-  elif [[ ${#drop[@]} -gt 0 ]] || seated_transfers "$src"; then
-    echo "    could not unpack $id, and it must not be imported from the zip (stay-seated transfers, or operators to leave out)" >&2
+  elif [[ ${#own[@]} -gt 0 ]] || seated_transfers "$src"; then
+    echo "    could not unpack $id, and it must not be imported from the zip (stay-seated transfers, or options of its own)" >&2
     return 1
   else
     echo "    could not unpack $id: imported from the zip as it is" >&2
