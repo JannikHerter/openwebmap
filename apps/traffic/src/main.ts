@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { config } from "./config.ts";
-import { LiveTrafficWriter } from "./live-traffic.ts";
+import { LiveTrafficThread } from "./live-thread.ts";
 import { Matcher } from "./matcher.ts";
 import { createApp } from "./server.ts";
 import { createAutobahnSource } from "./sources/autobahn.ts";
@@ -49,7 +49,17 @@ const matcher = new Matcher(
   join(config.stateDir, "match-cache.sqlite"),
   config.matchConcurrency,
 );
-const live = new LiveTrafficWriter(config.trafficTar, config.valhallaTiles);
+const live = new LiveTrafficThread(
+  {
+    tarPath: config.trafficTar,
+    tilesPath: config.valhallaTiles,
+    sources: enabled.map((s) => s.info.id),
+  },
+  (err) => {
+    log(`fatal: the live traffic thread failed: ${err.stack ?? err.message}`);
+    process.exit(1);
+  },
+);
 const state = new TrafficState();
 for (const source of enabled) state.register(source);
 
@@ -58,7 +68,7 @@ const ctx: SourceContext = { userAgent: config.userAgent, matcher, log, now: Dat
 // Take the writer lock and reset the archive *before* anything else, so leftovers of a
 // crashed previous run are gone even if no feed can be polled right now.
 try {
-  live.init();
+  await live.init();
 } catch (err) {
   log(`fatal: ${(err as Error).message}`);
   process.exit(1);
@@ -78,14 +88,14 @@ if (live.status.lastReset) {
 
 /** Expires stale sources and writes the merged speeds into traffic.tar. */
 function syncLiveTraffic() {
-  state.expire(Date.now());
-  const speeds = state.edgeSpeeds();
-  const changed = live.apply(speeds);
-  if (live.status.error) log(`live traffic: ${live.status.error}`);
-  else if (changed)
-    log(
-      `live traffic: ${speeds.size} edges (${live.status.closedEdges} closed), ${live.status.shortcutsWithTraffic} shortcuts (${live.status.closedShortcuts} closed), ${changed} changed`,
-    );
+  for (const source of state.expire(Date.now())) live.drop(source);
+  return live.write(({ edges, changed }) => {
+    if (live.status.error) log(`live traffic: ${live.status.error}`);
+    else if (changed)
+      log(
+        `live traffic: ${edges} edges (${live.status.closedEdges} closed), ${live.status.shortcutsWithTraffic} shortcuts (${live.status.closedShortcuts} closed), ${changed} changed`,
+      );
+  });
 }
 
 let writeTimer: NodeJS.Timeout | undefined;
@@ -109,7 +119,7 @@ async function checkGraph(): Promise<void> {
   } catch {
     // Valhalla restarting: if the archive was replaced, stop writing until it is back
   }
-  const replaced = live.fileReplaced();
+  const replaced = await live.fileReplaced();
   const changed = build !== undefined && matcher.setGraphVersion(build);
   if (!replaced && !changed) return;
   log(
@@ -124,17 +134,19 @@ async function checkGraph(): Promise<void> {
   // that comes up next counts as a change (and triggers a re-poll)
   if (build === undefined) matcher.setGraphVersion(`pending-${Date.now()}`);
   graphGeneration++;
-  state.dropEdgeSpeeds();
-  live.reopen();
+  await live.reopen();
   if (changed) for (const source of enabled) repoll(source);
 }
 
 // Safety net independent of poll success: during a network outage every poll fails, but
 // expired snapshots (and their closures) must still be removed from the router.
+let checking = false;
 setInterval(async () => {
-  live.heartbeat();
+  if (checking) return; // the thread is still busy with the last round's requests
+  checking = true;
   await checkGraph();
-  syncLiveTraffic();
+  await syncLiveTraffic();
+  checking = false;
 }, 30_000).unref();
 
 const timers = new Map<string, NodeJS.Timeout>();
@@ -159,6 +171,7 @@ async function runSource(source: TrafficSource) {
     stale = generation !== graphGeneration;
     if (stale) snapshot.edgeSpeeds = new Map();
     state.update(source.info.id, snapshot, Date.now());
+    live.set(source.info.id, snapshot.edgeSpeeds);
     log(
       `${source.info.id}: ${snapshot.itemCount} items, ${snapshot.matchedCount} matched, ` +
         `${snapshot.edgeSpeeds.size} edges in ${((Date.now() - started) / 1000).toFixed(1)}s`,
@@ -202,10 +215,9 @@ const server = serve({ fetch: app.fetch, port: config.port, hostname: config.hos
 await waitForValhalla();
 for (const source of enabled) void runSource(source);
 
-function shutdown() {
+async function shutdown() {
   log("shutting down — clearing live traffic written by this process");
-  live.clearAll();
-  live.close();
+  await live.shutdown();
   matcher.close();
   server.close();
   process.exit(0);

@@ -4,13 +4,16 @@ import { join } from "node:path";
 import { encodeGraphId, encodeTrafficSpeed, TrafficArchive } from "@openwebmap/valhalla-traffic";
 import { buildTar, graphTile, trafficTile } from "@openwebmap/valhalla-traffic/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { packSpeeds, SourceSpeeds, sortSpeeds } from "../src/edge-speeds.ts";
 import { EdgeValues, LiveTrafficWriter } from "../src/live-traffic.ts";
-import { emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
+import { type EdgeSpeed, emptySnapshot, type TrafficSource } from "../src/sources/types.ts";
 import { TrafficState } from "../src/state.ts";
 import { LockHeldError, WriterLock } from "../src/writer-lock.ts";
 
 const TILE = encodeGraphId({ level: 2, tileId: 753001, id: 0 });
 const EDGE = encodeGraphId({ level: 2, tileId: 753001, id: 7 });
+
+const table = (speeds: [number, EdgeSpeed][]) => sortSpeeds(packSpeeds(new Map(speeds)));
 
 let dir: string;
 let tarPath: string;
@@ -48,14 +51,14 @@ describe("LiveTrafficWriter", () => {
     const writer = new LiveTrafficWriter(tarPath);
     writer.init();
     expect(writer.status.lastReset).toMatchObject({ tilesScanned: 1 }); // a fresh archive
-    writer.apply(new Map([[EDGE, { speedKph: 0, closed: true, origin: "x" }]]));
+    writer.apply(table([[EDGE, { speedKph: 0, closed: true, origin: "x" }]]));
     writer.close(); // a crash: what it wrote stays
 
     const next = new LiveTrafficWriter(tarPath);
     next.init();
     expect(next.status.lastReset).toMatchObject({ tilesScanned: 1, slotsCleared: 1 });
     expect(readEdge()?.valid).toBe(false);
-    next.apply(new Map([[EDGE, { speedKph: 0, closed: true, origin: "x" }]]));
+    next.apply(table([[EDGE, { speedKph: 0, closed: true, origin: "x" }]]));
     next.clearAll(); // a clean shutdown marks the archive clean
     next.close();
 
@@ -86,15 +89,17 @@ describe("LiveTrafficWriter", () => {
     snapshot.edgeSpeeds.set(EDGE, { speedKph: 0, closed: true, origin: "x" });
     const t0 = Date.parse("2026-11-20T08:00:00Z");
     state.update("autobahn", snapshot, t0);
+    const speeds = new SourceSpeeds(["autobahn"]);
+    speeds.set("autobahn", packSpeeds(snapshot.edgeSpeeds));
 
     const writer = new LiveTrafficWriter(tarPath);
     writer.init();
-    writer.apply(state.edgeSpeeds());
+    writer.apply(speeds.merged());
     expect(readEdge()?.closed).toBe(true);
 
     // 10 minutes later, no successful poll since: what the periodic sync does
-    state.expire(t0 + 10 * 60_000);
-    writer.apply(state.edgeSpeeds());
+    for (const gone of state.expire(t0 + 10 * 60_000)) speeds.delete(gone);
+    writer.apply(speeds.merged());
     expect(readEdge()?.valid).toBe(false);
     writer.close();
   });
@@ -113,8 +118,8 @@ describe("LiveTrafficWriter.apply", () => {
     const writer = new LiveTrafficWriter(tarPath);
     writer.init();
     const speeds = (entries: Array<[number, number, boolean?]>) =>
-      new Map(
-        entries.map(([id, kph, closed]) => [
+      table(
+        entries.map(([id, kph, closed]): [number, EdgeSpeed] => [
           id < 100 ? edge(id) : encodeGraphId({ level: 2, tileId: 753002, id: 1 }),
           closed
             ? { speedKph: 0, closed, origin: "t" }
@@ -166,18 +171,18 @@ describe("LiveTrafficWriter.apply", () => {
 describe("EdgeValues", () => {
   it("walks both lists of edge ids in order with independent cursors", () => {
     const ids = Float64Array.of(0, 2, 5, 21501814268896, 9007199254740991);
-    const values = new EdgeValues(ids, BigUint64Array.from(ids, BigInt));
+    const values = new EdgeValues(ids, Uint16Array.of(1, 3, 6, 7, 8));
     const find = values.ascendingLookup();
     expect(find(-1)).toBeUndefined();
-    expect(find(0)).toBe(0n);
+    expect(find(0)).toBe(1);
     expect(find(1)).toBeUndefined();
-    expect(find(5)).toBe(5n);
-    expect(find(5)).toBe(5n);
+    expect(find(5)).toBe(6);
+    expect(find(5)).toBe(6);
     expect(find(21501814268895)).toBeUndefined();
-    expect(find(21501814268896)).toBe(21501814268896n);
-    expect(find(Number.MAX_SAFE_INTEGER)).toBe(BigInt(Number.MAX_SAFE_INTEGER));
+    expect(find(21501814268896)).toBe(7);
+    expect(find(Number.MAX_SAFE_INTEGER)).toBe(8);
     expect(find(Number.POSITIVE_INFINITY)).toBeUndefined();
-    expect(values.ascendingLookup()(2)).toBe(2n);
+    expect(values.ascendingLookup()(2)).toBe(3);
     expect(values.size).toBe(5);
     expect(EdgeValues.empty.ascendingLookup()(0)).toBeUndefined();
   });
@@ -229,7 +234,7 @@ describe("LiveTrafficWriter without data", () => {
     const writer = new LiveTrafficWriter(missing);
     expect(() => writer.init()).not.toThrow();
     expect(writer.status.error).toMatch(/not found/);
-    expect(writer.apply(new Map())).toBe(0);
+    expect(writer.apply(table([]))).toBe(0);
     writer.close();
   });
 
@@ -238,7 +243,7 @@ describe("LiveTrafficWriter without data", () => {
     const writer = new LiveTrafficWriter(later);
     writer.init();
     writeFileSync(later, buildTar([["2/000/753/001.gph", trafficTile(TILE, 16)]]));
-    writer.apply(new Map([[EDGE, { speedKph: 0, closed: true, origin: "x" }]]));
+    writer.apply(table([[EDGE, { speedKph: 0, closed: true, origin: "x" }]]));
     expect(writer.status.error).toBeUndefined();
     expect(new WriterLock(`${later}.lock`).owner()?.pid).toBe(process.pid);
     writer.close();
@@ -310,9 +315,9 @@ describe("LiveTrafficWriter and shortcuts", () => {
     writer.init();
     expect(writer.status.shortcutIndex).toMatchObject({ tiles: 1, shortcuts: 0 });
 
-    const closure = new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]);
+    const closure = table([[id(3), { speedKph: 0, closed: true, origin: "x" }]]);
     expect(writer.apply(closure)).toBe(2);
-    expect([...closure.keys()]).toEqual([id(3)]); // the shortcut stays out of the input
+    expect([...closure.ids]).toEqual([id(3)]); // the shortcut stays out of the input
     expect(read(id(1))?.closed).toBe(true); // A⇒C over the closed B→C
     expect(read(id(5))?.valid).toBe(false); // the other direction is open
     expect(writer.status).toMatchObject({
@@ -325,7 +330,7 @@ describe("LiveTrafficWriter and shortcuts", () => {
     expect(writer.status.shortcutIndex).toMatchObject({ edgesLookedUp: 1, shortcuts: 1 });
     expect(writer.apply(closure)).toBe(0);
 
-    writer.apply(new Map());
+    writer.apply(table([]));
     expect(read(id(1))?.valid).toBe(false);
     expect(writer.status.shortcutsWithTraffic).toBe(0);
     writer.close();
@@ -335,7 +340,7 @@ describe("LiveTrafficWriter and shortcuts", () => {
     const writer = new LiveTrafficWriter(l0TarPath, tilesPath);
     writer.init();
     // 1 km at 100 + 1 km at 20 km/h: 2 km in 0.06 h = 33 km/h (stored in 2 km/h steps)
-    writer.apply(new Map([[id(3), { speedKph: 20, origin: "x" }]]));
+    writer.apply(table([[id(3), { speedKph: 20, origin: "x" }]]));
     expect(read(id(1))?.overallSpeedKph).toBe(34);
     writer.close();
   });
@@ -345,7 +350,7 @@ describe("LiveTrafficWriter and shortcuts", () => {
     const writer = new LiveTrafficWriter(l0TarPath, later);
     writer.init();
     expect(writer.status.shortcutIndexError).toMatch(/not found/);
-    const closure = new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]);
+    const closure = table([[id(3), { speedKph: 0, closed: true, origin: "x" }]]);
     writer.apply(closure);
     expect(read(id(1))?.valid).toBe(false);
     writeFileSync(later, buildTar([["0/003/106.gph", tile]]));
@@ -369,11 +374,11 @@ describe("LiveTrafficWriter and shortcuts", () => {
     renameSync(`${tilesPath}.new`, tilesPath);
     writeFileSync(`${l0TarPath}.new`, buildTar([["0/003/106.gph", trafficTile(L0, 6)]]));
     renameSync(`${l0TarPath}.new`, l0TarPath);
-    writer.apply(new Map());
+    writer.apply(table([]));
     expect(writer.status.shortcutIndex).toBe(stats); // not indexed against the old archive
     expect(writer.fileReplaced()).toBe(true);
     writer.reopen();
-    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    writer.apply(table([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
     expect(writer.status.shortcutIndex).not.toBe(stats);
     expect(read(id(1))?.closed).toBe(true);
     writer.close();
@@ -385,7 +390,7 @@ describe("LiveTrafficWriter and shortcuts", () => {
     const writer = new LiveTrafficWriter(l0TarPath, loop);
     writer.init();
     expect(writer.status.shortcutIndexError).toMatch(/not found/);
-    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    writer.apply(table([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
     expect(read(id(3))?.closed).toBe(true);
     writer.close();
   });
@@ -396,7 +401,7 @@ describe("LiveTrafficWriter and shortcuts", () => {
     writer.init();
     expect(writer.status.shortcutIndex).toBeUndefined();
     expect(writer.status.shortcutIndexError).toMatch(/different graph builds/);
-    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    writer.apply(table([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
     expect(read(id(1))?.valid).toBe(false);
     writer.close();
   });
@@ -405,7 +410,7 @@ describe("LiveTrafficWriter and shortcuts", () => {
     const writer = new LiveTrafficWriter(l0TarPath, join(dir, "missing.tar"));
     writer.init();
     expect(writer.status.shortcutIndexError).toMatch(/not found/);
-    writer.apply(new Map([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    writer.apply(table([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
     expect(read(id(3))?.closed).toBe(true);
     expect(read(id(1))?.valid).toBe(false);
     writer.close();

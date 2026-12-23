@@ -1,6 +1,7 @@
 import { closeSync, fstatSync, openSync } from "node:fs";
 import { decodeGraphId, encodeGraphId, tileKeyOf } from "./graph-id.ts";
 import { type DirectedEdge, GraphTile, PagedFile, USE_CONSTRUCTION } from "./graph-tile.ts";
+import { grown, IdTable } from "./id-table.ts";
 import { listTarTiles, type TarTile } from "./tar.ts";
 
 /**
@@ -119,10 +120,13 @@ function startNode(tileOf: TileLookup, edgeId: number): number | undefined {
   return endTile.edge(opp).endNode;
 }
 
-/** Live state of one edge, as `shortcutSpeeds` reads and writes it. */
-export interface EdgeLive {
-  speedKph: number;
-  closed?: boolean;
+/**
+ * Speeds of edges in columns, the ids ascending and without duplicates. A closed edge has
+ * speed 0.
+ */
+export interface EdgeSpeeds {
+  readonly ids: Float64Array;
+  readonly speedKph: Float64Array;
 }
 
 export interface ShortcutIndexStats {
@@ -139,7 +143,7 @@ export interface ShortcutIndexStats {
   baseEdges: number;
   /** Walks back along a road given up after `MAX_WALK` edges (expected: none). */
   walksCut: number;
-  /** Memory the lookups hold, estimated (it grows with the edges that ever had live data). */
+  /** Memory the lookups hold (it grows with the edges that ever had live data). */
   bytes: number;
   /** Time to open the extract and check its tiles, and spent in lookups so far. */
   openMs: number;
@@ -149,46 +153,11 @@ export interface ShortcutIndexStats {
 const EDGE_ID_UNIT = 2 ** 25; // GraphId: the edge index starts at bit 25
 /** Far more edges than a chain under one shortcut has (a shortcut is at most ~16.7 km). */
 const MAX_WALK = 10_000;
-const NONE = -1;
-
-/** A shortcut's place in `EdgePool`: `start × SPAN + count`; NONE if it can't be recovered. */
-const SPAN = 2 ** 20;
-
-/**
- * The regular edges of the recovered shortcuts, back to back: id, length (m) and default
- * speed (km/h) of each, in driving order. A few large arrays instead of small ones per
- * shortcut (each typed array costs ~200 bytes of its own).
- */
-class EdgePool {
-  ids = new Float64Array(1024);
-  lengths = new Uint32Array(1024);
-  speeds = new Uint8Array(1024);
-  size = 0;
-
-  add(id: number, length: number, speed: number): void {
-    if (this.size === this.ids.length) {
-      const grow = <T extends Float64Array | Uint32Array | Uint8Array>(
-        a: T,
-        make: new (n: number) => T,
-      ) => {
-        const b = new make(a.length * 2);
-        b.set(a);
-        return b;
-      };
-      this.ids = grow(this.ids, Float64Array);
-      this.lengths = grow(this.lengths, Uint32Array);
-      this.speeds = grow(this.speeds, Uint8Array);
-    }
-    this.ids[this.size] = id;
-    this.lengths[this.size] = length;
-    this.speeds[this.size] = speed;
-    this.size++;
-  }
-
-  get bytes(): number {
-    return this.ids.byteLength + this.lengths.byteLength + this.speeds.byteLength;
-  }
-}
+/** `ShortcutIndex.covering` of an edge: not looked up yet, or under no shortcut. */
+const UNKNOWN = -1;
+const NONE = -2;
+/** From here down: the edge is under several shortcuts, listed in `several[SEVERAL - value]`. */
+const SEVERAL = -3;
 
 /**
  * Shortcut → regular edges, looked up on demand: only for the regular edges that have live
@@ -210,11 +179,22 @@ export class ShortcutIndex {
   private readonly keys: number[];
   private readonly edgeCounts: number[];
   private readonly release: () => void;
-  /** Regular edge → the shortcut over it, NONE, or several (two directions of a ferry, …). */
-  private readonly covering = new Map<number, number | number[]>();
-  /** Shortcut → its edges in `pool` (see SPAN), or NONE; recovered once each. */
-  private readonly recovered = new Map<number, number>();
-  private readonly pool = new EdgePool();
+  /** The regular edges seen so far: those with live data, and all edges of the shortcuts. */
+  private readonly edges = new IdTable();
+  /** By edge: the number of the shortcut over it, UNKNOWN, NONE, or SEVERAL and below. */
+  private covering = new Int32Array(0);
+  /** By edge: length (m) and default speed (km/h), only of the edges of a shortcut. */
+  private lengths = new Uint32Array(0);
+  private speeds = new Uint8Array(0);
+  /** By edge: the live speed during `shortcutSpeeds`, NaN = none. */
+  private live = new Float64Array(0);
+  /** Edges under several shortcuts (two directions of a ferry, …). */
+  private readonly several: number[][] = [];
+  /** The shortcuts looked at so far, recovered once each. */
+  private readonly shortcuts = new IdTable();
+  /** Shortcut `n` stands for the edges `under[start[n] … start[n + 1]]`, in driving order. */
+  private start = new Uint32Array(1);
+  private under = new Uint32Array(0);
 
   /**
    * @param tileKeys  the tiles of the graph (only levels 0 and 1 are used)
@@ -296,66 +276,111 @@ export class ShortcutIndex {
   }
 
   /**
-   * Live state for every shortcut that covers an edge with live data:
-   * - closed if any of its edges is closed,
+   * The speed of every shortcut that covers an edge with live data, ids ascending:
+   * - 0 (closed) if any of its edges is closed,
    * - otherwise the speed that keeps its travel time the sum of its edges' times, each edge
    *   at its live speed, or at its default speed from the tile if it has none.
    */
-  shortcutSpeeds(live: ReadonlyMap<number, EdgeLive>): Map<number, EdgeLive> {
+  shortcutSpeeds(live: EdgeSpeeds): EdgeSpeeds {
     const t0 = performance.now();
-    const hit = new Set<number>();
-    let fresh: number[] | undefined;
-    for (const edgeId of live.keys()) {
-      const covering = this.covering.get(edgeId);
-      if (covering === undefined) {
-        if (decodeGraphId(edgeId).level <= 1) {
-          fresh ??= [];
-          fresh.push(edgeId);
-        }
-      } else if (typeof covering === "number") {
-        if (covering !== NONE) hit.add(covering);
-      } else for (const id of covering) hit.add(id);
-    }
-    if (fresh) {
-      // tile by tile, in edge order: neighbouring lookups read the same pages
-      fresh.sort((a, b) => tileKeyOf(a) - tileKeyOf(b) || a - b);
-      for (const edgeId of fresh) {
-        const found = this.lookUp(edgeId);
-        if (found.length === 0) this.covering.set(edgeId, NONE);
-        else this.covering.set(edgeId, found.length === 1 ? (found[0] as number) : found);
-        for (const id of found) hit.add(id);
-        this.stats.edgesLookedUp++;
-        if (found.length) this.stats.edgesCovered++;
-      }
-      this.stats.bytes = this.estimateBytes();
+    this.lookUpNew(live.ids);
+    const speedOf = this.liveByEdge(live);
+
+    const hit = new Uint8Array(this.shortcuts.size);
+    for (let k = 0; k < live.ids.length; k++) {
+      const edge = this.edges.find(live.ids[k] as number);
+      if (edge < 0) continue;
+      const covering = this.covering[edge] as number;
+      if (covering >= 0) hit[covering] = 1;
+      else if (covering <= SEVERAL)
+        for (const n of this.several[SEVERAL - covering] as number[]) hit[n] = 1;
     }
 
-    const result = new Map<number, EdgeLive>();
-    for (const id of hit) {
-      const at = this.recovered.get(id) as number;
-      const from = Math.floor(at / SPAN);
-      const to = from + (at % SPAN);
-      const { ids, lengths, speeds } = this.pool;
+    const found: number[] = [];
+    const speeds = new Float64Array(this.shortcuts.size);
+    for (let n = 0; n < hit.length; n++) {
+      if (!hit[n]) continue;
       let closed = false;
       let meters = 0;
       let hours = 0;
-      for (let p = from; p < to; p++) {
-        const state = live.get(ids[p] as number);
-        if (state && (state.closed || state.speedKph <= 0)) {
+      const to = this.start[n + 1] as number;
+      for (let p = this.start[n] as number; p < to; p++) {
+        const edge = this.under[p] as number;
+        const own = speedOf[edge] as number;
+        if (own <= 0) {
           closed = true;
           break;
         }
-        const length = lengths[p] as number;
-        const kph = state ? state.speedKph : (speeds[p] as number);
+        const length = this.lengths[edge] as number;
+        const kph = Number.isNaN(own) ? (this.speeds[edge] as number) : own;
         meters += length;
         // an edge without a default speed (not expected on car roads) counts as free
         if (kph > 0) hours += length / 1000 / kph;
       }
-      if (closed) result.set(id, { speedKph: 0, closed: true });
-      else if (hours > 0) result.set(id, { speedKph: meters / 1000 / hours });
+      if (!closed && !(hours > 0)) continue;
+      speeds[n] = closed ? 0 : meters / 1000 / hours;
+      found.push(n);
     }
+    found.sort((a, b) => this.shortcuts.at(a) - this.shortcuts.at(b));
     this.stats.lookupMs += Math.round(performance.now() - t0);
-    return result;
+    return {
+      ids: Float64Array.from(found, (n) => this.shortcuts.at(n)),
+      speedKph: Float64Array.from(found, (n) => speeds[n] as number),
+    };
+  }
+
+  /** Looks up the shortcuts over the edges that haven't been looked up yet. */
+  private lookUpNew(ids: Float64Array): void {
+    const fresh: number[] = [];
+    for (let k = 0; k < ids.length; k++) {
+      const id = ids[k] as number;
+      if (decodeGraphId(id).level > 1) continue;
+      const edge = this.edges.find(id);
+      if (edge < 0 || this.covering[edge] === UNKNOWN) fresh.push(id);
+    }
+    if (!fresh.length) return;
+    // tile by tile, in edge order: neighbouring lookups read the same pages
+    fresh.sort((a, b) => tileKeyOf(a) - tileKeyOf(b) || a - b);
+    for (const id of fresh) {
+      const found = this.lookUp(id).map((shortcut) => this.shortcuts.find(shortcut));
+      const edge = this.addEdge(id);
+      if (found.length > 1) this.covering[edge] = SEVERAL - (this.several.push(found) - 1);
+      else this.covering[edge] = found[0] ?? NONE;
+      this.stats.edgesLookedUp++;
+      if (found.length) this.stats.edgesCovered++;
+    }
+    this.stats.bytes =
+      this.edges.bytes +
+      this.shortcuts.bytes +
+      this.covering.byteLength +
+      this.lengths.byteLength +
+      this.speeds.byteLength +
+      this.live.byteLength +
+      this.start.byteLength +
+      this.under.byteLength;
+  }
+
+  /** The live speeds by edge number, NaN where there is none. */
+  private liveByEdge({ ids, speedKph }: EdgeSpeeds): Float64Array {
+    this.live = grown(this.live, this.edges.size);
+    this.live.fill(Number.NaN);
+    for (let k = 0; k < ids.length; k++) {
+      const edge = this.edges.find(ids[k] as number);
+      if (edge >= 0) this.live[edge] = speedKph[k] as number;
+    }
+    return this.live;
+  }
+
+  private addEdge(id: number): number {
+    const edge = this.edges.add(id);
+    if (edge >= this.covering.length) {
+      const known = this.covering.length;
+      this.covering = grown(this.covering, Math.max(1024, edge + 1));
+      this.covering.fill(UNKNOWN, known);
+      this.lengths = grown(this.lengths, this.covering.length);
+      this.speeds = grown(this.speeds, this.covering.length);
+    }
+    return edge;
   }
 
   /**
@@ -431,39 +456,38 @@ export class ShortcutIndex {
 
   /** Whether a shortcut's regular edges include the edge (recovering it the first time). */
   private covers(shortcutId: number, edgeId: number): boolean {
-    let at = this.recovered.get(shortcutId);
-    if (at === undefined) {
-      at = NONE;
-      const edges = recoverShortcut(this.tileOf, shortcutId);
-      if (edges && edges.length < SPAN) {
-        at = this.pool.size * SPAN + edges.length;
-        for (const e of edges) {
-          const edge = (this.tileOf(tileKeyOf(e)) as GraphTile).edge(decodeGraphId(e).id);
-          this.pool.add(e, edge.length, edge.speed);
-        }
+    let n = this.shortcuts.find(shortcutId);
+    if (n < 0) {
+      n = this.shortcuts.add(shortcutId);
+      const edges = recoverShortcut(this.tileOf, shortcutId) ?? [];
+      let p = this.start[n] as number;
+      this.start = grown(this.start, n + 2);
+      this.under = grown(this.under, p + edges.length);
+      for (const id of edges) {
+        const tileEdge = (this.tileOf(tileKeyOf(id)) as GraphTile).edge(decodeGraphId(id).id);
+        const edge = this.addEdge(id);
+        this.lengths[edge] = tileEdge.length;
+        this.speeds[edge] = tileEdge.speed;
+        this.under[p++] = edge;
+      }
+      this.start[n + 1] = p;
+      if (edges.length) {
         this.stats.shortcuts++;
         this.stats.baseEdges += edges.length;
       } else this.stats.unrecovered++;
-      this.recovered.set(shortcutId, at);
     }
-    if (at === NONE) return false;
-    const from = Math.floor(at / SPAN);
-    const to = from + (at % SPAN);
-    for (let p = from; p < to; p++) if (this.pool.ids[p] === edgeId) return true;
+    const to = this.start[n + 1] as number;
+    for (let p = this.start[n] as number; p < to; p++)
+      if (this.edges.at(this.under[p] as number) === edgeId) return true;
     return false;
   }
 
   /** The regular edges of a recovered shortcut (for tests and checks). */
   edgesOf(shortcutId: number): number[] | undefined {
-    const at = this.recovered.get(shortcutId);
-    if (at === undefined || at === NONE) return undefined;
-    const from = Math.floor(at / SPAN);
-    return Array.from(this.pool.ids.subarray(from, from + (at % SPAN)));
-  }
-
-  private estimateBytes(): number {
-    // a Map entry of two numbers ~50 bytes (the two maps), plus the pool
-    return (this.covering.size + this.recovered.size) * 50 + this.pool.bytes;
+    const n = this.shortcuts.find(shortcutId);
+    if (n < 0) return undefined;
+    const under = this.under.subarray(this.start[n], this.start[n + 1]);
+    return under.length ? Array.from(under, (edge) => this.edges.at(edge)) : undefined;
   }
 }
 

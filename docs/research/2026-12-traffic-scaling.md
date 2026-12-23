@@ -177,6 +177,27 @@ measured the same way (heap and A/B answers):
 4. **Edge speeds as Maps of objects** (~130 B per edge, and a merged copy at every write):
    typed arrays sorted by edge id, like `EdgeValues`, ~24 B per edge.
 
+## The writer in a thread of its own (2026-12-23)
+
+Recorded feeds of 23 December (113,464 items, 89,095 matched), every source polled and the
+archive written after each round, old and new code side by side on one overloaded machine:
+the times are high, compare them with each other. "3×" is the same feeds two more times,
+moved to other places and to other tiles' edges.
+
+| Longest time the event loop was held up (ms) | Old | New |
+|---|---|---|
+| first write after a start | 2,994 | under 50 |
+| later writes | 380–1,067 | under 50 |
+| polls, all matches cached | 841 | 124 |
+| 3×: first write | 15,874 | 227 |
+| 3×: later writes | 1,814–3,631 | under 50 |
+| 3×: polls | 781 | 490 |
+
+`traffic.tar` was the same byte for byte after every write (151,085 slots with a speed, 333,448
+at 3×; only the tile headers' times differ) and so were the answers of eight `/v1` requests.
+Longer than 100 ms at a time remain: parsing Hamburg's 22 MB JSON and building answers
+for a view of a whole country (kept after the first request).
+
 Looked at and left:
 
 - glibc `MALLOC_ARENA_MAX=2`: RSS after GC 566 MB against 503–521 MB without (worse).
