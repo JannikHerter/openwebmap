@@ -289,7 +289,10 @@ internal fun ForecastSection(forecast: Forecast) {
             }
         }
         Text(
-            licensed(stringResource(R.string.forecastSource, stationName(forecast.station.name).take(40))),
+            licensed(
+                if (forecast.source == "metno") stringResource(R.string.forecastSourceMetno)
+                else stringResource(R.string.forecastSource, stationName(forecast.station.name).take(40)),
+            ),
             Modifier.padding(top = 4.dp),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

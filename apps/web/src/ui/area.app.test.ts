@@ -71,6 +71,7 @@ const summary = (over: Partial<TrafficSummaryResponse> = {}): TrafficSummaryResp
 });
 
 const forecast = (tempC: number): ForecastResponse => ({
+  source: "dwd",
   station: { name: "TEST", distanceKm: 5 },
   issued: inHours(0),
   hours: [{ time: inHours(1), tempC, sky: "partly" }],

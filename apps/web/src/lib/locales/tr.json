@@ -1008,6 +1008,7 @@
   "forecastHours": "Önümüzdeki saatler",
   "forecastDays": "Önümüzdeki günler",
   "forecastSource": "{station} istasyonu için tahmin ({distance} uzakta) · Deutscher Wetterdienst (CC BY 4.0)",
+  "forecastSourceMetno": "Bu bölge için tahmin · MET Norway verilerine dayanır (CC BY 4.0)",
   "skyClear": "açık",
   "skyPartly": "parçalı bulutlu",
   "skyCloudy": "kapalı",

@@ -104,7 +104,16 @@ class PlacesApiTest {
         val forecast = api.forecast(LngLat(6.9583, 50.9413))!!
         assertEquals("partly", forecast.hours.first().sky)
         assertEquals(3.4, forecast.days.single().maxC, 0.0)
-        assertEquals("50.9413", http.to("/api/places/v1/forecast").single().query.toMap()["lat"])
+        val query = http.to("/api/places/v1/forecast").single().query.toMap()
+        assertEquals("50.9413", query["lat"])
+        // the publishers the card credits; an older server names none: DWD
+        assertEquals("dwd,metno", query["sources"])
+        assertEquals("dwd", forecast.source)
+        // far from every station
+        http.on("/api/places/v1/forecast") {
+            ok("""{"source":"metno","issued":"2026-12-23T11:19:01.000Z","hours":[{"time":"2026-12-23T13:00:00.000Z","tempC":6.8,"sky":"cloudy"}],"days":[]}""")
+        }
+        assertEquals("metno", api.forecast(LngLat(-1.1069, 40.3441))!!.source)
         // an answer without hours is none
         http.on("/api/places/v1/forecast") { ok("""{"station":{"name":"X","distanceKm":1},"hours":[],"days":[]}""") }
         assertNull(api.forecast(LngLat(6.9583, 50.9413)))

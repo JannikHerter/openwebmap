@@ -1,7 +1,6 @@
 import type { ForecastResponse, TrafficSummaryResponse, WeatherWarning } from "@openwebmap/shared";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useEffect, useState } from "react";
-import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDateTime, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
@@ -12,7 +11,7 @@ import { useMap } from "../map/MapView.tsx";
 import { reverseArea } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { fetchSummary } from "../traffic/api.ts";
-import { SKY, stationName, temp } from "../weather/Forecast.tsx";
+import { FORECAST_SOURCES, ForecastSource, SKY, temp } from "../weather/Forecast.tsx";
 import {
   fetchWarnings,
   WarningText,
@@ -185,7 +184,7 @@ function useForecast(view: View | undefined): ForecastResponse | undefined {
   useEffect(() => {
     if (!point) return;
     const controller = new AbortController();
-    fetch(`/api/places/v1/forecast?lat=${point[1]}&lon=${point[0]}`, {
+    fetch(`/api/places/v1/forecast?lat=${point[1]}&lon=${point[0]}${FORECAST_SOURCES}`, {
       signal: withTimeout(controller.signal),
     })
       .then((r) => (r.ok ? (r.json() as Promise<ForecastResponse>) : undefined))
@@ -369,7 +368,6 @@ function WarningRow({ warnings }: { warnings: WeatherWarning[] }) {
  * country and outside the region (no data there).
  */
 export function AreaCard() {
-  const { formatDistance } = useDistances();
   const map = useMap();
   // watching someone's live location: no request may name the area in view (ADR 0009), also
   // not the sharer's area just after closing it
@@ -393,7 +391,7 @@ export function AreaCard() {
       <div className="area-head">
         <h2 className="area-name">{name}</h2>
         {forecast && now ? (
-          // a tap shows the station and DWD's attribution, as under every forecast (CC BY 4.0)
+          // a tap shows whose forecast it is, as under every forecast (CC BY 4.0)
           <button
             type="button"
             className="area-weather"
@@ -410,14 +408,9 @@ export function AreaCard() {
       </div>
       {credit && forecast ? (
         <p className="area-credit muted small">
-          {/* the next full hour's forecast (MOSMIX is hourly): at 10:01, the one for 11:00 */}
+          {/* the next full hour's forecast (they are hourly): at 10:01, the one for 11:00 */}
           {formatTime(new Date(now?.time ?? forecast.issued))} ·{" "}
-          <LicensedText
-            text={t("forecastSource", {
-              station: stationName(forecast.station.name),
-              distance: formatDistance(forecast.station.distanceKm * 1000),
-            })}
-          />
+          <ForecastSource forecast={forecast} />
         </p>
       ) : null}
       <WarningRow warnings={warnings} />

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { REGION } from "../src/region.ts";
+import { packForecast, unpackForecast } from "../src/weather/hours.ts";
 import {
   daysOf,
   ForecastService,
@@ -29,6 +31,24 @@ describe("MOSMIX", () => {
     });
   });
 
+  it("keeps a forecast as a few numbers, and nothing of the file", () => {
+    const f = parseMosmix(unzipFirst(kmz).toString("latin1"));
+    const packed = packForecast(f);
+    expect(unpackForecast(packed)).toEqual(f);
+    // (a string would hold the 340 kB it was cut out of in memory)
+    expect(Object.values(packed).map((v) => typeof v)).toEqual(["number", "number", "object"]);
+    expect(packed.values.byteLength).toBeLessThan(2500);
+    // what a publisher left out stays out
+    const bare = {
+      issued: "",
+      hours: [
+        { time: "2026-11-27T10:00:00.000Z", tempC: -12.3, sky: "fog" as const },
+        { time: "2026-11-27T13:00:00.000Z", tempC: 0, sky: "thunder" as const, precipMm: 0.17 },
+      ],
+    };
+    expect(unpackForecast(packForecast(bare))).toEqual(bare);
+  });
+
   it("sums up days in local time", () => {
     const f = parseMosmix(unzipFirst(kmz).toString("latin1"));
     const days = daysOf(f.hours);
@@ -53,6 +73,15 @@ describe("MOSMIX", () => {
     const near = nearestStations(6.958, 50.941);
     expect(near[0]?.km).toBeLessThan(10);
     expect(nearestStations(-30, 40)).toEqual([]);
+    // the list has no box of its own: every country we may add has its stations already
+    for (const [lon, lat] of [
+      [-3.7, 40.42],
+      [24.94, 60.17],
+      [-21.94, 64.15],
+      [33.38, 35.19],
+      [-16.25, 28.47],
+    ] as const)
+      expect(nearestStations(lon, lat).length, `${lon},${lat}`).toBeGreaterThan(0);
   });
 
   it("keeps the umlauts in the station names (DWD's catalogue is Latin-1)", () => {
@@ -147,14 +176,44 @@ describe("MOSMIX", () => {
       return 60;
     };
     const service = new ForecastService("test", fake, heightAt);
-    const f = await service.at(6.958, 50.941, Date.parse("2026-11-27T12:30:00Z"));
+    const now = Date.parse("2026-11-27T12:30:00Z");
+    const f = await service.at(6.958, 50.941, { now });
     expect(heights).toEqual([[6.958, 50.941]]);
     expect(calls).toHaveLength(2);
     expect(f?.hours[0]?.time).toBe("2026-11-27T13:00:00.000Z");
     // the station without a file isn't asked again right away
-    await service.at(6.958, 50.941, Date.parse("2026-11-27T12:30:00Z"));
+    await service.at(6.958, 50.941, { now });
     expect(calls).toHaveLength(2);
     expect(f?.hours).toHaveLength(24);
     expect(f?.days.length).toBeGreaterThan(0);
+  });
+
+  it("asks MET Norway only far from every station, for a client that credits it", async () => {
+    const now = Date.parse("2026-11-27T12:30:00Z");
+    const asked: unknown[] = [];
+    const metno = {
+      at: async (...place: unknown[]) => {
+        asked.push(place);
+        return parseMosmix(unzipFirst(kmz).toString("latin1"));
+      },
+    };
+    const none = (async () => new Response("", { status: 404 })) as typeof fetch;
+    const service = new ForecastService("test", none, async () => 10, metno);
+    const credit = ["dwd", "metno"];
+    // the North Sea off Holland, in the region's box
+    const sea = [3.6, 53.9] as const;
+    expect(nearestStations(...sea)).toEqual([]);
+    expect(await service.at(...sea, { now })).toBeUndefined();
+    // near stations whose files are missing: DWD's business, not MET Norway's
+    expect(await service.at(6.958, 50.941, { now, credit })).toBeUndefined();
+    // outside our map
+    expect(await service.at(REGION.west - 5, 40, { now, credit })).toBeUndefined();
+    expect(asked).toEqual([]);
+
+    const f = await service.at(...sea, { now, credit });
+    expect(asked).toEqual([[...sea, 10]]);
+    expect(f?.source).toBe("metno");
+    expect(f).not.toHaveProperty("station");
+    expect(f?.hours[0]?.time).toBe("2026-11-27T13:00:00.000Z");
   });
 });

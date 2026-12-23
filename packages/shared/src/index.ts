@@ -733,7 +733,7 @@ export interface WarningsResponse {
 
 // --- weather forecast (/api/places/v1/forecast) ------------------------------------------
 
-/** What the sky does in an hour or a day, for an icon and a word (from DWD's `ww` codes). */
+/** What the sky does in an hour or a day, for an icon and a word (from DWD's `ww` codes, MET Norway's symbols). */
 export type ForecastSky =
   | "clear"
   | "partly"
@@ -749,7 +749,7 @@ export type ForecastSky =
 export interface ForecastHour {
   /**
    * ISO time of the values: the temperature at that time; precipitation and the sky are of
-   * the hour before it (MOSMIX `RR1c`, `ww`).
+   * the hour before it (as MOSMIX's `RR1c`, `ww`).
    */
   time: string;
   tempC: number;
@@ -768,10 +768,15 @@ export interface ForecastDay {
   sky: ForecastSky;
 }
 
-/** DWD MOSMIX point forecast of the nearest forecast station. */
-export interface ForecastResponse {
-  station: { name: string; distanceKm: number };
-  /** When DWD issued the forecast (ISO). */
+/**
+ * The point forecast of the nearest DWD station (MOSMIX), or MET Norway's for the place where no
+ * station is near. MET Norway's goes only to clients that name it (`&sources=dwd,metno`).
+ */
+export type ForecastResponse = ForecastValues &
+  ({ source: "dwd"; station: { name: string; distanceKm: number } } | { source: "metno" });
+
+export interface ForecastValues {
+  /** When the publisher issued the forecast (ISO). */
   issued: string;
   /** The next 24 hours. */
   hours: ForecastHour[];

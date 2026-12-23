@@ -44,18 +44,40 @@ export const stationName = (name: string) =>
     .toLowerCase()
     .replace(/(^|[\s/(.-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase());
 
-/** Weather of the next hours and days from the nearest DWD forecast station. */
-export function Forecast({ lngLat }: { lngLat: LngLat }) {
+/**
+ * The publishers this app credits (`ForecastSource`): the service leaves out the others.
+ */
+export const FORECAST_SOURCES = "&sources=dwd,metno";
+
+/** Whose forecast it is, and for where: under every forecast (both are CC BY 4.0). */
+export function ForecastSource({ forecast }: { forecast: ForecastResponse }) {
   const { formatDistance } = useDistances();
+  return (
+    <LicensedText
+      text={
+        forecast.source === "metno"
+          ? t("forecastSourceMetno")
+          : t("forecastSource", {
+              station: stationName(forecast.station.name),
+              distance: formatDistance(forecast.station.distanceKm * 1000),
+            })
+      }
+    />
+  );
+}
+
+/** Weather of the next hours and days: the nearest DWD station's, or MET Norway's. */
+export function Forecast({ lngLat }: { lngLat: LngLat }) {
   const [forecast, setForecast] = useState<ForecastResponse>();
   const key = `${lngLat[0].toFixed(2)},${lngLat[1].toFixed(2)}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the position
   useEffect(() => {
     setForecast(undefined);
     const controller = new AbortController();
-    fetch(`/api/places/v1/forecast?lat=${lngLat[1].toFixed(4)}&lon=${lngLat[0].toFixed(4)}`, {
-      signal: withTimeout(controller.signal),
-    })
+    fetch(
+      `/api/places/v1/forecast?lat=${lngLat[1].toFixed(4)}&lon=${lngLat[0].toFixed(4)}${FORECAST_SOURCES}`,
+      { signal: withTimeout(controller.signal) },
+    )
       .then((r) => (r.ok ? (r.json() as Promise<ForecastResponse>) : undefined))
       .then((d) => d?.hours.length && setForecast(d))
       .catch(() => {});
@@ -100,12 +122,7 @@ export function Forecast({ lngLat }: { lngLat: LngLat }) {
         ))}
       </ol>
       <p className="muted">
-        <LicensedText
-          text={t("forecastSource", {
-            station: stationName(forecast.station.name),
-            distance: formatDistance(forecast.station.distanceKm * 1000),
-          })}
-        />
+        <ForecastSource forecast={forecast} />
       </p>
     </details>
   );

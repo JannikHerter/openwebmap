@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 /*
  * What the places service knows about a spot (/api/places/v1, contract:
  * packages/shared/src/index.ts): photos and a description (Wikimedia Commons, Wikipedia,
- * Panoramax, through our own server: ADR 0005) and the weather forecast (DWD). A port of the
+ * Panoramax, through our own server: ADR 0005) and the weather forecast (DWD, MET Norway). A port of the
  * web app's place/PlaceMedia.tsx and weather/Forecast.tsx requests.
  */
 
@@ -145,9 +145,16 @@ data class ForecastDay(
     val sky: String = "cloudy",
 )
 
-/** DWD's point forecast of the nearest forecast station. */
+/**
+ * The publishers of forecasts this app credits (PlaceExtras.kt): the service leaves out the
+ * others (web: Forecast.tsx `FORECAST_SOURCES`).
+ */
+private const val FORECAST_SOURCES = "dwd,metno"
+
+/** The point forecast of the nearest DWD station, or MET Norway's where none is near (no [station]). */
 @Serializable
 data class Forecast(
+    val source: String = "dwd",
     val station: ForecastStation = ForecastStation(),
     val hours: List<ForecastHour> = emptyList(),
     val days: List<ForecastDay> = emptyList(),
@@ -472,7 +479,10 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
 
     /** The weather of the next days at a spot; null when there is none to be had. */
     suspend fun forecast(at: LngLat): Forecast? =
-        get<Forecast>("/api/places/v1/forecast", listOf("lat" to coord(at.lat, WEATHER_DIGITS), "lon" to coord(at.lon, WEATHER_DIGITS)))?.takeIf { it.hours.isNotEmpty() }
+        get<Forecast>(
+            "/api/places/v1/forecast",
+            listOf("lat" to coord(at.lat, WEATHER_DIGITS), "lon" to coord(at.lon, WEATHER_DIGITS), "sources" to FORECAST_SOURCES),
+        )?.takeIf { it.hours.isNotEmpty() }
 
     /** Only metadata. The viewer fetches the signed image of the selected dot. */
     suspend fun streetViewpoints(area: StreetArea, server: String): List<StreetPicture>? {

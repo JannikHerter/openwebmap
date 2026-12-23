@@ -36,6 +36,7 @@ import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
 import { WarningStore } from "./weather/dwd.ts";
+import { MetnoForecasts } from "./weather/metno.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
 
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
@@ -164,6 +165,7 @@ const app = createApp({
     config.userAgent,
     fetch,
     firstHeight((lon, lat) => terrain.at(lon, lat), valhallaHeight(config.valhallaUrl)),
+    new MetnoForecasts(config.userAgent),
   ),
   userAgent: config.userAgent,
   secret: config.secret,
