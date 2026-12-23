@@ -1,14 +1,18 @@
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { config } from "./config.ts";
+import { enabledSources } from "./enabled.ts";
 import { LiveTrafficWriter } from "./live-traffic.ts";
 import { Matcher } from "./matcher.ts";
 import { createApp } from "./server.ts";
 import { createAutobahnSource } from "./sources/autobahn.ts";
+import { createBisonFuteSource } from "./sources/bison-fute.ts";
+import { createBisonFuteFlowSource } from "./sources/bison-fute-flow.ts";
 import { createBwIncidentsSource } from "./sources/bw-incidents.ts";
 import { createBwRoadworksSource } from "./sources/bw-roadworks.ts";
 import { createCitaSource } from "./sources/cita.ts";
 import { createCitaFlowSource } from "./sources/cita-flow.ts";
+import { createDgtSource } from "./sources/dgt.ts";
 import { createGipodSource } from "./sources/gipod.ts";
 import { createHamburgSource } from "./sources/hamburg.ts";
 import { createHamburgFlowSource } from "./sources/hamburg-flow.ts";
@@ -38,10 +42,11 @@ const allSources: TrafficSource[] = [
   createHamburgFlowSource(),
   createMivSource(),
   createCitaFlowSource(),
+  createDgtSource(),
+  createBisonFuteSource(),
+  createBisonFuteFlowSource(),
 ];
-// "all" = every source, or a list of ids
-const wanted = config.sources.split(",").map((s) => s.trim());
-const enabled = allSources.filter((s) => wanted.includes("all") || wanted.includes(s.info.id));
+const enabled = enabledSources(allSources, config.sources, config.countries);
 
 const valhalla = new ValhallaClient(config.valhallaUrl, config.userAgent);
 const matcher = new Matcher(

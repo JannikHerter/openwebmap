@@ -5,12 +5,15 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { Position } from "@openwebmap/shared";
 import { type PackedMatch, packMatch, unpackMatch } from "./packed-match.ts";
 import { type CoordPool, hasGap, lineLengthM, type StoredCoords, toPositions } from "./polyline.ts";
+import { placeStretch, type Stretch, stretchKey } from "./stretch.ts";
 import type { LocatedEdge, MatchOptions, MatchResult, ValhallaClient } from "./valhalla.ts";
 
 /** Bump when matching logic changes so cached results are recomputed. */
 const MATCH_VERSION = 1;
 /** Same for `/locate` results (the request or the fields kept from it). */
 const LOCATE_VERSION = 1;
+/** Same for stretches given by their two ends (the rules in `stretch.ts`). */
+const STRETCH_VERSION = 1;
 /** Failed matches are retried after this long (e.g. after the routing graph was updated). */
 const FAILED_TTL_MS = 24 * 3600_000;
 /** Matches nobody asked for this long are dropped from memory (SQLite keeps them). */
@@ -25,6 +28,9 @@ type MemoryEntry =
   | { packed: PackedMatch; usedAt: number }
   | { result: MatchResult; usedAt: number }
   | { failedAt: number; usedAt: number };
+
+/** Read only when needed: a prepared site unpacks its points on each access. */
+type Line = Pick<MatchRequest, "coords">;
 
 export interface MatchRequest {
   coords: Position[];
@@ -137,12 +143,15 @@ export class Matcher {
 
   /** Returns a cached result without contacting Valhalla (undefined = not cached / failed). */
   cached(req: MatchRequest): MatchResult | undefined | null {
+    return this.lookup(this.key(req), req);
+  }
+
+  private lookup(key: string, line: Line | undefined): MatchResult | undefined | null {
     const now = Date.now();
     if (now - this.lastSweep > SWEEP_EVERY_MS) this.sweep(now);
-    const key = this.key(req);
     let entry = this.memory.get(key);
     if (!entry) {
-      entry = this.load(key, req);
+      entry = this.load(key, line);
       if (!entry) return null;
       this.memory.set(key, entry);
     }
@@ -154,13 +163,15 @@ export class Matcher {
   }
 
   /** The SQLite row of a key as a memory entry (undefined = not cached). */
-  private load(key: string, req: MatchRequest): MemoryEntry | undefined {
+  private load(key: string, line: Line | undefined): MemoryEntry | undefined {
     const row = this.getStmt.get(key) as { result: string | null; created_at: number } | undefined;
     if (!row) return undefined;
     if (row.result === null) return { failedAt: row.created_at, usedAt: 0 };
     const result = JSON.parse(row.result) as MatchResult;
     // cached before the gap check existed: treat as no match (no full re-match needed)
-    if (hasGap(result.shape, req.coords)) return { failedAt: Number.POSITIVE_INFINITY, usedAt: 0 };
+    // (stretches have no line to compare with; they were checked when they were placed)
+    if (line && hasGap(result.shape, line.coords))
+      return { failedAt: Number.POSITIVE_INFINITY, usedAt: 0 };
     return this.entryOf(result);
   }
 
@@ -176,23 +187,45 @@ export class Matcher {
   }
 
   async match(req: MatchRequest): Promise<MatchResult | undefined> {
-    const cached = this.cached(req);
+    return this.resolve(this.key(req), req, async () => {
+      const { coords, options, expectedLengthM } = req;
+      const result = await this.valhalla.match(coords, options);
+      return result && { result, accepted: this.plausible(coords, expectedLengthM, result) };
+    });
+  }
+
+  /**
+   * The edges of a stretch given by its two ends (`stretch.ts`), or undefined when it can't be
+   * placed with confidence. Cached like matches.
+   */
+  async place(stretch: Stretch): Promise<MatchResult | undefined> {
+    const key = `stretch${STRETCH_VERSION}|${stretchKey(stretch)}`;
+    return this.resolve(key, undefined, async () => {
+      const placed = await placeStretch(this.valhalla, stretch);
+      return "match" in placed ? { result: placed.match, accepted: true } : undefined;
+    });
+  }
+
+  /** The cached answer for a key, or `ask`'s (one of `concurrency` at a time), then cached. */
+  private async resolve(
+    key: string,
+    line: Line | undefined,
+    ask: () => Promise<{ result: MatchResult; accepted: boolean } | undefined>,
+  ): Promise<MatchResult | undefined> {
+    const cached = this.lookup(key, line);
     if (cached !== null) {
       this.stats.cacheHits++;
       return cached;
     }
-    const key = this.key(req);
     await this.acquire();
     const generation = this.generation;
     try {
-      const { coords, options, expectedLengthM } = req;
-      const result = await this.valhalla.match(coords, options);
+      const answer = await ask();
       // the graph was rebuilt meanwhile: these edge ids are the old graph's, neither cache
       // nor use them
       if (generation !== this.generation) return undefined;
-      const accepted =
-        result && this.plausible(coords, expectedLengthM, result) ? result : undefined;
-      if (result && !accepted) this.stats.rejected++;
+      const accepted = answer?.accepted ? answer.result : undefined;
+      if (answer && !accepted) this.stats.rejected++;
       if (accepted) this.stats.matched++;
       else this.stats.failed++;
       const at = Date.now();

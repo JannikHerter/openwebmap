@@ -1,0 +1,102 @@
+import type { Position } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
+import { describe, expect, it } from "vitest";
+import { opposed, placeStretch, plausibleLength, roadKey, type Stretch } from "../src/stretch.ts";
+import type { TracedEdge, TraceResult } from "../src/valhalla.ts";
+
+const A: Position = [-3, 40];
+const B: Position = [-2.98, 40];
+const AB_M = distanceM(A, B);
+
+/** A trace along `shape`, one edge per piece. */
+function trace(shape: Position[], edges: Array<Partial<TracedEdge>>): TraceResult {
+  return {
+    shape,
+    lengthM: 0,
+    edges: edges.map((e, i) => ({
+      id: i + 1,
+      wayId: i + 1,
+      lengthM: distanceM(shape[i] as Position, shape[i + 1] as Position),
+      speedKph: 90,
+      roadClass: "primary",
+      use: "road",
+      beginShapeIndex: i,
+      endShapeIndex: i + 1,
+      names: ["N-901"],
+      fromAlong: 0,
+      toAlong: 1,
+      ...e,
+    })),
+  };
+}
+const straight = trace([A, [-2.99, 40], B], [{}, {}]);
+const place = (s: Partial<Stretch>, answer: TraceResult | undefined = straight) =>
+  placeStretch({ trace: async () => answer }, { from: A, to: B, road: "N-901", ...s });
+
+describe("placeStretch", () => {
+  it("takes the road between the ends when number, direction and length agree", async () => {
+    const placed = await place({ compassDeg: 90, lengthM: 1800 });
+    expect("match" in placed && placed.match.edges.map((e) => e.id)).toEqual([1, 2]);
+    // what the matcher packs: nothing of the checks is left on the edges
+    expect("match" in placed && Object.keys(placed.match.edges[0] ?? {})).not.toContain("names");
+  });
+
+  it("writes road numbers one way", () => {
+    expect(["A-7", "a 7", "A7", "A0007"].map(roadKey)).toEqual(["A7", "A7", "A7", "A7"]);
+    expect(roadKey("N-121-A")).toBe("N121A");
+    expect(roadKey("CV-10")).not.toBe(roadKey("CV-100"));
+  });
+
+  it("refuses a road with another number, but not a roundabout without one", async () => {
+    expect(await place({ road: "N-902" })).toEqual({ rejected: "another road" });
+    const roundabout = trace([A, [-2.9995, 40], B], [{ names: [] }, {}]);
+    expect(await place({}, roundabout)).toHaveProperty("match");
+    const detour = trace([A, [-2.995, 40], B], [{ names: ["M-1"] }, {}]);
+    expect(await place({}, detour)).toEqual({ rejected: "another road" });
+    expect(await place({ road: undefined })).toEqual({ rejected: "no road number" });
+  });
+
+  it("refuses ends that contradict the direction the feed names", async () => {
+    expect(await place({ compassDeg: 270 })).toEqual({
+      rejected: "direction contradicts the ends",
+    });
+    // a road running east can be called southBound as a whole
+    expect(await place({ compassDeg: 180 })).toHaveProperty("match");
+    expect(opposed(350, 10)).toBe(false);
+    expect(opposed(-170, 10)).toBe(true);
+  });
+
+  it("refuses a length the kilometre points rule out", async () => {
+    expect(await place({ lengthM: 5000 })).toEqual({ rejected: "length" });
+    expect(plausibleLength(AB_M, AB_M)).toBe(true);
+    expect(plausibleLength(AB_M * 2, AB_M)).toBe(false);
+    expect(plausibleLength(AB_M * 2, AB_M, AB_M * 2)).toBe(true);
+  });
+
+  it("refuses a road beside the ends, a trace that turns round, and no trace", async () => {
+    const beside = trace(
+      [
+        [-3, 40.001],
+        [-2.98, 40.001],
+      ],
+      [{}],
+    );
+    expect(await place({}, beside)).toEqual({ rejected: "ends off the road" });
+    const round = trace([A, [-2.99, 40], B], [{ id: 1 }, { id: 1 }]);
+    expect(await place({}, round)).toEqual({ rejected: "doubles back" });
+    expect(
+      await placeStretch({ trace: async () => undefined }, { from: A, to: B, road: "N1" }),
+    ).toEqual({ rejected: "no match" });
+  });
+
+  it("leaves out end edges the stretch only touches", async () => {
+    // both ends lie 20 m into a long edge before and after the stretch
+    const shape: Position[] = [A, [-2.99977, 40], [-2.98023, 40], B];
+    const touched = trace(shape, [{ fromAlong: 0.95 }, {}, { toAlong: 0.05 }]);
+    const placed = await place({}, touched);
+    expect("match" in placed && placed.match.edges.map((e) => e.id)).toEqual([2]);
+    // the only edge stays, however little of it is covered
+    const alone = await place({}, trace([A, B], [{ fromAlong: 0.4, toAlong: 0.45 }]));
+    expect("match" in alone && alone.match.edges).toHaveLength(1);
+  });
+});

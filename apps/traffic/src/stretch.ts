@@ -1,0 +1,154 @@
+import type { Position } from "@openwebmap/shared";
+import { distanceM } from "@openwebmap/shared/geo";
+import { distanceToLineM, hasGap, lineLengthM } from "./polyline.ts";
+import type {
+  MatchedEdge,
+  MatchOptions,
+  MatchResult,
+  TracedEdge,
+  TraceResult,
+} from "./valhalla.ts";
+
+/**
+ * Placing a stretch of road that a feed describes by its two ends only (DATEX II
+ * `tpegLinearLocation`: from, to, road number, direction), often kilometres apart.
+ *
+ * Valhalla finds the road between the ends as a two-point trace. Nothing in the trace says
+ * which road is meant, so the answer is checked against everything else the feed gives, and a
+ * stretch that fails one check isn't placed: a closure on the wrong road is worse than a
+ * missing one. Pure apart from the tracer.
+ */
+export interface Stretch {
+  /** Both ends, in driving direction. */
+  from: Position;
+  to: Position;
+  /** Road number as the feed writes it ("A-7", "N12"). */
+  road?: string;
+  /** The direction the feed names, in degrees clockwise from north (southBound = 180). */
+  compassDeg?: number;
+  /** Length along the road (m), from the feed's kilometre points. */
+  lengthM?: number;
+}
+
+export type Placement = { match: MatchResult } | { rejected: string };
+
+/** What placing needs of Valhalla (lets tests use a fake). */
+export interface Tracer {
+  trace(coords: Position[], options?: MatchOptions): Promise<TraceResult | undefined>;
+}
+
+/** The ends are on or beside the road; the other carriageway of a wide motorway is ~40 m away. */
+const SEARCH_RADIUS_M = 50;
+/** … and the road found must pass this close to both. */
+export const MAX_END_OFF_M = 40;
+/** Longer ones (a whole mountain road's winter rule) aren't placed. */
+export const MAX_STRETCH_M = 40_000;
+const MIN_STRETCH_M = 15;
+/** Share of the length that must carry the road's number (roundabouts often have none). */
+export const MIN_ROAD_SHARE = 0.9;
+/** Without kilometre points: how much longer than the straight line the road may be. */
+const MAX_DETOUR = 1.6;
+/**
+ * An edge at either end counts only when the stretch covers at least this much of it, or half:
+ * an end that lies on a junction otherwise takes the road before the junction with it.
+ */
+const MIN_END_COVER_M = 60;
+
+/** "A-7", "A 7", "a7" → "A7"; "N0012" → "N12". */
+export function roadKey(ref: string): string {
+  return ref
+    .toUpperCase()
+    .replace(/[^\p{L}\p{N}]/gu, "")
+    .replace(/(?<=\p{L})0+(?=\d)/gu, "");
+}
+
+export function headingDeg(from: Position, to: Position): number {
+  const x = (to[0] - from[0]) * Math.cos((from[1] * Math.PI) / 180);
+  return (Math.atan2(x, to[1] - from[1]) * 180) / Math.PI;
+}
+
+/** Whether two directions (degrees) point clearly against each other. */
+export const opposed = (a: number, b: number) =>
+  Math.abs(((((a - b + 540) % 360) + 360) % 360) - 180) >= 112.5;
+
+/** A cache key: everything the placement depends on. */
+export const stretchKey = (s: Stretch): string =>
+  [
+    s.from.map((c) => c.toFixed(5)),
+    s.to.map((c) => c.toFixed(5)),
+    s.road && roadKey(s.road),
+    s.compassDeg,
+    s.lengthM && Math.round(s.lengthM),
+  ].join("|");
+
+const rejected = (reason: string): Placement => ({ rejected: reason });
+
+export async function placeStretch(tracer: Tracer, s: Stretch): Promise<Placement> {
+  const chord = distanceM(s.from, s.to);
+  if (!s.road) return rejected("no road number");
+  if (chord < MIN_STRETCH_M) return rejected("no extent");
+  if (chord > MAX_STRETCH_M) return rejected("too long");
+  // the feed contradicts itself (ends swapped, or the wrong direction picked): no telling which
+  if (s.compassDeg !== undefined && opposed(headingDeg(s.from, s.to), s.compassDeg))
+    return rejected("direction contradicts the ends");
+
+  const trace = await tracer.trace([s.from, s.to], {
+    searchRadiusM: SEARCH_RADIUS_M,
+    breakageDistanceM: Math.max(6000, chord * 2),
+  });
+  if (!trace?.edges.length) return rejected("no match");
+  if (hasGap(trace.shape, [s.from, s.to]) && hasJump(trace)) return rejected("gap");
+  if (
+    distanceToLineM(s.from, trace.shape) > MAX_END_OFF_M ||
+    distanceToLineM(s.to, trace.shape) > MAX_END_OFF_M
+  )
+    return rejected("ends off the road");
+
+  const lengthM = lineLengthM(trace.shape);
+  if (!plausibleLength(lengthM, chord, s.lengthM)) return rejected("length");
+  if (doublesBack(trace.edges)) return rejected("doubles back");
+
+  const wanted = roadKey(s.road);
+  let onRoad = 0;
+  let total = 0;
+  for (const e of trace.edges) {
+    total += e.lengthM;
+    if (e.names.some((n) => roadKey(n) === wanted)) onRoad += e.lengthM;
+  }
+  if (!(onRoad >= total * MIN_ROAD_SHARE)) return rejected("another road");
+
+  return { match: trimmed(trace) };
+}
+
+/**
+ * Kilometre points give the length along the road, to about 100 m at either end; posts keep
+ * their numbers when a road is straightened, so 15 % on top. Without them the straight line is
+ * all there is to compare with.
+ */
+export function plausibleLength(lengthM: number, chordM: number, statedM?: number): boolean {
+  if (statedM === undefined) return lengthM <= chordM * MAX_DETOUR + 100;
+  return Math.abs(lengthM - statedM) <= 250 + 0.15 * statedM;
+}
+
+/** Consecutive edges that don't meet: Valhalla gave up in between. */
+function hasJump(trace: TraceResult): boolean {
+  return trace.edges.some((e, i) => {
+    const next = trace.edges[i + 1];
+    return next !== undefined && next.beginShapeIndex > e.endShapeIndex;
+  });
+}
+
+/** An edge driven twice: the trace turned round somewhere to reach the other end. */
+function doublesBack(edges: readonly TracedEdge[]): boolean {
+  return new Set(edges.map((e) => e.id)).size !== edges.length;
+}
+
+/** Leaves out end edges the stretch barely touches; keeps the most covered one of all. */
+function trimmed(trace: TraceResult): MatchResult {
+  let kept = trace.edges.filter(
+    (e) => e.toAlong - e.fromAlong >= 0.5 || e.lengthM >= MIN_END_COVER_M,
+  );
+  if (!kept.length) kept = [trace.edges.reduce((a, b) => (b.lengthM > a.lengthM ? b : a))];
+  const edges = kept.map(({ names: _n, fromAlong: _f, toAlong: _t, ...e }): MatchedEdge => e);
+  return { edges, shape: trace.shape, lengthM: lineLengthM(trace.shape) };
+}
