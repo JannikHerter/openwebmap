@@ -422,8 +422,10 @@ jobs:
         run: |
           [[ -n $GEOCODER_IMAGE ]] || unset GEOCODER_IMAGE
           [[ -z $HEALTH ]] || export HEALTH_QUERY="${HEALTH%%|*}" HEALTH_REVERSE="${HEALTH#*|}"
+          # (at once: both mostly wait for slow servers, and the dumps take the longer)
+          scripts/ci/measure.sh "address registers" scripts/data/download-addresses.sh &
           scripts/ci/measure.sh "Photon dumps" scripts/data/download.sh photon
-          scripts/ci/measure.sh "address registers" scripts/data/download-addresses.sh
+          wait $!
           rm -rf data/addresses/raw
           scripts/ci/measure.sh "search index" scripts/data/import-geocoder.sh
           mv data/geocoder/index.next data/geocoder/index

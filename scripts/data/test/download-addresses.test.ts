@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -129,6 +130,7 @@ function download(
         env: {
           PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
           ADDRESSES_DIR: join(root, "addresses"),
+          ADDRESSES_RETRY_WAIT_S: "0",
           ...env,
         },
         timeout: 60_000,
@@ -189,6 +191,22 @@ describe("download-addresses.sh", { timeout: 30_000 }, () => {
     const r = await download();
     expect(r.code, r.out).toBe(1);
     expect(r.out).toContain("ERROR: no conversion of: de-be");
+  });
+
+  it("tries a register that failed again after the others", async () => {
+    serve("HKO_EPSG25833/adressen-be.txt", houses(1200));
+    // the portal answers again after the wait
+    writeFileSync(
+      join(root, "bin/sleep"),
+      `#!/bin/bash\necho "waited $1"\nmv "${root}/down" "${root}/served"\n`,
+    );
+    chmodSync(join(root, "bin/sleep"), 0o755);
+    renameSync(join(root, "served"), join(root, "down"));
+    const r = await download({ ADDRESSES_RETRY_WAIT_S: "300" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out.match(/waited 300/g)).toHaveLength(1);
+    expect(r.out).not.toContain("WARNING: failed");
+    expect(lines(jsonl())).toBe(1200);
   });
 
   it("goes on without the register with ADDRESSES_ALLOW_MISSING=1", async () => {

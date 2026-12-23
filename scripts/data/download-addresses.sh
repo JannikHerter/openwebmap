@@ -14,7 +14,9 @@
 # ~1.1 GB of downloads, ~2.9 GB converted, ~5 min. A file younger than ADDRESSES_MAX_AGE_DAYS
 # (default 30; the German states publish quarterly, BOSA and Luxembourg weekly) is kept. A
 # source that fails keeps its previous conversion (with a warning), so one publisher's portal
-# being down doesn't stop the import. A source that fails and has no previous conversion
+# being down doesn't stop the import. A source that fails and has no previous conversion is tried
+# twice more after all the others, with ADDRESSES_RETRY_WAIT_S (default 300) in between (on
+# 2026-12-23 two minutes without an answer from one portal cost a build its hour). Then it
 # fails the script (exit 1): the index would be built without its house numbers, and the
 # import can't tell (on 2026-12-11 production's index lost Berlin's that way, after the
 # publisher had moved the file into a folder of the zip). ADDRESSES_ALLOW_MISSING=1 goes on
@@ -230,6 +232,12 @@ overture_one() { # country
   log "$id: $n addresses"
 }
 
+convert_source() { # one line of SOURCES
+  local id url member args
+  IFS='|' read -r id url member args <<<"$1"
+  if [[ $id == ov-* ]]; then overture_one "${id#ov-}"; else source_one "$id" "$url" "$member" "$args"; fi
+}
+
 asked=0 failed=() missing=()
 # the registers we read ourselves, then Overture's countries of the region (those asked for by
 # name also outside it)
@@ -240,24 +248,30 @@ for cc in $overture; do
   fi
 done
 for s in "${SOURCES[@]}"; do
-  IFS='|' read -r id url member args <<<"$s"
+  id=${s%%|*}
   if [[ $# -gt 0 && " $* " != *" $id "* ]]; then continue; fi
   # (part of the region, regions.sh: only these countries' registers)
   cc=${id#ov-}
   if [[ -n ${REGION_COUNTRIES:-} && " $REGION_COUNTRIES " != *" ${cc%%-*} "* ]]; then continue; fi
   asked=$((asked + 1))
-  if [[ $id == ov-* ]]; then
-    overture_one "${id#ov-}" && continue
-  else
-    source_one "$id" "$url" "$member" "$args" && continue
-  fi
-  failed+=("$id")
+  convert_source "$s" && continue
   if [[ -s $DIR/jsonl/$id.jsonl || -s $DIR/jsonl/$id.jsonl.zst ]]; then
     echo "WARNING: $id failed, its previous conversion stays in use" >&2
+    failed+=("$id")
   else
-    missing+=("$id")
+    missing+=("$s")
   fi
 done
+for again in 1 2; do
+  ((${#missing[@]} > 0)) || break
+  log "trying again in ${ADDRESSES_RETRY_WAIT_S:-300} s: ${missing[*]%%|*}"
+  sleep "${ADDRESSES_RETRY_WAIT_S:-300}"
+  left=()
+  for s in "${missing[@]}"; do convert_source "$s" || left+=("$s"); done
+  missing=("${left[@]}")
+done
+missing=("${missing[@]%%|*}")
+failed+=("${missing[@]}")
 ((asked > 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }
 ((${#failed[@]} == 0)) || echo "WARNING: failed: ${failed[*]}" >&2
 # Rheinland-Pfalz's source note names the year of the download (docs/data-sources/addresses.md)
