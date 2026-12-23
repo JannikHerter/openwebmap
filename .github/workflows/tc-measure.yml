@@ -12,7 +12,8 @@ jobs:
     permissions: { contents: write, actions: read }
     strategy:
       fail-fast: false
-      matrix: { image: [production, faster] }
+      # step: production's image with today's timetable against the faster one with the new timetable
+      matrix: { image: [production, faster, step] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -23,7 +24,7 @@ jobs:
         run: |
           mkdir -p w out; read -r NEW FASTER RT <trial/measure.run
           docker load -qi motis.tar; rm motis.tar; docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/motis:production
-          if [[ ${{ matrix.image }} == faster ]]; then
+          if [[ ${{ matrix.image }} != production ]]; then
             gh run download "$FASTER" -n image -D w/image; zstd -dc w/image/image.tar.zst | docker load -q; docker tag localhost/openwebmap-motis:sparse localhost/motis:faster; rm -r w/image
           fi
           for f in today with; do gh release download trial-transit-countries -p "$f-$NEW.tar.zst" -O - | tar -C w --zstd -x & done; wait
@@ -38,10 +39,11 @@ jobs:
           docker network create n >/dev/null
           docker run -d --name transit --network n -v "$PWD/trial:/t:ro" -v "$PWD/w:/w:ro" python:3-alpine python3 -I /t/rt.py serve /w/rt 8096 >/dev/null
           args=()
-          serve() { docker run -d --name "$1" --network n --cpus 3 --memory 2g --memory-swap 2g -v "$PWD/w/$2:/data" -p "127.0.0.1:$3:8080" "localhost/motis:${{ matrix.image }}" /motis server -d /data >/dev/null
+          serve() { docker run -d --name "$1" --network n --cpus 3 --memory 2g --memory-swap 2g -v "$PWD/w/$2:/data" -p "127.0.0.1:$3:8080" "localhost/motis:$4" /motis server -d /data >/dev/null
             scripts/dev/wait-http.sh "http://127.0.0.1:$3/api/v1/health" --timeout 300 >/dev/null || docker logs --tail 30 "$1"
             args+=("x-$1=$3=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$1").scope"); }
-          serve today today 18201; serve new new 18202
+          a=${{ matrix.image }} b=${{ matrix.image }}; if [[ $a == step ]]; then a=production b=faster; fi
+          serve today today 18201 $a; serve new new 18202 $b
           # whole weeks back, to 5 January at the latest: Prague's metro, trams and buses end there
           near=trial/q-near-$NEW.txt; [[ -f $near ]] || near=trial/q-near.txt
           cat trial/q60.txt "$near" | awk '{ while ($6 > 1799179200) $6 -= 604800; print }' >w/q.txt
