@@ -105,6 +105,38 @@ describe("A22 reports", () => {
     expect(daily?.event.description[0]).toMatch(/^Dalle ore 22:00 alle ore 05:00 dal 23\/04/);
   });
 
+  it("doesn't close a section for days, for lorries, or without a start", () => {
+    const night = /chiusura tratto stradale tra Ala\/Avio/;
+    const start = Date.parse(report(night)?.event.startsAt ?? "");
+    const after = (hours: number) => ({
+      EndTime: new Date(start + hours * 3600_000).toISOString(),
+    });
+    const saying = (BaseText: string) => ({ Detail: { it: { BaseText } } });
+    const section = "chiusura tratto stradale tra Ala/Avio e Rovereto Sud carreggiata nord";
+    expect(report(night, 1, { ...after(9), ...saying(section) })?.closure).toBe("hard");
+    expect(report(night, 1, after(25))?.closure).toBeUndefined();
+    expect(report(night, 1, { StartTime: undefined })?.closure).toBeUndefined();
+    expect(
+      report(night, 1, saying(`nella fascia oraria 22:00 - 05:00 ${section}`))?.closure,
+    ).toBeUndefined();
+    for (const lorries of ["mezzi pesanti", "autocarri oltre 7,5 t"])
+      expect(report(night, 1, saying(`${section} per ${lorries}`))?.closure).toBeUndefined();
+    // announced for later it isn't one either
+    expect(report(night, -60, after(25))?.closesLater).toBeUndefined();
+  });
+
+  it("only shows an exit everyone has to take, a closed junction and a ban", () => {
+    for (const [BaseText, kind] of [
+      ["uscita obbligatoria a Vipiteno carreggiata nord", "closure"],
+      ["allacciamento chiuso A4 carreggiata sud", "closure"],
+      ["divieto di transito tra Vipiteno e Brennero carreggiata nord", "hazard"],
+    ] as const) {
+      const item = report(/Carpi e allacciamento A1/, 1, { Detail: { it: { BaseText } } });
+      expect(item?.event.kind).toBe(kind);
+      expect([item?.closure, item?.jamKph]).toEqual([undefined, undefined]);
+    }
+  });
+
   it("shows a closed ramp and blocked traffic as a point", () => {
     const ramp = report(/chiusura svincolo/);
     expect(ramp?.stretch).toBeUndefined();

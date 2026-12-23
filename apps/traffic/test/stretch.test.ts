@@ -1,7 +1,15 @@
 import type { Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { describe, expect, it } from "vitest";
-import { opposed, placeStretch, plausibleLength, roadKey, type Stretch } from "../src/stretch.ts";
+import { directionsOf } from "../src/sources/stretches.ts";
+import {
+  opposed,
+  placeStretch,
+  plausibleLength,
+  roadKey,
+  type Stretch,
+  stretchKey,
+} from "../src/stretch.ts";
 import type { TracedEdge, TraceResult } from "../src/valhalla.ts";
 
 const A: Position = [-3, 40];
@@ -77,6 +85,44 @@ describe("placeStretch", () => {
     });
     // … or the ramps are most of it
     expect(await place({ via: [mid], lengthM: 1700 }, ramps)).toEqual({ rejected: "length" });
+  });
+
+  it("traces through the points in between, and remembers the answer for them only", async () => {
+    const via: Position[] = [
+      [-2.995, 40],
+      [-2.985, 40],
+    ];
+    const asked: Position[][] = [];
+    const tracer = {
+      trace: async (coords: Position[]) => {
+        asked.push(coords);
+        return straight;
+      },
+    };
+    const s: Stretch = { from: A, to: B, road: "N-901" };
+    await placeStretch(tracer, { ...s, via });
+    await placeStretch(tracer, s);
+    expect(asked).toEqual([
+      [A, ...via, B],
+      [A, B],
+    ]);
+    expect(stretchKey({ ...s, via })).not.toBe(stretchKey(s));
+    expect(stretchKey({ ...s, via })).not.toBe(stretchKey({ ...s, via: via.slice(1) }));
+    expect(stretchKey({ ...s, via: [] })).toBe(stretchKey(s));
+
+    expect(directionsOf({ ...s, via, both: true }).map((d) => [d.from, d.via, d.to])).toEqual([
+      [A, via, B],
+      [B, via.toReversed(), A],
+    ]);
+    expect(directionsOf({ ...s, via, both: false }).map((d) => d.via)).toEqual([via]);
+  });
+
+  it("asks less of the ends when points in between are on the road", async () => {
+    const off = (m: number): Position => [A[0], A[1] + m / 110_540];
+    const via: Position[] = [[-2.99, 40]];
+    expect(await place({ from: off(45) })).toEqual({ rejected: "ends off the road" });
+    expect(await place({ from: off(45), via })).toHaveProperty("match");
+    expect(await place({ from: off(55), via })).toEqual({ rejected: "ends off the road" });
   });
 
   it("never takes a crossing road, and refuses a way round on one", async () => {

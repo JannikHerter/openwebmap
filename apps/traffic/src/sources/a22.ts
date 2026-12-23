@@ -15,7 +15,8 @@ import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts"
  * - What a report says is only in its Italian text, from a fixed vocabulary ("coda di 2 km",
  *   "chiusura tratto stradale", "chiusura svincolo in entrata").
  * - The line always runs southwards (kilometre 0 is the Brenner), whatever direction the report
- *   is about. Its points lie on the motorway (median 4 m, 97 % within 50 m), up to 1 km apart.
+ *   is about. Should that ever change, the compass doesn't notice near Bolzano, where the road
+ *   runs east to west. Its points lie on the motorway (median 4 m, 97 % within 50 m), up to 1 km apart.
  * - Closed toilets, empty petrol pumps and speed cameras come as traffic reports too.
  * - `EndTime` of a report without a planned end is set once the operator drops it. A few never are.
  */
@@ -26,6 +27,10 @@ const URL = "https://tourism.api.opendatahub.com/v1/Announcement";
 const JAM_MAX_MS = 6 * 3600_000;
 /** Reports without an end that nobody has touched for this long were forgotten. */
 const OPEN_MAX_MS = 60 * 24 * 3600_000;
+/** Sections are closed for a night: 9 hours at most. Longer means certain hours, or not everyone. */
+const CLOSURE_MAX_MS = 24 * 3600_000;
+/** "nella fascia oraria 22:00 - 05:00", "mezzi > 7,5 t" */
+const LIMITED = /fascia oraria|\bmezzi\b|\d ?t\b/i;
 const QUEUE_KPH = 20;
 /** Where the section a queue is reported for isn't queued. */
 const FREE_KPH = 110;
@@ -154,7 +159,9 @@ export function parseA22(a: OdhAnnouncement, now: number): StretchItem | undefin
     ...(both ? {} : { compassDeg: north ? 0 : 180 }),
   } satisfies TpegStretch;
 
-  if (report.measure === "carriagewayClosures" && Number.isFinite(end) && !daily) {
+  // (false too without a start or an end)
+  const oneNight = end - start > 0 && end - start <= CLOSURE_MAX_MS && !daily;
+  if (report.measure === "carriagewayClosures" && oneNight && !LIMITED.test(text)) {
     if (event.active) item.closure = "hard";
     else item.closesLater = true;
   }
