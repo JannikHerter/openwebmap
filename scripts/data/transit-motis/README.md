@@ -61,53 +61,93 @@ When an upstream release includes the memory and ticketing fixes, switch the imp
 workflow and server back to the upstream image and remove the image cache, this directory and
 `build-transit-motis.sh`.
 
-## Optional builds for comparison
+## Search and realtime patches
 
-The daily import and server keep the regular `-mmap` image. Both options below default
-to off. All four combinations include the ticketing fix and use the same timetable
-format. The suffix is appended to both the image tag and `data/transit/motis-src`.
-When overriding `MOTIS_SRC`, use a separate directory per combination.
+Two patches to nigiri make the server's memory and time depend on what a query touches, not
+on how big the timetable is. The answers stay the same.
 
-| Build setting | Suffix | Effect |
+| Patch | Before | Now |
 |---|---|---|
-| `MOTIS_RAPTOR_BY_VIA=1` | `-raptor` | Size CPU labels for 0, 1 or 2 via stops. Allocate bounds only for the rounds PONG needs. |
-| `MOTIS_COMPACT_IMPORT=1` | `-compact` | Allocate GTFS Flex, frequency, stay-seated and ticketing fields on demand. Release intermediate times and trip lookups after their last use. |
-| Both | `-raptor-compact` | Apply both patches. |
+| `nigiri-search.patch` | Every search fills arrays for all stops: arrival labels per transfer round and via stop, copied once more as PONG's bounds, and a travel time bound to the destination for every stop of the timetable | The labels are copy-on-write pages of a small prefilled file: only touched ones take memory, and only touched blocks of 64 stops are cleared. The bounds are used in place. The lower bounds are searched only as far as the query asks |
+| `nigiri-rt.patch` | Each realtime update (every minute) copies the operating days of all transports: 4 bytes each | It keeps only those that realtime changed |
 
-### Germany and Luxembourg trial, 16 December 2026
+All of Europe (1,225 feeds, 21.8 M trips, 4.0 M stops, `tt.bin` 10.6 GB), 2026-12-23 on
+GitHub runners: 125 plans with walks to several stops at both ends (92 within a city, 19
+between cities, 14 across Europe), one at a time, second pass. "Before" is this image
+without the two patches; "now" is a first version of them, before the last speed-up below.
 
-The trial used MOTIS 2.11.4, DELFI and ATP, 60 days, shapes and transfers, with
-realtime off. It predates the ticketing backport. The two comparisons were separate.
+| Plan p50 / p95 | in a city | between cities | across Europe | highest heap, 4 clients |
+|---|---|---|---|---|
+| no memory pressure, before | 1,167 / 2,908 ms | 1,098 / 2,689 ms | 2,726 / 7,377 ms | 4.4 GB |
+| no memory pressure, now | **272 / 1,005 ms** | 986 / 2,690 ms | 2,950 / 7,781 ms | **1.4 GB** |
+| 2 GB limit, before | 1,231 / 2,813 ms | 5,213 / 23,293 ms | 22,505 / 29,731 ms | killed |
+| 2 GB limit, now | **386 / 1,803 ms** | 2,821 / 10,336 ms | 8,288 / 27,680 ms | **1.2 GB** |
+| 3 GB limit, now | 300 / 1,620 ms | 1,237 / 2,650 ms | 3,398 / 8,374 ms | not measured |
 
-- **Import.** With three CPUs, 6,400 MiB and no swap, peak anonymous memory sampled
-  every 200 ms fell from 4,520–4,561 to 3,660–3,679 MiB in two runs each. All runs
-  filled the cgroup including page cache. At 4 GiB the compact import finished and the
-  kernel killed the control. Both loaders used the same experimental routing code,
-  which does no searches during import. The imports matched on 104 logical fields,
-  feed metrics and ten shape files. Even control imports can differ in binary layout.
-- **Queries.** With the same timetable, a 2 GiB limit and four clients making 32 PONG
-  requests without vias, peak process RSS fell from 1,569–1,571 to 1,227–1,235 MiB
-  in two runs each. The 440 serial answers matched both when changing the query
-  buffers and when serving the compact import with the regular server. This covered
-  788 itineraries and excluded `debugOutput` after checking the chosen algorithm.
-  Another 16 three-hour one-to-all queries matched on all 859,605 results. Median
-  serial plan time went from 788 to 991 ms in one run each on a shared host.
+- **Same answers:** with enough memory and time (180 s) all 125 are identical.
+- **2 GB is not enough for all of Europe.** Long trips then read the timetable from the disk
+  again and again (~100 GB for the 125 plans, before ~190 GB), and some hit the 20 s limit: 3 of
+  the 125 answers lost journeys (before: 10). At 3 GB all 125 are complete, asked one at a
+  time. Give it `MOTIS_MEMORY=4g`: the 125 plans touch 2.7 GB of `tt.bin`, and four clients
+  need 1.4 GB of heap next to it.
+- Reading `tt.bin` without read-ahead (`MADV_RANDOM`) is worse: at 2 GB 16 answers differ, and
+  plans between cities take 11 s (p50).
+- Long trips cost as much time as before: the search spreads over large parts of the network.
 
-**Mixed traffic remains unproven.** With four clients and the usual 20-second limit,
-the original differed from its serial reference on 4, 1 and 2 of 56 answers across
-three runs. The via-count build differed on 3, 1 and 1. A search can time out between
-interval extensions and still return HTTP 200 with fewer journeys. At a diagnostic
-180 seconds both matched all 56. Keep the options off until the actual feed mix,
-including optional fields and realtime, passes at the normal limits.
+On a small timetable (DE, NL, LU and CH, 669,000 stops, `tt.bin` 1.5 GB) the patches save
+memory, not time. Both servers on one GitHub runner, 2 GB and one CPU each, huge pages on
+like on the server, asked in turns (220 plans, 160 departure boards, 204 trips; 2026-12-23):
 
-### Repeating the checks
+| | before | now | same answers |
+|---|---|---|---|
+| Plan p50 / p95, no realtime | 817 / 2,703 ms | 821 / 2,844 ms | 584 of 584 |
+| Plan p50 / p95, with realtime | 806 / 2,553 ms | 854 / 2,741 ms | 582 of 582 |
+| Highest heap, without / with realtime | 379 / 478 MB | **200 / 361 MB** | |
 
-On a build host, run `scripts/data/build-transit-motis.sh` with the chosen settings.
-Use isolated imports with identical feed paths, first day and options. For query tests
-serve the same import. For loader tests serve both imports with the regular server.
-Use one private server at a time, with realtime off and a fresh output directory per run.
-Set `API` to its URL ending in `/api`, `DATA` to the directory containing
-`timetable_metrics.json` and `DE` and `LU` to the GTFS zips or unpacked feeds.
+Question by question the median is 1-4 % faster and a tenth at least 33 % faster, but the
+long trips across the network are 5-7 % slower.
+
+The CPU work alone, from nigiri's own benchmark, which counts the same instructions on
+every run:
+
+| Instructions | before | now |
+|---|---|---|
+| 8 trips between random stops of all four countries | 121.8 G | 123.7 G |
+| 40 trips within Berlin | 69.3 G | **53.3 G** |
+| 8 searches over a range of departures | 109.5 G | 109.7 G |
+
+Look at this again after changing `raptor.h`: asking for the lower bound at every departure
+in `get_earliest_transport`, in a function call, cost 10 % more on the first row.
+
+`nigiri-search.patch` replaces the earlier `nigiri-raptor.patch` (buffers by the number of
+via stops), which had stayed off because mixed requests lost journeys at the usual timeout.
+
+Nigiri's own tests pass with both patches (291, on the CPU; the CUDA code only follows the
+changed types and wasn't compiled). The patches add tests of their own: the lower bounds
+against the full search on 200 random graphs, the prefilled memory, and the changed
+operating days.
+
+## Optional build: compact import
+
+`MOTIS_COMPACT_IMPORT=1` (off by default) allocates GTFS Flex, frequency, stay-seated and
+ticketing fields on demand and releases intermediate times and trip lookups after their last
+use. It adds `-compact` to the image tag and to `data/transit/motis-src`; use a separate
+directory when overriding `MOTIS_SRC`. The timetable format is the same.
+
+Germany and Luxembourg, 16 December 2026 (MOTIS 2.11.4, DELFI and ATP, 60 days, before the
+ticketing backport; three CPUs, 6,400 MiB, no swap): peak anonymous memory sampled every
+200 ms fell from 4,520–4,561 to 3,660–3,679 MiB in two runs each. At 4 GiB the compact
+import finished and the kernel killed the control. The imports matched on 104 logical
+fields, feed metrics and ten shape files, and gave the same 440 answers. Even control
+imports can differ in binary layout.
+
+## Repeating the checks
+
+Serve the same import with both images, one private server at a time, with realtime off (or
+with saved copies of the realtime feeds) and a fresh output directory per run. For a changed
+importer, serve both imports with the same image. Set `API` to the server's URL ending in
+`/api`, `DATA` to the directory containing `timetable_metrics.json` and `DE` and `LU` to
+the GTFS zips or unpacked feeds.
 
 ```bash
 bench=scripts/data/bench-transit.py
@@ -119,12 +159,10 @@ done
 cmp "$OUT/mixed-1.json" "$OUT/mixed-4.json"
 ```
 
-Check each build against its own single-client reference as above. Then run
-`"$bench" compare "$A/serial" "$B/serial"` and `cmp "$A/mixed-4.json" "$B/mixed-4.json"`
-on the two output directories. Check interval extensions, cursors and itinerary hashes
-in the details files for differences. Repeat with `--profile pong` on fresh servers
-for the no-via comparison. The patches add `raptor_state.requested_vias` and
-`gtfs.optional_ticketing_keeps_stop_positions` to Nigiri's `nigiri-test` target.
+Then run `"$bench" compare "$A/serial" "$B/serial"` and
+`cmp "$A/mixed-4.json" "$B/mixed-4.json"` on the two output directories. A search that runs
+into the time limit (20 s) between interval extensions still returns HTTP 200, with fewer
+journeys: check interval extensions, cursors and itinerary hashes in the details files.
 
 ## Upstream PR draft
 
