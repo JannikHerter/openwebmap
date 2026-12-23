@@ -71,6 +71,12 @@ if (
     "apps/web/src/config.ts",
     "apps/web/src/lib/region.ts",
     "apps/web/src/lib/region-areas.ts",
+    // the translations' tables: both apps' texts, and what is generated from them
+    "apps/web/src/lib/languages.ts",
+    "apps/web/src/lib/locales",
+    "apps/web/src/place/osmLabels.ts",
+    "apps/web/src/ui/missingPlace.ts",
+    "apps/android/app/src/main/java/org/openwebmap/app/core/text",
     "apps/android/app/src/main/java/org/openwebmap/app/core/geo/RegionData.kt",
     "apps/places/src/region.ts",
     "apps/places/src/sources.ts",

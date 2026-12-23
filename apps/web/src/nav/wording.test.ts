@@ -47,6 +47,23 @@ describe("withDistance", () => {
       "Turn right. Then, in less than 30 feet, turn left.",
     );
   });
+  // Valhalla 3.9.3's verbal_multi_cue of es-ES, it-IT, pl-PL and below
+  it("finds them in Spanish, Italian and Polish too", () => {
+    const feet = (text: string) => spokenInstruction(text, "miles");
+    expect(feet("Después, en 30 metros, Gire a la derecha.")).toContain("en 100 feet,");
+    expect(feet("Después, en menos de 10 metros, Gire.")).toContain("en less than 30 feet,");
+    expect(feet("poi, tra 30 metri , Svolta a destra.")).toContain("tra 100 feet ,");
+    expect(feet("Następnie za 30 m: Skręć w prawo.")).toContain("za 100 feet:");
+    expect(feet("Następnie za mniej niż 10 metrów: Skręć.")).toContain("za less than 30 feet:");
+  });
+  it("finds them in Portuguese, Czech, Danish and Swedish too", () => {
+    const feet = (text: string) => spokenInstruction(text, "miles");
+    expect(feet("Depois, em 30 metros, Vire à direita.")).toContain("em 100 feet,");
+    expect(feet("Poté za 30 metrů, Odbočte vpravo.")).toContain("za 100 feet,");
+    expect(feet("Poté za méně než 10 metrů, Odbočte.")).toContain("za less than 30 feet,");
+    expect(feet("Derefter, om mindre end 10 meter, Drej.")).toContain("om less than 30 feet,");
+    expect(feet("Därefter, i mindre än 10 meter, Sväng.")).toContain("i less than 30 feet,");
+  });
 });
 
 it("handles the Turkish router's short-distance wording between turns", async () => {

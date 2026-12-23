@@ -153,8 +153,23 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   return place;
 }
 
-// languages the search index was built with (scripts/data/import-photon.sh)
-export const photonLang = ["de", "nl", "en", "fr"].includes(language) ? language : "default";
+// The languages the search index is built with (scripts/data/import-geocoder.sh). It answers any
+// other, or one it doesn't have yet, with the names on the map.
+export const photonLang = [
+  "de",
+  "nl",
+  "en",
+  "fr",
+  "es",
+  "it",
+  "pl",
+  "pt",
+  "cs",
+  "da",
+  "sv",
+].includes(language)
+  ? language
+  : "default";
 
 /** Photon types of places people search for by name from far away. */
 const MAJOR_KINDS = new Set(["city", "state", "country"]);

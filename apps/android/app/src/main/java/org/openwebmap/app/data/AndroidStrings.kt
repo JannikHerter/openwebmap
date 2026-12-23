@@ -1,14 +1,37 @@
 package org.openwebmap.app.data
 
 import android.content.Context
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import org.openwebmap.app.R
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.DistanceReading
 import org.openwebmap.app.core.text.DistanceUnit
 import java.util.Locale
 
-/** Languages the app is translated into (res/values, values-de, values-nl, values-fr). */
-private val LANGUAGES = setOf("en", "de", "nl", "fr")
+/** Languages the app is translated into (res/values, values-de …), as Valhalla and the voice take them. */
+private val LANGUAGES = mapOf(
+    "en" to "en-US",
+    "de" to "de-DE",
+    "nl" to "nl-NL",
+    "fr" to "fr-FR",
+    // these may miss texts, which are then English (docs/i18n.md)
+    "es" to "es-ES",
+    "it" to "it-IT",
+    "pl" to "pl-PL",
+    "pt" to "pt-PT",
+    "cs" to "cs-CZ",
+    "da" to "da-DK",
+    "sv" to "sv-SE",
+)
+
+private val SPOKEN_UNITS = mapOf(
+    DistanceUnit.METRE to MeasureUnit.METER,
+    DistanceUnit.FOOT to MeasureUnit.FOOT,
+    DistanceUnit.KILOMETRE to MeasureUnit.KILOMETER,
+    DistanceUnit.MILE to MeasureUnit.MILE,
+)
 
 private val MEASURES = mapOf(
     "carriagewayClosures" to R.string.measureCarriageway,
@@ -39,12 +62,7 @@ class AndroidStrings(private val context: Context, private val settings: Setting
         get() = context.getString(R.string.languageCode).takeIf { it in LANGUAGES } ?: "en"
 
     override val locale: String
-        get() = when (language) {
-            "de" -> "de-DE"
-            "nl" -> "nl-NL"
-            "fr" -> "fr-FR"
-            else -> "en-US"
-        }
+        get() = LANGUAGES.getValue(language)
 
     override val myLocation: String get() = context.getString(R.string.myLocation)
     override val plusCode: String get() = context.getString(R.string.plusCode)
@@ -63,6 +81,11 @@ class AndroidStrings(private val context: Context, private val settings: Setting
     override fun inDistance(distance: String, text: String): String = context.getString(R.string.inDistance, distance, text)
 
     override fun spokenDistance(distance: DistanceReading): String {
+        // one word for several isn't enough in Polish and Czech: 2 kilometry, 5 kilometrów, 1,5 kilometra
+        if (language == "pl" || language == "cs") {
+            val names = MeasureFormat.getInstance(Locale.forLanguageTag(locale), MeasureFormat.FormatWidth.WIDE)
+            return names.format(Measure(distance.value, SPOKEN_UNITS.getValue(distance.unit)))
+        }
         val label = when (distance.unit) {
             DistanceUnit.METRE -> R.string.spokenMetres
             DistanceUnit.FOOT -> R.string.spokenFeet

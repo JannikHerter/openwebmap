@@ -166,6 +166,9 @@ android {
         // android.util.Log is fine here (Timber only comes along with MapLibre); new versions
         // are a matter for dependency updates, not for every build
         disable += setOf("LogNotTimber", "AndroidGradlePluginVersion", "NewerVersionAvailable", "GradleDependency")
+        // some languages may miss texts (docs/i18n.md): scripts/i18n/translations.test.ts checks
+        // that the others are complete
+        disable += setOf("MissingTranslation", "ExtraTranslation")
         warningsAsErrors = true
     }
 

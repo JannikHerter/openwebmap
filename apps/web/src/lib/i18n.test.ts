@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { detectLanguage, LANGUAGES, type PluralCategory, t, tn, tSpeech } from "./i18n.ts";
+import { fitsEnglish, isFollowing } from "./languages.ts";
 
 const dir = new URL("./locales/", import.meta.url);
 const read = (lang: string) =>
@@ -30,7 +31,9 @@ describe("dictionaries", () => {
     expect(files.sort()).toEqual(LANGUAGES.map((l) => l.id).sort());
   });
 
-  for (const lang of files) {
+  // The others may miss texts, or have some that no longer fit English: that must not fail here,
+  // whoever changed the English text (`pnpm translations` lists them, scripts/i18n).
+  for (const lang of files.filter((l) => !isFollowing(l))) {
     const dict = read(lang);
 
     it(`${lang}: has every English key and no other`, () => {
@@ -73,7 +76,7 @@ describe("dictionaries", () => {
 describe("detectLanguage", () => {
   it("picks the first browser language we have", () => {
     expect(detectLanguage("auto", ["fr-BE", "nl-BE"])).toBe("fr");
-    expect(detectLanguage("auto", ["es-ES", "nl"])).toBe("nl");
+    expect(detectLanguage("auto", ["ja-JP", "nl"])).toBe("nl");
     expect(detectLanguage("auto", [])).toBe("en");
   });
 
@@ -85,6 +88,73 @@ describe("detectLanguage", () => {
   it("prefers the language picked in the settings", () => {
     expect(detectLanguage("tr", ["de-DE"])).toBe("tr");
     expect(detectLanguage("xx", ["de-DE"])).toBe("de");
+  });
+});
+
+describe("fitsEnglish", () => {
+  const english = { hi: "Hi {name}", stops_one: "1 stop", stops_other: "{n} stops" };
+
+  it("takes the same placeholders, and a plural form without its number", () => {
+    expect(fitsEnglish(english, "hi", "{name}, hola")).toBe(true);
+    expect(fitsEnglish(english, "stops_one", "una parada")).toBe(true);
+    expect(fitsEnglish(english, "stops_one", "{n} parada")).toBe(true);
+    expect(fitsEnglish(english, "stops_few", "{n} przystanki")).toBe(true);
+  });
+
+  it("refuses what the app wouldn't fill in, what lacks something, and unknown keys", () => {
+    expect(fitsEnglish(english, "hi", "Hola {nombre}")).toBe(false);
+    expect(fitsEnglish(english, "hi", "Hola")).toBe(false);
+    expect(fitsEnglish(english, "stops_few", "{count} przystanki")).toBe(false);
+    expect(fitsEnglish(english, "hi", " ")).toBe(false);
+    expect(fitsEnglish(english, "bye_few", "Adiós")).toBe(false);
+  });
+});
+
+describe("a language that may miss texts", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.doUnmock("./locales/pl.json");
+    vi.resetModules();
+  });
+
+  it("falls back to English, text by text", async () => {
+    vi.resetModules();
+    vi.stubGlobal("navigator", { languages: ["pl-PL"] });
+    vi.doMock("./locales/pl.json", () => ({
+      default: {
+        close: "Zamknij",
+        stops_one: "{n} przystanek",
+        stops_few: "{n} przystanki",
+        stops_other: "{n} przystanku",
+        "kind.cafe": "Kawiarnia",
+      },
+    }));
+    const i18n = await import("./i18n.ts");
+    await i18n.languageReady;
+    expect(i18n.language).toBe("pl");
+    expect(i18n.t("close")).toBe("Zamknij");
+    expect(i18n.t("back")).toBe("Back");
+    expect(i18n.tn("stops", 3)).toBe("3 przystanki");
+    // no form for "many" yet: the one for the rest
+    expect(i18n.tn("stops", 5)).toBe("5 przystanku");
+    // no form at all: English with English's rules
+    expect(i18n.tn("transfers", 1)).toBe("1 transfer");
+    expect(i18n.tn("transfers", 2)).toBe("2 transfers");
+    const labels = { en: "Café", de: "Café", nl: "Café", fr: "Café", tr: "Kafe", ar: "مقهى" };
+    expect(i18n.label(labels, "kind.cafe")).toBe("Kawiarnia");
+    expect(i18n.label({ ...labels, en: "Bar" }, "kind.bar")).toBe("Bar");
+  });
+
+  it("counts as in Portugal, not as in Brazil", async () => {
+    vi.resetModules();
+    vi.stubGlobal("navigator", { languages: ["pt-PT"] });
+    const i18n = await import("./i18n.ts");
+    await i18n.languageReady;
+    const texts = read("pt");
+    const filled = (key: string, n: string) => texts[key]?.replace("{n}", n);
+    expect(i18n.tn("reviewStars", 1)).toBe(filled("reviewStars_one", "1"));
+    expect(i18n.tn("reviewStars", 1.5, { n: "1,5" })).toBe(filled("reviewStars_other", "1,5"));
+    expect(i18n.tn("stops", 0)).toBe(filled("stops_other", "0"));
   });
 });
 

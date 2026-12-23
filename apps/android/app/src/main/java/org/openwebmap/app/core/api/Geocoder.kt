@@ -82,8 +82,11 @@ internal val lenientJson = Json {
 
 private val OSM_TYPES = mapOf("N" to "node", "W" to "way", "R" to "relation")
 
-/** Languages the search index was built with (scripts/data/import-geocoder.sh). */
-val SEARCH_LANGUAGES = setOf("de", "nl", "en", "fr")
+/**
+ * Languages the search index is built with (scripts/data/import-geocoder.sh). It answers any other,
+ * or one it doesn't have yet, with the names on the map.
+ */
+val SEARCH_LANGUAGES = setOf("de", "nl", "en", "fr", "es", "it", "pl", "pt", "cs", "da", "sv")
 
 private val OSM_SEPARATOR = Regex("\\s*;\\s*")
 
@@ -98,7 +101,7 @@ fun tidyName(name: String): String = (if (';' in name) name.replace(OSM_SEPARATO
  */
 internal fun isNearStreet(p: PhotonProperties): Boolean = p.type == "house" && p.street != null && p.housenumber == null
 
-// Many rows share a country. Only retain names for two-letter codes and the app's four languages.
+// Many rows share a country. Only retain names for two-letter codes and the app's languages.
 private val countryNames = ConcurrentHashMap<Pair<String, String>, String>()
 
 internal fun countryName(code: String, language: String): String {
