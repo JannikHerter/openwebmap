@@ -632,9 +632,9 @@ on the box (which would compile Rust and bundle the app next to the running serv
   four threads): otherwise one person's searches can still hold every thread, as before.
 - **The lower bounds for long routes** (since 2026-12-23, [Long routes](#long-routes)): the new
   Valhalla image first, then a graph with bounds, whose swap also sets the new limits. In the other
-  order the old image would take rides of 1,000 km without bounds and be busy with one for minutes.
+  order the old image would take rides of 450 km without bounds and be busy with one for up to 40 s.
   Until the graph is there the router refuses the same trips as before, but the apps then name
-  the new limit ("at most 1,000 km" for a ride of 400 km).
+  the new limit ("at most 450 km" for a ride of 400 km).
 - **The gateway and the apps for the router queue** can go out in any order; the box first is
   better. The web app is in the gateway's image, so both change together. A browser tab or an
   Android app from before sends no mark: its hidden searches still go straight to the router, as
@@ -782,9 +782,10 @@ of the static files is the answer.
   IPv6 visitor reaches the gateway as the Docker bridge's address (below), and behind a proxy
   the gateway doesn't trust every visitor has the proxy's address.
 - Valhalla `service_limits`: run `scripts/data/valhalla-limits.sh` after the first graph
-  build (defaults allow 5,000 km car routes with 20 stops; we set 5,000 km / 10 stops, 1,000 km
+  build (defaults allow 5,000 km car routes with 20 stops; we set 5,000 km / 10 stops, 450 km
   by bike and 300 km on foot, measured as the crow flies; without the [lower bounds](#long-routes)
-  the router still refuses drives over 1,500 km and rides over 300 km). The apps read the limit
+  the router still refuses drives over 1,500 km and rides over 300 km). How far a ride may be is a question
+  of its search time ([measured](research/2026-12-long-routes.md#how-far-a-ride-may-be)). The apps read the limit
   for cars from the server ([region.json](architecture.md#the-region)) and keep a copy of the others
   (`valhalla.ts`, `Router.kt`), to name them and to skip requests beyond them; a box set up
   before 2026-12-10 still refuses walks over 100 km: run the script again and restart Valhalla.

@@ -1236,8 +1236,8 @@ describe("fetchModeDuration: the router's distance limits", () => {
     expect(times.pedestrian).toBe(3600);
   });
 
-  it("doesn't ask for a walk or a ride of 500 km, which the Bike tab itself would (Stuttgart → Hamburg)", async () => {
-    const { costings, times } = await asked([9.9937, 53.5511]);
+  it("doesn't ask for a walk or a ride of 400 km, which the Bike tab itself would (Stuttgart → Hannover)", async () => {
+    const { costings, times } = await asked([9.732, 52.3759]);
     expect(costings).toEqual(["auto"]);
     expect(times).toEqual({ auto: 3600, bicycle: null, pedestrian: null });
   });
@@ -1245,16 +1245,14 @@ describe("fetchModeDuration: the router's distance limits", () => {
   it("names the limit of each vehicle (valhalla-limits.sh)", () => {
     const o = DEFAULT_ROUTE_OPTIONS;
     expect(routeLimitM("pedestrian", o)).toBe(300_000);
-    expect(routeLimitM("bicycle", o)).toBe(1_000_000);
+    expect(routeLimitM("bicycle", o)).toBe(450_000);
     for (const vehicle of ["car", "truck", "motorcycle"] as const)
       expect(routeLimitM("auto", { ...o, vehicle })).toBe(ROAD_ROUTE_LIMIT_M);
     expect(routeLimitM("auto", { ...o, vehicle: "scooter" })).toBe(300_000);
     // a rider's own speed: far from the bike's usual one the router has no lower bounds
     const ride = (bikeType: RouteOptions["bikeType"], bicycle: number) =>
       routeLimitM("bicycle", { ...o, bikeType, speeds: { bicycle } });
-    expect([ride("road", 28), ride("city", 16), ride("city", 25)]).toEqual(
-      Array(3).fill(1_000_000),
-    );
+    expect([ride("road", 28), ride("city", 16), ride("city", 25)]).toEqual(Array(3).fill(450_000));
     expect([ride("road", 40), ride("city", 15), ride("mountain", 25)]).toEqual(
       Array(3).fill(300_000),
     );

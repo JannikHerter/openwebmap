@@ -1776,7 +1776,7 @@ async function roadsAlong(
  */
 const COSTING_LIMIT_M: Record<string, number | undefined> = {
   motor_scooter: 300_000,
-  bicycle: 1_000_000,
+  bicycle: 450_000,
   pedestrian: 300_000,
 };
 /**

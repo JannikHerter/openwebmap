@@ -177,8 +177,8 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
 From the copies of step 0, on the server in `~/openwebmap`, only the part that is bad:
 
 ```bash
-# routing (also needed before an older Valhalla image: that one would take 1,000 km bike rides
-# without the bounds and be busy with one for minutes)
+# routing (also needed before an older Valhalla image: that one would take 450 km bike rides
+# without the bounds and be busy with one for up to 40 s)
 scripts/data/packed-files.sh drop data/valhalla-old
 cp -al data/keep/valhalla data/valhalla-old
 if [ -e data/valhalla-old/packed.erofs ]; then   # the kept graph was packed already
