@@ -180,13 +180,16 @@ twice, which for Europe was the peak of the whole update. What was looked at to 
 The graph of the seven countries with the lower bounds for long routes (ADR 0023), 15.11 GB of files and
 7.02 GB to download, with `region-update.sh map` in the VM:
 
-| | |
-|---|---|
-| Image | 7.05 GB: the graph 3.62 (43 %), the bounds 3.43 of 5.78 (59 %) |
-| Most used on the disk above the start, two chunks of the download and `traffic.tar` included | 9.86 GB |
-| Download and packing | 12.6 min |
-| Reading every file back from the image, against the release's SHA-256 | 32 s |
-| Valhalla gone | 16 s |
+| | Plain first, then the graph packed (bounds stay plain) | Packed on arrival, bounds too |
+|---|---|---|
+| Most used on the disk above the start, chunks of the download and `traffic.tar` included | 17.99 GB | 9.86 GB |
+| In the end | graph 3.62, bounds 5.78 GB | one image of 7.05 GB: graph 3.62 (43 %), bounds 3.43 (59 %) |
+| Download and packing | 1.5 + 6 min | 12.6 min |
+| Reading every file back from the image, against the release's SHA-256 | (compared with the plain file, in the 6 min) | 32 s |
+| Valhalla gone | 17 s | 16 s |
+
+It takes longer because one core packs the bounds as well. For Europe's ~55 GB that is about 50 min
+_(estimate)_, while the old graph still answers.
 
 Long routes read the bounds. The same packed graph with plain and with packed bounds, on the busy PC,
 two runs each, all costs, times and lengths the same:
