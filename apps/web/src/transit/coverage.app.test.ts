@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { expect, test } from "vitest";
 import { click, openApp, screen, waitFor } from "../test/app.tsx";
 import { driveRoutes } from "../test/drive.ts";

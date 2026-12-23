@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { expect, test } from "vitest";
 import { lineLength } from "../lib/geo.ts";
 import { type App, click, fill, openApp, screen, waitFor } from "../test/app.tsx";
