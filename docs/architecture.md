@@ -620,7 +620,7 @@ limit, Photon 1.3 with 4 GB heap and no limit):
 | typing round (up to 4 parallel requests), 1 client, p50 / p95 / p99 | 12.6 / 32.1 / 48.3 ms | 3.9 / 15.1 / 33.9 ms |
 | `/reverse` and nearby (`osm_tag`), 1 client, p95 | 9.8 / 9.4 ms | 4.6 / 6.0 ms |
 | throughput, 8 clients | 413 req/s | 1,905 req/s (2,450–2,630 when its index stays in the page cache) |
-| build (DE+NL+BE+LU) | ~55 min, 8 GB heap | 18–24 min, own memory 3.5–4.0 GB (`GEOCODER_MEM_MB=2500`; VmHWM, which counts mapped files too, 3.8–5.3 GB), ~16 GB temporary disk (format 2; format 3: ~0.3× its index, measured on BE + LU) |
+| build (DE+NL+BE+LU; the builder before 2026-12-23, now see `import-geocoder.sh`) | ~55 min, 8 GB heap | 18–24 min, own memory 3.5–4.0 GB (`GEOCODER_MEM_MB=2500`; VmHWM, which counts mapped files too, 3.8–5.3 GB), ~16 GB temporary disk (format 2; format 3: ~0.3× its index, measured on BE + LU) |
 
 Recall (R@1 / R@5, %), same queries and hit rules, tuning set | holdout:
 

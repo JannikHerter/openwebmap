@@ -312,7 +312,7 @@ without the file cache.
 | Transit, 768 MB | 0.24 m, 0.28 m | below Europe's | 0.53, peak 0.68 m | #727: 1,044 sharing systems, 40 realtime feeds |
 | Geocoder, 1.25 GB | 0.05 m, 0.10 m | below Europe's | 0.26 m, and 0.74 of the index in the file cache m | #745, on a runner: a key press takes 11 ms (median), the first typo after a start over a second |
 | Gateway, 128 MB | 0.05 m with full queues | same | same | #746: at most 400 requests wait for Valhalla, more get a 503 at once |
-| *Data update on the server* | search import 4.3 m | 4.3 e | 4.0 m | [the search phase](hosting.md#the-search-phase) |
+| *Data update on the server* | search import 4.3 m before, 1.7 m now (on a runner, without registers) | not measured | 2.3 m, 4.0 m with `GEOCODER_MEM_MB=6000` (on a runner) | #745, [the search phase](hosting.md#the-search-phase) |
 
 So **the timetables are the first thing that doesn't fit**, before the disk: with many countries' feeds MOTIS needs a higher limit
 (`MOTIS_MEMORY`), taken from Valhalla's (`VALHALLA_MEMORY`), and packed timetables need it more than plain ones.
