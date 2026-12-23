@@ -653,7 +653,7 @@ fn house_whose_city_is_not_its_streets() {
     }
 }
 
-/// What `countries.json` adds, on one index of three countries: another script, a flat, a street
+/// What `countries.json` adds, on one index of four countries: another script, a flat, a street
 /// word written apart, an abbreviation, the country in a language only towns have names in.
 #[test]
 fn addresses_written_other_ways() {
@@ -667,17 +667,19 @@ fn addresses_written_other_ways() {
     };
     let dump = [
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
-        r#"{"type":"CountryInfo","content":[{"country_code":"gr","name":{"name":"Ελλάς","name:en":"Greece","name:tr":"Yunanistan"}},{"country_code":"dk","name":{"name":"Danmark"}},{"country_code":"es","name":{"name":"España"}}]}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"gr","name":{"name":"Ελλάς","name:en":"Greece","name:tr":"Yunanistan"}},{"country_code":"dk","name":{"name":"Danmark"}},{"country_code":"de","name":{"name":"Deutschland","name:es":"Alemania"}},{"country_code":"es","name":{"name":"España"}}]}"#.to_string(),
         place("gr", 1, r#""osm_key":"place","osm_value":"city","categories":["osm.place.city"],"address_type":"city","importance":0.7,"name":{"name":"Αθήνα","name:en":"Athens","name:tr":"Atina"}"#),
         street("gr", 10, "Ερμού", "Αθήνα", "105 63"),
         street("dk", 20, "Vesterbrogade", "København", "1620"),
         street("es", 30, "Avenida de América", "Madrid", "28028"),
+        street("es", 40, "Avenida de Alemania", "Sevilla", "41012"),
+        street("de", 50, "Avenida de Mafra", "Leimen", "69181"),
     ]
     .join("\n")
         + "\n";
     let dir = TempDir::new("europe");
     let mut opts = options(&dir);
-    opts.place_languages = vec!["tr".into()];
+    opts.place_languages = vec!["tr".into(), "es".into()];
     build::build(dump.as_bytes(), &opts).unwrap();
     let e = Engine::open(&opts.out).unwrap();
     for (q, street) in [
@@ -691,6 +693,8 @@ fn addresses_written_other_ways() {
         let p = first(&e, &format!("q={q}"), false);
         assert_eq!((p["street"].as_str(), p["housenumber"].as_str()), (Some(street), Some("12")), "{q}");
     }
+    // a street called after a country, not one there
+    assert_eq!(first(&e, "q=Avda.+de+Alemania", false)["name"], "Avenida de Alemania");
     let town = first(&e, "q=Atina,+Yunanistan&lang=tr", false);
     assert_eq!((town["name"].as_str(), town["country"].as_str()), (Some("Atina"), Some("Yunanistan")));
 }

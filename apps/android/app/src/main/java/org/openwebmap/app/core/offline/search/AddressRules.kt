@@ -177,7 +177,7 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
                 val n = p.matches(q, i)
                 // "1234/12" is a house number
                 val after = q.seps.getOrNull(i + n)
-                val slash = q.seps[i] == '/' || after == '/' || (p.anyWord && after != null && after != ',')
+                val slash = q.seps[i] == '/' || after == '/' || (n > 1 && p.anyWord && after != null && after != ',')
                 // three digits (Iceland, Faroe Islands) are a house number as well: a postcode
                 // only behind one and before the town ("Laugavegur 1, 101 Reykjavík")
                 val ok = !p.short || (q.words.subList(0, i).any(::isHnWord) && q.words.getOrNull(i + 1)?.let(::isLetters) == true)
@@ -194,13 +194,13 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
      * besides street, house number and town left out (the flat, "no.", "s/n"), abbreviations
      * written out and the other way round; then without the generic street words OSM's names
      * don't have; then with a street word written in one with the name before it. A country named
-     * in a language its places aren't found in ("Almanya") is taken off and looked in first; it
+     * in a language its places aren't found in ("Almanya") is taken off and looked in last: it
      * may be the street's name ("Avda. de Francia").
      */
     fun rewrites(typed: QueryWords): List<Rewrite> {
         val out = ArrayList<Rewrite>()
-        withoutCountry(typed)?.let { (q, country) -> rewritesIn(typed, q, country, out) }
         rewritesIn(typed, typed, null, out)
+        withoutCountry(typed)?.let { (q, country) -> rewritesIn(typed, q, country, out) }
         return out
     }
 

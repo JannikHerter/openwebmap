@@ -2380,21 +2380,6 @@
     "readings": [],
     "rewrites": [
       {
-        "country": "fr",
-        "same": {
-          "avda": [
-            "avinguda",
-            "avenida",
-            "avd"
-          ]
-        },
-        "seps": "  ",
-        "words": [
-          "avda",
-          "de"
-        ]
-      },
-      {
         "country": null,
         "same": {
           "avda": [
@@ -2408,6 +2393,21 @@
           "avda",
           "de",
           "francia"
+        ]
+      },
+      {
+        "country": "fr",
+        "same": {
+          "avda": [
+            "avinguda",
+            "avenida",
+            "avd"
+          ]
+        },
+        "seps": "  ",
+        "words": [
+          "avda",
+          "de"
         ]
       }
     ],

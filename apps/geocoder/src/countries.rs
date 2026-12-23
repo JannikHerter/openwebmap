@@ -247,7 +247,7 @@ impl Rules {
                 if w.seps[i] == '/' || w.seps.get(i + n) == Some(&'/') {
                     return None;
                 }
-                if p.any_word() && w.seps.get(i + n).is_some_and(|s| *s != ',') {
+                if n > 1 && p.any_word() && w.seps.get(i + n).is_some_and(|s| *s != ',') {
                     return None;
                 }
                 // three digits (Iceland, Faroe Islands) are a house number as well: a postcode
@@ -277,14 +277,14 @@ impl Rules {
     /// besides street, house number and town left out (the flat, "no.", "s/n"), abbreviations
     /// written out and the other way round; then without the generic street words OSM's names
     /// don't have; then with a street word written in one with the name before it. A country
-    /// named in a language its places aren't found in ("Almanya") is taken off and looked in first; it
+    /// named in a language its places aren't found in ("Almanya") is taken off and looked in last: it
     /// may be the street's name ("Avda. de Francia").
     pub fn rewrites(&self, typed: &Words) -> Vec<Rewrite> {
         let mut out = Vec::new();
+        self.rewrites_in(typed, typed, None, &mut out);
         if let Some((q, cc)) = self.without_country(typed) {
             self.rewrites_in(typed, &q, Some(cc), &mut out);
         }
-        self.rewrites_in(typed, typed, None, &mut out);
         out
     }
 
@@ -487,12 +487,13 @@ mod tests {
         assert_eq!(all, ["almanya=de", "birlesik krallik=gb", "italya=it", "niemcy=de"]);
         let rules = Rules::of(&["de"]).with_country_words(words);
         let r = rules.rewrites(&Words::new("Hauptstraße 5, Heidelberg, Almanya"));
-        assert_eq!((r[0].words.words.join(" ").as_str(), r[0].country.as_deref()), ("hauptstrasse 5 heidelberg", Some("de")));
-        assert_eq!(rules.rewrites(&Words::new("Londra Birleşik Krallık"))[0].country.as_deref(), Some("gb"));
+        let last = r.last().unwrap();
+        assert_eq!((last.words.words.join(" ").as_str(), last.country.as_deref()), ("hauptstrasse 5 heidelberg", Some("de")));
+        assert_eq!(rules.rewrites(&Words::new("Londra Birleşik Krallık")).last().unwrap().country.as_deref(), Some("gb"));
         // … or the street's name
         let spain = Rules::of(&["es"]).with_country_words([("francia".to_string(), "fr".to_string())].into());
-        let r = spain.rewrites(&Words::new("Avda. de Francia"));
-        assert!(r.iter().any(|r| r.words.words == ["avda", "de", "francia"] && r.country.is_none() && !r.same.is_empty()));
+        let r = &spain.rewrites(&Words::new("Avda. de Francia"))[0];
+        assert!(r.words.words == ["avda", "de", "francia"] && r.country.is_none() && !r.same.is_empty());
         // the country itself, and a name with the word in it
         assert!(rules.rewrites(&Words::new("Almanya")).iter().all(|r| r.country.is_none()));
         assert!(rules.rewrites(&Words::new("Almanya Caddesi")).iter().all(|r| r.country.is_none()));
