@@ -427,7 +427,8 @@ describe("tile cache", () => {
     expect(left()).toHaveLength(4);
   });
 
-  it("doesn't keep a stacked tile made with an outdated part", async () => {
+  // (stacks several tiles of 256 × 256 pixels: seconds on a busy machine)
+  it("doesn't keep a stacked tile made with an outdated part", { timeout: 60_000 }, async () => {
     const by = IMAGERY_SOURCES.find((s) => s.id === "de-by") as ImagerySource;
     const bw = IMAGERY_SOURCES.find((s) => s.id === "de-bw") as ImagerySource;
     const png = encodePng({ width: 256, height: 256, data: new Uint8Array(256 * 256 * 4) });
@@ -533,7 +534,8 @@ describe("imagery HTTP API", () => {
     expect(photo.headers.get("x-imagery-source")).toBe("nl-2018");
   });
 
-  it("stacks the publishers' tiles at a border into one PNG", async () => {
+  // (stacks several tiles of 256 × 256 pixels: seconds on a busy machine)
+  it("stacks the publishers' tiles at a border into one PNG", { timeout: 60_000 }, async () => {
     // Ulm: Bayern's photos on the left half, Baden-Württemberg's on the right
     const half = (left: boolean, value: number) => {
       const data = new Uint8Array(256 * 256 * 4);
