@@ -64,7 +64,6 @@ private class WaypointDrag {
 @Composable
 fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val current = rememberUpdatedState(events)
     val label = stringResource(R.string.map)
     val container = (context.applicationContext as OwmApp).container
@@ -169,6 +168,16 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
             }
         }
     }
+    MapViewLifecycle(mapView) {
+        shown[0]?.let(container.mapPois::remove)
+        shown[0]?.destroy()
+    }
+    AndroidView(factory = { mapView }, modifier = modifier)
+}
+
+@Composable
+internal fun MapViewLifecycle(mapView: MapView, release: () -> Unit = {}) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, mapView) {
         var started = false
         var resumed = false
@@ -195,13 +204,11 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
         }
         lifecycle.addObserver(observer)
         onDispose {
-            shown[0]?.let(container.mapPois::remove)
-            shown[0]?.destroy()
+            release()
             lifecycle.removeObserver(observer)
             if (resumed) mapView.onPause()
             if (started) mapView.onStop()
             mapView.onDestroy()
         }
     }
-    AndroidView(factory = { mapView }, modifier = modifier)
 }

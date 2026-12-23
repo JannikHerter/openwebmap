@@ -218,6 +218,8 @@
   "offlineSaving": "Enregistrement de la zone",
   "offlineFailed": "La zone n'a pas pu être enregistrée.",
   "offlineDelete": "Supprimer {name}",
+  "offlineShow": "Afficher la zone couverte par {name}",
+  "offlineOutline": "Le contour indique la zone enregistrée aux niveaux de zoom {min} à {max}.",
   "offlineRename": "Renommer {name}",
   "offlineName": "Nom de la carte sur cet appareil",
   "offlineNameHint": "Laissez ce champ vide pour utiliser « {name} ».",

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { locale, t } from "../lib/i18n.ts";
+import { lazyNamed } from "../lib/lazy.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
 import { useMap } from "../map/MapView.tsx";
 import { reverseGeocode } from "../search/photon.ts";
@@ -27,6 +28,8 @@ import {
 } from "./offline.ts";
 import { showsSavedMap, subscribeSavedMap } from "./savedMap.ts";
 import { removeLeftovers, updateNetwork, updatesKey, watchUpdates } from "./updates.ts";
+
+const CoverageDialog = lazyNamed(() => import("./CoverageDialog.tsx"), "CoverageDialog");
 
 function formatBytes(bytes: number): string {
   const number = (n: number, digits: number) =>
@@ -77,6 +80,8 @@ export function OfflineMaps() {
   const { formatDistance } = useDistances();
   const map = useMap();
   const [areas] = useStored<OfflineArea[]>(areasKey, []);
+  const [previewId, setPreviewId] = useState<string>();
+  const preview = areas.find((area) => area.id === previewId);
   const [view, setView] = useState<{ bbox: Bbox; plan: AreaPlan }>();
   const download = useSyncExternalStore(subscribeDownload, currentDownload);
   const progress = download && !download.failed ? download : undefined;
@@ -171,14 +176,23 @@ export function OfflineMaps() {
         <ul className="offline-areas">
           {areas.map((area) => (
             <li key={area.id}>
-              <span>
-                <span className="result-name">
-                  <bdi>{area.name}</bdi>
+              <button
+                type="button"
+                className="offline-show"
+                aria-label={t("offlineShow", { name: area.name })}
+                aria-haspopup="dialog"
+                onClick={() => setPreviewId(area.id)}
+              >
+                <span>
+                  <span className="result-name">
+                    <bdi>{area.name}</bdi>
+                  </span>
+                  <span className="result-address">
+                    {formatDistance(widthOf(area.bbox))} · {formatBytes(area.bytes)}
+                  </span>
                 </span>
-                <span className="result-address">
-                  {formatDistance(widthOf(area.bbox))} · {formatBytes(area.bytes)}
-                </span>
-              </span>
+                <Icon name="chevron-right" size={18} />
+              </button>
               <RenameArea area={area} />
               <button
                 type="button"
@@ -194,6 +208,14 @@ export function OfflineMaps() {
         </ul>
       ) : null}
       {supportsUpdates() && <MapUpdates />}
+      {preview ? (
+        <CoverageDialog
+          // an update that finishes while this is open removes the tiles it was reading
+          key={preview.cacheId}
+          area={preview}
+          onClose={() => setPreviewId(undefined)}
+        />
+      ) : null}
     </fieldset>
   );
 }

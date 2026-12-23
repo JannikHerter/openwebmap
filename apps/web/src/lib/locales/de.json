@@ -218,6 +218,8 @@
   "offlineSaving": "Kartenbereich wird gespeichert",
   "offlineFailed": "Der Bereich konnte nicht gespeichert werden.",
   "offlineDelete": "{name} löschen",
+  "offlineShow": "Kartengebiet von {name} anzeigen",
+  "offlineOutline": "Die Umrandung zeigt das für die Zoomstufen {min}–{max} gespeicherte Gebiet.",
   "offlineRename": "{name} umbenennen",
   "offlineName": "Kartenname auf diesem Gerät",
   "offlineNameHint": "Leer lassen, um „{name}“ zu verwenden.",

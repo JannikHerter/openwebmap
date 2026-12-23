@@ -1,11 +1,14 @@
 package org.openwebmap.app.ui
 
 import android.text.format.Formatter
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -38,9 +41,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.offline.AREA_KEEP_MS
 import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.core.offline.RouteArea
 import org.openwebmap.app.core.offline.offlineRegionName
 import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.Prefs
@@ -51,6 +56,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val context = LocalContext.current
     val language = stringResource(R.string.languageCode)
     val installed by vm.offlineRegions.collectAsStateWithLifecycle()
+    val areas by vm.routeAreas.collectAsStateWithLifecycle()
     val download by vm.offlineDownload.collectAsStateWithLifecycle()
     val begun by vm.offlineBegun.collectAsStateWithLifecycle()
     val begunElsewhere by vm.offlineBegunElsewhere.collectAsStateWithLifecycle()
@@ -61,6 +67,15 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         val saved = installed.firstOrNull { it.id == id }
         val default = OfflineBox.fromId(id)?.let { boxName(it) } ?: offlineRegionName(id, language, offered ?: saved?.name ?: id)
         return saved?.localName.orEmpty().ifEmpty { default }
+    }
+
+    var viewing by rememberSaveable { mutableStateOf<String?>(null) }
+    viewing?.let { tag ->
+        val region = installed.firstOrNull { "installed-${it.id}" == tag }
+            ?: areas.firstOrNull { "area-${it.region.id}" == tag }?.region
+        if (region != null) {
+            OfflineCoverage(region, isDark(prefs.theme), language) { viewing = null }
+        }
     }
 
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("offlinePanel")) {
@@ -126,11 +141,20 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             }
             val defaultName = region.displayName(language)
             val name = region.localName.ifEmpty { defaultName }
-            RegionRow(name, detail, "installed-${region.id}", original = defaultName) {
-                // one download at a time (a failed one that still shows is none)
-                if (newer != null && (download == null || download?.problem != null)) {
-                    TextButton(onClick = { start(newer) }) { Text(stringResource(R.string.offlineUpdate)) }
-                }
+            // A custom server can supply out-of-range coordinates that MapLibre would reject.
+            val canShow = region.bounds?.let { BBox(-180.0, -90.0, 180.0, 90.0).contains(it) } == true
+            RegionRow(
+                name, detail, "installed-${region.id}", original = defaultName, onShow = if (canShow) ({ viewing = it }) else null,
+                below = {
+                    // one download at a time (a failed one that still shows is none)
+                    if (newer != null && (download == null || download?.problem != null)) {
+                        // a button's own minimum width would centre a short word: out of line with the name
+                        TextButton(onClick = { start(newer) }, Modifier.widthIn(min = 1.dp), contentPadding = PaddingValues(0.dp)) {
+                            Text(stringResource(R.string.offlineUpdate))
+                        }
+                    }
+                },
+            ) {
                 RenameButton(vm, region, defaultName)
                 IconButton(onClick = { vm.deleteRegion(region.id) }, Modifier.testTag("delete-${region.id}")) {
                     OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDelete, name))
@@ -138,7 +162,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             }
         }
 
-        RouteAreasSection(vm, ::size)
+        RouteAreasSection(vm, areas, ::size) { viewing = it }
 
         val available = ui.offlineAvailable
         // downloads that were stopped or cut off (a new region, or the update of one that is
@@ -214,8 +238,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
  * delete; and the one on its way.
  */
 @Composable
-private fun RouteAreasSection(vm: AppViewModel, size: (Long) -> String) {
-    val areas by vm.routeAreas.collectAsStateWithLifecycle()
+private fun RouteAreasSection(vm: AppViewModel, areas: List<RouteArea>, size: (Long) -> String, onShow: (String) -> Unit) {
     val download by vm.routeAreaDownload.collectAsStateWithLifecycle()
     Title(stringResource(R.string.routeAreasTitle))
     Text(
@@ -246,7 +269,7 @@ private fun RouteAreasSection(vm: AppViewModel, size: (Long) -> String) {
     for (area in areas) key(area.region.files) {
         val until = dates.format(java.util.Date(area.usedAtMs + AREA_KEEP_MS))
         val name = area.region.localName.ifEmpty { defaultName }
-        RegionRow(name, stringResource(R.string.routeAreaKept, size(area.region.bytes), until), "area-${area.region.id}") {
+        RegionRow(name, stringResource(R.string.routeAreaKept, size(area.region.bytes), until), "area-${area.region.id}", onShow = onShow) {
             RenameButton(vm, area.region, defaultName)
             IconButton(onClick = { vm.deleteRouteArea(area.region) }, Modifier.testTag("deleteArea-${area.region.id}")) {
                 OwmIcon(R.drawable.ic_trash, stringResource(R.string.offlineDelete, name))
@@ -305,13 +328,21 @@ private fun RenameButton(vm: AppViewModel, region: OfflineRegion, defaultName: S
 }
 
 @Composable
-private fun RegionRow(name: String, size: String, tag: String, original: String = name, actions: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp).testTag(tag), verticalAlignment = Alignment.CenterVertically) {
+private fun RegionRow(
+    name: String, size: String, tag: String, original: String = name, onShow: ((String) -> Unit)? = null,
+    /** For what would leave the name no room beside the other actions. */
+    below: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit,
+) {
+    val show = if (onShow == null) Modifier else Modifier.clickable(onClickLabel = stringResource(R.string.showOfflineCoverage)) { onShow(tag) }
+    Row(Modifier.fillMaxWidth().testTag(tag).then(show).heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(name)
             if (original != name) Text(original, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(size, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            below()
         }
+        if (onShow != null) OwmIcon(R.drawable.ic_chevron_right, null, Modifier.padding(horizontal = 8.dp), tint = MaterialTheme.colorScheme.primary)
         actions()
     }
 }

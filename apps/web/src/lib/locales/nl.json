@@ -218,6 +218,8 @@
   "offlineSaving": "Kaartgebied wordt bewaard",
   "offlineFailed": "Het gebied kon niet worden bewaard.",
   "offlineDelete": "{name} verwijderen",
+  "offlineShow": "Kaartgebied van {name} tonen",
+  "offlineOutline": "De omlijning geeft het gebied aan dat is opgeslagen voor zoomniveaus {min}–{max}.",
   "offlineRename": "Naam van {name} wijzigen",
   "offlineName": "Kaartnaam op dit apparaat",
   "offlineNameHint": "Laat leeg om ‘{name}’ te gebruiken.",

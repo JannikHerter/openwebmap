@@ -218,6 +218,8 @@
   "offlineSaving": "Saving map area",
   "offlineFailed": "The area could not be saved.",
   "offlineDelete": "Delete {name}",
+  "offlineShow": "Show coverage of {name}",
+  "offlineOutline": "The outline shows the area saved at zoom levels {min}–{max}.",
   "offlineRename": "Rename {name}",
   "offlineName": "Map name on this device",
   "offlineNameHint": "Leave blank to use “{name}”.",
