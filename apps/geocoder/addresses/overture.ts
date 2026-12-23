@@ -214,10 +214,11 @@ function croatianStreet(s: string): LocalNames {
  * "Hauptstraße (Hohlstedt)", "An den Teichen, Carum", but "Gagern, Zum Anger" in Gagern and
  * "Hinnenkamp, Burgstraße". What the brackets hold can also be a code ("(NB)") or the numbers
  * "(34-56)", and stands without brackets too: "Leerer Landstraße -Po-", "Rathausstraße 1-33",
- * "Siedenlangenbeck Nr.". Lübeck's "Große Kiesau 5/" are the houses in the courtyard of number 5.
+ * "Siedenlangenbeck Nr.". Lübeck's "Große Kiesau 5/" are the houses in the courtyard of number 5,
+ * North Rhine-Westphalia's "Pseudostraße" stands for no street.
  */
 function germanStreet(s: string, town: string): { street: string; village?: string } | undefined {
-  if (/\d\s*\/$/.test(s)) return undefined;
+  if (/\d\s*\/$/.test(s) || /^(Pseudostraße|unbekannt)$/i.test(s)) return undefined;
   const name = expandStreet(s.replace(/\.\(/, ". (")).replace(
     /(?: (?:Nr\.|-[\p{L}\d]+-|\d+[a-z]?(?: ?[-,] ?\d+[a-z]?)+(?: (?:ung|(?:un)?ger)\.)?)|(?<=\p{Ll})-\p{Lu}\p{Ll}-)$/u,
     "",

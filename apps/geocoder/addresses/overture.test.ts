@@ -99,6 +99,7 @@ describe("Overture's addresses, per country", () => {
     ["de", ["Straße des 17. Juni", "5", { levels: "TH>Uder" }], "Straße des 17. Juni 5, , Uder"],
     ["de", ["Ortsteil Sereetz", "999", { levels: "SH>Ratekau" }], undefined],
     ["de", ["Thülen", "9973", { levels: "NW>Brilon" }], undefined],
+    ["de", ["Pseudostraße", "1", { levels: "NW>Köln" }], undefined],
     ["de", ["Venloer Straße", "1503", { levels: "NW>Köln" }], "Venloer Straße 1503, , Köln"],
     ["de", ["Große Kiesau 5/", "6", { levels: "SH>Lübeck, Hansestadt" }], undefined],
     // the exponent of the number in its own column, capitals, an accent as an apostrophe

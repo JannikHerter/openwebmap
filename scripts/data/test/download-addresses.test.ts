@@ -307,16 +307,34 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     const overture = germany();
     const r = await download(overture);
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toContain("WARNING: de-be failed, Overture's copy of the register is used");
+    expect(r.out).toContain("Overture's copy of the register is used instead: de-be");
     const from = () => JSON.parse(readFileSync(jsonl(), "utf8").split("\n")[0] ?? "");
     expect(lines(jsonl())).toBe(1200);
     expect(from()).toMatchObject({ c: "de", s: { default: "Bergstraße" }, src: "ov-de" });
+    // still no answer: the copy is up to date, then it follows a newer converter or release
+    const again = await download(overture);
+    expect(again.out).toContain("ov-de-be: conversion up to date");
+    writeFileSync(join(root, "addresses/raw/ov-de-be/release"), "2026-01-01.0\n");
+    expect((await download(overture)).out).toContain("ov-de-be: 1200 addresses");
+    // and stays when Overture can't be read either
+    const none = await download({ OVERTURE_ADDRESSES: "/none", FORCE: "1" });
+    expect(none.code, none.out).toBe(0);
+    expect(none.out).toContain("WARNING: failed: de-be");
+    expect(lines(jsonl())).toBe(1200);
     // the portal answers again: its own file takes the copy's place
     serve("HKO_EPSG25833/adressen-be.txt", houses(1300));
     const later = await download(overture);
     expect(later.code, later.out).toBe(0);
     expect(lines(jsonl())).toBe(1300);
     expect(from()).toMatchObject({ s: { default: "Teststraße" }, src: "de-be" });
+  });
+
+  it("fails when a German state's download doesn't convert, although Overture has a copy", async () => {
+    serve("HKO_EPSG25833/addresses.txt", houses(1200));
+    const r = await download(germany());
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toContain("ERROR: no conversion of: de-be");
+    expect(existsSync(jsonl())).toBe(false);
   });
 
   it("keeps the previous conversion when the files can't be read or hold too little", async () => {

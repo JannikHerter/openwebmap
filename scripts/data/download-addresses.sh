@@ -17,10 +17,10 @@
 # being down doesn't stop the import. A source that fails and has no previous conversion is tried
 # twice more after all the others, with ADDRESSES_RETRY_WAIT_S (default 300) in between (on
 # 2026-12-23 two minutes without an answer from one portal cost a build its hour). A German
-# state's register then comes from Overture, whose addresses are copies of the same registers:
-# North Rhine-Westphalia's portal doesn't answer GitHub's runners at all
-# (docs/data-sources/addresses.md#a-portal-that-doesnt-answer). Any other missing source
-# fails the script (exit 1): the index would be built without its house numbers, and the
+# state's register that still can't be downloaded then comes from Overture, whose addresses are
+# copies of the same registers: North Rhine-Westphalia's portal doesn't answer GitHub's runners at
+# all (docs/data-sources/addresses.md#a-portal-that-doesnt-answer). Any other missing source, and
+# a download that doesn't convert, fails the script (exit 1): the index would be built without its house numbers, and the
 # import can't tell (on 2026-12-11 production's index lost Berlin's that way, after the
 # publisher had moved the file into a folder of the zip). ADDRESSES_ALLOW_MISSING=1 goes on
 # without such a source.
@@ -120,7 +120,9 @@ source_one() { # id url member args
   else
     [[ $id == lu ]] && { url="$(lu_url)" || { echo "$id: dataset lookup failed" >&2; return 1; }; }
     log "$id: downloading $url"
+    unreachable[$id]=1
     "${CURL[@]}" -o "$file.part" "$url" || { rm -f "$file.part"; return 1; }
+    unset "unreachable[$id]"
     mv "$file.part" "$file" || return 1
   fi
   # a download that doesn't convert (a portal's maintenance page sent with 200) is not kept,
@@ -246,7 +248,11 @@ convert_source() { # one line of SOURCES
   if [[ $id == ov-* ]]; then overture_one "${id#ov-}"; else source_one "$id" "$url" "$member" "$args"; fi
 }
 
-asked=0 failed=() missing=()
+# whether a state's conversion is Overture's copy: then a newer release or converter replaces it
+overture_copy() { [[ $(head -n 1 "$DIR/jsonl/$1.jsonl" 2>/dev/null) == *'"src":"ov-'* ]]; }
+
+asked=0 failed=() missing=() copies=()
+declare -A unreachable=() # sources whose last download failed
 # the registers we read ourselves, then Overture's countries of the region (those asked for by
 # name also outside it)
 overture="$(node "$CONVERT" overture --countries)"
@@ -263,7 +269,7 @@ for s in "${SOURCES[@]}"; do
   if [[ -n ${REGION_COUNTRIES:-} && " $REGION_COUNTRIES " != *" ${cc%%-*} "* ]]; then continue; fi
   asked=$((asked + 1))
   convert_source "$s" && continue
-  if [[ -s $DIR/jsonl/$id.jsonl || -s $DIR/jsonl/$id.jsonl.zst ]]; then
+  if [[ -s $DIR/jsonl/$id.jsonl || -s $DIR/jsonl/$id.jsonl.zst ]] && ! overture_copy "$id"; then
     echo "WARNING: $id failed, its previous conversion stays in use" >&2
     failed+=("$id")
   else
@@ -281,8 +287,11 @@ done
 left=()
 for s in "${missing[@]}"; do
   id=${s%%|*}
-  if [[ $id == de-* ]] && overture_one de "${id#de-}"; then
-    echo "WARNING: $id failed, Overture's copy of the register is used instead" >&2
+  if [[ $id == de-* && -n ${unreachable[$id]:-} ]] && overture_one de "${id#de-}"; then
+    copies+=("$id")
+  elif overture_copy "$id"; then
+    echo "WARNING: $id failed, Overture's copy from before stays in use" >&2
+    failed+=("$id")
   else
     left+=("$s")
   fi
@@ -292,6 +301,11 @@ missing=("${missing[@]%%|*}")
 failed+=("${missing[@]}")
 ((asked > 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }
 ((${#failed[@]} == 0)) || echo "WARNING: failed: ${failed[*]}" >&2
+if ((${#copies[@]} > 0)); then
+  # (::warning:: shows it on the run's page of GitHub Actions)
+  echo "${GITHUB_ACTIONS:+::warning::}WARNING: can't be downloaded, Overture's copy of the register" \
+    "is used instead: ${copies[*]}" >&2
+fi
 # Rheinland-Pfalz's source note names the year of the download (docs/data-sources/addresses.md)
 rp="$DIR/raw/de-rp/HAUSKOORDINATEN_RP.zip"
 if [[ -s $rp ]] && ! grep -q "LVermGeoRP$(date -r "$rp" +%Y)" "$ROOT/apps/web/public/legal-notice.html"; then

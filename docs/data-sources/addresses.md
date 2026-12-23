@@ -238,9 +238,11 @@ that name.
 
 ### A portal that doesn't answer
 
-When the portal of one of the five states we read ourselves fails three times and there is no
+When the download of one of the five states we read ourselves fails three times and there is no
 earlier conversion, `download-addresses.sh` takes that state's rows from Overture instead
-(`<id>.jsonl` with a warning in the log; the next run asks the portal again). This is needed for
+(`<id>.jsonl`, with a warning at the end of the log and on the page of a GitHub run; the next run
+asks the portal again). A file that was downloaded but doesn't convert still fails the script: then
+the publisher has changed something. The fallback is needed for
 North Rhine-Westphalia: on 2026-12-23 none of the state's servers (`*.nrw.de`, `it.nrw`) took a
 connection from GitHub's runners (three images, three regions of the US, all of Microsoft's
 network), while they answered a home connection and the production server.
@@ -309,7 +311,7 @@ them is not. The rules per country:
   village, which stands in for the street, as in OSM's `addr:place`.
 - **The village in the street's name** (Germany): "Hauptstraße (Hohlstedt)", "An den Teichen,
   Carum" become the street and the locality; codes and number ranges in brackets go. Lübeck's
-  courtyards ("Große Kiesau 5/"), the number 999 (none yet) and those above 1999 are left out. In Mecklenburg-Vorpommern the "town" is the
+  courtyards ("Große Kiesau 5/"), the number 999 (none yet) those above 1999 and North Rhine-Westphalia's "Pseudostraße" (no street) are left out. In Mecklenburg-Vorpommern the "town" is the
   cadastral district; it shows only on the 0.4 % of addresses whose street OSM lacks.
 - **Repeated**: the same number of a street within 150 m is one house (a flat, an entrance).
 - **Guessed points**: a point that four or more numbers of a street share is the street's, not
@@ -421,7 +423,8 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
   `data/addresses/raw/<id>` and converts it into `data/addresses/jsonl/<id>.jsonl`. A source
   that fails (a portal under maintenance, a format change that leaves < 1000 addresses) keeps
   its previous conversion, with a warning. **A source that fails and has none fails the
-  script**, and `update-region.sh` and `remote-build.sh`'s search phase then build no index:
+  script** (except [a German state's portal that doesn't answer](#a-portal-that-doesnt-answer)),
+  and `update-region.sh` and `remote-build.sh`'s search phase then build no index:
   the import takes the `*.jsonl` that are there and can't tell that one is missing, and its
   check before the swap counts documents (a register adds house numbers to streets, hardly
   any documents). On 2026-12-11 production's index lost Berlin's 17,392 house numbers that
