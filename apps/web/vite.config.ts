@@ -20,6 +20,12 @@ import { thirdPartyLicenses } from "./third-party-licenses.ts";
  * soon as it arrives to start its dictionary download. The entries import the very same
  * module, so it only runs once. Fetch the map at low priority while the app downloads.
  * Its imports stay dynamic so search can start while MapLibre is still on the way.
+ *
+ * The app's page only names MapLibre's files, under a `rel` browsers ignore, and
+ * src/map/startup.ts starts them. Preloaded by the page, they share a slow line with the app
+ * and the dictionary, whatever their priority: the search box waited for them too. The worker's
+ * file comes first: if the map asks for it while it is still being preloaded, WebKitGTK
+ * downloads it a second time.
  */
 function parallelDownloads(): Plugin {
   return {
@@ -29,10 +35,10 @@ function parallelDownloads(): Plugin {
       order: "post",
       handler(_html, ctx) {
         const tags: HtmlTagDescriptor[] = [];
+        const app = ctx.path.endsWith("/index.html");
         for (const file of Object.keys(ctx.bundle ?? {})) {
           if (
-            (file.startsWith("assets/language-") ||
-              (ctx.path.endsWith("/index.html") && file.startsWith("assets/tiles-"))) &&
+            (file.startsWith("assets/language-") || (app && file.startsWith("assets/tiles-"))) &&
             file.endsWith(".js")
           )
             tags.push({
@@ -40,17 +46,20 @@ function parallelDownloads(): Plugin {
               attrs: { type: "module", async: true, crossorigin: true, src: `/${file}` },
               injectTo: "head",
             });
-          if (file.startsWith("assets/maplibre-") && /\.m?js$/.test(file))
-            tags.push({
+          if (file.startsWith("assets/maplibre-") && /\.m?js$/.test(file)) {
+            const tag: HtmlTagDescriptor = {
               tag: "link",
               attrs: {
-                rel: "modulepreload",
+                rel: app ? "owm-modulepreload" : "modulepreload",
                 href: `/${file}`,
                 crossorigin: true,
                 fetchpriority: "low",
               },
               injectTo: "head",
-            });
+            };
+            if (app && file.includes("-worker-")) tags.unshift(tag);
+            else tags.push(tag);
+          }
         }
         return tags;
       },

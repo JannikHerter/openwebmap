@@ -144,6 +144,14 @@ largest="$(find "$DIST/assets" -name '*.js' -printf '%s %f\n' | sort -n | tail -
 [[ -f "$DIST/assets/$largest.br" ]] || { echo "FAIL no Brotli copy of $largest in the build"; fail=1; }
 brotli_check "/assets/$largest" "$DIST/assets/$largest"
 brotli_check / "$DIST/index.html"
+# the app's page only names MapLibre's files, the worker's first (apps/web/vite.config.ts,
+# parallelDownloads): preloaded by the page, they hold up the search box on a slow line
+maplibre="$(grep -oE '<link [^>]*/assets/maplibre-[^>]*>' "$DIST/index.html" || true)"
+if [[ "$(head -1 <<<"$maplibre")" == *-worker-* ]] && ! grep -qv 'rel="owm-modulepreload"' <<<"$maplibre"; then
+  echo "ok   the page leaves MapLibre's download to the app"
+else
+  echo "FAIL the page preloads MapLibre itself, or doesn't name its worker first"; fail=1
+fi
 brotli_check /tiles/lez.geojson "$EMPTY/tiles/lez.geojson"
 tile_cache /tiles/lez.geojson "200 public, max-age=86400"
 # zones from before the copy existed
