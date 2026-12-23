@@ -805,6 +805,7 @@
     <string name="reportView">Hinweis ansehen</string>
     <string name="reportFailed">Der Hinweis konnte nicht gesendet werden. Bitte später erneut versuchen.</string>
     <string name="reportTooMany">Zu viele Hinweise in kurzer Zeit. Bitte später erneut versuchen.</string>
+    <string name="addStreetNumber">Hausnummer hinzufügen</string>
     <string name="addPlaceTitle">Fehlenden Ort hinzufügen</string>
     <string name="addPlaceMissing">Nicht gefunden? Fehlenden Ort hinzufügen</string>
     <string name="addPlaceHere">Hier einen Ort hinzufügen</string>

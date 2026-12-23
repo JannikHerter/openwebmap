@@ -898,6 +898,7 @@
   "reportView": "Voir la note",
   "reportFailed": "La note n'a pas pu être envoyée. Réessayez plus tard.",
   "reportTooMany": "Trop de notes envoyées d'ici en peu de temps. Réessayez plus tard.",
+  "addStreetNumber": "Ajouter le numéro de rue",
   "addPlaceTitle": "Ajouter un lieu manquant",
   "addPlaceMissing": "Introuvable ? Ajouter un lieu manquant",
   "addPlaceHere": "Ajouter un lieu ici",

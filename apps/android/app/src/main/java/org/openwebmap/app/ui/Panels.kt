@@ -57,6 +57,7 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -97,8 +98,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -124,6 +127,7 @@ import org.openwebmap.app.core.api.osmKey
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
 import org.openwebmap.app.core.api.upcoming
+import org.openwebmap.app.core.api.withoutNumber
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Filter
@@ -343,15 +347,27 @@ private fun SectionTitle(text: String) {
 
 // Results, distances and the loading indicator can change independently of the editor.
 @Composable
-private fun SearchField(vm: AppViewModel, query: String, target: SearchTarget, near: Place?) {
-    val focus = remember { FocusRequester() }
+private fun SearchField(
+    vm: AppViewModel, query: String, target: SearchTarget, near: Place?, editor: MutableState<TextFieldValue>, focus: FocusRequester,
+) {
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { focus.requestFocus() }
+    // A text that wasn't typed here (cleared, shared from another app, cut to the longest query).
+    // Compared with the newest query: this one can be a key behind the editor.
+    LaunchedEffect(query, editor.value.text) {
+        val now = vm.ui.value.query
+        if (editor.value.text != now) editor.value = TextFieldValue(now, TextRange(now.length))
+    }
     Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { vm.back() }, Modifier.padding(start = 4.dp)) { OwmIcon(R.drawable.ic_back, stringResource(R.string.back)) }
         TextField(
-            value = query,
-            onValueChange = vm::onQueryChange,
+            value = editor.value,
+            onValueChange = {
+                // (moving the cursor alone is no new search)
+                val typed = it.text != editor.value.text
+                editor.value = it
+                if (typed) vm.onQueryChange(it.text)
+            },
             modifier = Modifier.weight(1f).focusRequester(focus).testTag("searchField"),
             placeholder = {
                 Text(
@@ -414,6 +430,8 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
     val intent = remember(ui.query, ui.searchTarget) {
         if (ui.searchTarget == SearchTarget.EXPLORE && ui.query.isNotBlank()) parseQuery(ui.query).intent else null
     }
+    val editor = remember { mutableStateOf(TextFieldValue(ui.query, TextRange(ui.query.length))) }
+    val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     // End the text input session before switching panels. Hiding only the
@@ -430,7 +448,7 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
         ui.sharedDirections?.let { trip ->
             trip.next?.let { SectionTitle(stringResource(R.string.chooseSharedStop, it + 1, trip.stops.size)) }
         }
-        SearchField(vm, ui.query, ui.searchTarget, ui.near)
+        SearchField(vm, ui.query, ui.searchTarget, ui.near, editor, focus)
         HorizontalDivider()
         val list = rememberLazyListState()
         // Better results may arrive above the ones shown. A list keeps its first row in place
@@ -528,6 +546,21 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         // (from the place searched around, if it was)
                         trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { displayDistance(distanceM(it, place.lngLat), locale) },
                     )
+                    // below the row, not in it: a tap in the middle of the row opens the street
+                    withoutNumber(place, ui.query)?.let { next ->
+                        AssistChip(
+                            onClick = {
+                                editor.value = TextFieldValue(next.text, TextRange(next.caret))
+                                vm.onQueryChange(next.text)
+                                focus.requestFocus()
+                                keyboard?.show()
+                            },
+                            label = { Text(stringResource(R.string.addStreetNumber)) },
+                            leadingIcon = { OwmIcon(R.drawable.ic_plus, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary) },
+                            shape = CircleShape,
+                            modifier = Modifier.padding(start = 56.dp).testTag("addStreetNumber"),
+                        )
+                    }
                 }
                 // the one searched for may be missing from the map: easy to tell OpenStreetMap
                 // (also below results: it may not be among them; web: PlaceInput's last row)

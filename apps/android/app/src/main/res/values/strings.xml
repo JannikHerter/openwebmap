@@ -818,6 +818,7 @@
     <string name="reportView">View the note</string>
     <string name="reportFailed">The note could not be sent. Please try again later.</string>
     <string name="reportTooMany">Too many notes from here in a short time. Please try again later.</string>
+    <string name="addStreetNumber">Add street number</string>
     <string name="addPlaceTitle">Add a missing place</string>
     <string name="addPlaceMissing">Can\'t find it? Add a missing place</string>
     <string name="addPlaceHere">Add a place here</string>

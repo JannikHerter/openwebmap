@@ -806,6 +806,7 @@
     <string name="reportView">Voir la note</string>
     <string name="reportFailed">La note n\'a pas pu être envoyée. Réessayez plus tard.</string>
     <string name="reportTooMany">Trop de notes envoyées d\'ici en peu de temps. Réessayez plus tard.</string>
+    <string name="addStreetNumber">Ajouter le numéro de rue</string>
     <string name="addPlaceTitle">Ajouter un lieu manquant</string>
     <string name="addPlaceMissing">Introuvable ? Ajouter un lieu manquant</string>
     <string name="addPlaceHere">Ajouter un lieu ici</string>

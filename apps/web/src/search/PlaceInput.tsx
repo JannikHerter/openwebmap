@@ -35,6 +35,7 @@ import {
 } from "./photon.ts";
 import { lastPosition, PIVOT_POSITION_MAX_AGE_MS, searchPivot } from "./pivot.ts";
 import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
+import { withoutNumber } from "./streetNumber.ts";
 
 interface Props {
   value: Place | null;
@@ -46,6 +47,11 @@ interface Props {
   suggestions?: Place[];
   allowMyLocation?: boolean;
   autoFocus?: boolean;
+  /**
+   * Focused when it first appears, ready to type, but nobody has asked for the suggestions yet:
+   * they open with the first key or click.
+   */
+  quietFocus?: boolean;
   leading?: ReactNode;
   trailing?: ReactNode;
   onFocusChange?: (focused: boolean) => void;
@@ -73,6 +79,8 @@ interface Props {
 
 const BRAND_PREFIX = "brand:";
 const INTENT_ID = "intent:nearby";
+/** The "Add street number" row under a street: this and the street's id. */
+const NUMBER_PREFIX = "number:";
 
 /** The user's list a saved place is on (saved places come in as suggestions). */
 const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
@@ -157,6 +165,7 @@ export function PlaceInput({
   suggestions = [],
   allowMyLocation,
   autoFocus,
+  quietFocus = false,
   leading,
   trailing,
   onFocusChange,
@@ -178,6 +187,8 @@ export function PlaceInput({
   const brandRef = useRef<BrandMatch | undefined>(undefined);
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [focused, setFocused] = useState(false);
+  /** Still as `quietFocus` left it: the suggestions stay closed. */
+  const [quiet, setQuiet] = useState(quietFocus);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [active, setActive] = useState(-1);
   const [location, setLocation] = useState<"waiting" | "error">();
@@ -192,6 +203,8 @@ export function PlaceInput({
   const enterPending = useRef(false);
   /** The highlighted row was chosen with the arrow keys since the last key typed. */
   const picked = useRef(false);
+  /** Where the cursor goes in a text the field was given ("Hauptstraße |, 10827 Berlin"). */
+  const caret = useRef<number | undefined>(undefined);
   // read when the field loses focus: by then a chosen result is the value, not the old one
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -217,6 +230,27 @@ export function PlaceInput({
     setText(initialQuery);
     inputRef.current?.focus();
   }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it first appears
+  useEffect(() => {
+    if (quietFocus) inputRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  function endQuiet() {
+    if (!quiet) return;
+    setQuiet(false);
+    onFocusChange?.(true);
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once the new text is in the field
+  useLayoutEffect(() => {
+    const at = caret.current;
+    if (at === undefined) return;
+    caret.current = undefined;
+    // (focusing the field selects its text: the cursor after that)
+    inputRef.current?.focus();
+    inputRef.current?.setSelectionRange(at, at);
+  }, [text]);
 
   const wantsIntent = !!onCategory;
   const parsed = useMemo(() => parseQuery(text), [text]);
@@ -435,6 +469,10 @@ export function PlaceInput({
           // a chain's nearest stores before a store the user went to elsewhere
           ...withOwnMatches(shownResults, shownStores, ownMatches),
         ],
+  ).flatMap((p) =>
+    !empty && withoutNumber(p, text)
+      ? [p, { id: `${NUMBER_PREFIX}${p.id}`, name: t("addStreetNumber"), lngLat: p.lngLat }]
+      : [p],
   );
   // "Can't find it?": the last option, after the results of a finished search
   const addMissing =
@@ -448,6 +486,7 @@ export function PlaceInput({
   const lastIndex = addMissing ? options.length : options.length - 1;
   const open =
     focused &&
+    !quiet &&
     (options.length > 0 || (!empty && status !== "idle") || (!empty && text !== value?.name));
 
   // a floating list follows its field: placed before it is painted, again when the panel
@@ -506,6 +545,17 @@ export function PlaceInput({
   /** `anchor`: the place a nearby list is around, when it was found after this render. */
   async function choose(place: Place, anchor = anchorPlace) {
     const id = ++choice.current;
+    if (place.id.startsWith(NUMBER_PREFIX)) {
+      const street = options.find((p) => place.id === `${NUMBER_PREFIX}${p.id}`);
+      const next = street && withoutNumber(street, text);
+      if (!next) return;
+      caret.current = next.caret;
+      setText(next.text);
+      setActive(-1);
+      enterPending.current = false;
+      picked.current = false;
+      return;
+    }
     inputRef.current?.blur();
     setFocused(false);
     setLocation(undefined);
@@ -573,8 +623,10 @@ export function PlaceInput({
           value={text}
           // biome-ignore lint/a11y/noAutofocus: focusing the search field is the expected behaviour
           autoFocus={autoFocus}
+          onClick={endQuiet}
           onChange={(e) => {
             choice.current++;
+            endQuiet();
             // Handle a pasted link before the typeahead can send it to the geocoder.
             if (/https?:\/\//i.test(e.target.value)) {
               const own = ownLink(e.target.value, "", window.location.origin);
@@ -623,13 +675,15 @@ export function PlaceInput({
             // A quick GPS denial or the next waypoint can bring focus back before blur ran.
             clearTimeout(blurTimer.current);
             setFocused(true);
-            onFocusChange?.(true);
+            if (!quiet) onFocusChange?.(true);
             e.target.select();
           }}
           onBlur={() => {
             // delay so clicks on results register
             blurTimer.current = setTimeout(() => {
               setFocused(false);
+              // (switching to another tab or window leaves it the page's focused element)
+              if (document.activeElement !== inputRef.current) setQuiet(false);
               onFocusChange?.(false);
               setText(valueRef.current?.name ?? "");
             }, 150);
@@ -637,6 +691,12 @@ export function PlaceInput({
           onKeyDown={(e) => {
             // These keys belong to the input method while choosing a character.
             if (e.nativeEvent.isComposing) return;
+            if (quiet && ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) {
+              // Open the suggestions first: Enter mustn't choose one nobody has seen.
+              e.preventDefault();
+              endQuiet();
+              return;
+            }
             if (e.key === "ArrowDown") {
               e.preventDefault();
               picked.current = true;
@@ -698,7 +758,14 @@ export function PlaceInput({
               role="option"
               tabIndex={-1}
               aria-selected={i === active}
-              className={i === active ? "active" : undefined}
+              className={
+                [
+                  i === active && "active",
+                  place.id.startsWith(NUMBER_PREFIX) && "result-add-number",
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => void choose(place)}
               onKeyDown={() => {}}
@@ -709,7 +776,9 @@ export function PlaceInput({
                     ? "locate"
                     : place.id === INTENT_ID
                       ? intentIcon
-                      : categoryIcon(place.category)
+                      : place.id.startsWith(NUMBER_PREFIX)
+                        ? "plus"
+                        : categoryIcon(place.category)
                 }
               />
               <div>
