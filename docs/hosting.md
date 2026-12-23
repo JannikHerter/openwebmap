@@ -929,7 +929,7 @@ those jobs can only read.
 | [Jobs](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours of execution time." 20 jobs at once for the account, CI included | at most 3 at once (`max-parallel`); Belgium and Luxembourg: 64 job minutes, the longest job 19 min. The layers of all of Europe: 4.5 job hours, the longest job 40 min, 5.5 GB of RAM at most (routing and search come on top) |
 | Runner | 4 vCPU, 16 GB of RAM; "Use of the standard GitHub-hosted runners is free and unlimited on public repositories." | the same |
 
-**A risk to decide on.** The
+**A risk, accepted by the owner on 2026-12-23.** The
 [terms for Actions](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#actions)
 don't clearly allow this, nor the daily timetable import. They rule out "any activity that
 places a burden on our servers, where that burden is disproportionate to the benefits provided
