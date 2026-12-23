@@ -1,7 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import {
   cpSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -143,6 +145,114 @@ describe.runIf(process.platform === "linux" && process.arch === "x64")("recorded
     expect(again()).toBeUndefined();
     install("Wed, 23 Dec 2026 01:05:39 GMT", "../store");
     expect(again()).toBeDefined();
+  });
+
+  describe("with a package that all worktrees share", () => {
+    const FILE = "node_modules/lib/index.js";
+    const longAgo = new Date("2026-01-01");
+    /** Puts a file into pnpm's store, under its content's name, and returns its path there. */
+    const stored = (text: string, program = false) => {
+      const name = createHash("sha512").update(text).digest("hex");
+      const path = join(top, "store/files", name.slice(0, 2), name.slice(2));
+      const file = program ? `${path}-exec` : path;
+      mkdirSync(dirname(file), { recursive: true });
+      rmSync(file, { force: true }); // the last test may have changed it
+      writeFileSync(file, text, { mode: program ? 0o755 : 0o644 });
+      utimesSync(file, longAgo, longAgo);
+      return file;
+    };
+    const paths = {
+      FILE: "",
+      OTHER: "",
+      INSTALLED: join(top, "installed"),
+      ADDED: join(top, "added"),
+    };
+    beforeEach(() => {
+      write("node_modules/.modules.yaml", JSON.stringify({ storeDir: join(top, "store") }));
+      write("node_modules/lib/package.json");
+      write("node_modules/program/package.json");
+      paths.FILE = join(root, FILE);
+      paths.OTHER = stored("module two");
+      for (const path of [paths.INSTALLED, paths.ADDED]) rmSync(path, { force: true });
+      linkSync(stored("module one"), paths.FILE);
+      linkSync(paths.FILE, paths.INSTALLED);
+      execFileSync("sleep", ["0.02"]);
+    });
+    /** Records a check that reads the package's file, and lets another program do `meanwhile`. */
+    const during = async (meanwhile: string, file = FILE) => {
+      const [read, done] = [join(root, "../read"), join(root, "../done")];
+      execFileSync("mkfifo", [read, done]);
+      const script = `read -r _ < ${read}; ${meanwhile}; echo > ${done}`;
+      const other = spawn("bash", ["-ec", script], { env: { ...ENV, ...paths } });
+      // ("<>" writes, too: the pipes count as the check's own temporary files)
+      const recorded = record(check(`cat ${file}; echo > ${read}; read -r _ <> ${done}`));
+      expect((await once(other, "close"))[0]).toBe(0);
+      return recorded;
+    };
+    const TOUCH = 'touch -d 2026-01-01 "$FILE"';
+
+    it.each([
+      ["another worktree is installed", 'ln "$FILE" "$ADDED"'],
+      ["another worktree is deleted", 'rm "$INSTALLED"'],
+    ])("keeps the recording when %s", async (_, meanwhile) => {
+      expect(await during(meanwhile)).toBeUndefined();
+    });
+
+    it("keeps the recording of a program, too", async () => {
+      const file = "node_modules/program/run";
+      linkSync(stored("#!/bin/sh", true), join(root, file));
+      execFileSync("sleep", ["0.02"]);
+      expect(await during(`ln ${join(root, file)} "$ADDED"`, file)).toBeUndefined();
+    });
+
+    it.each([
+      ["changed", 'echo changed > "$FILE"'],
+      ["changed, with its old time", `echo changed > "$FILE"; ${TOUCH}`],
+      ["changed to the same length, with its old time", `printf 'module 1ne' > "$FILE"; ${TOUCH}`],
+      ["replaced by another of the store", 'ln -f "$OTHER" "$FILE"'],
+      ["replaced in one step", 'ln "$OTHER" "$FILE.new"; mv "$FILE.new" "$FILE"'],
+      ["made a program", 'chmod +x "$FILE"'],
+    ])("keeps no recording when the file is %s", async (_, meanwhile) => {
+      expect(await during(meanwhile)).toMatch(/node_modules\/lib.* changed meanwhile$/);
+    });
+
+    it("notices a file replaced after it looked at the folder", () => {
+      const tree = new Tree(root, Date.now());
+      tree.state("node_modules/lib", false);
+      execFileSync("sleep", ["0.02"]);
+      execFileSync("ln", ["-f", paths.OTHER, paths.FILE]);
+      tree.state(FILE, false);
+      expect(tree.changed).toBeUndefined();
+      tree.lookAgain();
+      expect(tree.changed).toBe(join(root, "node_modules/lib"));
+    });
+
+    it("notices a file replaced in a folder where the check writes itself", () => {
+      const tree = new Tree(root, Date.now(), new Set([join(root, "node_modules/lib")]));
+      execFileSync("sleep", ["0.02"]);
+      execFileSync("ln", ["-f", paths.OTHER, paths.FILE]);
+      tree.state(FILE, false);
+      expect(tree.changed).toBe(paths.FILE);
+    });
+  });
+
+  it("stays the parent of processes whose own has ended, to be allowed to look at them", async () => {
+    const [go, back, out] = ["go-on", "back", "parent"].map((name) => join(top, name)) as [
+      string,
+      string,
+      string,
+    ];
+    execFileSync("mkfifo", [go, back]);
+    // the inner one goes on only once the one that started it has ended
+    const orphan = `read -r _ < ${go}; cat src/deep/b.txt
+      while read -r key value; do [ "$key" != PPid: ] || parent=$value; done < /proc/self/status
+      read -r name < /proc/$parent/comm; echo "$name" > ${back}`;
+    const script = `sh -c 'bash -c "$1" & ' sh "$OWM_ORPHAN"; echo > ${go}; cat ${back} > ${out}`;
+    const env = { ...ENV, OWM_ORPHAN: orphan };
+    expect(await record(check(script, env))).toBeUndefined();
+    expect(readFileSync(out, "utf8")).toBe("record-reads\n");
+    write("src/deep/b.txt", "changed");
+    expect(changed(check(script, env))).toBeDefined();
   });
 
   it("ignores an Android build, but not another folder of that name", async () => {

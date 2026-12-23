@@ -43,6 +43,13 @@ at 09:38 UTC, trimmed to the times, walks, lines and stops. Timetables from
 [DELFI e.V.](https://www.opendata-oepnv.de) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)),
 walks from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
+`offline/route.pmtiles.base64` combines excerpts from OpenWebMap's
+`/tiles/offline/corridor/20499b179c1f53b7/` files `h1xa.pmtiles` and `hasy.pmtiles`.
+It keeps the geometry, kind and name of München and Frankfurt am Main at zoom 9,
+their main stations, Marienplatz and a hotel by Frankfurt station at zoom 14.
+© [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)).
+
 `offline/tuebingen-mitte.search.sqlite` is a region search index (ADR 0014), cut on 2026-12-02
 by `geocoder offline --bbox 9.045,48.515,9.065,48.525 --region tuebingen-mitte` from the search
 index of the Photon dumps of 2026-11-15 (Tübingen's old town, 1,521 places), with Wikipedia's

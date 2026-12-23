@@ -101,4 +101,16 @@ class SearchSessionTest : ViewModelTestBase() {
         assertTrue(http.to(path).size > requests)
         assertEquals(Load.DONE, vm.ui.value.searchLoad)
     }
+
+    @Test
+    fun `a route area's own label leaves a tapped place and its kind as they are`() {
+        http.on("/api/search/api") {
+            ok("""{"features":[{"properties":{"name":"Rathaus","type":"house"},"geometry":{"coordinates":[11.5755,48.1374]}}]}""")
+        }
+        vm.onPoiTapped("Rathaus", LngLat(11.5755, 48.1374), kind = "townhall")
+        idle()
+        assertTrue(http.to("/api/search/api").isNotEmpty())
+        assertEquals("amenity=townhall", vm.ui.value.place?.category)
+        assertTrue(checkNotNull(vm.ui.value.place).id.startsWith("poi:"))
+    }
 }

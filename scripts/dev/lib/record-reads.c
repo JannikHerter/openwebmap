@@ -43,6 +43,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/signalfd.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -529,6 +530,10 @@ int main(int argc, char **argv) {
   char space[CMSG_SPACE(sizeof(int))] = {0}, byte = 0;
   struct iovec io = {&byte, 1};
   struct msghdr message = {.msg_iov = &io, .msg_iovlen = 1, .msg_control = space, .msg_controllen = sizeof space};
+  /* Processes whose parent has ended become children of this one, not of init: where Yama is on
+   * (ptrace_scope 1, as on Arch, Manjaro, Ubuntu) only a process's ancestors may look at it. */
+  signal(SIGCHLD, SIG_DFL); /* (ignored, it would take the exit codes away) */
+  if (prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0)) die("subreaper");
   pid_t child = fork();
   if (child < 0) die("fork");
   if (!child) {
@@ -566,12 +571,25 @@ int main(int argc, char **argv) {
   int status = 0, ended = 0;
   long count = 0;
   time_t end = 0;
-  int exited = syscall(SYS_pidfd_open, child, 0);
-  if (exited < 0) die("pidfd_open");
-  for (;;) {
-    struct pollfd p[] = {{listener, POLLIN, 0}, {ended ? -1 : exited, POLLIN, 0}};
+  /* (only from here on: CMD must not start with a blocked signal) */
+  sigset_t children;
+  sigemptyset(&children);
+  sigaddset(&children, SIGCHLD);
+  sigprocmask(SIG_BLOCK, &children, NULL);
+  int exited = signalfd(-1, &children, SFD_NONBLOCK | SFD_CLOEXEC);
+  if (exited < 0) die("signalfd");
+  for (int look = 1;;) { /* (one may have ended before the signal was blocked) */
+    if (look) {
+      struct signalfd_siginfo info;
+      while (read(exited, &info, sizeof info) > 0) {}
+      int one;
+      for (pid_t pid; (pid = waitpid(-1, &one, WNOHANG)) > 0;)
+        if (!ended && pid == child) /* (later its number can be another's) */
+          status = one, ended = 1, end = time(NULL);
+    }
+    struct pollfd p[] = {{listener, POLLIN, 0}, {exited, POLLIN, 0}};
     if (poll(p, 2, ended ? 1000 : -1) < 0 && errno != EINTR) die("poll");
-    if (p[1].revents && waitpid(child, &status, WNOHANG) == child) ended = 1, end = time(NULL);
+    look = p[1].revents != 0;
     if (p[0].revents & POLLIN) {
       memset(req, 0, sizes.seccomp_notif);
       if (ioctl(listener, SECCOMP_IOCTL_NOTIF_RECV, req)) {

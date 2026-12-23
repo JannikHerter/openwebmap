@@ -17,12 +17,12 @@ const mapSize = (page: Page) =>
   });
 const drawn = (page: Page) => mapSize(page).toBeGreaterThan(200_000);
 
-test("a saved area opens on a stuck connection and without one, and can be deleted", {
+test("a saved area opens on a stuck connection and without one, finds places by name, and can be deleted", {
   tag: ["@desktop", "@draws"],
 }, async ({ page, context }) => {
   test.setTimeout(120_000);
   // saved on the very first visit, before the service worker controlled the page
-  await page.goto("/#map=14/50.9413/6.9583");
+  await page.goto("/#map=13/48.139/11.566");
   // only the dev build has __owmLoadAll (main.tsx), and it registers no service worker
   test.skip(
     await page.evaluate(() => "__owmLoadAll" in window),
@@ -94,19 +94,34 @@ test("a saved area opens on a stuck connection and without one, and can be delet
     await show.click();
     const preview = page.getByRole("dialog");
     await expect(preview.locator(".offline-outline")).toBeVisible();
-    await expect(preview).toContainText("zoom levels 9–15");
+    await expect(preview).toContainText("zoom levels 8–15");
     await expect
       .poll(async () => (await preview.locator("canvas").screenshot()).length, { timeout: 20_000 })
       .toBeGreaterThan(40_000);
     await expect(preview.getByRole("alert")).toHaveCount(0);
     await preview.getByRole("button", { name: "Close", exact: true }).click();
     await expect(show).toBeFocused();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+
+    const search = page.getByRole("combobox", { name: "Search places and addresses" });
+    const requests: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().includes("/api/search/")) requests.push(req.url());
+    });
+    await search.fill("München Hauptbahnhof");
+    const first = page.getByRole("option").first();
+    await expect(first).toContainText("München Hauptbahnhof");
+    await search.fill("Marienplatz München");
+    await expect(first).toContainText("Marienplatz");
+    expect(requests).toEqual([]);
+    await first.click();
+    await expect(page.getByRole("article", { name: /Marienplatz/ })).toBeVisible();
   } finally {
     await context.setOffline(false);
   }
   await expect(notice).toBeHidden({ timeout: 20_000 });
 
-  await page.reload();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByRole("button", { name: /^Delete / }).click();
   await expect(saved).toHaveCount(0);
