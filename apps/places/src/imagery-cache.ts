@@ -1,16 +1,17 @@
 import { mkdirSync } from "node:fs";
-import { readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { opendir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type ImagerySource, TILE_SIZE, type TileLayer, upstreamUrl } from "./imagery.ts";
 import { PublisherQueue, SharedWork, type Work } from "./imagery-queue.ts";
 import { cutJpeg } from "./jpeg-crop.ts";
-import { decodePng, encodePng, type Rgba, stack } from "./png.ts";
+import { clearCollar, decodePng, encodePng, type Rgba, stack } from "./png.ts";
 
 /**
  * Disk cache + polite fetching for imagery tiles.
  * - Tiles are kept for `ttlMs` (orthophotos change every 1–3 years); a stale tile is
  *   refetched, and served stale if the publisher is down.
- * - The cache is size-limited; the least recently written tiles go first.
+ * - The cache is size-limited, all publishers together; the least recently written tiles go
+ *   first. More publishers make it fuller, not larger.
  * - Per publisher: at most `concurrency` requests at a time and `ratePerSecond` on average
  *   (token bucket, bursts up to `burst`). Requests wait up to 10 s for a slot (a map view
  *   loads ~30 tiles at once); beyond that, or with `maxQueue` waiting, we answer 503, so a
@@ -96,6 +97,9 @@ interface Block {
  */
 const BLOCK_TILES = 8;
 const BLOCK_SIDE = 4;
+/** A file system's block. */
+const BLOCK_BYTES = 4096;
+const HOUR_MS = 3_600_000;
 /** After an image we couldn't cut, a publisher is asked for single tiles for this long. */
 const SINGLE_TILES_MS = 10 * 60_000;
 
@@ -107,6 +111,11 @@ export class TileCache {
   private readonly tiles = new SharedWork<FetchResult>();
   private readonly stacks = new SharedWork<StackedResult>();
   private writes = 0;
+  /**
+   * Bytes on disk as of the last look at all files, plus every tile written since (also over
+   * an older one, so it is never too low). Unknown until the first look.
+   */
+  private used = Infinity;
   private pruning: Promise<void> | undefined;
 
   constructor(options: TileCacheOptions) {
@@ -268,7 +277,8 @@ export class TileCache {
     const [{ x, y }] = tiles as [WantedTile];
     let ok = false;
     try {
-      const image = await this.download(upstreamUrl(source, z, x, y, clear, cols, rows));
+      let image = await this.download(upstreamUrl(source, z, x, y, clear, cols, rows));
+      if (image && clear) image = withoutCollar(source, image);
       ok = image !== undefined;
       const images = tiles.length === 1 ? [image] : this.cut(source, image, cols, rows);
       await Promise.all(
@@ -344,6 +354,7 @@ export class TileCache {
     try {
       await writeFile(tmp, body);
       await rename(tmp, file);
+      this.used += onDisk(body.length);
       // a tile stored before in another format would shadow this one
       for (const other of Object.values(EXT)) {
         if (other !== ext) await rm(join(this.opts.dir, `${key}.${other}`), { force: true });
@@ -351,10 +362,10 @@ export class TileCache {
     } catch {
       await rm(tmp, { force: true });
     }
-    if (write % 500 === 0) void this.prune();
+    if (write % 500 === 0 && this.used > this.opts.maxBytes) void this.prune();
   }
 
-  /** Deletes the oldest tiles while the cache is over its size limit. */
+  /** Looks at all files, and deletes the oldest while the cache is over its size limit. */
   prune(): Promise<void> {
     this.pruning ??= this.doPrune().finally(() => {
       this.pruning = undefined;
@@ -363,28 +374,65 @@ export class TileCache {
   }
 
   private async doPrune(): Promise<void> {
-    const files: Array<{ path: string; size: number; at: number }> = [];
-    let total = 0;
-    for (const sub of await readdir(this.opts.dir).catch(() => [])) {
-      const dir = join(this.opts.dir, sub);
-      for (const name of await readdir(dir).catch(() => [])) {
-        const path = join(dir, name);
-        const st = await stat(path).catch(() => undefined);
-        if (!st?.isFile()) continue;
-        files.push({ path, size: st.size, at: st.mtimeMs });
-        total += st.size;
-      }
+    // Twice through the files instead of a list of them all, which can be a million: first how
+    // much was written in which hour, then the oldest hours are deleted. (Tiles written
+    // meanwhile add themselves to `used`.)
+    this.used = 0;
+    const perHour = new Map<number, number>();
+    for await (const { size, hour } of this.files()) {
+      this.used += size;
+      perHour.set(hour, (perHour.get(hour) ?? 0) + size);
     }
-    if (total <= this.opts.maxBytes) return;
-    files.sort((a, b) => a.at - b.at);
+    if (this.used <= this.opts.maxBytes) return;
     // prune to 90 % so we don't run again right after the next few writes
-    for (const f of files) {
-      if (total <= this.opts.maxBytes * 0.9) break;
-      await rm(f.path, { force: true });
-      total -= f.size;
+    let excess = this.used - this.opts.maxBytes * 0.9;
+    let last = -Infinity;
+    for (const [hour, size] of [...perHour].sort(([a], [b]) => a - b)) {
+      if (excess <= 0) break;
+      last = hour;
+      excess -= size;
+    }
+    // of the last hour only as much as needed
+    let keep = -excess;
+    for await (const { path, size, hour } of this.files()) {
+      if (hour > last) continue;
+      if (hour === last && keep >= size) {
+        keep -= size;
+        continue;
+      }
+      await rm(path, { force: true });
+      this.used -= size;
     }
   }
+
+  /** Every file of the cache, one at a time. */
+  private async *files(): AsyncGenerator<{ path: string; size: number; hour: number }> {
+    const list = (dir: string) => opendir(dir).catch(() => []);
+    for await (const { name: sub } of await list(this.opts.dir))
+      for await (const { name } of await list(join(this.opts.dir, sub))) {
+        const path = join(this.opts.dir, sub, name);
+        const st = await stat(path).catch(() => undefined);
+        if (st?.isFile())
+          yield { path, size: onDisk(st.size), hour: Math.floor(st.mtimeMs / HOUR_MS) };
+      }
+  }
 }
+
+/** A transparent tile without what its publisher paints around the photos (`collar`). */
+function withoutCollar(source: ImagerySource, tile: ImageryTile): ImageryTile | undefined {
+  const colour = source.upstream.kind === "wms" ? source.upstream.collar : undefined;
+  if (!colour) return tile;
+  try {
+    const image = decodePng(tile.body, TILE_SIZE);
+    return clearCollar(image, colour) ? { body: encodePng(image), contentType: "image/png" } : tile;
+  } catch (err) {
+    console.warn(`imagery ${source.id}: ${(err as Error).message}`);
+    return undefined;
+  }
+}
+
+/** What a file takes up on the disk: whole blocks, so small tiles count too. */
+const onDisk = (bytes: number) => Math.max(1, Math.ceil(bytes / BLOCK_BYTES)) * BLOCK_BYTES;
 
 /** The largest rectangle of at most `most` tiles, all waiting, that has `tile` in it. */
 function largestBlock(tile: WantedTile, waiting: WantedTile[], most: number): Block {

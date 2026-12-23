@@ -35,6 +35,11 @@ are not kept here.
 | Licence of the traffic reports as DATEX II v3.7 (`incidencias-dgt-datex2-v3-7`): read the dataset page, ask only if it names none | DGT, `nap.dgt.es` | Not read yet: the portal answered 503 and 504 on 2026-12-23. Search results name CC BY for the DGT's older version of the feed and for its safety messages on datos.gob.es | Spain's traffic reports by default (`dgt`, traffic.md) |
 | Free API key for traffic events + roadworks | Vejdirektoratet, `nap.vd.dk` | Not started; licence not found yet | Danish traffic |
 | GTFS on request + current terms | Rejseplanen Labs, `labs.rejseplanen.dk` | Not started; older terms were CC BY-ND (not usable) | Danish transit |
+| Free API key for the orthophoto WMS/WMTS | Danish Climate Data Agency, `dataforsyningen.dk` | Not started (2026-12-23) | Aerial photos of Denmark |
+| Free API key for the orthophoto WMTS | National Land Survey of Finland, `maanmittauslaitos.fi` | Not started (2026-12-23) | Aerial photos of Finland |
+| Access to the orthophoto service without its watermark (registered users), and whether a public app may use it | Državna geodetska uprava, `geoportal.dgu.hr` | Not started (2026-12-23); the licence itself is open | Aerial photos of Croatia |
+| Whether a public app may show the orthophoto service through a cache | GUGiK (`geoportal.gov.pl`), NŽT (`geoportal.lt`), LGIA (`lgia.gov.lv`), Lantmäteriet (`lantmateriet.se`) | Not started (2026-12-23); what each says now: [imagery.md](imagery.md#not-available-yet) | Aerial photos of Poland, Lithuania, Latvia, Sweden |
+| Nothing to ask, look again: the services of Slovenia (`si`, off: hangs) and Slovakia (down, terms not read) | GURS, `ipi.eprostor.gov.si`; ÚGKK, `zbgisws.skgeodesy.sk` | Checked 2026-12-23 | Aerial photos of Slovenia, Slovakia |
 
 Answered:
 

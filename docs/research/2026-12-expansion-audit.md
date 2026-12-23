@@ -478,9 +478,9 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
     `countries.ts`, `build-country-boxes.ts` → `country-boxes.ts`, the rules in
     `map/basemap/shields.ts`, `SHIELD_COLORS` in `palette.ts`, `build-sprites`,
     docs/map-style.md; then `export-native-style`, `reference-views`, `perf`.
-20. Aerial imagery (optional): a source in `apps/places/src/imagery.ts`, its region in
-    `scripts/data/imagery-coverage.py` `WANTED`, `scripts/data/build-imagery-coverage.sh`,
-    a per-publisher limit in `imagery-cache.ts`, docs/data-sources/imagery.md, attribution.
+20. Aerial imagery (optional): a source in `apps/places/src/imagery.ts` and its country in
+    `scripts/data/imagery-coverage-land.ts` `COUNTRIES`; the steps are in
+    docs/data-sources/imagery.md#adding-a-source.
 21. Low-emission zones: OSM comes with the extract; an official source like NDW's goes into
     `download.sh lez` and `packages/shared/src/lez.ts`.
 

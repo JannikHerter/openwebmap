@@ -80,6 +80,20 @@ describe("licenseParts", () => {
     ]);
   });
 
+  it("knows the aerial photos' national licences", () => {
+    expect(licenseParts("BD ORTHO® © IGN 2026 (Licence Ouverte 2.0)")).toEqual([
+      "BD ORTHO® © IGN 2026 (",
+      {
+        text: "Licence Ouverte 2.0",
+        url: "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
+      },
+      ")",
+    ]);
+    expect(licenseUrl("Estonian open data licence")).toBe(
+      "https://geoportaal.maaruum.ee/opendata-licence",
+    );
+  });
+
   it("knows the Overture places' licences", () => {
     expect(licenseParts("Overture Maps Foundation, Foursquare (Apache-2.0)")).toEqual([
       "Overture Maps Foundation, Foursquare (",

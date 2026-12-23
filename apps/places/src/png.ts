@@ -260,6 +260,65 @@ function chunk(kind: string, data: Buffer): Buffer {
   return Buffer.concat([head, data, crc]);
 }
 
+/** Squares this wide (px) of nothing but the collar's pure colour are no photo. */
+const VOID_SIDE = 8;
+/** How far from its pure colour (0–255) the collar is. */
+const COLLAR_NOISE = 8;
+/** How much of the photo beside it goes too (px): there it is blended with the collar. */
+const COLLAR_BLEND = 2;
+
+/**
+ * Makes the white or black that a publisher paints around its photos transparent, in place:
+ * squares of the pure colour, what of that colour is connected to them or to the image's
+ * transparent part, and the outermost pixels of the photo. Snow, surf, roofs and shadows
+ * inside a photo stay: they have no such squares (docs/data-sources/imagery.md#collars).
+ * Says whether it changed anything.
+ */
+export function clearCollar({ width, height, data }: Rgba, colour: "white" | "black"): boolean {
+  /** 0: the pure colour. */
+  const distance = (p: number) => {
+    const [r = 0, g = 0, b = 0] = [data[p * 4], data[p * 4 + 1], data[p * 4 + 2]];
+    return colour === "white" ? 255 - Math.min(r, g, b) : Math.max(r, g, b);
+  };
+  const isVoid = (left: number, top: number) => {
+    for (let y = top; y < top + VOID_SIDE; y++)
+      for (let x = left; x < left + VOID_SIDE; x++) if (distance(y * width + x) > 0) return false;
+    return true;
+  };
+  /** The transparent pixels, first those that were. */
+  const clear: number[] = [];
+  for (let p = 0; p < width * height; p++) if (data[p * 4 + 3] === 0) clear.push(p);
+  const before = clear.length;
+  const add = (p: number) => {
+    data[p * 4 + 3] = 0;
+    clear.push(p);
+  };
+  for (let y = 0; y + VOID_SIDE <= height; y += VOID_SIDE)
+    for (let x = 0; x + VOID_SIDE <= width; x += VOID_SIDE) {
+      const p = y * width + x;
+      if (data[p * 4 + 3] !== 0 && isVoid(x, y)) add(p);
+    }
+  /** Adds the pixels beside `p` that are at most `most` from the colour. */
+  const spread = (p: number, most: number) => {
+    const x = p % width;
+    for (const [next, inside] of [
+      [p - 1, x > 0],
+      [p + 1, x < width - 1],
+      [p - width, p >= width],
+      [p + width, p < width * (height - 1)],
+    ] as const)
+      if (inside && data[next * 4 + 3] !== 0 && distance(next) <= most) add(next);
+  };
+  // the list grows while it is read
+  for (const p of clear) spread(p, COLLAR_NOISE);
+  let from = 0;
+  for (let i = 0; i < COLLAR_BLEND; i++) {
+    const to = clear.length;
+    for (; from < to; from++) spread(clear[from] ?? 0, 255);
+  }
+  return clear.length > before;
+}
+
 /**
  * Draws the layers in order, each over the ones before ("source over"). All must have the
  * same size.
