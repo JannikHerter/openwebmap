@@ -11,6 +11,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 W=$(realpath -m "$1") pbf=$(realpath "$2") corner=$3 margin=$4 j=${THREADS:-4} noise=${NOISE:-1}
 IMAGE=ghcr.io/valhalla/valhalla-scripted:3.9.3
 py=${PYTHON:-/usr/bin/python3}
+compare=$here/../valhalla-compare.py; [[ -f $compare ]] || compare=$here/valhalla-compare.py
 mkdir -p "$W"; cd "$W"
 say() { echo; echo "== $(date +%T) $*"; }
 v() { docker run --rm --user "$(id -u):$(id -g)" -v "$W:/w" --entrypoint "$1" $IMAGE "${@:2}"; }
@@ -72,8 +73,8 @@ done
 i=0
 for box in "${@:5}"; do # each box in its own process, the noise beside it
   i=$((i + 1))
-  $py -I "$here/../valhalla-compare.py" http://localhost:18102 http://localhost:18103 --bbox "$box" --seed $i --pairs "${PAIRS:-60}" >"answers-$i.txt" 2>&1 &
-  [[ $noise == 0 ]] || $py -I "$here/../valhalla-compare.py" http://localhost:18102 http://localhost:18104 --bbox "$box" --seed $i --pairs "${PAIRS:-60}" >"noise-$i.txt" 2>&1 &
+  $py -I "$compare" http://localhost:18102 http://localhost:18103 --bbox "$box" --seed $i --pairs "${PAIRS:-60}" >"answers-$i.txt" 2>&1 &
+  [[ $noise == 0 ]] || $py -I "$compare" http://localhost:18102 http://localhost:18104 --bbox "$box" --seed $i --pairs "${PAIRS:-60}" >"noise-$i.txt" 2>&1 &
 done
 wait
 for f in answers-*.txt $([[ $noise == 0 ]] || ls noise-*.txt); do say "$f (answers: whole against stitched, noise: whole against whole2)"; cat "$f"; done
