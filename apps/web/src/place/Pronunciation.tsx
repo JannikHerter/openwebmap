@@ -15,13 +15,13 @@ export function Pronunciation(words: Words) {
     <>
       <button
         type="button"
-        className="icon-button accent"
+        className="icon-button muted"
         aria-label={title}
         title={title}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >
-        <Icon name="volume" />
+        <Icon name="volume" size={18} />
       </button>
       {open ? <Playback {...words} title={title} onClose={() => setOpen(false)} /> : null}
     </>
