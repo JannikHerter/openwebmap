@@ -1,0 +1,112 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  barcelonaSegments,
+  createBarcelonaFlowSource,
+  orientSections,
+  parseSections,
+  parseStates,
+  StuckSections,
+} from "../src/sources/barcelona-flow.ts";
+import { pollContext, stubFetch } from "./poll-context.ts";
+
+const read = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
+const SECTIONS = read("barcelona-sections.csv");
+const STATES = read("barcelona-states.dat");
+const NOW = "2026-12-23T21:52:00Z"; // the states are from 22:50:53 local time
+const HOUR = 3600_000;
+
+const sections = orientSections(parseSections(SECTIONS));
+const east = (id: string) => {
+  const line = sections.find((s) => s.id === id)?.line;
+  return line && (line.at(-1)?.[0] ?? 0) > (line[0]?.[0] ?? 0);
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Barcelona's sections", () => {
+  it("turns the lines the way the names say", () => {
+    const drawn = new Map(parseSections(SECTIONS).map((s) => [s.id, s.line]));
+    // Diagonal from Maria Cristina (west) to Numància (east), drawn westwards, and the way back
+    expect(east("7")).toBe(true);
+    expect(sections.find((s) => s.id === "7")?.line).toEqual(drawn.get("7")?.toReversed());
+    expect(east("8")).toBe(false);
+    // Numància is drawn as it is driven
+    expect(sections.find((s) => s.id === "108")?.line).toEqual(drawn.get("108"));
+  });
+
+  it("leaves out sections whose direction isn't clear", () => {
+    // 401 and 402 have the same name, for the two carriageways of a street
+    expect(parseSections(SECTIONS).filter((s) => ["401", "402"].includes(s.id))).toHaveLength(2);
+    expect(sections.filter((s) => ["401", "402"].includes(s.id))).toEqual([]);
+    // no other section of the sample tells where these end
+    expect(sections.filter((s) => ["36", "516"].includes(s.id))).toEqual([]);
+  });
+});
+
+describe("Barcelona's states", () => {
+  it("reads the local time, and nothing old", () => {
+    const states = parseStates(STATES, Date.parse(NOW));
+    expect(states).toHaveLength(15);
+    expect(states[0]).toEqual({ id: "7", state: "1", at: Date.parse("2026-12-23T21:50:00Z") });
+    expect(parseStates(STATES, Date.parse(NOW) + HOUR)).toEqual([]);
+  });
+
+  it("maps the states, without no data and closed", () => {
+    const [section] = sections;
+    if (!section) throw new Error("no section");
+    const at = Date.parse(NOW);
+    const all = new Map([..."0123456"].map((s) => [s, { ...section, id: s }]));
+    const states = [..."0123456"].map((s) => ({ id: s, state: s, at }));
+    const segments = barcelonaSegments(all, states, new StuckSections());
+    expect(segments.map((s) => [s.id.split(":")[1], s.state])).toEqual([
+      ["1", "fliessend"],
+      ["2", "fliessend"],
+      ["3", "dicht"],
+      ["4", "zäh"],
+      ["5", "stockend"],
+    ]);
+  });
+
+  it("no longer believes a jam that lasts longer than any real one", () => {
+    const stuck = new StuckSections();
+    expect(stuck.isStuck("516", "4", 0)).toBe(false);
+    expect(stuck.isStuck("516", "4", 12 * HOUR)).toBe(false);
+    expect(stuck.isStuck("516", "4", 13 * HOUR)).toBe(true);
+    expect(stuck.isStuck("516", "2", 14 * HOUR)).toBe(false);
+    // a street can be empty all night
+    expect(stuck.isStuck("516", "2", 40 * HOUR)).toBe(false);
+    expect(stuck.isStuck("516", "4", 41 * HOUR)).toBe(false);
+  });
+});
+
+describe("the source", () => {
+  it("loads the sections once a day, and keeps them when that fails", async () => {
+    const { ctx, advance, logs, now } = pollContext(NOW);
+    let csv = SECTIONS;
+    const states = () => {
+      const local = new Date(now() + HOUR).toISOString().replace(/\D/g, "").slice(0, 14);
+      return STATES.replaceAll("20261223225053", local);
+    };
+    const asked = stubFetch((url) => new Response(url.endsWith(".csv") ? csv : states()));
+    const source = createBarcelonaFlowSource();
+    // 7 and 8: the only ones of the sample with both a direction and a state
+    expect((await source.poll(ctx)).itemCount).toBe(2);
+    advance(5 * 60_000);
+    asked.length = 0;
+    await source.poll(ctx);
+    expect(asked).toHaveLength(1);
+    advance(24 * HOUR);
+    csv = "";
+    expect((await source.poll(ctx)).itemCount).toBe(2);
+    expect(logs).toEqual(["barcelona-flow: keeping the old sections: no sections in the file"]);
+  });
+
+  it("fails when the file is no longer written", async () => {
+    const { ctx, advance } = pollContext(NOW);
+    stubFetch((url) => new Response(url.endsWith(".csv") ? SECTIONS : STATES));
+    advance(HOUR);
+    await expect(createBarcelonaFlowSource().poll(ctx)).rejects.toThrow("no current states");
+  });
+});

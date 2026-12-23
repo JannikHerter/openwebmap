@@ -96,7 +96,8 @@ const FAR_M = 1000;
 /**
  * Turns every line the way the traffic drives. A section goes from one cross street to another,
  * and other sections tell where those are: the ones on that street, and the ones that start or
- * end there. Left out: sections whose ends stay unclear (45 of 527).
+ * end there. Left out: sections whose ends stay unclear (47 of 527), and three pairs with the
+ * same name twice, where one of the two must run the other way.
  */
 export function orientSections(sections: readonly NamedSection[]): Section[] {
   const byStreet = new Map<string, NamedSection[]>();
@@ -127,7 +128,10 @@ export function orientSections(sections: readonly NamedSection[]): Section[] {
     }
     return best;
   };
+  const sameName = (a: NamedSection, b: NamedSection) =>
+    a !== b && a.street === b.street && a.from === b.from && a.to === b.to;
   return sections.flatMap((s) => {
+    if (byStreet.get(s.street)?.some((o) => sameName(s, o))) return [];
     const [first, last] = [s.line[0] as Position, s.line.at(-1) as Position];
     const asDrawn = away(first, s.from, s) + away(last, s.to, s);
     const turned = away(last, s.from, s) + away(first, s.to, s);
