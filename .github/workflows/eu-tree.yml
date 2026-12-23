@@ -1,0 +1,18 @@
+name: Trial - MOTIS build tree
+on:
+  push:
+    branches: [t3/europe-transit-trial]
+    paths: [.github/workflows/eu-tree.yml]
+permissions: { contents: read }
+jobs:
+  tree:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    env: { MOTIS_BUILD_JOBS: 5, MOTIS_BUILD_MEM: 13g }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: scripts/data/build-transit-motis.sh 2>&1 | grep -v '^\[.*Building' | tail -200
+      - run: sudo tar -C data/transit -cf - motis-src | zstd -T0 -3 -q -o "$RUNNER_TEMP/tree.tar.zst"; ls -la "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v7
+        with: { name: tree, path: "${{ runner.temp }}/tree.tar.zst", retention-days: 1, compression-level: 0 }
