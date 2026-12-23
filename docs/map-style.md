@@ -30,7 +30,8 @@ ids that no version of our apps reads are left out, everything else is as it was
 order, tiles, format). That is a sixth to a fifth of the bytes: 86.6 → 69.3 MB around Köln,
 258 → 214 MB around Luxembourg, and a quarter off the heaviest tenth of Köln's zoom 15 tiles.
 `download.sh tiles` does it after every extract (`scripts/data/convert-tiles.sh slim`,
-Rust, `apps/tiles`). The shields' tiles are built from the whole extract before.
+Rust, `apps/tiles`). The shields' tiles are built from the whole extract before. All of Europe
+(16.4 million tiles stored): 43.5 → 36.7 GB in 22 minutes on 4 cores, with at most 0.6 GB of memory.
 
 - **What is kept** is in `apps/tiles/keep.json`: rules of a filter, zooms and attributes, one per
   line. `apps/web/scripts/basemap-keep.ts` works them out from every style the web app and the
