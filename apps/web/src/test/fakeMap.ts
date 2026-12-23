@@ -44,6 +44,8 @@ const EMPTY = { type: "FeatureCollection", features: [] };
 
 /** Throws on what MapLibre's style spec doesn't allow: a typo in a layer draws nothing. */
 function check(style: Any) {
+  const key = JSON.stringify(style, exact);
+  if (allowed.has(key)) return;
   const [error] = validateStyleMin({
     version: 8,
     glyphs: "https://localhost/{fontstack}/{range}.pbf",
@@ -51,7 +53,16 @@ function check(style: Any) {
     ...style,
   });
   if (error) throw new Error(`not in MapLibre's style spec: ${error.message}`);
+  allowed.add(key);
 }
+/** What passed the check in this file: the app sets the same few layers in every test. */
+const allowed = new Set<string>();
+/** Keeps apart what JSON alone writes the same: no value, undefined, a function; NaN, null. */
+const exact = (_: string, value: unknown) =>
+  ["undefined", "function"].includes(typeof value) ||
+  (typeof value === "number" && !Number.isFinite(value))
+    ? `not JSON: ${value}`
+    : value;
 
 const keys = (type: string, layers: string | string[] | undefined) =>
   layers === undefined ? [type] : [layers].flat().map((layer) => `${type}:${layer}`);

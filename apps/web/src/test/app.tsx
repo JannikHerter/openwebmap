@@ -1,4 +1,6 @@
+import { setFlagsFromString } from "node:v8";
 import { act, cleanup, configure, render, screen, waitFor } from "@testing-library/react";
+import * as React from "react";
 import { StrictMode } from "react";
 import { afterAll, expect, onTestFinished, vi } from "vitest";
 import { FakeMap, fakeMapLibre } from "./fakeMap.ts";
@@ -27,6 +29,27 @@ configure({
   getElementError: (message) => new Error(message?.split("\n\nIgnored nodes:")[0] ?? ""),
 });
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
+
+// A worker runs one file, for a few seconds: V8's slowest and best compiler (Turbofan) costs
+// more here than its code saves (−8 % instructions). Not for files that calculate for long
+// (basemap.test.ts needs a third more without it): the flag is the whole process's, so with
+// `--no-isolate` it would stay on for the files after this one.
+setFlagsFromString("--no-turbofan");
+
+/**
+ * React's development build makes an Error for every element, for the stack in its warnings: a
+ * fifth of an app test's instructions. It stops at 10,000 a second by itself, here at none. The
+ * warnings still come, with the component's name.
+ */
+const internals = (React as unknown as Record<string, { recentlyCreatedOwnerStacks?: number }>)
+  .__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+if (internals?.recentlyCreatedOwnerStacks === undefined)
+  throw new Error("React counts its owner stacks elsewhere now: look at jsxDEV in its source");
+Object.defineProperty(internals, "recentlyCreatedOwnerStacks", {
+  get: () => Number.POSITIVE_INFINITY,
+  set() {},
+  configurable: true, // with `--no-isolate` a worker loads this file for each test file
+});
 
 /**
  * Timers a view leaves behind ("Copied" goes after 2 s, also in a dialog closed by then) are
