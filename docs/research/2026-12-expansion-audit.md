@@ -116,8 +116,8 @@ the extracts used, and the gateway serves it with the tiles:
 ```
 
 `outline` is the extract's own area (simplified to a few hundred points), `inner` a few
-rectangles well inside it (the generator exists: apps/web/scripts/build-country-boxes.ts
-does exactly this for the shields). Then each reader changes like this:
+rectangles well inside it (the generator exists: `innerBoxes` in
+apps/web/scripts/native-shields.ts does exactly this for the shields). Then each reader changes like this:
 
 | Reader | Today | With region.json | Effort |
 |---|---|---|---|
@@ -168,9 +168,8 @@ in the region:
 - **Fares** (`transit/fares.ts:56`, `core/api/TransitFares.kt:51`): a stop without an IFOPT
   id in a new country is "de" and may get the Deutschlandticket.
 
-Fix: `countryAt` returns undefined outside known outlines; generate the outlines like
-`apps/web/scripts/build-country-outlines.ts` does for the shields (Natural Earth, public
-domain) instead of hand-drawn rings, and prefer the search result's `countrycode` where
+Fix: `countryAt` returns undefined outside known outlines; generate the outlines
+from OSM's borders (`packages/shared/src/borders.ts`, since 2026-12-23) instead of hand-drawn rings, and prefer the search result's `countrycode` where
 there is one (the area card already does).
 
 ### 3. Region rectangle copied in eleven places — wrong when one is missed, S each
@@ -301,7 +300,7 @@ country the library knows.
 | Transit timetables (transit-feeds.sh) | DE, NL, LU (BE needs registration) | CH opentransportdata.swiss GTFS; FR transport.data.gouv.fr (hundreds of feeds); AT needs registration _(verify each)_ |
 | Fares (`transit/fares.ts`, `TransitFares.kt`) | DE, NL, LU | hand-written rules per country, M each |
 | Low-emission zones (`packages/shared/src/lez.ts`) | OSM + NDW | OSM covers zones; France's Crit'Air classes and Austria's IG-L zones don't fit the model's `sticker?: "green"` |
-| Road shields (`map/basemap/shields.ts`, `countries.ts`) | DE, NL, BE, LU | neutral shield elsewhere; each country is one more `within` per road label (measure with `perf`) |
+| Road shields (`map/basemap/shield-table.ts`) | all of Europe but AD, GE, GI, MD, MT (since 2026-12-23) | neutral shield; a country is one table row |
 | Fuel-price, traffic, imagery attribution | per source | finding 16 |
 
 ### 12. Photon and Geofabrik name countries differently — wrong if copied blindly, S
@@ -474,10 +473,9 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 
 **4. Map**
 
-19. Road shields (optional): `apps/web/scripts/build-country-outlines.ts` `COUNTRIES` →
-    `countries.ts`, `build-country-boxes.ts` → `country-boxes.ts`, the rules in
-    `map/basemap/shields.ts`, `SHIELD_COLORS` in `palette.ts`, `build-sprites`,
-    docs/map-style.md; then `export-native-style`, `reference-views`, `perf`.
+19. Road shields (optional): the country's row in `map/basemap/shield-table.ts` if it has none or
+    a source for a neutral one turned up, docs/map-style.md#road-shields; then
+    `export-native-style` and `build-shields.sh`.
 20. Aerial imagery (optional): a source in `apps/places/src/imagery.ts` and its country in
     `scripts/data/imagery-coverage-land.ts` `COUNTRIES`; the steps are in
     docs/data-sources/imagery.md#adding-a-source.

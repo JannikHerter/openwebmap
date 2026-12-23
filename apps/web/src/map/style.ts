@@ -11,7 +11,7 @@ import { language, t } from "../lib/i18n.ts";
 import { basemapLayers } from "./basemap/layers.ts";
 import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
 import { POI_LAYERS } from "./basemap/pois.ts";
-import { shieldLayers, shieldTileLayerId, shieldTileLayers } from "./basemap/shields.ts";
+import { NEUTRAL, shieldLayers, shieldTileLayerId, shieldTileLayers } from "./basemap/shields.ts";
 import { SPRITE_VERSION } from "./basemap/sprite-version.ts";
 import { TRANSIT_SOURCE, transitLayers, transitPois } from "./transitLayer.ts";
 
@@ -99,15 +99,6 @@ export interface StyleOptions {
    */
   origin?: string;
   lang?: string;
-  /**
-   * The road number shields: from their own tiles (the default: `shieldTileLayers`, built
-   * from the basemap by scripts/data/build-shields.sh) or worked out from the basemap's roads
-   * by expressions (`shieldLayers`, the Android app's export, which has no such tiles for its
-   * offline regions). Both show the same shields (basemap.test.ts); the expressions are three
-   * quarters of the style's size, and every MapLibre worker parses them before it lays out the
-   * first tile (docs/map-style.md#road-shields).
-   */
-  shields?: "tiles" | "expressions";
 }
 
 /**
@@ -581,11 +572,7 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     },
   };
   const lang = options.lang ?? language;
-  // Build just the layers this client uses. The native expressions alone are ~525 kB.
-  const tiledShields = options.shields !== "expressions";
-  const shields = tiledShields
-    ? shieldTileLayers(SHIELD_TILES_SOURCE)
-    : shieldLayers(BASEMAP_SOURCE);
+  const shields = shieldTileLayers(SHIELD_TILES_SOURCE);
   let baseLayers = basemapLayers({
     driving3d: !!options.driving3d,
     source: BASEMAP_SOURCE,
@@ -711,11 +698,10 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   if (cycling) overlays.push(...routeLayers("cycling", flavorDark));
   if (hiking) overlays.push(junctionLayer("hiking"));
   if (cycling) overlays.push(junctionLayer("cycling"));
-  if (tiledShields)
-    sources[SHIELD_TILES_SOURCE] = {
-      type: "vector",
-      url: `pmtiles://${origin}/tiles/shields.pmtiles`,
-    };
+  sources[SHIELD_TILES_SOURCE] = {
+    type: "vector",
+    url: `pmtiles://${origin}/tiles/shields.pmtiles`,
+  };
   const style: StyleSpecification = {
     version: 8,
     light: { anchor: "map", position: [1.5, 235, 38], intensity: 0.36 },
@@ -764,8 +750,6 @@ const BACKDROP_OUTSIDE = new Set([
   "boundaries_country",
   "boundaries",
   "water_label_lakes",
-  // the neutral road numbers (outside the countries with shields of their own: DE, NL, BE, LU)
-  "roads_shields",
   "places_locality",
   "places_region",
   "places_country",
@@ -843,8 +827,8 @@ function withBackdrop(list: LayerSpecification[], fromZoom = 0): LayerSpecificat
     if (regional(l) && BACKDROP_OUTSIDE.has(l.id)) out.push(copy(l, true));
     if (l.id === shieldTileLayerId("alone") && "source" in l && l.source === SHIELD_TILES_SOURCE) {
       // Outside the region only the world's roads exist. Draw their neutral shields right
-      // below the regional ones. No country outline is needed there.
-      const [world] = shieldLayers(WORLD_SOURCE, { only: "other", countries: false });
+      // below the regional ones.
+      const [world] = shieldLayers(WORLD_SOURCE, NEUTRAL);
       if (world?.type === "symbol" && Array.isArray(world.filter))
         out.push({
           ...copy(world, false),

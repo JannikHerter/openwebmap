@@ -39,7 +39,7 @@ mirrors) and need a look at the publisher's own page before building on them.
 | Rain radar | ✅ | ◐ border | ◐ border | ◐ border | ◐ border | ◐ border | ◐ |
 | Air quality | ✅ UBA | ❌ | ✅ IRCEL | ❌ | ❌ | ❌ | ❌ |
 | Address registers (house numbers beyond OSM) | ◐ 5 of 16 states | — not needed | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Road shields | ✅ | ✅ | ✅ | ✅ | neutral | neutral | neutral |
+| Road shields | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Regional holidays (opening hours) | ✅ states | ✅ | ✅ | ✅ | ◐ country only | ◐ country only | AT's |
 | Low-emission zones | ✅ OSM | ✅ NDW | ✅ OSM | — none exist | ◐ OSM, IG-L doesn't fit | ◐ OSM | — |
 
@@ -106,8 +106,8 @@ Most of these are already in `licence-requests.md`. Nothing here needs a contrac
 
 ### 5. Gaps that need code, not data
 
-- **Road shields for AT and CH** (`map/basemap/shields.ts`, `countries.ts`): neutral shields
-  today. Each country is one more `within` per road label: measure with `perf`.
+- ~~Road shields for AT and CH~~: done, all of Europe
+  ([map-style.md](../map-style.md#road-shields)).
 - **Fares for AT and CH** (`transit/fares.ts`, `TransitFares.kt`): only after their
   timetables. Hand-written rules, M each (Klimaticket, Halbtax/GA).
 - **Austrian IG-L zones** don't fit the LEZ model's `sticker?: "green"`; they are mostly
@@ -128,7 +128,7 @@ Most of these are already in `licence-requests.md`. Nothing here needs a contrac
    rain radar covers all seven countries.
 4. **House numbers:** measure OSM's gap in AT and CH with `coverage.ts`, import only where
    it's worth it; finish the German states with files (HE, SH, TH).
-5. Shields, cantonal holidays, Italian search: small code PRs whenever convenient.
+5. Cantonal holidays, Italian search: small code PRs whenever convenient.
 
 ## Sources
 

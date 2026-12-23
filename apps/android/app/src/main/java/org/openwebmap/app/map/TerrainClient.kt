@@ -12,7 +12,9 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 import org.openwebmap.app.AppContainer
+import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.MapLayers
+import org.openwebmap.app.core.shields.shieldCountriesAround
 
 /**
  * A local origin for MapLibre GL JS. Only scripts from the APK can run, and the WebView
@@ -26,6 +28,7 @@ internal class TerrainClient(
     private val kind: MapStyleKind,
     private val language: String,
     private val layers: MapLayers,
+    private val center: LngLat,
     private val initialCamera: String,
     private val onView: (String) -> Unit,
     private val onFailure: () -> Unit,
@@ -78,7 +81,7 @@ internal class TerrainClient(
                 WebResourceResponse("text/javascript", "utf-8", assets.open("terrain$path"))
             path == "/style.json" -> {
                 // WebView can only fetch bundled fonts through the local HTTPS origin.
-                val style = assets.baseStyle(kind, layers, app.archiveVersions.useLocalShields(server))
+                val style = assets.baseStyle(kind, layers, if (app.archiveVersions.useLocalShields(server)) shieldCountriesAround(center) else null)
                 json(style.replace("asset://offline/fonts/", "$STYLE_ORIGIN/map-assets/fonts/").replace(STYLE_LANG, "name:$language"))
             }
             path.startsWith("/map-sprites/") -> {

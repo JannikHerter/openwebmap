@@ -24,10 +24,13 @@ import type { LayerSpecification } from "maplibre-gl";
 import { MAP_MAXZOOM } from "../../places/src/offline-corridor.ts";
 import { PREVIEW_READS } from "../../places/src/preview/map-image.ts";
 import { LANGUAGES } from "../src/lib/i18n.ts";
+import { SHIELD_TABLE } from "../src/map/basemap/shield-table.ts";
+import { NEUTRAL, shieldLayers } from "../src/map/basemap/shields.ts";
 import { BASEMAP_SOURCE, buildStyle } from "../src/map/style.ts";
 import { LANDMARK_FILTER } from "../src/nav/wording.ts";
 import { BASEMAP_MAX_ZOOM } from "../src/offline/offline.ts";
 import { LANG, nativeAssets, ORIGIN } from "./export-native-style.ts";
+import { fillShieldTemplate } from "./native-shields.ts";
 
 export const KEEP_FILE = new URL("../../tiles/keep.json", import.meta.url);
 
@@ -135,12 +138,22 @@ function legacy(f: unknown): boolean {
     : false;
 }
 
-/** `within` needs the outlines of countries: left out, the tool keeps what they might take. */
+/**
+ * `within` needs the outlines of countries, and the tool doesn't count a road's numbers (`split`,
+ * for its second and third shield): left out, it keeps what they might take.
+ */
 function decidable(e: unknown): unknown {
   if (!Array.isArray(e)) return e;
   if (e[0] === "literal") return e;
-  if (e[0] === "within") return ["maybe"];
-  return e.map(decidable);
+  if (e[0] === "within" || e[0] === "split") return ["maybe"];
+  const out = e.map(decidable);
+  const args = out.slice(1);
+  const open = args.filter((v) => Array.isArray(v) && v[0] === "maybe").length;
+  // a number worked out from an unknown one is as unknown, and so is a test of unknowns only
+  const unknown = ["length", "+", "<"].includes(e[0])
+    ? open > 0
+    : ["all", "any", "!"].includes(e[0]) && open > 0 && open === args.length;
+  return unknown ? ["maybe"] : out;
 }
 
 /** The attributes an expression or a whole layer reads. */
@@ -199,35 +212,40 @@ function webRules(): Rule[] {
         for (const globe of both)
           for (const driving3d of both)
             for (const overlays of both)
-              for (const shields of ["tiles", "expressions"] as const)
-                for (const lang of shields === "tiles" && !globe && !lite ? LANGS : ["en"])
-                  out.push(
-                    ...rulesOf(
-                      buildStyle({
-                        dark,
-                        base,
-                        lite,
-                        globe,
-                        driving3d,
-                        terrain: overlays,
-                        terrain3d: overlays,
-                        transit: overlays,
-                        hiking: overlays,
-                        cycling: overlays,
-                        indoor: overlays,
-                        shields,
-                        lang,
-                        origin: ORIGIN,
-                      }).layers,
-                      // the shields' own tiles are built from the basemap by these expressions
-                      shields === "tiles" ? "web" : "shield tiles",
-                    ),
-                  );
+              for (const lang of !globe && !lite ? LANGS : ["en"])
+                out.push(
+                  ...rulesOf(
+                    buildStyle({
+                      dark,
+                      base,
+                      lite,
+                      globe,
+                      driving3d,
+                      terrain: overlays,
+                      terrain3d: overlays,
+                      transit: overlays,
+                      hiking: overlays,
+                      cycling: overlays,
+                      indoor: overlays,
+                      lang,
+                      origin: ORIGIN,
+                    }).layers,
+                    "web",
+                  ),
+                );
   return out;
 }
 
+/** The shields' own tiles are built from the basemap by these expressions (build-shield-tiles.ts). */
+const shieldRules = (): Rule[] =>
+  [NEUTRAL, ...Object.values(SHIELD_TABLE)].flatMap((row) =>
+    rulesOf(shieldLayers(BASEMAP_SOURCE, row), "shield tiles"),
+  );
+
 const layersOf = (json: string): LayerSpecification[] => {
   const style = JSON.parse(json);
+  // local-shields.json: the app fills in a few countries, here all of them
+  if ("countries" in style) return fillShieldTemplate(style, Object.keys(style.countries));
   return Array.isArray(style) ? style : style.layers;
 };
 
@@ -274,7 +292,7 @@ export function keepOf(before: Rule[], more: Rule[] = []): Keep {
   return {
     deepest: [MAP_MAXZOOM, BASEMAP_MAX_ZOOM],
     ids: IDS,
-    rules: merged([...released, ...more, ...android, ...webRules(), ...READERS]),
+    rules: merged([...released, ...more, ...android, ...webRules(), ...shieldRules(), ...READERS]),
   };
 }
 

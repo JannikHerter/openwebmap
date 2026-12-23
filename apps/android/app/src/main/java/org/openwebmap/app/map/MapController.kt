@@ -126,6 +126,7 @@ import org.openwebmap.app.core.api.FlowLevel
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.countryAt
 import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.styleForRegion
 import org.openwebmap.app.core.geo.Snap
@@ -134,6 +135,7 @@ import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.shields.shieldCountriesAround
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import kotlin.math.PI
@@ -152,8 +154,11 @@ internal const val STYLE_ORIGIN = "https://owm.invalid"
 private val SPRITE_URL = Regex("${Regex.escape(STYLE_ORIGIN)}/map-sprites/[0-9a-f]+/")
 private val templates = StyleTemplates()
 
-/** Both renderers use the same style, with different URLs for the bundled fonts and sprites. */
-internal fun AssetManager.baseStyle(kind: MapStyleKind, layers: MapLayers, localShields: Boolean): String =
+/**
+ * Both renderers use the same style, with different URLs for the bundled fonts and sprites.
+ * `localShields`: null for the shields' own tiles, else the countries to work them out for.
+ */
+internal fun AssetManager.baseStyle(kind: MapStyleKind, layers: MapLayers, localShields: List<String>?): String =
     styleForRegion(
         templates.get(kind.asset, layers, localShields) { name ->
             open("style/$name.json").bufferedReader().use { it.readText() }
@@ -386,6 +391,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
     private var trafficVisible = true
     private var backdropShown = false
     private var buildingsShown = false
+    /** The countries whose shields the style works out itself; null: it reads them from tiles. */
+    private var shieldsFor: List<String>? = null
 
     init {
         map.uiSettings.apply {
@@ -400,6 +407,7 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         map.addOnCameraIdleListener {
             syncBackdrop()
             syncBuildings()
+            syncShields()
         }
         archives.onChange(onArchiveChange)
     }
@@ -455,7 +463,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
         val key = "$region|$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
         if (key == styleKey) return
         // When opening offline, draw the signs from the roads in the cache or download.
-        val localShields = offline || offlineMap != null || missingShields
+        val localShields = if (offline || offlineMap != null || missingShields) shieldCountriesAround(center, style?.let { visibleBounds }) else null
+        shieldsFor = localShields
         preparing?.cancel()
         val request = ++styleRequest
         styleKey = key
@@ -503,12 +512,13 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
                 if (contourTiles != null) syncContours(loaded)
                 syncBackdrop()
                 syncBuildings()
+                syncShields()
             }
         }
     }
 
     private fun prepareStyle(
-        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: Boolean,
+        kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String?, layers: MapLayers, localShields: List<String>?,
     ): String {
         var json = context.assets.baseStyle(kind, layers, localShields)
             // The sprite always from the app: the one its styles were exported with. The server
@@ -1535,12 +1545,23 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
      */
     private fun syncBackdrop() {
         val style = style ?: return
-        val b = map.projection.visibleRegion.latLngBounds
-        val show = !servedRegion.value.bounds.contains(BBox(b.longitudeWest, b.latitudeSouth, b.longitudeEast, b.latitudeNorth))
+        val show = !servedRegion.value.bounds.contains(visibleBounds)
         if (show == backdropShown) return
         backdropShown = show
         val value = if (show) Property.VISIBLE else Property.NONE
         for (layer in style.layers) if (layer.id.startsWith("backdrop-")) layer.setProperties(visibility(value))
+    }
+
+    /**
+     * Shields worked out by the style are only right in the few countries it was made for: in
+     * another one, the style again for there.
+     */
+    private fun syncShields() {
+        val countries = shieldsFor ?: return
+        val here = countryAt(center) ?: return
+        if (styleLoading || here in countries) return
+        styleKey = null
+        restyle?.invoke()
     }
 
     /** Extruded buildings only while the map is tilted (flat, the outlines are enough). */
