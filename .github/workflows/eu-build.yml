@@ -40,3 +40,4 @@ jobs:
         uses: actions/upload-artifact@v7
         with: { name: image, path: image.tar.zst, retention-days: 3, compression-level: 0 }
 # 4th build: start without the checksum
+# 5th build: madvise trial

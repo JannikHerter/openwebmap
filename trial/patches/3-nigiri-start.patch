@@ -1,17 +1,40 @@
 diff --git a/src/timetable.cc b/src/timetable.cc
-index a6a164b6..ce85f9e7 100644
+index a6a164b6..b5b8c3be 100644
 --- a/src/timetable.cc
 +++ b/src/timetable.cc
-@@ -273,7 +273,11 @@ day_list timetable::days(bitfield const& bf) const {
+@@ -1,5 +1,10 @@
+ #include "nigiri/timetable.h"
+ 
++#include <sys/mman.h>
++#include <unistd.h>
++#include <cstdlib>
++#include <iostream>
++
+ #include <ranges>
+ 
+ #include "cista/io.h"
+@@ -273,7 +278,23 @@ day_list timetable::days(bitfield const& bf) const {
  }
  
  cista::wrapped<timetable> timetable::read(std::filesystem::path const& p) {
 -  return cista::read_mmap<timetable>(p, cista::mmap::protection::PRIVATE);
 +  // Without comparing the checksum: that would read the whole file on each start.
-+  return cista::read_mmap<timetable, cista::mode::WITH_STATIC_VERSION |
-+                                         cista::mode::SKIP_INTEGRITY |
-+                                         cista::mode::UNCHECKED>(
++  auto tt = cista::read_mmap<timetable, cista::mode::WITH_STATIC_VERSION |
++                                            cista::mode::SKIP_INTEGRITY |
++                                            cista::mode::UNCHECKED>(
 +      p, cista::mmap::protection::PRIVATE);
++#if defined(__linux__)
++  // Trial: which pages are read ahead?
++  if (auto const advice = std::getenv("TT_ADVICE"); advice != nullptr) {
++    auto const page = static_cast<std::uintptr_t>(::sysconf(_SC_PAGESIZE));
++    auto const begin =
++        reinterpret_cast<std::uintptr_t>(tt.get()) / page * page;
++    auto const r = ::madvise(reinterpret_cast<void*>(begin),
++                             std::filesystem::file_size(p), std::atoi(advice));
++    std::cerr << "tt.bin madvise " << advice << ": " << r << "\n";
++  }
++#endif
++  return tt;
  }
  
  void timetable::write(std::filesystem::path const& p) const {
