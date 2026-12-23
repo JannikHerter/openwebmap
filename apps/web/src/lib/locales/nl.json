@@ -439,6 +439,8 @@
   "previousPhoto": "Vorige foto",
   "nextPhoto": "Volgende foto",
   "features": "Kenmerken",
+  "accessPrivate": "Alleen toegang met toestemming.",
+  "accessNoPublic": "Geen toegang voor publiek.",
   "reserveTable": "Tafel reserveren",
   "menuLink": "Menukaart",
   "admissionFree": "Meestal gratis toegang",

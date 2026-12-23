@@ -558,6 +558,21 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun castleCardShowsVisitorAccessAndItsSource() {
+        launch()
+        val model = vm()
+        val castle = Place(
+            "R1252853", "Vaduz Castle", LngLat(9.5245157, 47.1395686),
+            address = "Fürst-Franz-Josef-Strasse 150, 9490 Vaduz, Liechtenstein",
+            category = "historic=castle", tags = mapOf("access" to "private"),
+        )
+        compose.runOnIdle { model.showPlace(castle) }
+        waitForTag("placePanel")
+        scrollToInSheet(hasText(app.getString(R.string.accessPrivate))).assert(hasText("OpenStreetMap")).assertHasClickAction()
+        saveScreen("visitor-access")
+    }
+
+    @Test
     @RecordedOnly("the museum directory")
     fun searchInsideAVenueKeepsItsFiltersWhenReturningFromAResult() {
         launch()

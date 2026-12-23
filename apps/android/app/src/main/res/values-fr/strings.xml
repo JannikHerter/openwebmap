@@ -827,6 +827,8 @@
     <string name="editOsm">Améliorer ce lieu sur OpenStreetMap</string>
     <string name="addPhoto">Ajouter une photo sur MapComplete</string>
     <string name="features">Caractéristiques</string>
+    <string name="accessPrivate">Accès privé sur autorisation.</string>
+    <string name="accessNoPublic">Accès interdit au public.</string>
     <string name="accessibility">Accessibilité</string>
     <string name="wheelchairYes">Accessible en fauteuil roulant</string>
     <string name="wheelchairLimited">Accès limité en fauteuil roulant</string>

@@ -439,6 +439,8 @@
   "previousPhoto": "Photo précédente",
   "nextPhoto": "Photo suivante",
   "features": "Caractéristiques",
+  "accessPrivate": "Accès privé sur autorisation.",
+  "accessNoPublic": "Accès interdit au public.",
   "reserveTable": "Réserver une table",
   "menuLink": "Menu",
   "admissionFree": "Entrée généralement gratuite",

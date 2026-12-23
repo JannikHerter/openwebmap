@@ -826,6 +826,8 @@
     <string name="editOsm">Verbeter deze plek op OpenStreetMap</string>
     <string name="addPhoto">Foto toevoegen op MapComplete</string>
     <string name="features">Kenmerken</string>
+    <string name="accessPrivate">Alleen toegang met toestemming.</string>
+    <string name="accessNoPublic">Geen toegang voor publiek.</string>
     <string name="accessibility">Toegankelijkheid</string>
     <string name="wheelchairYes">Rolstoeltoegankelijk</string>
     <string name="wheelchairLimited">Beperkt rolstoeltoegankelijk</string>
