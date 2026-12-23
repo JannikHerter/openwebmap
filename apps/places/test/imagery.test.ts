@@ -282,6 +282,11 @@ describe("attribution in view", () => {
     ]);
   });
 
+  it("lists a country whose islands lie between the samples", () => {
+    // the sea off Marseille
+    expect(sourcesInView(sources, [5.09, 43.2, 5.33, 43.32], 12).map((s) => s.id)).toEqual(["fr"]);
+  });
+
   it("credits the overview further out, and both where the map may show either", () => {
     // the map's zoom, rounded down: it draws tiles one or two zooms further in
     const ids = (zoom: number) =>

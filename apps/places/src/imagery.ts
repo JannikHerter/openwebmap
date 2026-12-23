@@ -419,7 +419,8 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     id: "cz",
     regions: ["CZ"],
     name: "ČÚZK",
-    attribution: "Ortofoto: © ČÚZK, {year} (CC BY 4.0)",
+    // the photos' year, not today's (also France's)
+    attribution: "Ortofoto: © ČÚZK, 2026 (CC BY 4.0)",
     license: "CC BY 4.0",
     licenseUrl: CC_BY,
     url: "https://cuzk.gov.cz/Predpisy/Podminky-poskytovani-prostor-dat-a-sitovych-sluzeb/Podminky-poskytovani-prostorovych-dat-CUZK.aspx",
@@ -498,7 +499,7 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     id: "fr",
     regions: ["FR", "MC"],
     name: "IGN France",
-    attribution: "BD ORTHO® © IGN {year} (Licence Ouverte 2.0)",
+    attribution: "BD ORTHO® © IGN 2026 (Licence Ouverte 2.0)",
     license: "Licence Ouverte 2.0",
     licenseUrl:
       "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
@@ -922,7 +923,9 @@ function photosInView(
     there.push(src);
     if (src.rings.some((r) => containsBox(r, near))) break;
   }
-  if (there.length > 1) for (const src of there) found.add(src);
+  // (a single one only if it is in the view itself: an island between the samples)
+  if (there.length > 1 || there[0]?.rings.some((r) => touchesBox(r, bbox)))
+    for (const src of there) found.add(src);
   return sources.filter((src) => found.has(src)).map((r) => r.source);
 }
 

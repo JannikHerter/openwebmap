@@ -80,12 +80,12 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `de-rp` | Rheinland-Pfalz | LVermGeo RP | WMS `geo4.service24.rlp.de/wms/rp_dop20.fcgi`, `rp_dop20` | dl-de/by-2-0 | ©GeoBasis-DE / LVermGeoRP ({year}), dl-de/by-2-0, www.lvermgeo.rlp.de | 20 cm |
 | `de-bw` | Baden-Württemberg | LGL-BW | WMS `owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_HIST_DOP_2020-2029`, `2023,2024,2025` (see below) | dl-de/by-2-0 | LGL-BW ({year}) dl-de/by-2-0, www.lgl-bw.de | 20 cm |
 | `de-by` | Bayern | Bayerische Vermessungsverwaltung | WMS `geoservices.bayern.de/od/wms/dop/v1/dop40`, `by_dop40c` | CC BY 4.0 ([terms](https://www.geodaten.bayern.de/odd/m/3/html/nutzungsbedingungen.html)) | Bayerische Vermessungsverwaltung – www.geodaten.bayern.de | 40 cm (open DOP40; DOP20 is not open) |
-| `cz` | Czechia | ČÚZK | WMS `ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer`, `0` | CC BY 4.0 (see below) | Ortofoto: © ČÚZK, {year} (CC BY 4.0) | 12.5–20 cm |
+| `cz` | Czechia | ČÚZK | WMS `ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer`, `0` | CC BY 4.0 (see below) | Ortofoto: © ČÚZK, 2026 (CC BY 4.0) | 12.5–20 cm |
 | `si` (off) | Slovenia | Geodetska uprava (GURS) | WMS `ipi.eprostor.gov.si/wms-si-gurs-dts/wms`, `SI.GURS.ZPDZ:DOF025_3857` | CC BY 4.0 (see below) | Surveying and Mapping Authority of the Republic of Slovenia, orthophoto, {year} (CC BY 4.0) | 25 cm |
 | `ee` | Estonia | Land and Spatial Development Board (Maa- ja Ruumiamet) | WMS `inspire.geoportaal.ee/geoserver/OI_ortofoto/wms`, `OI.OrthoimageCoverage` (its other WMS, `kaart.maaamet.ee`, refuses EPSG:3857) | Estonian open data licence (see below) | Orthophoto {year}, Republic of Estonia Land and Spatial Development Board (Estonian open data licence) | 10–40 cm |
 | `es` | Spain with the Balearics, Ceuta and Melilla | IGN (PNOA) | WMS `www.ign.es/wms-inspire/pnoa-ma`, `OI.OrthoimageCoverage` | CC BY 4.0 (see below) | PNOA CC BY 4.0 scne.es (the wording the service asks for) | 25–50 cm |
 | `pt` | Portugal, mainland | Direção-Geral do Território (DGT) | WMS `geo.dgterritorio.gov.pt/wms/ortos2018`, `Ortos2018-RGB` | CC BY 4.0 (see below) | Ortofotos 2018: Direção-Geral do Território (CC BY 4.0) | 25 cm, flown 2018 |
-| `fr` | European France with Corsica, Monaco | IGN | WMS `data.geopf.fr/wms-r/wms`, `ORTHOIMAGERY.ORTHOPHOTOS.BDORTHO`, from z19 `ORTHOIMAGERY.ORTHOPHOTOS` | Licence Ouverte 2.0 (see below) | BD ORTHO® © IGN {year} (Licence Ouverte 2.0) | 20 cm |
+| `fr` | European France with Corsica, Monaco | IGN | WMS `data.geopf.fr/wms-r/wms`, `ORTHOIMAGERY.ORTHOPHOTOS.BDORTHO`, from z19 `ORTHOIMAGERY.ORTHOPHOTOS` | Licence Ouverte 2.0 (see below) | BD ORTHO® © IGN 2026 (Licence Ouverte 2.0) | 20 cm |
 
 ### Whole countries: what their licences say
 
@@ -105,9 +105,10 @@ cache and proxy) with the source named:
   give the "ortofota České republiky" out "bezúplatně na základě licence Creative Commons CC-BY
   4.0", with the right to "kopírovat, distribuovat, šířit"; view services must name the source
   as "ČÚZK, [rok]".
-- **Portugal**: [DGT's open data page](https://www.dgterritorio.gov.pt/dados-abertos): "sujeita a
-  uma licença de utilização CC-BY 4.0, que permite a utilização livre e gratuita dos dados";
-  the [dataset](https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2018) lists this WMS.
+- **Portugal**: DGT's [dataset record](https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2018)
+  has the licence CC BY and lists this WMS. Its [open data page](https://www.dgterritorio.gov.pt/dados-abertos)
+  says of downloads: "A informação geográfica descarregada do Centro de Dados está sujeita a
+  uma licença de utilização CC-BY 4.0, que permite a utilização livre e gratuita dos dados".
 - **Estonia**: the [open data licence](https://geoportaal.maaruum.ee/opendata-licence): "The
   licensee may produce derivatives of data, adapt and combine data […], use the data for
   commercial or non-commercial purposes and redistribute data", naming licensor, title, date
@@ -118,6 +119,10 @@ cache and proxy) with the source named:
   non-commercial purposes, provided they indicates the data source. It is allowed to share and
   adapt the data." **Off by default** (`IMAGERY_ENABLE=si`): on 2026-12-23 the service was down
   until the afternoon, then left 5 of 8 requests without an answer (the others took 0.3 s).
+
+France and Czechia ask for the year of the data, not of today: 2026 is IGN's last revision
+(2026-12-21) and ČÚZK's current flights (2025–2026). Raise it in `IMAGERY_SOURCES` when they
+publish new photos.
 
 A country we don't serve yet stays harmless: the apps ask for satellite tiles only inside the
 served region plus 1° (the source's `bounds`), so its photos appear when `scripts/data/regions.sh`
@@ -140,6 +145,10 @@ has no photos. At a border that is a line across the map, or hides the neighbour
 tile (`png.ts` `clearCollar`, ~20 ms a tile): squares of 8×8 px of exactly that colour, all of
 nearly that colour connected to them or to the transparent part, and the outermost 2 px of the
 photo, which are blended with it.
+
+Tiles stored before a source got its `collar` keep the line for up to 30 days; deleting
+`imagery/<source>/t*` and the files in `imagery/stacked/` with its name brings new ones (Saxony's,
+once, after this change is deployed).
 
 White squares are safe to look for: 9 of France's photos of the Mont Blanc's snow, a beach and
 Geneva (z13–18) have none, though single rows of near-white pixels run through whole tiles
