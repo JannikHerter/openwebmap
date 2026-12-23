@@ -394,7 +394,12 @@ impl Writer {
 
     /// The tile data first, then the records that point into it.
     fn sync(&mut self) -> Result<()> {
-        self.data.sync_data()?;
+        if let Err(e) = self.data.sync_data() {
+            // Linux reports a failed write once, the next sync would say all is well
+            self.count -= self.pending.len() as u64;
+            self.pending.clear();
+            return Err(e.into());
+        }
         let bytes: Vec<u8> = self.pending.iter().flat_map(Record::pack).collect();
         let at = self.count - self.pending.len() as u64;
         self.journal.write_all_at(&bytes, self.journal_start + at * RECORD_BYTES as u64)?;
@@ -454,7 +459,9 @@ impl Writer {
         let mut leaf_size = if entries < 16384 { usize::MAX } else { (entries / 3500).max(4096) as usize };
         let (root, leaves_end) = loop {
             let (root, end) = self.directories(leaf_size, leaves_at)?;
-            if root.len() + HEADER_BYTES <= ROOT_END {
+            // (padding takes no less than 2 bytes)
+            let room = ROOT_END.checked_sub(HEADER_BYTES + root.len());
+            if room.is_some_and(|n| n != 1) {
                 break (pad_gzip(&root, ROOT_END - HEADER_BYTES)?, end);
             }
             leaf_size = if leaf_size == usize::MAX { 4096 } else { leaf_size + leaf_size / 5 };
