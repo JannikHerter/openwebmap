@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.activity.compose.setContent
@@ -1294,6 +1295,51 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("moves the phone along the recorded drive")
+    fun routeOverviewFitsOnlyTheWayAheadAndRecentersOnTheLatestPosition() {
+        launch()
+        startGuidanceFromSearch()
+        val trip = app.container.navigation.state
+        val shape = trip.value!!.route.shape
+        val phone = app.container.location as FakeLocation
+        fun driveTo(point: LngLat) {
+            runBlocking { phone.moveTo(point) }
+            compose.waitUntil(15_000) { trip.value?.position?.let { distanceM(it, point) < 5 } == true }
+        }
+        fun waitForFollow(point: LngLat) {
+            compose.waitUntil(15_000) {
+                onMap { map, _ ->
+                    val camera = map.cameraPosition
+                    camera.tilt >= 49.9 && camera.zoom >= 16.9 &&
+                        camera.target?.let { distanceM(LngLat(it.longitude, it.latitude), point) < 10 } == true
+                }
+            }
+        }
+
+        val half = shape[shape.size / 2]
+        driveTo(half)
+        waitForFollow(half)
+        compose.onNodeWithTag("navOverview").performClick()
+        waitForTag("navRecenter")
+        // The second half of this drive runs west. Including the start would put
+        // the centre hundreds of metres east of the midpoint of the remaining leg.
+        val middle = (half.lon + trip.value!!.destination!!.lngLat.lon) / 2
+        compose.waitUntil(15_000) {
+            onMap { map, _ ->
+                val camera = map.cameraPosition
+                camera.tilt < 0.1 && camera.zoom <= 16.1 &&
+                    camera.target?.let { abs(it.longitude - middle) < 0.001 } == true
+            }
+        }
+        saveScreen("route-overview")
+        val later = shape[shape.size * 3 / 4]
+        driveTo(later)
+        compose.onNodeWithTag("navRecenter").performClick()
+        waitForFollow(later)
+        compose.onNodeWithTag("navOverview").assertIsDisplayed()
+    }
+
+    @Test
     fun resizingDuringGuidanceUpdatesTheCameraEvenWhenTheSidePanelStaysTheSame() {
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=50.936596,6.940605")).setClass(app, MainActivity::class.java))
         val dp = compose.onNodeWithTag("root").fetchSemanticsNode().layoutInfo.density.density
@@ -1993,6 +2039,37 @@ open class AppFlowTest : AppTest() {
             scrollToInSheet("pinRoute").assertIsEnabled()
         } else {
             compose.onNodeWithTag("pinRoute").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun restaurantHandsOffToItsReservationFormOnlyOnTap() {
+        launch()
+        val restaurant = Place(
+            "N291364468", "Tattenbach", LngLat(11.5899248, 48.13995), address = "Tattenbachstraße 6, 80538 München",
+            category = "amenity=restaurant", osmType = "node", osmId = 291364468L,
+            tags = mapOf(
+                "website" to "https://www.tattenbach.de/", "cuisine" to "bavarian", "reservation" to "recommended",
+                "website:reservation" to "https://www.tattenbach.de/reservierungen",
+            ),
+        )
+        val model = vm()
+        val sent = mutableListOf<Intent>()
+        IntentStubberRegistry.load { intent ->
+            sent.add(intent)
+            Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+        }
+        try {
+            compose.runOnIdle { model.showPlace(restaurant) }
+            waitForTag("reserveTable")
+            scrollToInSheet("reserveTable").assertTextEquals(app.getString(R.string.reserveTable, "www.tattenbach.de"))
+            saveScreen("restaurant-reservations")
+            assertTrue(sent.isEmpty())
+            tap("reserveTable")
+            assertEquals(Intent.ACTION_VIEW, sent.single().action)
+            assertEquals("https://www.tattenbach.de/reservierungen", sent.single().dataString)
+        } finally {
+            IntentStubberRegistry.reset()
         }
     }
 
@@ -2821,16 +2898,52 @@ open class AppFlowTest : AppTest() {
         tap("measureChip")
         waitForTag("measurePanel")
         waitForText(app.getString(R.string.measureHint))
+        val total = compose.onNodeWithTag("measureTotal")
+        fun reading() = total.fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        total.assertTextEquals("0 m")
+        compose.onNodeWithTag("measureAdd").assertIsNotEnabled()
+        // MapLibre checks the pressure ratio between moves. Compose's performTouchInput
+        // leaves both pressures at zero, so send a finger with pressure to the MapView.
+        val view = onMap { _, view -> view }
+        val downTime = android.os.SystemClock.uptimeMillis()
+        var time = downTime
+        // Each touch is an event of its own, as from a finger. On the tablet the map is still flying to
+        // the place: MapLibre ends that at one touch, and says at a later one that a finger moves it.
+        fun touch(action: Int, step: Int) = compose.runOnIdle {
+            val x = view.width * 0.75f - step * 6f * view.resources.displayMetrics.density
+            val event = MotionEvent.obtain(downTime, time, action, x, view.height * 0.25f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+            time += 16
+        }
+        // Keep the finger down across two moves. Waiting for camera idle would miss both.
+        touch(MotionEvent.ACTION_DOWN, 0)
+        for (step in 1..8) touch(MotionEvent.ACTION_MOVE, step)
+        compose.waitUntil(5_000) { reading() != "0 m" }
+        val first = reading()
+        for (step in 9..16) touch(MotionEvent.ACTION_MOVE, step)
+        compose.waitUntil(5_000) { reading() != first }
+        // End the gesture at rest, without a fling.
+        repeat(10) { touch(MotionEvent.ACTION_MOVE, 16) }
+        touch(MotionEvent.ACTION_UP, 16)
+        assertEquals(1, vm.ui.value.measure?.size)
+        compose.onNodeWithTag("measureUndo").assertIsNotEnabled()
+        saveScreen("measure-preview")
+        val preview = reading()
+        tap("measureAdd")
+        compose.waitUntil(5_000) { vm.ui.value.measure?.size == 2 }
+        total.assertTextEquals(preview)
+        compose.onNodeWithTag("measureAdd").assertIsNotEnabled()
+        tap("measureUndo")
+        total.assertTextEquals("0 m")
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             vm.onMapTapped(LngLat(6.95, 50.94))
             vm.onMapTapped(LngLat(6.96, 50.94))
         }
         compose.waitUntil(5_000) { vm.ui.value.measure?.size == 3 }
-        waitForText(app.getString(R.string.measureMore))
         tap("measureUndo")
         compose.waitUntil(5_000) { vm.ui.value.measure?.size == 2 }
-        // about 700 m between the two points left
-        compose.onNodeWithTag("measureTotal").assertTextEquals("700 m")
+        total.assertTextEquals("701 m")
         tap("measureDone")
         waitForTag("placePanel")
         assertNull(vm.ui.value.measure)

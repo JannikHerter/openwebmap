@@ -11,6 +11,7 @@ import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
+import java.time.LocalDate
 
 /** Port of the web app's lez/lez.test.ts, plus reading the server's file. */
 class LezTest {
@@ -56,12 +57,15 @@ class LezTest {
              "properties":{"name":"Umweltzone Köln","kind":"environmental","vehicles":"all","sticker":"green","url":"http://example.org","source":"osm"}},
             {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[4.8,52.3],[4.9,52.3],[4.9,52.4],[4.8,52.3]]]},
              "properties":{"name":"ZE Amsterdam","kind":"zero_emission","vehicles":"goods","validFrom":"2025-01-01","url":"https://example.nl","source":"ndw"}},
+            {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[3.7,51.0],[3.8,51.0],[3.8,51.1],[3.7,51.0]]]},
+             "properties":{"name":"Lage-emissiezone Gent","kind":"environmental","vehicles":"all","car":{"diesel":5,"petrol":2,"edited":"2024-01-22"},"source":"osm"}},
             {"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"name":"not a zone"}}]}"""
         val zones = parseLez(text)
-        assertEquals(listOf("Umweltzone Köln", "ZE Amsterdam"), zones.map { it.name })
+        assertEquals(listOf("Umweltzone Köln", "ZE Amsterdam", "Lage-emissiezone Gent"), zones.map { it.name })
         assertEquals(null, zones[0].url)
         assertEquals("https://example.nl", zones[1].url)
         assertEquals("green", zones[0].sticker)
+        assertEquals(listOf(null, null, LezCarRules(5, 2, LocalDate.of(2024, 1, 22))), zones.map { it.car })
         assertEquals(1, zones[0].polygons.size)
         assertEquals(emptyList<LezZone>(), parseLez("not json"))
     }

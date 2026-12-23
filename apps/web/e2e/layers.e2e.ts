@@ -76,7 +76,10 @@ test("aerial photos load from their publishers, today's and a past year's", {
   await isPhoto(past);
 });
 
-test("the layers of our own servers are drawn", { tag: "@desktop" }, async ({ page }) => {
+test("the layers of our own servers are drawn", {
+  // @workers: the contour lines are spread over two workers of their own, where the map has several
+  tag: ["@desktop", "@workers"],
+}, async ({ page }) => {
   const toggle = (name: string) => picker(page).getByRole("button", { name, exact: true }).click();
 
   await page.addInitScript(() => {
@@ -97,12 +100,15 @@ test("the layers of our own servers are drawn", { tag: "@desktop" }, async ({ pa
     const scale = page.locator(".maplibregl-ctrl-scale");
     await expect(scale).toBeHidden();
     // longer than any check takes on a busy machine
-    await page.evaluate(() =>
-      (window as unknown as DevMap).__owmMap.easeTo({ zoom: 13, duration: 60_000 }),
-    );
+    // in braces: MapLibre returns the map, which Playwright would serialize (see jumpTo)
+    await page.evaluate(() => {
+      (window as unknown as DevMap).__owmMap.easeTo({ zoom: 13, duration: 60_000 });
+    });
     await expect(scale).toBeVisible();
     await expect(scale).toHaveText(/^\d+\s(mi|ft)$/);
-    await page.evaluate(() => (window as unknown as DevMap).__owmMap.stop());
+    await page.evaluate(() => {
+      (window as unknown as DevMap).__owmMap.stop();
+    });
     await expect(scale).toBeHidden();
   });
 
@@ -199,7 +205,8 @@ test("the light map is drawn coarsely while it moves and sharply at rest", {
 });
 
 test("tilted, the POIs behind 3D buildings hide; on their own building they stay", {
-  tag: "@desktop",
+  // @workers: it counts POIs of many tiles, and notices when one worker's are missing
+  tag: ["@desktop", "@workers"],
 }, async ({ page }) => {
   // Munich's Frauenkirche, seen from the south-west: its towers stand in front of the old town
   await page.goto("/#map=17.6/48.1386/11.5736/60/70");
@@ -231,7 +238,7 @@ test("tilted, the POIs behind 3D buildings hide; on their own building they stay
 });
 
 test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
-  tag: "@desktop",
+  tag: ["@desktop", "@workers"],
 }, async ({ page }) => {
   // one NDW segment in central Amsterdam, 32 km/h of 50 at free flow: the test is about the
   // popup, not about what the live feed measures right now
@@ -243,32 +250,27 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
     52.373,
   ]);
   let speed = 46;
-  await page.route(
-    (url) => url.pathname === "/api/traffic/v1/flow/shapes",
-    (route) =>
-      route.fulfill({
-        json: {
-          epoch: "e2e",
-          precision: 5,
-          sources: ["ndw-speed"],
-          features: [[1, 0, encodePolyline(line, 5)]],
-        },
-      }),
+  await page.route(/\/api\/traffic\/v1\/flow\/shapes(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        epoch: "e2e",
+        precision: 5,
+        sources: ["ndw-speed"],
+        features: [[1, 0, encodePolyline(line, 5)]],
+      },
+    }),
   );
-  await page.route(
-    (url) => url.pathname === "/api/traffic/v1/flow/speeds",
-    (route) =>
-      route.fulfill({
-        json: {
-          epoch: "e2e",
-          speeds: [[1, speed, 50, speed === 46 ? 0 : 2]],
-          measuredAt: { "ndw-speed": new Date().toISOString() },
-        },
-      }),
+  await page.route(/\/api\/traffic\/v1\/flow\/speeds(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        epoch: "e2e",
+        speeds: [[1, speed, 50, speed === 46 ? 0 : 2]],
+        measuredAt: { "ndw-speed": new Date().toISOString() },
+      },
+    }),
   );
-  await page.route(
-    (url) => url.pathname === "/api/traffic/v1/events",
-    (route) => route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
+  await page.route(/\/api\/traffic\/v1\/events(\?|$)/, (route) =>
+    route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
   );
   await page.goto("/#map=15/52.3730/4.8900");
   await mapReady(page);
@@ -337,38 +339,30 @@ type TrafficEventMock = {
  * live feeds have right now.
  */
 async function mockTrafficEvent(page: Page, { id, geometry, brief, details }: TrafficEventMock) {
-  await page.route(
-    (url) => url.pathname === "/api/traffic/v1/flow/shapes",
-    (route) => route.fulfill({ json: { epoch: "e2e", precision: 5, sources: [], features: [] } }),
+  await page.route(/\/api\/traffic\/v1\/flow\/shapes(\?|$)/, (route) =>
+    route.fulfill({ json: { epoch: "e2e", precision: 5, sources: [], features: [] } }),
   );
-  await page.route(
-    (url) => url.pathname === "/api/traffic/v1/flow/speeds",
-    (route) => route.fulfill({ json: { epoch: "e2e", speeds: [], measuredAt: {} } }),
+  await page.route(/\/api\/traffic\/v1\/flow\/speeds(\?|$)/, (route) =>
+    route.fulfill({ json: { epoch: "e2e", speeds: [], measuredAt: {} } }),
   );
-  await page.route(
-    (url) => url.pathname === "/api/traffic/v1/events",
-    (route) =>
-      route.fulfill({
-        json: {
-          type: "FeatureCollection",
-          features: [{ type: "Feature", geometry, properties: { id, ...brief } }],
-        },
-      }),
+  await page.route(/\/api\/traffic\/v1\/events(\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        type: "FeatureCollection",
+        features: [{ type: "Feature", geometry, properties: { id, ...brief } }],
+      },
+    }),
   );
-  await page.route(
-    (url) => url.pathname === `/api/traffic/v1/events/${encodeURIComponent(id)}`,
-    (route) =>
-      route.fulfill({
-        json: { type: "Feature", id, geometry, properties: { id, ...brief, ...details } },
-      }),
+  await page.route(new RegExp(`/api/traffic/v1/events/${encodeURIComponent(id)}$`), (route) =>
+    route.fulfill({
+      json: { type: "Feature", id, geometry, properties: { id, ...brief, ...details } },
+    }),
   );
 }
 
-test("on a phone, popups stay on the screen and above the map buttons", async ({
+test("on a phone, popups stay on the screen and above the map buttons", { tag: "@phone" }, async ({
   page,
-  isMobile,
 }) => {
-  test.skip(!isMobile, "mobile layout only");
   // a narrow phone: a popup of 320 px is wider than half of it, MapLibre alone put it past an edge
   await page.setViewportSize({ width: 360, height: 740 });
   await mockTrafficEvent(page, {
@@ -403,13 +397,10 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
   });
   // each report waits until the test has looked at the popup that says "Loading"
   const held: (() => void)[] = [];
-  await page.route(
-    (url) => url.pathname === "/api/traffic/v1/events/autobahn%3Ae2e-long",
-    async (route) => {
-      await new Promise<void>((release) => held.push(release));
-      await route.fallback();
-    },
-  );
+  await page.route(/\/api\/traffic\/v1\/events\/autobahn%3Ae2e-long(\?|$)/, async (route) => {
+    await new Promise<void>((release) => held.push(release));
+    await route.fallback();
+  });
   await page.goto("/#map=11/50.94/6.96");
   await mapReady(page);
   await drawn(page, "owm-events-icon");
@@ -489,11 +480,9 @@ test("on a phone, popups stay on the screen and above the map buttons", async ({
   }
 });
 
-test("on a phone, a long press on the map opens its menu, and lifting the finger keeps it", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "touch only");
+test("on a phone, a long press on the map opens its menu, and lifting the finger keeps it", {
+  tag: "@phone",
+}, async ({ page }) => {
   await page.goto("/#map=17/50.9413/6.9583");
   // MapKeyboard sets this role once the map's interaction handlers are attached.
   const box = await page.getByRole("application", { name: "Map" }).boundingBox();
@@ -508,11 +497,9 @@ test("on a phone, a long press on the map opens its menu, and lifting the finger
   await expect(page.locator(".place-details")).toBeVisible();
 });
 
-test("phones start with the attribution collapsed, the (i) button opens it", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "mobile layout only");
+test("phones start with the attribution collapsed, the (i) button opens it", {
+  tag: "@phone",
+}, async ({ page }) => {
   // the relief credits too: the opened attribution runs over several lines
   await page.addInitScript(() =>
     localStorage.setItem("owm:map-layers", JSON.stringify({ terrain: true })),

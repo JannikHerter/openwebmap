@@ -8,6 +8,16 @@ import org.junit.Test
 /** Port of apps/web/src/lib/region.test.ts (`countryAt`). */
 class RegionTest {
     @Test
+    fun `recognizes generated outlines with holes`() {
+        fun square(a: Double, b: Double, precision: Int) =
+            precision to encodePolyline(listOf(LngLat(a, a), LngLat(b, a), LngLat(b, b), LngLat(a, b)), precision)
+        val area = CountryArea("fr", BBox(-3.0, -3.0, 3.0, 3.0), listOf(square(-3.0, 3.0, 3), square(-1.0, 1.0, 5)))
+        assertTrue(area.contains(LngLat(-2.0, 0.0)))
+        assertFalse(area.contains(LngLat(0.0, 0.0)))
+        assertFalse(area.contains(LngLat(4.0, 4.0)))
+    }
+
+    @Test
     fun `the ray can cross the closing edge with either winding`() {
         val ring = listOf(LngLat(0.0, 0.0), LngLat(0.0, 2.0), LngLat(2.0, 1.0))
         val point = LngLat(0.5, 0.5)

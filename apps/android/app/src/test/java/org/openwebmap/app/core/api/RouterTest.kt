@@ -30,6 +30,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.ROAD_ROUTE_LIMIT_M
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
@@ -2133,7 +2134,9 @@ class RouterTest {
     fun `the limit of each vehicle (valhalla-limits_sh)`() {
         assertEquals(300_000.0, routeLimitM(TravelMode.WALK, RouteOptions()), 0.0)
         assertEquals(300_000.0, routeLimitM(TravelMode.BIKE, RouteOptions()), 0.0)
-        assertEquals(1_500_000.0, routeLimitM(TravelMode.CAR, RouteOptions()), 0.0)
+        for (vehicle in listOf(Vehicle.CAR, Vehicle.TRUCK, Vehicle.MOTORCYCLE)) {
+            assertEquals(ROAD_ROUTE_LIMIT_M, routeLimitM(TravelMode.CAR, RouteOptions(vehicle = vehicle)), 0.0)
+        }
         assertEquals(300_000.0, routeLimitM(TravelMode.CAR, RouteOptions(vehicle = Vehicle.SCOOTER)), 0.0)
     }
 

@@ -52,8 +52,9 @@ beforeEach(async () => {
       },
     },
   });
+  // the first one compiles the module: over 10 s on a busy machine
   savedMap = await import("./savedMap.ts");
-});
+}, 60_000);
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();

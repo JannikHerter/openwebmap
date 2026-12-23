@@ -117,6 +117,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.Snap
+import org.openwebmap.app.core.geo.expandedRegion
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
 import org.openwebmap.app.core.model.EventGeometry
@@ -367,7 +368,8 @@ class MapController(private val context: Context, val map: MapLibreMap, private 
             isCompassEnabled = false
             isTiltGesturesEnabled = true
         }
-        map.setMinZoomPreference(3.0)
+        // At zoom 3 a 30° trip already spans 341 dp, before the sheet and controls.
+        map.setMinZoomPreference(if (expandedRegion) 1.0 else 3.0)
         map.setMaxZoomPreference(19.5)
         map.addOnCameraIdleListener {
             syncBackdrop()

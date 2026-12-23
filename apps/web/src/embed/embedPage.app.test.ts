@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { LABELS_START_LAYER } from "../map/style.ts";

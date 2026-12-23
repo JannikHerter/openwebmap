@@ -8,9 +8,11 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Vehicle
+import java.time.LocalDate
 
 /*
  * Low-emission zones on a car's route ("This route passes through Umweltzone Köln — green sticker
@@ -29,9 +31,14 @@ data class LezZone(
     val validFrom: String? = null,
     val validTo: String? = null,
     val url: String? = null,
+    /** What passenger cars need to enter without a permit, where the source has rules. */
+    val car: LezCarRules? = null,
     /** Polygons, each a list of rings (the first the outline, the others holes). */
     val polygons: List<List<List<LngLat>>> = emptyList(),
 )
+
+/** The lowest Euro class per fuel, and the day the zone was last edited in OpenStreetMap. */
+data class LezCarRules(val diesel: Int, val petrol: Int, val edited: LocalDate)
 
 /** Whether a zone is in force on a day (YYYY-MM-DD). */
 fun lezActive(z: LezZone, day: String): Boolean =
@@ -109,6 +116,13 @@ private fun ring(e: JsonElement): List<LngLat> =
         if (x != null && y != null) LngLat(x, y) else null
     }
 
+private fun carRules(o: JsonObject): LezCarRules? {
+    val diesel = (o["diesel"] as? JsonPrimitive)?.intOrNull ?: return null
+    val petrol = (o["petrol"] as? JsonPrimitive)?.intOrNull ?: return null
+    val edited = runCatching { LocalDate.parse(o["edited"].str()) }.getOrNull() ?: return null
+    return LezCarRules(diesel, petrol, edited)
+}
+
 /** The zones of /tiles/lez.geojson; empty for anything else. */
 fun parseLez(text: String): List<LezZone> = runCatching {
     val root = Json.parseToJsonElement(text) as JsonObject
@@ -130,6 +144,7 @@ fun parseLez(text: String): List<LezZone> = runCatching {
             validFrom = p["validFrom"].str(),
             validTo = p["validTo"].str(),
             url = p["url"].str()?.takeIf { it.startsWith("https://") },
+            car = (p["car"] as? JsonObject)?.let(::carRules),
             polygons = polygons,
         )
     }

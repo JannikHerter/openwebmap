@@ -2,7 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { useAppState, useDispatch } from "../state.tsx";
-import { mapPadding, useSheetHeight } from "../ui/layout.ts";
+import { fitPadding, mapPadding, useSheetHeight } from "../ui/layout.ts";
 import { gl } from "./gl.ts";
 import { routePin } from "./MapInteractions.tsx";
 import { prepareView, useMap } from "./MapView.tsx";
@@ -13,6 +13,9 @@ function markerElement(className: string, label?: string): HTMLElement {
   if (label) el.textContent = label;
   return el;
 }
+
+/** On the events of the camera moves made here, to the pin. Every other move leads elsewhere. */
+const TO_PIN = { toPin: true };
 
 /** Selected place and route waypoints. Waypoints can be dragged. */
 export function Markers() {
@@ -63,12 +66,15 @@ export function Markers() {
       if (addPlaceFlown.current !== addPlace.form) {
         addPlaceFlown.current = addPlace.form;
         if (addPlace.placed && (!map.getBounds().contains(addPlace.lngLat) || map.getZoom() < 17))
-          map.flyTo({
-            center: addPlace.lngLat,
-            zoom: Math.max(map.getZoom(), 17),
-            padding: mapPadding(40),
-            duration: 800,
-          });
+          map.flyTo(
+            {
+              center: addPlace.lngLat,
+              zoom: Math.max(map.getZoom(), 17),
+              padding: mapPadding(40),
+              duration: 800,
+            },
+            TO_PIN,
+          );
       }
       return;
     }
@@ -92,41 +98,55 @@ export function Markers() {
     if (lastFlown.current !== place.id) {
       const duration = lastFlown.current === undefined && linked === place.id ? 0 : 800;
       lastFlown.current = place.id;
-      const padding = mapPadding(40);
       if (place.bbox && place.bbox[2] - place.bbox[0] > 0.01) {
         map.fitBounds(
           [
             [place.bbox[0], place.bbox[1]],
             [place.bbox[2], place.bbox[3]],
           ],
-          { padding, duration, maxZoom: 15 },
+          { ...fitPadding(map), duration, maxZoom: 15 },
+          TO_PIN,
         );
       } else if (!map.getBounds().contains(place.lngLat) || map.getZoom() < 14) {
         const zoom = Math.max(map.getZoom(), 16);
         prepareView(place.lngLat, zoom);
-        map.flyTo({
-          center: place.lngLat,
-          zoom,
-          padding,
-          duration,
-        });
+        map.flyTo({ center: place.lngLat, zoom, padding: mapPadding(40), duration }, TO_PIN);
       }
     }
   }, [map, view, place, pendingLabel, anchor, linked, addPlace, dispatch]);
 
   // On phones the sheet grows to its height after the camera moved: if it now covers the
   // place's pin (or the pin of "Add a missing place"), bring the pin back into the part of
-  // the map that is still visible.
+  // the map that is still visible. Not when the camera was sent elsewhere since the sheet
+  // changed, or is on its way there: the user dragged or zoomed the map, asked for a floor
+  // plan or for their own position.
   const shownPlace = useRef<{ view: string; lngLat?: LngLat }>({ view });
   const pinned = view === "addPlace" ? addPlace?.lngLat : place?.lngLat;
   shownPlace.current = { view, ...(pinned ? { lngLat: pinned } : {}) };
+  const sentElsewhere = useRef(false);
+  useEffect(() => {
+    if (!map) return;
+    let following = false;
+    const onMoveStart = (e: { type: string; toPin?: boolean; geolocateSource?: boolean }) => {
+      // a new size of the map fires this too, without a move
+      if (!map.isMoving()) return;
+      // "Center on my location" is asked for once: the positions after it only follow
+      if (!(e.geolocateSource && following)) sentElsewhere.current = !e.toPin;
+      // (as MapLibre's control does: a move that zooms, like a flight, doesn't end that)
+      following = !!e.geolocateSource || (following && map.isZooming());
+    };
+    map.on("movestart", onMoveStart);
+    return () => {
+      map.off("movestart", onMoveStart);
+    };
+  }, [map]);
   const recentreTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const onSheetChange = useCallback(
+  const showPin = useCallback(
     function afterResize() {
       clearTimeout(recentreTimer.current);
       recentreTimer.current = setTimeout(() => {
         const { view: v, lngLat } = shownPlace.current;
-        if (!map || (v !== "place" && v !== "addPlace") || !lngLat) return;
+        if (!map || (v !== "place" && v !== "addPlace") || !lngLat || sentElsewhere.current) return;
         // Changing the padding with easeTo interrupts a flight to the selected place.
         // Let the zoom finish before checking whether the pin needs to move.
         if (map.isMoving()) {
@@ -138,18 +158,22 @@ export function Markers() {
         const { clientWidth: w, clientHeight: h } = map.getContainer();
         const { top = 0, bottom = 0, left = 0, right = 0 } = padding;
         const hidden = y > h - bottom || y < top || x < left || x > w - right;
-        if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 });
+        if (hidden) map.easeTo({ center: lngLat, padding, duration: 300 }, TO_PIN);
       }, 150);
     },
     [map],
   );
+  const onSheetChange = useCallback(() => {
+    if (!map?.isMoving()) sentElsewhere.current = false;
+    showPin();
+  }, [map, showPin]);
   useSheetHeight(onSheetChange);
   useEffect(
     () => () => {
       clearTimeout(recentreTimer.current);
-      map?.off("moveend", onSheetChange);
+      map?.off("moveend", showPin);
     },
-    [map, onSheetChange],
+    [map, showPin],
   );
 
   if (view !== "directions" && view !== "navigating") return null;

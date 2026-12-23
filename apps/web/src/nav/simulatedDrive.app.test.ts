@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { EventsResponse, FlowShapesResponse, FlowSpeedsResponse } from "@openwebmap/shared";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";

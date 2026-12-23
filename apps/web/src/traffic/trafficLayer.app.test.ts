@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type {
   EventsResponse,
   FlowShapesResponse,

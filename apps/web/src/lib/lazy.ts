@@ -37,6 +37,34 @@ function reloadForChunk() {
 }
 
 /**
+ * Vite asks for a view's stylesheet once per page: after a failure (the connection dropped
+ * during a preload) its next attempt loads the view without it. So ask for those again here.
+ */
+const failedStyles = new Set<HTMLLinkElement>();
+let retrying: Promise<unknown> = Promise.resolve();
+if (typeof window !== "undefined") {
+  const onError = ({ target }: Event) => {
+    if (target instanceof HTMLLinkElement && target.rel === "stylesheet") failedStyles.add(target);
+  };
+  // a file's error doesn't bubble up to the window, it can only be captured there
+  window.addEventListener("error", onError, true);
+}
+function retryStyles(): Promise<unknown> {
+  const retries = [...failedStyles].map(
+    (link) =>
+      new Promise((settled) => {
+        const again = link.cloneNode() as HTMLLinkElement;
+        again.onload = settled;
+        again.onerror = settled;
+        link.replaceWith(again);
+      }),
+  );
+  failedStyles.clear();
+  retrying = Promise.all([retrying, ...retries]);
+  return retrying;
+}
+
+/**
  * Load a view on first use and render it as soon as its module arrives. These views all
  * have an empty fallback. React 19's Suspense can hold that empty panel for 300 ms even
  * with the module already in the browser cache.
@@ -49,7 +77,8 @@ export function lazyNamed<M extends Record<K, AnyComponent>, K extends keyof M &
   let loaded: M[K] | undefined;
   let loading: Promise<M[K]> | undefined;
   const prepare = (): Promise<M[K]> => {
-    loading ??= load()
+    loading ??= retryStyles()
+      .then(load)
       .then((module) => {
         loaded = module[name];
         return loaded;

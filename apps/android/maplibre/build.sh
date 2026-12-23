@@ -18,8 +18,8 @@
 set -euo pipefail
 
 # MapLibre Native's release and its commit (a tag can be moved)
-upstream=13.8.0
-commit=d2a1ce968cb73340cf29426fe101f6f9363fe25d
+upstream=13.8.1
+commit=0e98316e4da449236147ed563e61593661fe83f7
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"

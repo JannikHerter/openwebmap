@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { expect, test } from "vitest";
 import { button, click, openApp } from "../test/app.tsx";
 import { BUILDINGS_3D_LAYER } from "./style.ts";
