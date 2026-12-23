@@ -14,6 +14,9 @@ box=owm@62.83.174.116                                         # ~/openwebmap, as
 
 ## 1. The rollout for today's seven countries
 
+From wave 1's code on (France, Monaco, Denmark, Czechia, Slovenia), `monthly-update.sh` builds all twelve: then take the command of
+[section 2, step 5](#2-adding-the-next-country) for step 3, and the tables' "seven countries" and sizes no longer hold.
+
 | Step | Where | Takes | Brings into service |
 |---|---|---|---|
 | [0 Keep a way back](#step-0-keep-a-way-back) | server | 1 min | |
@@ -307,7 +310,8 @@ days. Usable feeds and the size of their `stop_times.txt` (whole files, before t
 - **France is a group of its own:** 285 city networks for the size of one national feed. Each is one more download that can fail in the morning.
 - **Nothing usable yet**, because of the licence or an account: AT, BE, DK, MC, SI and others (`off` in `scripts/data/transit-feeds.jsonl`).
 - **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
-  in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`). The next daily import takes them.
+  in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`). Deploy it before the next daily import: until then the server refuses the whole upload if a new
+  feed has realtime data, and keeps yesterday's timetable.
 - **Go back:** take the codes out again and run the import.
 
 ## 3. What fits on the server

@@ -53,7 +53,6 @@ class OfflineRegionsTest {
         assertEquals("Slowenien", offlineRegionName("slovenija", "de"))
         assertEquals("Köln", koeln.displayName("fr"))
         // a country this app knows no id of: the server says which it is
-        assertEquals("Danemark", koeln.copy(id = "danmark", country = "dk").displayName("fr"))
         assertEquals("Italien & San Marino", koeln.copy(id = "italia", country = "it,sm").displayName("de"))
         assertEquals("koeln", offlineRegionName("koeln", "de"))
     }

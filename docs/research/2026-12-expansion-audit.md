@@ -469,6 +469,8 @@ For country XX (examples: Austria, Switzerland). Data scripts run in the main ch
 17. Address register (optional): parser in `apps/geocoder/addresses/registers.ts` + test +
     fixture, a line in `download-addresses.sh` `SOURCES`, docs/data-sources/addresses.md,
     the legal notice (6 languages) and Android `aboutAddresses` (4).
+    Church names (`scripts/data/build-worship-names.sh`): one Wikidata query per country, with its
+    languages. FR, MC, DK, CZ and SI have none yet.
 18. Eval: `apps/geocoder/eval/gen.ts` (`FILES`, `MAIN_LANG`/`langAt`, `CITIES`) and
     `eval/common.ts` `COUNTRIES`; regenerate the query set, run it against Photon.
 

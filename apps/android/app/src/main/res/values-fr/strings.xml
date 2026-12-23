@@ -22,6 +22,7 @@
         <item>Pays-Bas – NDW</item>
         <item>Luxembourg – CITA</item>
         <item>Flandre – Verkeerscentrum, Meten-in-Vlaanderen et GIPOD</item>
+        <item>France – Bison Futé, Bordeaux Métropole et Rennes Métropole</item>
     </string-array>
     <string name="aboutAddressesTitle">Numéros de maison dans la recherche</string>
     <string name="aboutAddressesIntro">Lorsque des numéros de maison manquent dans OpenStreetMap, OpenWebMap convertit les données des registres officiels d’adresses et ajoute les numéros manquants à l’index de recherche.</string>
