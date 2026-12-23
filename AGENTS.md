@@ -168,6 +168,9 @@ then every thread pays for reruns and a fix of its own.
   service of ours that no other e2e test asks. Add it to a journey that opens that view already
   if there is one, and tag it `@desktop` unless the phone's layout is the point
   (docs/development.md#web-tests).
+- The web's test files share worker processes, each with a fresh page, modules, React and globals
+  (`apps/web/scripts/vitest-setup.ts`). An app test starts with `// @vitest-environment page`. If one
+  fails only in a full run, compare with `--isolate` (docs/development.md#web-tests).
 - No wall-clock limits (`expect(ms).toBeLessThan(…)`) in unit or e2e tests. To guard against
   slow code, count the work instead: property reads, requests, candidates looked at
   (`apps/web/src/map/basemap/basemap.test.ts`, `apps/transit/test/gbfs-store.test.ts`).

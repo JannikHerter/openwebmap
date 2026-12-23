@@ -42,6 +42,8 @@ class Evented {
 
 const EMPTY = { type: "FeatureCollection", features: [] };
 
+const ALLOWED = Symbol.for("owm.allowedLayers");
+
 /** Throws on what MapLibre's style spec doesn't allow: a typo in a layer draws nothing. */
 function check(style: Any) {
   const key = JSON.stringify(style, exact);
@@ -55,8 +57,10 @@ function check(style: Any) {
   if (error) throw new Error(`not in MapLibre's style spec: ${error.message}`);
   allowed.add(key);
 }
-/** What passed the check in this file: the app sets the same few layers in every test. */
-const allowed = new Set<string>();
+/** What passed the check in this worker: the app sets the same few layers in every test. */
+const worker = globalThis as { [ALLOWED]?: Set<string> };
+worker[ALLOWED] ??= new Set();
+const allowed = worker[ALLOWED];
 /** Keeps apart what JSON alone writes the same: no value, undefined, a function; NaN, null. */
 const exact = (_: string, value: unknown) =>
   ["undefined", "function"].includes(typeof value) ||

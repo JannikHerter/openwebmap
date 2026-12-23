@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { LezFeature, LezProperties } from "@openwebmap/shared";
 import { expect, test } from "vitest";
 import { change, click, openApp, screen, waitFor, within } from "../test/app.tsx";

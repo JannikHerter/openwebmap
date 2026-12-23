@@ -1,11 +1,12 @@
 import { setFlagsFromString } from "node:v8";
-import { act, cleanup, configure, render, screen, waitFor } from "@testing-library/react";
+import * as testing from "@testing-library/react";
+import { cleanup, configure, render, screen, waitFor } from "@testing-library/react";
 import * as React from "react";
 import { StrictMode } from "react";
-import { afterAll, expect, onTestFinished, vi } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 import { FakeMap, fakeMapLibre } from "./fakeMap.ts";
 
-export { act, screen, waitFor, within } from "@testing-library/react";
+export { screen, waitFor, within } from "@testing-library/react";
 export type { FakeFeature } from "./fakeMap.ts";
 
 /**
@@ -16,7 +17,7 @@ export type { FakeFeature } from "./fakeMap.ts";
  * nothing goes to a network), and layout: CSS isn't loaded, every element is 300 × 40 px at
  * the top left, nothing covers anything. Whatever is about those belongs in e2e/ (docs/development.md#web-tests).
  *
- * A test file starts with `// @vitest-environment happy-dom` and is named `*.app.test.ts`.
+ * A test file starts with `// @vitest-environment page` and is named `*.app.test.ts`.
  */
 
 /**
@@ -30,10 +31,9 @@ configure({
 });
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
-// A worker runs one file, for a few seconds: V8's slowest and best compiler (Turbofan) costs
-// more here than its code saves (−8 % instructions). Not for files that calculate for long
-// (basemap.test.ts needs a third more without it): the flag is the whole process's, so with
-// `--no-isolate` it would stay on for the files after this one.
+// V8's slowest and best compiler (Turbofan) costs more here than its code saves (8 % more
+// instructions). Not for files that calculate for long (basemap.test.ts needs a third more
+// without it): the flag is the whole process's, and these workers run only app tests.
 setFlagsFromString("--no-turbofan");
 
 /**
@@ -48,22 +48,20 @@ if (internals?.recentlyCreatedOwnerStacks === undefined)
 Object.defineProperty(internals, "recentlyCreatedOwnerStacks", {
   get: () => Number.POSITIVE_INFINITY,
   set() {},
-  configurable: true, // with `--no-isolate` a worker loads this file for each test file
+  configurable: true,
 });
 
-/**
- * Timers a view leaves behind ("Copied" goes after 2 s, also in a dialog closed by then) are
- * harmless in a browser. Here the window goes after a file's last test, and on a busy machine
- * the worker lives long enough for one to fire without it: an error that fails the whole run.
- */
-const start = globalThis.setTimeout;
-const timers: ReturnType<typeof start>[] = [];
-globalThis.setTimeout = Object.assign((...args: Parameters<typeof start>) => {
-  const timer = start(...args);
-  timers.push(timer);
-  return timer;
-}, start) as typeof start;
-afterAll(() => timers.forEach(clearTimeout));
+/** This file's page. A test that timed out goes on, and must not do so on the next file's. */
+const page = document;
+function stillOpen() {
+  if (document !== page) throw new Error("the tests of this page are over");
+}
+
+/** React's, for the page of this test. */
+export const act = ((...args: Parameters<typeof testing.act>) => {
+  stillOpen();
+  return testing.act(...args);
+}) as typeof testing.act;
 
 /** An answer to a request: a Response, or a value sent as JSON. */
 type Answer = Response | object;
@@ -101,6 +99,7 @@ let closeApp: (() => void) | undefined;
 export async function openApp(url = "/", options: AppOptions = {}) {
   const { stored = {}, routes = {}, mobile = false, position = [13.405, 52.52] } = options;
   const { now, keepStorage } = options;
+  stillOpen();
   // a new page: modules read the URL and the storage once, when they load
   vi.resetModules();
   vi.doMock("maplibre-gl", () => fakeMapLibre);

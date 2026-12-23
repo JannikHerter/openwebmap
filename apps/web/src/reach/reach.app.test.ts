@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { expect, test } from "vitest";
 import { box, button, click, openApp, screen, waitFor } from "../test/app.tsx";
 import { askedRouter, straightRoutes } from "../test/router.ts";

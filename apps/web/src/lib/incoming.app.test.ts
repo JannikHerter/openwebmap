@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { cleanup } from "@testing-library/react";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { act, box, button, click, openApp, option, waitFor, within } from "../test/app.tsx";

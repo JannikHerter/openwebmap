@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
 import { type AppOptions, click, openApp, screen, waitFor, within } from "../test/app.tsx";

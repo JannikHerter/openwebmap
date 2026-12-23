@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { RadarFramesResponse } from "@openwebmap/shared";
 import { expect, test } from "vitest";
 import { act, button, click, fill, openApp, screen, tick, waitFor } from "../test/app.tsx";
