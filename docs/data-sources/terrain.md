@@ -9,18 +9,19 @@
 | Encoding | Terrarium RGB, 512 px WebP tiles |
 | Refresh | Mapterhorn releases every few months; the extract is kept for 90 days (`FORCE=1` refreshes) |
 
-## Size vs. zoom (bbox 2.5,47.2,15.1,55.1)
+## Size vs. zoom (bbox 2.5,45.8,17.2,55.1)
 
 | max zoom | size | ground resolution at 51° N |
 |---|---|---|
-| 10 | 134 MB | ~48 m/px |
-| 11 | 380 MB | ~24 m/px |
-| **12 (default)** | **1.5 GB** | **~12 m/px** |
+| 10 | 210 MB | ~48 m/px |
+| 11 | 606 MB | ~24 m/px |
+| **12 (default)** | **1.9 GB** (2.4 GB as Mapterhorn has it) | **~12 m/px** |
 
 `planet.pmtiles` stops at z12; Mapterhorn's z13–17 archives (1 m DGM, AHN) would add tens of
 GB for the region. For hillshade, contour lines and 3D relief at street zoom, z12 is enough
-(MapLibre overzooms). `TERRAIN_MAXZOOM=11` gives a 380 MB file for small deployments.
-The download took ~19 min (Mapterhorn's server gave ~1.5 MB/s).
+(MapLibre overzooms). `TERRAIN_MAXZOOM=11` gives a 606 MB file for small deployments.
+The download took ~19 min from home for 1.5 GB (Mapterhorn's server gave ~1.5 MB/s), and 12 s for
+2.4 GB from a GitHub runner.
 
 ## Coarser height steps
 

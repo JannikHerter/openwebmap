@@ -13,8 +13,8 @@
 #                                 (remote-build.sh on the serve host: data/tiles/.next)
 #   EXTRACT_RESERVE_GB=5 ...      check the extract's size first, keep 5 GB free (regions.sh)
 #
-# Size for DE + NL + BE + LU (bbox in regions.sh):
-#   z10 ~135 MB · z11 ~380 MB · z12 ~1.2 GB (default; ~1.5 GB as Mapterhorn has it)
+# Size for the region (bbox in regions.sh):
+#   z10 ~210 MB · z11 ~610 MB · z12 ~1.9 GB (default; ~2.4 GB as Mapterhorn has it)
 # z12 with 512 px tiles is ~12 m per pixel at 51° N — as sharp as hillshade/contours need
 # at street zoom (MapLibre overzooms beyond). Mapterhorn's z13–17 archives (1 m DGM, AHN)
 # would add tens of GB for little visible gain. Licences: docs/data-sources/terrain.md.

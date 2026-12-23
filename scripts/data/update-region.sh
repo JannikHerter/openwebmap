@@ -9,7 +9,7 @@
 #          import and our own tiles wait for it (it runs while routing builds)
 #        - names for the churches OSM has none for (~2 min, build-worship-names.sh): the search
 #          import and our own tiles wait for it
-#        - terrain extract (Mapterhorn)  (network, ~1.5 GB, kept for 90 days)
+#        - terrain extract (Mapterhorn)  (network, ~2.4 GB, kept for 90 days)
 #        - search index import          (download-addresses.sh, then import-geocoder.sh:
 #                                        ~25 min, ≤ 6 GB; or Photon's
 #                                        import-photon.sh: ~55 min, ~8 GB heap + OpenSearch)

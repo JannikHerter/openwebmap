@@ -15,7 +15,7 @@ re-architecting.
 | Places service | Node process (media, imagery, radar, EV, air, live relay) | ~0.5–0.7 GB RAM ([heap cap 432 MB](#places-memory)), up to 4 GB imagery cache + image cache on disk | one (in-memory live shares) |
 | Public transport | MOTIS 2 (timetables, no street graph) | 2 GB limit with realtime (1.5 GB works, departures a little slower: [transit.md](data-sources/transit.md#opentransportdataswiss-ch)); 2.4 GB disk | more replicas |
 | Transit service | Node process (walks and shared vehicles for MOTIS' plans, via Valhalla; ADR 0012) | ~0.2 GB, up to ~0.45 GB (heap cap 256 MB, `TRANSIT_HEAP_MB`) | more replicas |
-| Terrain | one static file (~1.5 GB PMTiles) | storage only | CDN |
+| Terrain | one static file (~1.9 GB PMTiles) | storage only | CDN |
 | Gateway | Caddy | tiny | — |
 
 Sizing for DE + NL + BE + LU (measurements in `research/2026-11-cost-reduction.md`): the
@@ -1135,7 +1135,7 @@ the address registers (~2.5 GB): **~90–120 GB peak**.
 
 #### The tiles phase
 
-The basemap (~9.4 GB), the world overview (~0.6 GB) and the terrain (~1.5 GB) are not built,
+The basemap (~9.4 GB), the world overview (~0.6 GB) and the terrain (~1.9 GB) are not built,
 only cut out of Protomaps' and Mapterhorn's planet files (`pmtiles extract`); only the road
 shields' tiles (~190 MB) are built from the new basemap there (`build-shields.sh`,
 [map-style.md](map-style.md#road-shields)), as they sit on its road pieces. With

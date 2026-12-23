@@ -618,7 +618,7 @@ time, the country names — is small), but that is a design bound, not a measure
 - **Satellite**: open orthophotos of the national/state mapping agencies, fetched and cached
   by the places service (`/v1/imagery/{z}/{x}/{y}`, ADR 0008, `data-sources/imagery.md`).
   The web app draws them under translucent roads and light labels (hybrid style).
-- **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.5 GB):
+- **Terrain**: a Mapterhorn PMTiles extract (`data/tiles/terrain.pmtiles`, z0–12, 1.9 GB):
   hillshade, 3D relief while tilted, and contour lines computed in the browser
   (maplibre-contour, lazy-loaded). See `data-sources/terrain.md`. The places service reads
   ground heights from it too (the weather card's station), so the serve host keeps no
