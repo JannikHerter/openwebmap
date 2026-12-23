@@ -97,8 +97,8 @@ scripts/data/monthly-update.sh $box
 ```
 
 It takes longer than last month: the PC compiles Valhalla twice (once for the graph build of #723,
-once for the lower bounds of #730, ~10 min each and only the first time), the lower bounds take about an hour, and 5.4 GB
-more have to be uploaded (uncompressed: 18 min at 40 Mbit/s).
+once for the lower bounds of #730, ~10 min each and only the first time), the lower bounds take about an hour, and 5.8 GB
+more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
 
 | What changed | It worked when (on the server) |
 |---|---|
@@ -232,8 +232,10 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
      `TRANSIT_COUNTRIES: "de nl be lu at ch li"` as an environment variable of the import in
      `.github/workflows/transit-import.yml`.
    - *Traffic:* its feeds start with the next deploy.
-   - *Search:* a name alone can now find a namesake there. With all 53 countries of Europe the first result was right for 74.0 %
-     instead of 74.8 % of 13,978 queries (#745), addresses stayed as they were. For one more country this wasn't measured.
+   - *Fuel prices:* those of France, Italy and Portugal start with the country, without a deploy (#747).
+   - *Search:* a name alone can now find a namesake there. #748 keeps the own country's places in front: with all 53 countries of
+     Europe the first result was right for 75.2 % of 13,978 queries, today 74.8 %. Short beginnings of a name got slightly worse.
+     For one more country this wasn't measured.
 3. **Change the code**, on a branch:
    - `scripts/data/regions.sh`: add `fr` and `mc` to `SERVED`, one per line.
    - `node scripts/data/region-clients.ts` and `node scripts/data/transit-credits.ts`.
@@ -272,7 +274,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 | | Today, before | Seven, after | About 20 | All of Europe | Source |
 |---|---|---|---|---|---|
 | Basemap | 12.6 m | 10.5 e | 23.8 e | 36.7 m | #724: Europe 43.5 → 36.7. Others: −16 to −17 % |
-| World overview, shields, our layers | 1.9 m | 1.9 e | 3.5 e | 6 e | layers grow with the OSM data |
+| World overview, shields, our layers | 1.9 m | 1.9 e | 3.5 e | 6 e | the layers alone: Europe 3.8 m (#732) |
 | Terrain | 2.4 m | 1.9 m | 5.7 e | 14.2 m | #725: Europe 18.0 → 14.2. About 20: −21 % of 7.2 (trial) |
 | Search index | 4.1 m | 4.3 e | 8 e | 17 e | without registers and new languages: 3.4 m, 7.4 m, 15.1 m (#745); Overture's registers of all eleven countries: +1.2 m (#735) |
 | Routing graph, packed, with `traffic.tar` | 9.2 m (plain) | 3.8 m | 9 e | 16 e | #717: 43 % of 19 (trial) and ~35 e |
@@ -307,7 +309,7 @@ openwebmap.org: 337 GB of disk, of which 323 GB can be used, 16 GB of memory wit
 - **All of Europe fits only with `region-update.sh`,** which takes one part after the other. `monthly-update.sh` stages index, terrain
   and layers as well, and copies the plain graph over: ~330 GB, too much.
 - **The daily timetable** needs ~47 GB more for a few minutes, for Europe: the upload and its checked copy (21 m each) and the image. By itself that is
-  ~220 GB. In the same minutes as the update's peak it would be ~295 of 323: it fits, but don't start an update around 05:05 UTC.
+  ~220 GB. In the same minutes as the update's peak it would be ~295 of 323: it fits, but the `map` step shouldn't run around 05:05 UTC.
 - **More room, if it gets tight:** delete the offline regions before the update (−22 GB while it runs, for Europe), don't keep the
   search downloads (`SEARCH_KEEP_DUMPS=0`, −13.5), leave out the lower bounds (−12, and long routes are refused again).
 
@@ -325,7 +327,7 @@ without the file cache.
 | Transit, 768 MB | 0.24 m, 0.28 m | below Europe's | 0.53, peak 0.68 m | #727: 1,044 sharing systems, 40 realtime feeds |
 | Geocoder, 1.25 GB | 0.05 m, 0.10 m | below Europe's | 0.26 m, and 0.74 of the index in the file cache m | #745, on a runner: a key press takes 11 ms (median), the first typo after a start over a second |
 | Gateway, 128 MB | 0.05 m with full queues | same | same | #746: at most 400 requests wait for Valhalla, more get a 503 at once |
-| *Data update on the server* | search import 4.3 m | 4.3 e | 4.0 m | [the search phase](hosting.md#the-search-phase) |
+| *Data update on the server* | search import 4.3 m before, 1.7 m now (on a runner, without registers) | not measured | 2.3 m, 4.0 m with `GEOCODER_MEM_MB=6000` (on a runner) | #745, [the search phase](hosting.md#the-search-phase) |
 
 So **the timetables are the first thing that doesn't fit**, before the disk: with many countries' feeds MOTIS needs a higher limit
 (`MOTIS_MEMORY`), taken from Valhalla's (`VALHALLA_MEMORY`), and packed timetables need it more than plain ones.
@@ -338,7 +340,7 @@ Without new timetables (`TRANSIT_COUNTRIES`) this doesn't come up.
 | Routing graph | 12 GB of memory at most e | building in a 14 GB limit, not finished yet | #723 |
 | Search index | before: 68 min on the server m; now 10 min on a runner m, not measured on the server | 35 to 50 min on a runner m, 24 GB of disk | #745 |
 | Timetables | 4.5 GB, 1 min m | 15.6–17.1 GB with swap, 8.5–13 min m | #716 |
-| Basemap, slimmed | | 22 min on 4 cores m, 80 GB of disk while both are there e | #724 |
+| Basemap, slimmed while it downloads | 10 min on 4 cores m, 11.3 GB of disk m | 39 GB of disk e | #724, #752 |
 
 ## Not proven
 

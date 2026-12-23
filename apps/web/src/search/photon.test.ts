@@ -868,6 +868,13 @@ describe("search", () => {
       .filter((url) => !url.includes("/brand?"))
       .map((url) => new URL(url, "http://x").searchParams.get("lang"));
     expect(languages.sort()).toEqual(["default", "tr", "tr", "tr"]);
+    // the global one says only roughly where the map is: which country it shows
+    const global = asked.map((url) => new URL(url, "http://x").searchParams);
+    expect(
+      global
+        .filter((p) => p.get("limit") === "5")
+        .map((p) => [p.get("lon"), p.get("lat"), p.get("zoom")]),
+    ).toEqual([["6.9", "50.9", "4"]]);
   });
 
   it("keeps the text search's results when /brand fails or is late", async () => {

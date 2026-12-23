@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="ISO-8859-1" standalone="yes"?>
+<pdv_liste>
+  <pdv id="89100001" latitude="4818763" longitude="330400" cp="89100" pop="R">
+    <adresse>84 ROUTE DE MAILLOT</adresse>
+    <ville>SENS</ville>
+    <prix nom="Gazole" id="1" maj="2026-12-18 10:08:17" valeur="1.899"/>
+    <prix nom="E85" id="3" maj="2026-11-10 09:49:38" valeur="0.869"/>
+    <prix nom="E10" id="5" maj="2026-12-17 09:34:31" valeur="1.889"/>
+    <prix nom="SP98" id="6" maj="2026-12-17 09:34:31" valeur="1.949"/>
+  </pdv>
+  <pdv id="27340001" latitude="4930163.7" longitude="116555.4" cp="27340" pop="R">
+    <adresse>75 Avenue Forêt de Bord</adresse>
+    <ville>Les Damps</ville>
+    <prix nom="Gazole" id="1" maj="2026-12-16 01:00:00" valeur="1.849"/>
+    <prix nom="E85" id="3" maj="2026-10-07 01:00:00" valeur="0.909"/>
+    <prix nom="E10" id="5" maj="2026-12-16 01:00:00" valeur="1.859"/>
+    <prix nom="SP98" id="6" maj="2026-12-07 01:00:00" valeur="1.999"/>
+  </pdv>
+  <pdv id="69700002" latitude="4556000" longitude="481000" cp="69700" pop="R">
+    <adresse>1293 Route de Beaucaire (Ex.45 R.N. 86)</adresse>
+    <ville>LOIRE-SUR-RHôNE</ville>
+  </pdv>
+  <pdv id="62901001" latitude="5093612" longitude="180599" cp="62231" pop="R">
+    <adresse>1001 BOULEVARD DU KENT</adresse>
+    <ville>COQUELLES</ville>
+    <prix nom="Gazole" id="1" maj="2026-12-21 10:50:34" valeur="1.976"/>
+    <prix nom="SP95" id="2" maj="2026-12-21 10:50:34" valeur="1.921"/>
+    <prix nom="E85" id="3" maj="2026-12-21 10:50:34" valeur="0.795"/>
+    <prix nom="GPLc" id="4" maj="2026-12-07 08:47:25" valeur="1.034"/>
+    <prix nom="E10" id="5" maj="2026-12-21 10:50:34" valeur="1.888"/>
+    <prix nom="SP98" id="6" maj="2026-12-21 10:50:34" valeur="1.921"/>
+  </pdv>
+</pdv_liste>

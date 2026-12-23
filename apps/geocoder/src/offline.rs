@@ -505,7 +505,8 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
             }
             rec_buf.extend_from_slice(&plon.to_le_bytes());
             rec_buf.extend_from_slice(&plat.to_le_bytes());
-            rec_buf.extend_from_slice(&d.importance.to_le_bytes());
+            // (as the server's search counts it: a phone doesn't know the whole country)
+            rec_buf.extend_from_slice(&(e.importance(&d) as f32).to_le_bytes());
             rec_buf.extend_from_slice(&(kv_id as u16).to_le_bytes());
             rec_buf.push(d.kind);
             rec_buf.push(flags);

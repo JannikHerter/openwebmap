@@ -119,10 +119,12 @@ import org.openwebmap.app.core.api.ChargeLocation
 import org.openwebmap.app.core.api.ComplaintResult
 import org.openwebmap.app.core.api.FUEL_MAX_SOURCES
 import org.openwebmap.app.core.api.FuelMaxPrices
+import org.openwebmap.app.core.api.FuelSource
 import org.openwebmap.app.core.api.FuelStation
 import org.openwebmap.app.core.api.ParkSpot
 import org.openwebmap.app.core.api.MTSK_SOURCE
 import org.openwebmap.app.core.api.assignStations
+import org.openwebmap.app.core.api.isFeedStation
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.listFuelKind
 import org.openwebmap.app.core.api.maxPricesAt
@@ -655,8 +657,14 @@ enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
  */
 data class LiveCount(val free: Int, val total: Int?, val parking: Boolean, val source: String? = null)
 
-/** A gas station's price in the list: its own (MTS-K), or the country's maximum price (`max`). */
-data class FuelBadge(val kind: String, val price: Double, val max: Boolean, val source: String)
+/**
+ * A gas station's price in the list: its own (`station`'s, with its publisher `feed` unless it
+ * is MTS-K), or the country's maximum price (`max`).
+ */
+data class FuelBadge(
+    val kind: String, val price: Double, val max: Boolean, val source: String,
+    val station: FuelStation? = null, val feed: FuelSource? = null,
+)
 
 /**
  * A charging station's, car park's or gas station's live state on its card, asked for again
@@ -671,6 +679,8 @@ data class PlaceLive(
     /** How busy another place is, where its operator publishes counts. */
     val occupancy: VenueOccupancy? = null,
     val fuel: FuelStation? = null,
+    /** Who publishes `fuel`; none for MTS-K's. */
+    val fuelSource: FuelSource? = null,
     val fuelMax: FuelMaxPrices? = null,
 )
 
@@ -2467,12 +2477,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (fuel != null) {
-            // stations with prices (MTS-K) that the search index doesn't have
+            // stations with prices that the search index doesn't have
             val feed = fuel.await()
             val matched = assignStations(places.filter { fuelRow(it, categories) }, feed).values.map { it.id }.toSet()
             for (station in feed) {
                 if (station.id in matched || distanceM(center, station.at) > radiusKm * 1000) continue
-                added += placeFromStation(station)
+                added += placeFromStation(station, strings.language)
             }
         }
         val found = if (added.isEmpty()) places else (places + added).sortedBy { distanceM(center, it.lngLat) }
@@ -2560,15 +2570,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (res != null) {
             // feed stations added to the list carry their own id: theirs, and not an OSM one's
             val listed = stations.map { it.id }.toSet()
-            val byId = HashMap(assignStations(stations.filter { !it.id.startsWith("mtsk:") }, res.stations.filter { it.id !in listed }))
+            val byId = HashMap(assignStations(stations.filter { !isFeedStation(it.id) }, res.stations.filter { it.id !in listed }))
             for (s in res.stations) if (s.id in listed) byId[s.id] = s
             val caps = stations.associate { it.id to maxPricesAt(it, res.max) }
             val kind = listFuelKind(byId.values.map { it.prices } + caps.values.mapNotNull { it?.prices })
             if (kind != null) for (p in stations) {
-                val own = byId[p.id]?.prices?.get(kind)
+                val station = byId[p.id]
+                val own = station?.prices?.get(kind)
                 val cap = caps[p.id]?.prices?.get(kind)
                 when {
-                    own != null -> fuel[p.id] = FuelBadge(kind, own, max = false, source = MTSK_SOURCE)
+                    own != null -> {
+                        val feed = res.sources[station.source]
+                        fuel[p.id] = FuelBadge(kind, own, max = false, source = feed?.name ?: MTSK_SOURCE, station = station, feed = feed)
+                    }
                     cap != null -> fuel[p.id] = FuelBadge(kind, cap, max = true, source = caps[p.id]?.source?.let { FUEL_MAX_SOURCES[it] ?: it } ?: "")
                 }
             }
@@ -2637,8 +2651,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             isFuelStation(place) -> {
                 // no answer: the card keeps the prices it shows (and an open report its text)
                 val res = c.fuel.inBox(boxAround(place.lngLat, 200.0)) ?: return
+                val station = if (isFeedStation(place.id)) res.stations.firstOrNull { it.id == place.id } else assignStations(listOf(place), res.stations)[place.id]
                 PlaceLive(
-                    fuel = if (place.id.startsWith("mtsk:")) res.stations.firstOrNull { it.id == place.id } else assignStations(listOf(place), res.stations)[place.id],
+                    fuel = station,
+                    fuelSource = station?.let { res.sources[it.source] },
                     fuelMax = maxPricesAt(place, res.max),
                 )
             }

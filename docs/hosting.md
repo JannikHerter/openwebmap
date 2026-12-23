@@ -380,7 +380,7 @@ are staged, swapped and rolled back with the graph's folder.
 - For a graph that has none: `scripts/data/build-routing.sh bounds`, then Valhalla restarts.
   Not on a serving box, it needs the cores for a while: 18–23 min for France on 4 cores, about an
   hour for the seven countries on two busy ones, 4 GB of memory.
-- Disk and memory: 5.4 GB for the seven countries, about 20 GB for all of Europe _(estimate)_. A drive
+- Disk and memory: 5.8 GB for the seven countries (3.4 packed), about 20 GB for all of Europe _(estimate)_. A drive
   of 500 km reads 60 MB of them, a ride of 700 km 150 MB, and rides and drives all over the seven
   countries 0.6 GB per file. They are memory-mapped like the graph and count towards the
   container's limit only as page cache.
@@ -857,7 +857,7 @@ the box starts the run and downloads the result like anybody could.
 box: region-update.sh ──start──► GitHub: region-data.yml
                                    plan ─► extracts (a job per group of countries) ─► layer-data
                                             ├─► layer: places, routes, transit, boundaries, small ─► layers
-                                            ├─► routing                      (all from one day's OSM data)
+                                            ├─► region-osm ─► routing        (all from one day's OSM data)
                                             └─► search (with the job "places")
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘
@@ -926,7 +926,7 @@ those jobs can only read.
 | | Limit | What we use |
 |---|---|---|
 | [Release files](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) | "Each file included in a release must be under 2 GiB." "Up to 1000 release assets may be associated with a single release." "There is no limit on the total size of a release, nor bandwidth usage." | chunks of 1.9 GB |
-| [Jobs](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours of execution time." 20 jobs at once for the account, CI included | at most 3 at once (`max-parallel`); Belgium and Luxembourg: 64 job minutes, the longest job 19 min |
+| [Jobs](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours of execution time." 20 jobs at once for the account, CI included | at most 3 at once (`max-parallel`); Belgium and Luxembourg: 64 job minutes, the longest job 19 min. The layers of all of Europe: 4.5 job hours, the longest job 40 min, 5.5 GB of RAM at most (routing and search come on top) |
 | Runner | 4 vCPU, 16 GB of RAM; "Use of the standard GitHub-hosted runners is free and unlimited on public repositories." | the same |
 
 **A risk to decide on.** The
@@ -951,10 +951,10 @@ way back is `monthly-update.sh`, which needs nothing of this. To be sure, ask Gi
 support before a run for all of Europe.
 
 **Geofabrik refuses some runners.** A part of GitHub's x86 runners is on AWS (`Region: us-west-2`
-in the log's "Set up job"), and Geofabrik refuses every connection from there (6 of 6 jobs on
-2026-12-23, none on Azure). The jobs that only filter run on arm64 runners, which were all on
-Azure so far. The routing job needs an x86 one: refused, it ends within a minute and runs
-again on another.
+in the log's "Set up job"), and Geofabrik refuses every connection from there (9 of 9 jobs on
+2026-12-23, none on Azure). So everything that asks Geofabrik (`plan`, `extracts`,
+`region-osm`) runs on arm64 runners, which were all on Azure so far. If that changes, such a
+job ends within a minute, and `region-update.sh` starts it again, twice at most.
 
 ##### Disk during an update
 
@@ -965,7 +965,7 @@ generation under way.
 | Step | Downloaded before the swap | Seven countries | Europe _(estimate)_ |
 |---|---|---|---|
 | `search` | the index | 4 GB | 17 GB |
-| `layers` | our layers | 1 GB | 4 GB |
+| `layers` | our layers | 1 GB | 4 GB, measured (3.8 GB) |
 | `terrain` | every 90 days (whole and coarsened for a while) | 4 GB | 32 GB |
 | `map`, first | basemap ([slimmed while it downloads](#the-tiles-phase)), overview and shields | 11 GB | 39 GB |
 | `map`, then | the same still, and the graph with its [lower bounds](#long-routes), [packed on arrival](#packed-data-files), its traffic archive and two chunks of the download | 11 + 10 GB (measured) | 39 + 34 GB |
@@ -1596,8 +1596,11 @@ terrain and elevation tiles already in your `data/`.
 - **Restarts:** the build and the transfer run detached and survive a closed terminal, not a
   reboot (`update-region.sh` keeps the machine from suspending while it builds; the
   transfer doesn't). An interrupted build has to run again (`... local <serve-host>`); after
-  a finished build, start at the transfer (`... local <serve-host> fetch swap`), and rsync
-  resumes where it stopped.
+  a finished build, start at the transfer, and rsync resumes where it stopped:
+  `STEPS='download tiles terrain overture worship search routing overlays'
+  scripts/data/remote-build.sh local <serve-host> fetch swap`. The `STEPS` are
+  `monthly-update.sh`'s: without them `transit` is in it too, and an old import on this
+  machine would replace the box's daily timetables.
 
 **A new serve host** also needs the map fonts once (the sprite is part of the web app):
 `scripts/data/download.sh assets` (a git clone into `data/assets`, served under

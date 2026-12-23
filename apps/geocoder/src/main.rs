@@ -14,6 +14,7 @@
 //!   geocoder brand --index DIR 'q=ikea&lat=48.2&lon=9.5'  (one /brand request)
 //!   geocoder stats --index DIR   (where the text index's bytes are: postings per field and term length)
 
+mod at_least;
 mod brand;
 mod build;
 mod conflate;

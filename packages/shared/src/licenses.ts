@@ -106,6 +106,11 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://data.gov.hr/otvorena-dozvola" }),
   },
   {
+    // the Italian state's (its fuel prices)
+    re: /\bIODL 2\.0(?![\w.])/g,
+    url: (m) => ({ text: m[0], url: "https://www.dati.gov.it/iodl/2.0/" }),
+  },
+  {
     // opendata.swiss's terms "Open use. Must provide the source. Commercial use only with
     // permission" (the Swiss charging data, BFE)
     re: /\bOpendata BY ASK\b/gi,

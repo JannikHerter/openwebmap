@@ -156,6 +156,11 @@ pub fn rerank(q: &Query, r: &View) -> f64 {
             if r.local.as_deref() == Some(query) {
                 return crate::search::weights().local_exact;
             }
+            // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
+            // Clemenceaulaan", its name in French), before the start of this one
+            if r.secondary.iter().chain(&r.others).any(|n| query == n) {
+                return 0.95;
+            }
             if let Some(rest) = name.strip_prefix(query) {
                 if rest.starts_with(' ') {
                     return 0.9;
@@ -275,6 +280,13 @@ mod tests {
         // exactly one of them, though another starts with the query
         let v = View { others: vec!["berlin brandenburg airport".into(), "ber".into()], ..Default::default() };
         assert_eq!(rerank(&Query::new("BER"), &v), 0.95);
+        // … also the shown one, in a town with two languages
+        let v = View {
+            others: vec![norm_phrase("Avenue Clemenceau"), norm_phrase("Clemenceaulaan")],
+            ..view("Avenue Clemenceau - Clemenceaulaan")
+        };
+        assert_eq!(rerank(&Query::new("Avenue Clemenceau"), &v), 0.95);
+        assert_eq!(rerank(&Query::new("Avenue Clem"), &v), 0.8);
         // the local name (on the map) as exact as the name in the request language (but for ties)
         let v = View {
             name: Some("museum island".into()),

@@ -1,4 +1,4 @@
-import type { FuelMaxPrices, FuelPrices, FuelStation } from "@openwebmap/shared";
+import type { FuelMaxPrices, FuelPrices, FuelSource, FuelStation } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import { formatAgo } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
@@ -11,10 +11,12 @@ import { FuelComplaintDialog } from "./FuelComplaintDialog.tsx";
 import {
   assignStations,
   FUEL_KINDS,
-  FUEL_LABELS,
   fetchFuel,
   formatFuelPrice,
+  fuelLabel,
+  isFeedStation,
   maxPricesAt,
+  reportedAt,
 } from "./fuel.ts";
 
 /** Who publishes the maximum prices, named as their licences ask. */
@@ -40,12 +42,26 @@ export function formatDay(day: string): string {
   return dayFmt.format(new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1));
 }
 
-function PriceRows({ prices }: { prices: FuelPrices }) {
+/** `station` and `source`: an open feed's, each price with its time. */
+function PriceRows({
+  prices,
+  station,
+  source,
+}: {
+  prices: FuelPrices;
+  station?: FuelStation;
+  source?: FuelSource;
+}) {
   return (
     <ul>
       {FUEL_KINDS.filter((k) => prices[k] !== undefined).map((kind) => (
         <li key={kind}>
-          <span>{FUEL_LABELS[kind]}</span>
+          <span>
+            {fuelLabel(kind, station, source)}
+            {station && source ? (
+              <span className="muted small"> {reportedAt(station, kind)}</span>
+            ) : null}
+          </span>
           <strong>{formatFuelPrice(prices[kind] as number)}</strong>
         </li>
       ))}
@@ -54,25 +70,28 @@ function PriceRows({ prices }: { prices: FuelPrices }) {
 }
 
 /**
- * A fuel station's prices (DE: MTS-K, once approved) or, in Belgium and Luxembourg, the
- * official maximum prices. Refreshed every 2 minutes while the card is open.
+ * A fuel station's prices (FR, IT, PT; DE: MTS-K, once approved) or, in Belgium and
+ * Luxembourg, the official maximum prices. Refreshed every 2 minutes while the card is open.
  */
 export function FuelInfo({ place }: { place: Place }) {
-  const [station, setStation] = useState<FuelStation>();
+  const [{ station, source }, setStation] = useState<{
+    station?: FuelStation;
+    /** Its publisher; none for MTS-K's. */
+    source?: FuelSource;
+  }>({});
   const [max, setMax] = useState<FuelMaxPrices>();
   const [reporting, setReporting] = useState(false);
   useEffect(() => {
-    setStation(undefined);
+    setStation({});
     setMax(undefined);
     const controller = new AbortController();
     const load = () =>
       cardFeed(place.lngLat, fetchFuel, 200, controller.signal)
         .then(async (res) => {
-          setStation(
-            place.id.startsWith("mtsk:")
-              ? res.stations.find((s) => s.id === place.id)
-              : assignStations([place], res.stations).get(place.id),
-          );
+          const found = isFeedStation(place.id)
+            ? res.stations.find((s) => s.id === place.id)
+            : assignStations([place], res.stations).get(place.id);
+          setStation(found ? { station: found, source: res.sources?.[found.source] } : {});
           // the search index's country comes first: most stations of a fuel-tourism strip stand
           // right at a border (Martelange, Rodange)
           const country =
@@ -96,24 +115,27 @@ export function FuelInfo({ place }: { place: Place }) {
           <Icon name="fuel" size={16} /> {t("fuelPrices")}
         </h3>
         {station.source === "example" ? <p className="fuel-example">{t("fuelExample")}</p> : null}
-        <PriceRows prices={station.prices} />
+        <PriceRows prices={station.prices} station={station} source={source} />
         <p className="muted small">
           {[
             // the station's master data, as § 7 MTSKraftV asks: prices go with their station
             t("fuelReportedFor", {
               station: [station.name, station.address].filter(Boolean).join(", "),
             }),
-            station.updated
+            station.updated && !source
               ? t("chargingReported", { ago: formatAgo(station.updated) })
               : undefined,
-            `${t("chargingSource")}: ${MTSK_SOURCE}`,
+            `${t("chargingSource")}: ${source ? "" : MTSK_SOURCE}`,
           ]
             .filter(Boolean)
             .join(" · ")}
+          {source ? <LicensedText text={source.name} href={source.url} /> : null}
         </p>
-        <button type="button" className="link-button" onClick={() => setReporting(true)}>
-          {t("fuelReport")}
-        </button>
+        {source ? null : (
+          <button type="button" className="link-button" onClick={() => setReporting(true)}>
+            {t("fuelReport")}
+          </button>
+        )}
         {reporting ? (
           <FuelComplaintDialog station={station} onClose={() => setReporting(false)} />
         ) : null}

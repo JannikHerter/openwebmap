@@ -1723,6 +1723,25 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun openFuelPricesComeWithTheirPumpNamesTimesAndPublisher() {
+        launch()
+        fakeHttp().fuelPrices = """{"stations":[{"id":"fuel:fr:1","name":"","address":"84 ROUTE DE MAILLOT, 89100 SENS","lngLat":[6.96215,50.93139],"country":"fr",
+            "prices":{"e10":1.889,"diesel":1.899},"updated":"2026-12-18T10:08+01:00","times":{"e10":"2026-12-17T09:34+01:00"},"source":"fr"}],
+            "sources":{"fr":{"name":"prix-carburants.gouv.fr (Licence Ouverte 2.0)","url":"https://www.prix-carburants.gouv.fr","names":{"e10":"SP95-E10","diesel":"Gazole"}}},"max":[]}"""
+        val station = Place("way/196328598", "Total", LngLat(6.96215, 50.93139), category = "amenity=fuel")
+        val model = vm()
+        compose.runOnIdle { model.showPlace(station) }
+        waitForTag("fuelInfo")
+        compose.onNodeWithText("SP95-E10").assertExists()
+        compose.onNodeWithText("Gazole").assertExists()
+        compose.onNodeWithText("09:34", substring = true).assertExists()
+        val links = licenceLinks("prix-carburants.gouv.fr")
+        assertTrue("$links", "https://www.prix-carburants.gouv.fr" in links && links.any { it.endsWith("Licence-Ouverte-v2.0.pdf") })
+        // the reports are for MTS-K's stations
+        compose.onNodeWithTag("fuelReport").assertDoesNotExist()
+    }
+
+    @Test
     fun fuelReportKeepsThePriceInView() {
         launch()
         val station = Place("way/196328598", "Total", LngLat(6.96215, 50.93139), category = "amenity=fuel")
@@ -2015,8 +2034,10 @@ open class AppFlowTest : AppTest() {
         // around the phone (in Cologne), never the sharer: the server isn't told where they are
         assertTrue(searches.any { it["limit"] == "1" && "lat" in it })
         for (asked in searches.filter { "lat" in it || "lon" in it }) {
-            assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), 1e-3)
-            assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), 1e-3)
+            // (the search for places anywhere rounds it to 0.1°)
+            val near = if (asked["zoom"] == "4") 0.051 else 1e-3
+            assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), near)
+            assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), near)
         }
     }
 

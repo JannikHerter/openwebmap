@@ -38,7 +38,8 @@
   (Deutschlandticket) on the web and Android (2026-12-04)
 - Fuel prices: official maximum prices in Belgium and Luxembourg on station cards and in the
   gas station list; German station prices prepared for the MTS-K feed
-  ([data-sources/fuel.md](data-sources/fuel.md)) (2026-12-06)
+  ([data-sources/fuel.md](data-sources/fuel.md)) (2026-12-06). Every station's own prices in
+  France, Italy and Portugal, once these countries are in the region (2026-12-23)
 - Measured traffic flow beyond the Netherlands: Verkehrslage Hamburg (city-wide, and the
   motorways of the north), loop detector speeds of Flanders (Meten-in-Vlaanderen) and
   Luxembourg (CITA) (2026-12-09)

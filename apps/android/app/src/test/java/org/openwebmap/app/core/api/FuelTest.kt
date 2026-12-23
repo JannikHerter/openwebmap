@@ -11,6 +11,7 @@ import org.openwebmap.app.testing.FakeHttp
 
 import org.openwebmap.app.testing.ok
 import org.openwebmap.app.testing.text
+import java.util.Locale
 
 /** A port of the web app's fuel/fuel.test.ts, plus the requests. */
 class FuelTest {
@@ -68,11 +69,49 @@ class FuelTest {
     fun `lists a feed station the index doesn't know`() {
         val p = placeFromStation(
             station("mtsk:d", LngLat(13.38072, 52.49668)).copy(name = "Freie Tankstelle Hornstraße", address = "Hornstraße 3, 10963 Berlin"),
+            "en",
         )
         assertEquals(
             Place(id = "mtsk:d", name = "Freie Tankstelle Hornstraße", lngLat = LngLat(13.38072, 52.49668), address = "Hornstraße 3, 10963 Berlin", category = "amenity=fuel", country = "de"),
             p,
         )
+        // France's have no name, and are in France
+        val french = placeFromStation(station("fuel:fr:1", LngLat(7.6, 48.6)).copy(name = "", country = "fr"), "en")
+        assertEquals("Gas station" to "fr", french.name to french.country)
+    }
+
+    @Test
+    fun `reaches 100 m for a feed that names no stations (France)`() {
+        fun at(m: Int) = station("fuel:fr:1", LngLat(13.39037, 52.49275 + m / 111_200.0)).copy(name = "", source = "fr")
+        assertEquals(1, assignStations(listOf(esso), listOf(at(95))).size)
+        assertEquals(0, assignStations(listOf(esso), listOf(at(105))).size)
+    }
+
+    @Test
+    fun `names a fuel and a price's time as at the station`() {
+        val source = FuelSource("MIMIT", names = mapOf("e5" to "Benzina"), served = "servito")
+        val s = station("fuel:it:1", LngLat(12.5, 41.9))
+            .copy(updated = "2026-12-22T07:51+01:00", times = mapOf("lpg" to "2026-07-01T23:05+02:00"), served = listOf("lpg"))
+        assertEquals("Benzina", fuelLabel("e5", s, source))
+        assertEquals("LPG (servito)", fuelLabel("lpg", s, source))
+        assertEquals("Super E5", fuelLabel("e5", s))
+        assertEquals("22 Dec, 07:51", reportedAt(s, "e5", Locale.ENGLISH))
+        assertEquals("1 Jul, 23:05", reportedAt(s, "lpg", Locale.ENGLISH))
+        assertEquals("1. Juli, 23:05", reportedAt(s, "lpg", Locale.GERMAN))
+        assertNull(reportedAt(station("mtsk:a", LngLat(0.0, 0.0)), "e5", Locale.ENGLISH))
+    }
+
+    @Test
+    fun `asks for the publishers, and keeps both halves' of a wide area`() = runTest {
+        http.on("/api/places/v1/fuel") { req ->
+            val (feed, lon) = if (req.param("bbox")!!.startsWith("7.")) "it" to 7.2 else "fr" to 6.9
+            ok("""{"stations":[{"id":"fuel:$feed:1","lngLat":[$lon,43.8],"country":"$feed","prices":{"e5":1.8},"source":"$feed"}],
+                "sources":{"$feed":{"name":"Publisher $feed","url":"https://example.org","names":{"e5":"x"}}},"max":[]}""")
+        }
+        val res = api.inBox(BBox(6.6, 43.6, 7.4, 44.0))!!
+        assertEquals(listOf("1", "1"), http.to("/api/places/v1/fuel").map { it.param("credits") })
+        assertEquals(setOf("fr", "it"), res.sources.keys)
+        assertEquals("Publisher it", res.sources[res.stations.last().source]?.name)
     }
 
     @Test
