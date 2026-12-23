@@ -1,11 +1,18 @@
 import type { Position } from "@openwebmap/shared";
 import {
+  type EdgeReading,
   type HamburgClass,
   type HamburgSegment,
   hamburgSnapshot,
   segmentKey,
 } from "./hamburg-flow.ts";
-import type { SourceContext, SourceSnapshot, TrafficSource } from "./types.ts";
+import {
+  type EdgeSpeed,
+  mapConcurrent,
+  type SourceContext,
+  type SourceSnapshot,
+  type TrafficSource,
+} from "./types.ts";
 
 /**
  * The traffic state of the streets of two French cities, as GeoJSON lines from their open data
@@ -96,6 +103,42 @@ export function parseCityFlow(
   );
 }
 
+/**
+ * The speeds of the slow edges. Half of Rennes' segments are shorter than 76 m, and an edge can be
+ * over a kilometre long: a jam on its last 13 m must not slow all of it. So an edge's speed is
+ * its length over the time it takes: the slow parts at their speed, the rest at Valhalla's.
+ */
+export async function coveredSpeeds(
+  readings: readonly EdgeReading[],
+  matcher: Pick<SourceContext["matcher"], "locate">,
+): Promise<Map<number, EdgeSpeed>> {
+  const byEdge = new Map<number, EdgeReading[]>();
+  for (const r of readings) {
+    const known = byEdge.get(r.edge.id);
+    if (known) known.push(r);
+    else byEdge.set(r.edge.id, [r]);
+  }
+  const speeds = new Map<number, EdgeSpeed>();
+  await mapConcurrent([...byEdge.values()], 4, async (all) => {
+    const slow = all.filter((r) => r.speed).sort((a, b) => b.edge.lengthM - a.edge.lengthM);
+    const [main] = slow;
+    if (!main?.speed) return;
+    const { id, speedKph: usualKph } = main.edge;
+    // the match says how much of its first and last edge it covers, not how long they are
+    const near = main.whole ? [] : await matcher.locate(main.at, 5).catch(() => []);
+    const lengthM = main.whole ? main.edge.lengthM : near.find((e) => e.id === id)?.lengthM;
+    if (!lengthM) return;
+    const covered = all.reduce((sum, r) => sum + r.edge.lengthM, 0);
+    // (segments that overlap count by their share)
+    const share = Math.min(1, lengthM / covered);
+    let time = (lengthM - Math.min(lengthM, covered)) / usualKph;
+    for (const r of all) time += (r.edge.lengthM * share) / (r.speed?.speedKph ?? usualKph);
+    const speedKph = lengthM / time;
+    if (speedKph < usualKph * 0.85) speeds.set(id, { ...main.speed, speedKph });
+  });
+  return speeds;
+}
+
 function cityFlowSource(
   info: Pick<
     TrafficSource["info"],
@@ -116,13 +159,16 @@ function cityFlowSource(
       const segments = parseCityFlow(await res.json(), read, info.id, idKey, ctx.now());
       // a portal that stopped updating must not look like a city without traffic
       if (!segments.length) throw new Error(`${info.id}: no current readings`);
+      const readings: EdgeReading[] = [];
       const { matchErrors, pending, ...snapshot } = await hamburgSnapshot(
         segments,
         ctx.matcher,
         ctx.now(),
         undefined,
         info.id,
+        readings,
       );
+      snapshot.edgeSpeeds = await coveredSpeeds(readings, ctx.matcher);
       if (matchErrors) ctx.log(`${info.id}: ${matchErrors} map-matching requests failed`);
       if (pending) ctx.log(`${info.id}: match budget used up, ${pending} segments next poll`);
       return snapshot;

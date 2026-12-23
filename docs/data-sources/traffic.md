@@ -485,14 +485,19 @@ Rules (`src/sources/french-cities-flow.ts`):
   Bordeaux's ring road and motorways, 93 of 95 on Rennes' national roads (the other two unclear).
 - **Rennes: a slow-down needs two cars.** 1,242 of 2,859 values rest on a single car. At full speed it shows
   that the road is free; a slow one may be parking.
+- Half of Rennes' segments are shorter than 76 m, and an edge can be over a kilometre long. So a jam slows
+  its edge by the time it costs: the jammed metres at their speed, the rest at Valhalla's. Over all of Rennes
+  that adds 1,623 s of delay where the readings have 1,646 s; slowing whole edges added 2,126 s.
 - Readings older than 20 min are left out: some of Bordeaux's sensors stopped in 2021. When none is newer,
   the poll fails and the last state expires.
 - **What share-alike means for Rennes** (ODbL, the licence of OSM's data, which we build on already): the
   matched segments are a derivative database, so whoever gets them must learn the licence and may use
-  them under it. `/v1/flow` is open to everyone and names the source of each segment, `/v1/sources` its
-  licence, and the map's attribution links it. The method is this repository. Routes and the drawn
-  map are Produced Works and need only the notice. The other sources stay under their own licences:
-  they are kept apart by `source`, a collective database (ODbL § 4.5 a).
+  them under it. The API is open to everyone: `/v1/flow/shapes` names the source of each segment and
+  `/v1/sources` its licence. The Traffic panel (web) and the traffic sources screen (Android) show the
+  publisher and link the licence. The method is this repository. In what the API publishes, the other
+  sources stay apart by `source` and under their own licences, a collective database (ODbL § 4.5 a);
+  the speeds of all sources merged for the router aren't published. Routes and the drawn map are
+  Produced Works and need a notice (§ 4.3): today that is the panel's.
 - Measured on the graph of France with the feeds of 2026-12-23, 13:15: 545 of 554 current segments placed in
   Bordeaux, 2,177 of 2,182 in Rennes; 99 % of the matches stay within 11 m of the city's line.
 - Nantes (ODbL too) isn't used: its speeds are averages of an hour.

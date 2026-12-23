@@ -3,13 +3,14 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   bordeauxReading,
+  coveredSpeeds,
   createBordeauxFlowSource,
   createRennesFlowSource,
   parseCityFlow,
   rennesReading,
 } from "../src/sources/french-cities-flow.ts";
 import type { SourceContext } from "../src/sources/types.ts";
-import type { MatchedEdge } from "../src/valhalla.ts";
+import type { LocatedEdge, MatchedEdge } from "../src/valhalla.ts";
 import { pollContext, stubFetch } from "./poll-context.ts";
 
 const load = (name: string) =>
@@ -69,6 +70,7 @@ describe("city traffic polls", () => {
     const { ctx } = pollContext(NOW);
     const matcher = {
       cached: () => null,
+      locate: async () => [{ id: 1, lengthM: 200 }],
       match: async (r: { coords: unknown[] }) => ({
         edges: [edge],
         shape: r.coords,
@@ -78,6 +80,25 @@ describe("city traffic polls", () => {
     const s = await createRennesFlowSource().poll({ ...ctx, matcher } as unknown as SourceContext);
     expect(s.edgeSpeeds.get(1)).toMatchObject({ speedKph: 12, origin: "rennes-flow:11654" });
     expect(s.flow[0]).toMatchObject({ source: "rennes-flow", level: "jam", speedKph: 12 });
+  });
+
+  it("slows an edge by the part of it that is jammed, not by its slowest metre", async () => {
+    const at: [number, number] = [-1.6, 48.1];
+    const reading = (lengthM: number, speedKph?: number) => ({
+      edge: { ...edge, lengthM },
+      whole: false,
+      at,
+      ...(speedKph ? { speed: { speedKph, freeFlowKph: 40, origin: "x" } } : {}),
+    });
+    const locate = async () => [{ id: 1, lengthM: 1000 }] as LocatedEdge[];
+    // 13 m of a kilometre, next to a free reading or alone
+    expect((await coveredSpeeds([reading(13, 8), reading(900)], { locate })).size).toBe(0);
+    expect((await coveredSpeeds([reading(13, 8)], { locate })).size).toBe(0);
+    // half of it at 10 km/h, the rest at 40: 0.0625 h for a kilometre
+    const half = await coveredSpeeds([reading(500), reading(500, 10)], { locate });
+    expect(half.get(1)?.speedKph).toBeCloseTo(16, 5);
+    // an edge whose length isn't known stays as it is
+    expect((await coveredSpeeds([reading(500, 10)], { locate: async () => [] })).size).toBe(0);
   });
 
   it("fails when the portal stopped updating, so the last state expires", async () => {

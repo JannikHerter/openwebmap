@@ -217,11 +217,22 @@ export function hamburgEdgeSpeed(
 
 type MatchLike = Pick<Matcher, "cached" | "match">;
 
+/** What one segment says about one edge: `speed` when it is slow there. */
+export interface EdgeReading {
+  edge: MatchedEdge;
+  /** The segment runs on beyond both ends of the edge, so it covers all of it. */
+  whole: boolean;
+  /** A point of the covered part. */
+  at: Position;
+  speed?: EdgeSpeed;
+}
+
 const matchOptions = { searchRadiusM: 25, breakageDistanceM: 3000 };
 
 /**
  * Matches the segments (spending `budget` only on uncached ones) into a snapshot. Where
- * segments overlap, the slowest speed wins.
+ * segments overlap, the slowest speed wins; with `readings`, they are collected there instead of
+ * writing speeds.
  */
 export async function hamburgSnapshot(
   all: readonly HamburgSegment[],
@@ -229,6 +240,7 @@ export async function hamburgSnapshot(
   now: number,
   budget = { remaining: MATCH_BUDGET_PER_POLL },
   source: SourceId = "hamburg-flow",
+  readings?: EdgeReading[],
 ): Promise<SourceSnapshot & { matchErrors: number; pending: number }> {
   const snapshot = { ...emptySnapshot(), matchErrors: 0, pending: 0 };
   const compactFlow = flowCompactor();
@@ -270,7 +282,7 @@ export async function hamburgSnapshot(
     const segment: FlowSegment = {
       id,
       source,
-      // the feed has only the class: the middle of its range (an estimate, see HAMBURG_CLASSES)
+      // without a measured speed: the middle of the class's range (an estimate, see HAMBURG_CLASSES)
       speedKph: Math.round(s.speedKph ?? (freeFlowKph ?? 50) * ratio),
       level,
       measuredAt: s.measuredAt,
@@ -280,8 +292,14 @@ export async function hamburgSnapshot(
     if (first?.roadClass) segment.roadClass = first.roadClass;
     for (const part of splitFlow(segment, connectedParts(match)))
       snapshot.flow.push(compactFlow(part));
-    for (const edge of match.edges) {
+    for (const [i, edge] of match.edges.entries()) {
       const speed = hamburgEdgeSpeed(s.state, edge, id, s.speedKph);
+      if (readings) {
+        const at = match.shape[(edge.beginShapeIndex + edge.endShapeIndex) >> 1];
+        const whole = i > 0 && i < match.edges.length - 1;
+        if (at) readings.push({ edge, whole, at, ...(speed ? { speed } : {}) });
+        continue;
+      }
       const known = snapshot.edgeSpeeds.get(edge.id);
       if (speed && !(known && known.speedKph <= speed.speedKph))
         snapshot.edgeSpeeds.set(edge.id, speed);
