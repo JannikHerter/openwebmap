@@ -792,6 +792,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
 | `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
 | `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
+| `0020-android-compile-for-speed` | preparing tiles takes about half the CPU time, drawing a frame 7–16 % less: compiled for speed (`-O2`), not for the smallest code (`-Oz`). The names of its internal functions are left out, so the library is a little smaller than before all the same |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
@@ -803,6 +804,11 @@ again, and a tilted map places labels with a new id before the hidden ones. With
 
 With `0007`, two names that lie on top of each other for a moment (while zooming, tilting or fading) both
 show their letters, as in the web app. In plain MapLibre the outline of the upper name covers the lower one.
+
+`0020` changes only MapLibre's build files. On the A52s, five alternating runs (13.8.0 with `0001` to `0008`): the tile
+workers' CPU time went from 355 to 178 ms at the app's start, from 2.7 to 1.6 s in 8 s of zooming in and out, and
+from 1.2 to 0.6 s in 9 s of a simulated drive through Stuttgart, which ran at 96 instead of 84 frames per second.
+`-O3` was only 1 % faster than `-O2`, and a build guided by a recorded profile at best 6 %.
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
@@ -847,7 +853,8 @@ has. If one no longer applies, `build.sh source` stops at it. Then measure again
 for: the start, new terrain, zooming, the simulated drive (ADR 0021 has the numbers of 13.8.0).
 
 **Crashes in native code:** the release also has `symbols-<version>.tar.gz`, the same libraries with
-their symbols, for `ndk-stack` and simpleperf.
+their symbols, for `ndk-stack` and simpleperf. The app's own copy has none: in a crash report from a phone,
+MapLibre's functions are only addresses until you run it through `ndk-stack`.
 
 ## Tests
 
