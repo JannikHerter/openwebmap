@@ -21,6 +21,7 @@ import { MapKeyboard } from "./map/MapKeyboard.tsx";
 import { currentView, MapFailure, MapView, useMap } from "./map/MapView.tsx";
 import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
+import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineMaps.tsx";
 import { kindLabel } from "./place/osmLabels.ts";
@@ -310,7 +311,7 @@ function SearchBar() {
           if (readStored("remember-recent", true)) {
             setRecent((prev) => [p, ...prev.filter((r) => r.id !== p.id)].slice(0, 20));
           }
-          dispatch({ type: "showPlace", place: p });
+          dispatch({ type: "showPlace", place: p, searched: true });
         }}
         // around the place the query named ("in Köln") or the user ("near me"), else the
         // selected place if one is open, else the map centre
@@ -615,6 +616,7 @@ export function App() {
           <PlaceOutline />
           <SharedListMarkers />
           <Markers />
+          <QuietPois />
           <MapInteractions />
           <MapKeyboard />
           {view !== "navigating" ? <MapControls /> : null}
