@@ -17,7 +17,9 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.geo.BUILT_IN_REGION
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.setServedRegion
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.car.RecordingRenderer.Camera
@@ -330,7 +332,12 @@ class RoutePreviewScreenTest : CarTest() {
     fun `a destination the router has no road to is explained by its country`() {
         // beyond the distance limit too: the router isn't asked
         val far = Place(id = "test:outside", name = "Kyiv", lngLat = LngLat(30.52, 50.45))
-        assertEquals("No route: OpenWebMap doesn't cover this country yet (Ukraine).", preview(Target.Known(far), asks = false).problem())
+        setServedRegion(BUILT_IN_REGION.copy(roadLimitM = 1_500_000.0))
+        try {
+            assertEquals("No route: OpenWebMap doesn't cover this country yet (Ukraine).", preview(Target.Known(far), asks = false).problem())
+        } finally {
+            setServedRegion(BUILT_IN_REGION)
+        }
         http.routeAnswer = HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
         val near = Place(id = "test:near", name = "Paris", lngLat = LngLat(2.35, 48.8566))
         assertEquals("No route: OpenWebMap doesn't cover this country yet (France).", preview(Target.Known(near)).problem())
