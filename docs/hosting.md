@@ -1144,9 +1144,9 @@ from the build host: on its 1 Gbit/s line that is faster than any upload, and th
 from a home machine shrinks by ~10 GB (for all of Europe it would be most of the ~100 GB).
 
 - **Same scripts as the build:** this checkout's `download.sh`, `download-terrain.sh`,
-  `regions.sh`, `convert-tiles.sh` and `build-shields.sh` are sent to `data/jobs/tile-scripts` on the serve host, so
-  the region and the tile schema check are this checkout's, whatever the serve host's own
-  checkout is. The shield builder goes along bundled with its dependencies into one file
+  `regions.sh`, `convert-tiles.sh` and `build-shields.sh` are sent to `data/jobs/tile-scripts`
+  on the serve host, so the region and the tile schema check are this checkout's, whatever the
+  serve host's own checkout is. The shield builder goes along bundled with its dependencies into one file
   (`apps/web/scripts/bundle-shield-builder.ts`, so this checkout needs `pnpm install`) and runs
   in a `node:24-bookworm-slim` container with a low CPU weight: the box has no Node.
   `TILES_REGION` (an outline file) is not sent along: use `TILES_ON=build` with it.

@@ -51,9 +51,10 @@ with our style at zooms 12.5–16; five areas for the heights:
 | 3D relief with hillshade and contours | below 1.2 % of the pixels by more than 8 of 255 (the contour lines, by less than a pixel) |
 | Contours, flat land (z14) | the same lines: as far from the reference as before (moor 0.8 px, Rhine plain 0.4 → 0.5 px, median) |
 | Contours, hills (z14) | median 0.09 → 0.13 px from the reference in Luxembourg, 0.01 → 0.09 px in the Black Forest |
-| Climb of hikes (transit service) | 300 real routes: total +0.1 % in hills and mountains, +49 m on 662 km in the north German plain, +28 m on 663 km in Holland; per route median 0–2 m, at most 25 m; walking time at most 2 % |
+| Climb of hikes (transit service) | 300 real routes: total +0.04 to +0.16 % in hills and mountains, +49 m on 662 km in the north German plain, +28 m on 663 km in Holland; per route median 0–2 m, at most 25 m; walking time at most 2.1 % |
+| Climb of bike routes (same code) | 75 real routes: total −0.5 to +0.4 % in hills and mountains, +29 m on 452 km and +5 m on 460 km in the plains; per route at most 17 m |
 | Climb on very flat walks | about 1 m more in 8 km (21 → 22 m), the rule ignores steps below 5 m |
-| Forecast station (weather card) | the same at all points tried |
+| Forecast station (weather card) | the same at all 2,000 random points |
 | Highest pixel of a tile | at most 0.5 m |
 
 Tried and rejected: whole metres everywhere (z12 −36 %, but on flat land the contour lines run
