@@ -1,0 +1,300 @@
+Symbols: names along lines don't turn over again and again while the map turns
+
+A name along a line is turned over when it would read from right to left. In navigation the road
+ahead runs straight up the screen, exactly between the two directions, so each tiny turn of the
+map turned its names over. Now a name remembers the direction it was drawn with and only turns
+over once it reads more than 20 degrees past the vertical.
+
+From maplibre/maplibre-native#4904 (open), reduced: the margin is a constant instead of a map option,
+it also counts for icons with `icon-keep-upright` (our map has none) and in still images, and the
+copies of a name in tiles of another zoom level aren't kept in step. So a name can still turn over
+once when the zoom level changes. Once a release has #4904, drop this patch and set its option
+keepUprightMargin in the app.
+
+diff --git a/src/mln/layout/symbol_projection.cpp b/src/mln/layout/symbol_projection.cpp
+index d4dcf90..1d27dcc 100644
+--- a/src/mln/layout/symbol_projection.cpp
++++ b/src/mln/layout/symbol_projection.cpp
+@@ -4,6 +4,7 @@
+ #include <mln/renderer/buckets/symbol_bucket.hpp>
+ #include <mln/renderer/layers/render_symbol_layer.hpp>
+ #include <mln/util/math.hpp>
++#include <mln/math/angles.hpp>
+ 
+ #include <numbers>
+ 
+@@ -347,10 +348,26 @@ std::optional<std::pair<PlacedGlyph, PlacedGlyph>> placeFirstAndLastGlyph(const
+     return std::make_pair(*firstPlacedGlyph, *lastPlacedGlyph);
+ }
+ 
++bool lineLabelNeedsFlip(const Point<float>& firstPoint,
++                        const Point<float>& lastPoint,
++                        const float aspectRatio,
++                        const std::optional<bool> wasFlipped) {
++    if (!wasFlipped) {
++        // Drawn for the first time: flipped when it runs right to left.
++        return firstPoint.x > lastPoint.x;
++    }
++    // Gl coordinates: y points up; x scaled by the aspect ratio so that angles are the screen's.
++    const float dx = (lastPoint.x - firstPoint.x) * aspectRatio;
++    const float dy = lastPoint.y - firstPoint.y;
++    const float margin = std::sqrt(dx * dx + dy * dy) * std::sin(util::deg2radf(keepUprightMargin));
++    return *wasFlipped ? dx <= margin : dx < -margin;
++}
++
+ std::optional<PlacementResult> requiresOrientationChange(const WritingModeType writingModes,
+                                                          const Point<float>& firstPoint,
+                                                          const Point<float>& lastPoint,
+-                                                         const float aspectRatio) {
++                                                         const float aspectRatio,
++                                                         const std::optional<bool> wasFlipped) {
+     if (writingModes == (WritingModeType::Horizontal | WritingModeType::Vertical)) {
+         // On top of choosing whether to flip, choose whether to render this
+         // version of the glyphs or the alternate vertical glyphs. We can't just
+@@ -364,7 +381,9 @@ std::optional<PlacementResult> requiresOrientationChange(const WritingModeType w
+         }
+     }
+ 
+-    if ((writingModes == WritingModeType::Vertical) ? (firstPoint.y < lastPoint.y) : (firstPoint.x > lastPoint.x)) {
++    if ((writingModes == WritingModeType::Vertical)
++            ? (firstPoint.y < lastPoint.y)
++            : lineLabelNeedsFlip(firstPoint, lastPoint, aspectRatio, wasFlipped)) {
+         // Includes "horizontalOnly" case for labels without vertical glyphs
+         return PlacementResult::NeedsFlipping;
+     }
+@@ -405,7 +424,8 @@ PlacementResult placeGlyphsAlongLine(const PlacedSymbol& symbol,
+         const Point<float> lastPoint = project(firstAndLastGlyph->second.point, glCoordMatrix).first;
+ 
+         if (keepUpright && !flip) {
+-            auto orientationChange = requiresOrientationChange(symbol.writingModes, firstPoint, lastPoint, aspectRatio);
++            auto orientationChange = requiresOrientationChange(
++                symbol.writingModes, firstPoint, lastPoint, aspectRatio, symbol.keepUprightFlipped);
+             if (orientationChange) {
+                 return *orientationChange;
+             }
+@@ -451,7 +471,8 @@ PlacementResult placeGlyphsAlongLine(const PlacedSymbol& symbol,
+                                        : projectTruncatedLineSegment(
+                                              symbol.anchorPoint, tileSegmentEnd, a, 1, posMatrix);
+ 
+-            auto orientationChange = requiresOrientationChange(symbol.writingModes, a, b, aspectRatio);
++            auto orientationChange = requiresOrientationChange(
++                symbol.writingModes, a, b, aspectRatio, symbol.keepUprightFlipped);
+             if (orientationChange) {
+                 return *orientationChange;
+             }
+@@ -484,7 +505,7 @@ PlacementResult placeGlyphsAlongLine(const PlacedSymbol& symbol,
+ }
+ 
+ void reprojectLineLabels(SymbolBucket::DynamicAttributeWriter& dynamicAttributes,
+-                         const std::vector<PlacedSymbol>& placedSymbols,
++                         std::vector<PlacedSymbol>& placedSymbols,
+                          const mat4& posMatrix,
+                          bool pitchWithMap,
+                          bool rotateWithMap,
+@@ -561,6 +582,9 @@ void reprojectLineLabels(SymbolBucket::DynamicAttributeWriter& dynamicAttributes
+                                   anchorPoint,
+                                   state.getSize().aspectRatio()) == PlacementResult::NotEnoughRoom)) {
+             hideGlyphs(placedSymbol.glyphOffsets.size(), dynamicAttributes);
++        } else if (keepUpright) {
++            // Remember the direction it was drawn with (see lineLabelNeedsFlip).
++            placedSymbol.keepUprightFlipped = placeUnflipped == PlacementResult::NeedsFlipping;
+         }
+     }
+ }
+diff --git a/src/mln/layout/symbol_projection.hpp b/src/mln/layout/symbol_projection.hpp
+index 50288bc..958f691 100644
+--- a/src/mln/layout/symbol_projection.hpp
++++ b/src/mln/layout/symbol_projection.hpp
+@@ -48,8 +48,24 @@ mat4 getGlCoordMatrix(
+ using PointAndCameraDistance = std::pair<Point<float>, float>;
+ PointAndCameraDistance project(const Point<float>& point, const mat4& matrix);
+ 
++/// How far past the vertical of the screen a line label kept upright may read before it is turned
++/// over, in degrees.
++constexpr float keepUprightMargin = 20.0f;
++
++/// Whether a line label kept upright has to be drawn flipped, given where its first and last glyph
++/// project (gl coordinates) when it is drawn unflipped. When it is drawn for the first time
++/// (`wasFlipped` unset), it is flipped when it runs right to left. After that it keeps the direction
++/// it was drawn with until that direction is more than `keepUprightMargin` past the vertical:
++/// otherwise a label on a line close to the vertical of a rotating map, such as the road ahead in
++/// navigation, turns over and back at every small rotation.
++bool lineLabelNeedsFlip(const Point<float>& firstPoint,
++                        const Point<float>& lastPoint,
++                        float aspectRatio,
++                        std::optional<bool> wasFlipped);
++
++/// Each drawn symbol kept upright remembers its direction in PlacedSymbol::keepUprightFlipped.
+ void reprojectLineLabels(SymbolBucket::DynamicAttributeWriter&,
+-                         const std::vector<PlacedSymbol>&,
++                         std::vector<PlacedSymbol>&,
+                          const mat4& posMatrix,
+                          bool pitchWithMap,
+                          bool rotateWithMap,
+diff --git a/src/mln/renderer/buckets/symbol_bucket.hpp b/src/mln/renderer/buckets/symbol_bucket.hpp
+index fc2ccc8..27c1a04 100644
+--- a/src/mln/renderer/buckets/symbol_bucket.hpp
++++ b/src/mln/renderer/buckets/symbol_bucket.hpp
+@@ -245,6 +245,9 @@ public:
+     // support placement for orientation variants.
+     std::optional<style::TextWritingModeType> placedOrientation;
+     float angle = 0;
++    // For a line label kept upright: whether it was last drawn flipped (from its last glyph to its
++    // first); unset until it is drawn. See lineLabelNeedsFlip().
++    std::optional<bool> keepUprightFlipped;
+ 
+     // Reference to placed icon, only applicable for text symbols.
+     std::optional<size_t> placedIconIndex;
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index 6f462ec..f6c17ce 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -85,6 +85,7 @@ add_library(
+     ${PROJECT_SOURCE_DIR}/test/text/glyph_manager.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/text/glyph_pbf.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/text/language_tag.test.cpp
++    ${PROJECT_SOURCE_DIR}/test/text/line_label_flip.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/text/local_glyph_rasterizer.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/text/quads.test.cpp
+     ${PROJECT_SOURCE_DIR}/test/text/shaping.test.cpp
+diff --git a/test/text/line_label_flip.test.cpp b/test/text/line_label_flip.test.cpp
+new file mode 100644
+index 0000000..31ea04c
+--- /dev/null
++++ b/test/text/line_label_flip.test.cpp
+@@ -0,0 +1,135 @@
++#include <mln/test/util.hpp>
++
++#include <mln/geometry/anchor.hpp>
++#include <mln/layout/symbol_layout.hpp>
++#include <mln/layout/symbol_projection.hpp>
++#include <mln/map/transform_state.hpp>
++#include <mln/math/angles.hpp>
++#include <mln/renderer/paint_parameters.hpp>
++#include <mln/renderer/render_tile.hpp>
++#include <mln/renderer/tile_render_data.hpp>
++#include <mln/tile/tile.hpp>
++#include <mln/util/mat4.hpp>
++
++#include <cmath>
++#include <memory>
++#include <optional>
++
++using namespace mln;
++
++namespace {
++
++// Whether a label whose unflipped reading direction points `degrees` counterclockwise from the
++// screen's x axis (gl coordinates, y up: 90 = straight up) has to be drawn flipped.
++bool needsFlip(float degrees, std::optional<bool> wasFlipped, float aspectRatio = 1.0f) {
++    const float radians = util::deg2radf(degrees);
++    const Point<float> last{100.0f * std::cos(radians) / aspectRatio, 100.0f * std::sin(radians)};
++    return lineLabelNeedsFlip({0.0f, 0.0f}, last, aspectRatio, wasFlipped);
++}
++
++class FakeTile final : public Tile {
++public:
++    explicit FakeTile(const OverscaledTileID& tileID)
++        : Tile(Kind::Geometry, tileID, "source") {}
++    std::unique_ptr<TileRenderData> createRenderData() override { return nullptr; }
++    void cancel() override {}
++    bool layerPropertiesUpdated(const Immutable<style::LayerProperties>&) override { return true; }
++};
++
++// Draws a label of three glyphs along a line straight up the middle of its tile, as on every frame,
++// in a map of 256 x 512 at this bearing (degrees). Returns whether its first letter is at the top.
++bool drawnFromTheTop(std::vector<PlacedSymbol>& label, double bearing) {
++    TransformState state;
++    state.setSize({256, 512});
++    state.setLatLngZoom(LatLng(0, 0), 0);
++    state.setBearing(util::deg2rad(-bearing));
++    FakeTile tile(OverscaledTileID(0, 0, 0));
++    RenderTile renderTile(UnwrappedTileID(0, 0, 0), tile);
++    state.matrixFor(renderTile.matrix, renderTile.id);
++    matrix::multiply(renderTile.matrix, TransformParameters(state).projMatrix, renderTile.matrix);
++
++    SymbolBucket::DynamicAttributeVector vertices;
++    {
++        SymbolBucket::DynamicAttributeWriter writer(vertices);
++        reprojectLineLabels(writer,
++                            label,
++                            renderTile.matrix,
++                            false /*pitchWithMap*/,
++                            true /*rotateWithMap*/,
++                            true /*keepUpright*/,
++                            renderTile,
++                            *SymbolSizeBinder::create(0.0f, 16.0f, 16.0f),
++                            state);
++    }
++    // One entry per letter; y points down in the label plane.
++    return vertices.at(0).a1[1] < vertices.at(2).a1[1];
++}
++
++std::vector<PlacedSymbol> makeLabel() {
++    const GeometryCoordinates line = {{4096, 7000}, {4096, 1000}};
++    const Anchor anchor(4096.0f, 4000.0f, 0.0f, 0u);
++    std::vector<PlacedSymbol> label;
++    label.emplace_back(anchor.point,
++                       0,
++                       16.0f,
++                       16.0f,
++                       std::array<float, 2>{{0.0f, 0.0f}},
++                       WritingModeType::Horizontal,
++                       line,
++                       SymbolLayout::calculateTileDistances(line, anchor),
++                       std::nullopt);
++    label.back().glyphOffsets = {-30.0f, 0.0f, 30.0f};
++    return label;
++}
++
++} // namespace
++
++TEST(LineLabelFlip, FirstDrawingFlipsWhatRunsRightToLeft) {
++    for (float degrees : {0.0f, 45.0f, 89.0f, 271.0f}) {
++        EXPECT_FALSE(needsFlip(degrees, std::nullopt)) << degrees;
++    }
++    for (float degrees : {91.0f, 180.0f, 225.0f, 269.0f}) {
++        EXPECT_TRUE(needsFlip(degrees, std::nullopt)) << degrees;
++    }
++}
++
++TEST(LineLabelFlip, KeepsItsDirectionWhileTheLineStaysCloseToTheVertical) {
++    const float inside = keepUprightMargin - 1.0f;
++    for (float vertical : {90.0f, 270.0f}) {
++        for (float degrees : {vertical - inside, vertical, vertical + inside}) {
++            EXPECT_FALSE(needsFlip(degrees, false)) << degrees;
++            EXPECT_TRUE(needsFlip(degrees, true)) << degrees;
++        }
++    }
++}
++
++TEST(LineLabelFlip, TurnsOverOnceClearlyUpsideDown) {
++    const float outside = keepUprightMargin + 1.0f;
++    EXPECT_TRUE(needsFlip(90.0f + outside, false));
++    EXPECT_TRUE(needsFlip(270.0f - outside, false));
++    EXPECT_FALSE(needsFlip(90.0f - outside, true));
++    EXPECT_FALSE(needsFlip(270.0f + outside, true));
++}
++
++TEST(LineLabelFlip, MeasuresTheMarginOnTheScreenNotInGlUnits) {
++    // On a tall screen one gl unit across is much shorter than one up: this is inside the margin,
++    // even though in raw gl units it would be far outside.
++    EXPECT_FALSE(needsFlip(90.0f + keepUprightMargin * 0.75f, false, 0.46f));
++    EXPECT_TRUE(needsFlip(90.0f - keepUprightMargin * 0.75f, true, 0.46f));
++}
++
++TEST(LineLabelFlip, KeepsItsDirectionWhileTheMapTurns) {
++    auto label = makeLabel();
++    ASSERT_FALSE(label[0].keepUprightFlipped);
++    const bool fromTheTop = drawnFromTheTop(label, -6.0);
++    for (double bearing : {6.0, -6.0, keepUprightMargin - 1.0}) {
++        EXPECT_EQ(drawnFromTheTop(label, bearing), fromTheTop) << bearing;
++    }
++    EXPECT_NE(drawnFromTheTop(label, keepUprightMargin + 1.0), fromTheTop);
++    // The other way round: it now keeps the new direction.
++    EXPECT_NE(drawnFromTheTop(label, -6.0), fromTheTop);
++
++    // A label drawn for the first time at the same bearing reads the other way.
++    auto fresh = makeLabel();
++    EXPECT_NE(drawnFromTheTop(fresh, 6.0), fromTheTop);
++}
