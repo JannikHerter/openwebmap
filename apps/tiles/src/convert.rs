@@ -21,8 +21,9 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + S
 
 /// Tiles read ahead of the one written next.
 const WINDOW: u64 = 256;
-/// Written tile data between two syncs: at most this much work is lost.
+/// Written tile data and time between two syncs: at most this much work is lost.
 const SYNC_BYTES: u64 = 256 << 20;
+const SYNC_TIME: Duration = Duration::from_secs(30);
 const RECORD_BYTES: usize = 32;
 
 pub struct Job<'a> {
@@ -246,6 +247,7 @@ struct Writer {
     /// Bytes of tile data, and how many of them are synced.
     end: u64,
     synced: u64,
+    synced_at: Instant,
     /// Open addressing: the hash's upper half and a record's number + 1, 0 = free. 8 bytes a
     /// slot, the bytes themselves are compared on disk.
     seen: Vec<u64>,
@@ -283,6 +285,7 @@ impl Writer {
             pending: Vec::new(),
             end: 0,
             synced: 0,
+            synced_at: Instant::now(),
             seen: vec![0; (total as usize * 4 / 3 + 1).next_power_of_two()],
         };
         if same {
@@ -383,11 +386,10 @@ impl Writer {
     fn push(&mut self, r: Record) -> Result<()> {
         self.pending.push(r);
         self.count += 1;
-        if self.end - self.synced >= SYNC_BYTES || self.pending.len() >= 1 << 16 {
-            self.sync()
-        } else {
-            Ok(())
-        }
+        let due = self.end - self.synced >= SYNC_BYTES
+            || self.pending.len() >= 1 << 16
+            || self.synced_at.elapsed() >= SYNC_TIME;
+        if due { self.sync() } else { Ok(()) }
     }
 
     /// The tile data first, then the records that point into it.
@@ -399,6 +401,7 @@ impl Writer {
         self.journal.sync_data()?;
         self.pending.clear();
         self.synced = self.end;
+        self.synced_at = Instant::now();
         Ok(())
     }
 
