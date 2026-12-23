@@ -795,6 +795,8 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0008-pmtiles-load-each-tile-once` | a map tile is downloaded, unpacked and prepared once instead of twice, and its download stops when the tile isn't needed any more (maplibre/maplibre-native#5192, with the tile loader's cache and network steps kept apart) |
 | `0009-pmtiles-share-directory-requests` | tiles that need the same directory of an archive wait for one download instead of starting one each |
 | `0010-fills-skip-invisible-layers` | dragging the zoomed-out map is smoother: areas that fade in further down aren't drawn while they are still transparent (as in MapLibre GL JS). They can still be queried, which finds a building's floors (`owm-indoor-hit`) |
+| `0011-expressions-read-values-in-place` | preparing a tile takes less CPU: the style's expressions read their lists and strings where they are instead of copying them for every feature |
+| `0012-symbols-less-work-per-tile` | the same: features are sorted once instead of on every insert, finished labels are moved instead of copied, a layer without labels in a tile makes nothing (that part: maplibre/maplibre-native#5130) |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per
@@ -813,6 +815,11 @@ of 5 and 93 requests instead of 119 on a 20 Mbit/s connection, and the tile work
 connection (3 Mbit/s, 300 ms) shows less of the map in the first seconds, but all of it after 6 instead of 12.
 With `0010`, dragging the map over southern Germany on the same phone went from 111 to 120 frames per second at
 zoom 5 (the screen's maximum), from 91 to 97 at zoom 7 and from 95 to 109 at zoom 9.
+`0011` and `0012` save CPU in the threads that prepare tiles, the prepared tiles are the same byte for byte. On
+a Galaxy A52s, the tiles of a drive take 25 % less with 3D buildings and 29 % less without, those of zooming in over
+a city 15 % less (there, a quarter of the work is cutting areas into triangles). In the app, these threads used 20 %
+less CPU while zooming over Stuttgart (the whole app 7 %) and 14 % less in a simulated drive, where they are only about
+3 % of the app's CPU.
 
 Building the app needs none of this: Gradle downloads the finished library from the release
 `maplibre-<version>` of this repository, checks it against `maplibre/archive.sha256` and keeps it in
