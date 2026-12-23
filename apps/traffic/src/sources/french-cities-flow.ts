@@ -79,9 +79,9 @@ const MIN_FLOW_FOR_JAM = 100;
 
 /**
  * One of Strasbourg's features; undefined for
- * - a detector that sends nothing: its rate is -1, its state "dense" or free all the same;
- * - a cycle path: "Cyclistes …" or "Cyc. …", and some without a telling name. They count, but
- *   have no speed (`vitessebrp`), which every road with a count has;
+ * - a detector that sends nothing: its rate is -1, whatever its state says;
+ * - a cycle path: "Cyclistes …" or "Cyc. …", and some without a telling name. They have no speed
+ *   (`vitessebrp`), which every road with a count has;
  * - a slow-down where hardly anything drives: nothing in the last minutes, or too little over
  *   the last half hour (`debitlisse`, vehicles an hour). A detector that hangs looks like that.
  */
@@ -90,7 +90,7 @@ export function strasbourgReading(p: Properties): Reading | undefined {
   const state = states[String(p.etat)];
   const flow = Number(p.debitlisse);
   if (!state || !(Number(p.taux ?? -1) >= 0)) return undefined;
-  if (/^cy/i.test(String(p.name)) || (flow > 0 && !(Number(p.vitessebrp) > 0))) return undefined;
+  if (/^cy[cl]/i.test(String(p.name)) || !(Number(p.vitessebrp) > 0)) return undefined;
   if (state !== "fliessend" && !(Number(p.debit) > 0 && flow >= MIN_FLOW_FOR_JAM)) return undefined;
   return { state, at: p.ts };
 }

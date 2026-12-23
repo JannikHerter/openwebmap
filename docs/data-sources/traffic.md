@@ -474,7 +474,7 @@ Rules (`src/sources/bison-fute-flow.ts`):
 |---|---|---|---|
 | Publisher | Bordeaux Métropole ([dataset](https://opendata.bordeaux-metropole.fr/explore/dataset/ci_trafi_l/)), the ring road from the DIRA | Rennes Métropole ([dataset](https://data.rennesmetropole.fr/explore/dataset/etat-du-trafic-en-temps-reel/information/)), from Autoroutes Trafic | Ville et Eurométropole de Strasbourg ([dataset](https://data.strasbourg.eu/explore/dataset/sirac_flux_trafic/)), from its traffic control SIRAC |
 | Endpoint | `/api/explore/v2.1/catalog/datasets/ci_trafi_l/exports/geojson` | the same with `etat-du-trafic-en-temps-reel` | the same with `sirac_flux_trafic`. None needs a registration |
-| Content | 687 segments with a state (`FLUIDE`, `DENSE`, `EMBOUTEILLE`, `INCONNU`): ring road and main streets | 2,859 segments with km/h, the number of cars and a state (`freeFlow`, `heavy`, `congested`, `unknown`) | 391 road segments with a line (161 km): a state (1 free, 2 dense, 3 saturated, 0 unknown), vehicles an hour and occupancy, also smoothed over 30 min |
+| Content | 687 segments with a state (`FLUIDE`, `DENSE`, `EMBOUTEILLE`, `INCONNU`): ring road and main streets | 2,859 segments with km/h, the number of cars and a state (`freeFlow`, `heavy`, `congested`, `unknown`) | 391 road segments with a line (161 km): a state (1 free, 2 dense, 3 saturated, 0 unknown), vehicles in the last minutes and an hour (over 30 min), occupancy |
 | Refresh | Every few minutes | Every few minutes, 3 min old | "toutes les 3 minutes" (dataset page), about 10 min old when read. We poll all three every 5 min |
 | Licence | "Licence Ouverte" (dataset API, 2026-12-23) | "Open Database License (ODbL)" (dataset API, 2026-12-23) | "Licence Ouverte (Etalab)" (dataset API, 2026-12-23) |
 
@@ -488,9 +488,9 @@ Rules (`src/sources/french-cities-flow.ts`):
 - **Rennes: a slow-down needs two cars.** 1,242 of 2,859 values rest on a single car. At full speed it shows
   that the road is free; a slow one may be parking.
 - **Strasbourg: over a quarter of its records aren't a road's traffic.** Of 483 with a line, 92 are cycle paths:
-  `Cyclistes …`, `Cyc. …`, and some without a telling name, which count but have no speed (`vitessebrp`).
-  44 detectors send nothing: their rate is -1, their state "dense" (18 of the 21 dense ones on 2026-12-23,
-  22:54) or free. That left 334 segments with a state.
+  `Cyclistes …`, `Cyc. …`, and some without a telling name, which count but have no speed (`vitessebrp`):
+  what has none isn't read. 44 detectors send nothing: their rate is -1, whatever their state says (18 of the
+  21 "dense" ones on 2026-12-23, 22:54). That left 331 segments with a state.
 - Strasbourg: a slow-down needs vehicles in the last minutes and 100 an hour over the last half hour
   (`debitlisse`). Below that a detector is occupied by someone parked or waiting for green, or hangs.
   All 5 "saturated" readings of two late evening snapshots fell to these rules; a rush hour wasn't looked at yet.

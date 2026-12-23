@@ -73,6 +73,13 @@ describe("city traffic states", () => {
     ]);
   });
 
+  it("doesn't take a cycle counter in Strasbourg for a free road when nobody cycles", () => {
+    const quiet = inStrasbourg((p) => {
+      if (p.ident === 741) Object.assign(p, { debit: 0, debitlisse: 0 });
+    });
+    expect(quiet.map(([id]) => id)).toEqual([18, 14]);
+  });
+
   it("believes a jam in Strasbourg only where vehicles drive", () => {
     const saturated = (debit: number, debitlisse: number) =>
       inStrasbourg((p) => {
