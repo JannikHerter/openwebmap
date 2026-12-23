@@ -403,6 +403,22 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aStreetOffersItsNumberWithTheCursorBeforeTheTown() {
+        launch()
+        compose.onNodeWithTag("searchBar").performClick()
+        // one street alone
+        enterText("searchField", "Marie")
+        waitForTag("addStreetNumber")
+        tap("addStreetNumber")
+        val field = compose.onNodeWithTag("searchField")
+        field.assertIsFocused().assertTextContains("Marie-Luise-Nikuta-Platz , 50667 Cologne")
+        // typed where the cursor is
+        field.performTextInput("5")
+        assertEquals("Marie-Luise-Nikuta-Platz 5, 50667 Cologne", vm().ui.value.query)
+        compose.onNodeWithTag("addStreetNumber").assertDoesNotExist()
+    }
+
+    @Test
     fun aBetterResultArrivingAboveTheOnesShownIsInSight() {
         launch()
         compose.onNodeWithTag("searchBar").performClick()
