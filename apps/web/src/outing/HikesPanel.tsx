@@ -8,7 +8,7 @@ import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import { useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { mapPadding } from "../ui/layout.ts";
+import { fitPadding } from "../ui/layout.ts";
 import { hikingDay } from "./design.ts";
 import {
   fetchHikes,
@@ -75,7 +75,7 @@ function useStagesLayer(stages: Stage[], active: number | undefined) {
     const lons = all.map((p) => p[0]);
     const lats = all.map((p) => p[1]);
     map.fitBounds([Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)], {
-      padding: mapPadding(),
+      ...fitPadding(map),
       duration: 600,
       maxZoom: 14,
     });
