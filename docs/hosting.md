@@ -512,7 +512,8 @@ updates without automatic reboots, and Docker from Docker's repository with
 cloud-init, which would reset it) and turns on lingering for `owm`, so its systemd user
 timers run with nobody logged in. Safe to run again. Everything after that runs as `owm`;
 the daily timetable refresh is then `scripts/data/install-transit-timer.sh` plus the
-memory drop-in ([Updating data](#updating-data)).
+memory drop-in ([Updating data](#updating-data)). With the checkout there, one more step as root
+keeps the largest files packed: [Packed data files](#packed-data-files).
 
 If netcup's image install didn't take the ssh key (keys saved under "SSH Keys" in the panel
 only apply to installs that offer them): Access → Set Root Password sets a password through
@@ -611,7 +612,8 @@ on the box (which would compile Rust and bundle the app next to the running serv
   a new search import with the old image, with search down until it is swapped in. Before
   going back past the offline regions' recipes (ADR 0018), build the regions as files
   (`OFFLINE_FILES=1 scripts/data/build-offline.sh`): the older gateway answers 404 for a
-  recipe. And if a traffic service from before 2026-12 is killed in the middle of a write,
+  recipe. Before going back past the packed data files (ADR 0022), unpack them
+  ([Packed data files](#packed-data-files)). And if a traffic service from before 2026-12 is killed in the middle of a write,
   swap in a graph build before the newer one starts on that `traffic.tar` again: its reset
   would skip the tiles the old writer hadn't stamped yet
   (docs/research/2026-12-traffic-scaling.md).
@@ -783,6 +785,45 @@ scripts/data/monthly-update.sh owm@62.83.174.116
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
    build is listed. Only this step again: `... monthly-update.sh owm@62.83.174.116 offline`.
 
+#### Packed data files
+
+The routing graph and the timetables are large files that Valhalla and MOTIS map into memory.
+They pack well, but ext4 can't compress. A Debian 13 host can keep them packed all the same
+([ADR 0022](decisions/0022-packed-data-files.md)): in an EROFS image, a read-only file system in
+one file, whose parts the kernel unpacks when they are read. The graph then takes 43 % of its
+size (3.6 instead of 8.4 GB), the timetables 24 % (0.54 instead of 2.25 GB).
+
+Set it up once, as root, in the serving checkout:
+
+```bash
+ssh root@<server> 'cd /home/owm/openwebmap && scripts/setup-packed-files.sh'
+```
+
+It installs `erofs-utils`, a small helper that may only mount and unmount these images, a `sudo`
+rule for it, and `owm-packed-files.service`, which mounts them at boot before Docker starts. From
+then on the swaps pack what they are about to put into service (`scripts/data/packed-files.sh`):
+
+- **What it looks like**: `data/valhalla/packed.erofs` is mounted on `data/valhalla/packed`, and
+  `valhalla_tiles.tar` is a link to `packed/valhalla_tiles.tar`. The same in `data/transit/live`
+  for the `*.bin` files. The containers need no change.
+- **When**: before anything is stopped. Packing takes one core at low priority and 14 MB of memory:
+  2.5 min for the timetables, ~12 min for the graph. It needs the unpacked size free on the disk
+  for that time.
+- **If something fails**, the plain files stay and the swap goes on with them (`WARNING: … stays
+  unpacked` in its log). A plain file only goes once its mounted copy was compared with it byte for
+  byte. A host that isn't set up keeps plain files.
+- **After a reboot** the service mounts them. If Valhalla or MOTIS don't find their files, look at
+  `systemctl status owm-packed-files` and `findmnt -t erofs`.
+- **Delete such a folder** with `scripts/data/packed-files.sh drop <dir>`. `rm -rf` stops at the
+  mounted part.
+- **Plain files again**: `scripts/data/packed-files.sh unpack data/valhalla data/transit/live`, then
+  restart Valhalla, MOTIS and the traffic service. Do this before going back to a version from
+  before 2026-12-23, whose swaps can't delete a folder with a mount in it. Without
+  a kernel that mounts it: `fsck.erofs --extract=<new dir> packed.erofs`.
+
+`traffic.tar` stays a plain file, because live speeds are written into it. It is nearly all zeros,
+so the swap turns those into holes: 222 of 765 MB remain on the disk. That needs no setup.
+
 #### Using less disk during the update
 
 Updates run in parallel by default. Preview a serial run on the build machine with
@@ -830,7 +871,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Search index | monthly | the search import script (atomic swap), after `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs both; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), on GitHub Actions with `TRANSIT_REFRESH=upload`, else on the box: `scripts/data/install-transit-timer.sh` (see below) |
-| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/tiles/basemap.pmtiles` and `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over) on the file system of `data/tiles` (the map and routing files are recipes reading them through hard links in `data/tiles/offline/.sources`, served by the places service, [ADR 0018](decisions/0018-offline-regions-as-recipes.md); `OFFLINE_FILES=1` writes copies instead: run it that way before going back to a version from before the recipes, whose gateway answers 404 for them), plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=0` leaves the texts out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
+| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/tiles/basemap.pmtiles` and `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over). The basemap has to be on the file system of `data/tiles/offline`: the map and routing files are recipes, which read the map through a hard link in `data/tiles/offline/.sources` and the routing tiles from a packed copy there. The places service serves them (deploy it before these scripts: one from before 2026-12-23 answers 404 for the unpacked `.routing.tar` and offers no route corridors; [ADR 0018](decisions/0018-offline-regions-as-recipes.md); `OFFLINE_FILES=1` writes copies instead: run it that way before going back to a version from before the recipes, whose gateway answers 404 for them), plus Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=0` leaves the texts out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
 
 **The daily transit refresh** has two modes, chosen with `TRANSIT_REFRESH` in `infra/.env`.
 `install-transit-timer.sh` reads it and writes it into the service, so the service and what
@@ -921,9 +962,10 @@ once the dispatch token has expired (`journalctl --user -u owm-transit-dispatch`
    runner checks the addresses in the result with the box's own `refresh-transit.sh check`,
    so a change the box would refuse fails its pull request.
 3. `upload-transit.sh` rsyncs `data/transit/build/data` into the box's
-   `data/transit/upload/data` (yesterday's copy is rsync's basis; how much that saves isn't
-   measured: OpenOV renumbers its trips every night), then `manifest.sha256` (every file's
-   SHA-256). A feed whose download failed is in the import with its older file (from the
+   `data/transit/upload/data`, compressed (0.40 GB of 2.27 on 2026-12-23), then
+   `manifest.sha256` (every file's SHA-256). The box deletes the upload once it is live: until
+   2026-12 it kept it as rsync's basis, which took 2.2 GB there and still sent 0.86 GB a day
+   (OpenOV renumbers its trips every night). A feed whose download failed is in the import with its older file (from the
    cache), so one publisher's outage doesn't hold the other countries back: the import lists
    it in `.stale-feeds`, and the run fails after the upload.
 
@@ -1123,8 +1165,9 @@ reachable from the serve host over ssh (except with `local`, below). With `TILES
 the serve host also needs python3, curl and `data/bin/pmtiles` (downloaded from GitHub if
 missing). **Disk on the serve host:** live data ~35–50 GB
 (Valhalla ~10, geocoder ~5.5, MOTIS ~2.1, tiles ~12, places caches up to ~4, feeds ~1, the
-offline regions ~5: their search indexes and the packed graph, plus the previous map and graph
-while the regions of before are still listed; the Photon fallback adds ~15 if kept); an update stages ~27 GB next
+offline regions ~5: their search indexes and the packed graph, plus the previous map and packed
+graph while the regions of before are still listed; Valhalla ~4.5 and MOTIS ~0.6 with
+[packed data files](#packed-data-files); the Photon fallback adds ~15 if kept); an update stages ~27 GB next
 to it (routing graph ~7.5, geocoder ~5.5, MOTIS ~2.1, tiles ~12: the tiles phase's
 downloads in `data/tiles/.next`, the fetched ones while `--delay-updates` holds both
 versions) and the previous graph stays until the new one is verified; the search phase

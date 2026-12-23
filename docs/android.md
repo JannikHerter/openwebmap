@@ -1397,8 +1397,8 @@ from `data/geocoder/index` and adds the Wikipedia texts (`scripts/data/offline-w
 cached in `data/offline-wiki/`; the first run for a large region takes hours,
 `OFFLINE_WIKI=0` leaves them out). The map, POI and routing files are not copies but recipes
 ([ADR 0018](decisions/0018-offline-regions-as-recipes.md)): `<file>.virtual` names the byte
-ranges of the basemap, of `pois.pmtiles` and of the archive Valhalla serves from (`valhalla_tiles.tar`, linked
-into `data/tiles/offline/.sources`) that make the file, and the places service assembles it
+ranges of the basemap, of `pois.pmtiles` (both linked into `data/tiles/offline/.sources`) and of the
+packed copy of Valhalla's tiles there ([below](#packed-routing-tiles)) that make the file, and the places service assembles it
 when the gateway asks for it, byte for byte the file a cut would write, Range requests and all
 (`apps/places/src/offline-files.ts`). A region's map and routing files cost a few hundred kB
 and a second or two to build; it runs on the serving box. Run it again after the map or the
@@ -1737,7 +1737,8 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
 - **Sizes on the screen** stay what the region takes on the phone (the tar's); progress counts
   bytes of the tar, so it moves faster than the network while the routing tiles come.
 - **Older apps** (0.1 to 0.3) ignore `routingGzBytes` and download the tar. Both are recipes
-  of the same graph (ADR 0018), so keeping the tar for them costs nothing: they keep working.
+  of the same packed tiles (ADR 0018), so keeping the tar for them costs no disk: the places
+  service unpacks it while it sends it.
 - **Builds from before** have no packed file. `PACK_ONLY=1 scripts/data/build-offline.sh`
   packs the tar of each listed build without one and adds it to the list (nothing else
   changes; phones that have the region keep it, a begun download of its tar starts its
