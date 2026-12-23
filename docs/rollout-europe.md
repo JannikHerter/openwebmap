@@ -38,19 +38,24 @@ of 400 km that the router still refuses, and road shields keep their old look.
 The updates delete the previous version once the new one passed its check. These hard links keep it.
 They take no room until step 3, then about 30 GB (measured).
 
-First look whether another update is under way or waits to be swapped in. This prints nothing if not:
+First look whether another update is under way or waits to be swapped in. This prints nothing if not. It can't see an update that
+is still building on somebody's PC, so ask about that too.
 
 ```bash
 ssh $box
 cd openwebmap
-ls -d data/tiles/.next/*.pmtiles* data/geocoder/index.next* data/valhalla-next* 2>/dev/null
-for l in data/.region-{stage,fetch,search,update}.lock data/tiles/offline/.build.lock; do
+ls -d data/tiles/.{next,upload}/*.pmtiles* data/geocoder/index.next* data/valhalla-next* 2>/dev/null
+for l in data/.region-{stage,fetch,search,update}.lock data/tiles/offline/.build.lock data/transit/.lock; do
   [ ! -e "$l" ] || flock -n "$l" true || echo "running: $l"
 done
 ```
 
 - `running:` wait until it ends, then look again. A swap in the middle of the copy or of step 1 would mix two versions.
-- Only files: that data waits. Steps 1, 2 and 4 leave it alone, step 3 replaces it, so ask whose it is before step 3.
+- Only files: left over, or from an update whose PC is still building and then swaps by itself. Ask whose it is before you go on.
+  If it is left over, steps 1, 2 and 4 leave it alone and step 3 replaces it.
+
+Is there a `data/keep` from an earlier update? Delete it first (`rm -rf data/keep`), or, while it is the only copy from before
+2026-12-23, move it: `mv data/keep data/keep-before`.
 
 Then make the copy:
 
@@ -60,9 +65,6 @@ mkdir -p data/keep/tiles
 cp -alx data/valhalla data/geocoder/index data/keep/   # -x: not into a packed graph's mount
 cp -al data/tiles/*.pmtiles data/tiles/*.json data/tiles/lez.geojson* data/tiles/junctions data/keep/tiles/
 ```
-
-Is there a `data/keep` from an earlier update? Delete it first (`rm -rf data/keep`), or, while it is the only copy from before
-2026-12-23, move it: `mv data/keep data/keep-before`.
 
 Not in it: the timetables (a new one comes every day) and the offline regions (built again in 1–3 h). To go back with the whole
 map, our own layers included, for example after a change of countries:
