@@ -15,10 +15,10 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
   e-bike) and walking (incl. wheelchair-accessible routes); alternative routes; stops with
   "optimise stop order"; avoid tolls, motorways or ferries; drag waypoints on the map;
   shareable links.
-- **Public transport**: connections and departures for Germany, the Netherlands and
-  Luxembourg (live delays for Dutch trains; for buses, trams and metros
-  only partly, the operators' feed often fails to parse); Belgium is not covered yet (its timetables need
-  a registration).
+- **Public transport**: connections and departures for Germany, the Netherlands,
+  Luxembourg, Switzerland, Liechtenstein and parts of Czechia (Prague, Brno, Plzeň).
+  Live delays for Dutch trains; for buses, trams and metros only partly, the operators' feed
+  often fails to parse. Belgium is not covered yet (its timetables need a registration).
 - **Trip tools**: round trips of a chosen length, a fair meeting point for several people,
   routes along a GPX track.
 - **Reachable within**: the area you can reach from a place in 10–60 min, per mode.

@@ -503,7 +503,8 @@ class TransitTest {
         val http = FakeHttp()
         val api = TransitApi(http) { "en" }
         val at = LngLat(2.3732, 48.8443)
-        assertEquals("DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · ATP Luxembourg (CC BY 4.0) · opentransportdata.swiss (open data)", api.credits.value.timetables.line())
+        // too many publishers for a line: the server's page names them
+        assertEquals("", api.credits.value.timetables.line())
         assertEquals("DELFI e.V. (CC BY-SA 4.0) · OpenOV (CC0)", api.credits.value.realtime.line())
         val named = """"timetables":[{"name":"SNCF","licence":"ODbL","url":"https://example.org"},{"licence":"?"}],"realtime":[],"sharing":[{"name":"Vélib","licence":"ODbL"}]"""
         http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"credits":{$named,"page":"/api/transit/v1/credits"}}""") }

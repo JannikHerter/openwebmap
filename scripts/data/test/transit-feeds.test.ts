@@ -39,6 +39,7 @@ interface Feed {
   only_agencies?: string[];
   rail_class?: string;
   rail_name?: string;
+  trip_transfers?: "drop";
   rt?: string[];
   rt_licence?: string;
   rt_licence_at?: string;
@@ -83,7 +84,7 @@ describe("transit-feeds.jsonl", () => {
     }
   });
 
-  it("gives today's region the four feeds it always had", () => {
+  it("gives the region today's four feeds and Czechia's three", () => {
     const sh = execFileSync(
       "bash",
       [
@@ -94,8 +95,10 @@ describe("transit-feeds.jsonl", () => {
       ],
       { encoding: "utf8", env: { PATH: process.env.PATH } },
     );
-    expect(sh.trim().split("\n")).toEqual("de nl lu ch de nl nl nl".split(" ").concat("prepare 0"));
-    for (const id of ["de", "nl", "lu", "ch"]) {
+    expect(sh.trim().split("\n")).toEqual(
+      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 2"),
+    );
+    for (const id of ["de", "nl", "lu", "ch", "cz-pid"]) {
       expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
     }
   });
