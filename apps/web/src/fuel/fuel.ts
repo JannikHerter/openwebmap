@@ -1,8 +1,7 @@
 import type { FuelKind, FuelMaxPrices, FuelResponse, FuelStation } from "@openwebmap/shared";
-import { distanceM, type LngLat } from "../lib/geo.ts";
+import { distanceM } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale } from "../lib/i18n.ts";
-import { countryAt } from "../lib/region.ts";
 import type { Place } from "../search/photon.ts";
 
 /** The fuels a driver picks between, in the order the chips show them. */
@@ -130,16 +129,13 @@ export function placeFromStation(station: FuelStation): Place {
 }
 
 /**
- * The official maximum prices where the place is (BE, LU), if any. The search index's country
- * comes first: our outlines are 1–3 km off, and border towns (Martelange, Rodange, Aachen) are
- * where most stations of a fuel-tourism strip stand.
+ * The official maximum prices where the place is (BE, LU), if any.
  */
 export function maxPricesAt(
-  place: Pick<Place, "lngLat" | "country">,
+  place: Pick<Place, "country">,
   max: FuelMaxPrices[],
 ): FuelMaxPrices | undefined {
-  const country = place.country ?? countryAt(place.lngLat);
-  return max.find((m) => m.country === country);
+  return max.find((m) => m.country === place.country);
 }
 
 /**

@@ -190,8 +190,8 @@ fun placeFromStation(station: FuelStation) = Place(
 
 /**
  * The official maximum prices where the place is (BE, LU), if any. The search index's country
- * comes first: our outlines are 1–3 km off, and border towns (Martelange, Rodange, Aachen) are
- * where most stations of a fuel-tourism strip stand.
+ * comes first: most stations of a fuel-tourism strip stand right at a border (Martelange,
+ * Rodange).
  */
 fun maxPricesAt(place: Place, max: List<FuelMaxPrices>): FuelMaxPrices? {
     val country = place.country ?: countryAt(place.lngLat)

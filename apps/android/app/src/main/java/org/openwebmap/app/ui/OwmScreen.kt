@@ -98,7 +98,7 @@ import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
-import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
+import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.bearingDeg
@@ -292,7 +292,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onReady(controller: MapController) {
                 val start = vm.prefs.value.camera
                 if (start != null) controller.jumpTo(LngLat(start.first, start.second), start.third)
-                else controller.fit(COUNTRIES_BOUNDS, 0, animate = false)
+                else controller.fit(REGION_BOUNDS, 0, animate = false)
                 mapReady(controller)
             }
 

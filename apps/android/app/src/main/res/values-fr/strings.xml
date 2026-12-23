@@ -254,7 +254,7 @@
     <string name="opensAt">ouvre à %1$s</string>
     <string name="options">Options</string>
     <string name="optionsOn">actives : %1$s</string>
-    <string name="outsideRegion">Pas d\'itinéraire : OpenWebMap couvre l\'Allemagne, l\'Autriche, la Suisse, le Liechtenstein et le Benelux.</string>
+    <string name="outsideRegion">Pas d\'itinéraire : OpenWebMap ne couvre pas encore ce pays (%1$s).</string>
     <string name="outsideRoutingArea">Une étape se trouve hors de la zone de calcul d’itinéraires d’OpenWebMap.</string>
     <string name="parking">Parkings</string>
     <string name="pharmacy">Pharmacies</string>
@@ -974,11 +974,8 @@
     <string name="avoidsAClosure">Évite une route fermée</string>
     <string name="avoidsClosure">Évite une fermeture sur %1$s</string>
     <string name="trafficPartlyUnknown">Pas de données de trafic en direct pour une partie de cet itinéraire.</string>
-    <string name="transitNotInBelgium">Les transports en commun en Belgique ne sont pas encore disponibles : leurs horaires ne sont pas dans OpenWebMap.</string>
-    <string name="transitPartlyBelgium">Les bus, trams et trains belges ne sont pas encore inclus : seuls les trains transfrontaliers sont affichés ici.</string>
-    <string name="transitNotInAustria">Les transports en commun en Autriche ne sont pas encore disponibles : leurs horaires ne sont pas dans OpenWebMap.</string>
-    <string name="transitPartlyAustria">Les bus, trams et trains autrichiens ne sont pas encore inclus : seules les lignes transfrontalières sont affichées ici.</string>
-    <string name="transitTimetablesMissing">Il manque des horaires locaux pour ce trajet. Certaines liaisons transfrontalières peuvent tout de même apparaître.</string>
+    <string name="transitNotIn">%1$s : les transports en commun ne sont pas encore disponibles, leurs horaires ne sont pas dans OpenWebMap.</string>
+    <string name="transitPartlyIn">%1$s : les bus, trams et trains du pays ne sont pas encore inclus. Seules les lignes transfrontalières sont affichées ici.</string>
     <string name="networkInternational">Itinéraire international</string>
     <string name="networkNational">Itinéraire national</string>
     <string name="networkRegional">Itinéraire régional</string>
@@ -1055,8 +1052,7 @@
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelPrices">Prix des carburants</string>
     <string name="fuelMaxPrices">Prix maximums</string>
-    <string name="fuelMaxNoteBe">Prix maximums officiels en Belgique à partir du %1$s. Les stations peuvent vendre moins cher.</string>
-    <string name="fuelMaxNoteLu">Prix maximums officiels au Luxembourg à partir du %1$s. Les stations peuvent vendre moins cher.</string>
+    <string name="fuelMaxNote">%1$s : prix maximums officiels à partir du %2$s. Les stations peuvent vendre moins cher.</string>
     <string name="fuelMaxBadge">%1$s prix max. %2$s</string>
     <string name="fuelExample">Données d’exemple, pas de vrais prix</string>
     <string name="fuelReportedFor">Déclaré pour %1$s</string>

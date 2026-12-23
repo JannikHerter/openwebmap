@@ -266,7 +266,7 @@
     <string name="opensAt">opens %1$s</string>
     <string name="options">Options</string>
     <string name="optionsOn">%1$s on</string>
-    <string name="outsideRegion">No route: OpenWebMap covers Germany, Austria, Switzerland, Liechtenstein and the Benelux countries.</string>
+    <string name="outsideRegion">No route: OpenWebMap doesn\'t cover this country yet (%1$s).</string>
     <string name="outsideRoutingArea">A stop is outside the area where OpenWebMap can plan routes.</string>
     <string name="parking">Parking</string>
     <string name="pharmacy">Pharmacies</string>
@@ -986,11 +986,8 @@
     <string name="avoidsAClosure">Avoids a road closure</string>
     <string name="avoidsClosure">Avoids a closure on %1$s</string>
     <string name="trafficPartlyUnknown">No live traffic data for part of this route.</string>
-    <string name="transitNotInBelgium">Public transport in Belgium is not available yet: its timetables are not in OpenWebMap.</string>
-    <string name="transitPartlyBelgium">Belgian buses, trams and trains aren\'t included yet: only cross-border trains are shown here.</string>
-    <string name="transitNotInAustria">Public transport in Austria is not available yet: its timetables are not in OpenWebMap.</string>
-    <string name="transitPartlyAustria">Austrian buses, trams and trains aren\'t included yet: only lines crossing the border are shown here.</string>
-    <string name="transitTimetablesMissing">Local timetables are missing for this trip. Some cross-border services may still appear.</string>
+    <string name="transitNotIn">%1$s: public transport is not available yet, its timetables are not in OpenWebMap.</string>
+    <string name="transitPartlyIn">%1$s: local buses, trams and trains aren\'t included yet. Only lines crossing the border are shown here.</string>
     <string name="networkInternational">International route</string>
     <string name="networkNational">National route</string>
     <string name="networkRegional">Regional route</string>
@@ -1066,8 +1063,7 @@
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelPrices">Fuel prices</string>
     <string name="fuelMaxPrices">Maximum prices</string>
-    <string name="fuelMaxNoteBe">Official maximum prices in Belgium from %1$s. Stations may charge less.</string>
-    <string name="fuelMaxNoteLu">Official maximum prices in Luxembourg from %1$s. Stations may charge less.</string>
+    <string name="fuelMaxNote">%1$s: official maximum prices from %2$s. Stations may charge less.</string>
     <string name="fuelMaxBadge">%1$s max. price %2$s</string>
     <string name="fuelExample">Example data, not real prices</string>
     <string name="fuelReportedFor">Reported for %1$s</string>

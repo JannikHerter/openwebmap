@@ -3,7 +3,6 @@ package org.openwebmap.app.core.api
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
-import org.openwebmap.app.core.geo.ADDITIONAL_AREAS
 import org.openwebmap.app.core.geo.LngLat
 
 /** Port of apps/web/src/transit/fares.test.ts (fares and frequencies). */
@@ -56,11 +55,11 @@ class TransitFaresTest {
     private val luxGare = stop("Luxembourg, Gare Centrale", 6.134, 49.6, "lu_000200405060")
     private val kirchberg = stop("Luxexpo", 6.177, 49.632, "lu_000200403003")
     private val trier = stop("Trier Hbf", 6.652, 49.757, "lu_000500000001")
-    // across the Moselle from Grevenmacher, inside Luxembourg's rough outline
+    // across the Moselle from Grevenmacher, at Luxembourg's border
     private val oberbillig = stop("Oberbillig, Kirche", 6.505, 49.71, "lu_000500000053")
 
     @Test
-    fun `stopCountry from IFOPT ids, outlines, and no guess of Germany`() {
+    fun `stopCountry from IFOPT ids, else where it stands, but no German fare from that`() {
         assertEquals("de", stopCountry(berlinHbf))
         assertEquals("nl", stopCountry(venlo))
         assertNull(stopCountry(stop("Poznań", 14.5, 52.3, "de_pl:02:123")))
@@ -68,8 +67,7 @@ class TransitFaresTest {
         assertEquals("lu", stopCountry(luxGare))
         assertNull(stopCountry(emmerich))
         assertNull(stopCountry(trier))
-        val france = if (ADDITIONAL_AREAS.any { it.code == "fr" }) "fr" else null
-        assertEquals(france, stopCountry(stop("Thionville", 6.17, 49.36, "lu_1")))
+        assertEquals("fr", stopCountry(stop("Thionville", 6.17, 49.36, "lu_1")))
         assertNull(stopCountry(oberbillig))
         assertNull(stopCountry(stop("Thionville, Gare", 6.17, 49.354, "lu_000400000098")))
         assertEquals("lu", stopCountry(stop("Colmar-Berg", 6.09, 49.8, "lu_000100000001")))

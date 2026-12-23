@@ -36,12 +36,12 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.ROAD_ROUTE_LIMIT_M
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.chunkShape
+import org.openwebmap.app.core.geo.countryAt
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.densify
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
-import org.openwebmap.app.core.geo.insideOtherCountry
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.BikeType
@@ -248,27 +248,32 @@ internal fun validatedRoute(response: HttpResponse, summaryOnly: Boolean = false
     ValidatedRouteResponse(response, decoded)
 }.getOrNull()
 
-/** Valhalla lists all areas visited on each leg, including a trip out of a country and back. */
-private fun VTrip.crossesBorder(): Boolean {
-    val codes = legs.flatMap { it.summary?.admins.orEmpty() }.map { it.country_code.lowercase() }
-    val first = codes.firstOrNull { it.isNotBlank() } ?: return false
-    if (codes.any { it.isNotBlank() && it != first }) return true
+/** Points looked up on a stretch without a country. */
+private const val STRETCH_SAMPLES = 40
 
-    // Some graphs leave a country blank (Austria on Zürich–Bregenz). Only check
-    // the unnamed stretches against the outlines, never override a known country.
-    return legs.any { leg ->
-        val summary = leg.summary ?: return@any false
-        if (summary.admins.none { it.country_code.isBlank() }) return@any false
+/**
+ * The countries of the route: Valhalla lists all areas visited on each leg, including a trip out
+ * of a country and back. Some graphs leave a country blank (Austria on Zürich–Bregenz): those
+ * stretches are looked up in the borders. A stretch is in one country, so the one most of it is
+ * in: right at a border a few points can come out on the wrong side.
+ */
+private fun VTrip.countries(): Set<String> = buildSet {
+    for (leg in legs) {
+        val summary = leg.summary ?: continue
+        summary.admins.mapNotNullTo(this) { it.country_code.lowercase().ifBlank { null } }
+        if (summary.admins.none { it.country_code.isBlank() }) continue
         val crossings = summary.admin_crossings
-        (0..crossings.size).any { i ->
+        for (i in 0..crossings.size) {
             val entry = crossings.getOrNull(i - 1)
             val exit = crossings.getOrNull(i)
             val admin = entry?.to_admin_index ?: exit?.from_admin_index ?: 0
+            if (summary.admins.getOrNull(admin)?.country_code?.isBlank() != true) continue
             val start = entry?.end_shape_index ?: 0
             val end = exit?.begin_shape_index ?: leg.points.lastIndex
-            summary.admins.getOrNull(admin)?.country_code?.isBlank() == true &&
-                start in leg.points.indices && end in leg.points.indices &&
-                (start..end).any { insideOtherCountry(leg.points[it], first) }
+            if (start !in leg.points.indices || end !in start..leg.points.lastIndex) continue
+            val step = maxOf(1, (end - start) / STRETCH_SAMPLES)
+            (start..end step step).mapNotNull { countryAt(leg.points[it]) }
+                .groupingBy { it }.eachCount().maxByOrNull { it.value }?.let { add(it.key) }
         }
     }
 }
@@ -276,6 +281,7 @@ private fun VTrip.crossesBorder(): Boolean {
 internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String = mode.costing, arriveAtStop: (Int) -> String): Route {
     val shape = ArrayList<LngLat>()
     val maneuvers = ArrayList<Maneuver>()
+    val countries = trip.countries()
     trip.legs.forEachIndexed { legIndex, leg ->
         val lastLeg = legIndex == trip.legs.size - 1
         val offset = if (shape.isNotEmpty()) shape.size - 1 else 0
@@ -322,7 +328,8 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         hasToll = trip.summary.has_toll,
         hasHighway = trip.summary.has_highway,
         hasFerry = trip.summary.has_ferry,
-        crossesBorder = trip.crossesBorder(),
+        crossesBorder = countries.size > 1,
+        countries = countries,
         via = via,
         roads = roads,
         elevation = toElevation(trip),

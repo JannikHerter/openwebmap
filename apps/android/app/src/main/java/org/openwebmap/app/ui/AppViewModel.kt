@@ -86,10 +86,11 @@ import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
 import org.openwebmap.app.core.api.namedStopsAhead
 import org.openwebmap.app.core.geo.BBox
-import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
+import org.openwebmap.app.core.geo.OutsideRegion
+import org.openwebmap.app.core.geo.REGION_BOUNDS
+import org.openwebmap.app.core.geo.outsideRegion
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.PIVOT_POSITION_MAX_AGE_MS
-import org.openwebmap.app.core.geo.REGION_BOUNDS
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.searchPivot
@@ -464,6 +465,8 @@ data class UiState(
     val selectedRoute: Int = 0,
     /** `LOADING` with routes: the ones on the screen are being replaced (options changed). */
     val routeLoad: RouteLoad = RouteLoad.IDLE,
+    /** With OUTSIDE_REGION: the country without our roads, if known. */
+    val outsideCountry: String? = null,
     /** Public transport: the connections found. */
     val transitSearch: TransitSearch? = null,
     /** Direct shared rides, kept separate so Back restores the bike routes or connections. */
@@ -1420,7 +1423,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.liveView == null) {
             beforeLive = viewCenter?.let { CameraCommand.JumpTo(it, viewZoom) }
                 ?: prefs.value.camera?.let { (lon, lat, zoom) -> CameraCommand.JumpTo(LngLat(lon, lat), zoom) }
-                ?: CameraCommand.Fit(COUNTRIES_BOUNDS, animate = false)
+                ?: CameraCommand.Fit(REGION_BOUNDS, animate = false)
         }
         _ui.update { it.copy(liveView = LiveViewUi(link, if (link == null) LiveViewStatus.OTHER_SERVER else LiveViewStatus.LOADING)) }
         syncTraffic()
@@ -4065,6 +4068,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** MOTIS ignores any intermediate stops left over from driving. */
     fun transitEndpoints(): List<LngLat> = listOfNotNull(transitFrom, _ui.value.to?.lngLat)
 
+    /** The router was asked first: it can know more countries than this app. */
+    private fun noRoute(outside: OutsideRegion?) = if (outside != null) RouteLoad.OUTSIDE_REGION else RouteLoad.NO_ROUTE
+
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
         transitFrom = start
         try {
@@ -4073,16 +4079,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val plan = c.computeForServer(server) { c.transit.plan(query) }
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
+            val outside = if (found) null else outsideRegion(transitEndpoints())
             _ui.update {
                 it.copy(
                     transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes),
-                    routeServer = server, routeLoad = if (found) RouteLoad.READY else RouteLoad.NO_ROUTE,
+                    routeServer = server, routeLoad = if (found) RouteLoad.READY else noRoute(outside), outsideCountry = outside?.country,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )
             }
             if (found) fitTransit()
         } catch (e: TransitException) {
-            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) RouteLoad.NO_ROUTE else RouteLoad.ERROR, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
+            val outside = if (e.noRoute) outsideRegion(transitEndpoints()) else null
+            _ui.update { it.copy(transitSearch = null, routeLoad = if (e.noRoute) noRoute(outside) else RouteLoad.ERROR, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
         }
     }
 
@@ -4375,13 +4383,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (!c.location.hasPermission) _locationRequests.trySend(Unit)
                 return@launch
             }
-            // the router has no roads beyond the region: say so rather than "too far"
-            if (!REGION_BOUNDS.contains(start) || !REGION_BOUNDS.contains(to.lngLat)) {
-                modeComparison = null
-                _ui.update { it.copy(routes = emptyList(), incidents = emptyList(), routeLoad = RouteLoad.OUTSIDE_REGION) }
-                clearModeTimes()
-                return@launch
-            }
             val currentMode = if (transit) TRANSIT_TAB else mode.name
             val waypoints = listOf(start) + s.via.map { it.lngLat } + to.lngLat
             c.ensureServer(server)
@@ -4478,12 +4479,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ) comparison.plans[mode] = ModeComparison.Plan(preview.routes, bounds, bike?.requestedAt ?: requestedAt)
             } catch (e: RoutingException) {
                 modeComparison = null
+                // the router has no roads beyond the region: say so rather than "too far"
+                val outside = if (e.tooFar || e.noRoute) outsideRegion(waypoints) else null
                 _ui.update {
                     it.copy(
                         routes = emptyList(),
                         incidents = emptyList(),
                         modeTimes = it.modeTimes + (currentMode to null),
+                        outsideCountry = outside?.country,
                         routeLoad = when {
+                            outside != null -> RouteLoad.OUTSIDE_REGION
                             e.tooFar -> RouteLoad.TOO_FAR
                             e.noRoute -> RouteLoad.NO_ROUTE
                             else -> RouteLoad.ERROR

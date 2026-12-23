@@ -27,9 +27,8 @@ with the date it applies from and "Stations may charge less", and the list shows
 supermarket and unmanned stations are often several cents below it.
 
 The country is the search index's for the station (OSM's boundaries), and only for a place
-without one (a tap on the map) our rough outline (`countryAt`, 1–3 km off). Fuel tourism sits
-right at the border: the outline puts Martelange's strip in Belgium, leaves Rodange's outside Luxembourg,
-and German stations by Aachen in Belgium. Feed stations (MTS-K) are always German. A line
+without one (a tap on the map) our simplified borders (`countryAt`, right from about 300 m on).
+Fuel tourism sits right at the border: they put Martelange's strip in Belgium. Feed stations (MTS-K) are always German. A line
 under the list names the publishers of the prices it shows (MTS-K, Statbel, STATEC).
 
 - **Belgium**: the FPS Economy sets the caps every working day under the programme

@@ -1,47 +1,16 @@
 import { REGION_BOX } from "@openwebmap/shared/region";
 import { describe, expect, it } from "vitest";
-import { countryAt, germanStateCode, inCountries } from "./region.ts";
+import type { LngLat } from "./geo.ts";
+import { germanStateCode, inCountries, loadCountryAt, unservedCountry } from "./region.ts";
 
-describe("countryAt", () => {
-  it("knows the cities of the region", () => {
-    const cities: Array<[number, number, string]> = [
-      [4.9041, 52.3676, "nl"], // Amsterdam
-      [6.5665, 53.2194, "nl"], // Groningen
-      [5.6913, 50.8514, "nl"], // Maastricht
-      [6.8937, 52.2215, "nl"], // Enschede
-      [3.6105, 51.4988, "nl"], // Middelburg
-      [4.3517, 50.8503, "be"], // Brussels
-      [5.5797, 50.6326, "be"], // Liège
-      [6.1296, 49.6116, "lu"], // Luxembourg
-      [6.0839, 50.7753, "de"], // Aachen
-      [7.0379, 52.2136, "de"], // Gronau
-      [6.6441, 49.7499, "de"], // Trier
-      [13.405, 52.52, "de"], // Berlin
-      [16.3725, 48.2083, "at"], // Wien
-      [13.055, 47.8095, "at"], // Salzburg
-      [11.3933, 47.2692, "at"], // Innsbruck
-      [9.7471, 47.5031, "at"], // Bregenz
-      [8.5417, 47.3769, "ch"], // Zürich
-      [6.1432, 46.2044, "ch"], // Genève
-      [7.5886, 47.5596, "ch"], // Basel
-      [8.9511, 46.0037, "ch"], // Lugano
-      [9.5215, 47.141, "li"], // Vaduz
-      [9.5022, 47.0667, "li"], // Balzers
-      [7.6614, 47.6143, "de"], // Lörrach
-      [8.7323, 47.6603, "ch"], // Schaffhausen (north of the Rhine)
-      [12.9, 47.72, "de"], // Freilassing
-      [9.6842, 47.5459, "de"], // Lindau
-      [10.2283, 47.4049, "de"], // Oberstdorf
-      [10.62, 47.57, "de"], // Füssen
-      [9.1757, 47.66, "de"], // Konstanz (the land border with Kreuzlingen)
-      [9.1753, 47.6505, "ch"], // Kreuzlingen
-      [7.7871, 47.5609, "de"], // Rheinfelden (Baden), across the Rhine from the Swiss one
-      [9.6382, 47.4532, "ch"], // St. Margrethen (on the Rhine)
-      [9.0311, 45.8322, "ch"], // Chiasso
-      [13.4317, 48.4569, "at"], // Schärding (on the Inn)
-    ];
-    for (const [lon, lat, country] of cities)
-      expect([lon, lat, countryAt([lon, lat])]).toEqual([lon, lat, country]);
+describe("unservedCountry", () => {
+  it("names the first stop's country without our roads, once the borders are loaded", async () => {
+    const lookup = await loadCountryAt();
+    const berlin: LngLat = [13.4, 52.52];
+    const kyiv: LngLat = [30.52, 50.45];
+    expect(unservedCountry([berlin, kyiv], lookup)).toBe("ua");
+    expect(unservedCountry([berlin, [4, 56]], lookup)).toBeUndefined(); // the North Sea
+    expect(unservedCountry([kyiv], undefined)).toBeUndefined();
   });
 });
 

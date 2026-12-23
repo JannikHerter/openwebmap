@@ -15,12 +15,12 @@ import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDateTime, formatDecimal, formatDuration, formatTime } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
-import { countryAt, expandedRegion, inCountries } from "../lib/region.ts";
+import { inCountries, unservedCountry, useCountryAt } from "../lib/region.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
-import type { Place } from "../search/photon.ts";
+import { countryName, type Place } from "../search/photon.ts";
 import {
   activeTrack,
   routeRequestKey,
@@ -32,7 +32,7 @@ import {
 import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
-import { outsideTransitCoverage, timetableNotice } from "../transit/coverage.ts";
+import { outsideTransitCoverage } from "../transit/coverage.ts";
 import { optionsQuery, planTransit } from "../transit/motis.ts";
 import {
   RentalResults,
@@ -705,6 +705,8 @@ const MODES: Array<{
   { mode: "pedestrian", icon: "walk", label: "walk" },
 ];
 
+const nameOf = (country: string) => countryName(country) ?? country.toUpperCase();
+
 /** Countries with a working live traffic feed (from the traffic service), loaded once. */
 let coverage: Promise<Set<string>> | undefined;
 function useTrafficCountries(): Set<string> | undefined {
@@ -745,17 +747,13 @@ function AvoidedClosure({ event }: { event: TrafficEvent }) {
 
 function TrafficSummary({ route, detour }: { route: Route; detour: boolean }) {
   const covered = useTrafficCountries();
-  const uncovered = useMemo(() => {
-    if (!covered) return false;
-    const step = Math.max(1, Math.floor(route.shape.length / 40));
-    return route.shape.some((p, i) => i % step === 0 && !covered.has(countryAt(p)));
-  }, [covered, route.shape]);
+  const uncovered = covered && route.countries?.some((c) => !covered.has(c));
   if (route.baselineTimeS === undefined) return null;
   const delayMin = Math.round((route.timeS - route.baselineTimeS) / 60);
   // Without knowing which feeds work (traffic service down) "no delays" would be a guess.
   // Feeds don't cover every road either (in Germany only motorways), so the text says what
   // it rests on: no delays *known*.
-  if (delayMin < 1 && !covered) return null;
+  if (delayMin < 1 && !(covered && route.countries)) return null;
   // "no delays" only where we'd know: without a feed for part of the route we can't say
   if (delayMin < 1 && uncovered)
     return (
@@ -1042,9 +1040,17 @@ export function DirectionsPanel() {
   );
   // MOTIS ignores any intermediate stops left over from driving (RouteController).
   const tripStops = mode === "transit" ? [waypoints[0], waypoints.at(-1)] : waypoints;
+  const noRoute = routeStatus === "no-route" || (routeStatus === "too-far" && mode !== "transit");
+  const countryAt = useCountryAt(mode === "transit" || noRoute);
+  const stopsAt = tripStops.flatMap((w) => (w ? [w.lngLat] : []));
   const uncovered =
-    mode === "transit"
-      ? outsideTransitCoverage(tripStops.flatMap((w) => (w ? [w.lngLat] : [])))
+    mode === "transit" && countryAt ? outsideTransitCoverage(stopsAt, countryAt) : undefined;
+  // the router has no roads beyond the region: say so rather than "too far"
+  const unserved = noRoute ? unservedCountry(stopsAt, countryAt) : undefined;
+  const outside = unserved
+    ? t("outsideRegion", { country: nameOf(unserved) })
+    : noRoute && stopsAt.some((p) => !inCountries(p))
+      ? t("outsideRoutingArea")
       : undefined;
   // along a GPX track the other modes' times would be for the direct route
   const failed = routeStatus === "error" || routeStatus === "no-route" || routeStatus === "too-far";
@@ -1146,16 +1152,13 @@ export function DirectionsPanel() {
       {/* only street routes have a distance limit (Valhalla's error 154) */}
       {routeStatus === "too-far" && mode !== "transit" ? (
         <p className="status error" role="alert">
-          {t("routeTooFar", { distance: formatDistance(routeLimitM(mode, options)) })}
+          {outside ?? t("routeTooFar", { distance: formatDistance(routeLimitM(mode, options)) })}
         </p>
       ) : null}
       {routeStatus === "no-route" ? (
         <p className="status error" role="alert">
-          {tripStops.some((w) => w && !inCountries(w.lngLat))
-            ? t(expandedRegion ? "outsideRoutingArea" : "outsideRegion")
-            : mode === "transit" && uncovered
-              ? t(timetableNotice(uncovered, false))
-              : t("noRoute")}
+          {outside ??
+            (uncovered ? t("transitNotIn", { country: nameOf(uncovered) }) : t("noRoute"))}
         </p>
       ) : null}
       {routeStatus === "error" ? (
@@ -1176,7 +1179,7 @@ export function DirectionsPanel() {
         // missing
         <p className="fact info">
           <Icon name="info" size={16} />
-          <span>{t(timetableNotice(uncovered, true))}</span>
+          <span>{t("transitPartlyIn", { country: nameOf(uncovered) })}</span>
         </p>
       ) : null}
       {mode === "transit" ? (

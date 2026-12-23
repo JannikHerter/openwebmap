@@ -1,7 +1,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./embed.css";
 import type { ErrorEvent, MapLibreEvent, Map as MapLibreMap } from "maplibre-gl";
-import { COUNTRIES_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
+import { PHONE_CAMERA_BOUNDS, REGION_BOUNDS } from "../config.ts";
 import { bboxOf, type LngLat } from "../lib/geo.ts";
 import { direction, language, languageReady, t } from "../lib/i18n.ts";
 import { loadGl } from "../map/gl.ts";
@@ -179,7 +179,7 @@ function startCamera(c: EmbedContent) {
       fitBoundsOptions: { padding: { top: 70, bottom: 48, left: 30, right: 30 }, maxZoom: 16 },
     };
   }
-  return { bounds: COUNTRIES_BOUNDS, fitBoundsOptions: { padding: 10 } };
+  return { bounds: REGION_BOUNDS, fitBoundsOptions: { padding: 10 } };
 }
 
 async function start() {

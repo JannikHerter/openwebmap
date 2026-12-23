@@ -33,6 +33,7 @@ export interface Extract {
 }
 export interface Country {
   code: string;
+  relation: number;
   extract: string;
   box: Box;
 }
@@ -76,8 +77,8 @@ export function countryTable(): Country[] {
     .trim()
     .split("\n")
     .map((line) => {
-      const [code = "", , extract = "", , box = ""] = line.split(/\s+/);
-      return { code, extract, box: box.split(",").map(Number) as Box };
+      const [code = "", relation, extract = "", , box = ""] = line.split(/\s+/);
+      return { code, relation: Number(relation), extract, box: box.split(",").map(Number) as Box };
     });
 }
 

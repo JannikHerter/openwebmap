@@ -2,7 +2,6 @@ package org.openwebmap.app.core.api
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.openwebmap.app.core.geo.ADDITIONAL_AREAS
 import org.openwebmap.app.core.geo.LngLat
 
 /** Port of apps/web/src/transit/coverage.test.ts. */
@@ -17,9 +16,8 @@ class TransitCoverageTest {
             LngLat(8.5417, 47.3769), LngLat(9.5215, 47.141), LngLat(9.6842, 47.5459), LngLat(12.9, 47.72),
         )
         for (p in others) assertEquals("$p", null, outsideTransitCoverage(listOf(p)))
-        // Lille only needs the warning once the map includes France.
-        val france = if (ADDITIONAL_AREAS.any { it.code == "fr" }) "fr" else null
-        assertEquals(france, outsideTransitCoverage(listOf(LngLat(3.0573, 50.6292))))
+        assertEquals("fr", outsideTransitCoverage(listOf(LngLat(3.0573, 50.6292)))) // Lille
+        assertEquals(null, outsideTransitCoverage(listOf(LngLat(4.0, 56.0)))) // the North Sea
         // a trip from Aachen to Brussels starts outside, ends inside
         assertEquals("be", outsideTransitCoverage(listOf(others[0], belgian[0])))
     }

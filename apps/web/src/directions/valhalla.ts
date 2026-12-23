@@ -11,6 +11,7 @@ import {
 } from "../lib/geo.ts";
 import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
+import { type CountryAt, loadCountryAt } from "../lib/region.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { routeEventMatcher } from "../traffic/routeEvents.ts";
@@ -198,6 +199,8 @@ export interface Route {
   };
   hasToll: boolean;
   crossesBorder: boolean;
+  /** The countries it goes through ("de"), if the router says. */
+  countries?: string[];
   /**
    * Part of the route is closed to cars at the chosen time (a pedestrian zone with delivery
    * hours): this is the route outside those hours.
@@ -416,32 +419,32 @@ function routeSummary(trip: ValhallaTrip) {
   };
 }
 
-type CountryAt = typeof import("../lib/region.ts").countryAt;
-
-/** The country outlines, for trips on which the graph leaves a country blank. They grow with
- * every country, so they aren't in the startup. Without them the route lacks its border note. */
-async function outlinesFor(trips: (ValhallaTrip | undefined)[]): Promise<CountryAt | undefined> {
+/** The countries' borders, for trips on which the graph leaves a country blank. Without them the
+ * route lacks its border note. */
+async function bordersFor(trips: (ValhallaTrip | undefined)[]): Promise<CountryAt | undefined> {
   const blank = trips.some((trip) =>
     // `toRoute` reports an answer without legs
     trip?.legs?.some((leg) => leg.summary?.admins?.some((a) => !a.country_code)),
   );
-  if (!blank) return;
-  return import("../lib/region.ts").then(
-    (region) => region.countryAt,
-    () => undefined,
-  );
+  return blank ? loadCountryAt() : undefined;
 }
 
-// Some graphs leave a country blank (Austria on Zürich–Bregenz). As on Android,
-// use only the more precise OSM outlines and only on stretches with no country.
-function unnamedStretchAbroad(
+/** Points looked up on a stretch without a country. */
+const STRETCH_SAMPLES = 40;
+
+/**
+ * Some graphs leave a country blank (Austria on Zürich–Bregenz): the countries of the stretches
+ * without one, from the borders. A stretch is in one country, so the one most of it is in:
+ * right at a border a few points can come out on the wrong side.
+ */
+function unnamedCountries(
   summary: LegSummary | undefined,
   points: LngLat[],
-  known: string,
   countryAt: CountryAt,
-) {
+): string[] {
   const admins = summary?.admins;
-  if (!admins?.some((a) => !a.country_code)) return false;
+  if (!admins?.some((a) => !a.country_code)) return [];
+  const found: string[] = [];
   const crossings = summary?.admin_crossings ?? [];
   for (let i = 0; i <= crossings.length; i++) {
     const entry = crossings[i - 1];
@@ -451,12 +454,16 @@ function unnamedStretchAbroad(
     const start = entry?.end_shape_index ?? 0;
     const end = exit?.begin_shape_index ?? points.length - 1;
     if (start < 0 || end >= points.length) continue;
-    for (let j = start; j <= end; j++) {
+    const step = Math.max(1, Math.floor((end - start) / STRETCH_SAMPLES));
+    const count = new Map<string, number>();
+    for (let j = start; j <= end; j += step) {
       const code = countryAt(points[j] as LngLat);
-      if (code !== known && (code === "at" || code === "ch" || code === "li")) return true;
+      if (code) count.set(code, (count.get(code) ?? 0) + 1);
     }
+    const [most] = [...count].sort((a, b) => b[1] - a[1]);
+    if (most) found.push(most[0]);
   }
-  return false;
+  return found;
 }
 
 function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: CountryAt): Route {
@@ -469,14 +476,12 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       .map((a) => a.country_code.toLowerCase())
       .filter(Boolean),
   );
-  const [known] = countries;
-  let crossesBorder = countries.size > 1;
   trip.legs.forEach((leg, legIndex) => {
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
     const points = appendLeg(shape, leg.shape);
-    if (known && countryAt && !crossesBorder)
-      crossesBorder = unnamedStretchAbroad(leg.summary, points, known, countryAt);
+    if (countryAt)
+      for (const code of unnamedCountries(leg.summary, points, countryAt)) countries.add(code);
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
     for (const m of leg.maneuvers) {
       const maneuver: Maneuver = {
@@ -536,7 +541,8 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     legTimesS: trip.legs.map(({ summary }) => summary?.time),
     ...(trip.speedIncomplete && { speedIncomplete: true }),
     hasToll: !!trip.summary.has_toll,
-    crossesBorder,
+    crossesBorder: countries.size > 1,
+    ...(countries.size && { countries: [...countries] }),
     hasHighway: !!trip.summary.has_highway,
     hasFerry: !!trip.summary.has_ferry,
     via,
@@ -1062,7 +1068,7 @@ export async function fetchTrackRoute(
   }
   const speed = mode === "auto" && routeSpeed(mode, options);
   if (speed) await adjustMotorwayTime(data.trip, speed, false, signal);
-  return toRoute(data.trip, "track", costingFor(mode, options), await outlinesFor([data.trip]));
+  return toRoute(data.trip, "track", costingFor(mode, options), await bordersFor([data.trip]));
 }
 
 /**
@@ -1258,8 +1264,8 @@ export async function fetchLiveRoute(
     },
   );
   if (!data.trip) throw new RoutingError("no route", true);
-  const outlines = await outlinesFor([data.trip]);
-  const route = toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options), outlines);
+  const borders = await bordersFor([data.trip]);
+  const route = toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options), borders);
   // only found by ignoring the time of day or a closure: navigation never switches to such a
   // route unasked
   if (data.ignoredTime) route.timeRestricted = true;
@@ -1409,9 +1415,9 @@ export async function fetchRoutes(
     mode === "pedestrian" && options.wheelchair
       ? trips.filter((trip, i) => i === 0 || !tripHasSteps(trip))
       : trips;
-  const outlines = await outlinesFor(usable);
+  const borders = await bordersFor(usable);
   signal?.throwIfAborted();
-  const routes = usable.map((trip, i) => toRoute(trip, `r${i}`, costing, outlines));
+  const routes = usable.map((trip, i) => toRoute(trip, `r${i}`, costing, borders));
   const marked = (route: Route): Route => {
     if (live.ignoredTime) route.timeRestricted = true;
     if (live.passesClosure) route.passesClosure = true;
@@ -1629,7 +1635,7 @@ async function moreAlternatives(
     ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
     ...reweighed(mode).map((weights) => ask([], weights)),
   ]);
-  const outlines = await outlinesFor(answers.map((data) => data?.trip));
+  const borders = await bordersFor(answers.map((data) => data?.trip));
   // Some probes may have finished just before the user changed the trip. Decoding
   // and comparing those long shapes would block the request they actually want.
   if (signal?.aborted) return [];
@@ -1642,7 +1648,7 @@ async function moreAlternatives(
     try {
       // wheelchair: an alternative over steps or an escalator is no alternative
       if (wheelchair && tripHasSteps(data.trip)) return [];
-      const route = toRoute(data.trip, "candidate", costing, outlines);
+      const route = toRoute(data.trip, "candidate", costing, borders);
       if (readable(route)) return [{ ...route, trip: data.trip }];
       incomplete();
       return [];

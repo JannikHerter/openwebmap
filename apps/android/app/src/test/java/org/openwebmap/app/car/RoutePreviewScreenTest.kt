@@ -18,8 +18,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
-import org.openwebmap.app.core.geo.REGION_BOUNDS
-import org.openwebmap.app.core.geo.expandedRegion
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.car.RecordingRenderer.Camera
@@ -329,14 +327,11 @@ class RoutePreviewScreenTest : CarTest() {
     }
 
     @Test
-    fun `a destination outside the region is refused without asking the router`() {
-        val beyond = Place(id = "test:outside", name = "Outside", lngLat = LngLat(REGION_BOUNDS.west - 1, 48.8566))
-        assertEquals(
-            if (expandedRegion) "A stop is outside the area where OpenWebMap can plan routes."
-            else "No route: OpenWebMap covers Germany, Austria, Switzerland, Liechtenstein and the Benelux countries.",
-            preview(Target.Known(beyond), asks = false).problem(),
-        )
-        assertTrue(http.requests.isEmpty())
+    fun `a destination the router has no road to is explained by its country`() {
+        val far = Place(id = "test:outside", name = "Kyiv", lngLat = LngLat(30.52, 50.45))
+        assertEquals("No route: OpenWebMap doesn't cover this country yet (Ukraine).", preview(Target.Known(far)).problem())
+        val sea = Place(id = "test:sea", name = "Sea", lngLat = LngLat(-30.0, 40.0))
+        assertEquals("A stop is outside the area where OpenWebMap can plan routes.", preview(Target.Known(sea)).problem())
     }
 
     @Test

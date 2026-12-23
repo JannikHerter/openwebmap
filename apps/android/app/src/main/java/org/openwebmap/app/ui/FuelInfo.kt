@@ -65,6 +65,7 @@ import org.openwebmap.app.core.api.FuelStation
 import org.openwebmap.app.core.api.MTSK_SOURCE
 import org.openwebmap.app.core.api.formatFuelPrice
 import org.openwebmap.app.core.api.parsePumpPrice
+import org.openwebmap.app.core.geo.countryName
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -126,7 +127,7 @@ fun FuelInfo(vm: AppViewModel, station: FuelStation?, max: FuelMaxPrices?, nowMs
         } else if (max != null) {
             Header(stringResource(R.string.fuelMaxPrices))
             PriceRows(max.prices, locale)
-            val note = stringResource(if (max.country == "be") R.string.fuelMaxNoteBe else R.string.fuelMaxNoteLu, formatDay(max.validFrom, locale))
+            val note = stringResource(R.string.fuelMaxNote, countryName(max.country, locale), formatDay(max.validFrom, locale))
             Note("$note ${stringResource(R.string.chargingSource)}: ${FUEL_MAX_SOURCES[max.source] ?: max.source}")
         }
     }

@@ -1,5 +1,5 @@
 import { lineLength } from "../lib/geo.ts";
-import { type Country, countryAt, inCountries } from "../lib/region.ts";
+import type { CountryAt } from "../lib/region.ts";
 import type { MotisMode, TransitItinerary, TransitLeg, TransitStop } from "./motis.ts";
 
 /**
@@ -49,18 +49,21 @@ const LONG_DISTANCE_MODES: ReadonlySet<MotisMode> = new Set([
  * The country a stop is in. DELFI's stop ids are IFOPT ids and start with the country
  * ("de:05315:11201", "pl:…"; MOTIS puts the feed's tag in front: "de_de:…"). ATP's ids start
  * with a country number: 0001, 0002 and 0009 Luxembourg, 0003 Belgium, 0004 France, 0005 Germany
- * (only Luxembourg's are of use: its outline is too rough for the Moselle villages). The Swiss
+ * (only Luxembourg's are of use: the Moselle villages are too close to the border). The Swiss
  * feed's stations abroad have UIC numbers: 80 Germany, 84 Netherlands, 88 Belgium, 82
  * Luxembourg ("ch_8014586" is Konstanz: MOTIS shows the Swiss copy of a German S-Bahn), its
  * German bus stops SLOIDs with the DiDok country 11 ("ch_ch:1:sloid:1100018", Schönau; a
- * platform also "…:1102158_gen:missingSLOID_pf:10", Überlingen). Otherwise
- * the rough outlines of region.ts, which call everything outside NL, BE, LU, AT, CH and LI
- * Germany: a stop of the Dutch feed there (Emmerich) is left unknown. (OpenOV's station ids are IFOPT ids too:
- * "nl_DE:S:…" is Aachen Hbf.)
+ * platform also "…:1102158_gen:missingSLOID_pf:10", Überlingen). Otherwise where it stands
+ * (`countryAt`, unknown until that is loaded), but a stop of another feed in Germany (Emmerich in
+ * the Dutch one) is left unknown: the Deutschlandticket may not be valid on that line.
+ * (OpenOV's station ids are IFOPT ids too: "nl_DE:S:…" is Aachen Hbf.)
  */
-const UIC_COUNTRIES: Readonly<Record<string, Country>> = { 80: "de", 84: "nl", 88: "be", 82: "lu" };
+const UIC_COUNTRIES: Readonly<Record<string, string>> = { 80: "de", 84: "nl", 88: "be", 82: "lu" };
 
-export function stopCountry(stop: Pick<TransitStop, "stopId" | "lngLat">): Country | undefined {
+export function stopCountry(
+  stop: Pick<TransitStop, "stopId" | "lngLat">,
+  countryAt?: CountryAt,
+): string | undefined {
   const id = stop.stopId ?? "";
   if (/^ch_(?:Parent)?ch:1:sloid:11\d{5}(?::|_|$)/.test(id)) return "de";
   const ifopt = /^[a-z0-9-]+_([a-z]{2}):/i.exec(id)?.[1]?.toLowerCase();
@@ -70,8 +73,7 @@ export function stopCountry(stop: Pick<TransitStop, "stopId" | "lngLat">): Count
   if (atp) return atp === "1" || atp === "2" || atp === "9" ? "lu" : undefined;
   const uic = /^ch_(?:Parent)?(8\d)\d{5}(?:_|$)/.exec(id)?.[1];
   if (uic) return UIC_COUNTRIES[uic];
-  if (!inCountries(stop.lngLat)) return undefined;
-  const country = countryAt(stop.lngLat);
+  const country = countryAt?.(stop.lngLat);
   return country === "de" && stop.stopId ? undefined : country;
 }
 
@@ -202,7 +204,7 @@ function germanSingle(rides: TransitLeg[], at: number): Fare | undefined {
  * Lines with fares of their own, where the rules above are wrong: no fare at all for a trip
  * with one. The place to add a line that turns out wrong (MOTIS' mode can't tell these apart).
  */
-const OWN_FARES: readonly { country: Country; agency?: RegExp; line?: RegExp }[] = [
+const OWN_FARES: readonly { country: string; agency?: RegExp; line?: RegExp }[] = [
   // international and open-access trains in the Netherlands
   { country: "nl", agency: /^(ns international|govolta|eurobahn|vias|bentheimer|flix)/i },
   // a supplement between Schiphol and Rotterdam
@@ -226,7 +228,7 @@ const OWN_FARES: readonly { country: Country; agency?: RegExp; line?: RegExp }[]
   { country: "de", line: /^airport(express|shuttle)$/i },
 ];
 
-const ownFare = (leg: TransitLeg, country: Country) =>
+const ownFare = (leg: TransitLeg, country: string) =>
   OWN_FARES.some(
     (o) =>
       o.country === country && (o.agency?.test(leg.agency ?? "") || o.line?.test(leg.line ?? "")),
@@ -234,13 +236,15 @@ const ownFare = (leg: TransitLeg, country: Country) =>
 
 // ---- Connections ---------------------------------------------------------------------------
 
-export function itineraryFare(it: TransitItinerary): Fare | undefined {
+export function itineraryFare(it: TransitItinerary, countryAt?: CountryAt): Fare | undefined {
   // a shared bike or scooter costs money of its own: no "free"
   if (it.legs.some((l) => l.kind === "rental")) return undefined;
   const rides = it.legs.filter((l) => l.kind === "transit");
   if (!rides.length || rides.some((l) => !l.mode || LONG_DISTANCE_MODES.has(l.mode)))
     return undefined;
-  const countries = new Set(rides.flatMap((l) => [stopCountry(l.from), stopCountry(l.to)]));
+  const countries = new Set(
+    rides.flatMap((l) => [stopCountry(l.from, countryAt), stopCountry(l.to, countryAt)]),
+  );
   if (countries.size !== 1) return undefined;
   const [country] = countries;
   if (!country || rides.some((l) => ownFare(l, country))) return undefined;

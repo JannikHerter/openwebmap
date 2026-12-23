@@ -289,15 +289,13 @@ const LEVEL_TEXT = {
 
 function TrafficRow({
   summary,
-  center,
   countrycode,
 }: {
   summary: TrafficSummaryResponse;
-  center: LngLat;
   countrycode?: string;
 }) {
   const dispatch = useDispatch();
-  const flow = flowAt(summary, center, countrycode);
+  const flow = flowAt(summary, countrycode);
   const level = trafficLevel(flow);
   const reports = reportCounts(summary);
   // measured speeds say how busy it is; without them only what was reported, and that it is
@@ -421,9 +419,7 @@ export function AreaCard() {
         </p>
       ) : null}
       <WarningRow warnings={warnings} />
-      {summary ? (
-        <TrafficRow summary={summary} center={view.center} countrycode={shown?.countrycode} />
-      ) : null}
+      {summary ? <TrafficRow summary={summary} countrycode={shown?.countrycode} /> : null}
     </section>
   );
 }
