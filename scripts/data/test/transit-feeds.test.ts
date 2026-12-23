@@ -98,9 +98,12 @@ describe("transit-feeds.jsonl", () => {
       ],
       { encoding: "utf8", env: { PATH: process.env.PATH } },
     );
-    expect(sh.trim().split("\n")).toEqual(
-      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 2"),
+    // (France's 376 files and their realtime apart)
+    const ids = sh.trim().split("\n");
+    expect(ids.filter((id) => !id.startsWith("fr-"))).toEqual(
+      "de nl lu ch cz-brno cz-pid cz-pmdp de nl nl nl".split(" ").concat("prepare 20"),
     );
+    expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {
       expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
     }

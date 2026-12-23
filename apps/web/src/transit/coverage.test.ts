@@ -29,7 +29,7 @@ describe("outsideTransitCoverage", () => {
       [12.9, 47.72], // Freilassing (next to Salzburg)
     ] as const)
       expect(outsideTransitCoverage([[p[0], p[1]]])).toBeUndefined();
-    expect(outsideTransitCoverage([[3.0573, 50.6292]])).toBe("fr"); // Lille
+    expect(outsideTransitCoverage([[12.5683, 55.6761]])).toBe("dk"); // Copenhagen
     expect(outsideTransitCoverage([[4, 56]])).toBeUndefined(); // the North Sea
   });
 
@@ -39,6 +39,9 @@ describe("outsideTransitCoverage", () => {
     expect(outsideTransitCoverage([prague])).toBeUndefined();
     expect(partialTransitCoverage([dresden, prague])).toBe("cz");
     expect(partialTransitCoverage([dresden])).toBeUndefined();
+    const paris: LngLat = [2.3522, 48.8566];
+    expect(outsideTransitCoverage([paris])).toBeUndefined();
+    expect(partialTransitCoverage([paris])).toBe("fr");
   });
 
   it("knows Austrian cities", () => {
