@@ -468,15 +468,15 @@ Rules (`src/sources/bison-fute-flow.ts`):
 - As for the other detectors: only slow-downs reach the router, nothing older than 15 min, nothing
   below 36 vehicles an hour.
 
-### Traffic states of Bordeaux and Rennes (FR) — `bordeaux-flow`, `rennes-flow`
+### Traffic states of Bordeaux, Rennes and Strasbourg (FR) — `bordeaux-flow`, `rennes-flow`, `strasbourg-flow`
 
-| | `bordeaux-flow` | `rennes-flow` |
-|---|---|---|
-| Publisher | Bordeaux Métropole ([dataset](https://opendata.bordeaux-metropole.fr/explore/dataset/ci_trafi_l/)), the ring road from the DIRA | Rennes Métropole ([dataset](https://data.rennesmetropole.fr/explore/dataset/etat-du-trafic-en-temps-reel/information/)), from Autoroutes Trafic |
-| Endpoint | `/api/explore/v2.1/catalog/datasets/ci_trafi_l/exports/geojson` | the same with `etat-du-trafic-en-temps-reel`. Neither needs a registration |
-| Content | 687 segments with a state (`FLUIDE`, `DENSE`, `EMBOUTEILLE`, `INCONNU`): ring road and main streets | 2,859 segments with km/h, the number of cars and a state (`freeFlow`, `heavy`, `congested`, `unknown`) |
-| Refresh | Every few minutes | Every few minutes, 3 min old. We poll both every 5 min |
-| Licence | "Licence Ouverte" (dataset API, 2026-12-23) | "Open Database License (ODbL)" (dataset API, 2026-12-23) |
+| | `bordeaux-flow` | `rennes-flow` | `strasbourg-flow` |
+|---|---|---|---|
+| Publisher | Bordeaux Métropole ([dataset](https://opendata.bordeaux-metropole.fr/explore/dataset/ci_trafi_l/)), the ring road from the DIRA | Rennes Métropole ([dataset](https://data.rennesmetropole.fr/explore/dataset/etat-du-trafic-en-temps-reel/information/)), from Autoroutes Trafic | Ville et Eurométropole de Strasbourg ([dataset](https://data.strasbourg.eu/explore/dataset/sirac_flux_trafic/)), from its traffic control SIRAC |
+| Endpoint | `/api/explore/v2.1/catalog/datasets/ci_trafi_l/exports/geojson` | the same with `etat-du-trafic-en-temps-reel` | the same with `sirac_flux_trafic`. None needs a registration |
+| Content | 687 segments with a state (`FLUIDE`, `DENSE`, `EMBOUTEILLE`, `INCONNU`): ring road and main streets | 2,859 segments with km/h, the number of cars and a state (`freeFlow`, `heavy`, `congested`, `unknown`) | 391 road segments with a line (161 km): a state (1 free, 2 dense, 3 saturated, 0 unknown), vehicles in the last minutes and an hour (over 30 min), occupancy |
+| Refresh | Every few minutes | Every few minutes, 3 min old | "toutes les 3 minutes" (dataset page), about 10 min old when read. We poll all three every 5 min |
+| Licence | "Licence Ouverte" (dataset API, 2026-12-23) | "Open Database License (ODbL)" (dataset API, 2026-12-23) | "Licence Ouverte (Etalab)" (dataset API, 2026-12-23) |
 
 Rules (`src/sources/french-cities-flow.ts`):
 - The states go through the same code as [Hamburg's](#verkehrslage-hamburg-de--hamburg-flow): free = `fliessend`,
@@ -484,8 +484,17 @@ Rules (`src/sources/french-cities-flow.ts`):
   street in town is drawn and not slowed. Rennes' measured km/h replace the estimate.
 - The lines run the way the traffic drives. Checked by which carriageway they lie on: 126 of 126 on
   Bordeaux's ring road and motorways, 93 of 95 on Rennes' national roads (the other two unclear).
+  Strasbourg's lie beside the middle of the road: 323 of 349 to the right of it, 6 to the left, 20 on it.
 - **Rennes: a slow-down needs two cars.** 1,242 of 2,859 values rest on a single car. At full speed it shows
   that the road is free; a slow one may be parking.
+- **Strasbourg: over a quarter of its records aren't a road's traffic.** Of 483 with a line, 92 are cycle paths:
+  `Cyclistes …`, `Cyc. …`, and some without a telling name, which count but have no speed (`vitessebrp`):
+  what has none isn't read. 44 detectors send nothing: their rate is -1, whatever their state says (18 of the
+  21 "dense" ones on 2026-12-23, 22:54). That left 331 segments with a state.
+- Strasbourg: a slow-down needs vehicles in the last minutes and 100 an hour over the last half hour
+  (`debitlisse`). Below that a detector is occupied by someone parked or waiting for green, or hangs.
+  All 5 "saturated" readings of two late evening snapshots fell to these rules; a rush hour wasn't looked at yet.
+- `etatexp` (closed, works, diversion …) was 0 everywhere and isn't read.
 - Half of Rennes' segments are shorter than 76 m, and an edge can be over a kilometre long. So a jam slows
   its edge by the time it costs: the jammed metres at their speed, the rest at Valhalla's. Over all of Rennes
   that adds 1,623 s of delay where the readings have 1,646 s; slowing whole edges added 2,126 s.
@@ -500,7 +509,8 @@ Rules (`src/sources/french-cities-flow.ts`):
   the speeds of all sources merged for the router aren't published. Routes and the drawn map are
   Produced Works and need a notice (§ 4.3): today that is the panel's.
 - Measured on the graph of France with the feeds of 2026-12-23, 13:15: 545 of 554 current segments placed in
-  Bordeaux, 2,177 of 2,182 in Rennes; 99 % of the matches stay within 11 m of the city's line.
+  Bordeaux, 2,177 of 2,182 in Rennes; 99 % of the matches stay within 11 m of the city's line. Strasbourg on a graph
+  of Alsace: 388 of 391 (the other 3 lie on a one-way street against its direction), 95 % within 15 m.
 - Nantes (ODbL too) isn't used: its speeds are averages of an hour.
 
 ### Digitraffic messages and roadworks (FI) — `digitraffic`
@@ -830,7 +840,9 @@ See also [the region expansion research](../research/2026-11-region-expansion.md
 | ES (Catalonia, Basque Country) | Servei Català de Trànsit, Trafikoa | Their own reports: not in the DGT's feed | Not looked at |
 | FR | Bison Futé | Events and 6-minute speeds of the toll-free national roads | ✅ live (`bison-fute`, `bison-fute-flow`) |
 | FR | Toll motorways (Bison Futé's other feeds) | The same for the toll operators' motorways | Credentials |
-| FR | Bordeaux, Rennes | Traffic states of city streets, in Rennes with km/h | ✅ live (`bordeaux-flow`, `rennes-flow`) |
+| FR | Bordeaux, Rennes, Strasbourg | Traffic states of city streets, in Rennes with km/h | ✅ live (`bordeaux-flow`, `rennes-flow`, `strasbourg-flow`) |
+| FR | Lyon `pvotrafic` | Traffic state of the main streets, every minute | Account (401 without, 2026-12-23) |
+| FR | Info route of Loire-Atlantique, works in Sarthe, closed roads in Mayenne | 19, 3 and 11 reports | Licence Ouverte; points only, or too few to be worth a source (2026-12-23) |
 | FR | Nantes "Fluidité des axes routiers" | State and speed of 889 segments | ODbL; averages of an hour, not used |
 | FI | Digitraffic | TMS speeds, traffic messages | ✅ written, needs Finland in the region (`digitraffic`, `digitraffic-tms`) |
 | LT | Via Lietuva (eismoinfo.lt) | Restrictions, counters with speeds | ✅ written, needs Lithuania in the region (`eismoinfo`, `eismoinfo-flow`) |
