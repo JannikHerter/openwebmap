@@ -1,0 +1,1496 @@
+diff --git a/include/nigiri/common/prefilled_memory.h b/include/nigiri/common/prefilled_memory.h
+new file mode 100644
+index 00000000..5108e5f8
+--- /dev/null
++++ b/include/nigiri/common/prefilled_memory.h
+@@ -0,0 +1,44 @@
++#pragma once
++
++#include <cstddef>
++#include <span>
++#include <utility>
++
++#include "nigiri/common/delta_t.h"
++
++namespace nigiri {
++
++// Array of delta_t where every element initially has the same value.
++//
++// On Linux, it's a private (copy-on-write) mapping of a small shared file full
++// of that value: only the pages that are written take memory (and time to
++// initialize). Elsewhere, it's allocated and filled.
++struct prefilled_memory {
++  prefilled_memory() = default;
++  // value: one of kInvalidDelta<kForward>, kInvalidDelta<kBackward>
++  prefilled_memory(std::size_t size, delta_t value);
++  prefilled_memory(prefilled_memory const&) = delete;
++  prefilled_memory& operator=(prefilled_memory const&) = delete;
++  prefilled_memory(prefilled_memory&& o) noexcept
++      : data_{std::exchange(o.data_, nullptr)},
++        size_{std::exchange(o.size_, 0U)},
++        n_mapped_bytes_{std::exchange(o.n_mapped_bytes_, 0U)} {}
++  prefilled_memory& operator=(prefilled_memory&& o) noexcept {
++    std::swap(data_, o.data_);
++    std::swap(size_, o.size_);
++    std::swap(n_mapped_bytes_, o.n_mapped_bytes_);
++    return *this;
++  }
++  ~prefilled_memory();
++
++  delta_t* data() { return data_; }
++  delta_t const* data() const { return data_; }
++  std::size_t size() const { return size_; }
++
++private:
++  delta_t* data_{nullptr};
++  std::size_t size_{0U};
++  std::size_t n_mapped_bytes_{0U};  // 0 = heap
++};
++
++}  // namespace nigiri
+diff --git a/include/nigiri/routing/dijkstra.h b/include/nigiri/routing/dijkstra.h
+index e61cbd7b..3b26f3d2 100644
+--- a/include/nigiri/routing/dijkstra.h
++++ b/include/nigiri/routing/dijkstra.h
+@@ -28,47 +28,65 @@ struct get_bucket {
+ 
+ struct query;
+ 
++// Takes the closest label from the queue. Returns false if it was outdated.
+ template <typename NodeIdx, typename Edge, typename Label, typename GetBucketFn>
+-void dijkstra(vecvec<NodeIdx, Edge> const& graph,
+-              bitvec_map<NodeIdx> const* has_rt,
+-              vecvec<NodeIdx, Edge> const* rt,
+-              dial<Label, GetBucketFn>& pq,
+-              std::vector<typename Label::dist_t>& dists,
+-              typename Label::dist_t const max_dist =
+-                  std::numeric_limits<typename Label::dist_t>::max()) {
++bool dijkstra_step(vecvec<NodeIdx, Edge> const& graph,
++                   bitvec_map<NodeIdx> const* has_rt,
++                   vecvec<NodeIdx, Edge> const* rt,
++                   dial<Label, GetBucketFn>& pq,
++                   std::vector<typename Label::dist_t>& dists,
++                   typename Label::dist_t const max_dist) {
+   using dist_t = typename Label::dist_t;
+ 
+-  while (!pq.empty()) {
+-    auto l = pq.top();
+-    pq.pop();
++  auto l = pq.top();
++  pq.pop();
++
++  if (dists[cista::to_idx(l.l_)] < l.d_) {
++    return false;
++  }
+ 
+-    if (dists[cista::to_idx(l.l_)] < l.d_) {
+-      continue;
++  auto const expand = [&](Edge const e) {
++    auto const edge_target = cista::to_idx(e.target());
++    auto const new_dist = l.d_ + e.duration().count();
++    if (new_dist < dists[edge_target] && new_dist < pq.n_buckets() &&
++        new_dist < max_dist) {
++      dists[edge_target] = static_cast<dist_t>(new_dist);
++      pq.push(Label{e.target(), static_cast<dist_t>(new_dist)});
+     }
++  };
+ 
+-    auto const expand = [&](Edge const e) {
+-      auto const edge_target = cista::to_idx(e.target());
+-      auto const new_dist = l.d_ + e.duration().count();
+-      if (new_dist < dists[edge_target] && new_dist < pq.n_buckets() &&
+-          new_dist < max_dist) {
+-        dists[edge_target] = static_cast<dist_t>(new_dist);
+-        pq.push(Label{e.target(), static_cast<dist_t>(new_dist)});
+-      }
+-    };
+-
+-    for (auto const& e : graph[l.l_]) {
++  for (auto const& e : graph[l.l_]) {
++    expand(e);
++  }
++
++  if (has_rt != nullptr && has_rt->test(l.l_)) {
++    [[unlikely]]
++    for (auto const& e : (*rt)[l.l_]) {
+       expand(e);
+     }
++  }
++  return true;
++}
+ 
+-    if (has_rt != nullptr && has_rt->test(l.l_)) {
+-      [[unlikely]]
+-      for (auto const& e : (*rt)[l.l_]) {
+-        expand(e);
+-      }
+-    }
++template <typename NodeIdx, typename Edge, typename Label, typename GetBucketFn>
++void dijkstra(vecvec<NodeIdx, Edge> const& graph,
++              bitvec_map<NodeIdx> const* has_rt,
++              vecvec<NodeIdx, Edge> const* rt,
++              dial<Label, GetBucketFn>& pq,
++              std::vector<typename Label::dist_t>& dists,
++              typename Label::dist_t const max_dist =
++                  std::numeric_limits<typename Label::dist_t>::max()) {
++  while (!pq.empty()) {
++    dijkstra_step(graph, has_rt, rt, pq, dists, max_dist);
+   }
+ }
+ 
++// Fills `dists` and `pq` with the destinations of the query.
++void init_dijkstra(timetable const&,
++                   query const&,
++                   dial<label, get_bucket>& pq,
++                   std::vector<label::dist_t>& dists);
++
+ void dijkstra(timetable const&,
+               query const&,
+               vecvec<location_idx_t, footpath> const& lb_graph,
+diff --git a/include/nigiri/routing/gpu/raptor.h b/include/nigiri/routing/gpu/raptor.h
+index 9bee7203..30e13c0b 100644
+--- a/include/nigiri/routing/gpu/raptor.h
++++ b/include/nigiri/routing/gpu/raptor.h
+@@ -8,6 +8,7 @@
+ #include "nigiri/routing/clasz_mask.h"
+ #include "nigiri/routing/journey.h"
+ #include "nigiri/routing/limits.h"
++#include "nigiri/routing/lower_bounds.h"
+ #include "nigiri/routing/pareto_set.h"
+ #include "nigiri/routing/query.h"
+ #include "nigiri/routing/raptor/raptor_stats.h"
+@@ -69,7 +70,7 @@ struct gpu_raptor {
+       std::array<bitvec, kMaxVias> const& is_via,
+       std::vector<std::uint16_t> const& dist_to_dest,
+       hash_map<location_idx_t, std::vector<td_offset>> const& td_dist_to_dest,
+-      std::vector<std::uint16_t> const& lb,
++      lower_bounds const& lb,
+       std::vector<via_stop> const& via_stops,
+       day_idx_t const base,
+       clasz_mask_t const allowed_claszes,
+diff --git a/include/nigiri/routing/lower_bounds.h b/include/nigiri/routing/lower_bounds.h
+new file mode 100644
+index 00000000..a23cfea3
+--- /dev/null
++++ b/include/nigiri/routing/lower_bounds.h
+@@ -0,0 +1,85 @@
++#pragma once
++
++#include <cstdint>
++#include <limits>
++#include <vector>
++
++#include "nigiri/routing/dijkstra.h"
++#include "nigiri/types.h"
++
++namespace nigiri {
++struct timetable;
++}  // namespace nigiri
++
++namespace nigiri::routing {
++
++struct query;
++
++// Lower bounds for the travel time from each location to the destination.
++//
++// The search from the destination runs only as far as the answers need it: a
++// trip across town doesn't visit the other end of the timetable. The answers
++// are the same as those from the finished search.
++struct lower_bounds {
++  using dist_t = label::dist_t;
++
++  static constexpr auto const kUnreachable = std::numeric_limits<dist_t>::max();
++
++  // All lower bounds are zero.
++  void init_zero(std::size_t n_locations);
++
++  void init(timetable const&,
++            query const&,
++            vecvec<location_idx_t, footpath> const& lb_graph,
++            bitvec_map<location_idx_t> const* has_rt,
++            vecvec<location_idx_t, footpath> const* rt_lb_graph);
++
++  // Reachable with a lower bound of at most `max` minutes?
++  bool within(std::uint32_t const l, int const max) {
++    if (zero_) {
++      return max >= 0;
++    }
++    if (lb_[l] == kUnreachable && max > radius_) {
++      extend(l, max);
++    }
++    // Not settled: the lower bound is > radius_ >= max (or unreachable).
++    return lb_[l] != kUnreachable && lb_[l] <= max;
++  }
++
++  bool is_reachable(std::uint32_t const l) {
++    return within(l, std::numeric_limits<int>::max());
++  }
++
++  // False only if it's already certain. Doesn't extend the search.
++  bool maybe_reachable(std::uint32_t const l) const {
++    return zero_ || radius_ != kFinished || lb_[l] != kUnreachable;
++  }
++
++  // Finishes the search.
++  dist_t operator[](std::size_t const l) { return all()[l]; }
++
++  // Finishes the search. Location -> lower bound (or kUnreachable).
++  std::vector<dist_t> const& all();
++
++private:
++  static constexpr auto const kFinished = std::numeric_limits<int>::max();
++
++  // Settles the next closest locations. All of them settled: kFinished.
++  void advance();
++
++  // Continues until l is settled or everything up to `max` is.
++  void extend(std::uint32_t l, int max);
++  void settle(location_idx_t, dist_t);
++
++  bool zero_{true};
++  int radius_{-1};  // all lower bounds <= radius_ are final
++  timetable const* tt_{nullptr};
++  vecvec<location_idx_t, footpath> const* graph_{nullptr};
++  bitvec_map<location_idx_t> const* has_rt_{nullptr};
++  vecvec<location_idx_t, footpath> const* rt_graph_{nullptr};
++  dial<label, get_bucket> pq_;
++  std::vector<dist_t> dists_;  // tentative
++  std::vector<dist_t> lb_;  // final, incl. those from the parents
++};
++
++}  // namespace nigiri::routing
+diff --git a/include/nigiri/routing/raptor/raptor.h b/include/nigiri/routing/raptor/raptor.h
+index e9ace0c7..7af81799 100644
+--- a/include/nigiri/routing/raptor/raptor.h
++++ b/include/nigiri/routing/raptor/raptor.h
+@@ -7,6 +7,7 @@
+ #include "nigiri/common/linear_lower_bound.h"
+ #include "nigiri/routing/journey.h"
+ #include "nigiri/routing/limits.h"
++#include "nigiri/routing/lower_bounds.h"
+ #include "nigiri/routing/pareto_set.h"
+ #include "nigiri/routing/raptor/debug.h"
+ #include "nigiri/routing/raptor/raptor_state.h"
+@@ -61,7 +62,7 @@ struct raptor {
+       std::array<bitvec, kMaxVias>& is_via,
+       std::vector<std::uint16_t>& dist_to_dest,
+       hash_map<location_idx_t, std::vector<td_offset>> const& td_dist_to_dest,
+-      std::vector<std::uint16_t>& lb,
++      lower_bounds& lb,
+       std::vector<via_stop> const& via_stops,
+       day_idx_t const base,
+       clasz_mask_t const allowed_claszes,
+@@ -77,10 +78,12 @@ struct raptor {
+         n_locations_{tt_.n_locations()},
+         n_routes_{tt.n_routes()},
+         n_rt_transports_{Rt ? rtt->n_rt_transports() : 0U},
+-        state_{state.resize(n_locations_, n_routes_, n_rt_transports_)},
+-        tmp_{state_.get_tmp<Vias>()},
+-        best_{state_.get_best<Vias>()},
+-        round_times_{state.get_round_times<Vias>()},
++        state_{state.resize(
++            n_locations_, n_routes_, n_rt_transports_, SearchDir, Vias)},
++        touched_{state_.get_labels(SearchDir).touched_},
++        tmp_{state_.get_tmp<Vias>(SearchDir)},
++        best_{state_.get_best<Vias>(SearchDir)},
++        round_times_{state_.get_round_times<Vias>(SearchDir)},
+         is_dest_{is_dest},
+         is_via_{is_via},
+         dist_to_end_{dist_to_dest},
+@@ -88,7 +91,6 @@ struct raptor {
+         lb_{lb},
+         via_stops_{via_stops},
+         base_{base},
+-        bounds_{std::as_const(state_).template get_bounds<Vias>()},
+         prf_idx_{prf_idx},
+         allowed_claszes_{allowed_claszes},
+         require_bike_transport_{require_bike_transport},
+@@ -115,43 +117,40 @@ struct raptor {
+   algo_stats_t get_stats() const { return stats_; }
+ 
+   void fill_bounds(std::size_t const n_rows) {
+-    auto& s = state_;
+-    auto const n = static_cast<std::size_t>(s.n_locations_);
+-
+     auto const td_stops = rtt_ != nullptr && prf_idx_ != 0U
+                               ? &(kFwd ? rtt_->has_td_footpaths_out_
+                                        : rtt_->has_td_footpaths_in_)[prf_idx_]
+                               : nullptr;
+ 
+-    auto const src = std::as_const(s).template get_round_times<Vias>();
+-    auto dst = s.template get_bounds<Vias>();
+-
+-    // Copy k=0 verbatim (rest is folded from here).
+-    for (auto x = std::size_t{0U}; x != n; ++x) {
+-      dst[0U][x] = src[0U][x];
+-    }
++    // In place: the other direction has its own round times, and the next
++    // search in this direction starts with reset_arrivals().
++    auto& dst = round_times_;
+ 
+     // Fill gaps from lower rounds to higher rounds.
+-    for (auto k = std::size_t{1U}; k < n_rows; ++k) {
+-      for (auto x = std::size_t{0U}; x != n; ++x) {
+-        for (auto v = std::size_t{0U}; v != Vias + 1U; ++v) {
+-          dst[k][x][v] = kFwd ? std::min(src[k][x][v], dst[k - 1U][x][v])
+-                              : std::max(src[k][x][v], dst[k - 1U][x][v]);
++    for_each_touched([&](std::size_t const from, std::size_t const to) {
++      for (auto k = std::size_t{1U}; k < n_rows; ++k) {
++        auto const prev = &dst[k - 1U][0U];
++        auto const curr = &dst[k][0U];
++        for (auto x = from; x != to; ++x) {
++          for (auto v = std::size_t{0U}; v != Vias + 1U; ++v) {
++            curr[x][v] = get_best(prev[x][v], curr[x][v]);
++          }
+         }
+       }
+-    }
++    });
+ 
+     if constexpr (Vias != 0U) {
+       // Fill gaps from higher vias to lower vias.
+-      for (auto k = std::size_t{0U}; k != n_rows; ++k) {
+-        for (auto x = std::size_t{0U}; x != n; ++x) {
+-          auto& slots = dst[k][x];
+-          for (auto v = std::size_t{Vias}; v != 0U; --v) {
+-            slots[v - 1U] = kFwd ? std::min(slots[v - 1U], slots[v])
+-                                 : std::max(slots[v - 1U], slots[v]);
++      for_each_touched([&](std::size_t const from, std::size_t const to) {
++        for (auto k = std::size_t{0U}; k != n_rows; ++k) {
++          for (auto x = from; x != to; ++x) {
++            auto& slots = dst[k][x];
++            for (auto v = std::size_t{Vias}; v != 0U; --v) {
++              slots[v - 1U] = get_best(slots[v - 1U], slots[v]);
++            }
+           }
+         }
+-      }
++      });
+     }
+ 
+     if (td_stops != nullptr) {
+@@ -160,6 +159,7 @@ struct raptor {
+                                           ? std::numeric_limits<delta_t>::min()
+                                           : std::numeric_limits<delta_t>::max();
+       td_stops->for_each_set_bit([&](location_idx_t const x) {
++        touch(to_idx(x));
+         for (auto k = std::size_t{0U}; k != n_rows; ++k) {
+           for (auto v = std::size_t{0U}; v != Vias + 1U; ++v) {
+             dst[k][to_idx(x)][v] = kPassAll;
+@@ -169,16 +169,33 @@ struct raptor {
+     }
+   }
+ 
+-  void set_bounds(unsigned const last_round) { bounds_last_k_ = last_round; }
++  void set_bounds(unsigned const last_round) {
++    bounds_ =
++        std::as_const(state_).template get_round_times<Vias>(flip(SearchDir));
++    bounds_last_k_ = last_round;
++  }
+ 
+   void reset_arrivals() {
+     utl::fill(time_at_dest_, kInvalid);
+-    round_times_.reset(kInvalidArray);
++    for_each_touched([&](std::size_t const from, std::size_t const to) {
++      for (auto k = 0U; k != kMaxTransfers + 2U; ++k) {
++        auto const row = &round_times_[k][0U];
++        std::fill(row + from, row + to, kInvalidArray);
++      }
++    });
++    reset_best();
++    utl::fill(touched_.blocks_, 0U);
++  }
++
++  void reset_best() {
++    for_each_touched([&](std::size_t const from, std::size_t const to) {
++      std::fill(best_.data() + from, best_.data() + to, kInvalidArray);
++      std::fill(tmp_.data() + from, tmp_.data() + to, kInvalidArray);
++    });
+   }
+ 
+   void next_start_time() {
+-    utl::fill(best_, kInvalidArray);
+-    utl::fill(tmp_, kInvalidArray);
++    reset_best();
+     utl::fill(state_.prev_station_mark_.blocks_, 0U);
+     utl::fill(state_.station_mark_.blocks_, 0U);
+     utl::fill(state_.route_mark_.blocks_, 0U);
+@@ -195,6 +212,7 @@ struct raptor {
+         kFwd, loc{tt_, l}, t, v, to_unix(best_[to_idx(l)][v]),
+         to_unix(round_times_[0U][to_idx(l)][v]),
+         get_best(t, to_unix(best_[to_idx(l)][v])));
++    touch(to_idx(l));
+     best_[to_idx(l)][v] =
+         get_best(unix_to_delta(base(), t), best_[to_idx(l)][v]);
+     round_times_[0U][to_idx(l)][v] =
+@@ -216,11 +234,14 @@ struct raptor {
+     trace_print_init_state();
+ 
+     for (auto k = 1U; k != end_k; ++k) {
+-      for (auto i = 0U; i != n_locations_; ++i) {
+-        for (auto v = 0U; v != Vias + 1; ++v) {
+-          best_[i][v] = get_best(round_times_[k][i][v], best_[i][v]);
++      for_each_touched([&](std::size_t const from, std::size_t const to) {
++        auto const row = &round_times_[k][0U];
++        for (auto i = from; i != to; ++i) {
++          for (auto v = 0U; v != Vias + 1; ++v) {
++            best_[i][v] = get_best(row[i][v], best_[i][v]);
++          }
+         }
+-      }
++      });
+       is_dest_.for_each_set_bit([&](std::uint64_t const i) {
+         update_time_at_dest(k, best_[i][Vias]);
+       });
+@@ -427,24 +448,42 @@ private:
+     return tt_.internal_interval_days().from_ + as_int(base_) * date::days{1};
+   }
+ 
+-  std::uint16_t get_lb(std::uint32_t const i) const {
++  // Can the destination be reached from location i, being there at t, not
++  // after (kBwd: before) time_at_dest?
++  bool within_lb(std::uint32_t const i, int const t, int const time_at_dest) {
+     if constexpr (kUseLowerBounds) {
+-      assert(i < lb_.size());
+-      return lb_[i];
++      return lb_.within(i, dir(time_at_dest - t));
+     } else {
+-      return 0U;
++      return is_better_loose(t, time_at_dest);
+     }
+   }
+ 
+-  bool lb_reachable(std::uint32_t const i) const {
++  // Only for debug output.
++  std::uint16_t get_lb(std::uint32_t const i) {
++    return kUseLowerBounds ? lb_.all()[i] : 0U;
++  }
++
++  bool lb_reachable(std::uint32_t const i) {
+     if constexpr (kUseLowerBounds) {
+-      assert(i < lb_.size());
+-      return lb_[i] != kUnreachable;
++      return lb_.is_reachable(i);
+     } else {
+       return true;
+     }
+   }
+ 
++  void touch(std::size_t const i) {
++    touched_.set(i / raptor_state::labels::kBlockSize, true);
++  }
++
++  template <typename Fn>
++  void for_each_touched(Fn&& fn) {
++    constexpr auto const kBlockSize = raptor_state::labels::kBlockSize;
++    touched_.for_each_set_bit([&](std::uint64_t const block) {
++      auto const from = static_cast<std::size_t>(block) * kBlockSize;
++      fn(from, std::min(from + kBlockSize, std::size_t{n_locations_}));
++    });
++  }
++
+   // For ping: comparison has to be <= instead of < so cells with equal arrival
+   // times are still populated. Otherwise, the ping bounds are too strict for
+   // pong to still find all optimal journeys.
+@@ -720,9 +759,8 @@ private:
+ 
+         if (is_better(fp_target_time, best_[i][target_v]) &&
+             is_better_loose(fp_target_time, time_at_dest_[k])) {
+-          if (!lb_reachable(i) ||
+-              !is_better_loose(fp_target_time + dir(get_lb(i)),
+-                               time_at_dest_[k])) {
++          if (!within_lb(static_cast<std::uint32_t>(i), fp_target_time,
++                         time_at_dest_[k])) {
+             ++stats_.fp_update_prevented_by_lower_bound_;
+             continue;
+           }
+@@ -801,15 +839,14 @@ private:
+ 
+           if (bounds_last_k_ == 0U &&
+               is_better(fp_target_time, best_[target][target_v])) {
++            touch(target);
+             round_times_[k][target][target_v] =
+                 get_best(fp_target_time, round_times_[k][target][target_v]);
+           }
+ 
+           if (is_better(fp_target_time, best_[target][target_v]) &&
+               is_better_loose(fp_target_time, time_at_dest_[k])) {
+-            if (!lb_reachable(target) ||
+-                !is_better_loose(fp_target_time + dir(get_lb(target)),
+-                                 time_at_dest_[k])) {
++            if (!within_lb(target, fp_target_time, time_at_dest_[k])) {
+               ++stats_.fp_update_prevented_by_lower_bound_;
+               trace_upd(
+                   "┊ ├k={} *** LB NO UPD: (from={}, tmp={}) --{}--> (to={}, "
+@@ -836,6 +873,7 @@ private:
+                 to_unix(fp_target_time), v, target_v, stay);
+ 
+             ++stats_.n_earliest_arrival_updated_by_footpath_;
++            touch(target);
+             round_times_[k][target][target_v] = fp_target_time;
+             best_[target][target_v] = fp_target_time;
+             state_.station_mark_.set(target, true);
+@@ -909,15 +947,14 @@ private:
+ 
+               if (bounds_last_k_ == 0U &&
+                   is_better(fp_target_time, best_[target][target_v])) {
++                touch(target);
+                 round_times_[k][target][target_v] =
+                     get_best(fp_target_time, round_times_[k][target][target_v]);
+               }
+ 
+               if (is_better(fp_target_time, best_[target][target_v]) &&
+                   is_better_loose(fp_target_time, time_at_dest_[k])) {
+-                if (!lb_reachable(target) ||
+-                    !is_better_loose(fp_target_time + dir(get_lb(target)),
+-                                     time_at_dest_[k])) {
++                if (!within_lb(target, fp_target_time, time_at_dest_[k])) {
+                   ++stats_.fp_update_prevented_by_lower_bound_;
+                   trace_upd(
+                       "┊ ├k={} *** LB NO TD FP UPD: (from={}, tmp={}) --{}--> "
+@@ -945,6 +982,7 @@ private:
+                     v, target_v, stay);
+ 
+                 ++stats_.n_earliest_arrival_updated_by_footpath_;
++                touch(target);
+                 round_times_[k][target][target_v] = fp_target_time;
+                 best_[target][target_v] = fp_target_time;
+                 state_.station_mark_.set(target, true);
+@@ -1006,6 +1044,7 @@ private:
+                 to_unix(best_[kIntermodalTarget][Vias]), to_unix(end_time));
+ 
+             if (is_better_loose(end_time, time_at_dest_[k])) {
++              touch(kIntermodalTarget);
+               round_times_[k][kIntermodalTarget][Vias] = end_time;
+               best_[kIntermodalTarget][Vias] = end_time;
+               update_time_at_dest(k, end_time);
+@@ -1033,6 +1072,7 @@ private:
+             to_unix(best_[kIntermodalTarget][Vias]), to_unix(end_time));
+ 
+         if (is_better_loose(end_time, time_at_dest_[k])) {
++          touch(kIntermodalTarget);
+           round_times_[k][kIntermodalTarget][Vias] = end_time;
+           best_[kIntermodalTarget][Vias] = end_time;
+           update_time_at_dest(k, end_time);
+@@ -1057,6 +1097,7 @@ private:
+ 
+           if (is_better_loose(end_time, time_at_dest_[k]) &&
+               is_better(end_time, best_[kIntermodalTarget][Vias])) {
++            touch(kIntermodalTarget);
+             round_times_[k][kIntermodalTarget][Vias] = end_time;
+             best_[kIntermodalTarget][Vias] = end_time;
+             update_time_at_dest(k, end_time);
+@@ -1143,9 +1184,7 @@ private:
+                                          tmp_[l_idx][v], best_[l_idx][v]);
+ 
+             if (is_better_loose(by_transport, time_at_dest_[k]) &&
+-                lb_reachable(l_idx) &&
+-                is_better_loose(by_transport + dir(get_lb(l_idx)),
+-                                time_at_dest_[k]) &&
++                within_lb(l_idx, by_transport, time_at_dest_[k]) &&
+                 within_bounds(k, l_idx, by_transport, v)) {
+               trace_upd(
+                   "┊ │k={}    RT | name={}, dbg={}, "
+@@ -1159,6 +1198,7 @@ private:
+                   loc{tt_, stp.location_idx()});
+ 
+               ++stats_.n_earliest_arrival_updated_by_route_;
++              touch(l_idx);
+               tmp_[l_idx][v] = get_best(by_transport, tmp_[l_idx][v]);
+               state_.station_mark_.set(l_idx, true);
+               if (is_better(by_transport, current_best)) {
+@@ -1170,7 +1210,7 @@ private:
+         }
+       }
+ 
+-      if (!lb_reachable(l_idx)) {
++      if (!lb_.maybe_reachable(l_idx)) {
+         break;
+       }
+ 
+@@ -1285,9 +1325,7 @@ private:
+           assert(by_transport != std::numeric_limits<delta_t>::min() &&
+                  by_transport != std::numeric_limits<delta_t>::max());
+           if (is_better_loose(by_transport, time_at_dest_[k]) &&
+-              lb_reachable(l_idx) &&
+-              is_better_loose(by_transport + dir(get_lb(l_idx)),
+-                              time_at_dest_[k]) &&
++              within_lb(l_idx, by_transport, time_at_dest_[k]) &&
+               within_bounds(k, l_idx, by_transport, cs)) {
+             trace_upd(
+                 "┊ │k={} cs={}    name={}, dbg={}, "
+@@ -1300,6 +1338,7 @@ private:
+                 loc{tt_, stp.location_idx()});
+ 
+             ++stats_.n_earliest_arrival_updated_by_route_;
++            touch(l_idx);
+             tmp_[l_idx][cs] = get_best(by_transport, tmp_[l_idx][cs]);
+             state_.station_mark_.set(l_idx, true);
+             if (is_better(by_transport, current_best[cs])) {
+@@ -1408,8 +1447,7 @@ private:
+         auto const ev = *it;
+         auto const ev_mam = ev.mam();
+ 
+-        if (!is_better_loose(to_delta(day, ev_mam) + dir(get_lb(to_idx(l))),
+-                             time_at_dest_[k])) {
++        if (!within_lb(to_idx(l), to_delta(day, ev_mam), time_at_dest_[k])) {
+           trace(
+               "┊ │k={}      => name={}, dbg={}, day={}={}, best_mam={}, "
+               "transport_mam={}, transport_time={} => TIME AT DEST {} IS "
+@@ -1528,6 +1566,7 @@ private:
+   std::uint32_t n_locations_, n_routes_, n_rt_transports_;
+   raptor_state& state_;
+   bitvec end_reachable_;
++  bitvec& touched_;  // see raptor_state::labels
+   std::span<std::array<delta_t, Vias + 1>> tmp_;
+   std::span<std::array<delta_t, Vias + 1>> best_;
+   flat_matrix_view<std::array<delta_t, Vias + 1>> round_times_;
+@@ -1535,7 +1574,7 @@ private:
+   std::array<bitvec, kMaxVias> const& is_via_;
+   std::vector<std::uint16_t> const& dist_to_end_;
+   hash_map<location_idx_t, std::vector<td_offset>> const& td_dist_to_end_;
+-  std::vector<std::uint16_t> const& lb_;
++  lower_bounds& lb_;
+   std::vector<via_stop> const& via_stops_;
+   std::array<delta_t, kMaxTransfers + 2> time_at_dest_;
+   day_idx_t base_;
+diff --git a/include/nigiri/routing/raptor/raptor_state.h b/include/nigiri/routing/raptor/raptor_state.h
+index 608bb6e3..48e6dbf6 100644
+--- a/include/nigiri/routing/raptor/raptor_state.h
++++ b/include/nigiri/routing/raptor/raptor_state.h
+@@ -1,8 +1,9 @@
+ #pragma once
+ 
++#include <cassert>
+ #include <array>
+ #include <span>
+-#include <vector>
++#include <utility>
+ 
+ #include "date/date.h"
+ 
+@@ -11,6 +12,7 @@
+ 
+ #include "nigiri/common/delta_t.h"
+ #include "nigiri/common/flat_matrix_view.h"
++#include "nigiri/common/prefilled_memory.h"
+ #include "nigiri/routing/limits.h"
+ 
+ namespace nigiri {
+@@ -27,46 +29,61 @@ struct raptor_state {
+   raptor_state& operator=(raptor_state&&) = default;
+   ~raptor_state() = default;
+ 
++  // Labels of one search direction. PONG alternates between both directions:
++  // each has its own, because "not reached" is a different value for them.
++  struct labels {
++    // Only blocks of locations that were touched have labels != invalid.
++    static constexpr auto const kBlockSize = 64U;
++
++    prefilled_memory storage_;  // tmp, best, round_times
++    bitvec touched_;  // block -> has labels
++    via_offset_t vias_{0U};
++  };
++
+   raptor_state& resize(unsigned n_locations,
+                        unsigned n_routes,
+-                       unsigned n_rt_transports);
++                       unsigned n_rt_transports,
++                       direction,
++                       via_offset_t vias);
+ 
+   template <via_offset_t Vias>
+   void print(timetable const& tt, date::sys_days, delta_t invalid);
+ 
++  // Without direction: the one of the last search.
+   template <via_offset_t Vias>
+-  std::span<std::array<delta_t, Vias + 1>> get_tmp() {
+-    return {
+-        reinterpret_cast<std::array<delta_t, Vias + 1>*>(tmp_storage_.data()),
+-        n_locations_};
++  std::span<std::array<delta_t, Vias + 1>> get_tmp(direction const dir) {
++    return {get_row<Vias>(dir, 0U), n_locations_};
+   }
+ 
+   template <via_offset_t Vias>
+   std::span<std::array<delta_t, Vias + 1> const> get_tmp() const {
+-    return {reinterpret_cast<std::array<delta_t, Vias + 1> const*>(
+-                tmp_storage_.data()),
+-            n_locations_};
++    return {get_row<Vias>(dir_, 0U), n_locations_};
+   }
+ 
+   template <via_offset_t Vias>
+-  std::span<std::array<delta_t, Vias + 1>> get_best() {
+-    return {
+-        reinterpret_cast<std::array<delta_t, Vias + 1>*>(best_storage_.data()),
+-        n_locations_};
++  std::span<std::array<delta_t, Vias + 1>> get_best(direction const dir) {
++    return {get_row<Vias>(dir, 1U), n_locations_};
+   }
+ 
+   template <via_offset_t Vias>
+   std::span<std::array<delta_t, Vias + 1> const> get_best() const {
+-    return {reinterpret_cast<std::array<delta_t, Vias + 1> const*>(
+-                best_storage_.data()),
++    return {get_row<Vias>(dir_, 1U), n_locations_};
++  }
++
++  template <via_offset_t Vias>
++  flat_matrix_view<std::array<delta_t, Vias + 1>> get_round_times(
++      direction const dir) {
++    return {{get_row<Vias>(dir, 2U),
++             std::size_t{n_locations_} * (kMaxTransfers + 2U)},
++            kMaxTransfers + 2U,
+             n_locations_};
+   }
+ 
+   template <via_offset_t Vias>
+-  flat_matrix_view<std::array<delta_t, Vias + 1>> get_round_times() {
+-    return {{reinterpret_cast<std::array<delta_t, Vias + 1>*>(
+-                 round_times_storage_.data()),
+-             n_locations_ * (kMaxTransfers + 2)},
++  flat_matrix_view<std::array<delta_t, Vias + 1> const> get_round_times(
++      direction const dir) const {
++    return {{get_row<Vias>(dir, 2U),
++             std::size_t{n_locations_} * (kMaxTransfers + 2U)},
+             kMaxTransfers + 2U,
+             n_locations_};
+   }
+@@ -74,36 +91,37 @@ struct raptor_state {
+   template <via_offset_t Vias>
+   flat_matrix_view<std::array<delta_t, Vias + 1> const> get_round_times()
+       const {
+-    return {{reinterpret_cast<std::array<delta_t, Vias + 1> const*>(
+-                 round_times_storage_.data()),
+-             n_locations_ * (kMaxTransfers + 2)},
+-            kMaxTransfers + 2U,
+-            n_locations_};
++    return get_round_times<Vias>(dir_);
++  }
++
++  labels& get_labels(direction const dir) {
++    return labels_[static_cast<std::size_t>(dir)];
++  }
++
++  labels const& get_labels(direction const dir) const {
++    return labels_[static_cast<std::size_t>(dir)];
+   }
+ 
+   template <via_offset_t Vias>
+-  flat_matrix_view<std::array<delta_t, Vias + 1>> get_bounds() {
+-    return {{reinterpret_cast<std::array<delta_t, Vias + 1>*>(
+-                 bounds_storage_.data()),
+-             n_locations_ * (kMaxTransfers + 2)},
+-            kMaxTransfers + 2U,
+-            n_locations_};
++  std::array<delta_t, Vias + 1>* get_row(direction const dir,
++                                         std::size_t const row) {
++    return const_cast<std::array<delta_t, Vias + 1>*>(
++        std::as_const(*this).template get_row<Vias>(dir, row));
+   }
+ 
+   template <via_offset_t Vias>
+-  flat_matrix_view<std::array<delta_t, Vias + 1> const> get_bounds() const {
+-    return {{reinterpret_cast<std::array<delta_t, Vias + 1> const*>(
+-                 bounds_storage_.data()),
+-             n_locations_ * (kMaxTransfers + 2)},
+-            kMaxTransfers + 2U,
+-            n_locations_};
++  std::array<delta_t, Vias + 1> const* get_row(direction const dir,
++                                               std::size_t const row) const {
++    auto const& l = get_labels(dir);
++    assert(l.vias_ == Vias);
++    return reinterpret_cast<std::array<delta_t, Vias + 1> const*>(
++               l.storage_.data()) +
++           row * n_locations_;
+   }
+ 
+   unsigned n_locations_{};
+-  std::vector<delta_t> tmp_storage_;
+-  std::vector<delta_t> best_storage_;
+-  std::vector<delta_t> round_times_storage_;
+-  std::vector<delta_t> bounds_storage_;
++  direction dir_{direction::kForward};
++  std::array<labels, 2U> labels_;
+   bitvec station_mark_;
+   bitvec prev_station_mark_;
+   bitvec route_mark_;
+diff --git a/include/nigiri/routing/search.h b/include/nigiri/routing/search.h
+index ae0cf9c7..1d17a08c 100644
+--- a/include/nigiri/routing/search.h
++++ b/include/nigiri/routing/search.h
+@@ -10,7 +10,7 @@
+ #include "nigiri/for_each_meta.h"
+ #include "nigiri/get_otel_tracer.h"
+ #include "nigiri/logging.h"
+-#include "nigiri/routing/dijkstra.h"
++#include "nigiri/routing/lower_bounds.h"
+ #include "nigiri/routing/direct.h"
+ #include "nigiri/routing/get_fastest_direct.h"
+ #include "nigiri/routing/interval_estimate.h"
+@@ -34,7 +34,7 @@ struct search_state {
+   search_state& operator=(search_state&&) = default;
+   ~search_state() = default;
+ 
+-  std::vector<std::uint16_t> travel_time_lower_bound_;
++  lower_bounds travel_time_lower_bound_;
+   bitvec is_destination_;
+   std::array<bitvec, kMaxVias> is_via_;
+   std::vector<std::uint16_t> dist_to_dest_;
+@@ -115,7 +115,7 @@ struct search {
+       auto lb_span = get_otel_tracer()->StartSpan("lower bounds");
+       auto lb_scope = opentelemetry::trace::Scope{lb_span};
+       UTL_START_TIMING(lb);
+-      dijkstra(
++      state_.travel_time_lower_bound_.init(
+           tt_, q_,
+           (kFwd ? tt_.fwd_search_lb_graph_[q_.prf_idx_]
+                 : tt_.bwd_search_lb_graph_[q_.prf_idx_]),
+@@ -124,8 +124,7 @@ struct search {
+                                     : rtt_->bwd_search_lb_graph_has_edges_)),
+           (rtt_ == nullptr ? nullptr
+                            : &(kFwd ? rtt_->fwd_search_lb_graph_
+-                                    : rtt_->bwd_search_lb_graph_)),
+-          state_.travel_time_lower_bound_);
++                                    : rtt_->bwd_search_lb_graph_)));
+       UTL_STOP_TIMING(lb);
+       stats_.lb_time_ = static_cast<std::uint64_t>(UTL_TIMING_MS(lb));
+ 
+@@ -137,7 +136,7 @@ struct search {
+         trace_upd("dest {}: {}\n", loc{tt_, o.target()}, o.duration());
+       }
+       for (auto const [l, lb] :
+-           utl::enumerate(state_.travel_time_lower_bound_)) {
++           utl::enumerate(state_.travel_time_lower_bound_.all())) {
+         if (lb != std::numeric_limits<std::decay_t<decltype(lb)>>::max()) {
+           trace_upd("lb {}: {}\n", loc{tt_, location_idx_t{l}}, lb);
+         }
+diff --git a/include/nigiri/routing/tb/query_engine.h b/include/nigiri/routing/tb/query_engine.h
+index 3fd5f506..4d499f5b 100644
+--- a/include/nigiri/routing/tb/query_engine.h
++++ b/include/nigiri/routing/tb/query_engine.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include "nigiri/routing/journey.h"
++#include "nigiri/routing/lower_bounds.h"
+ #include "nigiri/routing/pareto_set.h"
+ #include "nigiri/routing/query.h"
+ #include "nigiri/routing/tb/queue.h"
+@@ -87,7 +88,7 @@ struct query_engine {
+                std::array<bitvec, kMaxVias> const&,
+                std::vector<std::uint16_t> const& dist_to_dest,
+                hash_map<location_idx_t, std::vector<td_offset>> const&,
+-               std::vector<std::uint16_t> const& lb,
++               lower_bounds& lb,
+                std::vector<via_stop> const&,
+                day_idx_t base,
+                clasz_mask_t,
+diff --git a/src/common/prefilled_memory.cc b/src/common/prefilled_memory.cc
+new file mode 100644
+index 00000000..48cffc4d
+--- /dev/null
++++ b/src/common/prefilled_memory.cc
+@@ -0,0 +1,103 @@
++#include "nigiri/common/prefilled_memory.h"
++
++#include <algorithm>
++#include <new>
++
++#include "utl/verify.h"
++
++#if defined(__linux__)
++#include <sys/mman.h>
++#include <unistd.h>
++#endif
++
++namespace nigiri {
++
++#if defined(__linux__)
++namespace {
++
++constexpr auto const kFileSize = std::size_t{2U} * 1024U * 1024U;
++
++int create_file(delta_t const value) {
++  auto const fd = ::memfd_create("nigiri-prefilled", MFD_CLOEXEC);
++  if (fd == -1) {
++    return -1;
++  }
++  if (::ftruncate(fd, kFileSize) != 0) {
++    ::close(fd);
++    return -1;
++  }
++  auto* const p =
++      ::mmap(nullptr, kFileSize, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++  if (p == MAP_FAILED) {
++    ::close(fd);
++    return -1;
++  }
++  std::fill_n(static_cast<delta_t*>(p), kFileSize / sizeof(delta_t), value);
++  ::munmap(p, kFileSize);
++  return fd;
++}
++
++int get_file(delta_t const value) {
++  static auto const max = create_file(kInvalidDelta<direction::kForward>);
++  static auto const min = create_file(kInvalidDelta<direction::kBackward>);
++  utl::verify(value == kInvalidDelta<direction::kForward> ||
++                  value == kInvalidDelta<direction::kBackward>,
++              "prefilled_memory: unsupported value {}", value);
++  return value == kInvalidDelta<direction::kForward> ? max : min;
++}
++
++void* map(std::size_t const n_bytes, delta_t const value) {
++  auto const fd = get_file(value);
++  if (fd == -1) {
++    return nullptr;
++  }
++  // Reserve the address range, then put the file there again and again.
++  auto* const p = ::mmap(nullptr, n_bytes, PROT_NONE,
++                         MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++  if (p == MAP_FAILED) {
++    return nullptr;
++  }
++  for (auto i = std::size_t{0U}; i != n_bytes; i += kFileSize) {
++    if (::mmap(static_cast<char*>(p) + i, kFileSize, PROT_READ | PROT_WRITE,
++               MAP_PRIVATE | MAP_FIXED | MAP_NORESERVE, fd, 0) == MAP_FAILED) {
++      ::munmap(p, n_bytes);
++      return nullptr;
++    }
++  }
++  return p;
++}
++
++}  // namespace
++#endif
++
++prefilled_memory::prefilled_memory(std::size_t const size, delta_t const value)
++    : size_{size} {
++  if (size == 0U) {
++    return;
++  }
++
++#if defined(__linux__)
++  auto const n_bytes =
++      (size * sizeof(delta_t) + kFileSize - 1U) / kFileSize * kFileSize;
++  if (auto* const p = map(n_bytes, value); p != nullptr) {
++    data_ = static_cast<delta_t*>(p);
++    n_mapped_bytes_ = n_bytes;
++    return;
++  }
++#endif
++
++  data_ = new delta_t[size];
++  std::fill_n(data_, size, value);
++}
++
++prefilled_memory::~prefilled_memory() {
++#if defined(__linux__)
++  if (n_mapped_bytes_ != 0U) {
++    ::munmap(data_, n_mapped_bytes_);
++    return;
++  }
++#endif
++  delete[] data_;
++}
++
++}  // namespace nigiri
+diff --git a/src/routing/dijkstra.cc b/src/routing/dijkstra.cc
+index 2df56788..7b45f5aa 100644
+--- a/src/routing/dijkstra.cc
++++ b/src/routing/dijkstra.cc
+@@ -15,12 +15,10 @@
+ 
+ namespace nigiri::routing {
+ 
+-void dijkstra(timetable const& tt,
+-              query const& q,
+-              vecvec<location_idx_t, footpath> const& lb_graph,
+-              bitvec_map<location_idx_t> const* has_rt,
+-              vecvec<location_idx_t, footpath> const* rt_lb_graph,
+-              std::vector<label::dist_t>& dists) {
++void init_dijkstra(timetable const& tt,
++                   query const& q,
++                   dial<label, get_bucket>& pq,
++                   std::vector<label::dist_t>& dists) {
+   dists.resize(tt.n_locations());
+   utl::fill(dists, std::numeric_limits<label::dist_t>::max());
+ 
+@@ -46,7 +44,6 @@ void dijkstra(timetable const& tt,
+     }
+   }
+ 
+-  auto pq = dial<label, get_bucket>{kMaxTravelTime.count()};
+   for (auto const& [l, duration] : min) {
+     auto const d = duration;
+     for_each_meta(tt, q.dest_match_mode_, l, [&](location_idx_t const meta) {
+@@ -55,7 +52,16 @@ void dijkstra(timetable const& tt,
+       trace("DIJKSTRA INIT @{}: {}\n", loc{tt, meta}, duration);
+     });
+   }
++}
+ 
++void dijkstra(timetable const& tt,
++              query const& q,
++              vecvec<location_idx_t, footpath> const& lb_graph,
++              bitvec_map<location_idx_t> const* has_rt,
++              vecvec<location_idx_t, footpath> const* rt_lb_graph,
++              std::vector<label::dist_t>& dists) {
++  auto pq = dial<label, get_bucket>{kMaxTravelTime.count()};
++  init_dijkstra(tt, q, pq, dists);
+   dijkstra(lb_graph, has_rt, rt_lb_graph, pq, dists);
+ 
+   for (auto i = 0U; i != tt.n_locations(); ++i) {
+diff --git a/src/routing/gpu/raptor.cu b/src/routing/gpu/raptor.cu
+index e5ba8958..a71be0fb 100644
+--- a/src/routing/gpu/raptor.cu
++++ b/src/routing/gpu/raptor.cu
+@@ -571,7 +571,7 @@ gpu_raptor<SearchDir, WithBounds>::gpu_raptor(
+     std::array<nigiri::bitvec, kMaxVias> const& /* is_via (GPU: no vias) */,
+     std::vector<std::uint16_t> const& dist_to_dest,
+     hash_map<location_idx_t, std::vector<td_offset>> const& td_dist_to_dest,
+-    std::vector<std::uint16_t> const& /* lb (GPU: no lower bounds) */,
++    lower_bounds const& /* lb (GPU: no lower bounds) */,
+     std::vector<via_stop> const& via_stops,
+     day_idx_t const base,
+     clasz_mask_t const allowed_claszes,
+diff --git a/src/routing/lower_bounds.cc b/src/routing/lower_bounds.cc
+new file mode 100644
+index 00000000..417df916
+--- /dev/null
++++ b/src/routing/lower_bounds.cc
+@@ -0,0 +1,83 @@
++#include "nigiri/routing/lower_bounds.h"
++
++#include "utl/helpers/algorithm.h"
++
++#include "nigiri/routing/limits.h"
++#include "nigiri/routing/query.h"
++#include "nigiri/timetable.h"
++
++namespace nigiri::routing {
++
++void lower_bounds::init_zero(std::size_t const n_locations) {
++  zero_ = true;
++  lb_.assign(n_locations, 0U);
++}
++
++void lower_bounds::init(timetable const& tt,
++                        query const& q,
++                        vecvec<location_idx_t, footpath> const& lb_graph,
++                        bitvec_map<location_idx_t> const* has_rt,
++                        vecvec<location_idx_t, footpath> const* rt_lb_graph) {
++  zero_ = false;
++  radius_ = -1;
++  tt_ = &tt;
++  graph_ = &lb_graph;
++  has_rt_ = has_rt;
++  rt_graph_ = rt_lb_graph;
++  pq_ = dial<label, get_bucket>{kMaxTravelTime.count()};
++  lb_.assign(tt.n_locations(), kUnreachable);
++  init_dijkstra(tt, q, pq_, dists_);
++}
++
++void lower_bounds::settle(location_idx_t const l, dist_t const d) {
++  // Children inherit the lower bound of their parent. As they always did: one
++  // level at a time in the order of the locations, so grandchildren inherit
++  // it only if their parent comes after their grandparent.
++  for (auto const c : tt_->locations_.children_[l]) {
++    if (lb_[to_idx(c)] == kUnreachable) {
++      lb_[to_idx(c)] = d;
++      if (l < c) {
++        settle(c, d);
++      }
++    }
++  }
++}
++
++void lower_bounds::advance() {
++  if (pq_.empty()) {
++    radius_ = kFinished;
++    return;
++  }
++
++  auto const d = pq_.top().d_;
++  while (!pq_.empty() && pq_.top().d_ == d) {
++    auto const l = pq_.top().l_;
++    if (dijkstra_step(*graph_, has_rt_, rt_graph_, pq_, dists_,
++                      std::numeric_limits<dist_t>::max())) {
++      if (lb_[to_idx(l)] == kUnreachable) {
++        lb_[to_idx(l)] = d;
++      }
++      settle(l, d);
++    }
++  }
++  radius_ = d;
++}
++
++void lower_bounds::extend(std::uint32_t const l, int const max) {
++  while (radius_ < max && lb_[l] == kUnreachable) {
++    if (!pq_.empty() && static_cast<int>(pq_.top().d_) > max) {
++      radius_ = static_cast<int>(pq_.top().d_) - 1;
++      return;
++    }
++    advance();
++  }
++}
++
++std::vector<lower_bounds::dist_t> const& lower_bounds::all() {
++  while (!zero_ && radius_ != kFinished) {
++    advance();
++  }
++  return lb_;
++}
++
++}  // namespace nigiri::routing
+diff --git a/src/routing/one_to_all.cc b/src/routing/one_to_all.cc
+index f150d66a..7696cb09 100644
+--- a/src/routing/one_to_all.cc
++++ b/src/routing/one_to_all.cc
+@@ -64,7 +64,8 @@ raptor_state one_to_all(timetable const& tt,
+   auto is_dest = bitvec{tt.n_locations()};  // Keep footpath time for each stop
+   auto is_via = std::array<bitvec, kMaxVias>{};
+   auto dist_to_dest = std::vector<std::uint16_t>{};
+-  auto lb = std::vector<std::uint16_t>(tt.n_locations(), 0U);
++  auto lb = lower_bounds{};
++  lb.init_zero(tt.n_locations());
+   auto const base = make_base(tt, start_time);
+   auto const is_wheelchair = q.prf_idx_ == kWheelchairProfile;
+ 
+diff --git a/src/routing/raptor/pong.cc b/src/routing/raptor/pong.cc
+index 914c6a2d..4b8e92e3 100644
+--- a/src/routing/raptor/pong.cc
++++ b/src/routing/raptor/pong.cc
+@@ -121,19 +121,19 @@ routing_result pong(timetable const& tt,
+ 
+   auto lb_time = std::chrono::steady_clock::duration{};
+   auto const ping_lb_start = std::chrono::steady_clock::now();
+-  auto ping_lb = std::vector<std::uint16_t>{};
++  auto ping_lb = lower_bounds{};
+   if constexpr (ping_algo_t::kUseLowerBounds) {
+-    dijkstra(tt, q,
+-             (kFwd ? tt.fwd_search_lb_graph_[q.prf_idx_]
+-                   : tt.bwd_search_lb_graph_[q.prf_idx_]),
+-             ((rtt == nullptr || kGpu)
+-                  ? nullptr
+-                  : &(kFwd ? rtt->fwd_search_lb_graph_has_edges_
+-                           : rtt->bwd_search_lb_graph_has_edges_)),
+-             ((rtt == nullptr || kGpu) ? nullptr
+-                                       : &(kFwd ? rtt->fwd_search_lb_graph_
+-                                                : rtt->bwd_search_lb_graph_)),
+-             ping_lb);
++    ping_lb.init(
++        tt, q,
++        (kFwd ? tt.fwd_search_lb_graph_[q.prf_idx_]
++              : tt.bwd_search_lb_graph_[q.prf_idx_]),
++        ((rtt == nullptr || kGpu)
++             ? nullptr
++             : &(kFwd ? rtt->fwd_search_lb_graph_has_edges_
++                      : rtt->bwd_search_lb_graph_has_edges_)),
++        ((rtt == nullptr || kGpu) ? nullptr
++                                  : &(kFwd ? rtt->fwd_search_lb_graph_
++                                           : rtt->bwd_search_lb_graph_)));
+   }
+   lb_time += std::chrono::steady_clock::now() - ping_lb_start;
+ 
+@@ -171,22 +171,22 @@ routing_result pong(timetable const& tt,
+   }
+ 
+   auto const pong_lb_start = std::chrono::steady_clock::now();
+-  auto pong_lb = std::vector<std::uint16_t>{};
++  auto pong_lb = lower_bounds{};
+   if constexpr (pong_algo_t::kUseLowerBounds) {
+     if (kPruneWithPingBounds) {
+-      pong_lb.assign(tt.n_locations(), 0U);
++      pong_lb.init_zero(tt.n_locations());
+     } else {
+-      dijkstra(tt, q,
+-               (kFwd ? tt.bwd_search_lb_graph_[q.prf_idx_]
+-                     : tt.fwd_search_lb_graph_[q.prf_idx_]),
+-               ((rtt == nullptr || kGpu)
+-                    ? nullptr
+-                    : &(kFwd ? rtt->bwd_search_lb_graph_has_edges_
+-                             : rtt->fwd_search_lb_graph_has_edges_)),
+-               ((rtt == nullptr || kGpu) ? nullptr
+-                                         : &(kFwd ? rtt->bwd_search_lb_graph_
+-                                                  : rtt->fwd_search_lb_graph_)),
+-               pong_lb);
++      pong_lb.init(
++          tt, q,
++          (kFwd ? tt.bwd_search_lb_graph_[q.prf_idx_]
++                : tt.fwd_search_lb_graph_[q.prf_idx_]),
++          ((rtt == nullptr || kGpu)
++               ? nullptr
++               : &(kFwd ? rtt->bwd_search_lb_graph_has_edges_
++                        : rtt->fwd_search_lb_graph_has_edges_)),
++          ((rtt == nullptr || kGpu) ? nullptr
++                                    : &(kFwd ? rtt->bwd_search_lb_graph_
++                                             : rtt->fwd_search_lb_graph_)));
+     }
+   }
+   lb_time += std::chrono::steady_clock::now() - pong_lb_start;
+@@ -301,8 +301,7 @@ routing_result pong(timetable const& tt,
+     // PONG
+     // ----
+     if constexpr (kPruneWithPingBounds) {
+-      // Has to happen before pong.reset_arrivals() wipes the shared
+-      // round_times the ping search just filled.
++      // Turns the round times of the ping search into bounds.
+       ping.fill_bounds(ping_results.begin()->transfers_ + std::size_t{1U});
+     }
+     q.flip_dir();
+diff --git a/src/routing/raptor/raptor_state.cc b/src/routing/raptor/raptor_state.cc
+index 4f5254a2..5ba19273 100644
+--- a/src/routing/raptor/raptor_state.cc
++++ b/src/routing/raptor/raptor_state.cc
+@@ -13,13 +13,29 @@ namespace nigiri::routing {
+ 
+ raptor_state& raptor_state::resize(unsigned const n_locations,
+                                    unsigned const n_routes,
+-                                   unsigned const n_rt_transports) {
+-  n_locations_ = n_locations;
+-  tmp_storage_.resize(n_locations * (kMaxVias + 1));
+-  best_storage_.resize(n_locations * (kMaxVias + 1));
+-  round_times_storage_.resize(n_locations * (kMaxVias + 1) *
+-                              (kMaxTransfers + 2));
+-  bounds_storage_.resize(n_locations * (kMaxVias + 1) * (kMaxTransfers + 2));
++                                   unsigned const n_rt_transports,
++                                   direction const dir,
++                                   via_offset_t const vias) {
++  if (n_locations_ != n_locations) {
++    labels_ = {};
++    n_locations_ = n_locations;
++  }
++
++  dir_ = dir;
++  auto& l = get_labels(dir);
++  auto const size =
++      std::size_t{n_locations} * (vias + 1U) * (kMaxTransfers + 4U);
++  if (l.storage_.size() != size || l.vias_ != vias) {
++    l.storage_ = prefilled_memory{};
++    l.storage_ = prefilled_memory{
++        size, dir == direction::kForward ? kInvalidDelta<direction::kForward>
++                                         : kInvalidDelta<direction::kBackward>};
++    l.vias_ = vias;
++    l.touched_ = bitvec{};
++    l.touched_.resize((n_locations + labels::kBlockSize - 1U) /
++                      labels::kBlockSize);
++  }
++
+   station_mark_.resize(n_locations);
+   prev_station_mark_.resize(n_locations);
+   route_mark_.resize(n_routes);
+@@ -34,9 +50,12 @@ void raptor_state::print(timetable const& tt,
+   auto invalid_array = std::array<delta_t, Vias + 1>{};
+   invalid_array.fill(invalid);
+ 
+-  auto const& tmp = get_tmp<Vias>();
+-  auto const& best = get_best<Vias>();
+-  auto const& round_times = get_round_times<Vias>();
++  dir_ = invalid == kInvalidDelta<direction::kForward> ? direction::kForward
++                                                       : direction::kBackward;
++  auto const& state = std::as_const(*this);
++  auto const tmp = state.get_tmp<Vias>();
++  auto const best = state.get_best<Vias>();
++  auto const round_times = state.get_round_times<Vias>();
+ 
+   auto const has_empty_rounds = [&](std::uint32_t const l) {
+     for (auto k = 0U; k != kMaxTransfers + 2U; ++k) {
+diff --git a/src/routing/raptor/reconstruct.cc b/src/routing/raptor/reconstruct.cc
+index 6adcad9c..9311291c 100644
+--- a/src/routing/raptor/reconstruct.cc
++++ b/src/routing/raptor/reconstruct.cc
+@@ -81,7 +81,7 @@ std::optional<journey::leg> find_start_footpath(timetable const& tt,
+       kFwd ? tt.locations_.footpaths_in_[q.prf_idx_][leg_start_location]
+            : tt.locations_.footpaths_out_[q.prf_idx_][leg_start_location];
+   auto const j_start_time = unix_to_delta(base, j.start_time_);
+-  auto const round_times = state.get_round_times<Vias>();
++  auto const round_times = state.get_round_times<Vias>(SearchDir);
+   auto const fp_target_time = round_times[0][to_idx(leg_start_location)][0];
+ 
+   if (q.start_match_mode_ == location_match_mode::kIntermodal) {
+@@ -180,7 +180,7 @@ void reconstruct_journey_with_vias(timetable const& tt,
+     return is_ontrip ? is_better_or_eq(a, b) : a == b;
+   };
+ 
+-  auto const round_times = raptor_state.get_round_times<Vias>();
++  auto const round_times = raptor_state.get_round_times<Vias>(SearchDir);
+ 
+   auto v = static_cast<via_offset_t>(q.via_stops_.size());
+ 
+diff --git a/src/routing/tb/query_engine.cc b/src/routing/tb/query_engine.cc
+index d82e2c5c..6d34cc5a 100644
+--- a/src/routing/tb/query_engine.cc
++++ b/src/routing/tb/query_engine.cc
+@@ -31,7 +31,7 @@ query_engine<UseLowerBounds>::query_engine(
+     std::array<bitvec, kMaxVias> const&,
+     std::vector<std::uint16_t> const& dist_to_dest,
+     hash_map<location_idx_t, std::vector<td_offset>> const&,
+-    std::vector<std::uint16_t> const& lb,
++    lower_bounds& lb,
+     std::vector<via_stop> const&,
+     day_idx_t const base,
+     clasz_mask_t,
+@@ -45,7 +45,7 @@ query_engine<UseLowerBounds>::query_engine(
+       state_{state},
+       is_dest_{is_dest},
+       dist_to_dest_{dist_to_dest},
+-      lb_{lb},
++      lb_{lb.all()},
+       base_{base - QUERY_DAY_SHIFT} {
+   state_.q_n_.base_ = base_;
+   stats_.lower_bound_pruning_ = UseLowerBounds;
+diff --git a/test/routing/lower_bounds_test.cc b/test/routing/lower_bounds_test.cc
+new file mode 100644
+index 00000000..97e7d2d8
+--- /dev/null
++++ b/test/routing/lower_bounds_test.cc
+@@ -0,0 +1,147 @@
++#include "gtest/gtest.h"
++
++#include <algorithm>
++#include <limits>
++#include <random>
++#include <vector>
++
++#include "nigiri/common/prefilled_memory.h"
++#include "nigiri/routing/dijkstra.h"
++#include "nigiri/routing/lower_bounds.h"
++#include "nigiri/routing/query.h"
++#include "nigiri/timetable.h"
++
++using namespace nigiri;
++using namespace nigiri::routing;
++
++namespace {
++
++constexpr auto const kLocations = 400U;
++
++// Random stops (every third one a child of another stop) and connections.
++timetable random_timetable(std::mt19937& gen) {
++  auto location = std::uniform_int_distribution<unsigned>{0U, kLocations - 1U};
++
++  auto tt = timetable{};
++  for (auto i = 0U; i != kLocations; ++i) {
++    tt.locations_.names_.emplace_back(translation_idx_t{0U});
++    tt.locations_.equivalences_.emplace_back();
++    tt.locations_.equivalences_[location_idx_t{i}].push_back(location_idx_t{i});
++    tt.locations_.children_.emplace_back();
++    tt.locations_.parents_.push_back(location_idx_t::invalid());
++  }
++  for (auto i = 0U; i < kLocations; i += 3U) {
++    auto const parent = location_idx_t{location(gen)};
++    if (parent != i) {
++      tt.locations_.parents_[location_idx_t{i}] = parent;
++      tt.locations_.children_[parent].push_back(location_idx_t{i});
++    }
++  }
++  return tt;
++}
++
++vecvec<location_idx_t, footpath> random_graph(std::mt19937& gen,
++                                              unsigned const max_degree) {
++  auto location = std::uniform_int_distribution<unsigned>{0U, kLocations - 1U};
++  auto degree = std::uniform_int_distribution<unsigned>{0U, max_degree};
++  auto duration = std::uniform_int_distribution<unsigned>{0U, 60U};
++
++  auto graph = vecvec<location_idx_t, footpath>{};
++  for (auto i = 0U; i != kLocations; ++i) {
++    auto edges = std::vector<footpath>{};
++    for (auto e = degree(gen); e != 0U; --e) {
++      edges.emplace_back(location_idx_t{location(gen)},
++                         duration_t{duration(gen)});
++    }
++    graph.emplace_back(edges);
++  }
++  return graph;
++}
++
++}  // namespace
++
++TEST(routing, lower_bounds_same_as_dijkstra) {
++  constexpr auto const kUnreachable = lower_bounds::kUnreachable;
++
++  auto gen = std::mt19937{42U};
++  auto location = std::uniform_int_distribution<unsigned>{0U, kLocations - 1U};
++  auto limit = std::uniform_int_distribution<int>{-5, 400};
++
++  auto n_unreachable = 0U;
++  for (auto run = 0U; run != 200U; ++run) {
++    auto const tt = random_timetable(gen);
++    auto const graph = random_graph(gen, 2U + run % 2U);
++    auto const rt_graph = random_graph(gen, 3U);
++    auto has_rt = bitvec_map<location_idx_t>{};
++    has_rt.resize(kLocations);
++    for (auto i = 0U; i != 20U; ++i) {
++      has_rt.set(location_idx_t{location(gen)}, true);
++    }
++    auto const with_rt = run % 4U == 0U;
++    auto const* has_rt_ptr = with_rt ? &has_rt : nullptr;
++    auto const* rt_graph_ptr = with_rt ? &rt_graph : nullptr;
++
++    auto q = query{};
++    q.dest_match_mode_ = location_match_mode::kExact;
++    for (auto i = 0U; i != 1U + run % 3U; ++i) {
++      q.destination_.push_back(
++          {location_idx_t{location(gen)}, duration_t{7 * i}, 0U});
++    }
++
++    auto expected = std::vector<label::dist_t>{};
++    dijkstra(tt, q, graph, has_rt_ptr, rt_graph_ptr, expected);
++    n_unreachable += static_cast<unsigned>(
++        std::count(begin(expected), end(expected), kUnreachable));
++
++    auto lb = lower_bounds{};
++    lb.init(tt, q, graph, has_rt_ptr, rt_graph_ptr);
++    for (auto i = 0U; i != 300U; ++i) {
++      auto const l = location(gen);
++      auto const max = limit(gen);
++      ASSERT_EQ(expected[l] != kUnreachable && expected[l] <= max,
++                lb.within(l, max));
++      if (expected[l] != kUnreachable) {
++        ASSERT_TRUE(lb.maybe_reachable(l));
++      }
++    }
++    for (auto i = 0U; i != 10U; ++i) {
++      auto const l = location(gen);
++      ASSERT_EQ(expected[l] != kUnreachable, lb.is_reachable(l));
++    }
++    ASSERT_EQ(expected, lb.all());
++  }
++  EXPECT_GT(n_unreachable, 0U);
++}
++
++TEST(routing, lower_bounds_zero) {
++  auto lb = lower_bounds{};
++  lb.init_zero(3U);
++  EXPECT_TRUE(lb.within(2U, 0));
++  EXPECT_FALSE(lb.within(2U, -1));
++  EXPECT_TRUE(lb.is_reachable(1U));
++  EXPECT_EQ(0U, lb[0U]);
++}
++
++TEST(routing, prefilled_memory) {
++  for (auto const value :
++       {kInvalidDelta<direction::kForward>, kInvalidDelta<direction::kBackward>}) {
++    // More than one repetition of the file and not a multiple of it.
++    auto a = prefilled_memory{3'000'001U, value};
++    auto const b = prefilled_memory{3'000'001U, value};
++    ASSERT_EQ(3'000'001U, a.size());
++    EXPECT_TRUE(std::all_of(a.data(), a.data() + a.size(),
++                            [&](delta_t const x) { return x == value; }));
++
++    // Writes neither show up in the repetitions nor in other arrays.
++    a.data()[5U] = 7;
++    a.data()[3'000'000U] = 8;
++    EXPECT_EQ(2, std::count_if(a.data(), a.data() + a.size(),
++                               [&](delta_t const x) { return x != value; }));
++    EXPECT_TRUE(std::all_of(b.data(), b.data() + b.size(),
++                            [&](delta_t const x) { return x == value; }));
++
++    auto moved = std::move(a);
++    EXPECT_EQ(7, moved.data()[5U]);
++  }
++  EXPECT_EQ(nullptr, (prefilled_memory{0U, 0}.data()));
++}

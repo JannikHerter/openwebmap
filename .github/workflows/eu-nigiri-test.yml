@@ -1,0 +1,40 @@
+name: Trial - nigiri tests
+on:
+  push:
+    branches: [t3/europe-transit-trial]
+    paths: [.github/workflows/eu-nigiri-test.yml, trial/patches/**]
+permissions: { contents: read }
+concurrency: { group: nigiri-test, cancel-in-progress: true }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy: { fail-fast: false, matrix: { preset: [linux-relwithdebinfo] } }
+    env:
+      BUILD_IMAGE: ghcr.io/motis-project/docker-cpp-build@sha256:a83d26877020365e3b9c827eb2366c2e11d056b4d5e0b4c9f6075cf75342f17d
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Sources
+        run: |
+          mkdir -p src/.home && git clone -q https://github.com/motis-project/nigiri.git src/nigiri
+          git -C src/nigiri checkout -q 18bf63c
+          cat >in.sh <<'E'
+          #!/usr/bin/env bash
+          docker run --rm -u "$(id -u):$(id -g)" -e HOME=/w/.home -v "$PWD/src:/w" -w /w/nigiri --entrypoint sh "$BUILD_IMAGE" -c "git config --global --add safe.directory '*'; $1"
+          E
+          chmod +x in.sh
+          ./in.sh '/opt/pkg -l' | tail -3
+          git -C src/nigiri/deps/cista apply "$PWD/scripts/data/transit-motis/cista.patch"
+          for p in scripts/data/transit-motis/nigiri.patch scripts/data/transit-motis/nigiri.ticketing.patch trial/patches/*.patch; do
+            echo "$p"; git -C src/nigiri apply "$PWD/$p"
+          done
+      - name: Build
+        run: |
+          grep -A14 '"${{ matrix.preset }}"' src/nigiri/CMakePresets.json | head -16
+          ./in.sh 'cmake -G Ninja -S . -B build --preset=${{ matrix.preset }} >/dev/null && cmake --build build --target nigiri-test -j5' >build.log 2>&1 || { grep -A12 'error:\|FAILED' build.log | head -150; exit 1; }
+          grep -c 'warning:' build.log || true
+      - name: Test
+        run: ./in.sh './build/nigiri-test' >test.log 2>&1 || { grep -aE 'FAILED|Failure' -A12 test.log | head -200; tail -30 test.log; exit 1; }
+      - if: always()
+        run: tail -5 test.log
