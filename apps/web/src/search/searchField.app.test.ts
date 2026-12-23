@@ -142,3 +142,51 @@ test("Escape dismisses suggestions without clearing a confirmed destination", as
   await waitFor(() => expect($(".route-summary")).toBeNull());
   expect(destination.value).toBe("");
 });
+
+test("the home page opens ready to type, with the suggestions closed until asked for", async () => {
+  const stored = { recent: [{ id: "dom", name: "Kölner Dom", lngLat: [6.958, 50.941] }] };
+  await openApp("/", { stored });
+  expect(document.activeElement).toBe(searchBox());
+  expect(results()).toEqual([]);
+  // Enter opens the list. It mustn't choose a row nobody has seen.
+  await press("Enter");
+  expect(results()).toEqual(["Kölner Dom"]);
+  expect(screen.queryByRole("article")).toBeNull();
+
+  await openApp("/", { stored });
+  await type("d");
+  await type("o");
+  expect(searchBox().value).toBe("do");
+  expect(results()).toEqual(["Kölner Dom"]);
+});
+
+test("a street offers its number: the cursor goes between the street and its town", async () => {
+  const app = await openApp("/", {
+    now: NOW,
+    routes: {
+      "/api/search/api": async (_, { searchParams }) => {
+        const housenumber = /\d+(?=,)/.exec(searchParams.get("q") ?? "")?.[0];
+        const town = { postcode: "10827", city: "Berlin", countrycode: "DE" };
+        const properties = housenumber
+          ? { ...town, type: "house", street: "Hauptstraße", housenumber }
+          : { ...town, type: "street", name: "Hauptstraße" };
+        const geometry = { type: "Point", coordinates: [13.35, 52.49] };
+        return { features: [{ geometry, properties }] };
+      },
+    },
+  });
+  const field = searchBox() as HTMLInputElement;
+  await fill(field, "Haupts");
+  await waitFor(() => expect(results()).toEqual(["Hauptstraße", "Add street number"]));
+  await press("ArrowDown");
+  await press("Enter");
+  expect(field.value).toBe("Hauptstraße , 10827 Berlin");
+  expect(field.selectionStart).toBe("Hauptstraße ".length);
+  expect(field.selectionEnd).toBe(field.selectionStart);
+  expect(document.activeElement).toBe(field);
+  await fill(field, "Hauptstraße 5, 10827 Berlin");
+  await waitFor(() => expect(results()).toEqual(["Hauptstraße 5"]));
+  expect(queries(app)).toContain("Hauptstraße 5, 10827 Berlin");
+  await press("Enter");
+  await screen.findByRole("article", { name: "Hauptstraße 5" });
+});

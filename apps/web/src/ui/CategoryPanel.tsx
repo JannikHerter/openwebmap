@@ -42,10 +42,8 @@ import { lazyNamed } from "../lib/lazy.ts";
 import { useStored } from "../lib/storage.ts";
 import type { HistorySnapshot } from "../lib/url.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
-import { POI_LAYERS } from "../map/basemap/pois.ts";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
-import { withPart } from "../map/poiFilter.ts";
 import { assignSites, fetchParking, freeLabel, sameCarPark } from "../parking/parking.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
@@ -1226,28 +1224,6 @@ export function CategoryPanel() {
     },
     [map],
   );
-
-  // Hide the map's own POIs (both layers) of the selected categories, so names aren't shown twice.
-  // Again after the map's look changed (it sets the style's filter); taken out of the
-  // filter there is then, not by putting back one from before (withPart).
-  useEffect(() => {
-    if (!map) return;
-    const kinds = defs.flatMap((d) => d.kinds);
-    if (!kinds.length) return;
-    const hide = ["!", ["in", ["get", "kind"], ["literal", kinds]]];
-    const set = (part: unknown) => {
-      for (const l of POI_LAYERS)
-        if (map.getLayer(l))
-          map.setFilter(l, (withPart(map.getFilter(l), "category", part) ?? null) as never);
-    };
-    const apply = () => set(hide);
-    apply();
-    map.on("styledata", apply);
-    return () => {
-      map.off("styledata", apply);
-      set(undefined);
-    };
-  }, [map, defs]);
 
   const title = brand ? brand.name : anchor ? nearbyTitle(anchor) : t("nearby");
   const looking = defs.length > 0 || !!brand;

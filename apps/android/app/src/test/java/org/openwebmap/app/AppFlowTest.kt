@@ -89,6 +89,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -400,6 +401,23 @@ open class AppFlowTest : AppTest() {
         assertTrue(state.results.isEmpty())
         enterText("searchField", "Tankstelle")
         waitForTag("searchCategory")
+    }
+
+    @Test
+    fun aStreetOffersItsNumberWithTheCursorBeforeTheTown() {
+        launch()
+        compose.onNodeWithTag("searchBar").performClick()
+        // one street alone
+        enterText("searchField", "Marie")
+        waitForTag("addStreetNumber")
+        saveScreen("street-number")
+        tap("addStreetNumber")
+        val field = compose.onNodeWithTag("searchField")
+        field.assertIsFocused().assertTextContains("Marie-Luise-Nikuta-Platz , 50667 Cologne")
+        // typed where the cursor is
+        field.performTextInput("5")
+        assertEquals("Marie-Luise-Nikuta-Platz 5, 50667 Cologne", vm().ui.value.query)
+        compose.onNodeWithTag("addStreetNumber").assertDoesNotExist()
     }
 
     @Test

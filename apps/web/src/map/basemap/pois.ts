@@ -525,6 +525,10 @@ export const BASEMAP_POI_KINDS: Record<string, PoiKind> = Object.fromEntries(
   Object.entries(POI_KINDS).filter(([, poi]) => poi.layer !== "extra"),
 );
 
+/** The kinds of the tiers up to this one: 1 for landmarks, 2 with museums, supermarkets, hotels. */
+export const kindsUpTo = (tier: Tier) =>
+  Object.keys(POI_KINDS).filter((k) => (POI_KINDS[k]?.tier ?? 4) <= tier);
+
 type Kinds = Record<string, PoiKind>;
 
 /**
