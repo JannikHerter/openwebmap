@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -1265,6 +1266,38 @@ open class AppFlowTest : AppTest() {
         // A fresh Settings instance should read the saved choice back.
         assertTrue(org.openwebmap.app.data.Settings(app).prefs.value.navigationNorthUp)
         saveScreen("navigation-north-up")
+    }
+
+    @Test
+    @RecordedOnly("moves the phone along the recorded drive")
+    fun theBannersHeightAndATapDontCutTheCamerasWayToTheNextPositionShort() {
+        launch()
+        startGuidanceFromSearch()
+        val phone = app.container.location as FakeLocation
+        val shape = app.container.navigation.state.value!!.route.shape
+        fun isAt(point: LngLat) = onMap { map, _ -> map.cameraPosition.target!! }.let { distanceM(LngLat(it.longitude, it.latitude), point) < 5 }
+        compose.waitUntil(15_000) { isAt(COLOGNE) }
+
+        // The first position on the route brings the turn into the banner: it grows a moment later.
+        val sentAt = SystemClock.uptimeMillis()
+        runBlocking { phone.moveTo(shape.first()) }
+        compose.waitUntil(15_000) { isAt(shape.first()) }
+        assertTrue("the camera jumped", SystemClock.uptimeMillis() - sentAt >= 900)
+
+        // A tap on the way: no other position comes to set the camera going again.
+        val ahead = shape.first { distanceM(shape.first(), it) > 100 }
+        runBlocking { phone.moveTo(ahead) }
+        compose.waitUntil(15_000) { app.container.navigation.state.value?.position?.let { distanceM(it, ahead) < 5 } == true }
+        assertFalse(isAt(ahead))
+        onMap { _, view ->
+            val now = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(now, now, action, view.width / 2f, view.height / 2f, 0)
+                view.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
+        compose.waitUntil(15_000) { isAt(ahead) }
     }
 
     @Test

@@ -5,6 +5,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import org.openwebmap.app.map.WaypointHit
 import android.view.ViewConfiguration
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.HapticFeedbackConstants
 import android.os.SystemClock
@@ -118,7 +119,13 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier) {
                 // Hold the tap to the same limit from where the fingers landed.
                 val tap = map.gesturesManager.multiFingerTapGestureDetector
                 val landed = PointF()
+                // Not on every finger lifted: after a drag or the second tap of a double tap the
+                // camera is the user's. (posted: once MapLibre has handled the tap)
+                val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
+                    override fun onSingleTapUp(e: MotionEvent) = post { controller.onTapped() }
+                })
                 setOnTouchListener { _, e ->
+                    taps.onTouchEvent(e)
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                         scale.spanSinceStartThreshold = initialSpan
                         tap.isEnabled = true
