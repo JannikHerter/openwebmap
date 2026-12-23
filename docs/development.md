@@ -846,7 +846,7 @@ Three kinds, the cheapest that can show the bug:
 MapLibre, the services and the GPS replaced (`src/test/app.tsx`):
 
 ```ts
-// @vitest-environment happy-dom
+// @vitest-environment page
 const { $, asked, device } = await openApp("/?place=…", { mobile: true, routes: { "/api/places/v1/fuel": answer } });
 await click(button("Directions"));
 await waitFor(() => expect($(".route-summary")).not.toBeNull());
@@ -858,6 +858,15 @@ drive, `app.map` is the stub map: `map.data(source)`, `map.features` for what a 
 `map.pointer("click", …)`. CSS isn't loaded and nothing has a real size. To check that something does
 *not* happen, first wait for proof that the app got that far. `OWM_TEST_WAIT=1500` makes a wait that
 can't succeed fail sooner while you write one.
+
+**Test files share processes** (`isolate: false`): a full run costs half of one process per file.
+`apps/web/scripts/vitest-setup.ts` has each file start from scratch all the same: fresh modules, a
+page and a React of its own, and globals, prototypes, `process.env`, listeners and timers as they
+were before the first file, also after a file whose test hung or timed out. A change that can't be
+undone fails the file that made it. Only what other libraries in `node_modules` remember is shared.
+If a test fails in a full run but not alone, try `--isolate`, which gives each file a process: when
+that helps, a library keeps something (add it to `server.deps.inline` in `vite.config.ts`). The
+environment is `page`, not `happy-dom`: with that one Vitest makes a single page per worker.
 
 **When an e2e test is justified.** Say in the pull request what only a browser can show. First look
 for a journey that opens the same view and add the check there: most of a test's time is loading the

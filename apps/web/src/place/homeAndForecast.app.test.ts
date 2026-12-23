@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { ForecastResponse } from "@openwebmap/shared";
 import { expect, test } from "vitest";
 import { act, box, button, click, fill, openApp, screen, waitFor } from "../test/app.tsx";

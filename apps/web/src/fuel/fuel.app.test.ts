@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { FuelResponse, FuelStation } from "@openwebmap/shared";
 import { expect, test } from "vitest";
 import { button, change, click, fill, openApp, screen, waitFor, within } from "../test/app.tsx";

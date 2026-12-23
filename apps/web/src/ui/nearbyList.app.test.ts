@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { PlaceMediaResponse } from "@openwebmap/shared";
 import { expect, test } from "vitest";
 import {
