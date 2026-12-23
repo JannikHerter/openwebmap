@@ -378,7 +378,7 @@ are staged, swapped and rolled back with the graph's folder.
 - They also fit only the costs they were made for. After a change to the profiles in `lower_bounds.cc` or a
   new Valhalla version, build them again (`build-routing.sh bounds`) before the new image goes out.
 - For a graph that has none: `scripts/data/build-routing.sh bounds`, then Valhalla restarts.
-  Not on a serving box, it needs the cores for a while: 18 min for France on 4 cores, about an
+  Not on a serving box, it needs the cores for a while: 18–23 min for France on 4 cores, about an
   hour for the seven countries on two busy ones, 4 GB of memory.
 - Disk and memory: 5.4 GB for the seven countries, about 20 GB for all of Europe _(estimate)_. A drive
   of 500 km reads 60 MB of them, a ride of 700 km 150 MB, and rides and drives all over the seven

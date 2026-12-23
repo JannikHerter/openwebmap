@@ -57,7 +57,7 @@ more to look at than this graph, so all of Europe takes longer in it (not measur
 
 The four kinds of bike together, one route at a time. Riders with a speed of their own (28 km/h on a road bike), without ferries and with 2 alternatives: the
 same costs too. One core of openwebmap.org is about five times slower than the runner's (a ride of 294 km in a straight line took 14.6 s there), so expect
-15–22 s there for 760 km in a straight line and 25–35 s at the limit of 1,000 _(estimate)_.
+12–22 s there for 760 km in a straight line and 25–35 s at the limit of 1,000 _(estimate)_.
 
 | cars, France | routes | before: median / slowest | after: median / slowest | cost after |
 | --- | --- | --- | --- | --- |
@@ -85,7 +85,7 @@ Costs of the 116 car routes compared with the exact search:
 | after | 115 (99 %) | 115 | 115 | +1.28 % |
 
 The runner's graphs without live traffic, 45 car routes up to 1,500 km: 36 the best possible before (worst +3.80 %), 42 after (Helsinki → Vienna
-+3.31 %, Rome → Brussels +0.63 %, Nîmes → Caen +0.34 %, the last one as before).
++3.31 %, Rome → Brussels +0.63 %, Nîmes → Caen +0.33 %, the last one as before).
 
 Trucks: 3 of 28 better than before, 25 the same. Bikes (all four kinds, 40 routes): all the same.
 
@@ -102,8 +102,8 @@ graph and the files were in the machine's already). A search keeps some numbers 
 
 | graph | file | time | size |
 | --- | --- | --- | --- |
-| France (4.3 GB), 4 vCPUs | cars | 92 s | 531 MB |
-| | each kind of bike | 218–346 s | 607–631 MB |
+| France (4.3 GB), 4 vCPUs, two runs | cars | 92–113 s | 531 MB |
+| | each kind of bike | 218–422 s | 607–631 MB |
 | Europe's major roads (2.5 GB), 4 vCPUs | cars | 73 s | 366 MB |
 | seven countries (8.4 GB), 2 threads on a busy machine | cars | 404 s | 931 MB |
 | | each kind of bike | 715–950 s | 1,134–1,190 MB |
