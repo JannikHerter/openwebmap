@@ -16,6 +16,8 @@ box=owm@62.83.174.116                                         # ~/openwebmap, as
 
 From wave 1's code on (France, Monaco, Denmark, Czechia, Slovenia), `monthly-update.sh` builds all twelve: then take the command of
 [section 2, step 5](#2-adding-the-next-country) for step 3, and the tables' "seven countries" and sizes no longer hold.
+From wave 2's code on ([48 countries](#which-countries)) `monthly-update.sh` has no room on the server ([disk](#disk)): only `region-update.sh` does it.
+To renew only some countries, name them: `REGION_UPDATE_COUNTRIES="de nl …" scripts/data/region-update.sh`. The others are gone from the map then.
 
 | Step | Where | Takes | Brings into service |
 |---|---|---|---|
@@ -290,6 +292,35 @@ Example: France and Monaco (`fr`, `mc`; one extract has both). The complete chec
 
 **Go back:** the data of step 0. Only if that has no `region.json`, write it with the old countries, on the server:
 `(OWM_COUNTRIES="de nl be lu at ch li"; . scripts/data/regions.sh; region_json 20261211 >data/tiles/region.json)`.
+
+### Which countries
+
+`SERVED` in `scripts/data/regions.sh` has 48 of the 52 in `EUROPE_TABLE`. The four others and Russia:
+
+| Left out | Why | What it would add |
+|---|---|---|
+| Ukraine | War: OSM can't keep up with closed, mined and occupied roads, so a route could lead someone into danger. The owner's decision, not a technical one | extract 0.9 GB, basemap +3, terrain +3 |
+| Belarus | Many of its border crossings are closed, but OSM has the roads: routes between its neighbours could lead through it | extract 0.35 GB |
+| Türkiye, Georgia | The map's box is a rectangle: it would reach to 46.8° E, over Syria, Iraq and the Caucasus. House numbers on Türkiye's numbered streets are often not found ([addresses](research/2026-12-european-addresses.md)) | extracts 0.76 GB, basemap +5, terrain +7 |
+| Russia | Not in the table: search data only for the whole country (1.5 GB), and its border relation reaches to the Pacific. So Kaliningrad is missing too | |
+
+The basemap's and terrain's sizes are Protomaps' and Mapterhorn's for the box, before slimming (`pmtiles extract --dry-run`, 2026-12-23).
+Each row is for that row alone. All of them together: +5 and +7 too, because Ukraine lies inside the larger box.
+
+For the 48, box −24.6,34.5,34.7,71.2:
+
+| | Twelve countries | 48 countries |
+|---|---|---|
+| OSM extracts | 15.4 GB | 30.8 GB |
+| Basemap, before → after slimming | 24 → ~20 GB e | 45 → ~38 GB e |
+| Terrain, before → after | 5.5 → ~4.3 GB e | 20 → ~16 GB e |
+
+- **Disk and memory:** the column "All of Europe" in [section 3](#3-what-fits-on-the-server), +3 GB for the wider box: ~180 GB in use,
+  ~255 GB at an update's peak, of 323.
+- **What limits it is the processor** ([below](#processor)), and there mostly public transport. With today's `TIMETABLES` that part stays as it is.
+- **Traffic:** Finland's, Lithuania's and Iceland's feeds start with the deploy. Spain's stays off until its licence is confirmed.
+  **Fuel prices:** Italy and Portugal start with `region.json`.
+- **Public holidays** are unknown for the United Kingdom, Iceland and some small countries: opening hours there are read as on a normal day.
 
 ### Timetables
 

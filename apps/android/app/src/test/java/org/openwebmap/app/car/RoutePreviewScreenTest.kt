@@ -339,9 +339,9 @@ class RoutePreviewScreenTest : CarTest() {
             setServedRegion(BUILT_IN_REGION)
         }
         http.routeAnswer = HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
-        val near = Place(id = "test:near", name = "Poznań", lngLat = LngLat(16.925, 52.406))
-        assertEquals("No route: OpenWebMap doesn't cover this country yet (Poland).", preview(Target.Known(near)).problem())
-        val sea = Place(id = "test:sea", name = "Sea", lngLat = LngLat(-8.0, 46.5))
+        val near = Place(id = "test:near", name = "Minsk", lngLat = LngLat(27.56, 53.9))
+        assertEquals("No route: OpenWebMap doesn't cover this country yet (Belarus).", preview(Target.Known(near)).problem())
+        val sea = Place(id = "test:sea", name = "Sea", lngLat = LngLat(-30.0, 46.5))
         assertEquals("A stop is outside the area where OpenWebMap can plan routes.", preview(Target.Known(sea)).problem())
     }
 
