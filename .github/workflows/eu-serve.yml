@@ -10,12 +10,12 @@ jobs:
     timeout-minutes: 100
     strategy:
       fail-fast: false
-      max-parallel: 3
-      matrix: { mem: [same] }
+      max-parallel: 2
+      matrix: { mem: [2g, 1500m, 3g] }
     env:
       GH_TOKEN: ${{ github.token }}
       DATA_RUN: "51337300123"
-      IMAGE_RUN: "51338860810"
+      IMAGE_RUN: "51342187695"
       FEEDS_RUN: "51329538855"
       BASE: localhost/openwebmap-motis:2.11.4-mmap
       NEW: localhost/openwebmap-motis:sparse
@@ -44,9 +44,14 @@ jobs:
           for s in local region far again; do echo "$s: $(scripts/data/bench-transit.py compare "$W/out/same-base/$s" "$W/out/same-new/$s" | tail -4)"; done | tee "$W/logs/compare.txt"
       - if: matrix.mem != 'same'
         run: |
+          gh run download 51343373803 -n serve-same -D "$W/ref"; tar -C "$W/ref" --zstd -xf "$W/ref/serve.tar.zst"
+          cp "$W/ref/places.json" "$W/places.json"
+          m=${{ matrix.mem }}
           for i in new base; do
             [[ $i == base ]] && img=$BASE || img=$NEW
-            trial/serve.sh "${{ matrix.mem }}-$i" "$img" "${{ matrix.mem }}" || true
+            [[ $i == base && $m == 1500m ]] && continue
+            trial/serve.sh "$m-$i" "$img" "$m" || true
+            for s in local region far again; do echo "$m-$i $s vs no limit: $(scripts/data/bench-transit.py compare "$W/ref/out/same-base/$s" "$W/out/$m-$i/$s" | tail -4)"; done | tee -a "$W/logs/compare.txt"
           done
       - if: always()
         run: tar -C "$W" --zstd -cf "$W/serve.tar.zst" out logs places.json
