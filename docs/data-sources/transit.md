@@ -386,8 +386,12 @@ downloaded daily, and the import's report calls for a look when most of its trip
 - **Files that end soon.** Of 375 files downloaded on 2026-12-23 one ended within a week, 66 more within two (mostly
   on 31 December or in early January), 271 went on for over three months. Without a new file from its publisher such a network drops out.
 - **Names.** SNCF's file has line codes for the TGVs ("601A", "631B"); the train number is shown beside them.
-- **Tram D between Strasbourg and Kehl** is in DELFI's file too, with other times (up to 5 min apart on 2026-12-29), so
-  it stood on the boards twice. The operator's own file counts: `replaces_lines` in its line of the list leaves DELFI's copy out.
+- **Local lines across the border** are often in both countries' files. All local lines near the border were
+  compared with Germany's, Switzerland's, Luxembourg's and the Dutch file on 2026-12-24 (two days, up to 1,971 French
+  lines a day). Nearly all run at the same minutes in both, and MOTIS joins those it recognises. Two did not, and stood on the boards
+  twice with different times: Strasbourg's tram D (DELFI's copy) and Basel's tram 3 to Saint-Louis (Distribus' copy, 5 min
+  late). A third, the Saarbahn to Sarreguemines, is "T34" in SNCF's file with two stops only. The operator's own
+  file counts: its line in the list leaves out the other copy (`replaces_lines`).
   Trains across the border are also in two files, see [DELFI](#delfi-de).
 
 ### Occupancy forecasts at departure
