@@ -35,7 +35,6 @@ import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { categoryIcon } from "./ui/categories.ts";
-import { DirectionsImport } from "./ui/DirectionsImport.tsx";
 import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
@@ -61,6 +60,7 @@ const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPane
 const TrafficPanel = lazyNamed(() => import("./traffic/TrafficPanel.tsx"), "TrafficPanel");
 const SettingsPanel = lazyNamed(() => import("./ui/SettingsPanel.tsx"), "SettingsPanel");
 const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
+const DirectionsImport = lazyNamed(() => import("./ui/DirectionsImport.tsx"), "DirectionsImport");
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
