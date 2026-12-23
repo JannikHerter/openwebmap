@@ -11,8 +11,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.Locales
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.intl.LocaleList
@@ -20,10 +23,12 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.api.RadarAround
 import org.openwebmap.app.core.api.RadarFrame
 import org.openwebmap.app.core.api.RadarFrames
 import org.openwebmap.app.data.ThemeChoice
@@ -38,7 +43,11 @@ class WeatherLegendTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val frames = RadarFrames(listOf(RadarFrame("now", "2026-11-20T17:45:00Z"), RadarFrame("next")), now = "now")
+    private val frames = RadarFrames(
+        listOf(RadarFrame("now", "2026-11-20T17:45:00Z"), RadarFrame("next", "2026-11-20T18:00:00Z", forecast = true)),
+        now = "now",
+        around = RadarAround(listOf(-12.0, 36.0, 32.0, 64.0)),
+    )
 
     @Test
     fun largeRadarTimeLeavesRoomForAllEightRainColours() {
@@ -59,6 +68,26 @@ class WeatherLegendTest {
             maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue) > 0.2f
         }
         assertTrue("Rain gradient only $width dp wide", width >= 64)
+    }
+
+    @Test
+    fun theTimeSaysWhereTheForecastIs() {
+        compose.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList("en-US"))) {
+                OwmTheme(ThemeChoice.LIGHT) {
+                    Column {
+                        RadarBar(RadarUi(frames, selected = "next"), {}, {}, {})
+                        // a server that shows no more than the forecast's area
+                        RadarBar(RadarUi(frames.copy(around = null), selected = "next"), {}, {}, {})
+                        RadarBar(RadarUi(frames), {}, {}, {})
+                    }
+                }
+            }
+        }
+        compose.onAllNodesWithText("central Europe only", substring = true, useUnmergedTree = true).assertCountEquals(1)
+        // playing from a measured frame to a forecast doesn't change the bar's height
+        val bars = compose.onAllNodesWithTag("radarBar", useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals(bars[0].size.height, bars[2].size.height)
     }
 
     @Test

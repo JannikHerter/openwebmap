@@ -44,8 +44,8 @@ import type { ParkingStore } from "./parking.ts";
 import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
 import { allowedSource, type ImageCache, UpstreamBusy, verify } from "./proxy.ts";
-import { RADAR_FOREIGN_SOURCES, type RadarService } from "./radar.ts";
-import { REGION } from "./region.ts";
+import { RADAR_FOREIGN_SOURCES, RADAR_OPERA_SOURCE, type RadarService } from "./radar.ts";
+import { inBounds, region } from "./region.ts";
 import {
   type ReviewMirror,
   type ReviewQuery,
@@ -101,6 +101,9 @@ function remoteOf(c: { env?: unknown }): string | undefined {
     ?.socket?.remoteAddress;
 }
 
+/** For answers that are JSON text already. */
+const JSON_TYPE = { "content-type": "application/json" };
+
 /** A 1 × 1 transparent PNG. */
 const EMPTY_PNG = Uint8Array.from(
   atob(
@@ -144,12 +147,12 @@ export function createApp(
     parking?: ParkingStore;
     /** How busy other places are, from their operators' open counts. */
     occupancy?: Pick<OccupancyStore, "snapshot">;
-    /** Fuel prices: official caps (BE, LU) and station prices (DE: MTS-K). */
+    /** Fuel prices: official caps (BE, LU) and station prices (FR, IT, PT; DE: MTS-K). */
     fuel?: Pick<FuelStore, "inBbox" | "sourceOf">;
     /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
     fuelComplaints?: { log: Pick<ComplaintLog, "add">; limiter: NoteLimiter };
     warnings?: WarningStore;
-    /** Point forecasts (DWD MOSMIX); without it /v1/forecast answers 404. */
+    /** Point forecasts (DWD MOSMIX, MET Norway); without it /v1/forecast answers 404. */
     forecast?: Pick<ForecastService, "at">;
     notes?: {
       limiter: NoteLimiter;
@@ -484,9 +487,8 @@ export function createApp(
       x !== undefined && y !== undefined && x >= W && x <= E && y >= S && y <= N
         ? ([x, y] as const)
         : undefined;
-    return c.json(
-      deps.charging.inBbox(W, S, E, N, 500, minKw, chargingSources(c.req.query("sources")), near),
-    );
+    const sources = chargingSources(c.req.query("sources"));
+    return c.body(deps.charging.inBboxJson(W, S, E, N, 500, minKw, sources, near), 200, JSON_TYPE);
   });
 
   /**
@@ -516,9 +518,8 @@ export function createApp(
     const minKw = Math.max(0, Math.min(400, Number(c.req.query("minKw") ?? 0) || 0));
     if (!deps.charging) return c.json({ locations: [], fetched: {} });
     c.header("cache-control", "public, max-age=60");
-    return c.json(
-      deps.charging.along(line, within, minKw, 300, chargingSources(c.req.query("sources"))),
-    );
+    const sources = chargingSources(c.req.query("sources"));
+    return c.body(deps.charging.alongJson(line, within, minKw, 300, sources), 200, JSON_TYPE);
   });
 
   /**
@@ -561,8 +562,10 @@ export function createApp(
   });
 
   /**
-   * Fuel prices in a bbox of at most a city: the stations' own prices (DE: MTS-K) and every
-   * country's official maximum prices (BE, LU). Answered from memory: no outside request.
+   * Fuel prices in a bbox of at most a city: the stations' own prices (DE: MTS-K; with
+   * `&credits=1`, for clients that credit the publishers in the answer's `sources`, also FR, IT
+   * and PT) and every country's official maximum prices (BE, LU). Answered from memory: no
+   * outside request.
    */
   app.get("/v1/fuel", (c) => {
     const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
@@ -573,7 +576,7 @@ export function createApp(
       return c.json({ error: "bbox too large" }, 400);
     if (!deps.fuel) return c.json({ stations: [], max: [] });
     c.header("cache-control", "public, max-age=120");
-    return c.json(deps.fuel.inBbox(W, S, E, N));
+    return c.json(deps.fuel.inBbox(W, S, E, N, c.req.query("credits") === "1"));
   });
 
   /** "Wrong data" at a station: kept for MTS-K's weekly complaints upload (fuel/complaints.ts). */
@@ -598,7 +601,7 @@ export function createApp(
   });
 
   /**
-   * Official weather warnings (DWD, KNMI, GeoSphere, MeteoLux) at points:
+   * Official weather warnings (DWD, KNMI, GeoSphere, MeteoLux; elsewhere MeteoAlarm) at points:
    * `?points=lon,lat;lon,lat…` (≤ 200 points, e.g. a place or samples along a route). A client
    * names the publishers it can credit (`&sources=dwd,knmi,…`); one that names none is an app
    * from before GeoSphere and MeteoLux, which would show their warnings under DWD's credit:
@@ -618,20 +621,27 @@ export function createApp(
     if (!deps.warnings) return c.json({ warnings: [] });
     const credited = (c.req.query("sources") ?? "dwd,knmi").split(",");
     const res = deps.warnings.at(points);
-    c.header("cache-control", "public, max-age=120");
+    // (MeteoAlarm's terms: at most ten minutes from its feeds to the user, five on average)
+    c.header("cache-control", "public, max-age=60");
     return c.json({ ...res, warnings: res.warnings.filter((w) => credited.includes(w.source)) });
   });
 
-  /** Weather forecast of the nearest DWD MOSMIX station: `?lon=&lat=`. */
+  /**
+   * Weather forecast of the nearest DWD MOSMIX station, or MET Norway's where there is none:
+   * `?lon=&lat=`. A client names the publishers it can credit (`&sources=dwd,metno`); one that
+   * names none is an app that credits every forecast to DWD, so it gets only DWD's.
+   */
   app.get("/v1/forecast", async (c) => {
     const lon = Number(c.req.query("lon"));
     const lat = Number(c.req.query("lat"));
     if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lon) > 180 || Math.abs(lat) > 90)
       return c.json({ error: "lon and lat required" }, 400);
     if (!deps.forecast) return c.json({ error: "no forecast" }, 404);
-    const forecast = await deps.forecast.at(lon, lat);
-    if (!forecast) return c.json({ error: "no forecast station nearby" }, 404);
-    // DWD issues a new forecast every 6 hours; within an hour nothing changes
+    const forecast = await deps.forecast.at(lon, lat, {
+      credit: (c.req.query("sources") ?? "dwd").split(","),
+    });
+    if (!forecast) return c.json({ error: "no forecast here" }, 404);
+    // a new forecast comes every 6 hours (DWD) or hour (MET Norway)
     c.header("cache-control", "public, max-age=900");
     return c.json(forecast);
   });
@@ -805,18 +815,37 @@ export function createApp(
 
   app.get("/v1/radar/:frame{[0-9]{12}}/image", async (c) => {
     if (!deps.radar) return c.text("radar disabled", 503);
-    // the national products only for clients that credit them (older ones show DWD alone)
+    // the other products only for clients that credit them (older ones show DWD alone)
     const sources = new Set((c.req.query("sources") ?? "").split(","));
     const foreign = RADAR_FOREIGN_SOURCES.every((s) => sources.has(s));
     const result = await deps.radar
-      .image(c.req.param("frame"), true, foreign)
+      .image(c.req.param("frame"), true, foreign, sources.has(RADAR_OPERA_SOURCE))
       .catch((err: unknown) => logUpstream("radar image", err));
     if (result?.status === "unknown-frame") return c.text("no such frame", 404);
     if (result?.status !== "ok") return c.text("radar unavailable", 503);
     return c.body(new Uint8Array(result.body), 200, {
       "content-type": "image/png",
-      // a forecast frame is recomputed every few minutes; one the national products aren't
+      // a forecast frame is recomputed every few minutes; one the other products aren't
       // in yet (late, or a source down) is asked again soon
+      "cache-control": `public, max-age=${result.partial ? 15 : 300}`,
+    });
+  });
+
+  /**
+   * Europe's rain around a frame's image (`around` in the frame list). `forecast` instead of an
+   * id: the image around every forecast frame, grey, as nobody forecasts there.
+   */
+  app.get("/v1/radar/:frame{[0-9]{12}|forecast}/around", async (c) => {
+    if (!deps.radar) return c.text("radar disabled", 503);
+    const id = c.req.param("frame");
+    const result = await deps.radar
+      .around(id)
+      .catch((err: unknown) => logUpstream("radar image", err));
+    if (result?.status === "unknown-frame") return c.text("no such frame", 404);
+    if (result?.status !== "ok") return c.text("radar unavailable", 503);
+    return c.body(new Uint8Array(result.body), 200, {
+      "content-type": "image/png",
+      // (the forecast's too: its area changes with the region)
       "cache-control": `public, max-age=${result.partial ? 15 : 300}`,
     });
   });
@@ -842,14 +871,7 @@ export function createApp(
   app.get("/v1/street/viewpoints", async (c) => {
     const lat = num(c.req.query("lat"));
     const lon = num(c.req.query("lon"));
-    if (
-      lat === undefined ||
-      lon === undefined ||
-      lat < REGION.south ||
-      lat > REGION.north ||
-      lon < REGION.west ||
-      lon > REGION.east
-    )
+    if (lat === undefined || lon === undefined || !inBounds(region(), lat, lon))
       return c.json({ error: "map centre outside the region" }, 400);
     try {
       const pictures = await street.viewpoints(lon, lat, c.req.query("close") === "1");

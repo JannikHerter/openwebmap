@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Rgba } from "../src/png.ts";
 import {
   AUSTRIA,
+  BEYOND,
   buildLookup,
   composite,
   ELSEWHERE,
@@ -141,6 +142,7 @@ describe("composite", () => {
     country: Uint8Array.from(country),
     ch: Int32Array.from(ch),
     at: Int32Array.from(at),
+    first: 0,
   });
 
   it("paints DWD's colours, nothing below 0.1 mm/h", () => {
@@ -210,7 +212,9 @@ describe("composite", () => {
       ],
     });
     const row = [...l.country.subarray(50, 60)];
-    expect(row).toEqual([0, 0, AUSTRIA, AUSTRIA, AUSTRIA, 0, 0, 0, 0, 0]);
+    expect(row.map((c) => c % BEYOND)).toEqual([0, 0, AUSTRIA, AUSTRIA, AUSTRIA, 0, 0, 0, 0, 0]);
+    // the equator is far outside DWD's grid
+    expect(row.every((c) => c >= BEYOND)).toBe(true);
   });
 
   it("finds a Bern pixel's cells and country", () => {
@@ -234,8 +238,9 @@ describe("composite", () => {
     expect(l.country[i]).toBe(SWISS);
     expect(l.country[0]).toBe(ELSEWHERE);
     const [e, n] = wgs84ToLv95(7 + (x + 0.5) / 40, 46.95);
-    expect(Math.abs((l.ch[i] as number) - rzcCell(e, n))).toBeLessThanOrEqual(RZC_COLS); // ±1 row
-    expect(l.at[i]).toBe(-1); // west of the Austrian grid's 8° E
+    const cell = l.ch[i - l.first] as number;
+    expect(Math.abs(cell - rzcCell(e, n))).toBeLessThanOrEqual(RZC_COLS); // ±1 row
+    expect(l.at[i - l.first]).toBe(-1); // west of the Austrian grid's 8° E
   });
 });
 

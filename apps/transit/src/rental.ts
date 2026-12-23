@@ -1,6 +1,6 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess } from "./access.ts";
-import type { GbfsStore } from "./gbfs/store.ts";
+import type { Circle, GbfsStore, GbfsView } from "./gbfs/store.ts";
 import type { Pickup, ReturnStation } from "./gbfs/types.ts";
 import { distanceM, type LatLon, nearDistanceM, swapLatLon } from "./geo.ts";
 import type { Motis, MotisItinerary, MotisLeg, MotisPlace, MotisStop } from "./motis.ts";
@@ -95,6 +95,9 @@ function rangeOf(p: Pickup): number {
 export function worthRiding(ride: { timeS: number; distM: number }, walkSpeed: number): boolean {
   return ride.timeS + 2 * SWITCH_S < ride.distM / walkSpeed;
 }
+
+/** How far a bike gets at most, as the crow flies, with some room. */
+const bikeRadiusM = (maxS: number, bikeSpeed: number) => maxS * bikeSpeed * 1.2;
 
 function costingOf(p: Pickup): Costing {
   return p.formFactor === "CAR" ? "auto" : "bicycle";
@@ -268,13 +271,13 @@ interface DestTarget {
 }
 
 export class RentalPlanner {
-  private readonly store: GbfsStore;
+  private readonly store: Pick<GbfsStore, "near">;
   private readonly motis: Motis;
   private readonly valhalla: Valhalla;
   private readonly gate: Limiter;
   private readonly paths: RentalPathCache;
 
-  constructor(store: GbfsStore, motis: Motis, valhalla: Valhalla, concurrency = 3) {
+  constructor(store: Pick<GbfsStore, "near">, motis: Motis, valhalla: Valhalla, concurrency = 3) {
     this.store = store;
     this.motis = motis;
     this.valhalla = valhalla;
@@ -287,10 +290,43 @@ export class RentalPlanner {
    * at most `gate` of them at once (the rest wait).
    */
   async plan(q: RentalTripInput): Promise<RentalTrip> {
-    return this.gate.run(() => this.planNow(q));
+    return this.gate.run(async () => {
+      const near = await this.store.near(this.reach(q));
+      return new TripPlan(near, this.motis, this.valhalla, this.paths).plan(q);
+    });
   }
 
-  private async planNow(q: RentalTripInput): Promise<RentalTrip> {
+  /** Where the plan looks for vehicles: pickupsByWalk() around O, destTargets() around X. */
+  private reach(q: RentalTripInput): Circle[] {
+    const circles: Circle[] = [];
+    const { walkSpeed, bikeSpeed } = this.valhalla;
+    const fromS = Math.max(q.pre ? q.preMaxS : 0, q.direct ? q.directMaxS : 0);
+    if (q.walkFrom && fromS) circles.push({ ...q.walkFrom.point, radiusM: fromS * walkSpeed });
+    const toS = Math.max(q.post ? q.postMaxS : 0, q.direct ? q.directMaxS : 0);
+    if (q.walkTo && toS)
+      circles.push(
+        { ...q.walkTo.point, radiusM: bikeRadiusM(toS, bikeSpeed) },
+        { ...q.walkTo.point, radiusM: toS * CAR_SPEED, cars: true },
+      );
+    return circles;
+  }
+}
+
+/** One plan, with the vehicles as they were when it began. */
+class TripPlan {
+  private readonly store: GbfsView;
+  private readonly motis: Motis;
+  private readonly valhalla: Valhalla;
+  private readonly paths: RentalPathCache;
+
+  constructor(store: GbfsView, motis: Motis, valhalla: Valhalla, paths: RentalPathCache) {
+    this.store = store;
+    this.motis = motis;
+    this.valhalla = valhalla;
+    this.paths = paths;
+  }
+
+  async plan(q: RentalTripInput): Promise<RentalTrip> {
     const load = this.paths.forPlan(q.signal);
     const paths: RentalPaths = (...args) => this.tryTree(() => load(...args), q.signal);
     const directNear = q.direct && q.walkFrom ? this.pickupsByWalk(q.walkFrom, q.directMaxS) : [];
@@ -439,7 +475,7 @@ export class RentalPlanner {
     const near = this.pickupsByWalk(walk, maxS - 2 * SWITCH_S - minRide);
     if (!near.length) return undefined;
     const chosen = choosePickups(walk.point, near);
-    const bikeRadius = maxS * this.valhalla.bikeSpeed * 1.2;
+    const bikeRadius = bikeRadiusM(maxS, this.valhalla.bikeSpeed);
     const stops = await this.motis.stopsNear(walk.point, bikeRadius, signal);
     const best = new Map<string, Chain>();
     const consider = (stop: MotisStop, c: Chain) => {
@@ -632,7 +668,7 @@ export class RentalPlanner {
   ): Promise<{ targets: Map<string, DestTarget[]>; pickups: Pickup[] }> {
     const X = walk.point;
     const maxS = Math.max(postMaxS, directMaxS);
-    const bikeRadius = maxS * this.valhalla.bikeSpeed * 1.2;
+    const bikeRadius = bikeRadiusM(maxS, this.valhalla.bikeSpeed);
     const near = this.store
       .pickupsNear(X.lat, X.lon, maxS * CAR_SPEED)
       .filter(

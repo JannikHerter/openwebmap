@@ -750,7 +750,7 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, i
                 // the photos in view first: the map itself names them only for a moment
                 if (satellite && imagery != null) Text(licensed(imagery), Modifier.testTag("imageryCreditInView"))
                 MapCredits(satellite)
-                if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0)"))
+                if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0), EUMETNET OPERA (CC BY 4.0)"))
                 if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0)"))
             }
         },

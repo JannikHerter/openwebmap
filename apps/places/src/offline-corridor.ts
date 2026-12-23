@@ -583,8 +583,8 @@ export class OfflineCorridors {
   }
 
   /**
-   * The newest map and routing archives linked in `.sources` (a routing archive only with its
-   * packed store of that very file), or null.
+   * The newest map linked in `.sources` and the packed routing tiles of the newest graph there,
+   * or null.
    */
   async sources(): Promise<Sources | null> {
     const dir = resolve(this.dir, ".sources");
@@ -594,50 +594,34 @@ export class OfflineCorridors {
     } catch {
       return null;
     }
-    const described = async (name: string): Promise<RecipeSource & { mtimeNs: bigint }> => {
-      const st = await stat(resolve(dir, name), { bigint: true });
-      return {
+    const described = async (name: string) => {
+      const st = await stat(resolve(dir, name), { bigint: true }).catch(() => null);
+      const source: RecipeSource | null = st && {
         path: `.sources/${name}`,
         size: Number(st.size),
         mtimeMs: Number(st.mtimeNs / 1_000_000n),
-        mtimeNs: st.mtimeNs,
       };
+      return source;
     };
-    const newest = async (
-      re: RegExp,
-      ok: (name: string) => Promise<boolean> = async () => true,
-    ) => {
-      let best: (RecipeSource & { mtimeNs: bigint }) | null = null;
-      for (const name of names.filter((n) => re.test(n))) {
-        const d = await described(name).catch(() => null);
-        if (d && (!best || d.mtimeNs > best.mtimeNs) && (await ok(name))) best = d;
-      }
-      return best;
-    };
-    const map = await newest(/^map\.[0-9a-f]+\.pmtiles$/);
-    let idx: PackedIndex | null = null;
-    const routing = await newest(/^routing\.[0-9a-f]+\.tar$/, async (name) => {
-      const tar = await described(name);
-      const found = await this.index(resolve(dir, `${name}.packed.idx`)).catch(() => null);
-      if (!found || found.tar.size !== tar.size || found.tar.mtimeMs !== tar.mtimeMs) return false;
-      idx = found;
-      return true;
-    });
-    if (!map || !routing || !idx) return null;
-    const packed = await described(`${routing.path.slice(".sources/".length)}.packed`).catch(
-      () => null,
-    );
-    if (!packed) return null;
-    const strip = ({ path, size, mtimeMs }: RecipeSource): RecipeSource => ({
-      path,
-      size,
-      mtimeMs,
-    });
+    let map: RecipeSource | null = null;
+    for (const name of names.filter((n) => /^map\.[0-9a-f]+\.pmtiles$/.test(n))) {
+      const d = await described(name);
+      if (d && (!map || d.mtimeMs > map.mtimeMs)) map = d;
+    }
+    let routing: { packed: RecipeSource; idx: PackedIndex } | null = null;
+    for (const name of names.filter((n) => /^routing\.[0-9a-f]+\.tar\.packed$/.test(n))) {
+      // (the graph's own time, in the index: a store can be packed anew)
+      const idx = await this.index(resolve(dir, `${name}.idx`)).catch(() => null);
+      if (!idx || (routing && idx.tar.mtimeMs <= routing.idx.tar.mtimeMs)) continue;
+      const packed = await described(name);
+      if (packed) routing = { packed, idx };
+    }
+    if (!map || !routing) return null;
     const built = createHash("sha256")
-      .update(JSON.stringify([strip(map), strip(packed), this.maxZoom]))
+      .update(JSON.stringify([map, routing.packed, this.maxZoom]))
       .digest("hex")
       .slice(0, 16);
-    return { built, map: strip(map), packed: strip(packed), idx };
+    return { built, map, ...routing };
   }
 
   private async index(path: string): Promise<PackedIndex> {

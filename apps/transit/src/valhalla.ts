@@ -407,19 +407,27 @@ async function readLimited(res: Response, max: number): Promise<Buffer> {
   }
   if (!res.body) return Buffer.alloc(0);
   const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
+  // straight into one buffer, of the size Valhalla announces: a plan reads several trees of
+  // up to ~30 MB at once, and joining chunks takes each of them twice
+  let bytes = Buffer.allocUnsafeSlow(len || 65536);
   let total = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
+    const at = total;
     total += value.byteLength;
     if (total > max) {
       await reader.cancel();
       throw new ValhallaError(413, `response over ${max} bytes`);
     }
-    chunks.push(value);
+    if (total > bytes.length) {
+      const larger = Buffer.allocUnsafeSlow(Math.max(total, 2 * bytes.length));
+      larger.set(bytes.subarray(0, at));
+      bytes = larger;
+    }
+    bytes.set(value, at);
   }
-  return Buffer.concat(chunks);
+  return bytes.subarray(0, total);
 }
 
 export class ValhallaError extends Error {

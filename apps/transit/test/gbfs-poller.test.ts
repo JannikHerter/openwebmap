@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { GbfsPoller, loadFeedList, validateFeedList } from "../src/gbfs/poller.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
 import type { FeedConfig } from "../src/gbfs/types.ts";
@@ -61,6 +61,10 @@ function setup(feeds = FEEDS, extra: Partial<ConstructorParameters<typeof GbfsPo
   return { clock, server, store, poller };
 }
 
+/** What a plan at the place sees. */
+const pickups = async (store: GbfsStore, lat: number, lon: number, radiusM: number) =>
+  (await store.near([{ lat, lon, radiusM }])).pickupsNear(lat, lon, radiusM);
+
 describe("GbfsPoller", () => {
   it("fetches discovery and the files we use, with our User-Agent", async () => {
     const { server, store, poller } = setup();
@@ -90,7 +94,7 @@ describe("GbfsPoller", () => {
     expect(cab).toContain("vehicle_status");
     expect(cab).not.toContain("system_pricing_plans");
     expect(server.calls.every((c) => c.headers["User-Agent"] === "OpenWebMap-test")).toBe(true);
-    expect(store.pickupsNear(51.3446, 12.3796, 300).length).toBeGreaterThan(0);
+    expect((await pickups(store, 51.3446, 12.3796, 300)).length).toBeGreaterThan(0);
   });
 
   it("honours ttl, but not more often than minIntervalS", async () => {
@@ -133,6 +137,82 @@ describe("GbfsPoller", () => {
     // still "not modified" 15 min after last_updated + ttl: a frozen feed, vehicles dropped
     expect(store.status()[0]?.vehicles).toBe(0);
     expect(store.status()[0]?.stations).toBe(4);
+  });
+
+  it("takes a file with the same bytes as a 304, and tells the store about a file that is gone", async () => {
+    const { clock, server, store, poller } = setup([FEEDS[1] as FeedConfig]);
+    const update = vi.spyOn(store, "update");
+    await poller.pollDue();
+    clock.advance(61);
+    await poller.pollDue();
+    // no ETag matched, the server sent everything again: only the times are news
+    expect(Object.keys(update.mock.calls[0]?.[1].parts ?? {})).toHaveLength(6);
+    expect(update.mock.calls[1]?.[1].parts).toEqual({});
+    expect(store.status()[0]).toMatchObject({ vehicles: 12, stations: 4 });
+    const gbfs = JSON.parse(fixtureText("nextbikele", "gbfs"));
+    const lang = Object.values(gbfs.data)[0] as { feeds: Array<{ name: string }> };
+    lang.feeds = lang.feeds.filter((f) => f.name !== "free_bike_status");
+    server.overrides.set("nextbikele/gbfs", () => new Response(JSON.stringify(gbfs)));
+    clock.advance(3600);
+    await poller.pollDue();
+    expect(store.status()[0]).toMatchObject({ vehicles: 0, stations: 4 });
+  });
+
+  it("asks many feeds at once, but one publisher for only a few", async () => {
+    const feeds = Array.from({ length: 40 }, (_, i) => ({
+      id: `f${i}`,
+      url: `https://${i < 20 ? "big" : `p${i}`}.example/${i}/gbfs.json`,
+    }));
+    const open = new Map<string, number>();
+    const most = new Map<string, number>();
+    const count = (key: string, n: number) => {
+      open.set(key, (open.get(key) ?? 0) + n);
+      most.set(key, Math.max(most.get(key) ?? 0, open.get(key) ?? 0));
+    };
+    const poller = new GbfsPoller({
+      feeds,
+      store: new GbfsStore(),
+      userAgent: "OpenWebMap-test",
+      concurrency: 10,
+      fetch: (async (url: string) => {
+        const { host } = new URL(url);
+        for (const key of [host, "all"]) count(key, 1);
+        await Promise.resolve();
+        for (const key of [host, "all"]) count(key, -1);
+        return new Response("", { status: 404 });
+      }) as typeof globalThis.fetch,
+    });
+    await poller.pollDue();
+    expect(most.get("big.example")).toBe(4);
+    expect(most.get("all")).toBe(10);
+  });
+
+  it("a publisher that hangs doesn't hold up the others", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const feeds = Array.from({ length: 110 }, (_, i) => ({
+      id: `f${i}`,
+      url: `https://${i < 100 ? "hangs" : `p${i}`}.example/${i}/gbfs.json`,
+    }));
+    const asked: string[] = [];
+    let hangs = false;
+    const poller = new GbfsPoller({
+      feeds,
+      store: new GbfsStore(),
+      userAgent: "OpenWebMap-test",
+      fetch: (async (url: string) => {
+        if (hangs && url.includes("hangs")) return new Promise(() => {});
+        asked.push(url);
+        return new Response("", { status: 404 });
+      }) as typeof globalThis.fetch,
+    });
+    poller.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(new Set(asked).size).toBe(110);
+    asked.length = 0;
+    hangs = true;
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(new Set(asked).size).toBe(10);
   });
 
   it("keeps the last good data when a file fails, reports the error, backs off", async () => {
@@ -331,8 +411,8 @@ describe("GbfsPoller", () => {
     expect(Object.keys(manifest.feeds[1].files)).toContain("free_bike_status");
     const snap = await GbfsStore.fromSnapshot(dir);
     expect(snap.status()).toEqual(store.status());
-    expect(snap.pickupsNear(51.3446, 12.3796, 300)).toEqual(
-      store.pickupsNear(51.3446, 12.3796, 300),
+    expect(await pickups(snap, 51.3446, 12.3796, 300)).toEqual(
+      await pickups(store, 51.3446, 12.3796, 300),
     );
   });
 

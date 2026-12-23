@@ -1,7 +1,7 @@
 # Weather warnings, forecasts and air quality
 
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
-roads · until Sat 08:00"). The places service polls the feed every 5 minutes and answers
+roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 minutes and answers
 `GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
 samples along a route). Browsers never contact the weather services.
 
@@ -12,8 +12,57 @@ samples along a route). Browsers never contact the weather services.
 | DE | NINA (BBK, `warnung.bund.de/api31`: civil protection alerts, MoWaS/KATWARN/BIWAPP) | **not authorised** | ❌ not included — BBK (2026-12-09): there is no official free interface; `api31` only exists for warnung.bund.de, is undocumented, unauthorised and will change, and part of its data isn't free of copyright. A direct MoWaS connection is only for "Warnmultiplikatoren" that push every warning to people within 60–120 s with a wake-up alert, which a map isn't. They suggest pointing to the NINA app ([licence-requests.md](licence-requests.md)) |
 | AT | GeoSphere Austria Warn API `warnungen.zamg.at/wsapp/api/getWarnstatus` (one feature per warning, merged municipality areas in EPSG:31287, no texts) | CC BY 4.0 (data.hub.geosphere.at, dataset `warnungen-v1`, EU high-value dataset), attribution "GeoSphere Austria" | ✅ |
 | LU | MeteoLux API `metapi.ana.lu/api/v1/metweb/warnings` (per point: the warnings of its region, texts in fr/de/en/lb) | CC0 (stated by the API; the same warnings are a data.public.lu high-value dataset) | ✅ |
-| BE | KMI/IRM | not open; MeteoAlarm's feeds carry its warnings, terms not read yet ([licence-requests.md](licence-requests.md)) | ❌ |
-| CH, LI | MeteoSwiss | OGD since 2025, no warnings API found (2026-12-11) | ❌ |
+| CH, LI | MeteoSwiss, through [MeteoAlarm](#meteoalarm) (it has no warnings API of its own, 2026-12-11) | terms equivalent to CC BY 4.0, with conditions | ✅ |
+| BE | KMI/IRM, through [MeteoAlarm](#meteoalarm) (its own data isn't open) | same | ⏸ polled, but its areas are codes: shown once EUMETNET allows its outlines ([licence-requests.md](licence-requests.md#meteoalarms-area-outlines)) |
+| 32 more countries, when they join the region | MeteoAlarm | same | ✅ where the warning has a polygon, ⏸ where its area is a code |
+
+### MeteoAlarm
+
+EUMETNET's MeteoAlarm passes on the warnings of 38 European services in one format. We use it for
+the region's countries we have no feed of their own for (`REGION_CODES` minus DE, NL, AT and LU:
+a new country in `regions.sh` is polled without a change here).
+
+- **Feeds:** `https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-<country>` (Atom) every
+  4 minutes; each entry links a CAP 1.2 file (~8 KB), which is read once while the feed names
+  it. The JSON API has the same in 69 MB per poll, so we don't use it. A country that fails is
+  asked again after 1, 2 and 4 minutes and keeps its last warnings; one with many files doesn't
+  hold up the others (8 requests at once, 4 per country).
+- **Which:** `awareness_level` 2 to 4 (yellow, orange, red), public and actual, until `expires`
+  (the feeds still name ended ones: on 2026-12-23 that was 416 of 631 files). A file that another
+  one's `references` replace is dropped, also when the new one is green (an early end).
+- **Areas:** polygons ("lat,lon", swapped) from NO, SE, CH (with Liechtenstein), GB, EE, SI,
+  UA, AD, partly FR and LV. The others name an area code (`EMMA_ID`, `NUTS2`, `NUTS3`, …). Its outlines are
+  a file of EUMETNET's whose use the terms don't grant, so those warnings are **left out** (and
+  counted in the log: "without an outline: belgium 4"). `PLACES_METEOALARM_AREAS=1` places them:
+  the service then reads the file from the publisher at start and weekly, keeps the region's
+  outlines in memory (simplified to 200 m) and never passes them on. Only with permission.
+- **At borders:** a place in a country with a feed of its own keeps to it, also where a
+  neighbour's area reaches across (`imagery-coverage.json`'s outlines, ~300 m).
+- **Languages:** the service's own and, of the others in the file, the apps' six. A card shows
+  the UI language's text, else English, else the service's own.
+- **Not used:** `altitude`/`ceiling` (a Swiss warning may hold only below 800 m; its text says so).
+
+**Terms** ([§5](https://meteoalarm.org/en/live/page/terms-and-conditions), last updated
+2024-03-15, read 2026-12-23): "All Information on the MeteoAlarm Website may be used and
+redistributed under terms equivalent to the Creative Commons Attribution 4.0 International
+License (CC BY 4.0), along with the following additional requirements". How we meet them:
+
+| Requirement | Here |
+|---|---|
+| Modified information only together with the original | our translated type above the service's own text, uncut |
+| Several countries: source "EUMETNET – MeteoAlarm"; one country: the national service's name | both, with every warning (the service by MeteoAlarm's list of providers, as a file's `senderName` may be a forecaster's name) |
+| The time of issue | next to the service (`sent`) |
+| A link to www.meteoalarm.org | in the source lines |
+| At most ten minutes from MeteoAlarm to the user, five on average | polled every 4 minutes, `max-age=60`, the start screen's card asks every 4 |
+| The disclaimer about delays | in the source lines, word for word and so in English in every language ([asked](licence-requests.md#meteoalarms-area-outlines) whether we may translate it) |
+
+**Memory and CPU** (2026-12-23, `--max-old-space-size=432`, on a loaded machine): the real feeds of that day, all
+34 countries without a feed of their own: 69 warnings, 135 ms of CPU for the 39 feeds and 174 ms for 631 files. A
+stormy day over all of Europe at once (4,000 warnings with the largest polygons recorded, a
+fifth of them replaced at every poll): 20 MB kept, at most 105 MB with the garbage of a poll,
+~2.3 s of CPU per poll; with the outlines on, 6,924 warnings: 29 MB. A route's 60 points against
+all of them: 16 ms. What is kept from a file must be a copy: V8's substrings keep the whole file
+(it was 200 MB before that). Bounds: 5,000 files a country, 3 million points in all.
 
 ### GeoSphere Austria (AT)
 
@@ -56,7 +105,7 @@ light snow) are left out as noise. The colours don't line up across borders: DWD
 is "moderate" (shown). So at the German–Austrian border a yellow warning shows on the
 Austrian side and not on the German one. The publisher's texts are shown when they are in the UI
 language — DWD's in German, KNMI's in Dutch and English, MeteoLux's in French, German and
-English (GeoSphere sends none); otherwise the card shows the translated warning type and
+English (GeoSphere sends none, MeteoAlarm's always show); otherwise the card shows the translated warning type and
 time only.
 
 ### KNMI (NL)
@@ -78,24 +127,29 @@ time only.
 ## Forecast (DWD MOSMIX)
 
 - **Product:** MOSMIX_L, DWD's statistical point forecast: hourly values for 10 days for about
-  5,800 stations worldwide, issued four times a day (03, 09, 15, 21 UTC). One file per station,
+  5,600 stations worldwide, issued four times a day (03, 09, 15, 21 UTC). One file per station,
   `https://opendata.dwd.de/weather/local_forecasts/mos/MOSMIX_L/single_stations/<id>/kml/MOSMIX_L_LATEST_<id>.kmz`
   (a ZIP with one KML, ~17 kB; 340 kB unpacked).
 - **Licence:** DWD Open Data, GeoNutzV / CC BY 4.0, attribution "Deutscher Wetterdienst"
   (shown under the forecast with the station's name and distance).
-- **Stations:** `apps/places/src/weather/mosmix-stations.json`, the stations in and
-  around the region (45.3–55.6° N, 1.8–17.9° E: `BBOX` in the script), built from DWD's station catalogue by
+- **Stations:** `apps/places/src/weather/mosmix-stations.json`, all 5,649 of DWD's station
+  catalogue (234 kB), built by
   `node scripts/data/mosmix-stations.ts` (`[id, name, lon, lat, height m]`; positions there are
   degrees and minutes). Committed:
-  it changes rarely, and the service needs no second site at runtime. In the Netherlands,
-  Belgium and Luxembourg there are fewer stations (De Bilt, Amsterdam, Brussels,
-  Luxembourg …): a place farther than 40 km from every station gets no forecast.
+  it changes rarely, and the service needs no second site at runtime. The list has no box:
+  the service answers within the region's (`apps/places/src/region.ts`, 1.5° around it
+  included), so a new country needs nothing here. Germany, Austria, Switzerland and
+  Luxembourg have a station within 40 km everywhere, the Netherlands and Belgium but for small
+  parts (1 % and 4 % of their land), Spain for 39 % of its land, Romania 27 %, Bulgaria 16 %
+  (grids of 0.1° and 0.3°, 2026-12-23): a place farther than 40 km from every
+  station gets [MET Norway's forecast](#forecast-far-from-every-station-met-norway).
 - **How we use it:** `GET /api/places/v1/forecast?lon=&lat=` (`apps/places/src/weather/mosmix.ts`)
   takes the station best suited to the place (the next one if its file is missing), fetches
-  its file when first asked and keeps it for an hour (at most 400 stations in memory), and answers the next 24
+  its file when first asked and keeps it for an hour (at most 1,500 stations in memory, as
+  numbers, 2.5 kB each: `hours.ts`), and answers the next 24
   hours (temperature `TTT`, precipitation `RR1c`, wind `FF`, sky from the significant
   weather `ww` and cloud cover `N`) and up to 7 days (min/max, rain, the day's most notable
-  weather between 07 and 21 h, Europe/Berlin dates). A value belongs to the hour before its
+  weather between 07 and 21 h, dates on the place's clock, [time-zones.md](time-zones.md)). A value belongs to the hour before its
   time stamp. Place cards show it under "Weather".
 - **Which station:** the nearest, unless it lies far above or below the place. Many stations
   are on summits (Brocken 1,142 m, Großer Arber 1,446 m, Hornisgrinde 1,119 m …), and a summit
@@ -112,6 +166,40 @@ time only.
   before in 99.1 %; the rest are mostly the Rhenish open-pit mines, which SRTM (2000) shows
   up to 300 m too high (research/2026-12-elevation.md).
 
+## Forecast far from every station (MET Norway)
+
+- **Product:** Locationforecast 2.0 of the Norwegian Meteorological Institute, for any point on
+  Earth: `https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=40.3&lon=-1.1&altitude=900`
+  (JSON, 60 kB, 4.6 kB gzipped; no key). Hourly for two to three days, then a value every six
+  hours, ten days in all. `complete` and not `compact`: only it has the six hours' lowest and
+  highest temperature.
+- **Licence:** "all data and products are licensed under the Norwegian Licence for Open
+  Government Data (NLOD) 2.0 and Creative Commons 4.0 BY International licences"
+  ([licence](https://api.met.no/doc/License), read 2026-12-23), credit "Based on data from MET
+  Norway". Shown under the forecast, linked to CC BY 4.0.
+- **When:** only where no MOSMIX station is within 40 km, inside the region's box, and only for
+  clients that can credit it (`&sources=dwd,metno`). An app from before this names no sources
+  and would print DWD's name under it: it gets a 404 there, as before. A station whose file is
+  missing is not replaced by MET Norway.
+- **What it is sent:** the nearest point of a 0.1° grid (up to about 7 km away) and the place's
+  height rounded to 100 m (it corrects the temperature), never the place, nothing about who
+  asks. The privacy pages say so. Outside the Nordic countries this costs nothing: MET
+  Norway's own grid there is 0.1° too, and on 12 of 12 places in Spain, Portugal, France,
+  Romania, Bulgaria, Iceland and on Norway's coast the rounded point gave the same 48 hours as
+  the exact one. Inland in the north, where its model is finer, the temperature differed by
+  0.7 °C (Røros) and 0.4 °C (Kuusamo) on average (2026-12-23).
+- **Its [terms](https://api.met.no/doc/TermsOfService)** (revision of 2026-11-05) and how
+  `apps/places/src/weather/metno.ts` keeps them: a User-Agent with a contact
+  (`PLACES_USER_AGENT`); fewer than 20 requests a second in all (ours: 5, four at a time; with
+  40 waiting the next is refused); nothing asked again before `Expires` (about 30 minutes
+  ahead), then with `If-Modified-Since`; after a 429 or 403 it is left alone for 15 minutes.
+  At most 1,500 points in memory, 2.5 kB each. While it fails, the last forecast answers for
+  up to a day.
+- **Reading it:** its rain and symbol are for the hour that follows a time stamp, MOSMIX's for
+  the hour before; ours is MOSMIX's way. The six-hour values become hours too (temperature
+  between the two, with the six hours' lowest and highest in it, a sixth of the rain each), only
+  for the days: the next 24 hours are always its hourly ones.
+
 ## Rain radar (DWD)
 
 - **Layer:** `dwd:Niederschlagsradar` from the DWD GeoServer WMS (`https://maps.dwd.de/geoserver/dwd/wms`),
@@ -119,11 +207,12 @@ time only.
   two-hour nowcast. The time dimension's end is the last forecast step, two hours after the
   last measurement.
 - **Licence:** DWD Open Data, GeoNutzV / CC BY 4.0. Attribution "Deutscher Wetterdienst"
-  (shown in the map attribution while the layer is on, with MeteoSwiss and GeoSphere Austria,
-  see below).
+  (shown in the map attribution while the layer is on, with MeteoSwiss, GeoSphere Austria and
+  EUMETNET OPERA, see below).
 - **Coverage:** Germany and the border areas of NL, BE and LU; Switzerland, Liechtenstein and
-  Austria from their own products (below). Outside all of them the image is grey with a
-  magenta coverage line — that is DWD's rendering, not an error.
+  Austria from their own products, the rest of Europe from OPERA (both below). Where none of
+  them measures the image is grey, with DWD's magenta coverage line where OPERA has nothing
+  either — that is DWD's rendering, not an error.
 - **How we use it:** `apps/places/src/radar.ts` reads the layer's own capabilities (37 KB,
   every 2 minutes) and offers 13 frames (last hour and the forecast, 15-minute steps). Each
   frame is **one image of the whole radar area** (1200 px wide, Web Mercator, ~80 KB),
@@ -165,9 +254,9 @@ DWD's colours, so the map stays one image per frame:
   Forecast frames have no MeteoSwiss (it measures only): they show GeoSphere's nowcast in
   Austria and its grid's part of Switzerland (east of 8.1° E), DWD's own forecast in the rest
   of northern Switzerland, and DWD's grey south of the Alps west of 8.1° E.
-  South of DWD's own grid (below ~45.7–45.95° N: Como, Bergamo, Trieste) the frame is
-  transparent, not grey, which reads as "no rain": outside Switzerland and Austria the two
-  aren't drawn there, so their rain ends at that line.
+  South of DWD's own grid (below ~45.7–45.95° N: Como, Bergamo, Trieste) DWD's image is
+  transparent, not grey, which reads as "no rain": with OPERA (below) the frame shows its rain
+  or grey there. Without it the rain of the two ends at that line.
 - **Credit:** the frames with the two drawn in are only for clients that name them in the
   credit line: `GET /v1/radar/<frame>/image?sources=meteoswiss,geosphere` (the web app and
   the Android app from this version). Without it (older Android builds, which credit DWD
@@ -234,6 +323,52 @@ DWD's colours, so the map stays one image per frame:
   the places container) serves DWD's frames as they are. The apps still credit MeteoSwiss and
   GeoSphere then (they don't ask the server what it draws in): more credit than needed,
   harmless for the licences.
+
+### The rest of Europe (EUMETNET OPERA)
+
+OPERA is the radar programme of the European weather services. Its composite shows the rain
+where DWD, MeteoSwiss and GeoSphere measure nothing (`apps/places/src/radar/opera.ts`).
+
+- **Product:** `RATE`, the rain rate in 1900 × 2200 cells of 2 km (Lambert azimuthal
+  equal-area, WGS84, centre 55° N 10° E), every 15 minutes, measurements only. A GeoTIFF of
+  ~1.8 MB (float32 in deflated tiles), named by its time:
+  `https://s3.r1.cloud.eumetsat.int/openradar-24h/YYYY/MM/DD/OPERA/COMP/OPERA@YYYYMMDDTHHMM@0@RATE.tiff`.
+  No key and no catalogue request, a missing file is a 404, the store keeps 24 hours. On
+  2026-12-23 the files came ~13 minutes after their time.
+- **Licence:** CC BY 4.0, credit "EUMETNET OPERA". The
+  [documentation](https://eumetnet.github.io/openradardata-documentation/1-ORD-API-overview/)
+  says: "The property rights of OPERA composite products are held by EUMETNET, which has
+  decided to distribute these products under the CC BY 4.0 license." The files name the same
+  licence. No request limit is published for the store.
+- **No data is not dry:** −9999000 is a cell no radar sees (grey on our map), NaN one that is
+  measured and dry. On 2026-12-23 Greece, Turkey, Cyprus and parts of Italy had none.
+- **Two images a frame.** DWD's frame keeps its size and its data. OPERA fills in only its
+  grey, its coverage line and the corners beyond DWD's own grid. Around it lies a second,
+  coarser image (`GET /v1/radar/<frame>/around`, its area is `around` in the frame list): as far
+  around the region as the region is wide and high, where OPERA measures
+  (`radar/area.ts`; today 1522 × 1596 px, 12° W–32° E, 37–64° N). DWD's part of it is left
+  out, so no rain is drawn twice. Both images' edges lie where MapLibre draws them (it rounds
+  corners to 1/8192 of a map tile), or a line would show between them. A small region
+  with everything around it in DWD's area (Luxembourg) has no second image.
+- **Forecast:** only where DWD and GeoSphere forecast. Around DWD's image every forecast frame
+  has the same grey image (`/v1/radar/forecast/around`), and the time bar says "central Europe
+  only".
+- **The "now" frame** is newer than OPERA's newest composite. It shows that one, at most 30
+  minutes older than the frame, until its own is out (never a newer one: the rain would move
+  backwards). The answer goes out with `max-age=15` until then. A composite still missing
+  45 minutes after its time won't come: the frame stays with the one before.
+- **Credit:** only for clients that name it, `?sources=meteoswiss,geosphere,opera`. Older
+  versions of the apps get the same bytes as before: on a recording of 2026-12-23, 26 of 26
+  images. In the new images, none of the 11.1 million pixels that DWD or a national product
+  measured changed.
+- **Requests:** one per composite, only while someone has the radar open. A missing one is
+  asked for again after 2 minutes.
+- **Reading it** (`radar/tiff.ts`, no dependency): ~0.3 s of CPU per composite on a busy
+  machine, tile by tile, inflated on zlib's threads. The composites are kept deflated (at most
+  8, ~0.2 MB each), one open at a time (4.2 MB, a byte per cell). Frames are drawn one after
+  the other, in steps, so other requests get their turn.
+- **Memory:** see [hosting.md](../hosting.md#places-memory).
+- **Off switch:** `PLACES_RADAR_OPERA=0`. Off in `compose.8gb.yml`.
 
 ## Air quality
 

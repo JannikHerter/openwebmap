@@ -8,34 +8,59 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.countryAt
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.text.kindLabel
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /*
- * Fuel prices from our places service (`/v1/fuel`): a station's own prices (DE: MTS-K, once
- * we are an approved consumer information service) and the official maximum prices of Belgium
- * and Luxembourg. A port of the web app's fuel/fuel.ts and the types of packages/shared
- * ("FuelStation", "FuelMaxPrices", "FuelComplaint").
+ * Fuel prices from our places service (`/v1/fuel`): a station's own prices (FR, IT, PT: the
+ * state's open data; DE: MTS-K, once we are an approved consumer information service) and the
+ * official maximum prices of Belgium and Luxembourg. A port of the web app's fuel/fuel.ts and
+ * the types of packages/shared ("FuelStation", "FuelSource", "FuelMaxPrices", "FuelComplaint").
  */
 
-/** e10, e5, diesel, super98, lpg → €/l including VAT, as published (3 decimals). */
+/** e10, e5, diesel, super98, lpg, e85 → €/l including VAT, as published (3 decimals). */
 typealias FuelPrices = Map<String, Double>
 
 @Serializable
 data class FuelStation(
-    /** "mtsk:<the station's MTS-K UUID>". */
+    /** "mtsk:<the station's MTS-K UUID>", "fuel:<feed>:<the publisher's number>". */
     val id: String,
+    /** Empty where the feed names no stations (France). */
     val name: String = "",
     val brand: String? = null,
     val address: String? = null,
     val lngLat: List<Double>,
     val prices: FuelPrices = emptyMap(),
-    /** When the station last changed a price (ISO). */
+    /** ISO code in lower case; missing for MTS-K's, all of them German. */
+    val country: String? = null,
+    /** When the station last changed a price (ISO; the open feeds': its own clock with the offset). */
     val updated: String? = null,
-    /** mtsk: live data; example: the development fixture, never real prices. */
+    /** The prices reported earlier than `updated`, each with its time. */
+    val times: Map<String, String> = emptyMap(),
+    /** Fuels only sold with service, at this price (Italy); the others are self-service. */
+    val served: List<String> = emptyList(),
+    /** mtsk: live data; example: the development fixture, never real prices; else see `sources`. */
     val source: String = "mtsk",
 ) {
     val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
 }
+
+/**
+ * Who publishes a country's station prices. It comes with the answer, so a further country
+ * needs no update of the app.
+ */
+@Serializable
+data class FuelSource(
+    /** The publisher, with the licence's name if there is one. */
+    val name: String,
+    val url: String = "",
+    /** What the pumps there call the fuels ("Gazole"). */
+    val names: Map<String, String> = emptyMap(),
+    /** What they call a price with service ("servito"). */
+    val served: String? = null,
+)
 
 @Serializable
 data class FuelMaxPrices(
@@ -49,13 +74,34 @@ data class FuelMaxPrices(
 )
 
 @Serializable
-data class FuelResponse(val stations: List<FuelStation> = emptyList(), val max: List<FuelMaxPrices> = emptyList())
+data class FuelResponse(
+    val stations: List<FuelStation> = emptyList(),
+    val max: List<FuelMaxPrices> = emptyList(),
+    /** The publishers of `stations`, by `source`; none for MTS-K's. */
+    val sources: Map<String, FuelSource> = emptyMap(),
+)
 
 /** The fuels a driver picks between, in the order the web app's chips show them. */
-val FUEL_KINDS = listOf("e10", "e5", "diesel", "super98", "lpg")
+val FUEL_KINDS = listOf("e10", "e5", "diesel", "super98", "lpg", "e85")
 
-/** Names on the pumps (the same in all four languages). */
-val FUEL_LABELS = mapOf("e10" to "Super E10", "e5" to "Super E5", "super98" to "Super Plus 98", "diesel" to "Diesel", "lpg" to "LPG")
+/** Names on the pumps in Germany and the Benelux; the open feeds bring their countries' own. */
+val FUEL_LABELS = mapOf(
+    "e10" to "Super E10", "e5" to "Super E5", "super98" to "Super Plus 98", "diesel" to "Diesel", "lpg" to "LPG", "e85" to "E85",
+)
+
+/** "Gazole", "Benzina (servito)": a fuel as the pumps of a station's country name it. */
+fun fuelLabel(kind: String, station: FuelStation? = null, source: FuelSource? = null): String {
+    val name = source?.names?.get(kind) ?: FUEL_LABELS[kind] ?: kind
+    return if (source?.served != null && station != null && kind in station.served) "$name (${source.served})" else name
+}
+
+/** When the station reported a price, on its own clock: "18 Dec, 10:08" (web: `reportedAt`). */
+fun reportedAt(station: FuelStation, kind: String, locale: Locale): String? {
+    // "2026-12-18T10:08+01:00": the clock is there to read, whatever zone the phone is in
+    val time = station.times[kind] ?: station.updated ?: return null
+    val day = if (locale.language == "de") "d. MMM" else "d MMM"
+    return runCatching { LocalDateTime.parse(time.take(16)).format(DateTimeFormatter.ofPattern("$day, HH:mm", locale)) }.getOrNull()
+}
 
 /** Who publishes the maximum prices, named as their licences ask (web: FuelInfo.tsx `MAX_SOURCES`). */
 val FUEL_MAX_SOURCES = mapOf("statbel" to "FPS Economy / Statbel (CC BY 4.0)", "statec" to "STATEC (CC0)")
@@ -63,7 +109,10 @@ val FUEL_MAX_SOURCES = mapOf("statbel" to "FPS Economy / Statbel (CC BY 4.0)", "
 /** The name § 7 MTSKraftV asks us to mark the German stations' prices with. */
 const val MTSK_SOURCE = "Markttransparenzstelle für Kraftstoffe (MTS-K)"
 
-fun isFuelStation(place: Place) = place.category == "amenity=fuel" || place.id.startsWith("mtsk:")
+/** A station only the feeds know: its place carries the feed's id. */
+fun isFeedStation(id: String) = id.startsWith("mtsk:") || id.startsWith("fuel:")
+
+fun isFuelStation(place: Place) = place.category == "amenity=fuel" || isFeedStation(place.id)
 
 /** 1.789 → "1.789 €" / "1,789 €" (pump prices have three decimals). */
 fun formatFuelPrice(price: Double, locale: Locale): String = String.format(locale, "%.3f €", price)
@@ -105,10 +154,14 @@ class FuelApi(private val http: Http, private val nowMs: () -> Long = System::cu
         }
         if (hit != null) return hit.res.copy(stations = hit.res.stations.filter { box.contains(it.at) })
         val boxes = box.feedBoxes()
-        val replies = http.feedReplies<FuelResponse>("/api/places/v1/fuel", boxes, cache.server)
+        // credits=1: we name the publishers in the answer's `sources` (without it only MTS-K's stations come)
+        val replies = http.feedReplies<FuelResponse>("/api/places/v1/fuel", boxes, cache.server, extra = listOf("credits" to "1"))
         if (replies.isEmpty() || cache !== areas.current()) return null
         // Each reply carries every country's price caps.
-        val answer = replies.singleOrNull() ?: replies.last().copy(stations = replies.flatMap { it.stations }.distinctBy { it.id })
+        val answer = replies.singleOrNull() ?: replies.last().copy(
+            stations = replies.flatMap { it.stations }.distinctBy { it.id },
+            sources = replies.fold(emptyMap()) { all, reply -> all + reply.sources },
+        )
         if (replies.size == boxes.size) synchronized(recent) {
             recent.add(0, Recent(box, now, answer))
             while (recent.size > 4) recent.removeAt(recent.lastIndex)
@@ -152,7 +205,8 @@ private fun sameBrand(place: Place, station: FuelStation): Boolean {
 /**
  * Feed stations for a list of OSM stations, each to at most one: within `nearM`, or within
  * `brandM` under the same brand (MTS-K places a station by its address, OSM by its forecourt).
- * Closest pairs first, a brand match counting as closer.
+ * Closest pairs first, a brand match counting as closer. A feed that names neither station nor
+ * brand (France) gets 100 m: docs/data-sources/fuel.md#matching.
  */
 fun assignStations(places: List<Place>, stations: List<FuelStation>, nearM: Double = 60.0, brandM: Double = 150.0): Map<String, FuelStation> {
     data class Pair(val place: String, val station: FuelStation, val score: Double)
@@ -161,7 +215,7 @@ fun assignStations(places: List<Place>, stations: List<FuelStation>, nearM: Doub
         for (station in stations) {
             val d = distanceM(place.lngLat, station.at)
             val brand = sameBrand(place, station)
-            if (d > if (brand) brandM else nearM) continue
+            if (d > if (brand) brandM else if (station.name.isEmpty()) 100.0 else nearM) continue
             pairs += Pair(place.id, station, d - if (brand) 1000 else 0)
         }
     }
@@ -176,22 +230,22 @@ fun assignStations(places: List<Place>, stations: List<FuelStation>, nearM: Doub
     return out
 }
 
-/** A feed station the search index doesn't know, as a place for the list. */
-fun placeFromStation(station: FuelStation) = Place(
+/** A feed station the search index doesn't know, as a place for the list (`language`: for one without a name). */
+fun placeFromStation(station: FuelStation, language: String) = Place(
     id = station.id,
-    name = station.name,
+    name = station.name.ifEmpty { kindLabel("amenity=fuel", language) ?: "" },
     lngLat = station.at,
     address = station.address,
     category = "amenity=fuel",
-    // the feed is the German MTS-K: its stations are in Germany, even next to a border
-    country = "de",
+    // the German MTS-K names no country: its stations are in Germany, even next to a border
+    country = station.country ?: "de",
     tags = station.brand?.let { mapOf("brand" to it) } ?: emptyMap(),
 )
 
 /**
  * The official maximum prices where the place is (BE, LU), if any. The search index's country
- * comes first: our outlines are 1–3 km off, and border towns (Martelange, Rodange, Aachen) are
- * where most stations of a fuel-tourism strip stand.
+ * comes first: most stations of a fuel-tourism strip stand right at a border (Martelange,
+ * Rodange).
  */
 fun maxPricesAt(place: Place, max: List<FuelMaxPrices>): FuelMaxPrices? {
     val country = place.country ?: countryAt(place.lngLat)

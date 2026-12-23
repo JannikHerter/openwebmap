@@ -33,4 +33,11 @@ class RerankTest {
         assertEquals(0.9, rerank(RerankQuery("Löwen"), v), 0.0)
         assertEquals(0.75, rerank(RerankQuery("Löw"), v), 0.0)
     }
+
+    @Test
+    fun `one of its other names, whole, before the start of the shown one`() {
+        val v = View(name = normPhrase("Avenue Clemenceau - Clemenceaulaan"), others = listOf("Avenue Clemenceau", "Clemenceaulaan").map(::normPhrase))
+        assertEquals(0.95, rerank(RerankQuery("Avenue Clemenceau"), v), 0.0)
+        assertEquals(0.8, rerank(RerankQuery("Avenue Clem"), v), 0.0)
+    }
 }

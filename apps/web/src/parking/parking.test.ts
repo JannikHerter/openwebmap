@@ -77,16 +77,22 @@ describe("usual occupancy", () => {
 
   it("compares the live count with the usual for this hour", () => {
     // 300 spaces, 30 free: 90 % taken against a usual 60 %
-    expect(nowVsUsual(site("a", [0, 0], 30), typical, SAT_14)).toEqual({
+    expect(nowVsUsual(site("a", [0, 0], 30), typical, "Europe/Berlin", SAT_14)).toEqual({
       now: 90,
       usual: 60,
       verdict: "fuller",
     });
-    expect(nowVsUsual(site("a", [0, 0], 120), typical, SAT_14)?.verdict).toBe("usual");
-    expect(nowVsUsual(site("a", [0, 0], 270), typical, SAT_14)?.verdict).toBe("emptier");
+    expect(nowVsUsual(site("a", [0, 0], 120), typical, "Europe/Berlin", SAT_14)?.verdict).toBe(
+      "usual",
+    );
+    expect(nowVsUsual(site("a", [0, 0], 270), typical, "Europe/Berlin", SAT_14)?.verdict).toBe(
+      "emptier",
+    );
     // an hour without a usual value, or no live count: no verdict
-    expect(nowVsUsual(site("a", [0, 0], 30), typical, SAT_14 + 3600_000)).toBeUndefined();
-    expect(nowVsUsual(site("a", [0, 0]), typical, SAT_14)).toBeUndefined();
+    expect(
+      nowVsUsual(site("a", [0, 0], 30), typical, "Europe/Berlin", SAT_14 + 3600_000),
+    ).toBeUndefined();
+    expect(nowVsUsual(site("a", [0, 0]), typical, "Europe/Berlin", SAT_14)).toBeUndefined();
   });
 
   it("reads closed and full car parks", () => {

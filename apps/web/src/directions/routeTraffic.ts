@@ -1,5 +1,6 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import type { LngLat } from "../lib/geo.ts";
+import { loadZones } from "../lib/zone.ts";
 import { adjustMotorwayTime, type TimedTrip } from "./motorway.ts";
 import { chunkShape, post } from "./routeDetails.ts";
 import {
@@ -139,7 +140,7 @@ export async function fetchLiveTimeS(
         shape_match: "walk_or_snap",
         costing,
         costing_options: costingOptions("auto", options, live),
-        date_time: departure(now, total),
+        date_time: await departure(now, total, points[0] as LngLat),
         directions_type: "none",
       },
       signal,
@@ -157,11 +158,13 @@ export async function fetchLiveTimeS(
 }
 
 /**
- * Valhalla's `date_time` for a piece reached `afterS` from now. Valhalla takes whole minutes;
+ * Valhalla's `date_time` for a piece that begins at `from`, reached `afterS` from now, on the
+ * clock there. Valhalla takes whole minutes;
  * within the first one "now" is exact. Exported for tests.
  */
-export function departure(now: number, afterS: number) {
+export async function departure(now: number, afterS: number, from: LngLat) {
   if (afterS < 30) return { type: 0 };
   const at = Math.round((now + afterS * 1000) / 60_000) * 60_000;
-  return { type: 1, value: valhallaDateTime(at) };
+  const zoneAt = await loadZones([from]);
+  return { type: 1, value: valhallaDateTime(at, zoneAt(from)) };
 }

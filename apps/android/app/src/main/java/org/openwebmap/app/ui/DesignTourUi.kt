@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.text.formatDuration
 
@@ -82,10 +83,11 @@ internal fun DesignTourCard(vm: AppViewModel, design: TourDesign) {
                                     else stringResource(R.string.designTourFromTo, s.start.place.name, s.end.place.name),
                                     fontWeight = FontWeight.SemiBold,
                                 )
-                                val leave = DateUtils.formatDateTime(
+                                val leave = localDateTime(
                                     context, s.leave,
                                     DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY or DateUtils.FORMAT_SHOW_DATE or
                                         DateUtils.FORMAT_ABBREV_MONTH or DateUtils.FORMAT_SHOW_TIME,
+                                    design.home?.let(::zoneAt),
                                 )
                                 Text(
                                     stringResource(

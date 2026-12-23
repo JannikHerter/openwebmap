@@ -13,7 +13,7 @@ enum class KindGroup { SHOP, HEALTH, FOOD, OTHER }
 
 /** [tags]: what a mapper would set (OSM wiki); none for "something else". */
 data class MissingKind(val id: String, val group: KindGroup, val tags: List<Pair<String, String>>, val label: Map<String, String>) {
-    fun name(language: String): String = label[language] ?: label.getValue("en")
+    fun name(language: String): String = labelIn(language, label, "missingKind.$id")
 }
 
 private fun kind(id: String, group: KindGroup, vararg tags: Pair<String, String>, en: String, de: String, nl: String, fr: String) =

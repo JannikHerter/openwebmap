@@ -14,11 +14,10 @@ COPY packages/shared packages/shared
 COPY apps/places apps/places
 
 ENV NODE_ENV=production
-# Heap cap. Measured: ~90 MB live (the charging feeds ~75 MB); re-parsing the German register
-# while the old copy is still served needs ~220 MB; parse times are unchanged at this cap.
-# Without a cap V8 sizes the heap from the host's RAM and lets garbage pile up.
-# Compose sets it from PLACES_HEAP_MB (docs/hosting.md: cap ≈ 3.5 × the live heap).
-ENV NODE_OPTIONS=--max-old-space-size=384
+# Heap cap and the size of the space for new objects. Without them V8 sizes both from the host's
+# RAM and lets garbage pile up. Compose sets the cap from PLACES_HEAP_MB
+# (docs/hosting.md#places-memory).
+ENV NODE_OPTIONS="--max-old-space-size=384 --max-semi-space-size=16"
 # glibc raises this threshold (128 kB at the start) each time a bigger buffer is freed. Later
 # buffers then come from the malloc heap, whose holes stay with the process: ~90 MB more memory.
 # Set, it stays, and bigger buffers go back to the system (docs/hosting.md#places-memory).

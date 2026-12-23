@@ -53,6 +53,7 @@ import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.coverageBoxes
 import org.openwebmap.app.map.MapStyleKind
+import org.openwebmap.app.core.shields.shieldCountries
 import org.openwebmap.app.map.baseStyle
 import org.openwebmap.app.map.previewStyle
 import org.openwebmap.app.map.startMapLibre
@@ -82,7 +83,7 @@ internal fun OfflineCoverage(region: OfflineRegion, dark: Boolean, language: Str
                         val style by produceState<String?>(null) {
                             value = withContext(Dispatchers.IO) {
                                 val kind = if (dark) MapStyleKind.DARK else MapStyleKind.LIGHT
-                                val base = context.assets.baseStyle(kind, MapLayers(), localShields = true)
+                                val base = context.assets.baseStyle(kind, MapLayers(), region.bounds?.let(::shieldCountries).orEmpty())
                                 previewStyle(base, app.mapFileOf(region).path, language)
                             }
                         }

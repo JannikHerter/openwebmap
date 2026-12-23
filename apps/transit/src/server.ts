@@ -1,10 +1,12 @@
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
+import { TRANSIT_CREDITS } from "@openwebmap/shared/transit-attribution";
 import { type Context, Hono } from "hono";
+import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
 import { type PlanDeps, PlanError, plan } from "./plan.ts";
-import type { RtAnswer } from "./realtime.ts";
+import { type RtAnswer, readCopy } from "./realtime.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
 
@@ -14,6 +16,8 @@ export interface AppDeps extends PlanDeps {
   sharingStatus?: () => unknown;
   /** The realtime feeds MOTIS fetches from here (realtime.ts), and their status for /health. */
   realtime?: { get: (id: string) => RtAnswer; status: () => unknown };
+  /** Who publishes the running import's timetables (credits.ts). */
+  credits?: CreditedFeed[];
   /** Plans computed at once, and waiting beyond that (more: 503). */
   maxPlans?: number;
   maxQueued?: number;
@@ -84,7 +88,11 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/api/v6/stoptimes", async (c) => {
     try {
       const board = await deps.motis.stopTimes(new URL(c.req.url).search, c.req.raw.signal);
-      return c.json({ ...board, stopTimes: departures(board.stopTimes) });
+      return c.json({
+        ...board,
+        stopTimes: departures(board.stopTimes),
+        credits: TRANSIT_CREDITS,
+      });
     } catch (e) {
       if (e instanceof MotisError)
         return c.body(e.body, e.status as 400, { "content-type": "application/json" });
@@ -107,7 +115,7 @@ export function createApp(deps: AppDeps): Hono {
     try {
       const res = await plan(deps, params, c.req.raw.signal);
       deps.addOccupancy?.(res);
-      return c.json(res);
+      return c.json({ ...res, credits: TRANSIT_CREDITS });
     } catch (e) {
       if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);
       // MOTIS' own answer for bad requests (unknown parameter values …), as it would be
@@ -139,6 +147,18 @@ export function createApp(deps: AppDeps): Hono {
       },
     );
   });
+
+  // Whose timetables these are, for people (credits.ts)
+  app.get("/api/v1/credits", (c) =>
+    c.html(
+      creditsPage(
+        deps.credits ?? [],
+        `${c.req.query("lang") ?? ""},${c.req.header("accept-language") ?? ""}`,
+      ),
+      200,
+      { "cache-control": "public, max-age=3600", vary: "Accept-Language" },
+    ),
+  );
 
   // Where a Tour to a goal can start and end, with hiking times (tourstarts.ts)
   app.get("/api/v1/tour-starts", async (c) => {
@@ -253,7 +273,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/internal/gtfs-rt/:id", (c) => {
     const answer = deps.realtime?.get(c.req.param("id")) ?? { status: 404 as const };
     if (answer.status !== 200) return c.body(null, answer.status, { "cache-control": "no-store" });
-    return c.body(answer.body as Uint8Array<ArrayBuffer>, 200, {
+    return c.body(readCopy(answer.file), 200, {
       "content-type": "application/x-protobuf",
       "cache-control": "no-store",
       ...(answer.lastModified && { "last-modified": answer.lastModified }),

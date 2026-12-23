@@ -24,14 +24,15 @@ MAX_AGE_DAYS="${WORSHIP_MAX_AGE_DAYS:-25}"
 CURL=(curl -fsSL --retry 2 --connect-timeout 30 --max-time 300)
 log() { echo "==> $(date +%H:%M:%S) $*"; }
 
-PBF="$DATA/valhalla/region.osm.pbf"
-[[ -s $PBF ]] || { echo "no $PBF — run: scripts/data/download.sh osm" >&2; exit 1; }
 rm -rf "$WORK"
 mkdir -p "$OUT" "$SOURCES" "$WORK"
 docker build -q -t "$IMAGE" "$ROOT/infra/datatools" >/dev/null
 run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" -w /data/worship/build "$IMAGE" "$@"
 }
+
+source "$ROOT/scripts/data/filter-layer.sh"
+layers_input
 
 # ---- the sources: each writes its file to $1 ----
 # (commands chained with &&: `set -e` is off in a function whose status is tested)
@@ -128,7 +129,7 @@ fetch de-sh.json 10000000 de-sh
 fetch be-vlg.json 2000000 be-vlg
 
 log "OSM's places of worship"
-run osmium tags-filter /data/valhalla/region.osm.pbf nwr/amenity=place_of_worship \
+run osmium tags-filter "/data/$LAYERS_PBF" nwr/amenity=place_of_worship \
   -o worship.osm.pbf --overwrite
 run osmium export worship.osm.pbf -a type,id -f geojsonseq --geometry-types=point,polygon \
   -o worship.geojsonseq --overwrite

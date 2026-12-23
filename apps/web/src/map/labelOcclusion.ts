@@ -24,6 +24,7 @@ type Point = [number, number];
 
 /** A building that might cover a label. */
 export interface Hit {
+  /** The tiles leave it out where no building part is near (apps/web/scripts/basemap-keep.ts). */
   id: string | number | undefined;
   polygons: Point[][][];
   /** Its drawn height in metres (0 for an outline drawn flat because it has parts). */
@@ -41,12 +42,22 @@ function contains(building: Hit, p: Point): boolean {
 /** The buildings a POI belongs to: the ones it stands in and the parts inside those. */
 function sameBuilding(own: Hit[]): (hit: Hit) => boolean {
   if (!own.length) return () => false;
-  const ownIds = new Set(own.map((b) => b.id));
   return (hit) => {
-    if (ownIds.has(hit.id)) return true;
+    if (own.some((o) => (o.id === undefined ? sameShape(o, hit) : o.id === hit.id))) return true;
     const inner = representativePoint({ geometry: geometryOf(hit) });
     return inner !== undefined && own.some((o) => contains(o, inner));
   };
+}
+
+/** One building twice, from two questions to the map: only a building in one tile has no id. */
+function sameShape(a: Hit, b: Hit): boolean {
+  const [p, q] = [a.polygons[0]?.[0], b.polygons[0]?.[0]];
+  return (
+    b.id === undefined &&
+    !!p &&
+    p.length === q?.length &&
+    p.every(([x, y], i) => x === q[i]?.[0] && y === q[i][1])
+  );
 }
 
 const geometryOf = (hit: Hit): GeoJSONFeature["geometry"] => ({

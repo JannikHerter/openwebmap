@@ -2,69 +2,75 @@ package org.openwebmap.app.core.geo
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.util.Locale
 
-/** Port of apps/web/src/lib/region.test.ts (`countryAt`). */
+/** Port of packages/shared/src/countries.test.ts and apps/web/src/lib/region.test.ts. */
 class RegionTest {
-    @Test
-    fun `recognizes generated outlines with holes`() {
-        fun square(a: Double, b: Double, precision: Int) =
-            precision to encodePolyline(listOf(LngLat(a, a), LngLat(b, a), LngLat(b, b), LngLat(a, b)), precision)
-        val area = CountryArea("fr", BBox(-3.0, -3.0, 3.0, 3.0), listOf(square(-3.0, 3.0, 3), square(-1.0, 1.0, 5)))
-        assertTrue(area.contains(LngLat(-2.0, 0.0)))
-        assertFalse(area.contains(LngLat(0.0, 0.0)))
-        assertFalse(area.contains(LngLat(4.0, 4.0)))
+    /** region.json as scripts/data/regions.sh writes it for these countries ("": ours). */
+    private fun regionJson(countries: String): String {
+        val build = ProcessBuilder("bash", "-euc", "source ../../../scripts/data/regions.sh; region_json 20270101")
+        build.environment()["OWM_COUNTRIES"] = countries
+        return build.start().inputStream.bufferedReader().use { it.readText() }
     }
 
     @Test
-    fun `the ray can cross the closing edge with either winding`() {
-        val ring = listOf(LngLat(0.0, 0.0), LngLat(0.0, 2.0), LngLat(2.0, 1.0))
-        val point = LngLat(0.5, 0.5)
-        assertTrue(insideRing(point, ring))
-        assertTrue(insideRing(point, ring.reversed()))
-        assertFalse(insideRing(LngLat(1.5, 0.5), ring))
-        assertFalse(insideRing(point, emptyList()))
+    fun `countryAt knows capitals and towns at borders all over Europe`() {
+        val towns = File("../../../packages/shared/src/fixtures/towns.tsv").readLines().filter { it.isNotEmpty() }.map { it.split("\t") }
+        assertEquals(emptyList<String>(), towns.filter { (lon, lat, code) -> countryAt(LngLat(lon.toDouble(), lat.toDouble())) != code }.map { it[3] })
+        assertEquals(KNOWN_COUNTRIES, towns.map { it[2] }.toSet())
     }
 
     @Test
-    fun `knows the cities of the region`() {
-        val cities = listOf(
-            Triple(4.9041, 52.3676, "nl"), // Amsterdam
-            Triple(6.5665, 53.2194, "nl"), // Groningen
-            Triple(5.6913, 50.8514, "nl"), // Maastricht
-            Triple(6.8937, 52.2215, "nl"), // Enschede
-            Triple(3.6105, 51.4988, "nl"), // Middelburg
-            Triple(4.3517, 50.8503, "be"), // Brussels
-            Triple(5.5797, 50.6326, "be"), // Liège
-            Triple(6.1296, 49.6116, "lu"), // Luxembourg
-            Triple(6.0839, 50.7753, "de"), // Aachen
-            Triple(7.0379, 52.2136, "de"), // Gronau
-            Triple(6.6441, 49.7499, "de"), // Trier
-            Triple(13.405, 52.52, "de"), // Berlin
-            Triple(16.3725, 48.2083, "at"), // Wien
-            Triple(13.055, 47.8095, "at"), // Salzburg
-            Triple(11.3933, 47.2692, "at"), // Innsbruck
-            Triple(9.7471, 47.5031, "at"), // Bregenz
-            Triple(8.5417, 47.3769, "ch"), // Zürich
-            Triple(6.1432, 46.2044, "ch"), // Genève
-            Triple(7.5886, 47.5596, "ch"), // Basel
-            Triple(8.9511, 46.0037, "ch"), // Lugano
-            Triple(9.5215, 47.141, "li"), // Vaduz
-            Triple(9.5022, 47.0667, "li"), // Balzers
-            Triple(7.6614, 47.6143, "de"), // Lörrach
-            Triple(8.7323, 47.6603, "ch"), // Schaffhausen (north of the Rhine)
-            Triple(12.9, 47.72, "de"), // Freilassing
-            Triple(9.6842, 47.5459, "de"), // Lindau
-            Triple(10.2283, 47.4049, "de"), // Oberstdorf
-            Triple(10.62, 47.57, "de"), // Füssen
-            Triple(9.1757, 47.66, "de"), // Konstanz (the land border with Kreuzlingen)
-            Triple(9.1753, 47.6505, "ch"), // Kreuzlingen
-            Triple(7.7871, 47.5609, "de"), // Rheinfelden (Baden), across the Rhine from the Swiss one
-            Triple(9.6382, 47.4532, "ch"), // St. Margrethen (on the Rhine)
-            Triple(9.0311, 45.8322, "ch"), // Chiasso
-            Triple(13.4317, 48.4569, "at"), // Schärding (on the Inn)
-        )
-        for ((lon, lat, country) in cities) assertEquals("$lon,$lat", country, countryAt(LngLat(lon, lat)))
+    fun `countryAt says nothing outside the countries it knows`() {
+        // the North Sea, the Mediterranean, Moscow, Kaliningrad, Casablanca, New York
+        for ((lon, lat) in listOf(4.0 to 56.0, 5.0 to 40.0, 37.62 to 55.75, 20.51 to 54.71, -7.62 to 33.59, -74.0 to 40.7)) {
+            assertNull("$lon,$lat", countryAt(LngLat(lon, lat)))
+        }
+    }
+
+    @Test
+    fun `outsideRegion names the first country without our roads`() {
+        val berlin = LngLat(13.4, 52.52)
+        val kyiv = LngLat(30.52, 50.45)
+        assertEquals(OutsideRegion("ua"), outsideRegion(listOf(berlin, kyiv)))
+        assertEquals(OutsideRegion(null), outsideRegion(listOf(berlin, LngLat(-74.0, 40.7))))
+        assertNull(outsideRegion(listOf(berlin)))
+    }
+
+    @Test
+    fun `reads the region the data scripts write, for three more countries and all of Europe`() {
+        assertEquals(BUILT_IN_REGION, parseRegion(regionJson("")))
+        val more = parseRegion(regionJson("de nl be lu at ch li fr es pt"))!!
+        val europe = parseRegion(regionJson("all"))!!
+        assertEquals(KNOWN_COUNTRIES, europe.countries)
+        val (berlin, lisbon, warsaw) = listOf(LngLat(13.4, 52.52), LngLat(-9.14, 38.72), LngLat(21.01, 52.23))
+        assertEquals(OutsideRegion("pt"), outsideRegion(listOf(berlin, lisbon)))
+        assertNull(outsideRegion(listOf(berlin, lisbon), more))
+        assertEquals(OutsideRegion("pl"), outsideRegion(listOf(berlin, warsaw), more))
+        assertNull(outsideRegion(listOf(berlin, warsaw, lisbon), europe))
+        for (broken in listOf("", "<html>", "{}", regionJson("").replace("\"de\"", "\"DE\""), regionJson("").replace("55.1", "5.1"))) {
+            assertNull(broken, parseRegion(broken))
+        }
+    }
+
+    @Test
+    fun `the exported styles take the region they are shown for`() {
+        for (name in listOf("light", "dark", "satellite", "satellite-dark")) {
+            val style = File("src/main/assets/style/$name.json").readText()
+            val filled = styleForRegion(style, BUILT_IN_REGION.copy(bounds = BBox(-9.6, 35.2, 17.2, 55.1)))
+            assertFalse(name, "\"owm:region\"" in filled || "\"owm:camera\"" in filled)
+            assertTrue(name, """["within",{"type":"Polygon","coordinates":[[[-9.6,35.2],[17.2,35.2],[17.2,55.1],[-9.6,55.1],[-9.6,35.2]]]}]""" in filled)
+            if ("satellite" in name) assertTrue(name, """"bounds":[-10.6,34.2,18.2,56.1]""" in filled)
+        }
+    }
+
+    @Test
+    fun `countryName is in the app's language, for every country`() {
+        assertEquals("Belgien", countryName("be", Locale.GERMAN))
+        for (code in KNOWN_COUNTRIES) assert(countryName(code, Locale.ENGLISH).length > 3) { code }
     }
 }

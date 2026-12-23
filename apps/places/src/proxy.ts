@@ -64,7 +64,7 @@ export function allowedSource(src: string): boolean {
 }
 
 /** The body, or undefined (and the download stopped) once it passes `max` bytes. */
-async function readCapped(res: Response, max: number): Promise<Buffer | undefined> {
+export async function readCapped(res: Response, max: number): Promise<Buffer | undefined> {
   if (Number(res.headers.get("content-length") ?? 0) > max) {
     await res.body?.cancel();
     return undefined;

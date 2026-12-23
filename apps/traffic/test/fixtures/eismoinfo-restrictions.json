@@ -1,0 +1,136 @@
+[
+  {
+    "_id": "7b715ad6291ba3f79cab80523e9ee7e2",
+    "type": "HAZARD",
+    "creationTime": "2025-12-31T10:52:44Z",
+    "updateTime": "2025-12-31T10:54:11Z",
+    "startTime": "2025-10-03T00:00:00+03:00",
+    "endTime": "2026-12-31T00:00:00+02:00",
+    "description": "Sutrūkinėjusios tilto perdangos plokštės.",
+    "shortDescription": "Silpnas tiltas",
+    "schedule": null,
+    "location": {
+      "polyline": "55.257730 26.444900 55.257557 26.445009 55.257152 26.446518 55.256562 26.449617 55.255658 26.454250 55.254572 26.459852 55.252899 26.468389 55.252444 26.470729 55.251642 26.474852 55.251524 26.475562 55.251611 26.476750 55.251653 26.477289",
+      "direction": "BOTH_DIRECTIONS",
+      "street": "1414 Mielagėnai–Paliesius 0.010-2.200km.",
+      "location_description": null
+    },
+    "source": {
+      "reference": "VIA",
+      "name": "AB \"Via Lietuva\"",
+      "url": "https://www.eismoinfo.lt/"
+    },
+    "parentEvent": null,
+    "subtype": "weakBridge",
+    "restrictions": [
+      {
+        "restrictionType": "roadClosed",
+        "value": null,
+        "transportType": "All"
+      }
+    ]
+  },
+  {
+    "_id": "b74ba3681cd058eed2b1b856f18167c9",
+    "type": "HAZARD",
+    "creationTime": "2023-08-17T18:56:38Z",
+    "updateTime": "2025-12-31T10:30:06Z",
+    "startTime": "2023-08-18T00:00:00+03:00",
+    "endTime": "2026-12-31T23:00:00+02:00",
+    "description": "Pasienio punkto uždarymas Vyriausybės nutarimu.",
+    "shortDescription": "Kita kliūtis",
+    "schedule": null,
+    "location": {
+      "polyline": "54.597949 25.734770 54.597657 25.735502 54.597155 25.737297 54.596311 25.740506 54.595762 25.742238 54.594201 25.746743 54.592665 25.751302 54.591458 25.754851 54.591299 25.755485 54.591278 25.756033 54.591334 25.756548 54.591386 25.756801",
+      "direction": "BOTH_DIRECTIONS",
+      "street": "101 Vilnius–Šumskas* 34.297-35.916km.",
+      "location_description": null
+    },
+    "source": {
+      "reference": "VIA",
+      "name": "AB \"Via Lietuva\"",
+      "url": "https://www.eismoinfo.lt/"
+    },
+    "parentEvent": null,
+    "subtype": "obstructionType",
+    "restrictions": [
+      {
+        "restrictionType": "roadClosed",
+        "value": null,
+        "transportType": "All"
+      }
+    ]
+  },
+  {
+    "_id": "b7ff1c5e9bca183baf4647f114a08802",
+    "type": "CONSTRUCTION",
+    "creationTime": "2025-11-21T14:05:09Z",
+    "updateTime": "2026-12-15T08:58:44Z",
+    "startTime": "2025-11-25T00:00:00+02:00",
+    "endTime": "2027-03-31T23:00:00+03:00",
+    "description": "Viaduko rekonstravimas. Eismas reguliuojamas šviesoforu. Darbų metu susiaurėjusi važiuojamoji kelio dalis. Darbų vykdytojas: UAB „Viadukas“, tel.: +37060000000; +37060000000.",
+    "shortDescription": "Kelio remontas",
+    "schedule": null,
+    "location": {
+      "polyline": "54.627006 24.963296 54.627105 24.961659 54.627150 24.960930 54.627211 24.959932 54.627260 24.959112 54.627305 24.958376 54.627457 24.955884 54.627496 24.955214 54.627654 24.952591 54.627779 24.950564 54.627844 24.949418 54.627906 24.948511",
+      "direction": "BOTH_DIRECTIONS",
+      "street": "A16 Vilnius–Prienai–Marijampolė 24.810-25.770km.",
+      "location_description": null
+    },
+    "source": {
+      "reference": "VIA",
+      "name": "AB \"Via Lietuva\"",
+      "url": "https://www.eismoinfo.lt/"
+    },
+    "parentEvent": null,
+    "subtype": null,
+    "restrictions": [
+      {
+        "restrictionType": "roadClosed",
+        "value": null,
+        "transportType": "All"
+      },
+      {
+        "restrictionType": "speedLimit",
+        "value": 50.0,
+        "transportType": "All"
+      },
+      {
+        "restrictionType": "roadClosed",
+        "value": null,
+        "transportType": "All"
+      }
+    ]
+  },
+  {
+    "_id": "f036709e8a188755a1205f146ac28718",
+    "type": "CONSTRUCTION",
+    "creationTime": "2026-12-07T13:49:37Z",
+    "updateTime": "2026-12-07T13:51:01Z",
+    "startTime": "2026-03-24T00:00:00+02:00",
+    "endTime": "2027-03-15T23:00:00+02:00",
+    "description": "Šaligatvių įrengimas, lietaus nuotekų tinklų ir apšvietimo įrengimas. Darbų vykdytojas: AB \"Eurovia Lietuva\", tel. Nr.: +37060000000.",
+    "shortDescription": "Kelio remontas",
+    "schedule": null,
+    "location": {
+      "polyline": "55.771938 21.197179 55.776431 21.201431 55.783935 21.208649 55.784082 21.208854 55.784765 21.210423 55.784920 21.211047 55.784938 21.212566 55.785049 21.213770 55.785359 21.214314 55.787672 21.215899 55.791841 21.218560",
+      "direction": "BOTH_DIRECTIONS",
+      "street": "2212 Klaipėda–Radailiai–Kretinga 8.802-11.500km.",
+      "location_description": null
+    },
+    "source": {
+      "reference": "VIA",
+      "name": "AB \"Via Lietuva\"",
+      "url": "https://www.eismoinfo.lt/"
+    },
+    "parentEvent": null,
+    "subtype": null,
+    "restrictions": [
+      {
+        "restrictionType": "speedLimit",
+        "value": 50.0,
+        "transportType": "All"
+      }
+    ]
+  }
+]

@@ -1,9 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import type { FuelResponse } from "@openwebmap/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateComplaint } from "../src/fuel/complaints.ts";
+import {
+  type FeedStation,
+  FUEL_FEEDS,
+  type FuelFeed,
+  parseFrance,
+  parseItaly,
+  parsePortugal,
+} from "../src/fuel/feeds.ts";
 import { joinStations, parseFuelPrices, parsePetrolStations } from "../src/fuel/mtsk.ts";
 import { localDay, parseStatbel, parseStatec, statbelDay } from "../src/fuel/official.ts";
+import { PackedStations } from "../src/fuel/packed.ts";
 import { FuelStore } from "../src/fuel/store.ts";
 import { NoteLimiter } from "../src/notes.ts";
 import { createApp } from "../src/server.ts";
@@ -173,6 +183,227 @@ describe("FuelStore and /v1/fuel", () => {
     const ok = await app.request("/v1/fuel?bbox=13.38,52.48,13.40,52.50");
     expect(ok.status).toBe(200);
     expect(await ok.json()).toEqual({ stations: [], max: [] });
+  });
+});
+
+// trimmed real files of 22 and 23 December 2026 (Licence Ouverte 2.0, IODL 2.0, DGEG's terms)
+describe("open station prices", () => {
+  const france = readFileSync(join(fixtures, "fuel-fr.xml"), "latin1");
+  const italy = [read("fuel-it-stations.csv"), read("fuel-it-prices.csv")] as const;
+  const portugal = JSON.parse(read("fuel-pt.json"));
+  const at = (iso: string) => Date.parse(`${iso}:00Z`);
+
+  it("reads France's stations: no names, each fuel with its own time", () => {
+    const stations = [...parseFrance(france)];
+    expect(stations).toHaveLength(4);
+    expect(stations[0]).toEqual({
+      id: "89100001",
+      name: "",
+      address: "84 ROUTE DE MAILLOT, 89100 SENS",
+      lngLat: [3.304, 48.18763],
+      prices: { diesel: 1.899, e85: 0.869, e10: 1.889, super98: 1.949 },
+      times: {
+        diesel: at("2026-12-18T10:08"),
+        e85: at("2026-11-10T09:49"),
+        e10: at("2026-12-17T09:34"),
+        super98: at("2026-12-17T09:34"),
+      },
+    });
+    // a position with decimals, accents in ISO-8859-1
+    expect(stations[1]).toMatchObject({
+      address: "75 Avenue Forêt de Bord, 27340 Les Damps",
+      lngLat: [1.165554, 49.301637],
+    });
+    // a station that reports no prices
+    expect(stations[2]?.prices).toEqual({});
+    expect(stations[3]?.prices).toMatchObject({ e5: 1.921, lpg: 1.034 });
+  });
+
+  it("reads Italy's plain fuels, self-service before the price with service", () => {
+    const stations = [...parseItaly(...italy)];
+    expect(stations[0]).toEqual({
+      id: "43147",
+      name: "Agip Eni",
+      brand: "Agip Eni",
+      address: "VIA CARLO MARX S.N.C. 92020, PALMA DI MONTECHIARO (AG)",
+      lngLat: [13.753343224525452, 37.192659795712224],
+      prices: { e5: 1.87, diesel: 2.13, lpg: 0.807 },
+      times: {
+        e5: at("2026-12-20T07:22"),
+        diesel: at("2026-12-20T07:22"),
+        lpg: at("2026-12-20T07:22"),
+      },
+      served: ["lpg"],
+    });
+    // a "|" in the name, and no brand ("Pompe Bianche")
+    expect(stations[1]).toMatchObject({
+      name: "STOIL SIMPLE",
+      address: "STR. PROV.LE 82 SPINETTA SALE 15122, ALESSANDRIA (AL)",
+      lngLat: [8.701209425926208, 44.91646597782148],
+      prices: { lpg: 0.799 },
+    });
+    expect(stations[1]).not.toHaveProperty("brand");
+    expect(stations[2]?.served).toEqual(["e5", "diesel"]);
+  });
+
+  it("takes the self-service price whichever row comes first", () => {
+    const [head = "", columns = "", ...rows] = italy[1].trim().split("\n");
+    const turned = [head, columns, ...rows.reverse()].join("\n");
+    expect([...parseItaly(italy[0], turned)][0]?.prices).toMatchObject({ e5: 1.87, diesel: 2.13 });
+  });
+
+  it("reads Portugal's rows into stations", () => {
+    const stations = parsePortugal(portugal);
+    expect(stations.map((s) => s.name)).toEqual(["COPREL", "Petrogravo", "Barreirinho - Sátão"]);
+    expect(stations[1]).toEqual({
+      id: "71804",
+      name: "Petrogravo",
+      brand: "REPSOL",
+      address: "Paredes de Gravo, 3680-174 Paredes de Gravo",
+      lngLat: [-8.245872, 40.7019],
+      prices: { lpg: 1.119, e5: 1.899, diesel: 1.989, super98: 2.109 },
+      times: {
+        lpg: at("2026-12-21T18:10"),
+        e5: at("2026-12-21T18:10"),
+        diesel: at("2026-12-21T18:10"),
+        super98: at("2026-12-21T18:10"),
+      },
+    });
+    // "Genérico" is no brand
+    expect(stations[2]).not.toHaveProperty("brand");
+    expect(parsePortugal({})).toEqual([]);
+  });
+
+  it("answers from the packed form, with the station's clock", () => {
+    const packed = new PackedStations(
+      { id: "fr", country: "fr", timeZone: "Europe/Paris" },
+      parseFrance(france),
+    );
+    // the one without prices is left out
+    expect(packed.count).toBe(3);
+    const now = Date.parse("2026-12-23T16:00:00Z");
+    expect(packed.inBbox(3.3, 48.1, 3.4, 48.2, now)).toEqual([
+      {
+        id: "fuel:fr:89100001",
+        name: "",
+        address: "84 ROUTE DE MAILLOT, 89100 SENS",
+        lngLat: [3.304, 48.18763],
+        country: "fr",
+        prices: { diesel: 1.899, e85: 0.869, e10: 1.889, super98: 1.949 },
+        updated: "2026-12-18T10:08+01:00",
+        times: {
+          e85: "2026-11-10T09:49+01:00",
+          e10: "2026-12-17T09:34+01:00",
+          super98: "2026-12-17T09:34+01:00",
+        },
+        source: "fr",
+      },
+    ]);
+    // a price older than 60 days isn't shown (Les Damps' E85, from 7 October)
+    expect(packed.inBbox(1.1, 49.3, 1.2, 49.4, now)[0]?.prices).toEqual({
+      diesel: 1.849,
+      e10: 1.859,
+      super98: 1.999,
+    });
+    // … and a station without a newer one not at all
+    expect(packed.inBbox(1.1, 49.3, 1.2, 49.4, now + 100 * 86_400_000)).toEqual([]);
+  });
+
+  it("knows the offset right around a change of the clocks", () => {
+    const station = (time: string): FeedStation => ({
+      id: time,
+      name: "x",
+      lngLat: [0, 0],
+      prices: { e5: 1.8 },
+      times: { e5: at(time) },
+    });
+    const updated = (timeZone: string, time: string) =>
+      new PackedStations({ id: "x", country: "x", timeZone }, [station(time)]).inBbox(
+        -1,
+        -1,
+        1,
+        1,
+        at(time),
+      )[0]?.updated;
+    // summer time began at 2:00 on 29 March 2026 in Rome, at 1:00 in Lisbon
+    expect(updated("Europe/Rome", "2026-03-29T01:30")).toBe("2026-03-29T01:30+01:00");
+    expect(updated("Europe/Rome", "2026-03-29T03:30")).toBe("2026-03-29T03:30+02:00");
+    expect(updated("Europe/Lisbon", "2026-03-29T00:30")).toBe("2026-03-29T00:30+00:00");
+    expect(updated("Europe/Lisbon", "2026-03-29T02:30")).toBe("2026-03-29T02:30+01:00");
+  });
+
+  const feed: FuelFeed = {
+    ...(FUEL_FEEDS.find((f) => f.id === "pt") as FuelFeed),
+    urls: ["https://example.org/pt"],
+  };
+  const now = Date.parse("2026-12-23T16:00:00Z");
+  const box = [-8.3, 40.7, -8.2, 40.8] as const;
+
+  // old prices aren't shown: it stays the day of the files
+  beforeEach(() => void vi.useFakeTimers({ now, toFake: ["Date"] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it("loads a country only while it is served, and asks no more often than its interval", async () => {
+    let served: string[] = [];
+    let asked = 0;
+    let body = JSON.stringify(portugal);
+    const log: string[] = [];
+    const store = new FuelStore(
+      "test",
+      (async () => {
+        asked++;
+        return new Response(body);
+      }) as unknown as typeof fetch,
+      () => served,
+      [feed],
+    );
+    const refresh = (after: number) => store.refreshFeeds((msg) => log.push(msg), now + after);
+    await refresh(0);
+    expect(asked).toBe(0);
+    served = ["de", "pt"];
+    await refresh(0);
+    await refresh(feed.everyMs - 1);
+    expect(asked).toBe(1);
+    // an answer that isn't the data keeps the prices, and is asked again after ten minutes
+    body = "<html>manutenção</html>";
+    await refresh(feed.everyMs);
+    body = "{}";
+    await refresh(feed.everyMs + 10 * 60_000);
+    expect(asked).toBe(3);
+    expect(log.slice(-2).every((msg) => msg.startsWith("fuel pt failed"))).toBe(true);
+    expect(store.inBbox(...box, true).stations).toHaveLength(1);
+    served = ["de"];
+    await refresh(feed.everyMs);
+    expect(store.inBbox(...box, true)).toMatchObject({ stations: [], sources: {} });
+  });
+
+  it("sends them with their publisher, only to a client that credits it", async () => {
+    const store = new FuelStore(
+      "test",
+      (async () => Response.json(portugal)) as unknown as typeof fetch,
+      () => ["pt"],
+      [feed],
+    );
+    await store.refreshFeeds(() => {}, now);
+    const app = createApp({
+      images: {} as never,
+      userAgent: "test",
+      secret: "s",
+      publicPrefix: "/api/places",
+      fuel: store,
+    } as never);
+    const ask = async (query: string) =>
+      (await (await app.request(`/v1/fuel?bbox=${box.join(",")}${query}`)).json()) as FuelResponse;
+    // an app from before would credit MTS-K for them
+    expect(await ask("")).toEqual({ stations: [], max: [] });
+    const answer = await ask("&credits=1");
+    expect(answer.stations.map((s) => s.id)).toEqual(["fuel:pt:71804"]);
+    expect(answer.sources?.pt).toMatchObject({
+      name: "Direção-Geral de Energia e Geologia (DGEG)",
+      names: { diesel: "Gasóleo simples" },
+    });
+    // reports of wrong data are MTS-K's: not about these
+    expect(store.sourceOf("fuel:pt:71804")).toBeUndefined();
   });
 });
 

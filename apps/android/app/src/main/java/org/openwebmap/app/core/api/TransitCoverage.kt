@@ -7,8 +7,8 @@ import org.openwebmap.app.core.geo.countryAt
 private val TIMETABLES = setOf("de", "nl", "lu", "ch", "li")
 
 /*
- * Port of apps/web/src/transit/coverage.ts. Report the first waypoint without local timetables.
+ * Port of apps/web/src/transit/coverage.ts. The country of the first waypoint without local timetables.
  * Neighbouring countries' feeds can still supply some cross-border connections.
  */
 fun outsideTransitCoverage(points: List<LngLat>): String? =
-    points.firstNotNullOfOrNull { p -> countryAt(p).takeUnless { it in TIMETABLES } }
+    points.firstNotNullOfOrNull { p -> countryAt(p)?.takeUnless { it in TIMETABLES } }

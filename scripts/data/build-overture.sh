@@ -24,6 +24,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
 # shellcheck source=regions.sh
 source "$ROOT/scripts/data/regions.sh"
+# shellcheck source=duckdb.sh
+source "$ROOT/scripts/data/duckdb.sh"
 OUT="$DATA/overture"
 WORK="$DATA/overture-build"
 IMAGE="openwebmap/datatools:local"
@@ -31,36 +33,16 @@ IMAGE="openwebmap/datatools:local"
 # (2026-12-16.0: Foursquare's places in our region ×4), and someone looks at a new one before
 # it goes on the map (docs/data-sources/overture-places.md#a-new-release)
 RELEASE="2026-12-16.0"
-DUCKDB_VERSION="2.0.1"
-DUCKDB_SHA256="b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca"
-# the arm64 build of the same version, only for CI (scripts/ci/install-test-tools.sh)
-# shellcheck disable=SC2034
-DUCKDB_SHA256_ARM64="84e37891fcc45c887e30220f51a4914995cd8174139e87f8efd311ac83c956a7"
-DUCKDB="$DATA/bin/duckdb"
-BUCKET="https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com"
 log() { echo "==> $(date +%H:%M:%S) $*"; }
 
-PBF="$DATA/valhalla/region.osm.pbf"
-[[ -s $PBF ]] || { echo "no $PBF — run: scripts/data/download.sh osm" >&2; exit 1; }
 mkdir -p "$OUT/search" "$WORK" "$DATA/bin"
 
-# ---- DuckDB's command line tool, in the pinned version ----
-if ! [[ -x $DUCKDB && "$("$DUCKDB" -no-agent --version 2>/dev/null)" == "v$DUCKDB_VERSION "* ]]; then
-  [[ "$(uname -sm)" == "Linux x86_64" ]] || { echo "DuckDB is fetched for Linux x86_64 only" >&2; exit 1; }
-  log "DuckDB $DUCKDB_VERSION"
-  curl -fsSL -o "$WORK/duckdb.tar.gz" \
-    "https://github.com/duckdb/duckdb/releases/download/v$DUCKDB_VERSION/duckdb-cli-linux-amd64.tar.gz"
-  echo "$DUCKDB_SHA256  $WORK/duckdb.tar.gz" | sha256sum -c --quiet
-  tar -xzf "$WORK/duckdb.tar.gz" -C "$WORK" duckdb
-  mv "$WORK/duckdb" "$DUCKDB"
-  rm "$WORK/duckdb.tar.gz"
-fi
+install_duckdb "$DATA/bin"
 
 # ---- the release ----
 if [[ -z ${OVERTURE_PLACES:-} ]]; then
   release="${OVERTURE_RELEASE:-$RELEASE}"
-  releases="$(curl -fsS "$BUCKET/?list-type=2&prefix=release/&delimiter=/" |
-    grep -o 'release/[0-9][0-9.-]*/' | cut -d/ -f2 | sort -V)" ||
+  releases="$(overture_releases)" ||
     { echo "Overture's bucket doesn't answer" >&2; exit 1; }
   if ! grep -qxF "$release" <<<"$releases"; then
     # (S3 keeps a release for about 60 days, two releases)
@@ -84,11 +66,13 @@ docker build -q -t "$IMAGE" "$ROOT/infra/datatools" >/dev/null
 run() {
   docker run --rm -u "$(id -u):$(id -g)" -v "$DATA:/data" -w /data/overture-build "$IMAGE" "$@"
 }
+source "$ROOT/scripts/data/filter-layer.sh"
+layers_input
 # (disused:*: a closed shop OSM still knows of isn't Overture's open one either; its name is
 # often disused:name or old_name by then. Factory sites and industrial land: a firm Overture
 # lists is often OSM's "Liebherr-Werk Ehingen" as man_made=works or a named landuse area. The
-# name tags: NAME_KEYS in overture-osm.ts.)
-run osmium tags-filter /data/valhalla/region.osm.pbf nwr/shop nwr/amenity nwr/office \
+# name tags: NAME_KEYS in overture-osm.ts. A new filter also goes into LAYER_FILTERS.)
+run osmium tags-filter "/data/$LAYERS_PBF" nwr/shop nwr/amenity nwr/office \
   nwr/healthcare nwr/craft nwr/tourism nwr/leisure nwr/club nwr/disused:shop \
   nwr/disused:amenity nwr/man_made=works nwr/industrial \
   nwr/landuse=industrial,commercial,retail -o pois.osm.pbf --overwrite
@@ -108,9 +92,7 @@ IFS=, read -r west south east north <<<"$TILES_BBOX"
 sql() { printf '%s\n' "$@"; }
 {
   if [[ $OVERTURE_PLACES == s3://* ]]; then
-    # (anonymous: the bucket is public)
-    sql ".output /dev/null" "INSTALL httpfs; LOAD httpfs;" \
-      "CREATE SECRET overture (TYPE s3, PROVIDER config, REGION 'us-west-2');" ".output"
+    sql "$OVERTURE_S3_SQL"
   fi
   sql "SET memory_limit = '${OVERTURE_MEMORY:-4GB}';" \
     "SET temp_directory = '$WORK/tmp';" \

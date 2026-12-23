@@ -104,7 +104,16 @@ class PlacesApiTest {
         val forecast = api.forecast(LngLat(6.9583, 50.9413))!!
         assertEquals("partly", forecast.hours.first().sky)
         assertEquals(3.4, forecast.days.single().maxC, 0.0)
-        assertEquals("50.9413", http.to("/api/places/v1/forecast").single().query.toMap()["lat"])
+        val query = http.to("/api/places/v1/forecast").single().query.toMap()
+        assertEquals("50.9413", query["lat"])
+        // the publishers the card credits; an older server names none: DWD
+        assertEquals("dwd,metno", query["sources"])
+        assertEquals("dwd", forecast.source)
+        // far from every station
+        http.on("/api/places/v1/forecast") {
+            ok("""{"source":"metno","issued":"2026-12-23T11:19:01.000Z","hours":[{"time":"2026-12-23T13:00:00.000Z","tempC":6.8,"sky":"cloudy"}],"days":[]}""")
+        }
+        assertEquals("metno", api.forecast(LngLat(-1.1069, 40.3441))!!.source)
         // an answer without hours is none
         http.on("/api/places/v1/forecast") { ok("""{"station":{"name":"X","distanceKm":1},"hours":[],"days":[]}""") }
         assertNull(api.forecast(LngLat(6.9583, 50.9413)))
@@ -163,6 +172,12 @@ class PlacesApiTest {
         assertEquals("Severe gusts", warnings[1].textIn("en")?.headline)
         assertEquals("Zware windstoten", warnings[1].textIn("nl")?.headline)
         assertEquals(null, warnings[1].textIn("fr"))
+        // MeteoAlarm's terms ask for the original: in English, else in the service's language
+        val swiss = warnings[1].copy(source = "meteoalarm", lang = "de", instruction = "Drinnen bleiben")
+        assertEquals("Severe gusts", swiss.textIn("fr")?.headline)
+        assertEquals("Drinnen bleiben", swiss.textIn("de")?.instruction)
+        assertEquals("Zware windstoten", swiss.copy(translations = emptyMap()).textIn("fr")?.headline)
+        assertTrue(http.to("/api/places/v1/warnings").single().param("sources")!!.split(",").contains("meteoalarm"))
         // no points, no question; no answer, no warnings
         http.requests.clear()
         assertEquals(emptyList<WeatherWarning>(), api.warnings(emptyList()))
@@ -205,11 +220,19 @@ class PlacesApiTest {
         assertNull(api.radarFrames())
         http.on("/api/places/v1/radar/frames") { HttpResponse(502, "") }
         assertNull(api.radarFrames())
-        // the image names the national products the credit line shows
-        assertEquals(
-            "https://example.org/api/places/v1/radar/202612111500/image?sources=meteoswiss,geosphere",
-            radarImageUrl("https://example.org", "202612111500"),
-        )
+        // a server with the rest of Europe says where that image is
+        assertNull(frames.around)
+        http.on("/api/places/v1/radar/frames") { ok("""{"frames":[{"id":"1"}],"now":"1","bounds":[1,2,3,4],"around":{"bounds":[0,1,4,5]}}""") }
+        assertEquals(listOf(0.0, 1.0, 4.0, 5.0), api.radarFrames()?.around?.bounds)
+        // the image names the products the credit line shows
+        val measured = RadarFrame("202612111500")
+        val radar = "https://example.org/api/places/v1/radar"
+        assertEquals("$radar/202612111500/image?sources=meteoswiss,geosphere,opera", radarImageUrl("https://example.org", measured))
+        assertEquals("$radar/202612111500/around?sources=opera", radarAroundUrl("https://example.org", measured))
+        // a forecast has another address than the measurement of the same time later
+        val forecast = measured.copy(forecast = true)
+        assertEquals("$radar/202612111500/image?forecast=1&sources=meteoswiss,geosphere,opera", radarImageUrl("https://example.org", forecast))
+        assertEquals("$radar/forecast/around?sources=opera", radarAroundUrl("https://example.org", forecast))
     }
 
     @Test

@@ -53,6 +53,22 @@ test("a connection shows its lines and stops, on the map only while the tab is o
   await waitFor(() => expect(drawn()).toEqual([false, false]));
 });
 
+test("dates separate the days when a connection leaves on another day than searched for", async () => {
+  const dates = (app: App) => app.$$(".route-date").map((el) => el.textContent);
+  // the recorded connections all leave on the day searched for: the time field has the date
+  const sameDay = await openPlan(undefined, `${KOELN_DUESSELDORF}&at=2026-11-20T17:45:00Z`);
+  expect(dates(sameDay)).toEqual([]);
+
+  const nextDay = await openPlan(
+    (plan) => Object.assign(plan.itineraries[2] ?? {}, { startTime: "2026-11-21T18:15:00Z" }),
+    `${KOELN_DUESSELDORF}&at=2026-11-21T18:20:00Z`,
+  );
+  expect(dates(nextDay)).toEqual(["Friday, November 20", "Saturday, November 21"]);
+  const above = (n: number) => nextDay.row(n).previousElementSibling?.textContent;
+  expect([above(0), above(1), above(2)]).toEqual([dates(nextDay)[0], undefined, dates(nextDay)[1]]);
+  expect(text(nextDay, ".route-summary")).toContain("Fri, Nov 20");
+});
+
 test("fewer transfers puts direct trains first without losing the earlier arrival", async () => {
   const { asked, $, row, rides, pressed } = await openPlan();
   expect(row(0).textContent).toContain("RB 48");

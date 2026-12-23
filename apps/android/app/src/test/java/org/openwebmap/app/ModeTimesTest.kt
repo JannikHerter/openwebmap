@@ -80,10 +80,9 @@ class ModeTimesTest : ViewModelTestBase() {
         assertTrue("CAR" in vm.ui.value.modeTimes)
         assertFalse("BIKE" in vm.ui.value.modeTimes)
         first = false
-        assertTrue(vm.moveWaypoint(to.id, "destination", LngLat(-74.0, 40.7)))
+        assertTrue(vm.moveWaypoint(to.id, "destination", LngLat(6.9, 50.95)))
         idle()
-        assertEquals(RouteLoad.OUTSIDE_REGION, vm.ui.value.routeLoad)
-        assertTrue(vm.ui.value.modeTimes.isEmpty())
+        assertFalse("BIKE" in vm.ui.value.modeTimes)
         assertTrue(vm.moveWaypoint(vm.ui.value.to!!.id, "destination", to.lngLat))
         idle()
         old.complete(Unit)

@@ -97,9 +97,10 @@ import org.openwebmap.app.core.api.ImageryNote
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
+import org.openwebmap.app.core.api.radarAroundUrl
 import org.openwebmap.app.core.api.radarImageUrl
 import org.openwebmap.app.core.geo.BBox
-import org.openwebmap.app.core.geo.COUNTRIES_BOUNDS
+import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.bboxOf
 import org.openwebmap.app.core.geo.bearingDeg
@@ -295,7 +296,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onReady(controller: MapController) {
                 val start = vm.prefs.value.camera
                 if (start != null) controller.jumpTo(LngLat(start.first, start.second), start.third)
-                else controller.fit(COUNTRIES_BOUNDS, 0, animate = false)
+                else controller.fit(servedRegion.value.bounds, 0, animate = false)
                 mapReady(controller)
             }
 
@@ -414,6 +415,11 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         val sketch by vm.sketch.collectAsStateWithLifecycle()
         val sharedList by vm.sharedList.collectAsStateWithLifecycle()
         val mapPrefs = if (picking) prefs.copy(baseLayer = BaseLayer.MAP, showTraffic = false, radar = false, layers = org.openwebmap.app.core.model.MapLayers()) else prefs
+        // what the server has data for: asked once the map has its style, so as not to load that twice
+        LaunchedEffect(controller, prefs.serverUrl, ui.offline) {
+            controller?.firstStyle?.await() ?: return@LaunchedEffect
+            if (!ui.offline) vm.refreshRegion()
+        }
         MapEffects(controller, ui, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list)
         val streetServer = prefs.serverUrl.takeIf { mapPrefs.layers.streetPhotos && !ui.offline && it.isNotEmpty() }
         val streetView = photoArea.takeIf { streetServer != null && !navigating && ui.liveView == null }
@@ -958,7 +964,8 @@ private fun MapEffects(
     val route by remember(nav) { derivedStateOf { nav.value?.route } }
     val destination by remember(nav) { derivedStateOf { nav.value?.destination } }
     val navigating = route != null
-    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap, prefs.layers) {
+    val region by servedRegion.collectAsStateWithLifecycle()
+    LaunchedEffect(c, dark, prefs.baseLayer, prefs.serverUrl, language, ui.offline, ui.offlineMap, prefs.layers, region) {
         val kind = when {
             // aerial photos come from the server: offline it is the map
             prefs.baseLayer == BaseLayer.SATELLITE && !ui.offline -> if (dark) MapStyleKind.SATELLITE_DARK else MapStyleKind.SATELLITE
@@ -1003,17 +1010,23 @@ private fun MapEffects(
     LaunchedEffect(c, air, prefs.layers.air, ui.offline) {
         c.setAirStations(if (prefs.layers.air && !ui.offline) air.stations.orEmpty() else null, air.atMs)
     }
-    // the rain radar's frame (web: RadarLayer.tsx: one image over the radar's area)
+    // the rain radar's frame (web: RadarLayer.tsx: an image over DWD's area, one around it)
     val radarFrame = radar.frame
     LaunchedEffect(c, radarFrame, radar.frames, prefs.serverUrl, prefs.radar) {
         val frames = radar.frames
         c.setRadar(
             if (!prefs.radar || radarFrame == null || frames == null) null
-            else RadarImage(
-                radarImageUrl(prefs.serverUrl, radarFrame.id),
-                BBox(frames.bounds[0], frames.bounds[1], frames.bounds[2], frames.bounds[3]),
-                frames.minZoom.toFloat(),
-            ),
+            else {
+                val minZoom = frames.minZoom.toFloat()
+                fun box(b: List<Double>) = BBox(b[0], b[1], b[2], b[3])
+                val around = frames.around?.bounds?.takeIf { it.size == 4 }
+                RadarImage(
+                    radarImageUrl(prefs.serverUrl, radarFrame),
+                    box(frames.bounds),
+                    minZoom,
+                    around?.let { RadarImage(radarAroundUrl(prefs.serverUrl, radarFrame), box(it), minZoom) },
+                )
+            },
         )
     }
     val liveName = stringResource(R.string.liveLocation)

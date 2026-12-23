@@ -38,7 +38,7 @@ const AREAS_KEY = "offline-areas";
 export const BASEMAP_URL = "/tiles/basemap.pmtiles";
 /** The road number shields' own tiles (style.ts `SHIELD_TILES_SOURCE`). */
 const SHIELDS_URL = "/tiles/shields.pmtiles";
-const BASEMAP_MAX_ZOOM = 15;
+export const BASEMAP_MAX_ZOOM = 15;
 /** How far out a saved area stays usable, and what one area may hold. */
 const ZOOM_OUT_LEVELS = 5;
 const ZOOM_IN_LEVELS = 3;

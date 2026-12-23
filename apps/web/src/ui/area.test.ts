@@ -171,28 +171,25 @@ describe("flowAt", () => {
   const flow = { segments: 40, moderate: 2, slow: 1, jam: 0, closed: 0 };
   const dutch = { flowAtCenter: { nl: flow } };
   it("keeps the measured flow in the Netherlands, not across the border", () => {
-    expect(flowAt(dutch, [5.12, 52.09])).toBe(flow); // Utrecht
+    expect(flowAt(dutch, "NL")).toBe(flow); // Utrecht
     // Aachen and Kleve with Dutch motorways in view: their own roads aren't measured
-    expect(flowAt(dutch, [6.0839, 50.7753]).segments).toBe(0);
-    expect(flowAt(dutch, [6.138, 51.788]).segments).toBe(0);
-    // the named place's country wins over the rough outline: Selfkant (DE) at the border
-    expect(flowAt(dutch, [5.12, 52.09], "DE").segments).toBe(0);
-    expect(flowAt(dutch, [6.0839, 50.7753], "NL")).toBe(flow);
+    expect(flowAt(dutch, "DE").segments).toBe(0);
+    expect(flowAt(dutch).segments).toBe(0);
   });
   it("counts what the place's own country measures: Hamburg, Flanders, Luxembourg", () => {
-    expect(flowAt({ flowAtCenter: { de: flow } }, [9.99, 53.55], "DE")).toBe(flow);
-    expect(flowAt({ flowAtCenter: { be: flow } }, [4.4, 51.22])).toBe(flow); // Antwerp
-    expect(flowAt({ flowAtCenter: { lu: flow } }, [6.13, 49.61], "LU")).toBe(flow);
+    expect(flowAt({ flowAtCenter: { de: flow } }, "DE")).toBe(flow);
+    expect(flowAt({ flowAtCenter: { be: flow } }, "BE")).toBe(flow); // Antwerp
+    expect(flowAt({ flowAtCenter: { lu: flow } }, "LU")).toBe(flow);
     // Maastricht with Flanders' roads next to its own: only its own
     const flemish = { segments: 300, moderate: 20, slow: 9, jam: 1, closed: 0 };
-    expect(flowAt({ flowAtCenter: { nl: flow, be: flemish } }, [5.69, 50.85], "NL")).toBe(flow);
+    expect(flowAt({ flowAtCenter: { nl: flow, be: flemish } }, "NL")).toBe(flow);
   });
   it("not where nothing is measured at the centre of the view", () => {
     // Munich; Liège with Flanders' motorways at the edge of the view
-    expect(flowAt({ flowAtCenter: {} }, [11.57, 48.14]).segments).toBe(0);
-    expect(flowAt({ flowAtCenter: {} }, [5.57, 50.64], "BE").segments).toBe(0);
+    expect(flowAt({ flowAtCenter: {} }, "DE").segments).toBe(0);
+    expect(flowAt({ flowAtCenter: {} }, "BE").segments).toBe(0);
     // a traffic service that doesn't send it yet
-    expect(flowAt({} as Parameters<typeof flowAt>[0], [5.12, 52.09]).segments).toBe(0);
+    expect(flowAt({} as Parameters<typeof flowAt>[0], "NL").segments).toBe(0);
   });
 });
 

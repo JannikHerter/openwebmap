@@ -16,6 +16,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.IconCompat
 import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
@@ -28,6 +30,7 @@ import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.ui.laneIcon
 import org.openwebmap.app.ui.maneuverIcon
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.math.max
 import kotlin.math.roundToLong
@@ -162,10 +165,10 @@ fun carStep(carContext: CarContext, maneuver: Maneuver, language: String, lanes:
     return step.build()
 }
 
-/** How far and how long to somewhere, with the time of arrival there by the car's clock. */
-fun travelEstimate(meters: Double, seconds: Double, units: DistanceUnits, tripText: String? = null, tripIcon: CarIcon? = null): TravelEstimate {
+/** How far and how long to somewhere, with the time of arrival: on the clock there (`at`), else on the car's. */
+fun travelEstimate(meters: Double, seconds: Double, units: DistanceUnits, tripText: String? = null, tripIcon: CarIcon? = null, at: LngLat? = null): TravelEstimate {
     val s = max(0.0, seconds).roundToLong()
-    val estimate = TravelEstimate.Builder(carDistance(meters, units), DateTimeWithZone.create(ZonedDateTime.now().plusSeconds(s)))
+    val estimate = TravelEstimate.Builder(carDistance(meters, units), DateTimeWithZone.create(ZonedDateTime.now(at?.let(::zoneAt) ?: ZoneId.systemDefault()).plusSeconds(s)))
         .setRemainingTimeSeconds(s)
     tripText?.let { estimate.setTripText(CarText.create(it)) }
     tripIcon?.let { estimate.setTripIcon(it) }
@@ -203,7 +206,7 @@ fun carTrip(carContext: CarContext, state: NavState, language: String, units: Di
         destination.address?.forCar()?.takeIf { it.isNotEmpty() }?.let { place.setAddress(it) }
         val estimate = when {
             state.arrived -> travelEstimate(0.0, 0.0, units)
-            else -> travelEstimate(progress?.remainingM ?: state.route.lengthM, state.remainingS, units)
+            else -> travelEstimate(progress?.remainingM ?: state.route.lengthM, state.remainingS, units, at = destination.lngLat)
         }
         trip.addDestination(place.build(), estimate)
     }

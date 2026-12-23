@@ -14,6 +14,7 @@ import {
   tn,
   tSpeech,
 } from "../lib/i18n.ts";
+import { isFollowing } from "../lib/languages.ts";
 import { readStored, useStored } from "../lib/storage.ts";
 import { type ThemeChoice, useTheme } from "../lib/theme.ts";
 import { MAX_QR_LENGTH, transferLink } from "../lib/transfer.ts";
@@ -234,10 +235,13 @@ const themes: Array<{ id: ThemeChoice; label: MessageKey }> = [
   { id: "dark", label: "themeDark" },
 ];
 
-/** The imprint and privacy pages in the UI language (apps/web/public; German is the original). */
+/**
+ * The imprint and privacy pages in the UI language (apps/web/public; German is the original), in
+ * English for the languages without a translation of them.
+ */
 function legalPage(page: "legal-notice" | "privacy"): string {
   if (language === "de") return page === "privacy" ? "/datenschutz" : "/impressum";
-  return language === "en" ? `/${page}` : `/${language}/${page}`;
+  return language === "en" || isFollowing(language) ? `/${page}` : `/${language}/${page}`;
 }
 
 export function SettingsPanel() {

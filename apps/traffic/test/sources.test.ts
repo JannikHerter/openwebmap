@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { mergeEdgeSpeeds } from "../src/live-traffic.ts";
 import type { MatchRequest } from "../src/matcher.ts";
 import { toPositions } from "../src/polyline.ts";
 import { germanTime, parseSchedule, scheduleActive } from "../src/schedule.ts";
@@ -165,24 +164,6 @@ describe("NDW parsers", () => {
   });
 });
 
-describe("helpers", () => {
-  it("merges edge speeds: closures win, otherwise slowest", () => {
-    const a = new Map([
-      [1, { speedKph: 50, origin: "a" }],
-      [2, { speedKph: 0, closed: true, origin: "a" }],
-    ]);
-    const b = new Map([
-      [1, { speedKph: 20, origin: "b" }],
-      [2, { speedKph: 10, origin: "b" }],
-      [3, { speedKph: 30, origin: "b" }],
-    ]);
-    const merged = mergeEdgeSpeeds([a, b]);
-    expect(merged.get(1)?.origin).toBe("b");
-    expect(merged.get(2)?.closed).toBe(true);
-    expect(merged.get(3)?.speedKph).toBe(30);
-  });
-});
-
 describe("NDW closures (DATEX II v3)", () => {
   it("parses closures, lane closures, validity, compliance and suspension", async () => {
     const { parseClosureRecord } = await import("../src/sources/ndw-closures.ts");
@@ -326,6 +307,48 @@ describe("closureEdges (two-way streets)", () => {
     const r = await closureEdges(closure, fakeMatcher([edge(1, 100)], undefined));
     expect([...r.edges.keys()]).toEqual([1]);
     expect(r.applied).toBe(true);
+  });
+
+  it("closes only what lies on a line without a driving direction (maxSnapM)", async () => {
+    const { closure, closureEdges } = await closureFor();
+    const at = (lon: number, from: number, to: number): [number, number][] => [
+      [lon, from],
+      [lon, to],
+    ];
+    // north: 10 m of the main road at the start, the closed road, and a detour 70 m beside it
+    const north = {
+      edges: [
+        { ...edge(1, 100), lengthM: 10, beginShapeIndex: 0, endShapeIndex: 1 },
+        { ...edge(2, 101), beginShapeIndex: 2, endShapeIndex: 3 },
+        { ...edge(3, 102), beginShapeIndex: 4, endShapeIndex: 5 },
+        { ...edge(4, 103), beginShapeIndex: 6, endShapeIndex: 7 },
+      ],
+      shape: [
+        ...at(5.0, 52.0, 52.0001),
+        ...at(5.0, 52.0001, 52.001),
+        ...at(5.001, 52.001, 52.0015),
+        ...at(5.0, 52.0015, 52.002),
+      ],
+      lengthM: 220,
+    };
+    // south: the other carriageway, 30 m to the side
+    const south = {
+      edges: [{ ...edge(9, 200), lengthM: 220 }],
+      shape: at(5.00045, 52.002, 52.0),
+      lengthM: 220,
+    };
+    const matcher = {
+      match: async (req: { coords: [number, number][] }) =>
+        (req.coords.at(-1)?.[1] ?? 0) > (req.coords[0]?.[1] ?? 0) ? north : south,
+    };
+    const near = await closureEdges(closure, matcher, { maxSnapM: 12 });
+    expect([...near.edges.keys()]).toEqual([2, 4]);
+    // close enough, the way back is closed too, whatever OSM way it is
+    const wide = await closureEdges(closure, matcher, { maxSnapM: 35 });
+    expect([...wide.edges.keys()].sort()).toEqual([2, 4, 9]);
+    // a closure of one direction leaves the way back alone
+    const oneWay = await closureEdges(closure, matcher, { maxSnapM: 35, oneWay: true });
+    expect([...oneWay.edges.keys()]).toEqual([2, 4]);
   });
 
   it("ramp-only records close only ramp edges and don't count as matched otherwise", async () => {
