@@ -932,7 +932,8 @@ gh workflow run serving-load-test.yml -f countries="de nl be lu at ch li" \
   generator, and another disk (the report has its speed). What the services hold in memory
   carries over; latencies say something only next to `before`'s.
 
-First results: [research/2026-12-europe-one-box.md](research/2026-12-europe-one-box.md).
+First results, and why the rates are what they are:
+[research/2026-12-europe-one-box.md](research/2026-12-europe-one-box.md).
 
 ### Performance budgets
 
