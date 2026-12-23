@@ -189,7 +189,8 @@ function UrlSync() {
   return null;
 }
 
-function SearchBar() {
+/** `opening`: the site has just been opened, on the home page. */
+function SearchBar({ opening }: { opening: boolean }) {
   const state = useAppState();
   const { view, place, anchor, areaFrom, searched } = state;
   const dispatch = useDispatch();
@@ -251,6 +252,15 @@ function SearchBar() {
         // Toggling a category changes the selection within the same history entry.
         choiceKey={`${pageKey(state)}:${state.categories.join(",")}`}
         initialQuery={initialQuery}
+        // Ready to type at once. Not on touch screens: that would open the keyboard. And not
+        // behind the dialog of a shared directions link: a browser wouldn't move the focus out
+        // of it anyway, but the tests' DOM does.
+        quietFocus={
+          opening &&
+          !initialQuery &&
+          !state.tripImport &&
+          window.matchMedia("(pointer: fine)").matches
+        }
         onFocusChange={(focused) => {
           if (!focused) return;
           void PlaceCard.preload();
@@ -477,6 +487,11 @@ function Panel({
   /** The directions body is scrolled: a line under the header shows where its content goes. */
   const [scrolled, setScrolled] = useState(false);
   const sheetSwipe = useSheetSwipe(expanded, setExpanded);
+  // The search bar also appears later, e.g. when directions close.
+  const opened = useRef(false);
+  useEffect(() => {
+    opened.current = true;
+  }, []);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-expand the sheet when the content changes
   useEffect(() => {
@@ -540,7 +555,7 @@ function Panel({
 
   return (
     <main className={`panel${view === "home" ? " home-panel" : ""}${expanded ? "" : " collapsed"}`}>
-      <SearchBar />
+      <SearchBar opening={!opened.current && view === "home"} />
       {view === "home" ? <MapFailure /> : null}
       <SearchChips />
       <button

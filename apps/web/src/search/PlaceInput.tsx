@@ -46,6 +46,11 @@ interface Props {
   suggestions?: Place[];
   allowMyLocation?: boolean;
   autoFocus?: boolean;
+  /**
+   * Focused when it first appears, ready to type, but nobody has asked for the suggestions yet:
+   * they open with the first key or click.
+   */
+  quietFocus?: boolean;
   leading?: ReactNode;
   trailing?: ReactNode;
   onFocusChange?: (focused: boolean) => void;
@@ -157,6 +162,7 @@ export function PlaceInput({
   suggestions = [],
   allowMyLocation,
   autoFocus,
+  quietFocus = false,
   leading,
   trailing,
   onFocusChange,
@@ -178,6 +184,8 @@ export function PlaceInput({
   const brandRef = useRef<BrandMatch | undefined>(undefined);
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
   const [focused, setFocused] = useState(false);
+  /** Still as `quietFocus` left it: the suggestions stay closed. */
+  const [quiet, setQuiet] = useState(quietFocus);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [active, setActive] = useState(-1);
   const [location, setLocation] = useState<"waiting" | "error">();
@@ -217,6 +225,17 @@ export function PlaceInput({
     setText(initialQuery);
     inputRef.current?.focus();
   }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when it first appears
+  useEffect(() => {
+    if (quietFocus) inputRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  function endQuiet() {
+    if (!quiet) return;
+    setQuiet(false);
+    onFocusChange?.(true);
+  }
 
   const wantsIntent = !!onCategory;
   const parsed = useMemo(() => parseQuery(text), [text]);
@@ -448,6 +467,7 @@ export function PlaceInput({
   const lastIndex = addMissing ? options.length : options.length - 1;
   const open =
     focused &&
+    !quiet &&
     (options.length > 0 || (!empty && status !== "idle") || (!empty && text !== value?.name));
 
   // a floating list follows its field: placed before it is painted, again when the panel
@@ -573,8 +593,10 @@ export function PlaceInput({
           value={text}
           // biome-ignore lint/a11y/noAutofocus: focusing the search field is the expected behaviour
           autoFocus={autoFocus}
+          onClick={endQuiet}
           onChange={(e) => {
             choice.current++;
+            endQuiet();
             // Handle a pasted link before the typeahead can send it to the geocoder.
             if (/https?:\/\//i.test(e.target.value)) {
               const own = ownLink(e.target.value, "", window.location.origin);
@@ -623,13 +645,15 @@ export function PlaceInput({
             // A quick GPS denial or the next waypoint can bring focus back before blur ran.
             clearTimeout(blurTimer.current);
             setFocused(true);
-            onFocusChange?.(true);
+            if (!quiet) onFocusChange?.(true);
             e.target.select();
           }}
           onBlur={() => {
             // delay so clicks on results register
             blurTimer.current = setTimeout(() => {
               setFocused(false);
+              // (switching to another tab or window leaves it the page's focused element)
+              if (document.activeElement !== inputRef.current) setQuiet(false);
               onFocusChange?.(false);
               setText(valueRef.current?.name ?? "");
             }, 150);
@@ -637,6 +661,12 @@ export function PlaceInput({
           onKeyDown={(e) => {
             // These keys belong to the input method while choosing a character.
             if (e.nativeEvent.isComposing) return;
+            if (quiet && ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) {
+              // Open the suggestions first: Enter mustn't choose one nobody has seen.
+              e.preventDefault();
+              endQuiet();
+              return;
+            }
             if (e.key === "ArrowDown") {
               e.preventDefault();
               picked.current = true;
