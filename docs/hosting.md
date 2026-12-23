@@ -38,7 +38,9 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
   graph swap; on an existing graph run the script once and restart Valhalla). With 3 GB for
   Valhalla that made it ~26 % faster; with RAM to spare it costs ~5 % throughput under
   parallel load (`VALHALLA_CLEAR_RESERVED_MEMORY=0` turns it off).
-  `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
+  It also limits what map matching keeps in memory (`meili.grid.cache_size`): with the default it
+  grows with the area matched, and the traffic service matches places everywhere after each new
+  graph. `mjolnir.max_cache_size` doesn't matter (the tiles are read from the mmap'd tar).
 - **Search:** ~0.1 GB process, its limit is index cache (`architecture.md`).
 - **Public transport:** MOTIS ~0.4 GB heap with realtime plus the timetable in the page
   cache: 2 GB is fine with the Swiss timetable, 1.5 GB works a little slower (departures;
