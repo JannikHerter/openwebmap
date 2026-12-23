@@ -52,7 +52,7 @@ index c2207b3..1de831a 100644
  
  using UniqueSymbolDrawableData = std::unique_ptr<SymbolDrawableData>;
 diff --git a/src/mln/renderer/buckets/symbol_bucket.cpp b/src/mln/renderer/buckets/symbol_bucket.cpp
-index 0fc057e..a67b64a 100644
+index 4746d7c..f193044 100644
 --- a/src/mln/renderer/buckets/symbol_bucket.cpp
 +++ b/src/mln/renderer/buckets/symbol_bucket.cpp
 @@ -192,6 +192,49 @@ void addPlacedSymbol(SymbolBucket::TriangleIndexVector& triangles, const PlacedS
@@ -106,7 +106,7 @@ index 0fc057e..a67b64a 100644
      if (!sortFeaturesByY) {
          return;
 diff --git a/src/mln/renderer/buckets/symbol_bucket.hpp b/src/mln/renderer/buckets/symbol_bucket.hpp
-index fc2ccc8..31e04f3 100644
+index f35afe5..8703c09 100644
 --- a/src/mln/renderer/buckets/symbol_bucket.hpp
 +++ b/src/mln/renderer/buckets/symbol_bucket.hpp
 @@ -11,6 +11,7 @@
@@ -333,10 +333,10 @@ index e710ea3..b8019bb 100644
  
              const auto& shaderImpl = static_cast<const mln::vulkan::ShaderProgram&>(*shader);
 diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
-index 6f462ec..36103fd 100644
+index 6a1f857..ffb2974 100644
 --- a/test/CMakeLists.txt
 +++ b/test/CMakeLists.txt
-@@ -29,6 +29,7 @@ add_library(
+@@ -30,6 +30,7 @@ add_library(
      ${PROJECT_SOURCE_DIR}/test/renderer/renderable.test.cpp
      ${PROJECT_SOURCE_DIR}/test/renderer/shader_registry.test.cpp
      ${PROJECT_SOURCE_DIR}/test/renderer/source_state.test.cpp
@@ -345,10 +345,10 @@ index 6f462ec..36103fd 100644
      ${PROJECT_SOURCE_DIR}/test/sprite/sprite_loader.test.cpp
      ${PROJECT_SOURCE_DIR}/test/sprite/sprite_parser.test.cpp
 diff --git a/test/map/map.test.cpp b/test/map/map.test.cpp
-index 0d6b67a..e2c02bf 100644
+index 6308197..0934862 100644
 --- a/test/map/map.test.cpp
 +++ b/test/map/map.test.cpp
-@@ -2562,8 +2562,13 @@ TEST(Map, SymbolSortKeyMoreSymbolsThanFitASegment) {
+@@ -2563,8 +2563,13 @@ TEST(Map, SymbolSortKeyMoreSymbolsThanFitASegment) {
          const auto lower = small.render();
          small.layer->setFilter(style::Filter(gt(number(get("rank")), literal(0.5))));
          const auto upper = small.render();
@@ -364,8 +364,8 @@ index 0d6b67a..e2c02bf 100644
          ASSERT_EQ(part.image.size, lower.image.size);
          std::size_t missing = 0;
          std::size_t drawn = 0;
-@@ -2579,6 +2584,45 @@ TEST(Map, SymbolSortKeyMoreSymbolsThanFitASegment) {
-     }
+@@ -2725,6 +2730,45 @@ TEST(Map, InvisibleFillsAppearWithTransition) {
+     EXPECT_EQ(last, std::make_pair(0, 0));
  }
  
 +TEST(Map, SymbolsHiddenAndShownAgain) {
