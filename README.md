@@ -55,8 +55,9 @@ An open-source, web-first alternative to Google Maps, built on OpenStreetMap, wi
 - **Private by design**: no account; saved places and history stay in your browser (move
   them to another device with a QR code). All map data, photos and feeds come through our
   own servers, so your browser talks to no one else.
-- **Languages**: English, German, Dutch, French, Turkish and Arabic (right-to-left); the
-  Android app in the first four.
+- **Languages**: English, German, Dutch, French, Turkish, Arabic (right-to-left), Spanish,
+  Italian, Polish, Portuguese, Czech, Danish and Swedish; the Android app has all but Turkish
+  and Arabic.
 
 Current coverage: 🇩🇪 Germany, 🇳🇱 the Netherlands, 🇧🇪 Belgium, 🇱🇺 Luxembourg, 🇦🇹 Austria,
 🇨🇭 Switzerland and 🇱🇮 Liechtenstein (map, search, and routing by car, bike and on foot

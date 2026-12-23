@@ -259,7 +259,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   overlap tile reads, 16 more can wait, and requests for the same image share one drawing.
   The worker exits after a minute idle. The service keeps the last 64 images keyed by the
   basemap file and the view. People and search engines get the app as before.
-- **Languages**: English, German, Dutch, French, Turkish and Arabic (`src/lib/i18n.ts`, one
+- **Languages**: English, German, Dutch, French, Turkish and Arabic, and seven that may miss a
+  text ([i18n.md](i18n.md#languages-that-may-miss-texts)) (`src/lib/i18n.ts`, one
   JSON file per language in `src/lib/locales/`, loaded
   at startup; right-to-left layout for Arabic). Map labels, search, Valhalla's instructions
   and the voice follow the UI language where they have it ([i18n.md](i18n.md)).
