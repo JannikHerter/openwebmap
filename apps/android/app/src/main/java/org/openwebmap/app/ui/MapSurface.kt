@@ -1,10 +1,8 @@
 package org.openwebmap.app.ui
 
 import android.graphics.PointF
-import android.hardware.display.DisplayManager
 import kotlin.math.abs
 import kotlin.math.hypot
-import kotlin.math.roundToInt
 import org.openwebmap.app.map.WaypointHit
 import android.view.ViewConfiguration
 import android.view.MotionEvent
@@ -61,32 +59,9 @@ private class WaypointDrag {
 }
 
 /**
- * How many frames a second the map may draw while it follows a drive by itself: every second refresh of
- * a screen with 120 Hz or so. That halves the work on a long drive, and 60 even frames still look
- * smooth. A finger on the map gets every frame, and a slower screen keeps its own rate (no limit: null).
- */
-internal fun followingFrameLimit(refreshRate: Float, following: Boolean, touched: Boolean): Int? =
-    if (following && !touched && refreshRate >= 110f) (refreshRate / 2).roundToInt() else null
-
-/** Keeps the map view at [followingFrameLimit]. */
-private class FrameLimit {
-    var following = false
-    var touched = false
-    private var limit: Int? = null
-
-    fun apply(view: MapView) {
-        val display = view.renderView.display ?: return
-        val next = followingFrameLimit(display.refreshRate, following, touched)
-        if (next == limit) return
-        limit = next
-        view.setMaximumFps(next ?: Int.MAX_VALUE)
-    }
-}
-
-/**
  * The MapLibre map as a composable. The view follows the activity's lifecycle (its renderer
  * stops while the app is in the background) and is destroyed with the composition.
- * [followingDrive]: the camera follows a trip by itself, see [followingFrameLimit].
+ * [followingDrive]: the camera follows a trip by itself, a [FrameLimit] can apply.
  */
 @SuppressLint("ClickableViewAccessibility") // moving a pin is a shortcut: the directions panel edits the same stops
 @Composable
@@ -99,7 +74,7 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
     // the controller once the map is there: its POIs name landmarks at turns while it is
     val shown = remember { arrayOfNulls<MapController>(1) }
     val drag = remember { WaypointDrag() }
-    val frames = remember { FrameLimit() }
+    val limit = remember { arrayOfNulls<FrameLimit>(1) }
     val mapView = remember {
         startMapLibre(context, container.mapHttp)
         MapView(context).apply {
@@ -150,10 +125,9 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
                 val landed = PointF()
                 setOnTouchListener { _, e ->
                     when (e.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> frames.touched = true
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> frames.touched = false
+                        MotionEvent.ACTION_DOWN -> limit[0]?.touched = true
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> limit[0]?.touched = false
                     }
-                    frames.apply(this)
                     if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                         scale.spanSinceStartThreshold = initialSpan
                         tap.isEnabled = true
@@ -203,22 +177,18 @@ fun MapSurface(events: MapEvents, modifier: Modifier = Modifier, followingDrive:
             }
         }
     }
-    LaunchedEffect(mapView, followingDrive) {
-        frames.following = followingDrive
-        // (the map's own view: that is the one MapLibre asks for the screen)
-        mapView.renderView.doOnAttach { frames.apply(mapView) }
-    }
-    // the screen can change its rate in the middle of a drive (battery saver, a phone that adapts it)
     DisposableEffect(mapView) {
-        val displays = context.getSystemService(DisplayManager::class.java)
-        val listener = object : DisplayManager.DisplayListener {
-            override fun onDisplayAdded(displayId: Int) = Unit
-            override fun onDisplayRemoved(displayId: Int) = Unit
-            override fun onDisplayChanged(displayId: Int) = frames.apply(mapView)
+        val frames = FrameLimit(mapView)
+        limit[0] = frames
+        var stop: () -> Unit = {}
+        // (the map's own view: that is the one MapLibre asks for the screen)
+        mapView.renderView.doOnAttach { stop = frames.listen(context) }
+        onDispose {
+            stop()
+            limit[0] = null
         }
-        displays.registerDisplayListener(listener, null)
-        onDispose { displays.unregisterDisplayListener(listener) }
     }
+    LaunchedEffect(mapView, followingDrive) { limit[0]?.following = followingDrive }
     DisposableEffect(lifecycle, mapView) {
         var started = false
         var resumed = false
