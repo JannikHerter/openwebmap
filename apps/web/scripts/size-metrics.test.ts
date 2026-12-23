@@ -24,7 +24,8 @@ const page = `<!doctype html><html><head>
 <script type="module" crossorigin src="/assets/main-A.js"></script>
 <link rel="modulepreload" crossorigin href="/assets/react-B.js">
 <link rel="stylesheet" crossorigin href="/assets/main-C.css">
-<link rel="modulepreload" href="/assets/maplibre-D.js" crossorigin fetchpriority="low">
+<link rel="owm-modulepreload" href="/assets/maplibre-D.js" crossorigin fetchpriority="low">
+<link rel="owm-modulepreload" href="/assets/maplibre-worker-G.js" crossorigin fetchpriority="low">
 </head><body>
 <script type="application/json" id="owm-app-files">["/assets/main-A.js","/assets/main-C.css","/assets/Lazy-F.js","/map-sprites/1/light.png"]</script>
 </body></html>`;
@@ -37,6 +38,7 @@ it("counts what a page loads: its scripts, preloads, stylesheets and their stati
     "assets/main-C.css": "body{}",
     // a chunk the page doesn't name: followed from MapLibre's static import
     "assets/maplibre-D.js": `import{x}from"./shared-E.js";`,
+    "assets/maplibre-worker-G.js": "",
     "assets/shared-E.js": "export const x=1;",
     "assets/polyfill-P.js": "",
     "assets/Lazy-F.js": "export default 1;",
@@ -45,6 +47,7 @@ it("counts what a page loads: its scripts, preloads, stylesheets and their stati
     "assets/main-A.js",
     "assets/main-C.css",
     "assets/maplibre-D.js",
+    "assets/maplibre-worker-G.js",
     "assets/polyfill-P.js",
     "assets/react-B.js",
     "assets/shared-E.js",
@@ -61,7 +64,7 @@ it("takes the Brotli copy's size where the build wrote one", () => {
   const big = `export const s="${"a".repeat(5000)}";`;
   const dir = dist({
     "index.html": page
-      .replace(/<link rel="(modulepreload|stylesheet)".*\n/g, "")
+      .replace(/<link rel="((owm-)?modulepreload|stylesheet)".*\n/g, "")
       .replace(/\["[^\]]*\]/, '["/assets/main-A.js","/assets/small-S.js"]'),
     "embed.html": `<script type="module" src="/assets/small-S.js"></script>`,
     "assets/main-A.js": big,

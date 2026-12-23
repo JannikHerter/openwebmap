@@ -757,9 +757,13 @@ Slowdowns built into a copy of the app on purpose, compared 1,000 times each
   `reload`.
 - which request goes first. The simulated network shares the bandwidth equally between the
   answers under way, without priorities, so a change to what is loaded first can come out bigger
-  or smaller than on a real line. Example: any inline script with content at the end of `<head>`,
-  even `0`, makes Chrome hold back the low-priority preloads of MapLibre. `speed` says the search
-  box is there 184 ms earlier, a real clock said 17 ms. Check such a result with `bench`.
+  or smaller than on a real line. Example: the app starts MapLibre's download itself, behind its
+  own files, instead of the page (`parallelDownloads` in `apps/web/vite.config.ts`). `speed` says
+  the search box is there 181 ms earlier. On a line really limited to 10 Mbit/s with 150 ms
+  round trip (`tc netem`, production's Caddy over HTTP/2, no packet loss) it was about 190 ms, at
+  1.6 Mbit/s and in German about 0.9 s.
+- the download of a language: `speed` and `bench` open the app in English, the only one that
+  needs no file of its own.
 
 The ms are those of the simulated device. They are for comparing builds, not for quoting as what
 users see.
