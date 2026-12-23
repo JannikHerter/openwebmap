@@ -51,7 +51,8 @@ answers); their slowest queries got faster (p99 105 → 27 ms and 113 → 32 ms)
 
 Czechia, Slovakia, Denmark and Hungary (2,287 queries) went from 71.7 to 97.2 %, with 585 won and one lost, whose answer now is
 another entry of that house number in OSM, 15 m away. Addresses with one of a house's two numbers ("Nachajky 28, Krivany") went from 0 to 99 %. This run also
-showed that "ul. Kutina 21/9" answered house 10/21 next door; that is fixed (the table is from before the fix).
+showed a mistake that is still open: "ul. Kutina 21/9" answers house 10/21 next door, because without its "ul." the query is only
+searched as number 21, flat 9 ("Kutina 21/9" is right).
 
 **Not measured yet:** BA BY EE ES FI GE GI IT LT LV MD NO RO RS RU SE SM TR UA VA XK. They have their row in the table, but
 nobody has compared their real addresses before and after.
