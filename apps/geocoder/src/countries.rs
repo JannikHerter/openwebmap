@@ -18,6 +18,7 @@
 //! - `two_numbers`: houses have two numbers, "1234/12" (Czech conscription and street number),
 //!   and either is used alone.
 //! - `blocks`: words that are part of a house number ("бл. 62").
+//! - `flats`: patterns, as for postcodes, of a flat's own number (Norway's "H0201": 2nd floor, 1st door).
 //!
 //! Only the rows of the countries in the index apply, so a country's rules can't change another
 //! region's answers.
@@ -53,6 +54,8 @@ struct Country {
     two_numbers: bool,
     #[serde(default)]
     blocks: Vec<String>,
+    #[serde(default)]
+    flats: Vec<String>,
 }
 
 fn table() -> &'static BTreeMap<String, Country> {
@@ -176,6 +179,7 @@ pub struct Rules {
     same: HashMap<String, Vec<String>>,
     glued: HashSet<String>,
     blocks: HashSet<String>,
+    flats: Vec<String>,
     /// `country_words`
     countries: BTreeMap<String, String>,
 }
@@ -206,6 +210,7 @@ impl Rules {
             let fold = |w: &String| text::fold(w);
             r.glued.extend(c.glued.iter().map(fold));
             r.blocks.extend(c.blocks.iter().map(fold));
+            r.flats.extend(c.flats.iter().cloned());
             let omit: Vec<String> = c.omit.iter().map(fold).collect();
             r.omit.extend(omit.iter().cloned());
             for group in c.kinds.iter().chain(&c.same) {
@@ -367,7 +372,10 @@ impl Rules {
             let number_next = next.is_some_and(digit) && !in_pc(i + 1);
             if in_pc(i) {
                 // (never a flat's number)
-            } else if (x == "sn" && !q.words.iter().any(|y| y == "sn")) || x == "snc" {
+            } else if (x == "sn" && !q.words.iter().any(|y| y == "sn"))
+                || x == "snc"
+                || (i > 0 && self.flats.iter().any(|p| Pattern::part_matches(p, x)))
+            {
                 keep[i] = false;
             } else if UNIT_WORDS.contains(&x) && number_next {
                 keep[i] = false;
@@ -576,6 +584,7 @@ mod tests {
         assert_eq!(rewritten("Calle Mayor 1, 3º B, 28013 Madrid")[0], "calle mayor 1 28013 madrid");
         assert_eq!(rewritten("Rua 17 de Setembro 2, 1º Esq., Amadora")[0], "rua 17 de setembro 2 amadora");
         assert_eq!(rewritten("Calle Mayor s/n, Madrid")[0], "calle mayor madrid");
+        assert_eq!(rewritten("Storgata 12, H0201, 2406 Elverum")[0], "storgata 12 2406 elverum");
         assert_eq!(rewritten("Flat 3, 12 High Street, London")[0], "12 high street london");
         assert_eq!(rewritten("Hlavná č. 12")[0], "hlavna 12");
         assert_eq!(rewritten("P.za Roma 3")[0], "pza roma 3");

@@ -2753,7 +2753,7 @@ mod address_vectors {
             &[
                 "Flat 3, 10 Downing Street, London SW1A 2AA", "10 Downing St SW1A2AA", "1 Grafton Street, Dublin, D02 X285",
                 "Vesterbro Gade 12, 2. tv, 1620 København", "Sveavägen 44, 114 55 Stockholm", "Laugavegur 1, 101 Reykjavík",
-                "Laugavegur 101", "Gl. Kongevej 5", "Storgata 12, Bø",
+                "Laugavegur 101", "Gl. Kongevej 5", "Storgata 12, Bø", "Storgata 12, H0201, 2406 Elverum",
             ],
         ),
         (

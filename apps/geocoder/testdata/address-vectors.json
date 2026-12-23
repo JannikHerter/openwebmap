@@ -2637,6 +2637,59 @@
     "seps": "  ,"
   },
   {
+    "countries": "gb ie dk se no fi is fo",
+    "in": "Storgata 12, H0201, 2406 Elverum",
+    "postcodes": [
+      "2406"
+    ],
+    "readings": [
+      [
+        1,
+        "12",
+        [
+          "storgata",
+          "h0201",
+          "2406",
+          "elverum"
+        ]
+      ],
+      [
+        1,
+        "12",
+        [
+          "storgata",
+          "h0201",
+          "elverum"
+        ]
+      ],
+      [
+        3,
+        "2406",
+        [
+          "storgata",
+          "12",
+          "h0201",
+          "elverum"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": null,
+        "same": {},
+        "seps": "  , ",
+        "whole": null,
+        "words": [
+          "storgata",
+          "12",
+          "2406",
+          "elverum"
+        ]
+      }
+    ],
+    "seps": "  ,, "
+  },
+  {
     "countries": "es pt it fr ad mt ee lv lt ua",
     "in": "C/ Mayor 1, 3º B, 28013 Madrid",
     "postcodes": [

@@ -496,7 +496,7 @@ country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no 
 abbreviations ("bd" = "boulevard"), the words for each kind of street in the country's
 languages (`kinds`: "Avenida" finds Barcelona's "Avinguda"), generic street words OSM leaves out ("ulica Długa" is
 "Długa"), street words written in one with the name ("Vesterbrogade"), houses with two numbers
-("1234/12", either is used alone), blocks ("бл. 62") and the order of the parts. Only the rows of
+("1234/12", either is used alone), blocks ("бл. 62"), flats' own numbers (Norway's "H0201") and the order of the parts. Only the rows of
 the countries in the index apply, so adding a country can't change what "110 00" means in a
 region without Czechia. The query is searched as typed first. Only when nothing matched well, or
 no house was found for a house number, is it searched in other words (`Rules::rewrites`): in Latin letters, without the

@@ -21,6 +21,7 @@ data class CountryRules(
     val glued: List<String> = emptyList(),
     val two_numbers: Boolean = false,
     val blocks: List<String> = emptyList(),
+    val flats: List<String> = emptyList(),
     val languages: List<String> = emptyList(),
 )
 
@@ -87,7 +88,7 @@ private data class PostcodePattern(val parts: List<String>, val sep: Char) {
             return PostcodePattern(p.split(sep), sep)
         }
 
-        private fun partMatches(pattern: String, word: String): Boolean = pattern.length == word.length &&
+        fun partMatches(pattern: String, word: String): Boolean = pattern.length == word.length &&
             pattern.indices.all { i ->
                 val c = word[i]
                 when (pattern[i]) {
@@ -138,6 +139,7 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
     private val same = HashMap<String, ArrayList<String>>()
     private val glued = HashSet<String>()
     private val blocks = HashSet<String>()
+    private val flats = countries.values.flatMap { it.flats }
     private val twoNumbers = countries.filterValues { it.two_numbers }.keys
 
     init {
@@ -272,7 +274,7 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
             val numberNext = next != null && digit(next) && !inPc(i + 1)
             if (inPc(i)) {
                 // (never a flat's number)
-            } else if ((x == "sn" && "sn" !in q.words) || x == "snc") {
+            } else if ((x == "sn" && "sn" !in q.words) || x == "snc" || (i > 0 && flats.any { PostcodePattern.partMatches(it, x) })) {
                 keep[i] = false
             } else if (x in UNIT_WORDS && numberNext) {
                 keep[i] = false

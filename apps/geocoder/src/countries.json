@@ -292,7 +292,8 @@
     "postcodes": ["9999"],
     "languages": ["nn", "se"],
     "same": ["gate gata", "vei veg", "veien vegen"],
-    "glued": ["gate", "gata", "vei", "veien", "veg", "vegen", "alle", "plass", "svingen"]
+    "glued": ["gate", "gata", "vei", "veien", "veg", "vegen", "alle", "plass", "svingen"],
+    "flats": ["h9999", "u9999", "k9999", "l9999"]
   },
   "pl": {
     "postcodes": ["99-999"],
