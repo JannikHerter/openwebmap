@@ -196,7 +196,9 @@ moved to other places and to other tiles' edges.
 `traffic.tar` was the same byte for byte after every write (151,085 slots with a speed, 333,448
 at 3×; only the tile headers' times differ) and so were the answers of eight `/v1` requests.
 Longer than 100 ms at a time remain: parsing Hamburg's 22 MB JSON and building answers
-for a view of a whole country (kept after the first request).
+for a view of a whole country (kept after the first request). `verify-shortcuts.ts` on the
+whole graph with the index on typed arrays: 835,036 shortcuts, the same ones over each of the
+10.4 M edges of levels 0 and 1.
 
 A thread has a heap and malloc arenas of its own: at first the process held 70 MB more. Two
 arenas for the whole process, a small young generation, and giving back the pages of the graph
