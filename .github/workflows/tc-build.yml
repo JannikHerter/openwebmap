@@ -51,7 +51,7 @@ jobs:
           # what an earlier trial downloaded today: no publisher is asked for a file twice
           gh release download trial-transit-countries -p trial-feeds.tar -O - | tar -x || echo "none kept yet"
           scripts/ci/runner-swap.sh
-          ls -la data/transit/feeds | head -20
+          ls -la data/transit/feeds | sed -n 1,20p
       - name: The new countries' feeds
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
