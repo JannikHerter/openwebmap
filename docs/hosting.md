@@ -70,13 +70,13 @@ serving. 8 GB works with slower routing ([Smaller boxes](#smaller-boxes)).
     Much tighter and the polls get expensive (traffic: 384 MB doubled the CPU of a poll,
     256 MB made it ~8×); too small and V8 stops the process (traffic then resets its live
     traffic until the next polls).
-    Places' cap doesn't follow the rule: it is set by its snapshot and its container limit
+    Places' cap doesn't follow the rule: most of its data is outside the heap
     ([Places memory](#places-memory)).
   - The live heap of traffic is in `/v1/sources` (`memory.heap.used_heap_size`, after a poll;
     `heap_size_limit` is the cap). It grows with the number of matched locations and flow
-    segments: raise the cap when adding countries or another NDW-sized source. For places
-    it grows with the charging feeds (~75 MB for NL, LU and the German register, ~110 MB more
-    for German live charging; the 8 GB file turns that off, `PLACES_CHARGING_OCPDB=0`).
+    segments: raise the cap when adding countries or another NDW-sized source. Places
+    keeps the charging feeds outside the heap: ~55 MB for all of them, the live states of
+    Germany's 147,000 charge points included.
   - A container memory limit should leave room above the cap: traffic ~1090 MB, places ~770 MB.
     Before the flow sources openwebmap.org's traffic container already reached its old 832 MB
     limit (3,491 reclaims at the limit in four days, no OOM; research/2026-12-server-limits.md).
@@ -476,29 +476,39 @@ at a time now, which also shortened the longest pause of the event loop from 3.1
 1.8–4.7 s. `compose.8gb.yml` turns it off, like the Swiss and Austrian layers
 (`PLACES_RADAR_OPERA=0`).
 
-The lower cap needs less live data at the peaks, or V8 stops the process: the NDW file is
-parsed while it downloads and keeps the objects of unchanged locations, the unchanged German
-register isn't parsed again after a restart (its ETag is on disk), and the parsed OCPDB sites
-have no spare array slots.
+Since 2026-12-23 the charging data, until then ~185 of the ~230 MB of live heap, is packed
+outside the heap (`apps/places/src/charging/packed.ts`):
 
-Measured with production's feed files in a container with 768 MB and no swap, clock 15 times
-faster, two snapshots in 31 minutes, and visitors who load the whole radar animation every
-15 s, ten map views of chargers and car parks a second and a link preview a second. Peak of
-anonymous memory after the first minute:
+- each location is its JSON text, with the phrases all texts share shortened to a byte, plus
+  its position and power in typed arrays. A map view filters by the arrays and joins the texts
+  of its at most 500 locations; nothing is parsed;
+- the German charge points' states are a table (`ocpdb-sites.ts`): a poll changes a number,
+  and a site's free counts are written into its text when somebody asks for it;
+- the files are parsed as they arrive, straight into that form. The German register's rows
+  wait as text until its end. The Dutch, Luxembourg and German register files are downloaded
+  one after the other; the German live states, Switzerland and Eco-Movement keep timers of
+  their own;
+- `--max-semi-space-size=16`: V8 let new objects take ~130 MB before it looked for garbage.
 
-| | Cap | Peak | |
+Measured in a container with 768 MB, 2 CPUs and the feeds of 2026-12-23. "Three times" is every
+feed three times, the copies moved to other places: 677,000 locations, 442,000 charge points
+with a state.
+
+| Charging alone | Feeds | Kept (heap + buffers) | Peak RSS while every feed is refreshed |
 |---|---|---|---|
-| Before | 512 | 733 MB | killed after 4 min |
-| Code changes and cap only | 432 | 724 MB | killed after 2 min |
-| malloc setting and cap only | 432 | 688 MB | |
-| | 400 | 687 MB | V8 out of heap in the second snapshot |
-| All three | 400 | 641 MB | |
-| | **432** | **667 MB** | |
+| objects | today's | 205 MB | 547 MB |
+| **packed** | today's | **55 MB** | **279 MB** |
+| objects | three times | 620 MB | out of heap at the cap of 432 MB |
+| **packed** | three times | **169 MB** | **435 MB** |
 
-The cap has a lower bound too: without visitors the service ran out of heap at 320 MB and not
-at 352. When the charging data grows (it is ~210 MB of live heap, twice the OCPDB's share
-during a snapshot), raise `PLACES_HEAP_MB` and `PLACES_MEMORY` together, the limit ~310 MB
-above the cap.
+The answers are the same bytes (map views, chargers along a route, twelve recorded polls and a
+snapshot in between), and cost a quarter less CPU (0.58 instead of 0.80 ms a map view). The
+whole service, started with production's caches, held 42 MB of heap and 45 MB of buffers
+after 75 s instead of 228 MB of heap.
+
+In the service come on top: ~45 MB of other live heap, more than half of it the copy of the
+region's reviews (24 MB), and the radar images while someone watches them (up to ~110 MB). So
+the limit of 768 MB has room for about three times today's charging data.
 
 To see it on the box: `docker stats`, and `docker inspect -f '{{.RestartCount}}'` of the
 places container. A kill is in the host's `journalctl -k | grep -i oom`.

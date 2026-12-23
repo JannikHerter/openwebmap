@@ -44,14 +44,15 @@ services:
     mem_limit: "${PLACES_MEMORY:-448m}"
     memswap_limit: "${PLACES_MEMORY:-448m}"
     environment:
-      # German live charging (OCPDB) needs ~300 MB of heap more than fits here: off
+      # German live charging (OCPDB) didn't fit here while it was kept as objects. It may now
+      # (docs/hosting.md#places-memory), but nobody has measured it at this limit: off
       PLACES_CHARGING_OCPDB: "${PLACES_CHARGING_OCPDB:-0}"
       # Swiss and Austrian rain in the radar frames: up to ~110 MB more RSS while someone
       # watches the radar (docs/data-sources/weather.md), too close to this limit: off
       PLACES_RADAR_FOREIGN: "${PLACES_RADAR_FOREIGN:-0}"
       # the rest of Europe's rain (EUMETNET OPERA): off for the same reason
       PLACES_RADAR_OPERA: "${PLACES_RADAR_OPERA:-0}"
-      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-384}"
+      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-384} --max-semi-space-size=16"
   # Caddy ~22 MB, its page cache and its sockets: 0.5-4 MB per offline region download in
   # progress (docs/hosting.md#a-16-gb-box)
   gateway:

@@ -101,6 +101,9 @@ function remoteOf(c: { env?: unknown }): string | undefined {
     ?.socket?.remoteAddress;
 }
 
+/** For answers that are JSON text already. */
+const JSON_TYPE = { "content-type": "application/json" };
+
 /** A 1 × 1 transparent PNG. */
 const EMPTY_PNG = Uint8Array.from(
   atob(
@@ -484,9 +487,8 @@ export function createApp(
       x !== undefined && y !== undefined && x >= W && x <= E && y >= S && y <= N
         ? ([x, y] as const)
         : undefined;
-    return c.json(
-      deps.charging.inBbox(W, S, E, N, 500, minKw, chargingSources(c.req.query("sources")), near),
-    );
+    const sources = chargingSources(c.req.query("sources"));
+    return c.body(deps.charging.inBboxJson(W, S, E, N, 500, minKw, sources, near), 200, JSON_TYPE);
   });
 
   /**
@@ -516,9 +518,8 @@ export function createApp(
     const minKw = Math.max(0, Math.min(400, Number(c.req.query("minKw") ?? 0) || 0));
     if (!deps.charging) return c.json({ locations: [], fetched: {} });
     c.header("cache-control", "public, max-age=60");
-    return c.json(
-      deps.charging.along(line, within, minKw, 300, chargingSources(c.req.query("sources"))),
-    );
+    const sources = chargingSources(c.req.query("sources"));
+    return c.body(deps.charging.alongJson(line, within, minKw, 300, sources), 200, JSON_TYPE);
   });
 
   /**

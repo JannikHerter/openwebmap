@@ -205,11 +205,9 @@ services:
       # what the data publishers see; they ask for a way to contact the operator (MobiData BW:
       # an address). Empty: the project's page on GitHub
       PLACES_USER_AGENT: "${PLACES_USER_AGENT:-}"
-      # V8 heap cap (MB). Live heap ~210 MB, mostly the charging feeds, ~300 MB while the
-      # German live charging snapshot downloads (every 6 h). Garbage fills the heap up to the
-      # cap, and up to ~240 MB come on top of it: at 512 the container went over its 768 MB and
-      # was killed (docs/hosting.md#places-memory)
-      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-432}"
+      # V8 heap cap (MB), and a smaller space for new objects: without it V8 lets ~130 MB of
+      # garbage pile up before it looks (docs/hosting.md#places-memory)
+      NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-432} --max-semi-space-size=16"
     volumes:
       - ../data/places-cache:/data/places-cache
       # the map data, read-only, at the path the gateway has it

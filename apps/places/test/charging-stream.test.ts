@@ -8,17 +8,33 @@ import {
   CsvRows,
   csvRows,
   DotNlParser,
+  type FeedLocation,
   forEachJsonArrayItem,
   JsonArrayItems,
+  type OnLocation,
+  type PieceParser,
   parseBnetza,
-  parseBnetzaBytes,
   parseChargy,
   parseDotNl,
-  parseDotNlGzip,
 } from "../src/charging/parse.ts";
 import { ChargingStore } from "../src/charging/store.ts";
 
 const bytes = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name));
+
+/** The locations of a file that a parser gets in pieces of `size` bytes. */
+function inPieces(
+  parserOf: (onLocation: OnLocation) => PieceParser,
+  file: Uint8Array,
+  size = file.length,
+): FeedLocation[] {
+  const out: FeedLocation[] = [];
+  const parser = parserOf((loc) => out.push(loc));
+  for (let i = 0; i < file.length; i += size) parser.push(file.subarray(i, i + size));
+  parser.end();
+  return out;
+}
+const dotNl = (onLocation: OnLocation) => new DotNlParser(onLocation);
+const bnetza = (onLocation: OnLocation) => new BnetzaParser(onLocation);
 
 /** All items of `key`, parsed; the same for the text in one piece and cut into small ones. */
 function items(json: string, key: string): unknown[] {
@@ -72,14 +88,14 @@ describe("reading big feeds in pieces", () => {
     expect(() => cut.end()).toThrow();
   });
 
-  it("parses the gzipped DOT-NL file feature by feature, as the whole document", () => {
+  it("parses the DOT-NL file feature by feature, as the whole document", () => {
     const text = bytes("dotnl-locations.geojson");
-    expect(parseDotNlGzip(gzipSync(text))).toStrictEqual(parseDotNl(JSON.parse(text.toString())));
+    expect(inPieces(dotNl, text, 100)).toStrictEqual(parseDotNl(JSON.parse(text.toString())));
     // a feature without id is numbered by its position, as before
     const doc = JSON.parse(text.toString()) as { features: Array<{ id?: string }> };
     for (const f of doc.features) delete f.id;
     const noIds = Buffer.from(JSON.stringify(doc));
-    expect(parseDotNlGzip(gzipSync(noIds))).toStrictEqual(parseDotNl(doc));
+    expect(inPieces(dotNl, noIds)).toStrictEqual(parseDotNl(doc));
   });
 
   it("reads CSV rows the same, wherever the text is cut", () => {
@@ -112,30 +128,24 @@ describe("reading big feeds in pieces", () => {
     const file = Buffer.from(
       "\uFEFFLadesäulenregister Bundesnetzagentur\r\n1141481;EnBW GmbH;;In Betrieb;;;;;Rudolf-Diesel-Straße;3a;;19243;Wittenburg;;;53,500512;11,097561;A24 Rudolf-Diesel-Straße;;;;;;CCS;400",
     );
-    const expected = parseBnetzaBytes(file);
+    const expected = parseBnetza(file);
     expect(expected[0]).toMatchObject({
       id: "bnetza:1141481",
       name: "A24 Rudolf-Diesel-Straße",
       address: "Rudolf-Diesel-Straße 3a, 19243 Wittenburg",
     });
-    const parser = new BnetzaParser();
-    for (let i = 0; i < file.length; i++) parser.push(file.subarray(i, i + 1));
-    expect(parser.end()).toStrictEqual(expected);
+    expect(inPieces(bnetza, file, 1)).toStrictEqual(expected);
   });
 
   it("parses the older Windows-1252 register in pieces, as from the whole text", () => {
     const file = bytes("bnetza-register.csv");
-    const expected = parseBnetzaBytes(file);
+    const expected = parseBnetza(file);
     // windows-1252, as WHATWG's "latin1" is: 0x96 is an en dash (also on Node 25, see BnetzaParser)
     expect(expected.map((l) => l.operator)).toContain("smopi® – Multi Chargepoint Solution GmbH");
     expect(parseBnetza(new TextDecoder("latin1").decode(file, { stream: true }))).toStrictEqual(
       expected,
     );
-    for (const size of [1, 13, 1000]) {
-      const parser = new BnetzaParser();
-      for (let i = 0; i < file.length; i += size) parser.push(file.subarray(i, i + size));
-      expect(parser.end()).toStrictEqual(expected);
-    }
+    for (const size of [1, 13, 1000]) expect(inPieces(bnetza, file, size)).toStrictEqual(expected);
   });
 
   it("streams a big feed into the cache, and keeps the old file when a download fails", async () => {
@@ -157,11 +167,10 @@ describe("reading big feeds in pieces", () => {
       const feed = {
         source: "bnetza" as const,
         url: "https://example.org/register.csv",
-        parse: (b: Buffer) => parseBnetzaBytes(b),
-        parser: () => new BnetzaParser(),
+        parser: bnetza,
         everyS: 86_400,
       };
-      const expected = parseBnetzaBytes(file);
+      const expected = parseBnetza(file);
       const store = new ChargingStore("test", fakeFetch, dir);
       await store.refresh(feed);
       expect(readFileSync(join(dir, "charging-bnetza.bin"))).toEqual(file);
@@ -198,8 +207,7 @@ describe("reading big feeds in pieces", () => {
       const feed = {
         source: "ndw" as const,
         url: "https://example.org/locations.geojson.gz",
-        parse: (b: Buffer) => parseDotNlGzip(b),
-        parser: () => new DotNlParser(),
+        parser: dotNl,
         gzip: true,
         everyS: 300,
       };
@@ -222,21 +230,6 @@ describe("reading big feeds in pieces", () => {
     }
   });
 
-  it("keeps the unchanged locations of the file before, not their new copies", () => {
-    const doc = JSON.parse(bytes("dotnl-locations.geojson").toString()) as {
-      features: Array<{ properties: { availabilities: Array<{ available: number }> } }>;
-    };
-    const before = parseDotNl(doc as never);
-    for (const a of doc.features[0]?.properties.availabilities ?? []) a.available = 0;
-    const parser = new DotNlParser(before);
-    parser.push(Buffer.from(JSON.stringify(doc)));
-    const after = parser.end();
-    expect(after).toStrictEqual(parseDotNl(doc as never));
-    expect(after[0]).not.toBe(before[0]);
-    expect(after[0]).not.toEqual(before[0]);
-    expect(after.slice(1).every((l, i) => l === before[i + 1])).toBe(true);
-  });
-
   it("asks for a saved file by its ETag after a restart, and for another address without", async () => {
     const file = bytes("bnetza-register.csv");
     const dir = mkdtempSync(join(tmpdir(), "owm-charging-etag-"));
@@ -253,8 +246,7 @@ describe("reading big feeds in pieces", () => {
       const feed = (url: string) => ({
         source: "bnetza" as const,
         url,
-        parse: (b: Buffer) => parseBnetzaBytes(b),
-        parser: () => new BnetzaParser(),
+        parser: bnetza,
         everyS: 86_400,
       });
       const restart = async (url: string) => {
@@ -263,7 +255,7 @@ describe("reading big feeds in pieces", () => {
         await store.refresh(feed(url));
         return [cached, store.inBbox(5, 47, 16, 56).locations.length];
       };
-      const n = parseBnetzaBytes(file).length;
+      const n = parseBnetza(file).length;
       expect(await restart("https://example.org/a.csv")).toEqual([false, n]);
       expect(await restart("https://example.org/a.csv")).toEqual([true, n]); // 304
       expect(await restart("https://example.org/b.csv")).toEqual([true, n]);
@@ -306,12 +298,11 @@ describe("reading big feeds in pieces", () => {
       await store.refresh({
         source: "bnetza",
         url: "https://example.org/register.csv",
-        parse: (b: Buffer) => parseBnetzaBytes(b),
-        parser: () => new BnetzaParser(),
+        parser: bnetza,
         everyS: 86_400,
       });
       expect(read).toBeGreaterThanOrEqual(file.length); // the whole body was read
-      const expected = parseBnetzaBytes(file);
+      const expected = parseBnetza(file);
       const [lon, lat] = expected[0]?.lngLat ?? [0, 0];
       expect(store.inBbox(lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01).locations.length).toBe(
         expected.filter(
@@ -354,12 +345,11 @@ describe("reading big feeds in pieces", () => {
         await store.refresh({
           source: "bnetza",
           url: "https://example.org/register.csv",
-          parse: (b: Buffer) => parseBnetzaBytes(b),
-          parser: () => new BnetzaParser(),
+          parser: bnetza,
           everyS: 86_400,
         });
         expect(readdirSync(dir)).toEqual([]);
-        const [lon, lat] = parseBnetzaBytes(file)[0]?.lngLat ?? [0, 0];
+        const [lon, lat] = parseBnetza(file)[0]?.lngLat ?? [0, 0];
         expect(
           store.inBbox(lon - 0.01, lat - 0.01, lon + 0.01, lat + 0.01).locations.length,
         ).toBeGreaterThan(0);
