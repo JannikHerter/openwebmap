@@ -56,6 +56,19 @@ test.each([
   expect(camera(again)).toEqual(margin(region.bounds));
 });
 
+test("another region than the build's leaves the view and the chosen layers as they are", async () => {
+  const app = await openApp("/#map=12/52.52/13.405", {
+    stored: { "map-layers": { base: "satellite", terrain: true } },
+    routes: served(EUROPE),
+  });
+  await waitFor(() => expect(detailed(app)).toEqual(EUROPE.bounds));
+  const { layers, sources } = app.map.getStyle();
+  expect(layers.map((l) => l.id)).toEqual(expect.arrayContaining(["owm-imagery", "owm-hillshade"]));
+  expect(sources["owm-imagery"]).toMatchObject({ bounds: margin(EUROPE.bounds) });
+  expect(app.map.getZoom()).toBe(12);
+  expect(app.map.getCenter().lng).toBeCloseTo(13.405);
+});
+
 test("the first map doesn't wait for the server's region, and a failure changes nothing", async () => {
   let answer = (_: Response) => {};
   const app = await openApp("/", {

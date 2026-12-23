@@ -10,7 +10,7 @@ import {
 export { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 /**
- * The test runner the e2e suites use: Playwright's, with seven additions.
+ * The test runner the e2e suites use: Playwright's, with eight additions.
  *
  * 1. Every `page.goto()` and `page.reload()` returns only once the app's lazily loaded code is
  *    in (dev build; in the test bundle all views only for a process's first page, `codeLoaded`
@@ -43,6 +43,10 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  *    one client).
  * 6. The map isn't drawn, except in a test tagged `@draws`: `undrawn` below.
  * 7. The map has one worker, except in a test tagged `@draws` or `@workers`: `oneMapWorker` below.
+ * 8. The server's region (`/tiles/region.json`) is always the one the app is built with. Between a
+ *    new country's code and its data they differ, and then the app updates the map's style some
+ *    time after the first map: in the middle of a test that compared two pictures of a layer.
+ *    What the app does with another region is tested in src/lib/servedRegion.app.test.ts.
  *
  * And the `devBuild` fixture: whether the server under test serves the dev build (which has
  * `window.__owmMap` and `__owmLoadAll`), asked from the server, not from OWM_BASE_URL. That
@@ -94,6 +98,7 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
       await page.route(TRANSIT_PLAN, transitPlan);
       await page.route(PLACES_LIMITED, (route) => withoutRateLimit(route));
       await page.route(TRAFFIC_API, (route) => withoutRateLimit(route));
+      await page.route(REGION, (route) => route.fulfill({ status: 204 }));
       const networkChanged: string[] = [];
       const limited: string[] = [];
       const at = () => new Date().toISOString();
@@ -182,6 +187,9 @@ async function oneMapWorker(context: BrowserContext): Promise<void> {
     Object.defineProperty(Navigator.prototype, "hardwareConcurrency", { get: () => 2 });
   });
 }
+
+/** 204: the server has no such file, the app keeps the region it was built with. */
+const REGION = /^https?:\/\/[^/]+\/tiles\/region\.json$/;
 
 const TRANSIT_PLAN = /^https?:\/\/[^/]+\/api\/transit\/v6\/plan(\?|$)/;
 
