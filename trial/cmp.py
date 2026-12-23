@@ -3,7 +3,7 @@
 one of A's is kept when B has one that starts no earlier, ends no later and changes no more often."""
 import collections, datetime, json, sys
 R = json.load(open(sys.argv[1])); a, b = sys.argv[2:4]
-def its(r): return [(datetime.datetime.fromisoformat(i["startTime"].replace("Z", "+00:00")).timestamp(), datetime.datetime.fromisoformat(i["endTime"].replace("Z", "+00:00")).timestamp(), i["transfers"], " > ".join(f"{l.get('displayName') or l.get('routeShortName')}({l.get('tripId', '').split('_')[1] if '_' in l.get('tripId', '') else ''})" for l in i["legs"] if l["mode"] != "WALK")) for i in (r.get("itineraries", []) if isinstance(r, dict) else [])]
+def its(r): return [(datetime.datetime.fromisoformat(i["startTime"].replace("Z", "+00:00")).timestamp(), datetime.datetime.fromisoformat(i["endTime"].replace("Z", "+00:00")).timestamp(), i["transfers"], " > ".join(f"{l.get('displayName') or l.get('routeShortName')}({l.get('tripId', '').split('_')[2] if l.get('tripId', '').count('_') > 1 else ''})" for l in i["legs"] if l["mode"] != "WALK")) for i in (r.get("itineraries", []) if isinstance(r, dict) else [])]
 n = collections.Counter(); show = []
 for k in [k[len(a) + 1:] for k in R if k.startswith(a + " ")]:
     x, y = its(R[f"{a} {k}"][3]), its(R[f"{b} {k}"][3]); s = k.split("-")[0]
