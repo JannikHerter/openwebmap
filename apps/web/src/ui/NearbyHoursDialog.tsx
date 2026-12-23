@@ -47,11 +47,14 @@ export function NearbyHoursDialog({
       <label className="select-row">
         {t("openDay")}
         <select value={day} onChange={(e) => setDay(Number(e.target.value))}>
-          {days.map((hours, i) => (
-            <option key={hours.get(0)} value={i}>
-              {date.format(hours.get(0))}
-            </option>
-          ))}
+          {days.map((hours, i) => {
+            const [first] = hours.values();
+            return (
+              <option key={first} value={i}>
+                {date.format(first)}
+              </option>
+            );
+          })}
         </select>
       </label>
       <label className="select-row">
