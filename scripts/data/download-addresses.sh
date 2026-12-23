@@ -11,7 +11,7 @@
 # for the countries of regions.sh that the converter has rules for, and the German states that
 # aren't in the list below (ov-de).
 #
-# ~760 MB of downloads, ~2.8 GB converted, ~4 min. A file younger than ADDRESSES_MAX_AGE_DAYS
+# ~1.1 GB of downloads, ~2.9 GB converted, ~@@MIN@@ min. A file younger than ADDRESSES_MAX_AGE_DAYS
 # (default 30; the German states publish quarterly, BOSA and Luxembourg weekly) is kept. A
 # source that fails keeps its previous conversion (with a warning), so one publisher's portal
 # being down doesn't stop the import. A source that fails and has no previous conversion

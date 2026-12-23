@@ -64,6 +64,10 @@ interface Rules {
   unit?: "letter";
   /** The number's letter is written small ("14c"). */
   lowerCase?: boolean;
+  /** A number that stands for "none yet" ("999"). */
+  noNumber?: string;
+  /** Whether the row's postcode is part of the open data. */
+  postcode?(r: OvertureRow): boolean;
   /**
    * Villages without street names number their houses per village: those addresses get the
    * village as their street, as OSM's addr:place. Without it they are left out.
@@ -207,11 +211,15 @@ function croatianStreet(s: string): LocalNames {
  * Germany's states tell streets of one name apart by the village in brackets or behind a comma:
  * "Hauptstraße (Hohlstedt)", "An den Teichen, Carum", but "Gagern, Zum Anger" in Gagern and
  * "Hinnenkamp, Burgstraße". What the brackets hold can also be a code ("(NB)") or the numbers
- * "(34-56)". Lübeck's "Große Kiesau 5/" are the houses in the courtyard of number 5.
+ * "(34-56)", and stands without brackets too: "Leerer Landstraße -Po-", "Rathausstraße 1-33",
+ * "Siedenlangenbeck Nr.". Lübeck's "Große Kiesau 5/" are the houses in the courtyard of number 5.
  */
 function germanStreet(s: string, town: string): { street: string; village?: string } | undefined {
   if (/\d\s*\/$/.test(s)) return undefined;
-  const name = expandStreet(s.replace(/\.\(/, ". ("));
+  const name = expandStreet(s.replace(/\.\(/, ". (")).replace(
+    / (?:Nr\.|-[\p{L}\d]+-|\d+[a-z]?(?: ?[-,] ?\d+[a-z]?)+(?: (?:un)?ger\.)?)$/u,
+    "",
+  );
   const inBrackets = /\(([^()]*)\)$/.exec(name)?.[1] ?? "";
   const street = stripQualifier(name);
   const [, a = "", b = ""] = /^([^,\d]+), ?([^,\d]+)$/.exec(street) ?? [];
@@ -245,9 +253,12 @@ const RULES: Record<OvertureCountry, Rules> = {
       const name = germanStreet(s, germanTown(last(r)))?.street;
       return name ? { default: name } : undefined;
     },
-    // (Saxony-Anhalt's are capitals: "14" + "C", on the sign and in OSM "14c")
+    // (some states' are capitals, "14" + "C", "14C": on the sign and in OSM "14c")
     unit: "letter",
     lowerCase: true,
+    noNumber: "999",
+    // (Bremen's open data are "Hauskoordinaten ohne Postleitzahlen")
+    postcode: (r) => level(r, 0) !== "HB",
   },
   // without a street there is a farm's name in `number`
   // ("Dirhami küla / Derhamn", "Pürksi küla / Birkas,Pürksi keskus": with its Swedish name)
@@ -299,10 +310,11 @@ export function overtureNumber(r: OvertureRow, rules: Rules): string | undefined
   let n = squeeze(r.number)
     .replace(/^0+(?=\d)/, "")
     .replace(/(?<=\d)O(?=[\dA-Z])/g, "0");
-  if (!/^[1-9]/.test(n) || !NUMBER.test(n)) return undefined;
+  if (!/^[1-9]/.test(n) || !NUMBER.test(n) || n === rules.noNumber) return undefined;
   // (a capital letter stays: Italy's "157/E" and Spain's "249A" are signs on the wall; the
   // search compares without case)
   n = n.replace(/(\d) (\p{L}{1,2})$/u, "$1$2");
+  if (rules.lowerCase) n = n.toLowerCase();
   const unit = squeeze(r.unit);
   if (rules.unit === "letter" && /^\d+$/.test(n)) {
     if (/^\p{L}$/u.test(unit)) return `${n}${rules.lowerCase ? unit.toLowerCase() : unit}`;
@@ -366,7 +378,7 @@ export function cleanStreet(
     stats.street += rows.length;
     return [];
   }
-  const pc = postcode(country, first.postcode);
+  const pc = rules.postcode?.(first) === false ? undefined : postcode(country, first.postcode);
 
   const byNumber = new Map<string, Address[]>();
   const numbersAt = new Map<string, Set<string>>();

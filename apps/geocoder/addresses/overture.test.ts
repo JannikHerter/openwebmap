@@ -67,8 +67,26 @@ describe("Overture's addresses, per country", () => {
     [
       "de",
       ["Dahlienweg", "9a", { pc: "28219", levels: "HB>Stadtgemeinde Bremen" }],
-      "Dahlienweg 9a, , 28219 Bremen",
+      "Dahlienweg 9a, , Bremen",
     ],
+    [
+      "de",
+      ["Marktstraße", "3 B", { pc: "25524", levels: "SH>Itzehoe" }],
+      "Marktstraße 3b, , 25524 Itzehoe",
+    ],
+    [
+      "de",
+      ["Leerer Landstraße -Po-", "8", { levels: "NI>Aurich, Stadt" }],
+      "Leerer Landstraße 8, , Aurich",
+    ],
+    ["de", ["Rathausstraße 1-33", "14", { levels: "NI>Jade" }], "Rathausstraße 14, , Jade"],
+    [
+      "de",
+      ["Siedenlangenbeck Nr.", "5", { levels: "ST>Kuhfelde" }],
+      "Siedenlangenbeck 5, , Kuhfelde",
+    ],
+    ["de", ["Straße des 17. Juni", "5", { levels: "TH>Uder" }], "Straße des 17. Juni 5, , Uder"],
+    ["de", ["Ortsteil Sereetz", "999", { levels: "SH>Ratekau" }], undefined],
     ["de", ["Große Kiesau 5/", "6", { levels: "SH>Lübeck, Hansestadt" }], undefined],
     // the exponent of the number in its own column, capitals, an accent as an apostrophe
     [
@@ -235,15 +253,15 @@ describe("the source notes", () => {
   const DATASETS: Record<OvertureCountry, string | string[]> = {
     // each state of it is a publisher of its own
     de: [
-      "GeoBasis-DE/LGB (2026)",
+      "© GeoBasis-DE/LGB (2026), Daten geändert",
       "GeoBasis-DE / Landesamt GeoInformation Bremen",
       "Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung",
       "Hessische Verwaltung für Bodenmanagement und Geoinformation",
-      "GeoBasis-DE/MV",
-      "GeoBasis-DE/LGLN 2026",
+      "©GeoBasis-DE/MV/CC BY 4.0 (Quelle verändert)",
+      "© GeoBasis-DE/LGLN 2026, Daten geändert",
       "GeoBasis DE/LVGL-SL (2026)",
       "GeoBasis-DE / LVermGeo ST",
-      "GeoBasis-DE/LVermGeo SH",
+      "©GeoBasis-DE/LVermGeo SH/CC BY 4.0 (Quelle verändert)",
       "GDI-Th",
     ],
     ee: "Aadressiandmete süsteem",
