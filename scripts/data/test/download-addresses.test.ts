@@ -255,6 +255,10 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     // the same release and converter: nothing to do, without asking for the files
     const again = await download({ OVERTURE_ADDRESSES: "/none" }, "ov-hr");
     expect(again.out).toContain("ov-hr: conversion up to date");
+    // a build of some countries (region-data.yml) keeps their registers
+    const some = await download({ OVERTURE_ADDRESSES: "/none", REGION_COUNTRIES: "hr" }, "ov-hr");
+    expect(some.code, some.out).toBe(0);
+    expect(some.out).toContain("ov-hr: conversion up to date");
   });
 
   it("keeps the previous conversion when the files can't be read or hold too little", async () => {

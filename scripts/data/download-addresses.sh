@@ -240,7 +240,8 @@ for s in "${SOURCES[@]}"; do
   IFS='|' read -r id url member args <<<"$s"
   if [[ $# -gt 0 && " $* " != *" $id "* ]]; then continue; fi
   # (part of the region, regions.sh: only these countries' registers)
-  if [[ -n ${REGION_COUNTRIES:-} && " $REGION_COUNTRIES " != *" ${id%%-*} "* ]]; then continue; fi
+  cc=${id#ov-}
+  if [[ -n ${REGION_COUNTRIES:-} && " $REGION_COUNTRIES " != *" ${cc%%-*} "* ]]; then continue; fi
   asked=$((asked + 1))
   if [[ $id == ov-* ]]; then
     overture_one "${id#ov-}" && continue
