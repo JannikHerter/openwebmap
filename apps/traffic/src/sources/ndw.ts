@@ -12,6 +12,7 @@ import {
   textOf,
   type XmlNode,
 } from "../xml.ts";
+import { isSlowDown } from "./detectors.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
@@ -350,7 +351,7 @@ export function createNdwSpeedSource(): TrafficSource {
         for (const edge of edges) {
           const limit = edge.speedLimitKph ?? edge.speedKph;
           // Only slow-downs are written to the router; free flow keeps Valhalla's own speeds.
-          if (m.speedKph < limit * 0.85) {
+          if (isSlowDown(m.speedKph, limit, edge)) {
             snapshot.edgeSpeeds.set(edge.id, {
               speedKph: m.speedKph,
               freeFlowKph: limit,

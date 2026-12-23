@@ -235,7 +235,7 @@ export async function tmsSnapshot(
     for (const e of edges) {
       if (e.lengthM > MAX_EDGE_M) continue;
       const free = referenceSpeed(e, d.freeFlowKph);
-      addSlowEdge(snapshot.edgeSpeeds, e.id, d.speedKph, free, segment.id);
+      addSlowEdge(snapshot.edgeSpeeds, e, d.speedKph, free, segment.id);
     }
   };
 
