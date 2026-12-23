@@ -519,6 +519,25 @@ class TransitTest {
     }
 
     @Test
+    fun `credits this app can't read don't cost the plan`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val plan = fixture("transit/plan-koeln-duesseldorf.json")
+        suspend fun creditsWith(sent: String): TransitCredits {
+            http.on("/api/transit/v6/plan") { ok(plan.replaceFirst("{", """{"credits":$sent,""")) }
+            assertEquals(3, api.planOnce(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199))).itineraries.size)
+            return api.credits.value
+        }
+        for (sent in listOf("null", "[]", "7", """{"timetables":["SNCF"]}""", """{"timetables":{"name":"SNCF"}}""", """{"timetables":[null,{"name":{"a":1}},{"name":" "}]}""")) {
+            assertEquals(sent, TRANSIT_CREDITS, creditsWith(sent))
+        }
+        // the name counts, whatever became of the licence; without vehicles' feeds the app's own
+        val named = creditsWith("""{"timetables":[{"name":"SNCF","licence":{"name":"ODbL"}}],"page":7}""")
+        assertEquals(TransitCredits(listOf(Credit("SNCF", "")), TRANSIT_CREDITS.sharing), named)
+        assertEquals("SNCF", named.timetables.line())
+    }
+
+    @Test
     fun `an answer of the 400s is no connection, a rate limit and anything else a failure to try again`() = runTest {
         val http = FakeHttp()
         val api = TransitApi(http) { "en" }

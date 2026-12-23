@@ -35,7 +35,7 @@ test("the server names the timetables' publishers, also ones the app wasn't buil
   });
   const line = (await screen.findByRole("link", { name: "SNCF" })).closest("p");
   expect(line?.textContent).toBe(
-    "Timetables: SNCF (CC BY 4.0) · all publishers and licences · MOTIS (MIT)",
+    "Timetables: SNCF (CC BY 4.0) · No address (CC0) · all publishers and licences · MOTIS (MIT)",
   );
   expect(
     screen.getByRole<HTMLAnchorElement>("link", { name: "all publishers and licences" }).href,

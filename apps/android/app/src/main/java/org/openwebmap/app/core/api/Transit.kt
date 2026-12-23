@@ -4,6 +4,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.decodePolyline
@@ -112,7 +116,8 @@ internal data class MotisPlanResponse(
     val direct: List<MotisItinerary> = emptyList(),
     val previousPageCursor: String? = null,
     val nextPageCursor: String? = null,
-    val credits: TransitCredits? = null,
+    /** Read apart ([creditsOf]): credits this app can't read must not cost the answer. */
+    val credits: JsonElement? = null,
 )
 
 @Serializable
@@ -136,7 +141,7 @@ internal data class MotisStopTime(
 internal data class MotisStopTimesResponse(
     val stopTimes: List<MotisStopTime> = emptyList(),
     val place: MotisPlace = MotisPlace(),
-    val credits: TransitCredits? = null,
+    val credits: JsonElement? = null,
 )
 
 // ---- What the app shows ------------------------------------------------------------------
@@ -568,19 +573,18 @@ internal fun tripStops(trip: MotisItinerary, departure: Departure): TripStops? {
  */
 fun upcoming(departures: List<Departure>, nowMs: Long): List<Departure> = departures.filter { it.expected >= nowMs - 60_000 }
 
-@Serializable
-data class Credit(val name: String = "", val licence: String = "")
+/** [licence] is empty when it isn't known. */
+data class Credit(val name: String, val licence: String)
 
 /**
  * Whose data public transport answers are made of (web: @openwebmap/shared/transit-attribution).
  * The transit service sends it with every plan and departure board, so the app names the
  * publishers of countries added after it was built.
  */
-@Serializable
 data class TransitCredits(
-    val timetables: List<Credit> = emptyList(),
+    val timetables: List<Credit>,
     /** Shared bikes and scooters (GBFS), named when a connection uses one. */
-    val sharing: List<Credit> = emptyList(),
+    val sharing: List<Credit>,
     /** A page of the server that names all publishers, when they are too many for a line. */
     val page: String? = null,
 )
@@ -606,15 +610,23 @@ val TRANSIT_CREDITS = TransitCredits(
 val ROUTER_CREDIT = Credit("MOTIS", "MIT")
 
 /** "DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · …" */
-fun List<Credit>.line(): String = joinToString(" · ") { "${it.name} (${it.licence})" }
+fun List<Credit>.line(): String = joinToString(" · ") { if (it.licence.isEmpty()) it.name else "${it.name} (${it.licence})" }
 
-/** An answer's credits, or the app's own when it names nobody. */
-internal fun creditsOf(sent: TransitCredits?): TransitCredits {
+private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonObject.credits(key: String): List<Credit> = (this[key] as? JsonArray).orEmpty().mapNotNull { c ->
+    val credit = c as? JsonObject
+    credit?.text("name")?.takeIf { it.isNotBlank() }?.let { Credit(it, credit.text("licence").orEmpty()) }
+}
+
+/** An answer's credits, or the app's own when it names no timetable's publisher (web: `parseTransitCredits`). */
+internal fun creditsOf(sent: JsonElement?): TransitCredits {
+    val credits = sent as? JsonObject ?: return TRANSIT_CREDITS
     // a path on the server, not an address elsewhere
-    val page = sent?.page?.takeIf { Regex("/[\\w.-][\\w/.-]*").matches(it) }
-    val timetables = sent?.timetables.orEmpty().filter { it.name.isNotBlank() }
-    if (sent == null || (timetables.isEmpty() && page == null)) return TRANSIT_CREDITS
-    return TransitCredits(timetables, sent.sharing.filter { it.name.isNotBlank() }, page)
+    val page = credits.text("page")?.takeIf { Regex("/[\\w.-][\\w/.-]*").matches(it) }
+    val timetables = credits.credits("timetables")
+    if (timetables.isEmpty() && page == null) return TRANSIT_CREDITS
+    return TransitCredits(timetables, credits.credits("sharing").ifEmpty { TRANSIT_CREDITS.sharing }, page)
 }
 
 /** What kind of shared vehicle a rental leg rides (web: TransitPanel's RentalLegView). */
@@ -756,10 +768,14 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
 class TransitApi(private val http: Http, private val language: () -> String) {
     private val _credits = MutableStateFlow(TRANSIT_CREDITS)
 
-    /** Whose timetables and shared vehicles the last answer was made of. */
+    /**
+     * Whose timetables and shared vehicles the last answer was made of. A plan that stays on the
+     * screen while another server is chosen in the settings is credited to that one's publishers
+     * after its first answer: accepted, every connection would have to carry its own.
+     */
     val credits: StateFlow<TransitCredits> = _credits.asStateFlow()
 
-    private fun keep(sent: TransitCredits?) {
+    private fun keep(sent: JsonElement?) {
         _credits.value = creditsOf(sent)
     }
 

@@ -788,10 +788,19 @@ function Credits({ credits }: { credits: Credit[] }) {
   return credits.map((c, i) => (
     <Fragment key={c.name}>
       {i > 0 ? " · " : ""}
-      <a href={c.url} target="_blank" rel="noopener noreferrer">
-        {c.name}
-      </a>{" "}
-      (<LicensedText text={c.licence} />)
+      {c.url ? (
+        <a href={c.url} target="_blank" rel="noopener noreferrer">
+          {c.name}
+        </a>
+      ) : (
+        c.name
+      )}
+      {c.licence ? (
+        <>
+          {" "}
+          (<LicensedText text={c.licence} />)
+        </>
+      ) : null}
     </Fragment>
   ));
 }

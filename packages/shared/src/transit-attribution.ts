@@ -2,8 +2,9 @@ import { TIMETABLE_PUBLISHERS } from "./transit-credits.ts";
 
 export interface Credit {
   name: string;
+  /** Empty when it isn't known. */
   licence: string;
-  url: string;
+  url?: string;
 }
 
 /**
@@ -30,18 +31,30 @@ export const TRANSIT_CREDITS: TransitCredits = {
   ],
 };
 
-const isCredit = (c: Partial<Credit> | null): c is Credit =>
-  !!c?.name && typeof c.licence === "string" && /^https?:\/\//.test(c.url ?? "");
+/** The named publishers of a list; one without a usable address stays, unlinked. */
+function named(list: unknown): Credit[] {
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((c: Partial<Record<keyof Credit, unknown>> | null) => {
+    if (typeof c?.name !== "string" || !c.name.trim()) return [];
+    const credit: Credit = {
+      name: c.name,
+      licence: typeof c.licence === "string" ? c.licence : "",
+    };
+    if (typeof c.url === "string" && /^https?:\/\//.test(c.url)) credit.url = c.url;
+    return [credit];
+  });
+}
 
-/** The credits of an answer; undefined when it has none that name anybody. */
+/** The credits of an answer; undefined when it names no timetable's publisher. */
 export function parseTransitCredits(value: unknown): TransitCredits | undefined {
-  const { timetables, sharing, page } = (value ?? {}) as Partial<TransitCredits>;
-  if (!Array.isArray(timetables) || !Array.isArray(sharing)) return undefined;
+  const sent = (value ?? {}) as Partial<Record<keyof TransitCredits, unknown>>;
+  const sharing = named(sent.sharing);
   const credits: TransitCredits = {
-    timetables: timetables.filter(isCredit),
-    sharing: sharing.filter(isCredit),
+    timetables: named(sent.timetables),
+    sharing: sharing.length ? sharing : TRANSIT_CREDITS.sharing,
   };
-  if (typeof page === "string" && /^\/[\w/.-]+$/.test(page) && !page.startsWith("//"))
-    credits.page = page;
+  // a path on the server, not an address elsewhere
+  if (typeof sent.page === "string" && /^\/[\w.-][\w/.-]*$/.test(sent.page))
+    credits.page = sent.page;
   return credits.timetables.length || credits.page ? credits : undefined;
 }
