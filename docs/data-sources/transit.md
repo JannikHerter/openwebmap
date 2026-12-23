@@ -186,9 +186,14 @@ it). The legal notices link to the page too.
   On timetable-only boards of 2026-12-29 at 22 stations (Luxembourg, Basel, Geneva, Saarbrücken, Czechia and
   France; not checked: NL, BE, AT, DK, SI) 230 of 6,531 train departures were such second listings (44 of 515
   at Basel SBB, 83 of 470 in Luxembourg), and every dropped train was still on the board. Not caught: a train
-  that is regional in one file and long-distance in the other (railjets at Praha-Holešovice), and trams and
-  buses, which have no numbers. Searches need no such rule: in 36 in France and across its borders MOTIS
+  that is regional in one file and long-distance in the other (railjets at Praha-Holešovice). Searches need no such rule: in 36 in France and across its borders MOTIS
   offered no connection twice.
+- **Buses and trams that two countries' files have** are listed once too. They have no number, so the same
+  line ("T3" and "3") to the same last stop (within 500 m), leaving the same stop (150 m) within a minute, counts as one. In a
+  trial with France's files 16 places near its borders had 7,464 such departures on 2026-12-29, 587 of them second
+  listings: 289 of 602 at Annemasse's station, whose buses are in the Swiss file too. The last stops were under
+  200 m apart for the same trip and over 1 km for another branch, never between. Copies whose times differ by
+  more than a minute stay: such a line has to leave one of the files.
 
 - Download URL is a "sharing" link on opendata-oepnv.de that redirects to the newest file
   (`…/datasets/delfi/<date>_fahrplaene_gesamtdeutschland_gtfs.zip`, ~590 MB zipped). No login.
