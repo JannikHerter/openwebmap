@@ -400,6 +400,7 @@
     <string name="thenLabel">Puis</string>
     <string name="timetableData">Horaires :</string>
     <string name="timetablePublishers">tous les producteurs et licences</string>
+    <string name="realtimeData">Retards et alertes :</string>
     <string name="to">Destination</string>
     <string name="toilets">Toilettes</string>
     <string name="post">Bureaux de poste</string>

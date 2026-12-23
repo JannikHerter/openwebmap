@@ -4,14 +4,26 @@ import { parseTransitCredits, TRANSIT_CREDITS } from "./transit-attribution.ts";
 const SNCF = { name: "SNCF", licence: "ODbL", url: "https://sncf.example/" };
 
 it("reads what a server sends", () => {
-  const credits = { timetables: [SNCF], sharing: [SNCF], page: "/api/transit/v1/credits" };
+  const credits = {
+    timetables: [SNCF],
+    realtime: [SNCF],
+    sharing: [SNCF],
+    page: "/api/transit/v1/credits",
+  };
   expect(parseTransitCredits(credits)).toEqual(credits);
   // too many for a line: only the page
-  expect(parseTransitCredits({ timetables: [], page: "/credits" })).toEqual({
+  expect(parseTransitCredits({ timetables: [], realtime: [], page: "/credits" })).toEqual({
     timetables: [],
+    realtime: [],
     sharing: TRANSIT_CREDITS.sharing,
     page: "/credits",
   });
+});
+
+it("names whose alerts these are when the server is from before that list", () => {
+  expect(parseTransitCredits({ timetables: [SNCF] })?.realtime).toContainEqual(
+    expect.objectContaining({ name: "DELFI e.V.", licence: "CC BY-SA 4.0" }),
+  );
 });
 
 it("keeps a name without a usable address or licence, and drops what isn't a name", () => {

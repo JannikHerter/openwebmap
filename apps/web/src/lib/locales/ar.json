@@ -1079,6 +1079,7 @@
   "transferMin": "التبديل: {min} د",
   "timetableData": "جداول المواعيد:",
   "timetablePublishers": "جميع الجهات الناشرة والتراخيص",
+  "realtimeData": "التأخيرات والتنبيهات:",
   "transitNoStops": "مسارات النقل العام تمتد من نقطة البداية إلى الوجهة؛ تُستبعد محطات التوقف.",
   "earlierConnections": "رحلات أبكر",
   "laterConnections": "رحلات لاحقة",

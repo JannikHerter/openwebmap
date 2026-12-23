@@ -987,6 +987,7 @@
   "transferMin": "Change: {min} min",
   "timetableData": "Timetables:",
   "timetablePublishers": "all publishers and licences",
+  "realtimeData": "Delays and alerts:",
   "transitNoStops": "Public transport routes go from start to destination; stops are left out.",
   "earlierConnections": "Earlier connections",
   "laterConnections": "Later connections",

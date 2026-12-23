@@ -37,6 +37,8 @@ interface Feed {
   max_age_days?: number;
   drop_agencies?: string[];
   rt?: string[];
+  rt_licence?: string;
+  rt_licence_at?: string;
   off?: string;
 }
 
@@ -63,6 +65,7 @@ describe("transit-feeds.jsonl", () => {
       expect(f.licence_at, f.id).toMatch(/^https?:\/\//);
       expect(f.credit, f.id).toBeTruthy();
       for (const url of f.rt ?? []) expect(url, f.id).toMatch(/^https?:\/\//);
+      if (f.rt_licence) expect(licences, f.id).toContain(f.rt_licence);
     }
     // no key or token in an address
     for (const f of feeds) {
@@ -88,6 +91,15 @@ describe("transit-feeds.jsonl", () => {
   });
 });
 
+it("uses a feed's realtime only once its own licence was read", async () => {
+  const rt = ["https://a.example/rt.pb"];
+  list({ id: "a", rt }, { id: "b", rt, rt_licence: "?" }, { id: "c", rt, rt_licence: "CC0-1.0" });
+  const { out } = await run(["shell"]);
+  expect(out.split("\n").filter((l) => l.startsWith("rt "))).toEqual([
+    "rt c|https://a.example/rt.pb|",
+  ]);
+});
+
 describe("transit-credits.ts", () => {
   it("keeps the publishers in the apps in step with the list", () => {
     const { ts, kt } = clientCredits(publishers());
@@ -97,9 +109,11 @@ describe("transit-credits.ts", () => {
 
   it("leaves them to the page once they don't fit into a line", () => {
     const many = publishers("de fr gb");
-    expect(many.length).toBeGreaterThan(100);
+    expect(many.timetables.length).toBeGreaterThan(100);
     const { ts, kt } = clientCredits(many);
-    expect(ts).toContain("url: string }> = [];");
+    expect(ts).toContain(
+      "TIMETABLE_PUBLISHERS: Array<{ name: string; licence: string; url: string }> = [];",
+    );
     expect(kt).toContain("listOf()");
   });
 });
@@ -379,7 +393,8 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
 
   it("reports every problem, and calls for a look only for old required feeds or many", async () => {
     const ids = Array.from({ length: 8 }, (_, i) => `x${i}`);
-    list({ id: "a", required: true, max_age_days: 3 }, ...ids.map((id) => ({ id })));
+    const rt = { rt: ["https://a/rt.pb"], rt_licence: "CC-BY-SA-4.0", rt_licence_at: "https://a/" };
+    list({ id: "a", required: true, max_age_days: 3, ...rt }, ...ids.map((id) => ({ id })));
     const body = gtfs(30);
     for (const id of ["a", ...ids]) files[`/${id}.zip`] = { body, date: "2026-12-20" };
     await run(["download"]);
@@ -390,7 +405,9 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(ok.code, ok.out).toBe(0);
     expect(ok.out).toContain("9 of 9 feeds imported, 0 failed today");
     expect(existsSync(join(out, ".stale-feeds"))).toBe(false);
-    expect(JSON.parse(readFileSync(join(out, "feeds.json"), "utf8"))[0]).toEqual({
+    const credits = JSON.parse(readFileSync(join(out, "feeds.json"), "utf8"));
+    expect(credits.at(-1)).toMatchObject({ id: "a", realtime: true, licence: "CC BY-SA 4.0" });
+    expect(credits[0]).toEqual({
       id: "a",
       country: "de",
       credit: "a & Co",

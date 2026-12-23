@@ -233,6 +233,7 @@ internal fun TransitAttribution(sharing: Boolean = false, timetable: Boolean = t
                 append(" · ")
             }
             append(licensed(listOf(ROUTER_CREDIT).line()))
+            if (credits.realtime.isNotEmpty()) append(licensed("\n${stringResource(R.string.realtimeData)} ${credits.realtime.line()}"))
         }
         if (sharing) {
             if (timetable) append("\n")

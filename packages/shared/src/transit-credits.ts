@@ -27,3 +27,17 @@ export const TIMETABLE_PUBLISHERS: Array<{ name: string; licence: string; url: s
     url: "https://opentransportdata.swiss/en/terms-of-use/",
   },
 ];
+
+/** The publishers of their delays and alerts, whose licence can be another one. */
+export const REALTIME_PUBLISHERS: Array<{ name: string; licence: string; url: string }> = [
+  {
+    name: "DELFI e.V.",
+    licence: "CC BY-SA 4.0",
+    url: "https://mobilithek.info/offers/747118037921857536",
+  },
+  {
+    name: "OpenOV",
+    licence: "CC0",
+    url: "https://gtfs.openov.nl/LICENSE.TXT",
+  },
+];

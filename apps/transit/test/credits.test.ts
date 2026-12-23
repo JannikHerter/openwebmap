@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TIMETABLE_PUBLISHERS } from "@openwebmap/shared/transit-credits";
+import { REALTIME_PUBLISHERS, TIMETABLE_PUBLISHERS } from "@openwebmap/shared/transit-credits";
 import { expect, it } from "vitest";
 import { type CreditedFeed, creditsPage, loadCredits } from "../src/credits.ts";
 import { type AppDeps, createApp } from "../src/server.ts";
@@ -18,6 +18,7 @@ const FEEDS: CreditedFeed[] = [
   },
   { country: "de", credit: "DELFI e.V.", url: "https://a.example/?a=1&b=2", licence: "CC BY 4.0" },
   { country: "de", credit: "DELFI e.V.", url: "https://a.example/?a=1&b=2", licence: "CC BY 4.0" },
+  { country: "de", credit: "DELFI e.V.", licence: "CC BY-SA 4.0", realtime: true },
   { country: "eu", credit: "Flix", licence: "ODbL" },
 ];
 
@@ -28,7 +29,9 @@ it("names every publisher once, by country, with licence and date, and trusts no
     "Frankreich",
     "Grenzüberschreitend",
   ]);
-  expect(page.match(/DELFI e\.V\./g)).toHaveLength(1);
+  // the timetable, and the alerts under a licence of their own
+  expect(page.match(/DELFI e\.V\./g)).toHaveLength(2);
+  expect(page).toContain("<bdi>DELFI e.V.</bdi> (Verspätungen und Meldungen)</td><td>CC BY-SA 4.0");
   expect(page).toContain('href="https://a.example/?a=1&#38;b=2"');
   expect(page).toContain('<time datetime="2026-12-20">20.12.2026</time>');
   expect(page).not.toContain("<script>");
@@ -53,7 +56,9 @@ it("reads the running import's list, and names the build's publishers without on
   const dir = mkdtempSync(join(tmpdir(), "owm-credits-"));
   try {
     const file = join(dir, "feeds.json");
-    expect(loadCredits(file).map((f) => f.credit)).toEqual(TIMETABLE_PUBLISHERS.map((p) => p.name));
+    expect(loadCredits(file).map((f) => f.credit)).toEqual(
+      [...TIMETABLE_PUBLISHERS, ...REALTIME_PUBLISHERS].map((p) => p.name),
+    );
     writeFileSync(file, JSON.stringify(FEEDS));
     expect(loadCredits(file)).toEqual(FEEDS);
   } finally {

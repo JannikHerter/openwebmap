@@ -911,6 +911,12 @@ export function TransitAttribution({
             </>
           ) : null}
           <Credits credits={[MOTIS]} />
+          {credits.realtime.length ? (
+            <>
+              <br />
+              {t("realtimeData")} <Credits credits={credits.realtime} />
+            </>
+          ) : null}
         </>
       ) : null}
       {sharing ? (
