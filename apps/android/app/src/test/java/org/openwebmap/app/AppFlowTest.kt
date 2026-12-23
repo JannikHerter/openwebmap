@@ -137,6 +137,7 @@ import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
 import org.openwebmap.app.data.ThemeChoice
+import org.maplibre.geojson.Point
 import org.openwebmap.app.map.VehicleView
 import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.PICTURES
@@ -1354,6 +1355,28 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(15_000) { driven() == 1 }
         compose.onNodeWithTag("navStop").performClick()
         compose.waitUntil(15_000) { !rides() && driven() == 0 }
+    }
+
+    @Test
+    @RecordedOnly("moves the phone along the recorded drive")
+    fun afterArrivingTheVehicleStaysWhereItArrived() {
+        launch()
+        startGuidanceFromSearch()
+        val phone = app.container.location as FakeLocation
+        val shape = app.container.navigation.state.value!!.route.shape
+        fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
+        val end = shape.last()
+        runBlocking { phone.moveTo(shape.last { distanceM(it, end) > 60 }, speedMps = 8.0) }
+        compose.waitUntil(15_000) { rides() }
+        runBlocking { phone.moveTo(end, speedMps = 8.0) }
+        waitForTag("navArrived")
+        // The banner has another height now: the camera isn't sent after the vehicle again.
+        compose.waitForIdle()
+        val seen = SystemClock.uptimeMillis()
+        compose.waitUntil(15_000) { SystemClock.uptimeMillis() > seen + 1500 }
+        assertFalse(rides())
+        val symbol = onMap { map, _ -> Shadow.extract<ShadowGeoJsonSource>(map.style!!.getSource("owm-me")).shown!!.features()!!.single().geometry() as Point }
+        assertEquals(0.0, distanceM(end, LngLat(symbol.longitude(), symbol.latitude())), 1.0)
     }
 
     @Test

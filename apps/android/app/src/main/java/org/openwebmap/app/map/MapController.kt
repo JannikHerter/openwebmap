@@ -1546,6 +1546,7 @@ class MapController(
 
     /** Set once the camera has caught up with the vehicle: that stands still on the screen, the map moves under it. */
     private var path: RidePath? = null
+    private var catchUpUntilMs = 0L
     private var restDue = false
     private var driven: Pair<List<LngLat>?, Snap?> = null to null
     private var drivenAtMs = 0.0
@@ -1561,9 +1562,14 @@ class MapController(
         val bearing = if (to.northUp) 0.0 else to.heading
         if (vehicle == null || !me.rides()) return follow(to.at, bearing, to.zoom, to.tilt)
         val path = path
-        if (path == null) follow(to.at, bearing, to.zoom, to.tilt, CATCH_UP_MS) { startRiding(to, shape) }
-        else {
-            path.fix(to, shape)
+        val now = SystemClock.uptimeMillis()
+        if (path == null) {
+            // (a position that comes on the way there doesn't start the way anew)
+            val left = if (intent != null && intent === followed) catchUpUntilMs - now else -1
+            if (left < 0) catchUpUntilMs = now + CATCH_UP_MS
+            follow(to.at, bearing, to.zoom, to.tilt, (catchUpUntilMs - now).toInt().coerceAtLeast(20)) { startRiding(to, shape) }
+        } else {
+            path.fix(to, shape, now.toDouble())
             restDue = true
             leadOn()
         }
@@ -1606,7 +1612,8 @@ class MapController(
         val on = path.moving || share < 1
         if (!on || ms - drivenAtMs >= DRIVEN_EVERY_MS) {
             drivenAtMs = ms
-            drawTraveled(view.snap ?: driven.second)
+            // (a new route is here before the first position on it)
+            drawTraveled(view.snap?.takeIf { path.line === driven.first } ?: driven.second)
         }
         if (on) leadOn()
     }
@@ -1623,6 +1630,13 @@ class MapController(
     private fun restCounts(): Boolean {
         val path = path ?: return true
         return (restDue || !path.moving).also { restDue = false }
+    }
+
+    /** The camera stays where it is, also when the panels change their size: arrived, or no trip any more. */
+    fun stopFollowing() {
+        if (intent === followed) intent = null
+        followed = null
+        stopRiding()
     }
 
     /** Back to the symbol on the map, where the vehicle is seen now. */

@@ -124,6 +124,7 @@ import org.openwebmap.app.map.navigationPuck
 import org.openwebmap.app.location.declinationAt
 import org.openwebmap.app.map.RadarImage
 import org.openwebmap.app.map.RideView
+import org.openwebmap.app.map.missesTurn
 import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.map.WaypointHit
 
@@ -1090,20 +1091,24 @@ private fun MotionEffects(
         SystemClock.uptimeMillis() - (now - (nav?.fix?.elapsedMs ?: now)).coerceAtLeast(0)
     }
     // (each new position, also from the same place: the vehicle stands now)
-    LaunchedEffect(c, navPosition, takenMs, navCamera, navigating, nav3d, northUp) {
+    LaunchedEffect(c, navPosition, takenMs, nav?.route, navCamera, navigating, nav3d, northUp) {
         if (nav == null || navCamera != NavCamera.FOLLOW || nav.arrived) {
-            c.stopRiding()
+            c.stopFollowing()
             return@LaunchedEffect
         }
         val at = navPosition ?: return@LaunchedEffect
-        val fast = (nav.fix?.speedMps ?: 0.0) > 22
-        val snap = nav.progress?.takeIf { it.onRoute }?.snap
+        val fix = nav.fix
+        val shape = nav.route.shape
+        // (a simulated drive is some times faster than it says)
+        val speed = fix?.speedMps?.takeUnless { nav.simulated }
+        val onRoute = nav.progress?.takeIf { it.onRoute }?.snap
+        val snap = onRoute?.takeUnless { fix != null && missesTurn(fix.lngLat, it, shape, speed, fix.bearingDeg) }
         val view = RideView(
-            at, nav.progress?.bearingDeg ?: nav.fix?.bearingDeg, northUp, if (fast) 15.5 else 17.0, if (nav3d) 50.0 else 0.0, snap, takenMs,
-            // (a simulated drive is some times faster than it says)
-            nav.fix?.speedMps?.takeUnless { nav.simulated }, nav.fix?.bearingDeg,
+            if (snap == null && fix != null) fix.lngLat else at,
+            nav.progress?.bearingDeg ?: fix?.bearingDeg, northUp,
+            if ((fix?.speedMps ?: 0.0) > 22) 15.5 else 17.0, if (nav3d) 50.0 else 0.0, snap, takenMs, speed, fix?.bearingDeg,
         )
-        c.ride(view, nav.route.shape)
+        c.ride(view, shape)
     }
     LaunchedEffect(c, navigating) {
         // back from navigation: flat and north up again

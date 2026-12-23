@@ -2,6 +2,7 @@ package org.openwebmap.app.map
 
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
+import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.distanceM
 import kotlin.math.PI
@@ -29,7 +30,20 @@ internal data class RideView(
     val speedMps: Double?,
     /** Which way it moves, as the device says: off the route it goes on there. */
     val courseDeg: Double?,
-)
+) {
+    /** Too slow, the device's direction says nothing. */
+    val course: Double? get() = courseDeg?.takeIf { (speedMps ?: 0.0) >= 3 }
+}
+
+/**
+ * Whether a vehicle at [at] goes past the turn the route takes here. The route counts as left only
+ * 50 m from it, and until then the nearest spot on it stays at the corner.
+ */
+internal fun missesTurn(at: LngLat, snap: Snap, shape: List<LngLat>, speedMps: Double?, courseDeg: Double?): Boolean {
+    if (courseDeg == null || (speedMps ?: 0.0) < 3 || distanceM(at, snap.point) < 8) return false
+    val ahead = snap.moved(shape, 5.0).point
+    return distanceM(snap.point, ahead) > 1 && angleDiff(bearingDeg(snap.point, ahead), courseDeg) > 45
+}
 
 /** What the camera shows at one refresh of the screen. [snap]: the spot on the route, null off it. */
 internal data class RideFrame(val at: LngLat, val heading: Double?, val bearing: Double?, val zoom: Double, val tilt: Double, val snap: Snap?)
@@ -63,10 +77,12 @@ private class Follower(var x: Double) {
  */
 internal class RidePath(start: RideView, shape: List<LngLat>, private var nowMs: Double) {
     private var fix = start
-    private var line = lineOf(start, shape)
+    /** The route, or straight on from a position off it. */
+    var line = lineOf(start, shape)
+        private set
     private var base = start.snap ?: Snap(0, start.at, 0.0, 0.0)
     /** Metres and seconds, along [line]. */
-    private var speed = known(start) ?: 0.0
+    private var speed = known(start, nowMs) ?: 0.0
     private var gain = 0.0
     /** How far the last positions went back along the route: more than their usual error is the wrong way. */
     private var back = 0.0
@@ -85,26 +101,30 @@ internal class RidePath(start: RideView, shape: List<LngLat>, private var nowMs:
         private set
 
     /** The next position, or the same one looked at in another way. */
-    fun fix(next: RideView, shape: List<LngLat>) {
+    fun fix(next: RideView, shape: List<LngLat>, atMs: Double) {
         val before = fix
+        if (next.takenMs < before.takenMs) return
+        // it rested until now, and sets off from there
+        if (!moving) nowMs = max(nowMs, atMs)
         val nextLine = if (next.snap == null && next.at == before.at && next.takenMs == before.takenMs) line else lineOf(next, shape)
         val spot = next.snap ?: Snap(0, next.at, 0.0, 0.0)
         val same = nextLine === line
         val seconds = (next.takenMs - before.takenMs) / 1000.0
         fix = next
         moving = true
-        if (same && seconds <= 0) return
+        if (same && seconds == 0.0) return
         val went = if (same) spot.alongM - base.alongM else distanceM(before.at, next.at)
         val was = speed
         back = if (same && went < 0) back - went else 0.0
-        val told = known(next)
-        speed = when {
-            told == null -> if (seconds in 0.3..5.0) (went / seconds).coerceIn(-MAX_MPS, MAX_MPS) else 0.0
-            // the wrong way along the route
-            back > max(5.0, told * seconds / 2) -> -told
-            else -> told
+        val told = known(next, atMs)
+        if (seconds > 0) {
+            speed = when {
+                told == null -> if (seconds in 0.3..5.0) (went / seconds).coerceIn(-MAX_MPS, MAX_MPS) else 0.0
+                wrongWay(next, spot, nextLine) -> -told
+                else -> told
+            }
+            gain = if (told != null && speed != 0.0 && seconds in 0.3..2.5 && speed * was >= 0) ((speed - was) / seconds).coerceIn(-8.0, 4.0) else 0.0
         }
-        gain = if (told != null && speed != 0.0 && seconds in 0.3..2.5 && speed * was >= 0) ((speed - was) / seconds).coerceIn(-8.0, 4.0) else 0.0
         // standing, its positions still differ by a few metres
         if (same && speed == 0.0 && was == 0.0 && abs(went) < 10) return
         val from = shown
@@ -157,7 +177,7 @@ internal class RidePath(start: RideView, shape: List<LngLat>, private var nowMs:
             tilt.step(fix.tilt, fix.tilt, passed, LOOK_PULL)
         }
         val last = shown
-        val way = roadAhead() ?: fix.heading
+        val way = if (fix.snap != null) roadAhead() ?: fix.heading else fix.course
         if (way != null) {
             val goal = turn.x + (way - turn.x + 180).mod(360.0) - 180
             if (passed > 3000) turn.x = goal else turn.step(goal, goal, passed, LOOK_PULL)
@@ -197,11 +217,19 @@ internal class RidePath(start: RideView, shape: List<LngLat>, private var nowMs:
     }
 
     /** A position that was long under way says nothing about now. */
-    private fun known(view: RideView): Double? = view.speedMps?.let { if (it < 0.5 || nowMs - view.takenMs > AHEAD_S * 1000) 0.0 else it }
+    private fun known(view: RideView, atMs: Double): Double? =
+        view.speedMps?.let { if (it < 0.5 || atMs - view.takenMs > AHEAD_S * 1000) 0.0 else it }
+
+    /** Back along the route by more than positions are off, or by less if the device says so too. */
+    private fun wrongWay(view: RideView, spot: Snap, line: List<LngLat>): Boolean {
+        val course = view.course ?: return back > 10
+        val ahead = spot.moved(line, 5.0).point
+        return back > 5 && distanceM(spot.point, ahead) > 1 && angleDiff(bearingDeg(spot.point, ahead), course) > 90
+    }
 
     private fun lineOf(view: RideView, shape: List<LngLat>): List<LngLat> {
         if (view.snap != null) return shape
-        val way = (view.courseDeg ?: return listOf(view.at, view.at)) * PI / 180
+        val way = (view.course ?: return listOf(view.at, view.at)) * PI / 180
         val far = 1000 / M_PER_DEG
         return listOf(view.at, LngLat(view.at.lon + sin(way) * far / cos(view.at.lat * PI / 180), view.at.lat + cos(way) * far))
     }

@@ -60,7 +60,7 @@ class RidePathTest {
             if (fix == null && ms >= next + 50 + random.nextInt(200)) {
                 val (at, speed) = car[(next / 10).toInt()]
                 fix = on((at + if (speed > 0) random.nextGaussian() * 1.5 else 0.0).coerceAtLeast(0.0), next, speed)
-                path.fix(fix, road)
+                path.fix(fix, road, ms.toDouble())
                 latest = at
             }
             if (ms >= next + 1000) {
@@ -83,7 +83,7 @@ class RidePathTest {
         val seen = ArrayList<RideFrame>()
         var i = 1
         for (ms in 16L..45_000L step 16) {
-            if (ms >= i * 1000 + (late[i] ?: 0)) path.fix(on(i * 20.0, i * 1000L, speed), road).also { i++ }
+            if (ms >= i * 1000 + (late[i] ?: 0)) path.fix(on(i * 20.0, i * 1000L, speed), road, ms.toDouble()).also { i++ }
             path.at(ms.toDouble()).let { if (ms > 10_000) seen.add(it) }
         }
         return seen
@@ -123,7 +123,7 @@ class RidePathTest {
     fun `standing, positions that differ a little don't move it`() {
         val path = RidePath(on(100.0, 0, 0.0), road, 0.0)
         for (i in 1..20) {
-            path.fix(on(100.0 + i % 3 * 2, i * 1000L, 0.0), road)
+            path.fix(on(100.0 + i % 3 * 2, i * 1000L, 0.0), road, i * 1000.0)
             for (t in 0 until 1000 step 16) assertEquals(100.0, path.at(i * 1000.0 + t).along, 1e-6)
             assertFalse(path.moving)
         }
@@ -143,10 +143,10 @@ class RidePathTest {
             }
             return before
         }
-        for (i in 1..3) path.fix(on(i * 20.0, i * 1000L), road).also { go(i * 1000L + 1000) }
+        for (i in 1..3) path.fix(on(i * 20.0, i * 1000L), road, i * 1000.0).also { go(i * 1000L + 1000) }
         // off to the east at 20 m/s
         for (i in 4..9) {
-            path.fix(RideView(LngLat(9.0 + (i - 3) * 20 / 74_400.0, 48.00054), 90.0, false, 17.0, 50.0, null, i * 1000L, 20.0, 90.0), road)
+            path.fix(RideView(LngLat(9.0 + (i - 3) * 20 / 74_400.0, 48.00054), 90.0, false, 17.0, 50.0, null, i * 1000L, 20.0, 90.0), road, i * 1000.0)
             assertNull(go(i * 1000L + 1000).snap)
         }
         // (120 m east of the road a second ago)
@@ -155,7 +155,7 @@ class RidePathTest {
         val other = listOf(LngLat(9.0016, 48.00054), LngLat(9.0116, 48.00054))
         for (i in 10..14) {
             val at = LngLat(9.0 + (i - 3) * 20 / 74_400.0, 48.00054)
-            path.fix(RideView(at, 90.0, false, 17.0, 50.0, checkNotNull(snapToLine(other, at)), i * 1000L, 20.0, 90.0), other)
+            path.fix(RideView(at, 90.0, false, 17.0, 50.0, checkNotNull(snapToLine(other, at)), i * 1000L, 20.0, 90.0), other, i * 1000.0)
             assertEquals(0.0, checkNotNull(snapToLine(other, go(i * 1000L + 1000).at)).distanceM, 1.0)
         }
     }
@@ -164,14 +164,84 @@ class RidePathTest {
     fun `a jump along the route is a glide, and the wrong way goes back`() {
         val path = RidePath(on(0.0, 0, 0.0), road, 0.0)
         path.at(1000.0)
-        path.fix(on(500.0, 1000, 0.0), road)
+        path.fix(on(500.0, 1000, 0.0), road, 1000.0)
         assertTrue(path.at(1100.0).let { distanceM(it.at, road[0]) } < 50)
         assertEquals(500.0, (1116..12_000 step 16).map { path.at(it.toDouble()) }.last().let { distanceM(it.at, road[0]) }, 0.5)
         for (i in 13..20) {
-            path.fix(on(500.0 - (i - 12) * 10, i * 1000L, 10.0), road)
+            path.fix(on(500.0 - (i - 12) * 10, i * 1000L, 10.0), road, i * 1000.0)
             for (t in 0 until 1000 step 16) path.at(i * 1000.0 + t)
         }
         assertEquals(411.0, path.at(20_990.0).along, 6.0)
+    }
+
+    @Test
+    fun `after a tunnel it glides to the next position`() {
+        for ((away, speed) in listOf(40.0 to 5.0, 400.0 to 20.0)) {
+            val path = RidePath(on(0.0, 0), road, 0.0)
+            var before = path.at(16.0)
+            for (ms in 32..30_000 step 16) {
+                if (ms == 20_000) path.fix(on(away, 19_900, speed), road, 20_000.0)
+                val seen = path.at(ms.toDouble())
+                assertTrue("${distanceM(before.at, seen.at)} m at $ms", distanceM(before.at, seen.at) < away / 60 + 0.5)
+                before = seen
+            }
+            assertEquals(away + 2 * speed, before.along, 12.0)
+        }
+        // one from long ago says nothing about now, also after a rest
+        val path = RidePath(on(0.0, 0, 0.0), road, 0.0)
+        for (ms in 16..5000 step 16) path.at(ms.toDouble())
+        path.fix(on(50.0, 1000), road, 30_000.0)
+        for (ms in 30_000..40_000 step 16) path.at(ms.toDouble())
+        assertEquals(50.0, path.at(40_100.0).along, 0.5)
+        // and one older than the last is none
+        path.fix(on(20.0, 900), road, 41_000.0)
+        assertEquals(50.0, path.at(45_000.0).along, 0.5)
+    }
+
+    @Test
+    fun `goes straight on past a missed turn`() {
+        // 48.0054 is the corner: positions go on north, the nearest spot on the route stays there
+        for ((speed, most) in listOf(14.0 to 2.6, 8.3 to 3.0, 4.0 to 4.0)) {
+            var path: RidePath? = null
+            var wrong = 0
+            var last: RideFrame? = null
+            var i = 0
+            val began = cum[1] - 60
+            for (ms in 0L..20_000L step 16) {
+                if (ms >= i * 1000L) {
+                    val north = began + i * speed
+                    val at = LngLat(9.0, 48.0 + north / 111_195)
+                    val spot = checkNotNull(snapToLine(road, at))
+                    val snap = spot.takeUnless { it.distanceM > 50 || missesTurn(at, it, road, speed, 0.0) }
+                    val view = RideView(snap?.point ?: at, 0.0, false, 17.0, 50.0, snap, i * 1000L, speed, 0.0)
+                    path?.fix(view, road, ms.toDouble()) ?: run { path = RidePath(view, road, 0.0) }
+                    i++
+                }
+                last = checkNotNull(path).at(ms.toDouble())
+                // more than a car's length into the side road
+                if ((last.at.lon - 9.0) * 74_400 > 4) wrong++
+            }
+            assertTrue("$speed m/s: ${wrong * 0.016} s", wrong * 0.016 < most)
+            assertEquals(began + 20 * speed, (checkNotNull(last).at.lat - 48.0) * 111_195, 1.0)
+            assertEquals(0.0, last.at.lon - 9.0, 1e-5)
+        }
+        // who takes the turn doesn't miss it
+        val turned = LngLat(9.0002, 48.00545)
+        assertFalse(missesTurn(turned, checkNotNull(snapToLine(road, turned)), road, 14.0, 80.0))
+    }
+
+    @Test
+    fun `another route from the same position keeps the speed`() {
+        val path = RidePath(on(0.0, 0, null), road, 0.0)
+        for (i in 1..5) {
+            path.fix(on(i * 20.0, i * 1000L, null), road, i * 1000.0)
+            for (t in 0 until 1000 step 16) path.at(i * 1000.0 + t)
+        }
+        val before = path.at(5992.0).along
+        val other = road.toList().map { it.copy() }
+        path.fix(on(100.0, 5000, null), other, 5992.0)
+        assertTrue(path.line === other)
+        assertEquals(20.0, (path.at(6008.0).along - before) / 0.016, 1.0)
     }
 
     @Test

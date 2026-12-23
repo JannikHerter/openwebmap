@@ -58,12 +58,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   faster or slower as before, and turns with the road. If the next position says otherwise, the difference
   goes away within a second or two, without a jump. Without a new position it stops after two seconds. After hard
   braking it stands a few metres too far ahead (up to 9 m in an emergency stop from 50 km/h) and
-  waits there: it doesn't drive backwards. Whoever misses a turn sees the vehicle turn for a second.
+  waits there: it doesn't drive backwards. Whoever misses a turn sees the vehicle turn
+  for two to three seconds: the first positions past the corner still look like the turn (`missesTurn`).
   On a simulated drive with braking and errors of the positions it was 0.9 m off on average, the latest position 8 m.
   The camera is set at every refresh of the screen (`MapController.lead`): MapLibre's own moves
   can't be joined without a jerk. The vehicle stands still on the screen, as a view over the map
   (`map/VehicleView.kt`): drawn on the map it would have to be laid out anew for every frame.
-  When the camera no longer follows, it is a symbol on the map again, at the latest position, as
+  When the camera no longer follows, it is a symbol on the map again, from the next position on at the latest one, as
   always on Android Auto and for a walk with the compass beam.
 - **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
   screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
