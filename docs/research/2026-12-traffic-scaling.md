@@ -168,7 +168,7 @@ measured the same way (heap and A/B answers):
    the packed match already holds the same shape. Keeping segments as a reference into the
    matcher's packed buffer (plus speed and time per poll) would drop most of the 50 MB of
    NDW flow and the per-poll garbage.
-2. **Matcher entries**: ~270 B of overhead each (hex key string, two objects, an ArrayBuffer
+2. **Matcher entries** (gone since, see [Matches on disk](#matches-on-disk-2026-12-23)): ~270 B of overhead each (hex key string, two objects, an ArrayBuffer
    with its own allocation) around ~650 B of data. One arena buffer for all packed matches
    and a numeric key would save ~15–20 MB of today's 64 _(estimate)_.
 3. **Site tables and full downloads kept as `Position[]`** (NDW 42 MB, Hamburg 21 MB):
@@ -205,6 +205,25 @@ arenas for the whole process, a small young generation, and giving back the page
 after each lookup took that away. In a container with production's limits, three pairs of runs
 side by side: 587 MB anonymous memory after GC before, 599 after; at most 645 and 671 MB. Two runs
 of the same code differ by up to 100 MB.
+
+## Matches on disk (2026-12-23)
+
+What the main thread kept between polls after that, with today's feeds (heap + buffers, freed
+one after the other):
+
+| What | MB |
+|---|---|
+| 93,379 matches in the matcher's memory | 29.6 + 50.8 |
+| 89,551 flow segments and their boxes | 20.8 + 17.2 |
+| what the sources keep (Hamburg's last download, configurations) | 30.5 |
+| events | 2.9 + 2.1 |
+
+The matches were in memory because parsing their JSON from SQLite was most of a poll. SQLite now
+holds the packed form (54.9 MB instead of 144.7; all 89,414 matches equal after unpacking), and the
+service reads it on every poll: 8 µs of CPU per match instead of 1.5 from memory, 0.6 s per round
+of all sources. The first start packs an old cache: 1.6 s of CPU, 150 MB written. In the container: 458 MB of anonymous memory after GC (587 before both
+changes, 599 with the thread alone), at most 543 (645, 671). It grows with the feeds' flow and
+speeds now, no longer with the matches.
 
 Looked at and left:
 
