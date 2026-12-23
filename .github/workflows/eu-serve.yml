@@ -1,0 +1,55 @@
+name: Trial - Europe serving
+on:
+  push:
+    branches: [t3/europe-transit-trial]
+    paths: [.github/workflows/eu-serve.yml]
+permissions: { contents: read, actions: read }
+jobs:
+  serve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: { mem: [same] }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DATA_RUN: "51337300123"
+      IMAGE_RUN: "51338860810"
+      FEEDS_RUN: "51329538855"
+      BASE: localhost/openwebmap-motis:2.11.4-mmap
+      NEW: localhost/openwebmap-motis:sparse
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: transit-motis-670beb3ca1f79cf0f8daa4ef9f553bdc5093471f8324a050f5a64be41c8bdb26, fail-on-cache-miss: true }
+      - name: Setup
+        run: |
+          echo "W=$RUNNER_TEMP/w" >>"$GITHUB_ENV"; W=$RUNNER_TEMP/w; mkdir -p "$W/dl" "$W/logs"
+          sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          docker load -qi motis.tar; rm motis.tar
+          gh run download "$IMAGE_RUN" -n image -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q
+          gh run download "$DATA_RUN" -n data -D "$W/dl"; tar -C "$W" --zstd -xf "$W/dl/data.tar.zst"; rm -r "$W/dl"
+          sed -E "s#(routing_max_timeout_seconds:) [0-9]+#\1 20#" "$W/config.yml" >"$W/data/config.yml"
+          ls -la "$W" "$W/data"; df -h /; free -m; lscpu | grep Model
+      # Same answers? Everything cached and enough time, so no search is cut off.
+      - if: matrix.mem == 'same'
+        run: |
+          sed -i -E "s#(routing_max_timeout_seconds:) [0-9]+#\1 180#" "$W/data/config.yml"
+          for i in base new; do
+            [[ $i == base ]] && img=$BASE || img=$NEW
+            LOAD= trial/serve.sh "same-$i" "$img" 14g
+          done
+          for s in local region far again; do echo "$s: $(scripts/data/bench-transit.py compare "$W/out/same-base/$s" "$W/out/same-new/$s" | tail -4)"; done | tee "$W/logs/compare.txt"
+      - if: matrix.mem != 'same'
+        run: |
+          for i in new base; do
+            [[ $i == base ]] && img=$BASE || img=$NEW
+            trial/serve.sh "${{ matrix.mem }}-$i" "$img" "${{ matrix.mem }}" || true
+          done
+      - if: always()
+        run: tar -C "$W" --zstd -cf "$W/serve.tar.zst" out logs places.json
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: "serve-${{ matrix.mem }}", path: "${{ env.W }}/serve.tar.zst", retention-days: 3, compression-level: 0 }
