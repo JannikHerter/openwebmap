@@ -39,10 +39,10 @@ the registers (`geocoder conflate` against the live index, then `geocoder build`
   build's own memory (RssAnon) peaks at 3.5 GB with the OSM dumps alone and 4.0 GB with the
   registers, both while indexing; pages of memory-mapped files (tantivy's segments, which the
   kernel drops under pressure) add up to 1.2–1.3 GB. The "peak RSS 5.3 GB" of the first test
-  build was VmHWM, which counts both; it now logs them apart. The difference is not the 3 %
-  more house numbers themselves: each external sort keeps up to its limit in memory before it
-  writes a run (`extsort.rs`; half of `GEOCODER_MEM_MB` while grouping, a quarter while
-  indexing), so how full the buffers are at a given moment shifts with the input size, by up
+  build was VmHWM, which counts both; it now logs them apart. The difference was not the 3 %
+  more house numbers themselves: each external sort kept up to its limit in memory before it
+  wrote a run (`extsort.rs`; then half of `GEOCODER_MEM_MB` while grouping, a quarter while
+  indexing), so how full the buffers were at a given moment shifted with the input size, by up
   to a few hundred MB either way. 4.0 GB stays below the build container's 6 GB limit, whose
   rest is page cache.
 - The geocoder eval (holdout2 and holdout3, 3,177 queries each) is **identical** to the live
@@ -221,7 +221,7 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
   register's country: the first 2,000 addresses of each register are conflated with it first,
   and a country of which none is an OSM house nearby, as AT and CH before their dumps were
   imported, would otherwise be added whole) it builds an OSM-only index first and conflates
-  against that (+~18 min). `GEOCODER_ADDRESSES=` (empty) builds
+  against that (+~10 min). `GEOCODER_ADDRESSES=` (empty) builds
   without registers. `update-region.sh` runs `download-addresses.sh` in its search step; when
   that fails (a register without a conversion, see above), the step fails before the import
   and the live index stays.
