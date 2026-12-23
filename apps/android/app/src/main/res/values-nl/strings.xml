@@ -253,6 +253,7 @@
     <string name="options">Opties</string>
     <string name="optionsOn">%1$s actief</string>
     <string name="outsideRegion">Geen route: OpenWebMap dekt Duitsland, Oostenrijk, Zwitserland, Liechtenstein en de Benelux.</string>
+    <string name="outsideRoutingArea">Een tussenstop of eindpunt valt buiten het gebied waar OpenWebMap routes kan plannen.</string>
     <string name="parking">Parkeren</string>
     <string name="pharmacy">Apotheken</string>
     <string name="phone">Telefoon</string>
@@ -269,6 +270,7 @@
     <string name="recent">Recent</string>
     <string name="recentCleared">Recente plaatsen gewist</string>
     <string name="recenter">Centreren</string>
+    <string name="routeOverview">Resterende route tonen</string>
     <string name="removePlace">%1$s verwijderen</string>
     <string name="removeStop">Tussenstop verwijderen</string>
     <string name="reportedBy">Bron: %1$s</string>
@@ -409,6 +411,14 @@
     <string name="tryAgain">Opnieuw proberen</string>
     <string name="viaRoads">via</string>
     <string name="voiceGuidance">Gesproken aanwijzingen</string>
+    <string name="guidanceVoice">Navigatiestem</string>
+    <string name="voiceAutomatic">Automatisch</string>
+    <string name="voiceLanguage">Offline stemmen voor %1$s</string>
+    <string name="voiceFallback">De opgeslagen stem is niet beschikbaar. De stem wordt automatisch gekozen.</string>
+    <string name="voiceFailed">Deze stem kon niet worden afgespeeld. Probeer een andere of controleer de instellingen voor tekst-naar-spraak.</string>
+    <string name="voiceSettings">Systeeminstellingen openen</string>
+    <string name="voiceTest">Stem testen</string>
+    <string name="voiceSample">Sla bij het volgende kruispunt rechtsaf.</string>
     <string name="voiceFull">Aanwijzingen en meldingen</string>
     <string name="voiceAlertsOnly">Alleen meldingen</string>
     <string name="voiceMuted">Gedempt</string>
@@ -891,8 +901,8 @@
     <string name="junctionsFailed">De knooppuntroute kon nu niet worden gepland.</string>
     <string name="directionsFromHere">Route vanaf hier</string>
     <string name="measureDistance">Afstand meten</string>
-    <string name="measureHint">Tik op de kaart om punten toe te voegen.</string>
-    <string name="measureMore">Tik voor meer punten.</string>
+    <string name="measureHint">Sleep voor de totale afstand of tik op de kaart om een punt toe te voegen.</string>
+    <string name="measureAdd">Punt toevoegen</string>
     <string name="undo">Ongedaan maken</string>
     <string name="done">Klaar</string>
     <string name="reachable">Bereikbaar binnen</string>
@@ -957,6 +967,7 @@
     <string name="transitPartlyBelgium">Belgische bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.</string>
     <string name="transitNotInAustria">Openbaar vervoer in Oostenrijk is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
     <string name="transitPartlyAustria">Oostenrijkse bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende lijnen.</string>
+    <string name="transitTimetablesMissing">Voor deze reis ontbreken lokale dienstregelingen. Sommige internationale verbindingen kunnen wel zichtbaar zijn.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>

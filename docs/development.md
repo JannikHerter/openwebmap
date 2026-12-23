@@ -149,16 +149,27 @@ An emulator can take ~5 GB and a Gradle build 3.5–4 GB. On a 16 GiB machine tw
 sessions exhausted RAM and 8 GiB of zram. Gradle and Kotlin daemons can still be using
 memory after a job releases its slot.
 
-- **Checks across worktrees.** On Linux, `pnpm check` always runs lint. It reuses each
-  workspace's successful typecheck and Vitest run and the script tests when their inputs
-  match. The key covers working files (including untracked edits), dependency lockfiles,
-  shared packages, scripts, infra, Node and configuration. Update the external inputs in
-  [check.ts](../scripts/dev/check.ts) when a test starts reading another workspace's files.
-  Two processes asking for the same key share one run. A changed input during a build
-  fails that run. Re-run it on stable files. TypeScript's incremental state stays local.
-  Run `OWM_CACHE=0 pnpm check` for fresh checks. CI and `pnpm test` run independently.
-  The cache lives under the clone's common Git directory in `owm-cache/`. A cache miss
-  removes outputs in that group unused for over a week.
+- **Checks across worktrees.** On Linux, `pnpm check` always runs lint. It reuses a
+  successful typecheck or Vitest run (one per workspace, one per test file of `scripts/`)
+  as long as nothing that run looked at has changed, in any worktree. Nobody keeps a list:
+  [record-reads.c](../scripts/dev/lib/record-reads.c) has the kernel report every path the
+  run and its children ask for, and [recorded.ts](../scripts/dev/recorded.ts) keeps what was
+  there: a file's content, a folder's names, where a link leads, "nothing". So a new test, a
+  config that would take precedence or another version of a library count too. The run sees
+  only the settings named in `recorded.ts` (`OWM_*`, `NODE_*`, `TZ` …), which count as well.
+  `pnpm check` says what changed: `Running apps/places/test (apps/places/src/png.ts changed)`.
+  A recording is valid for a week.
+  - Some runs can't be recorded: they read `.git`, list `/tmp`, or talk to a server that isn't
+    theirs, or there is no `cc` or seccomp. `pnpm check` says so. Then the key of all files in
+    the folders listed in [check.ts](../scripts/dev/check.ts) counts, as for the tests that
+    are never recorded (`unrecorded` there). Only those lists need care: add what such a test
+    reads from another workspace.
+  - A file changed during a run: the pass isn't kept, or the run fails and needs a repeat on
+    stable files. Two processes asking for the same share one run.
+  - Run `OWM_CACHE=0 pnpm check` for fresh checks. CI and `pnpm test` always run everything.
+  - The cache lives under the clone's common Git directory in `owm-cache/recorded`, with at most
+    30 files per check (about 50 checks) of up to 0.1 MB. TypeScript's incremental state stays
+    local.
 - **Web servers.** Run `pnpm --filter @openwebmap/web test:e2e` directly. After it gets
   a slot, Playwright starts a server and stops it on exit. On Linux it serves a cached
   Vite bundle with the map hooks and API proxies, without Brotli or a service worker.
@@ -398,7 +409,9 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
 - **The UI tests** (`web-e2e`, `android-ui`) run on a pull request with the `ready-to-merge`
   label only: when it is set, and on every push after that. Set it when the change is finished
   and reviewed (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
-  They were three quarters of the runner minutes, mostly for commits that were replaced before
+  A push without the label leaves an older run alone. So if you take the label off to go on
+  working, cancel the run yourself (`gh run cancel <id>`).
+  These tests were three quarters of the runner minutes, mostly for commits that were replaced before
   the merge: from 2026-12-18 to 12-22 the merged pull requests had 134 complete web runs where
   84 were enough, and 209 Android runs instead of 80.
 - **The Android UI tests on an emulator** (what needs a real map, keyboard or device; the rest
@@ -844,7 +857,7 @@ Three kinds, the cheapest that can show the bug:
 MapLibre, the services and the GPS replaced (`src/test/app.tsx`):
 
 ```ts
-// @vitest-environment happy-dom
+// @vitest-environment page
 const { $, asked, device } = await openApp("/?place=…", { mobile: true, routes: { "/api/places/v1/fuel": answer } });
 await click(button("Directions"));
 await waitFor(() => expect($(".route-summary")).not.toBeNull());
@@ -856,6 +869,15 @@ drive, `app.map` is the stub map: `map.data(source)`, `map.features` for what a 
 `map.pointer("click", …)`. CSS isn't loaded and nothing has a real size. To check that something does
 *not* happen, first wait for proof that the app got that far. `OWM_TEST_WAIT=1500` makes a wait that
 can't succeed fail sooner while you write one.
+
+**Test files share processes** (`isolate: false`): a full run costs half of one process per file.
+`apps/web/scripts/vitest-setup.ts` has each file start from scratch all the same: fresh modules, a
+page and a React of its own, and globals, prototypes, `process.env`, listeners and timers as they
+were before the first file, also after a file whose test hung or timed out. A change that can't be
+undone fails the file that made it. Only what other libraries in `node_modules` remember is shared.
+If a test fails in a full run but not alone, try `--isolate`, which gives each file a process: when
+that helps, a library keeps something (add it to `server.deps.inline` in `vite.config.ts`). The
+environment is `page`, not `happy-dom`: with that one Vitest makes a single page per worker.
 
 **When an e2e test is justified.** Say in the pull request what only a browser can show. First look
 for a journey that opens the same view and add the check there: most of a test's time is loading the

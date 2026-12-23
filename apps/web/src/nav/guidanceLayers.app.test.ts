@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
 import { BUILDINGS_3D_LAYER } from "../map/style.ts";

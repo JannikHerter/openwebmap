@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment page
 import type { AirStation, AirStationsResponse } from "@openwebmap/shared";
 import { expect, test } from "vitest";
 import { act, button, click, openApp, press, screen, waitFor } from "../test/app.tsx";

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { language, t } from "../lib/i18n.ts";
-import { useVoice } from "../nav/voice.ts";
+import { useLocalVoices } from "../nav/voice.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { languageName } from "./textLanguage.ts";
 
@@ -36,7 +36,7 @@ function Playback({
   onClose,
 }: Words & { title: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const voice = useVoice(locale);
+  const voice = useLocalVoices(locale)[0];
   const activeSpeech = useRef<SpeechSynthesisUtterance | null>(null);
   const [playing, setPlaying] = useState("");
   const [failed, setFailed] = useState(false);

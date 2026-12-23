@@ -168,6 +168,9 @@ then every thread pays for reruns and a fix of its own.
   service of ours that no other e2e test asks. Add it to a journey that opens that view already
   if there is one, and tag it `@desktop` unless the phone's layout is the point
   (docs/development.md#web-tests).
+- The web's test files share worker processes, each with a fresh page, modules, React and globals
+  (`apps/web/scripts/vitest-setup.ts`). An app test starts with `// @vitest-environment page`. If one
+  fails only in a full run, compare with `--isolate` (docs/development.md#web-tests).
 - No wall-clock limits (`expect(ms).toBeLessThan(…)`) in unit or e2e tests. To guard against
   slow code, count the work instead: property reads, requests, candidates looked at
   (`apps/web/src/map/basemap/basemap.test.ts`, `apps/transit/test/gbfs-store.test.ts`).
@@ -195,9 +198,10 @@ then every thread pays for reruns and a fix of its own.
 
 - `pnpm check` must pass — run the full command, not only the tests (Biome catches things
   Vitest doesn't).
-- Linux worktrees share successful package checks and test bundles. Keep cross-package test
-  inputs in `scripts/dev/check.ts` current when adding one. Use `OWM_CACHE=0 pnpm check` to
-  diagnose a cache issue. CI and standalone `pnpm test` always run the tests.
+- Linux worktrees share successful package checks and test bundles. `pnpm check` records which
+  files a check reads and reuses its pass until one of them changes
+  (docs/development.md#shared-machine). Use `OWM_CACHE=0 pnpm check` to diagnose a cache
+  issue. CI and standalone `pnpm test` always run the tests.
 - Web app changes: `pnpm check` runs the app tests. Run only the e2e specs your change touches here
   (`OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e e2e/<file>.e2e.ts [-g <name>]`).
   The whole suite (desktop + mobile) is CI's `web-e2e` job (`web-e2e.yml`), against

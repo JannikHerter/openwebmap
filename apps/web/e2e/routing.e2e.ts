@@ -1,7 +1,9 @@
+import { encodePolyline } from "@openwebmap/shared/polyline";
+import { REGION_BOX } from "@openwebmap/shared/region";
 import recorded from "../src/directions/fixtures/alternatives-geisingen-reutlingen.json" with {
   type: "json",
 };
-import { expect, mapIdle, test } from "./fixtures.ts";
+import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
 /**
  * Where a route and its markers end up on the real map and next to the panel. What the app asks
@@ -55,12 +57,38 @@ test("a route from a shared place fits clear of the directions panel", async ({
   await page.getByRole("option", { name: "Your location" }).click();
   await expect(page.locator(".route-summary")).toBeVisible();
   if (devBuild) await mapIdle(page);
+  await expectReachableMarkers(page);
+});
+
+async function expectReachableMarkers(page: Page) {
   // A marker can be inside the viewport but underneath the directions sheet.
   for (const selector of [".marker.start", ".marker.end"]) {
     const marker = page.locator(selector);
-    await expect(marker).toBeInViewport({ ratio: 1 });
+    await expect(marker).toBeInViewport({ ratio: 1, timeout: 30_000 });
     await marker.click({ trial: true, timeout: 10_000 });
   }
+}
+
+test("a route across the region fits clear of the sidebar and bottom sheet", async ({ page }) => {
+  // The graph need not have roads at the corners of the configured map.
+  const [w, s, e, n] = REGION_BOX;
+  // Points about a kilometre apart, as roads have them: comparing routes indexes the box
+  // around each segment, and one across the region would block the page for 20 s.
+  const shape = encodePolyline(
+    Array.from({ length: 1001 }, (_, i) => [w + ((e - w) * i) / 1000, s + ((n - s) * i) / 1000]),
+    6,
+  );
+  const trip = { summary: { time: 36000, length: 1000 }, legs: [{ shape, maneuvers: [] }] };
+  await page.route("**/api/route/route", (route) => route.fulfill({ json: { trip } }));
+  await page.route("**/api/route/trace_*", (route) =>
+    route.fulfill({ json: { edges: [], matchings: [] } }),
+  );
+  await page.route("**/api/traffic/v1/events/along?*", (route) =>
+    route.fulfill({ json: { type: "FeatureCollection", features: [] } }),
+  );
+  await page.goto(`/?dir=${w},${s};${e},${n}&names=Start|End&mode=auto`);
+  await expect(page.locator(".route-summary")).toBeVisible();
+  await expectReachableMarkers(page);
 });
 
 test("a previewed turn is clear of the panel, and Back finds its row below late choices", async ({

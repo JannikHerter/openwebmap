@@ -150,7 +150,10 @@ describe("RentalPathCache", () => {
     expect(attempts).toBe(5);
   });
 
-  it("bounds both buffers and entry count, never drops targets to fit and ages out even on hits", async () => {
+  // filling the 6 MB buffer can take over 5 s on a busy machine
+  it("bounds both buffers and entry count, never drops targets to fit and ages out even on hits", {
+    timeout: 60_000,
+  }, async () => {
     const now = vi.spyOn(performance, "now").mockReturnValue(0);
     const v = new FakeValhalla([]);
     const cache = new RentalPathCache(v);

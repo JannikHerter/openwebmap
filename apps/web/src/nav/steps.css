@@ -1,0 +1,71 @@
+/* The turns still ahead, opened from the banner: loaded with the navigation view, after styles.css. */
+
+.nav-instruction > div:has(.nav-steps) {
+  flex: 1;
+}
+
+.nav-steps {
+  float: inline-end;
+  margin-inline-start: 6px;
+  padding: 5px 12px;
+  border: none;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.18);
+  font-size: 0.92em;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nav-steps-dialog {
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  border: none;
+  border-radius: var(--radius);
+  padding: 0;
+  color: var(--fg);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+
+.nav-steps-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.nav-steps-dialog header {
+  position: sticky;
+  inset-block-start: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  padding-inline-end: 16px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+}
+
+.nav-steps-dialog h2 {
+  flex: 1;
+  font-size: 1.15em;
+}
+
+.nav-steps-dialog .maneuvers {
+  margin: 0 16px;
+  border: none;
+}
+
+/* In Directions the row is a button, here only text. */
+.nav-steps-dialog li {
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.nav-steps-dialog li > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nav-steps-dialog strong {
+  display: block;
+  color: var(--ok);
+}

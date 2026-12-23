@@ -1,3 +1,4 @@
+import { REGION_BOX } from "@openwebmap/shared/region";
 import { describe, expect, it } from "vitest";
 import { countryAt, germanStateCode, inCountries } from "./region.ts";
 
@@ -55,14 +56,17 @@ describe("germanStateCode", () => {
 
 describe("inCountries", () => {
   // a box: also Strasbourg, Prague and Ljubljana; enough to tell the region from far away
-  it("includes Austria and Switzerland, excludes Paris and Milan", () => {
+  it("includes Austria and Switzerland and stops at the configured edges", () => {
     expect(inCountries([11.576, 48.137])).toBe(true); // München
     expect(inCountries([9.474, 48.155])).toBe(true); // Riedlingen
     expect(inCountries([7.59, 47.56])).toBe(true); // Lörrach border
     expect(inCountries([16.37, 48.21])).toBe(true); // Wien
     expect(inCountries([8.951, 46.004])).toBe(true); // Lugano
     expect(inCountries([6.143, 46.204])).toBe(true); // Genève
-    expect(inCountries([2.35, 48.86])).toBe(false); // Paris
-    expect(inCountries([9.19, 45.46])).toBe(false); // Milano
+    const [west, south, east, north] = REGION_BOX;
+    expect(inCountries([west, north])).toBe(true);
+    expect(inCountries([east, south])).toBe(true);
+    expect(inCountries([west - 0.1, north])).toBe(false);
+    expect(inCountries([east, south - 0.1])).toBe(false);
   });
 });
