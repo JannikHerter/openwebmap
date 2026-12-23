@@ -24,8 +24,8 @@ import { thirdPartyLicenses } from "./third-party-licenses.ts";
  * The app's page only names MapLibre's files, under a `rel` browsers ignore, and
  * src/map/startup.ts starts them. Preloaded by the page, they share a slow line with the app
  * and the dictionary, whatever their priority: the search box waited for them too. The worker's
- * file comes first: if the map asks for it while it is still being preloaded, WebKit downloads
- * it a second time.
+ * file comes first: if the map asks for it while it is still being preloaded, WebKitGTK
+ * downloads it a second time.
  */
 function parallelDownloads(): Plugin {
   return {
