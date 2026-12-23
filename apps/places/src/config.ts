@@ -60,6 +60,8 @@ export const config = {
   publicPrefix: env("PLACES_PUBLIC_PREFIX", "/api/places"),
   /** GitHub repository (owner/name) whose `android-v*` releases the web app offers. */
   androidRepo: env("PLACES_ANDROID_REPO", "JannikHerter/openwebmap"),
+  /** Which countries the server has, and their box (scripts/data/regions.sh `region_json`). */
+  regionFile: env("PLACES_REGION_FILE", resolve(repoRoot, "data/tiles/region.json")),
   /**
    * The terrain archive (Mapterhorn, the map's hillshade), for the ground height of a place:
    * its weather forecast comes from a station at about the same height (ADR 0017).

@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import type { Position } from "@openwebmap/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Matcher, PreparedMatch } from "../src/matcher.ts";
@@ -44,7 +45,46 @@ describe("Matcher", () => {
     expect(matcher.stats).toMatchObject({ matched: 1, cacheHits: 1 });
   });
 
-  it("uses the same key and only unpacks a prepared site for a cold lookup or a miss", async () => {
+  it("places a stretch once, keeps the answer over a restart and forgets it with the graph", async () => {
+    const stretch = { from: coords[0] as Position, to: coords[1] as Position, road: "A-7" };
+    const edge = { id: 7, wayId: 1, lengthM: 1112, speedKph: 90, beginShapeIndex: 0 };
+    const traced = {
+      ...result(1112),
+      edges: [
+        { ...edge, endShapeIndex: 1, names: ["A 7"], fromAlong: 0, toAlong: 1, twoWay: true },
+      ],
+    };
+    let traces = 0;
+    const valhalla = {
+      trace: async () => {
+        traces++;
+        return traced;
+      },
+    } as unknown as ValhallaClient;
+    const file = join(dir, "stretches.sqlite");
+    const first = new Matcher(valhalla, file);
+    first.setGraphVersion("one");
+    expect((await first.place(stretch))?.edges.map((e) => e.id)).toEqual([7]);
+    // a stretch that can't be placed is remembered too
+    expect(await first.place({ ...stretch, road: "N-340" })).toBeUndefined();
+    expect(await first.place({ ...stretch, road: "N-340" })).toBeUndefined();
+    first.close();
+    expect(traces).toBe(2);
+
+    const again = new Matcher(valhalla, file);
+    try {
+      again.setGraphVersion("one");
+      expect((await again.place(stretch))?.edges.map((e) => e.id)).toEqual([7]);
+      expect(traces).toBe(2);
+      again.setGraphVersion("two");
+      await again.place(stretch);
+      expect(traces).toBe(3);
+    } finally {
+      again.close();
+    }
+  });
+
+  it("uses the same key and only unpacks a prepared site for a miss", async () => {
     const pool = new CoordPool();
     const options = Object.freeze({ searchRadiusM: 30, breakageDistanceM: 8000 });
     const raw = { coords, options, expectedLengthM: 1100 };
@@ -59,9 +99,7 @@ describe("Matcher", () => {
     const again = new Matcher({} as ValhallaClient, join(dir, "cache.sqlite"));
     try {
       expect(again.cached(site)).toStrictEqual(result(1112));
-      expect(get).toHaveBeenCalledTimes(1); // check the saved shape against the input
-      expect(again.cached(site)).toStrictEqual(result(1112));
-      expect(get).toHaveBeenCalledTimes(1);
+      expect(get).not.toHaveBeenCalled();
     } finally {
       again.close();
       get.mockRestore();
@@ -141,7 +179,7 @@ describe("Matcher", () => {
     expect(matcher.cached({ coords })).toBeNull();
   });
 
-  it("answers repeats from memory, and from SQLite after a restart or a long pause", async () => {
+  it("answers repeats with fresh objects, also after a restart", async () => {
     const shaped = (): MatchResult => ({
       edges: [
         {
@@ -168,17 +206,9 @@ describe("Matcher", () => {
     const again = new Matcher({} as ValhallaClient, join(dir, "cache.sqlite"));
     expect(again.cached({ coords })).toStrictEqual(shaped());
     again.close();
-    // unused for hours: dropped from memory, still in SQLite
-    vi.useFakeTimers({ now: Date.now() + 3 * 3600_000, toFake: ["Date"] });
-    try {
-      expect(matcher.cached({ coords })).toStrictEqual(shaped());
-      expect(calls).toBe(1);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
-  it("retries a failed match after a day, in memory as in SQLite", async () => {
+  it("retries a failed match after a day", async () => {
     answer = async () => undefined;
     expect(await matcher.match({ coords })).toBeUndefined();
     expect(matcher.cached({ coords })).toBeUndefined();
@@ -209,6 +239,25 @@ describe("Matcher", () => {
     expect(a).toStrictEqual(odd());
     a?.shape.push([0, 0]);
     expect(matcher.cached({ coords })).toStrictEqual(odd());
+  });
+
+  it("takes over the JSON of versions from before matches were packed", async () => {
+    const other = { coords: [coords[0], [6.8, 50.9]] as Position[] };
+    await matcher.match({ coords }); // left by a graph from before such a version ran again
+    matcher.close();
+    const file = join(dir, "cache.sqlite");
+    const db = new DatabaseSync(file);
+    db.exec("CREATE TABLE matches (key TEXT PRIMARY KEY, result TEXT, created_at INTEGER)");
+    const put = db.prepare("INSERT INTO matches VALUES (?, ?, ?)");
+    put.run(Matcher.keyFor(other), JSON.stringify(result(1500)), 1);
+    put.run("failed", null, 5);
+    db.close();
+    for (let start = 0; start < 2; start++) {
+      matcher = new Matcher({} as ValhallaClient, file);
+      expect(matcher.cached(other)).toStrictEqual(result(1500));
+      expect(matcher.cached({ coords })).toBeNull();
+      if (!start) matcher.close();
+    }
   });
 
   it("keys a request by its coordinates and options", () => {

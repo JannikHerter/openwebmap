@@ -1,7 +1,8 @@
 /**
  * WGS84 → the grids of the national rain products, to look up a map pixel's value: Swiss
  * LV95 (MeteoSwiss's radar composite) and Austria Lambert, EPSG:31287 (GeoSphere's nowcast).
- * Both grids have 1 km cells, so a few metres of approximation don't show.
+ * Both grids have 1 km cells, so a few metres of approximation don't show. Also where DWD's
+ * composite has its grid.
  */
 
 const DEG = Math.PI / 180;
@@ -98,4 +99,35 @@ export function wgs84ToAustriaLambert(lon: number, lat: number): [number, number
   const r = BESSEL_A * F_LCC * t(mlat * DEG) ** N_LCC;
   const theta = N_LCC * (mlon * DEG - LON0);
   return [400_000 + r * Math.sin(theta), 400_000 + R0 - r * Math.cos(theta)];
+}
+
+// DWD's composite: polar stereographic on WGS84, true to scale at 60° N, 10° E downwards; 1100 ×
+// 1200 cells of 1 km (DE1200, "Projection info" of DWD's radar products). The edges are those of
+// the images of 2026-12-23: their top row of cells is empty
+const WGS_E = Math.sqrt(WGS_E2);
+const tWgs = (phi: number) =>
+  Math.tan(Math.PI / 4 - phi / 2) /
+  ((1 - WGS_E * Math.sin(phi)) / (1 + WGS_E * Math.sin(phi))) ** (WGS_E / 2);
+const PHI_TS = 60 * DEG;
+const RHO_T =
+  (WGS_A * Math.cos(PHI_TS)) / Math.sqrt(1 - WGS_E2 * Math.sin(PHI_TS) ** 2) / tWgs(PHI_TS);
+const DWD_FALSE_EAST = 543_196.835;
+const DWD_FALSE_NORTH = 3_622_588.862;
+
+/**
+ * Calls `mark` with every crossing of `lats` and `lons` (counted row by row) where DWD's
+ * composite has no cell, measured or not.
+ */
+export function beyondDwdGrid(lons: number[], lats: number[], mark: (i: number) => void): void {
+  const sin = Float64Array.from(lons, (lon) => Math.sin((lon - 10) * DEG));
+  const cos = Float64Array.from(lons, (lon) => Math.cos((lon - 10) * DEG));
+  let i = 0;
+  for (const lat of lats) {
+    const rho = RHO_T * tWgs(lat * DEG);
+    for (let c = 0; c < sin.length; c++, i++) {
+      const x = DWD_FALSE_EAST + rho * (sin[c] as number);
+      const y = DWD_FALSE_NORTH - rho * (cos[c] as number);
+      if (!(x >= -500 && x < 1_099_500 && y >= -1_199_500 && y < -500)) mark(i);
+    }
+  }
 }

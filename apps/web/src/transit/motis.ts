@@ -4,6 +4,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
+import { keepTransitCredits } from "./sources.ts";
 
 /**
  * Client for public transport routing (MOTIS 2, self-hosted behind /api/transit, see
@@ -789,7 +790,9 @@ async function getJson<T>(url: string, signal?: AbortSignal, timeoutMs?: number)
       res.status >= 400 && res.status < 500 && res.status !== 429,
     );
   }
-  return (await res.json()) as T;
+  const answer = await res.json();
+  keepTransitCredits(answer);
+  return answer as T;
 }
 
 /**

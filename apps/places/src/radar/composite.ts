@@ -1,7 +1,7 @@
 import type { Rgba } from "../png.ts";
 import { nowcastCell } from "./geosphere.ts";
 import { rzcCell } from "./meteoswiss.ts";
-import { wgs84ToAustriaLambert, wgs84ToLv95 } from "./projections.ts";
+import { beyondDwdGrid, wgs84ToAustriaLambert, wgs84ToLv95 } from "./projections.ts";
 
 /**
  * DWD's colours for the rain rate (the WMS legend of `dwd:Niederschlagsradar`, given there in
@@ -52,6 +52,21 @@ export function rainClasses(grid: Float32Array): RainClasses {
   return out;
 }
 
+/** DWD's grey where nothing is measured (30 %). */
+const GREY = [126, 126, 126, 77];
+
+/**
+ * The classes as the palette of an indexed image, four bytes each: dry (transparent), the
+ * colours of `SCALE`, and last the grey of NO_VALUE.
+ */
+export const RAIN_PALETTE = Uint8Array.from([
+  ...[0, 0, 0, 0],
+  ...SCALE.flatMap(([, r, g, b]) => [r, g, b, 255]),
+  ...GREY,
+]);
+/** The grey's place in RAIN_PALETTE. */
+export const GREY_INDEX = SCALE.length + 1;
+
 /** Writes the colour of a class at `o`: DWD's, or transparent for dry. */
 function paintClass(out: Uint8Array, o: number, cls: number): void {
   const c = cls > 0 ? SCALE[cls - 1] : undefined;
@@ -88,13 +103,17 @@ export function noData(d: Uint8Array, o: number): boolean {
 export const ELSEWHERE = 0;
 export const SWISS = 1;
 export const AUSTRIA = 2;
+/** Added to those outside DWD's grid, where its image is transparent: not measured, not dry. */
+export const BEYOND = 4;
 
 /** Per pixel of the frame image: its cell in each national grid (-1: outside) and its country. */
 export interface Lookup {
   width: number;
   height: number;
+  /** Only from pixel `first` on, the first row the two grids reach (a third of the image). */
   ch: Int32Array;
   at: Int32Array;
+  first: number;
   country: Uint8Array;
 }
 
@@ -153,16 +172,18 @@ export function buildLookup(
       (2 * Math.atan(Math.exp(y0 + ((y + 0.5) / height) * (y1 - y0))) - Math.PI / 2) *
       (180 / Math.PI),
   );
-  const ch = new Int32Array(width * height).fill(-1);
-  const at = new Int32Array(width * height).fill(-1);
-  for (let y = 0; y < height; y++) {
+  // the grids reach 43.6–49.4° N (Swiss) and 45.5–49.4° N (Austrian): rows south of that stay -1
+  const north = latOfRow.findIndex((lat) => lat <= 49.6);
+  const first = (north < 0 ? height : north) * width;
+  const ch = new Int32Array(width * height - first).fill(-1);
+  const at = new Int32Array(width * height - first).fill(-1);
+  for (let y = first / width; y < height; y++) {
     const lat = latOfRow[y] as number;
-    // the grids reach 43.6–49.4° N (Swiss) and 45.5–49.4° N (Austrian): other rows stay -1
-    if (lat < 43.5 || lat > 49.6) continue;
+    if (lat < 43.5) break;
     for (let x = 0; x < width; x++) {
       const lon = lonOf(x);
       if (lon < 2.6 || lon > 17.8) continue;
-      const i = y * width + x;
+      const i = y * width + x - first;
       const [ce, cn] = wgs84ToLv95(lon, lat);
       ch[i] = rzcCell(ce, cn);
       if (lon > 8) {
@@ -181,10 +202,14 @@ export function buildLookup(
     latOfRow,
   );
   fillCountry(country, AUSTRIA, outlines.AT ?? [], width, lonOf, latOfRow);
-  return { width, height, ch, at, country };
+  const lons = Array.from({ length: width }, (_, x) => lonOf(x));
+  beyondDwdGrid(lons, latOfRow, (i) => {
+    country[i] = (country[i] as number) + BEYOND;
+  });
+  return { width, height, ch, at, first, country };
 }
 
-/** The national data of one frame: the rain's colour class per grid cell. */
+/** The other products of one frame: the national ones' colour class per grid cell, OPERA's. */
 export interface ForeignLayers {
   /** MeteoSwiss's measured rate (only for measured frames). */
   ch?: RainClasses;
@@ -195,6 +220,11 @@ export interface ForeignLayers {
    * only drawn where DWD has no data, never over DWD's measurement.
    */
   atGapsOnly?: boolean;
+  /**
+   * Set for clients that credit OPERA: its class per pixel (none: no composite of that time, or
+   * a forecast). What nobody measured is then grey everywhere, beyond DWD's grid too.
+   */
+  opera?: { pixels?: RainClasses };
 }
 
 /**
@@ -204,28 +234,37 @@ export interface ForeignLayers {
  * - in Austria GeoSphere's nowcast, else DWD;
  * - elsewhere DWD, and where it has no data (its grey, its coverage line), MeteoSwiss's or
  *   GeoSphere's;
- * - GeoSphere's forecast in a measured frame (`atGapsOnly`) only where DWD has no data.
+ * - GeoSphere's forecast in a measured frame (`atGapsOnly`) only where DWD has no data;
+ * - with `opera`: OPERA's where none of them has data, and beyond DWD's grid.
  * Returns the pixels changed (0: the frame stays DWD's image).
  */
 export function composite(dwd: Rgba, lookup: Lookup, layers: ForeignLayers): number {
   if (dwd.width !== lookup.width || dwd.height !== lookup.height)
     throw new Error("radar frame and lookup differ in size");
+  const { opera } = layers;
+  if (opera?.pixels && opera.pixels.length !== lookup.country.length)
+    throw new Error("radar frame and OPERA's pixels differ in size");
   const d = dwd.data;
   let changed = 0;
   for (let i = 0; i < lookup.country.length; i++) {
-    const ci = lookup.ch[i] as number;
-    const ai = lookup.at[i] as number;
-    if (ci < 0 && ai < 0) continue;
+    const ci = lookup.ch[i - lookup.first] ?? -1;
+    const ai = lookup.at[i - lookup.first] ?? -1;
+    if (!opera && ci < 0 && ai < 0) continue;
     const o = i * 4;
-    const where = lookup.country[i];
-    const gap = noData(d, o);
+    const place = lookup.country[i] as number;
+    const where = place % BEYOND;
+    const beyond = opera !== undefined && place >= BEYOND;
+    const gap = beyond || noData(d, o);
     if (where === ELSEWHERE && !gap) continue;
     const chv = layers.ch && ci >= 0 ? (layers.ch[ci] as number) : NO_VALUE;
     const atv = layers.at && ai >= 0 ? (layers.at[ai] as number) : NO_VALUE;
     const fromAt = where === AUSTRIA || chv === NO_VALUE;
-    const v = fromAt ? atv : chv;
-    if (v === NO_VALUE || (fromAt && layers.atGapsOnly && !gap)) continue;
-    paintClass(d, o, v);
+    let v = fromAt ? atv : chv;
+    if (fromAt && layers.atGapsOnly && !gap) v = NO_VALUE;
+    if (v === NO_VALUE && gap && opera?.pixels) v = opera.pixels[i] as number;
+    if (v !== NO_VALUE) paintClass(d, o, v);
+    else if (beyond) d.set(GREY, o);
+    else continue;
     changed++;
   }
   return changed;

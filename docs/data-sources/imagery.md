@@ -51,7 +51,7 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
 
 ## Sources
 
-All checked 2026-11-20 on the publisher's metadata (WMS/WMTS capabilities `Fees` /
+The states and the first countries were checked 2026-11-20 on the publisher's metadata (WMS/WMTS capabilities `Fees` /
 `AccessConstraints`, dataset catalogue). "Attribution" is the source note the map shows while
 the source is in view (`{year}` = current year, as some publishers ask for the year the data
 was obtained). Resolution is the nominal ground resolution; we request 256 px tiles in
@@ -80,6 +80,80 @@ EPSG:3857 up to z19 (~0.2 m/px here) and the app overzooms beyond.
 | `de-rp` | Rheinland-Pfalz | LVermGeo RP | WMS `geo4.service24.rlp.de/wms/rp_dop20.fcgi`, `rp_dop20` | dl-de/by-2-0 | ©GeoBasis-DE / LVermGeoRP ({year}), dl-de/by-2-0, www.lvermgeo.rlp.de | 20 cm |
 | `de-bw` | Baden-Württemberg | LGL-BW | WMS `owsproxy.lgl-bw.de/owsproxy/ows/WMS_LGL-BW_HIST_DOP_2020-2029`, `2023,2024,2025` (see below) | dl-de/by-2-0 | LGL-BW ({year}) dl-de/by-2-0, www.lgl-bw.de | 20 cm |
 | `de-by` | Bayern | Bayerische Vermessungsverwaltung | WMS `geoservices.bayern.de/od/wms/dop/v1/dop40`, `by_dop40c` | CC BY 4.0 ([terms](https://www.geodaten.bayern.de/odd/m/3/html/nutzungsbedingungen.html)) | Bayerische Vermessungsverwaltung – www.geodaten.bayern.de | 40 cm (open DOP40; DOP20 is not open) |
+| `cz` | Czechia | ČÚZK | WMS `ags.cuzk.gov.cz/arcgis1/services/ORTOFOTO/MapServer/WMSServer`, `0` | CC BY 4.0 (see below) | Ortofoto: © ČÚZK, 2026 (CC BY 4.0) | 12.5–20 cm |
+| `si` (off) | Slovenia | Geodetska uprava (GURS) | WMS `ipi.eprostor.gov.si/wms-si-gurs-dts/wms`, `SI.GURS.ZPDZ:DOF025_3857` | CC BY 4.0 (see below) | Surveying and Mapping Authority of the Republic of Slovenia, orthophoto, {year} (CC BY 4.0) | 25 cm |
+| `ee` | Estonia | Land and Spatial Development Board (Maa- ja Ruumiamet) | WMS `inspire.geoportaal.ee/geoserver/OI_ortofoto/wms`, `OI.OrthoimageCoverage` (its other WMS, `kaart.maaamet.ee`, refuses EPSG:3857) | Estonian open data licence (see below) | Orthophoto {year}, Republic of Estonia Land and Spatial Development Board (Estonian open data licence) | 10–40 cm |
+| `es` | Spain with the Balearics, Ceuta and Melilla | IGN (PNOA) | WMS `www.ign.es/wms-inspire/pnoa-ma`, `OI.OrthoimageCoverage` | CC BY 4.0 (see below) | PNOA CC BY 4.0 scne.es (the wording the service asks for) | 25–50 cm |
+| `pt` | Portugal, mainland | Direção-Geral do Território (DGT) | WMS `geo.dgterritorio.gov.pt/wms/ortos2018`, `Ortos2018-RGB` | CC BY 4.0 (see below) | Ortofotos 2018: Direção-Geral do Território (CC BY 4.0) | 25 cm, flown 2018 |
+| `fr` | European France with Corsica, Monaco | IGN | WMS `data.geopf.fr/wms-r/wms`, `ORTHOIMAGERY.ORTHOPHOTOS.BDORTHO`, from z19 `ORTHOIMAGERY.ORTHOPHOTOS` | Licence Ouverte 2.0 (see below) | BD ORTHO® © IGN 2026 (Licence Ouverte 2.0) | 20 cm |
+
+### Whole countries: what their licences say
+
+Read 2026-12-23 on the publishers' own pages. Each allows copying and passing on (so also our
+cache and proxy) with the source named:
+
+- **France**: IGN's record of [BD ORTHO](https://cartes.gouv.fr/rechercher-une-donnee/dataset/IGNF_BD-ORTHO)
+  names the "Licence Ouverte / Open License". Its [text (2.0)](https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf):
+  "Le « Réutilisateur » est libre de réutiliser l'« Information » : de la reproduire, la copier
+  […] de la communiquer, la diffuser, la redistribuer, la publier et la transmettre", with the
+  source and its date. The [service's terms](https://cartes.gouv.fr/cgu/) allow 40 WMS requests
+  a second per IP address (we send at most 10 on average).
+- **Spain**: [IGN's conditions of use](https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf):
+  "el uso de los productos y servicios de información geográfica del IGN […] conlleva la
+  aceptación por el usuario de una licencia CC-BY 4.0".
+- **Czechia**: [ČÚZK's conditions](https://cuzk.gov.cz/Predpisy/Podminky-poskytovani-prostor-dat-a-sitovych-sluzeb/Podminky-poskytovani-prostorovych-dat-CUZK.aspx)
+  give the "ortofota České republiky" out "bezúplatně na základě licence Creative Commons CC-BY
+  4.0", with the right to "kopírovat, distribuovat, šířit"; view services must name the source
+  as "ČÚZK, [rok]".
+- **Portugal**: DGT's [dataset record](https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2018)
+  has the licence CC BY and lists this WMS. Its [open data page](https://www.dgterritorio.gov.pt/dados-abertos)
+  says of downloads: "A informação geográfica descarregada do Centro de Dados está sujeita a
+  uma licença de utilização CC-BY 4.0, que permite a utilização livre e gratuita dos dados".
+- **Estonia**: the [open data licence](https://geoportaal.maaruum.ee/opendata-licence): "The
+  licensee may produce derivatives of data, adapt and combine data […], use the data for
+  commercial or non-commercial purposes and redistribute data", naming licensor, title, date
+  and licence; the [orthophoto page](https://geoportaal.maaruum.ee/eng/Spatial-Data/Orthophotos-p309.html)
+  puts the photos under it.
+- **Slovenia**: GURS' [general terms](https://www.e-prostor.gov.si/fileadmin/struktura/EGP/General_terms.pdf)
+  (Creative Commons 4.0): "any user is allowed to use the data […] for commercial and
+  non-commercial purposes, provided they indicates the data source. It is allowed to share and
+  adapt the data." **Off by default** (`IMAGERY_ENABLE=si`): on 2026-12-23 the service was down
+  until the afternoon, then left 5 of 8 requests without an answer (the others took 0.3 s).
+
+France and Czechia ask for the year of the data, not of today: 2026 is IGN's last revision
+(2026-12-21) and ČÚZK's current flights (2025–2026). Raise it in `IMAGERY_SOURCES` when they
+publish new photos.
+
+A country we don't serve yet stays harmless: the apps ask for satellite tiles only inside the
+served region plus 1° (the source's `bounds`), so its photos appear when `scripts/data/regions.sh`
+grows. Estonia's service is slow at times (a border tile took up to 11 s).
+
+### France
+
+- `ORTHOIMAGERY.ORTHOPHOTOS` has the same photos as `…BDORTHO` (the same bytes at z13, 14 and
+  17), but at z12 it draws satellite images abroad and a painted sea, which would cover the
+  neighbours. BDORTHO is blurry at z19, where the other one is sharp (`closeUp`).
+- Its PNGs aren't transparent beside the photos but solid white (next section). The photos end
+  with their 1 km sheets, up to a kilometre or more beyond the border.
+
+### Collars
+
+Some services paint a line of white or black around their photos, even in a transparent PNG:
+Saxony and Slovenia white, Spain and Portugal near-black, and France white all over where it
+has no photos. At a border that is a line across the map, or hides the neighbour. `collar` in
+`IMAGERY_SOURCES` names the colour, and the cache makes it transparent before it stores a border
+tile (`png.ts` `clearCollar`, ~20 ms a tile): squares of 8×8 px of exactly that colour, all of
+nearly that colour connected to them or to the transparent part, and the outermost 2 px of the
+photo, which are blended with it.
+
+Tiles stored before a source got its `collar` keep the line for up to 30 days; deleting
+`imagery/<source>/t*` and the files in `imagery/stacked/` with its name brings new ones (Saxony's,
+once, after this change is deployed).
+
+White squares are safe to look for: 9 of France's photos of the Mont Blanc's snow, a beach and
+Geneva (z13–18) have none, though single rows of near-white pixels run through whole tiles
+there. The other sources' edges are clean. What stays: a gap that reaches less than 8 px into a
+tile shows as a thin white line at that tile's edge (seen once, at Menton by Italy).
 
 ### Baden-Württemberg: the yearly layers
 
@@ -125,34 +199,67 @@ and year, Belgium's and Luxembourg's not as open tiles — not included.
   capabilities (`AccessConstraints: noLimitations`, `Fees: None`) nor a page we found state a
   licence. LVGL publishes its other open data (e.g. DGM1) under dl-de/by-2-0. Enable with
   `IMAGERY_ENABLE=de-sl` once confirmed.
-- Outside the region and over sea: no imagery (an empty transparent tile, so the basemap shows; not a 404, which MapLibre would log as an error).
+- **Other countries**, checked 2026-12-23 (what would unlock them:
+  [licence-requests.md](licence-requests.md)):
+
+  | Country | Why not |
+  |---|---|
+  | Croatia | Licence fine (Otvorena dozvola, [NN 67/2017](https://narodne-novine.nn.hr/clanci/sluzbeni/full/2017_07_67_1577.html)), but the open WMS prints a large "GEOPORTAL" on every tile; without it only for registered users |
+  | Poland | The [WMS](https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution?SERVICE=WMS&REQUEST=GetCapabilities) excludes "automatycznego pobierania i kolekcjonowania obrazów (tzw. harvesting)", which our cache may be |
+  | Lithuania | The [service](https://www.geoportal.lt/arcgis/rest/services/NZT/ORT10LT_2021_2023/MapServer): "Be sutikimo publikuoti duomenis, naudoti paslaugą kitose aplikacijose draudžiama" (not in other applications without consent). The files to download are CC BY 4.0, but we don't host photos |
+  | Latvia | [LGIA](https://www.lgia.gov.lv/en/wms-servisi): photos since 2010 only with "authorized access", since 2019 after signing a licence; open without it is 2007–2008 |
+  | Slovakia | Its [service](https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get?SERVICE=WMS&REQUEST=GetCapabilities) was down for maintenance (503) and the terms page unreachable; said to be CC BY 4.0, not confirmed |
+  | Italy | The [2012 photos](http://wms.pcn.minambiente.it/ogc?map=/ms_ogc/WMS_v1.3/raster/ortofoto_colore_12.map) name no licence. The regions' own services weren't checked |
+  | Norway | [Norge digitalt](https://www.geonorge.no/Geodataarbeid/Norge-digitalt/Avtaler-og-maler/Norge-digitalt-lisens/): for its members, not open |
+  | Sweden | The current photos' [view service](https://www.lantmateriet.se/en/geodata/our-products/product-list/orthophoto-view-service/) needs an account; terms not clear |
+  | Ireland | [Tailte Éireann](https://tailte.ie/en/surveying/products/professional-mapping/licences-and-copyright): "must obtain prior permission" |
+  | United Kingdom | No open photos of the whole country; the Environment Agency's are patches, without a mosaic service |
+  | Greece | The [cadastre's WMS](http://gis.ktimanet.gr/wms/wmsopen/wmsserver.aspx) states no licence |
+  | Denmark, Finland | Open, but only with a (free) API key |
+
+- Over sea and outside every area: no imagery (an empty transparent tile, so the basemap shows; not a 404, which MapLibre would log as an error).
 
 ## Proxy behaviour (`apps/places`)
 
 - **Whitelist, not an open proxy**: upstream URLs are built only from the fixed source list;
   the only client input is `z/x/y`. Tiles outside every coverage polygon → empty tile (`x-imagery-source: none`).
 - **Tile → source**: the first source whose coverage contains the tile centre. Coverage =
-  simplified OSM admin boundaries (`apps/places/src/imagery-coverage.json`, generated by
-  `scripts/data/build-imagery-coverage.sh`, ~300 m tolerance, holes dropped — so city states
-  are listed before the state around them).
+  simplified OSM admin boundaries (`apps/places/src/imagery-coverage.json`, © OpenStreetMap
+  contributors, ODbL; ~300 m tolerance, holes dropped — so city states are listed before the
+  state around them). The first seven countries' are from
+  `scripts/data/build-imagery-coverage.sh`, the others' from
+  `scripts/data/imagery-coverage-land.ts`: those are cut at the coast. A border reaches 12
+  nautical miles out to sea, where a JPEG tile is white; now a tile at the coast is a border
+  tile and the open sea shows the map. Finding a tile's sources in all the outlines (~34,000
+  points, 2.5 MB of memory) takes 0.4–0.9 ms (measured on a busy PC).
 - **Borders** (`tileLayers`): a tile that another publisher's area (plus ~550 m, for the
   simplified outlines) touches gets its photos from every publisher there. Each is asked for
   a PNG that is transparent outside its photos (WMS `FORMAT=image/png&TRANSPARENT=TRUE`;
-  every WMS here does that, checked 2026-12-11), and the places service stacks them into one
+  every WMS here does that, some with a [collar](#collars)), and the places service stacks them into one
   PNG (`apps/places/src/png.ts`; a city state over the state around it). Without that, the
   tile came from the publisher of its centre only, white where that one has no photos — at
   Ulm/Neu-Ulm (Baden-Württemberg's photos stop exactly at the state border) half the tile.
   At the region's edge the map shows beside the photos instead of white. About 5 % of the
   tiles at zoom 14 are stacked; a stacked tile is a PNG of ~140 KB (a state's JPEG: 10–20
   KB). The Netherlands, Luxembourg, Austria and Switzerland only send JPEG tiles (PDOK's WMS
-  too), so tiles at their borders still come from the publisher of the centre (NL's photos
-  reach a bit beyond the border); on the German side the map shows beside the photos. If a publisher fails, the stacked tile shows the others' photos (browser
+  too), so a tile whose centre is theirs comes from them alone (NL's photos reach a bit beyond
+  the border). In a tile beside it they are left out and the others are stacked, with the map
+  in their part: at Basel, France's and Baden-Württemberg's photos. Where three areas meet, the
+  order of `IMAGERY_SOURCES` decides who is on top: photos cut at the border before those that
+  go on beyond it (Spain, Portugal, France). If a publisher fails, the stacked tile shows the others' photos (browser
   cache 5 minutes); if one is busy, 503 as for any tile.
 - **Cache**: `data/places-cache/imagery/<source>/<z>-<x>-<y>.<ext>` on disk (transparent
   PNGs as `t<z>-<x>-<y>.png`, stacked tiles in `stacked/`), TTL 30 days
-  (`IMAGERY_TTL_DAYS`), size limit 4 GB (`IMAGERY_CACHE_MAX_MB`, oldest written first out,
-  pruned to 90 % every 500 writes and at startup). A stale tile is refetched; if the publisher
+  (`IMAGERY_TTL_DAYS`). A stale tile is refetched; if the publisher
   fails, the stale copy is served. Browser cache: 7 days.
+- **What bounds the cache**: 4 GB (`IMAGERY_CACHE_MAX_MB`) for all publishers together, so more
+  countries make it fuller, not larger; when full, tiles leave before their 30 days. Files count
+  as the 4 KB blocks they take, so there are at most a million. The service adds up what it
+  writes and looks at the files only at startup and when that sum passes the limit (checked
+  every 500 writes); then it deletes the oldest down to 90 %, by the hour they were written. It
+  keeps no list of files: 5 MB of memory at 100,000 files, where the list it kept before took
+  28 MB (measured 2026-12-23; it would have been ~280 MB at a million). On 2026-12-23
+  production held 24,000 tiles, 475 MB.
 - **Politeness**: per publisher at most 6 parallel requests (`IMAGERY_UPSTREAM_CONCURRENCY`)
   and 10 requests/s on average with bursts of 40 (`IMAGERY_UPSTREAM_RPS`, token bucket).
   Requests wait up to 10 s for a slot, then get 503 (also when 200 are waiting) — so a client
@@ -221,17 +328,23 @@ where the larger image shows the same photo in the same place:
 | de-ni | never | 4–8 % softer at z12–15, 2–9 % sharper at z17 |
 | de-mv | never | one watermark per image: 7 of 8 tiles would lose theirs |
 | de-be, eu-s2 | never | progressive JPEGs, which can't be cut this way |
-| de-sl | never | off, not compared |
+| cz, si, ee, es, pt, fr, de-sl | never | not compared yet |
 | nl, be-vlg, lu, ch, at | never | WMTS: fixed tiles |
 
 ## Adding a source
 
 1. Find the publisher's WMTS (EPSG:3857 / GoogleMapsCompatible matrix set) or WMS 1.3.0 with
-   `EPSG:3857`, and check the licence in the capabilities and on the dataset page. A WMS
+   `EPSG:3857`, and read the licence on the publisher's own page: it must allow passing the
+   photos on. "None" under the capabilities' access constraints is no licence. A WMS
    must answer `FORMAT=image/png&TRANSPARENT=TRUE` with a PNG that is transparent outside
-   its photos (for the borders); a WMTS of JPEG tiles can't be stacked.
-2. Add it to `IMAGERY_SOURCES` with its region codes; add the region to `WANTED` in
-   `scripts/data/imagery-coverage.py` and rerun `scripts/data/build-imagery-coverage.sh`.
+   its photos (for the borders); a WMTS of JPEG tiles can't be stacked. Look at tiles on the
+   border and at the coast: a white or black line there needs `collar`.
+2. Add it to `IMAGERY_SOURCES` with its region codes, below its neighbours if its photos go on
+   beyond the border. A country: one line in `COUNTRIES` of
+   `scripts/data/imagery-coverage-land.ts` (its OSM relation), then run it with node; it asks
+   Overpass and osmdata.openstreetmap.de once and leaves the other areas as they are. A state:
+   `WANTED` in `scripts/data/imagery-coverage.py`, and rerun
+   `scripts/data/build-imagery-coverage.sh`.
 3. Add a case to `apps/places/test/imagery.test.ts`, document it in the table above.
 4. A WMS starts without `blocksFrom`. Set it only after comparing larger images with single
    tiles at several zooms, as above, and if the capabilities allow at least 1024 px.

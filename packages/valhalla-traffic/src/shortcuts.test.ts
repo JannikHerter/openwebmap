@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { encodeGraphId, tileKeyOf } from "./graph-id.ts";
 import { GraphTile, USE_CONSTRUCTION } from "./graph-tile.ts";
-import { recoverShortcut, ShortcutIndex, type TileLookup } from "./shortcuts.ts";
+import { type EdgeSpeeds, recoverShortcut, ShortcutIndex, type TileLookup } from "./shortcuts.ts";
 import { graphTile, type TestEdge } from "./testing.ts";
 
 const TILE = encodeGraphId({ level: 0, tileId: 3106, id: 0 });
@@ -91,13 +91,21 @@ describe("ShortcutIndex", () => {
   // only kind of node Valhalla contracts
   const graph = () => motorway({ side: { use: USE_CONSTRUCTION } });
   const index = () => new ShortcutIndex([TILE], graph());
-  const live = (...ids: number[]) => new Map(ids.map((id) => [id, { speedKph: 50 }]));
+  /** Live speeds by edge (0 = closed), as the columns the index takes. */
+  const speeds = (...rows: [number, number][]): EdgeSpeeds => {
+    rows.sort((a, b) => a[0] - b[0]);
+    return {
+      ids: Float64Array.from(rows, (r) => r[0]),
+      speedKph: Float64Array.from(rows, (r) => r[1]),
+    };
+  };
+  const live = (...ids: number[]) => speeds(...ids.map((id): [number, number] => [id, 50]));
 
   it("looks up shortcuts only for the edges with live data, once", () => {
     const i = index();
     expect(i.stats).toMatchObject({ tiles: 1, shortcuts: 0, edgesLookedUp: 0 });
     // C→D is the last edge of A⇒D: found by walking back C → B → A
-    expect([...i.shortcutSpeeds(live(edge(6))).keys()]).toEqual([edge(1)]);
+    expect([...i.shortcutSpeeds(live(edge(6))).ids]).toEqual([edge(1)]);
     expect(i.stats).toMatchObject({
       edgesLookedUp: 1,
       edgesCovered: 1,
@@ -110,52 +118,49 @@ describe("ShortcutIndex", () => {
 
   it("finds the shortcut over each edge of a chain, in its direction", () => {
     const i = index();
-    for (const e of [0, 3, 6])
-      expect([...i.shortcutSpeeds(live(edge(e))).keys()]).toEqual([edge(1)]);
-    for (const e of [7, 5, 2])
-      expect([...i.shortcutSpeeds(live(edge(e))).keys()]).toEqual([edge(8)]);
+    for (const e of [0, 3, 6]) expect([...i.shortcutSpeeds(live(edge(e))).ids]).toEqual([edge(1)]);
+    for (const e of [7, 5, 2]) expect([...i.shortcutSpeeds(live(edge(e))).ids]).toEqual([edge(8)]);
   });
 
   it("doesn't put roads that can't form a shortcut under one", () => {
-    expect(index().shortcutSpeeds(live(edge(4), edge(9))).size).toBe(0);
+    expect(index().shortcutSpeeds(live(edge(4), edge(9))).ids.length).toBe(0);
   });
 
   it("walks back only through nodes Valhalla contracts", () => {
     // a drivable side road at B: Valhalla wouldn't build A⇒D over B. Its first edge still
     // finds it (at A, where it begins); the edges behind B don't
     const i = new ShortcutIndex([TILE], motorway());
-    expect([...i.shortcutSpeeds(live(edge(0))).keys()]).toEqual([edge(1)]);
-    expect(i.shortcutSpeeds(live(edge(3))).size).toBe(0);
+    expect([...i.shortcutSpeeds(live(edge(0))).ids]).toEqual([edge(1)]);
+    expect(i.shortcutSpeeds(live(edge(3))).ids.length).toBe(0);
   });
 
   it("closes a shortcut when one of its edges is closed, only in that direction", () => {
-    const speeds = index().shortcutSpeeds(new Map([[edge(3), { speedKph: 0, closed: true }]]));
-    expect(speeds).toEqual(new Map([[edge(1), { speedKph: 0, closed: true }]]));
+    expect(index().shortcutSpeeds(speeds([edge(3), 0]))).toEqual(speeds([edge(1), 0]));
   });
 
   it("keeps the travel time: live speed where there is one, the edge's own speed elsewhere", () => {
     // B→C at 40 km/h: 1 km at 120 + 1 km at 40 + 1 km at 120 = 1/120 + 1/40 + 1/120 h
-    const speeds = index().shortcutSpeeds(new Map([[edge(3), { speedKph: 40 }]]));
+    const found = index().shortcutSpeeds(speeds([edge(3), 40]));
     const hours = 1 / 120 + 1 / 40 + 1 / 120;
-    expect(speeds.get(edge(1))?.speedKph).toBeCloseTo(3 / hours, 6);
-    expect(speeds.has(edge(8))).toBe(false);
+    expect([...found.ids]).toEqual([edge(1)]);
+    expect(found.speedKph[0]).toBeCloseTo(3 / hours, 6);
   });
 
   it("ignores live edges that no shortcut covers", () => {
-    expect(index().shortcutSpeeds(new Map([[edge(4), { speedKph: 10 }]])).size).toBe(0);
+    expect(index().shortcutSpeeds(speeds([edge(4), 10])).ids.length).toBe(0);
     const elsewhere = encodeGraphId({ level: 2, tileId: 753001, id: 3 });
-    expect(index().shortcutSpeeds(new Map([[elsewhere, { speedKph: 10 }]])).size).toBe(0);
+    expect(index().shortcutSpeeds(speeds([elsewhere, 10])).ids.length).toBe(0);
   });
 
   it("ignores edge ids past the end of their tile (another graph build)", () => {
     const past = encodeGraphId({ level: 0, tileId: 3106, id: 10 });
-    expect(index().shortcutSpeeds(new Map([[past, { speedKph: 0, closed: true }]])).size).toBe(0);
+    expect(index().shortcutSpeeds(speeds([past, 0])).ids.length).toBe(0);
     expect(index().tiles()).toEqual([{ tileKey: TILE, edgeCount: 10 }]);
   });
 
   it("closes the extract with the index", () => {
     let closed = 0;
-    new ShortcutIndex([TILE], motorway(), () => closed++).close();
+    new ShortcutIndex([TILE], motorway(), { close: () => closed++, release: () => {} }).close();
     expect(closed).toBe(1);
   });
 

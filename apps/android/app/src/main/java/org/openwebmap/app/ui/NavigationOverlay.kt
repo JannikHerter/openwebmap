@@ -76,6 +76,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.isElsewhere
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
@@ -94,8 +96,10 @@ import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import java.text.DateFormat
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 /** Dark green banner: readable at a glance in daylight and at night, whatever the theme. */
@@ -159,7 +163,11 @@ fun BoxScope.NavigationOverlay(
             layersAndCredits()
         }
     }
-    val eta = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(now + (state.remainingS * 1000).toLong()))
+    // on the clock of the destination: a drive to Finland arrives on Finnish time
+    val arrivalZone = remember(state.destination) { state.destination?.lngLat?.let(::zoneAt) ?: ZoneId.systemDefault() }
+    val arrivalAt = now + (state.remainingS * 1000).toLong()
+    val eta = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = TimeZone.getTimeZone(arrivalZone) }.format(Date(arrivalAt))
+        .let { if (isElsewhere(arrivalAt, arrivalZone)) stringResource(R.string.localTime, it) else it }
     val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
         Footer(state, strings, locale, eta, onVoiceMode, onStop, modifier, compact)

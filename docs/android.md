@@ -190,11 +190,14 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   - `pnpm --filter @openwebmap/web export-native-style` → `app/src/main/assets/style/*.json`
     (run after changing `apps/web/src/map/style.ts` or `src/map/basemap/`; a test
     in `pnpm test` fails while they are stale). The app replaces `https://owm.invalid` with its
-    server and `name:xx` with the label language.
+    server, `name:xx` with the label language, and `"owm:region"` and `"owm:camera"` with the
+    server's region (`core/geo/ServedRegion.kt`, [the region](architecture.md#the-region)).
   - `pnpm --filter @openwebmap/web export-native-icons` → `app/src/main/res/drawable/ic_*.xml`
     (the list of icons is in the script).
 - **Texts** are Android string resources in English, German, Dutch and French
-  (`res/values*/strings.xml`), started from the web app's dictionary. Placeholders are all
+  (`res/values*/strings.xml`), started from the web app's dictionary. Spanish, Italian, Polish,
+  Portuguese, Czech, Danish and Swedish follow and may miss texts; `pnpm translations` writes
+  their files in `src/main/translations` ([i18n.md](i18n.md#languages-that-may-miss-texts)). Placeholders are all
   `%1$s` style; numbers go in as text.
 - **Directions** have four tabs: car, bike and walking (the router, with stops on the way —
   each a `break`, where turning round is allowed, as in the web app; navigation places them
@@ -213,7 +216,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   and later connections). A walk of
   a step-free plan that has steps, or that the service couldn't check, says so. Plans,
   connections and departure boards name the timetables' publishers and licences
-  (`TRANSIT_SOURCES`, a copy of the web app's `transit/sources.ts`). A
+  as the server names them with the answer (`TransitCredits`) and link to its page with all of
+  them. `TRANSIT_CREDITS` is for a server that doesn't name them (`core/api/TransitCredits.kt`,
+  generated from the feed list by `scripts/data/transit-credits.ts`). A
   connection is read, not navigated. Changing an option or the mode, or the order of the
   stops (dragged, moved or optimised), keeps the routes on the screen, dimmed, until the new
   ones arrive (also while a position is waited for first).
@@ -335,7 +340,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   marked when they could not be updated; which places are stops follows the web app's
   `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
   party; each photo with its credit), the weather, official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
-  the publisher's texts when they are in the UI language) and the air quality of the nearest
+  the publisher's texts when they are in the UI language; elsewhere MeteoAlarm's, with the service, the time of issue
+  and its disclaimer) and the air quality of the nearest
   measuring station (`ui/Weather.kt`, the web app's `weather/`), the lines of a travel guide
   (Wikivoyage) and open reviews (Mangrove, `core/api/Reviews.kt`). A review is written without
   an account: the phone signs it with its own P-256 key, made in the Android keystore and never
@@ -356,8 +362,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   the `:conditional` tags and the ticket links. Saved and recent places keep the tags they had
   when stored, so their prices can be older than a fresh search result.
 - **Rain radar** (layers menu): DWD's frames of the last hour and two hours of forecast, one
-  image over the radar's area (an `ImageSource` under the labels), with a time bar to pick or
-  play the frames; asked again every five minutes (web: `weather/RadarLayer.tsx`).
+  image over the radar's area (an `ImageSource` under the labels) and one of Europe's rain
+  around it, with a time bar to pick or play the frames; asked again every five minutes (web:
+  `weather/RadarLayer.tsx`).
 - **Air quality** (layers menu): a dot per measuring station in the index colour (Germany,
   Belgium; `/api/places/v1/air/stations`), faded where the reading is over two hours old, a
   legend above the radar's bar, and a tap on a dot opens what was measured there. Asked again
@@ -478,11 +485,11 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   categories (no chip). A category list with fewer than three places widens its
   radius up to 25 km.
 - **What a route says about traffic and coverage** (`core/model/TrafficSummary.kt`,
-  `core/api/TransitCoverage.kt`, `countryAt` in `core/geo/Region.kt`; the web app's
+  `core/api/TransitCoverage.kt`, `countryAt` in `core/geo/Countries.kt`; the web app's
   `DirectionsPanel.tsx`, `transit/coverage.ts`, `lib/region.ts`): under a car route the delay,
   or "No delays known" only where a working traffic feed covers every country the route
   crosses (else "No live traffic data for part of this route"); a public transport trip that
-  starts or ends in Belgium says that the Belgian timetables are missing. The mode tabs say
+  starts or ends in a country without timetables here says so. The mode tabs say
   how long the trip takes each way ("–": no route; the quickest connection of the next half
   hour for public transport; web: `useModeDurations`, `fetchModeDuration`), and a route
   leaving now says when it arrives. With "avoid
@@ -1377,7 +1384,8 @@ the app's folder on the shared storage (Android removes them with the app):
 
 - `<id>.<build>.pmtiles`, the region's map (cut from the basemap, one zoom level below the
   server's). MapLibre draws it from the file (`pmtiles://file://…`) with
-  [road shields](map-style.md#road-shields) derived from its roads. Both online and
+  [road shields](map-style.md#road-shields) derived from its roads, for the country in the
+  middle of the map and up to three around it. Both online and
   offline the app supplies the sprite and every glyph range of the style's three fonts
   (`assets/offline`, copied by `scripts/copy-offline-assets.sh`, ~6 MB in the app).
   A missing range can hold up all the labels of a map tile.
@@ -1411,8 +1419,8 @@ from `data/geocoder/index` and adds the Wikipedia texts (`scripts/data/offline-w
 cached in `data/offline-wiki/`; the first run for a large region takes hours,
 `OFFLINE_WIKI=0` leaves them out). The map, POI and routing files are not copies but recipes
 ([ADR 0018](decisions/0018-offline-regions-as-recipes.md)): `<file>.virtual` names the byte
-ranges of the basemap, of `pois.pmtiles` and of the archive Valhalla serves from (`valhalla_tiles.tar`, linked
-into `data/tiles/offline/.sources`) that make the file, and the places service assembles it
+ranges of the basemap, of `pois.pmtiles` (both linked into `data/tiles/offline/.sources`) and of the
+packed copy of Valhalla's tiles there ([below](#packed-routing-tiles)) that make the file, and the places service assembles it
 when the gateway asks for it, byte for byte the file a cut would write, Range requests and all
 (`apps/places/src/offline-files.ts`). A region's map and routing files cost a few hundred kB
 and a second or two to build; it runs on the serving box. Run it again after the map or the
@@ -1751,7 +1759,8 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
 - **Sizes on the screen** stay what the region takes on the phone (the tar's); progress counts
   bytes of the tar, so it moves faster than the network while the routing tiles come.
 - **Older apps** (0.1 to 0.3) ignore `routingGzBytes` and download the tar. Both are recipes
-  of the same graph (ADR 0018), so keeping the tar for them costs nothing: they keep working.
+  of the same packed tiles (ADR 0018), so keeping the tar for them costs no disk: the places
+  service unpacks it while it sends it.
 - **Builds from before** have no packed file. `PACK_ONLY=1 scripts/data/build-offline.sh`
   packs the tar of each listed build without one and adds it to the list (nothing else
   changes; phones that have the region keep it, a begun download of its tar starts its

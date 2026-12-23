@@ -3,7 +3,13 @@ import { distanceM } from "@openwebmap/shared/geo";
 import type { Matcher } from "../matcher.ts";
 import { distanceToLineM } from "../polyline.ts";
 import type { MatchedEdge, MatchResult } from "../valhalla.ts";
-import { emptySnapshot, flowCompactor, mapConcurrent, type SourceSnapshot } from "./types.ts";
+import {
+  type EdgeSpeed,
+  emptySnapshot,
+  flowCompactor,
+  mapConcurrent,
+  type SourceSnapshot,
+} from "./types.ts";
 
 /**
  * Point detectors (loops, magnetometers) on motorway carriageways: Meten-in-Vlaanderen and
@@ -241,12 +247,51 @@ export function splitLink(match: MatchResult) {
   };
 }
 
+/**
+ * An edge's speed without a jam: its limit, or the free-flow speed the feed knows when that is
+ * lower (a winter speed limit).
+ */
+export function referenceSpeed(
+  edge: { speedKph: number; speedLimitKph?: number },
+  feedKph?: number,
+) {
+  const limit = edge.speedLimitKph ?? edge.speedKph;
+  return feedKph !== undefined && feedKph < limit ? feedKph : limit;
+}
+
+/**
+ * Whether a measured speed is a slow-down for the router: below 85% of `freeFlowKph`, and below
+ * the speed Valhalla already plans with. That one is often far below the limit (a link road, a
+ * street in town), and a "slow-down" above it would make the road faster than without traffic.
+ */
+export function isSlowDown(
+  speedKph: number,
+  freeFlowKph: number,
+  edge: { speedKph: number },
+): boolean {
+  return speedKph < freeFlowKph * 0.85 && speedKph < edge.speedKph;
+}
+
+/** Writes a measured speed onto an edge if it `isSlowDown`. The slowest measurement wins. */
+export function addSlowEdge(
+  edgeSpeeds: Map<number, EdgeSpeed>,
+  edge: { id: number; speedKph: number },
+  speedKph: number,
+  freeFlowKph: number,
+  origin: string,
+): void {
+  if (!isSlowDown(speedKph, freeFlowKph, edge)) return;
+  const known = edgeSpeeds.get(edge.id);
+  if (known && known.speedKph <= speedKph) return;
+  edgeSpeeds.set(edge.id, { speedKph: Math.max(3, speedKph), freeFlowKph, origin });
+}
+
 type MatchLike = Pick<Matcher, "cached" | "match">;
 
 /**
  * Map-matches the links and turns each detector's speed into flow segments and slow edges.
- * Only slow-downs are written to the router (below 85% of the limit, as for NDW); free flow
- * keeps Valhalla's own speeds. `itemCount` counts detectors with a current value,
+ * Only slow-downs are written to the router (`isSlowDown`); free flow keeps Valhalla's own
+ * speeds. `itemCount` counts detectors with a current value,
  * `matchedCount` those drawn on at least one matched link.
  */
 export async function detectorSnapshot(
@@ -286,17 +331,8 @@ export async function detectorSnapshot(
     if (freeFlowKph) segment.freeFlowKph = freeFlowKph;
     if (first?.roadClass) segment.roadClass = first.roadClass;
     snapshot.flow.push(compactFlow(segment));
-    for (const edge of part.edges) {
-      const limit = edge.speedLimitKph ?? edge.speedKph;
-      if (!(d.speedKph < limit * 0.85)) continue;
-      const known = snapshot.edgeSpeeds.get(edge.id);
-      if (known && known.speedKph <= d.speedKph) continue;
-      snapshot.edgeSpeeds.set(edge.id, {
-        speedKph: Math.max(3, d.speedKph),
-        freeFlowKph: limit,
-        origin: segment.id,
-      });
-    }
+    for (const edge of part.edges)
+      addSlowEdge(snapshot.edgeSpeeds, edge, d.speedKph, referenceSpeed(edge), segment.id);
   };
 
   await mapConcurrent(links, 8, async (link) => {

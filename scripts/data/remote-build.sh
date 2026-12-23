@@ -94,6 +94,9 @@
 #                the serve host) or build (built with the rest and fetched, as before)
 #   SEARCH_ON    where the search step runs: serve (default: the search phase on the serve
 #                host) or build (imported on the build host and fetched, as before)
+#   TILES_IMAGE  the image that makes the basemap smaller on the serve host (default:
+#                OWM_IMAGES/tiles:OWM_VERSION from its infra/.env); SLIM_BASEMAP=0 keeps the
+#                whole basemap (scripts/data/convert-tiles.sh)
 #   SEARCH_KEEP_DUMPS=0  download into data/photon/.import on the serve host. Keep for a
 #                retry on failure, release after a checked import. Existing caches stay.
 #   SEARCH_BUILD_ENV  extra environment for import-geocoder.sh on the serve host, e.g.
@@ -208,7 +211,7 @@ fi
 # A reused builder can have files from another region. Count and transfer
 # only outputs of the selected steps in update-region.sh.
 TILE_FILES=() SERVE_TILES=()
-[[ $STEPS == *" tiles "* ]] && SERVE_TILES+=(basemap.pmtiles shields.pmtiles world-low.pmtiles)
+[[ $STEPS == *" tiles "* ]] && SERVE_TILES+=(basemap.pmtiles shields.pmtiles world-low.pmtiles region.json)
 [[ $STEPS == *" terrain "* ]] && SERVE_TILES+=(terrain.pmtiles)
 if [[ $TILES_ON == build ]]; then
   TILE_FILES=("${SERVE_TILES[@]}")
@@ -458,25 +461,31 @@ EOF
 # scripts (so the region and the tile schema are this checkout's, whatever its own checkout
 # is), into data/tiles/.next. swap-staged.sh moves the files listed in .done into data/tiles.
 TILES_STAGE=tiles/.next
-TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh)
+TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh
+  scripts/data/convert-tiles.sh)
 # the road shields are built there from the new basemap, by the builder bundled here: the serve
 # host has no Node (build-shields.sh runs it in a container)
 if [[ " ${SERVE_TILES[*]} " == *" shields.pmtiles "* ]]; then
   TILE_SCRIPTS+=(scripts/data/build-shields.sh apps/web/scripts/build-shield-tiles.bundle.mjs)
   (cd "$ROOT/apps/web" && node scripts/bundle-shield-builder.ts) >&2
 fi
+# and the basemap made smaller there, by this checkout's rules, with the tiles image of the
+# version the serve host runs
+if [[ " ${SERVE_TILES[*]} " == *" basemap.pmtiles "* ]]; then
+  TILE_SCRIPTS+=(apps/tiles/keep.json)
+fi
 # what the stage is for: the scripts (region, tile schema), the files and the terrain settings.
 # A stage of another request is never reused or swapped in (data/tiles/.next/.request)
 tiles_request() {
   { (cd "$ROOT" && cat "${TILE_SCRIPTS[@]}")
-    echo "${SERVE_TILES[*]}|${TERRAIN_MAXZOOM:-}|${TERRAIN_URL:-}|$*"; } | sha256sum | cut -c1-16
+    echo "${SERVE_TILES[*]}|${TERRAIN_MAXZOOM:-}|${TERRAIN_URL:-}|${SLIM_BASEMAP:-1}|$*"; } | sha256sum | cut -c1-16
 }
 upload_request() { tiles_request "${TILE_FILES[*]}|$places_sums|${BUILD_ENV:-}|${TILES_REGION:-}"; }
 tiles_script() {
   local basemap=0 terrain=0 v env=""
   [[ " ${SERVE_TILES[*]} " == *" basemap.pmtiles "* ]] && basemap=1
   [[ " ${SERVE_TILES[*]} " == *" terrain.pmtiles "* ]] && terrain=1
-  for v in TERRAIN_MAXZOOM TERRAIN_URL; do
+  for v in TERRAIN_MAXZOOM TERRAIN_URL TILES_IMAGE SLIM_BASEMAP; do
     [[ -n ${!v:-} ]] && env+=" $v=$(q1 "${!v}")"
   done
   cat <<EOF
@@ -493,17 +502,19 @@ export OWM_DATA=\$D TILES_OUT=\$S EXTRACT_RESERVE_GB=$(q1 "${DISK_MARGIN_GB:-5}"
 mkdir -p "\$S"; rm -f "\$S/.done" "\$S"/*.tmp
 : > "\$S/.done.tmp"
 if [ "\$(cat "\$S/.request" 2>/dev/null)" != $(tiles_request) ]; then
-  rm -f "\$S"/*.pmtiles; echo $(tiles_request) > "\$S/.request"
+  rm -f "\$S"/*.pmtiles "\$S"/*.part "\$S"/*.journal "\$S"/*.from "\$S/region.json"; echo $(tiles_request) > "\$S/.request"
 fi
 fresh() { [ -s "\$1" ] && [ -n "\$(find "\$1" -mtime -"\$2" 2>/dev/null)" ]; }
 basemap=$basemap terrain=$terrain files=()
 if [ \$basemap = 1 ]; then
-  files+=(basemap.pmtiles shields.pmtiles world-low.pmtiles)
-  if fresh "\$S/basemap.pmtiles" 7 && fresh "\$S/shields.pmtiles" 7 && fresh "\$S/world-low.pmtiles" 7; then
+  files+=(basemap.pmtiles shields.pmtiles world-low.pmtiles region.json)
+  if fresh "\$S/basemap.pmtiles" 7 && fresh "\$S/shields.pmtiles" 7 && fresh "\$S/world-low.pmtiles" 7 &&
+    fresh "\$S/region.json" 7; then
     echo '==> basemap + road shields + world overview: downloaded in the last 7 days (kept)'; basemap=0
   else
-    # all from one Protomaps build, and room for them
-    rm -f "\$S/basemap.pmtiles" "\$S/shields.pmtiles" "\$S/world-low.pmtiles"
+    # all from one Protomaps build, and room for them (what a run left unfinished stays as
+    # basemap.slim.pmtiles.*: download.sh goes on from there)
+    rm -f "\$S/basemap.pmtiles" "\$S/shields.pmtiles" "\$S/world-low.pmtiles" "\$S/region.json"
   fi
 fi
 if [ \$terrain = 1 ]; then
@@ -584,7 +595,8 @@ wait_tiles() {
 # data/geocoder/index.next for swap-staged.sh
 SEARCH_INPUTS=(scripts/data/import-geocoder.sh
   scripts/data/check-search-index.py scripts/data/download.sh scripts/data/download-addresses.sh
-  scripts/data/regions.sh apps/geocoder/addresses/convert.ts apps/geocoder/addresses/registers.ts)
+  scripts/data/regions.sh scripts/data/duckdb.sh scripts/data/overture-addresses.sql
+  apps/geocoder/addresses/{convert,registers,overture}.ts)
 SEARCH_FILES=("${SEARCH_INPUTS[@]}"
   apps/web/public/{,ar/,fr/,nl/,tr/}legal-notice.html apps/web/public/impressum.html
   apps/android/app/src/main/res/values{,-de,-fr,-nl}/strings.xml)
@@ -671,11 +683,12 @@ fi
 # The same check again from the dumps, now that they are here: an import of many more
 # countries than the live index holds is sized by them. On the four countries (3.4 GB of
 # dumps) format 3's files peak at 1.3x the dumps with the index in them, plus 0.8x for an
-# OSM-only index: 2.5x asked for; format 2's at 9x (docs/research/2026-12-search-index-size.md).
+# OSM-only index, for all of Europe (13.5 GB of dumps) at 1.7x and 1.1x: 3x asked for
+# (docs/research/2026-12-search-index-europe.md); format 2's at 9x.
 # Only the configured inputs are imported. Other caches already reduce df's available space.
 dumps=\$(cd "\$GEOCODER_DUMPS" && du -scbl -- "\${PHOTON_INPUTS[@]}" | tail -n 1 | cut -f1)
 if [ "\${fmt:-2}" -ge 3 ]; then
-  need=\$((\${dumps:-0} * 5 / 2 + ${DISK_MARGIN_GB:-5} * G))
+  need=\$((\${dumps:-0} * 3 + ${DISK_MARGIN_GB:-5} * G))
 else
   need=\$((\${dumps:-0} * 9 + ${DISK_MARGIN_GB:-5} * G))
 fi
@@ -708,6 +721,16 @@ else
     -e ADDRESSES_ALLOW_MISSING=$(q1 "${ADDRESSES_ALLOW_MISSING:-0}") \\
     $(q1 "${ADDRESSES_IMAGE:-node:24-bookworm}") ionice -c 3 bash /owm/scripts/data/download-addresses.sh || rc=\$?
   [ \$rc = 0 ] || echo 'ERROR: address registers failed (see above): no index built, the live one stays' >&2
+  # The disk a third time, with Overture's addresses: where OSM has few house numbers (Italy,
+  # Spain) the dumps don't tell the index's size. Their part of the index, the conflated lines
+  # and the temporary files take 3x the files (docs/data-sources/addresses.md#size-and-time)
+  ov=\$(du -cbl -- "\$D"/addresses/jsonl/ov-*.jsonl.zst 2>/dev/null | tail -n 1 | cut -f1 || true)
+  if [ \$rc = 0 ] && [ "\${ov:-0}" -gt 0 ]; then
+    need=\$((need + ov * 3))
+    avail=\$(df -B1 --output=avail "\$D/geocoder" | tail -1)
+    echo "==> disk: with Overture's addresses the import needs \$((need / G)) GB, \$((avail / G)) GB free"
+    [ \$need -le \$avail ] || { echo 'not enough disk on the serve host for these addresses (DISK_MARGIN_GB): no index built, the live one stays' >&2; rc=1; }
+  fi
 fi
 [ \$rc != 0 ] || env GEOCODER_STAGE=1 GEOCODER_NICE=1 GEOCODER_IMAGE="\$image" "\${addresses[@]}" ${SEARCH_BUILD_ENV:-} \\
   "\${low[@]}" bash "\$X/scripts/data/import-geocoder.sh" || rc=\$?
@@ -979,9 +1002,12 @@ pull_dir() {
   # rsync can replace the contents of a serve-built index without changing
   # the directory inode. Retire that request under the same locks as the move.
   if [[ $name == geocoder/index.next ]]; then invalidate="rm -f jobs/search.staged; "; fi
-  target "${invalidate}if [ -d $name ]; then if [ -d $name.partial ]; then rm -rf $name; else mv $name $name.partial; fi; fi; mkdir -p $name.partial"
+  # (a graph that a rollback moved back there can be packed: rsync can't go on from that)
+  target "[ ! -e $name/packed.erofs ] || ../scripts/data/packed-files.sh drop $name"
+  target "${invalidate}if [ -d $name ]; then if [ -d $name.partial ]; then rm -rf $name; else mv $name $name.partial; fi; fi; mkdir -p $name.partial; rm -f $name.partial/packed.*"
   echo "==> $src/ → data/$name"
-  "${RS[@]}" --delete "$@" "$(from "$src")/" "$(to "$name.partial")/"
+  # (root mounts <folder>/packed.erofs: only ever one that this host made, ADR 0022)
+  "${RS[@]}" --delete --exclude='/packed' --exclude='/packed.*' "$@" "$(from "$src")/" "$(to "$name.partial")/"
   target "mv -T $name.partial $name"
 }
 FETCH

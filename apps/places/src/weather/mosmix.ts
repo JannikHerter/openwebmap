@@ -3,11 +3,16 @@ import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import type { ForecastDay, ForecastHour, ForecastResponse, ForecastSky } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { weekHour } from "@openwebmap/shared/week";
+import { zoneAt } from "@openwebmap/shared/zone-at";
+import { inBounds, regionWithMargin } from "../region.ts";
+import { type PackedForecast, type ParsedForecast, packForecast, unpackForecast } from "./hours.ts";
+import type { MetnoForecasts } from "./metno.ts";
 
 /**
  * Weather forecasts for place cards: DWD MOSMIX_L, the statistical point forecast for about
- * 5,800 stations worldwide (here: the ~3,000 in and around the region, the list from
- * scripts/data/mosmix-stations.ts). Hourly values for 10 days, issued four times a day.
+ * 5,600 stations worldwide (the list from scripts/data/mosmix-stations.ts), and where none is
+ * near MET Norway's (metno.ts). Hourly values for 10 days, issued four times a day.
  * Licence: DWD Open Data, GeoNutzV / CC BY 4.0 — attribution "Deutscher Wetterdienst".
  * Fetched per station when someone asks (one 17 kB file), kept for an hour, so browsers never
  * contact DWD.
@@ -23,12 +28,13 @@ const TTL_MS = 60 * 60_000;
 const FAILED_TTL_MS = 15 * 60_000;
 /** The answer for a station that failed recently (not logged again). */
 const RECENT_FAILURE = new Error("MOSMIX station failed recently");
-const MAX_CACHED = 400;
+/** About 2.5 kB each (hours.ts). */
+const MAX_CACHED = 1500;
 const MAX_KML_BYTES = 8 * 1024 * 1024;
 
 type Station = [id: string, name: string, lon: number, lat: number, elevationM: number];
 let stations: Station[] | undefined;
-/** Read on first use (100 kB). */
+/** Read on first use (230 kB). */
 const allStations = (): Station[] =>
   (stations ??= JSON.parse(
     readFileSync(join(import.meta.dirname, "mosmix-stations.json"), "utf8"),
@@ -60,7 +66,10 @@ export function nearestStations(
     placeM === undefined
       ? 0
       : Math.max(0, Math.abs(elevationM - placeM) - FREE_HEIGHT_M) / HEIGHT_M_PER_KM;
+  // (a degree of latitude is 111 km everywhere: most stations need no exact distance)
+  const maxDegrees = maxKm / 110;
   return list
+    .filter((s) => Math.abs(s[3] - lat) <= maxDegrees)
     .map(([id, name, slon, slat, elevationM]) => {
       const km = distanceM([lon, lat], [slon, slat]) / 1000;
       return { id, name, km, score: km + heightKm(elevationM) };
@@ -70,6 +79,9 @@ export function nearestStations(
     .slice(0, n)
     .map(({ id, name, km }) => ({ id, name, km }));
 }
+
+/** Forecasts are for the map we serve, and places just across its edge. */
+const MARGIN = 1.5;
 
 /** The ground height at a point (metres), or undefined if unknown. */
 export type HeightAt = (lon: number, lat: number) => Promise<number | undefined>;
@@ -184,24 +196,7 @@ const DAY_PRIORITY: ForecastSky[] = [
   "fog",
 ];
 
-const dateFmt = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Europe/Berlin",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-const hourFmt = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/Berlin",
-  hour: "2-digit",
-  hourCycle: "h23",
-});
-
 const round1 = (n: number) => Math.round(n * 10) / 10;
-
-export interface ParsedForecast {
-  issued: string;
-  hours: ForecastHour[];
-}
 
 /** The hourly forecast in a MOSMIX KML. */
 export function parseMosmix(kml: string): ParsedForecast {
@@ -230,12 +225,12 @@ export function parseMosmix(kml: string): ParsedForecast {
   return { issued, hours };
 }
 
-/** Days (local dates) from hourly values: min, max, rain and the day's sky (07–21 h). */
-export function daysOf(hours: ForecastHour[], maxDays = 7): ForecastDay[] {
+/** Days (dates in the place's zone) from hourly values: min, max, rain and the day's sky (07–21 h). */
+export function daysOf(hours: ForecastHour[], timeZone: string, maxDays = 7): ForecastDay[] {
   const byDate = new Map<string, ForecastHour[]>();
   for (const h of hours) {
     // a value is for the hour before its time: 00:00 belongs to the day before
-    const date = dateFmt.format(new Date(Date.parse(h.time) - 1));
+    const date = weekHour(Date.parse(h.time) - 1, timeZone).date;
     const list = byDate.get(date) ?? [];
     list.push(h);
     byDate.set(date, list);
@@ -246,7 +241,7 @@ export function daysOf(hours: ForecastHour[], maxDays = 7): ForecastDay[] {
     if (list.length < 12 && days.length) continue;
     const temps = list.map((h) => h.tempC);
     const daytime = list.filter((h) => {
-      const hour = Number(hourFmt.format(new Date(h.time)));
+      const hour = weekHour(Date.parse(h.time), timeZone).hour;
       return hour >= 7 && hour <= 21;
     });
     const counts = new Map<ForecastSky, number>();
@@ -269,23 +264,33 @@ export function daysOf(hours: ForecastHour[], maxDays = 7): ForecastDay[] {
 }
 
 export class ForecastService {
-  private readonly cache = new Map<string, { at: number; forecast: ParsedForecast }>();
+  private readonly cache = new Map<string, { at: number; forecast: PackedForecast }>();
   private readonly inflight = new Map<string, Promise<ParsedForecast>>();
   private readonly failed = new Map<string, number>();
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
   private readonly heightAt: HeightAt | undefined;
+  private readonly metno: Pick<MetnoForecasts, "at"> | undefined;
 
-  /** `heightAt`: the place's ground height, to prefer a station at about the same height. */
-  constructor(userAgent: string, fetchImpl: typeof fetch = globalThis.fetch, heightAt?: HeightAt) {
+  /**
+   * `heightAt`: the place's ground height, to prefer a station at about the same height.
+   * `metno`: asked where no station is near.
+   */
+  constructor(
+    userAgent: string,
+    fetchImpl: typeof fetch = globalThis.fetch,
+    heightAt?: HeightAt,
+    metno?: Pick<MetnoForecasts, "at">,
+  ) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.heightAt = heightAt;
+    this.metno = metno;
   }
 
   private station(id: string): Promise<ParsedForecast> {
     const hit = this.cache.get(id);
-    if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.forecast);
+    if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(unpackForecast(hit.forecast));
     const failedAt = this.failed.get(id);
     if (failedAt !== undefined && Date.now() - failedAt < FAILED_TTL_MS)
       return Promise.reject(RECENT_FAILURE);
@@ -301,7 +306,7 @@ export class ForecastService {
         const forecast = parseMosmix(kml);
         if (!forecast.hours.length) throw new Error(`MOSMIX ${id}: no values`);
         this.cache.delete(id);
-        this.cache.set(id, { at: Date.now(), forecast });
+        this.cache.set(id, { at: Date.now(), forecast: packForecast(forecast) });
         // the oldest out (insertion order)
         while (this.cache.size > MAX_CACHED) {
           const oldest = this.cache.keys().next().value;
@@ -332,25 +337,37 @@ export class ForecastService {
 
   /**
    * The forecast of the best-suited station that has one (the nearest at about the place's
-   * height); undefined far from every station.
+   * height), and far from every station MET Norway's, for a client that names it among the
+   * sources it can `credit`; undefined outside our map.
    */
-  async at(lon: number, lat: number, now = Date.now()): Promise<ForecastResponse | undefined> {
+  async at(
+    lon: number,
+    lat: number,
+    { credit = ["dwd"], now = Date.now() }: { credit?: string[]; now?: number } = {},
+  ): Promise<ForecastResponse | undefined> {
+    if (!inBounds(regionWithMargin(MARGIN), lat, lon)) return undefined;
     const placeM = await this.heightAt?.(lon, lat);
-    for (const s of nearestStations(lon, lat, 3, MAX_STATION_KM, allStations(), placeM)) {
+    const timeZone = zoneAt([lon, lat]);
+    const near = nearestStations(lon, lat, 3, MAX_STATION_KM, allStations(), placeM);
+    for (const s of near) {
       // a failure is logged by `station`, once
-      const forecast = await this.station(s.id).catch(() => {
-        return undefined;
-      });
-      if (!forecast) continue;
-      const ahead = forecast.hours.filter((h) => Date.parse(h.time) > now);
-      if (!ahead.length) continue;
-      return {
-        station: { name: s.name, distanceKm: Math.round(s.km) },
-        issued: forecast.issued,
-        hours: ahead.slice(0, 24),
-        days: daysOf(ahead),
-      };
+      const answer = answerOf(await this.station(s.id).catch(() => undefined), timeZone, now);
+      if (answer)
+        return {
+          source: "dwd",
+          station: { name: s.name, distanceKm: Math.round(s.km) },
+          ...answer,
+        };
     }
-    return undefined;
+    if (near.length || !credit.includes("metno")) return undefined;
+    const answer = answerOf(await this.metno?.at(lon, lat, placeM), timeZone, now);
+    return answer && { source: "metno", ...answer };
   }
+}
+
+/** What is ahead of a forecast, its days by the place's clock; undefined when nothing is. */
+function answerOf(forecast: ParsedForecast | undefined, timeZone: string, now: number) {
+  const ahead = forecast?.hours.filter((h) => Date.parse(h.time) > now);
+  if (!forecast || !ahead?.length) return undefined;
+  return { issued: forecast.issued, hours: ahead.slice(0, 24), days: daysOf(ahead, timeZone) };
 }

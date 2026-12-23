@@ -1,0 +1,389 @@
+{
+  "dataUpdatedTime": "2026-12-23T12:12:35Z",
+  "stations": [
+    {
+      "id": 89,
+      "tmsNumber": 89,
+      "dataUpdatedTime": "1970-01-01T00:00:00Z",
+      "sensorValues": []
+    },
+    {
+      "id": 20016,
+      "tmsNumber": 20016,
+      "dataUpdatedTime": "2026-12-23T12:12:35Z",
+      "sensorValues": [
+        {
+          "id": 5116,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:25Z",
+          "unit": "kpl/h",
+          "value": 0.0
+        },
+        {
+          "id": 5119,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:28Z",
+          "unit": "kpl/h",
+          "value": 2412.0
+        },
+        {
+          "id": 5125,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:28Z",
+          "unit": "km/h",
+          "value": 64.0
+        },
+        {
+          "id": 5161,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2_VVAPAAS2",
+          "measuredTime": "2026-12-23T12:12:28Z",
+          "unit": "***",
+          "value": 68.0
+        }
+      ]
+    },
+    {
+      "id": 21407,
+      "tmsNumber": 21407,
+      "dataUpdatedTime": "2026-12-23T12:12:35Z",
+      "sensorValues": [
+        {
+          "id": 5116,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:27Z",
+          "unit": "kpl/h",
+          "value": 132.0
+        },
+        {
+          "id": 5119,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:27Z",
+          "unit": "kpl/h",
+          "value": 84.0
+        },
+        {
+          "id": 5122,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:27Z",
+          "unit": "km/h",
+          "value": 72.0
+        },
+        {
+          "id": 5125,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:27Z",
+          "unit": "km/h",
+          "value": 81.0
+        },
+        {
+          "id": 5158,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1_VVAPAAS1",
+          "measuredTime": "2026-12-23T12:12:27Z",
+          "unit": "***",
+          "value": 77.0
+        },
+        {
+          "id": 5161,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2_VVAPAAS2",
+          "measuredTime": "2026-12-23T12:12:27Z",
+          "unit": "***",
+          "value": 87.0
+        }
+      ]
+    },
+    {
+      "id": 23001,
+      "tmsNumber": 1,
+      "dataUpdatedTime": "2026-12-23T12:12:35Z",
+      "sensorValues": [
+        {
+          "id": 5116,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:32Z",
+          "unit": "kpl/h",
+          "value": 720.0
+        },
+        {
+          "id": 5119,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:32Z",
+          "unit": "kpl/h",
+          "value": 480.0
+        },
+        {
+          "id": 5122,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:32Z",
+          "unit": "km/h",
+          "value": 105.0
+        },
+        {
+          "id": 5125,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:32Z",
+          "unit": "km/h",
+          "value": 105.0
+        },
+        {
+          "id": 5158,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1_VVAPAAS1",
+          "measuredTime": "2026-12-23T12:12:32Z",
+          "unit": "***",
+          "value": 110.0
+        },
+        {
+          "id": 5161,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2_VVAPAAS2",
+          "measuredTime": "2026-12-23T12:12:32Z",
+          "unit": "***",
+          "value": 100.0
+        }
+      ]
+    },
+    {
+      "id": 23103,
+      "tmsNumber": 103,
+      "dataUpdatedTime": "2026-12-23T12:12:35Z",
+      "sensorValues": [
+        {
+          "id": 5116,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:33Z",
+          "unit": "kpl/h",
+          "value": 1224.0
+        },
+        {
+          "id": 5119,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:31Z",
+          "unit": "kpl/h",
+          "value": 864.0
+        },
+        {
+          "id": 5122,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:33Z",
+          "unit": "km/h",
+          "value": 95.0
+        },
+        {
+          "id": 5125,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:31Z",
+          "unit": "km/h",
+          "value": 93.0
+        },
+        {
+          "id": 5158,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1_VVAPAAS1",
+          "measuredTime": "2026-12-23T12:12:33Z",
+          "unit": "***",
+          "value": 106.0
+        },
+        {
+          "id": 5161,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2_VVAPAAS2",
+          "measuredTime": "2026-12-23T12:12:31Z",
+          "unit": "***",
+          "value": 104.0
+        }
+      ]
+    },
+    {
+      "id": 23112,
+      "tmsNumber": 112,
+      "dataUpdatedTime": "2026-12-23T12:12:35Z",
+      "sensorValues": [
+        {
+          "id": 5116,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "kpl/h",
+          "value": 1644.0
+        },
+        {
+          "id": 5119,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "kpl/h",
+          "value": 1200.0
+        },
+        {
+          "id": 5122,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "km/h",
+          "value": 105.0
+        },
+        {
+          "id": 5125,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "km/h",
+          "value": 100.0
+        },
+        {
+          "id": 5158,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1_VVAPAAS1",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "***",
+          "value": 111.0
+        },
+        {
+          "id": 5161,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2_VVAPAAS2",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "***",
+          "value": 105.0
+        }
+      ]
+    },
+    {
+      "id": 23117,
+      "tmsNumber": 117,
+      "dataUpdatedTime": "2026-12-23T12:09:15Z",
+      "sensorValues": [
+        {
+          "id": 5116,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:07:48Z",
+          "unit": "kpl/h",
+          "value": 1188.0
+        },
+        {
+          "id": 5119,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:07:48Z",
+          "unit": "kpl/h",
+          "value": 780.0
+        },
+        {
+          "id": 5122,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:07:48Z",
+          "unit": "km/h",
+          "value": 44.0
+        },
+        {
+          "id": 5125,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:07:48Z",
+          "unit": "km/h",
+          "value": 46.0
+        },
+        {
+          "id": 5158,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1_VVAPAAS1",
+          "measuredTime": "2026-12-23T12:07:48Z",
+          "unit": "***",
+          "value": 55.0
+        },
+        {
+          "id": 5161,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2_VVAPAAS2",
+          "measuredTime": "2026-12-23T12:07:48Z",
+          "unit": "***",
+          "value": 76.0
+        }
+      ]
+    },
+    {
+      "id": 23119,
+      "tmsNumber": 119,
+      "dataUpdatedTime": "2026-12-23T12:12:35Z",
+      "sensorValues": [
+        {
+          "id": 5116,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:35Z",
+          "unit": "kpl/h",
+          "value": 1368.0
+        },
+        {
+          "id": 5119,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:35Z",
+          "unit": "kpl/h",
+          "value": 1080.0
+        },
+        {
+          "id": 5122,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:35Z",
+          "unit": "km/h",
+          "value": 99.0
+        },
+        {
+          "id": 5125,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:35Z",
+          "unit": "km/h",
+          "value": 104.0
+        },
+        {
+          "id": 5158,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1_VVAPAAS1",
+          "measuredTime": "2026-12-23T12:12:35Z",
+          "unit": "***",
+          "value": 99.0
+        },
+        {
+          "id": 5161,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2_VVAPAAS2",
+          "measuredTime": "2026-12-23T12:12:35Z",
+          "unit": "***",
+          "value": 104.0
+        }
+      ]
+    },
+    {
+      "id": 23141,
+      "tmsNumber": 141,
+      "dataUpdatedTime": "2026-12-23T12:12:35Z",
+      "sensorValues": [
+        {
+          "id": 5116,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "kpl/h",
+          "value": 1272.0
+        },
+        {
+          "id": 5119,
+          "name": "OHITUKSET_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "kpl/h",
+          "value": 816.0
+        },
+        {
+          "id": 5122,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "km/h",
+          "value": 105.0
+        },
+        {
+          "id": 5125,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "km/h",
+          "value": 105.0
+        },
+        {
+          "id": 5158,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA1_VVAPAAS1",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "***",
+          "value": 110.0
+        },
+        {
+          "id": 5161,
+          "name": "KESKINOPEUS_5MIN_LIUKUVA_SUUNTA2_VVAPAAS2",
+          "measuredTime": "2026-12-23T12:12:34Z",
+          "unit": "***",
+          "value": 110.0
+        }
+      ]
+    }
+  ]
+}

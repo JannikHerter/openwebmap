@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { decodePng, encodePng, PngError, type Rgba, stack } from "../src/png.ts";
+import { clearCollar, decodePng, encodePng, PngError, type Rgba, stack } from "../src/png.ts";
 
 const dir = join(import.meta.dirname, "fixtures", "png");
 const read = (name: string) => new Uint8Array(readFileSync(join(dir, `${name}.png`)));
@@ -111,6 +111,40 @@ describe("PNG encoding", () => {
     }
     const img = { width, height, data };
     expect(decodePng(encodePng(img)).data).toEqual(data);
+  });
+});
+
+describe("the white or black around a publisher's photos", () => {
+  const image = (colour: (x: number, y: number) => number): Rgba => {
+    const data = new Uint8Array(32 * 32 * 4).fill(255);
+    for (let i = 0; i < 32 * 32; i++)
+      data.fill(colour(i % 32, Math.floor(i / 32)), i * 4, i * 4 + 3);
+    return { width: 32, height: 32, data };
+  };
+  const alpha = (img: Rgba, x: number, y: number) => img.data[(y * 32 + x) * 4 + 3];
+
+  it("becomes transparent, with the pixels blended with it", () => {
+    // the photo, two blended pixels, then nothing but white
+    const img = image((x) => (x < 12 ? 90 : x === 12 ? 160 : x === 13 ? 235 : 255));
+    expect(clearCollar(img, "white")).toBe(true);
+    expect([11, 12, 13, 14, 31].map((x) => alpha(img, x, 20))).toEqual([255, 0, 0, 0, 0]);
+  });
+
+  it("goes as a line along the photos' edge too", () => {
+    const img = image((x) => (x < 20 ? 90 : 5));
+    for (let i = 0; i < 32 * 32; i++) if (i % 32 >= 24) img.data[i * 4 + 3] = 0;
+    expect(clearCollar(img, "black")).toBe(true);
+    // and 2 px of the photo, which are blended with it
+    expect([17, 18, 20, 23, 24].map((x) => alpha(img, x, 7))).toEqual([255, 0, 0, 0, 0]);
+  });
+
+  it("stays in a photo: snow and roofs aren't one even white", () => {
+    const snow = image((x, y) => ((x + y) % 5 === 0 ? 252 : 255));
+    const roof = image((x, y) => (x > 8 && x < 15 && y > 8 && y < 15 ? 255 : 120));
+    for (const img of [snow, roof]) {
+      expect(clearCollar(img, "white")).toBe(false);
+      expect(alpha(img, 10, 10)).toBe(255);
+    }
   });
 });
 

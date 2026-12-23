@@ -1,0 +1,158 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": 89,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [23.588359, 61.477796, 0.0]
+      },
+      "properties": {
+        "id": 89,
+        "tmsNumber": 89,
+        "name": "DSL6L",
+        "bearing": null,
+        "collectionStatus": "REMOVED_TEMPORARILY",
+        "dataUpdatedTime": "2026-08-12T07:18:56Z",
+        "state": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 20016,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [24.811301, 60.208135, 16.0]
+      },
+      "properties": {
+        "id": 20016,
+        "tmsNumber": 20016,
+        "name": "vt1_Espoo_Säterinmetsä_2_Hki",
+        "bearing": 260,
+        "collectionStatus": "GATHERING",
+        "dataUpdatedTime": "2026-11-12T10:13:07Z",
+        "state": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 21407,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [23.867516, 67.26385, 0.0]
+      },
+      "properties": {
+        "id": 21407,
+        "tmsNumber": 21407,
+        "name": "vt21_Kolari_Topo",
+        "bearing": 350,
+        "collectionStatus": "GATHERING",
+        "dataUpdatedTime": "2026-11-12T19:07:27Z",
+        "state": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 23001,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [25.689529, 60.417002, 0.0]
+      },
+      "properties": {
+        "id": 23001,
+        "tmsNumber": 1,
+        "name": "vt7_Rita",
+        "bearing": 60,
+        "collectionStatus": "GATHERING",
+        "dataUpdatedTime": "2026-11-11T08:27:49Z",
+        "state": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 23103,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [24.843448, 60.206155, 0.0]
+      },
+      "properties": {
+        "id": 23103,
+        "tmsNumber": 103,
+        "name": "vt1_Espoo_Huopalahti",
+        "bearing": 291,
+        "collectionStatus": "GATHERING",
+        "dataUpdatedTime": "2026-11-11T08:27:54Z",
+        "state": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 23112,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [25.528011, 60.355937, 0.0]
+      },
+      "properties": {
+        "id": 23112,
+        "tmsNumber": 112,
+        "name": "vt7_Treksilä",
+        "bearing": 57,
+        "collectionStatus": "GATHERING",
+        "dataUpdatedTime": "2025-08-20T03:05:25Z",
+        "state": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 23117,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [24.873178, 60.202989, 0.0]
+      },
+      "properties": {
+        "id": 23117,
+        "tmsNumber": 117,
+        "name": "vt1_Munkkiniemi",
+        "bearing": 280,
+        "collectionStatus": "GATHERING",
+        "dataUpdatedTime": "2026-11-09T11:09:28Z",
+        "state": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 23119,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [25.166377, 60.261902, 0.0]
+      },
+      "properties": {
+        "id": 23119,
+        "tmsNumber": 119,
+        "name": "vt7_Helsinki_Itäsalmi",
+        "bearing": 250,
+        "collectionStatus": "GATHERING",
+        "dataUpdatedTime": "2023-08-13T03:03:18Z",
+        "state": null
+      }
+    },
+    {
+      "type": "Feature",
+      "id": 23141,
+      "geometry": {
+        "type": "Point",
+        "coordinates": [25.411283, 60.31517, 0.0]
+      },
+      "properties": {
+        "id": 23141,
+        "tmsNumber": 141,
+        "name": "vt7_Box",
+        "bearing": 45,
+        "collectionStatus": "GATHERING",
+        "dataUpdatedTime": "2026-11-11T08:29:32Z",
+        "state": null
+      }
+    }
+  ]
+}

@@ -7,6 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -149,52 +150,82 @@ assert ov.tile_ranges([-180,-85.05112878,180,85.05112878],0,16) == ([0],[last])
 `);
   });
 
-  it("links the main archives under their size and time, once", () => {
-    const a = tool(
-      "source",
-      join(dir, "valhalla_tiles.tar"),
-      join(dir, ".sources"),
-      "routing",
-    ).trim();
-    const b = tool(
-      "source",
-      join(dir, "valhalla_tiles.tar"),
-      join(dir, ".sources"),
-      "routing",
-    ).trim();
-    expect(a).toBe(b);
-    expect(a).toMatch(/\.sources\/routing\.[0-9a-f]+\.tar$/);
-    expect(sha(a)).toBe(sha(join(dir, "valhalla_tiles.tar")));
+  const GRAPH = () => join(dir, "valhalla_tiles.tar");
+  /** The graph's packed store, made once (`source` names it, `store` packs it). */
+  const packedStore = () => {
+    const src = tool("source", GRAPH(), join(dir, ".sources"), "routing").trim();
+    if (!existsSync(`${src}.packed.idx`)) tool("store", GRAPH(), src);
+    return src;
+  };
+
+  it("links the maps under their size and time, once", () => {
+    const link = () =>
+      tool("source", join(dir, "basemap.pmtiles"), join(dir, ".sources"), "map").trim();
+    const a = link();
+    expect(link()).toBe(a);
+    expect(a).toMatch(/\.sources\/map\.[0-9a-f]+\.pmtiles$/);
+    expect(lstatSync(a).ino).toBe(lstatSync(join(dir, "basemap.pmtiles")).ino);
+  });
+
+  it("names the routing graph's store after it and leaves the graph where it is", () => {
+    const src = packedStore();
+    expect(src).toMatch(/\.sources\/routing\.[0-9a-f]+\.tar$/);
+    expect(existsSync(src)).toBe(false);
+    expect(packedStore()).toBe(src);
+    // the same through a link to it, as packed-files.sh leaves one
+    symlinkSync(GRAPH(), join(dir, "graph-link.tar"));
+    expect(
+      tool("source", join(dir, "graph-link.tar"), join(dir, ".sources"), "routing").trim(),
+    ).toBe(src);
+    // another graph with the same size and time (a transfer keeps them) gets a store of its own
+    const other = readFileSync(GRAPH());
+    // (a byte of a tile, right behind its header of 512 bytes)
+    const at = other.toString("latin1").search(/2\/\d{3}\/\d{3}\/\d{3}\.gph/) + 512;
+    other.writeUInt8((other.readUInt8(at) + 1) & 0xff, at);
+    writeFileSync(join(dir, "other.tar"), other);
+    execFileSync("touch", ["-r", GRAPH(), join(dir, "other.tar")]);
+    const theirs = tool("source", join(dir, "other.tar"), join(dir, ".sources"), "routing").trim();
+    expect(theirs).not.toBe(src);
+    expect(theirs).toMatch(/\.sources\/routing\.[0-9a-f]+\.tar$/);
+  });
+
+  it("goes on with a store from before the fingerprints while the graph's link is there", () => {
+    const store = join(dir, ".sources-old");
+    const src = tool("source", GRAPH(), store, "routing").trim();
+    tool("store", GRAPH(), src);
+    const { fingerprint, ...old } = JSON.parse(readFileSync(`${src}.packed.idx`, "utf8"));
+    expect(fingerprint).toMatch(/^[0-9a-f]{16}$/);
+    writeFileSync(`${src}.packed.idx`, JSON.stringify(old));
+    // whose store is it? without the link nobody knows
+    expect(tool("source", GRAPH(), store, "routing").trim()).not.toBe(src);
+    linkSync(GRAPH(), src);
+    expect(tool("source", GRAPH(), store, "routing").trim()).toBe(src);
+    // and from now on without it
+    rmSync(src);
+    expect(tool("source", GRAPH(), store, "routing").trim()).toBe(src);
   });
 
   it("makes a hard link of the symbolic link an OFFLINE_FILES=1 build left behind", () => {
     const store = join(dir, ".sources-files");
-    const args = ["-I", SCRIPT, "source", join(dir, "valhalla_tiles.tar"), store, "routing"];
+    const map = join(dir, "basemap.pmtiles");
+    const args = ["-I", SCRIPT, "source", map, store, "map"];
     const env = { ...process.env, OFFLINE_FILES: "1" };
     const link = execFileSync("python3", args, { encoding: "utf8", env }).trim();
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     // a recipe names this path: the places container can't follow a link out of the folder
-    expect(tool("source", join(dir, "valhalla_tiles.tar"), store, "routing").trim()).toBe(link);
+    expect(tool("source", map, store, "map").trim()).toBe(link);
     expect(lstatSync(link).isSymbolicLink()).toBe(false);
-    expect(lstatSync(link).ino).toBe(lstatSync(join(dir, "valhalla_tiles.tar")).ino);
+    expect(lstatSync(link).ino).toBe(lstatSync(map).ino);
   });
 
-  it("links the archive itself when it is given as a symbolic link", () => {
-    symlinkSync(join(dir, "valhalla_tiles.tar"), join(dir, "graph-link.tar"));
-    const link = tool("source", join(dir, "graph-link.tar"), join(dir, ".sources-l"), "routing");
+  it("links the map itself when it is given as a symbolic link", () => {
+    symlinkSync(join(dir, "basemap.pmtiles"), join(dir, "map-link.pmtiles"));
+    const link = tool("source", join(dir, "map-link.pmtiles"), join(dir, ".sources-l"), "map");
     expect(lstatSync(link.trim()).isSymbolicLink()).toBe(false);
-    expect(lstatSync(link.trim()).ino).toBe(lstatSync(join(dir, "valhalla_tiles.tar")).ino);
+    expect(lstatSync(link.trim()).ino).toBe(lstatSync(join(dir, "basemap.pmtiles")).ino);
   });
 
   it("describes the routing tar build-offline.sh wrote, byte for byte", () => {
-    const src = tool(
-      "source",
-      join(dir, "valhalla_tiles.tar"),
-      join(dir, ".sources"),
-      "routing",
-    ).trim();
-    tool("routing", src, BBOX, join(dir, "lu.routing.tar.virtual"));
-    tool("write", join(dir, "lu.routing.tar.virtual"), join(dir, "lu.routing.tar"));
     // build-offline.sh before ADR 0018: the wanted tiles out of the archive, in their order
     py(
       `${LOAD}
@@ -207,24 +238,28 @@ with tarfile.open(sys.argv[2] + ".part", "w") as tar, tarfile.open(sys.argv[1]) 
             tar.addfile(member, src.extractfile(member))
 import os; os.replace(sys.argv[2] + ".part", sys.argv[2])
 `,
-      join(dir, "valhalla_tiles.tar"),
+      GRAPH(),
       join(dir, "lu-before.routing.tar"),
       BBOX,
     );
-    expect(sha(join(dir, "lu.routing.tar"))).toBe(sha(join(dir, "lu-before.routing.tar")));
-    expect(tool("size", join(dir, "lu.routing.tar.virtual")).trim()).toBe(
-      String(readFileSync(join(dir, "lu.routing.tar")).length),
-    );
+    // from the packed store, and from the graph itself (OFFLINE_FILES=1)
+    for (const [src, name, format] of [
+      [packedStore(), "lu.routing.tar", 2],
+      [GRAPH(), "lu-files.routing.tar", 1],
+    ] as const) {
+      const recipe = join(dir, `${name}.virtual`);
+      tool("routing", src, BBOX, recipe);
+      expect(JSON.parse(readFileSync(recipe, "utf8").split("\n")[0] as string).format).toBe(format);
+      tool("write", recipe, join(dir, name));
+      expect(sha(join(dir, name))).toBe(sha(join(dir, "lu-before.routing.tar")));
+      expect(tool("size", recipe).trim()).toBe(String(readFileSync(join(dir, name)).length));
+    }
   });
 
   it("packs the graph once, and each region's packed file unpacks into its tar", () => {
-    const src = tool(
-      "source",
-      join(dir, "valhalla_tiles.tar"),
-      join(dir, ".sources"),
-      "routing",
-    ).trim();
-    tool("store", src);
+    const src = packedStore();
+    tool("routing", src, BBOX, join(dir, "lu.routing.tar.virtual"));
+    tool("write", join(dir, "lu.routing.tar.virtual"), join(dir, "lu.routing.tar"));
     tool(
       "packed",
       src,
@@ -256,15 +291,9 @@ print(max(sizes), len(sizes))
   });
 
   it("refuses to describe a file from an archive that changed", () => {
-    const src = tool(
-      "source",
-      join(dir, "valhalla_tiles.tar"),
-      join(dir, ".sources"),
-      "routing",
-    ).trim();
-    writeFileSync(join(dir, "copy.tar"), readFileSync(src));
+    writeFileSync(join(dir, "copy.tar"), readFileSync(GRAPH()));
     tool("routing", join(dir, "copy.tar"), BBOX, join(dir, "copy.routing.tar.virtual"));
-    writeFileSync(join(dir, "copy.tar"), Buffer.concat([readFileSync(src), Buffer.alloc(512)]));
+    writeFileSync(join(dir, "copy.tar"), Buffer.concat([readFileSync(GRAPH()), Buffer.alloc(512)]));
     expect(() =>
       tool("write", join(dir, "copy.routing.tar.virtual"), join(dir, "copy.routing.tar")),
     ).toThrow(/changed/);

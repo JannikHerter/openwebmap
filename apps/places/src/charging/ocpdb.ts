@@ -14,14 +14,6 @@ import { evseKey } from "./parse.ts";
 
 export const OCPDB_BASE = "https://api.mobidata-bw.de/ocpdb/api/public";
 
-/**
- * Whether time `a` is later than `b`. The APIs write times differently ("…:49Z" in
- * locations, "…:49.854000+00:00" in the status publication), so they're compared as instants.
- */
-export function newer(a: string, b: string): boolean {
-  return Date.parse(a) > Date.parse(b);
-}
-
 /** Sources we take from the OCPDB; cards name the `publisher` with its licence. */
 export interface OcpdbSource {
   uid: string;
@@ -140,8 +132,9 @@ export interface OcpdbEvse {
   groups: number[];
 }
 
-/** A location with its charge points, so status updates can recount it. */
+/** A location with its charge points, as parsed and in the cache file. */
 export interface OcpdbSite {
+  /** Its free counts and report time follow from the states (`OcpdbSites.json`). */
   loc: ChargeLocation;
   evses: OcpdbEvse[];
   /**
@@ -270,9 +263,6 @@ export function parseOcpdbLocation(
       (groups[i] as ChargeConnectors).total += 1;
       evse.groups.push(i);
     }
-    // a copy has no spare room: a list that was pushed to keeps space for 17 entries (for all
-    // ~145,000 charge points ~20 MB, twice while a snapshot downloads)
-    evse.groups = evse.groups.slice();
     if (evse.groups.length) evses.push(evse);
   }
   if (!evses.length) return undefined;
@@ -292,54 +282,7 @@ export function parseOcpdbLocation(
   const place = [clean(raw.postal_code), clean(raw.city)].filter(Boolean).join(" ");
   const address = [street, place].filter(Boolean).join(", ");
   if (address) loc.address = address;
-  const site = { loc, evses: evses.slice() };
-  recount(site);
-  return site;
-}
-
-/**
- * Sets the free counts and the report time of a site from its charge points' states. A group
- * has a count when all of its charge points report one.
- */
-export function recount(site: OcpdbSite): void {
-  const free = site.loc.connectors.map(() => 0);
-  const live = site.loc.connectors.map(() => false);
-  // one point without a state: no count ("0 of 2 free" with one of them unknown)
-  const unknown = site.loc.connectors.map(() => false);
-  for (const e of site.evses) {
-    if (!e.status) {
-      for (const g of e.groups) unknown[g] = true;
-      continue;
-    }
-    for (const g of e.groups) {
-      live[g] = true;
-      if (e.status === "AVAILABLE") free[g] = (free[g] ?? 0) + 1;
-    }
-  }
-  site.loc.connectors.forEach((c, i) => {
-    if (live[i] && !unknown[i]) c.available = Math.min(c.total, free[i] ?? 0);
-    else delete c.available;
-  });
-  // "reported 2 min ago": the newest report behind a count shown
-  let updated: string | undefined;
-  for (const e of site.evses)
-    if (e.at && e.status && e.groups.some((g) => site.loc.connectors[g]?.available !== undefined))
-      if (!updated || newer(e.at, updated)) updated = e.at;
-  if (updated) site.loc.updated = updated;
-  else delete site.loc.updated;
-}
-
-/**
- * Forgets a site's states: for a source that stopped sending them (EnBW and Tesla in December
- * 2026 for days), its last counts would look live. The site keeps its plugs and prices.
- */
-export function forgetStates(site: OcpdbSite): void {
-  site.stopped = true;
-  for (const e of site.evses) {
-    delete e.status;
-    delete e.at;
-  }
-  recount(site);
+  return { loc, evses };
 }
 
 interface RawPriceComponent {

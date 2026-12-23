@@ -348,4 +348,27 @@ describe("transit-prepare-feed.py", () => {
     expect(existsSync(join(dir, "o2"))).toBe(false);
     expect(existsSync(join(dir, "o2.part"))).toBe(false);
   });
+
+  it("leaves out the operators another feed has", () => {
+    const zip = feed({
+      ...FILES,
+      "agency.txt":
+        "agency_id,agency_name,agency_url,agency_timezone\n" +
+        "A,A,https://a,Europe/Berlin\nF,FlixBus,https://f,Europe/Berlin\n",
+      "routes.txt":
+        "route_id,agency_id,route_short_name,route_long_name,route_type\n" +
+        "r1,A,1,,3\nr2,F,FLX,,3\n",
+      "calendar.txt":
+        "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+        "now,1,1,1,1,1,1,1,20261201,20270301\n",
+      "calendar_dates.txt": "service_id,date,exception_type\n",
+      "trips.txt": "route_id,service_id,trip_id\nr1,now,t1\nr2,now,t2\n",
+    });
+    run(zip, "--drop-agency", "FlixBus", "--first-day", "2026-12-10", "--days", "10");
+    expect(out("trips.txt")).toBe("route_id,service_id,trip_id\nr1,now,t1\n");
+    // a name that no operator has leaves the feed as it is
+    rmSync(join(dir, "out"), { recursive: true });
+    run(zip, "--drop-agency", "Flixbus GmbH", "--first-day", "2026-12-10", "--days", "10");
+    expect(out("trips.txt")).toContain("r2,now,t2");
+  });
 });

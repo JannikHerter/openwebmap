@@ -9,7 +9,7 @@
 #          import and our own tiles wait for it (it runs while routing builds)
 #        - names for the churches OSM has none for (~2 min, build-worship-names.sh): the search
 #          import and our own tiles wait for it
-#        - terrain extract (Mapterhorn)  (network, ~1.5 GB, kept for 90 days)
+#        - terrain extract (Mapterhorn)  (network, ~2.4 GB, kept for 90 days)
 #        - search index import          (download-addresses.sh, then import-geocoder.sh:
 #                                        ~25 min, ≤ 6 GB; or Photon's
 #                                        import-photon.sh: ~55 min, ~8 GB heap + OpenSearch)
@@ -62,6 +62,9 @@ if [[ -z "${SEARCH_IMPORT:-}" ]]; then
   SEARCH_IMPORT="$ROOT/scripts/data/import-photon.sh"
   [[ -x "$ROOT/scripts/data/import-geocoder.sh" ]] && SEARCH_IMPORT="$ROOT/scripts/data/import-geocoder.sh"
 fi
+# (most other steps read region.osm.pbf too, some of them after routing)
+[[ ${VALHALLA_BUILD_RELEASE_OSM:-0} == 0 ]] ||
+  { echo "VALHALLA_BUILD_RELEASE_OSM=1 empties region.osm.pbf, only for build-routing.sh by itself" >&2; exit 1; }
 # Leave some cores to Photon/OpenSearch while both build
 THREADS_PARALLEL=$(($(nproc) > 6 ? $(nproc) - 4 : $(nproc)))
 

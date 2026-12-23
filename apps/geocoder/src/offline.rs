@@ -2,7 +2,8 @@
 //! built index whose point lies in a box, written as one SQLite file. The app searches it with
 //! a port of search.rs (apps/android/…/core/offline/search), so it holds what that port reads:
 //!
-//! - `meta`   format, languages, country names, the key=value table, counts
+//! - `meta`   format, languages, country names, how its countries write addresses (their rows
+//!            of countries.json), the key=value table, counts
 //! - `rec`    fixed 16-byte records per document (lon, lat, importance, kv, kind, flags), zlib-
 //!            compressed chunks of `REC_CHUNK` documents: the phone keeps them in memory for the
 //!            pre-selection, like the server's docs.bin
@@ -35,6 +36,7 @@ use serde::Serialize;
 use tantivy::schema::IndexRecordOption;
 use tantivy::{DocSet, TERMINATED, Term};
 
+use crate::countries;
 use crate::dump::Names;
 use crate::engine::Engine;
 use crate::store::{self, Info};
@@ -435,6 +437,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
     let mut ctx = Postings::default();
     let mut ctx_prefixes = Postings::default();
     let mut part_cache: HashMap<u32, Option<Names>> = HashMap::new();
+    let mut ccs: BTreeSet<String> = BTreeSet::new();
     let mut rev_docs: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     let mut rev_streets: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
     let mut rec_buf: Vec<u8> = Vec::with_capacity(REC_CHUNK * REC_SIZE);
@@ -502,7 +505,8 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
             }
             rec_buf.extend_from_slice(&plon.to_le_bytes());
             rec_buf.extend_from_slice(&plat.to_le_bytes());
-            rec_buf.extend_from_slice(&d.importance.to_le_bytes());
+            // (as the server's search counts it: a phone doesn't know the whole country)
+            rec_buf.extend_from_slice(&(e.importance(&d) as f32).to_le_bytes());
             rec_buf.extend_from_slice(&(kv_id as u16).to_le_bytes());
             rec_buf.push(d.kind);
             rec_buf.push(flags);
@@ -544,8 +548,11 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                 cw.insert(text::norm_postcode(pc));
             }
             let cc = info.cc.to_lowercase();
+            if !ccs.contains(&cc) {
+                ccs.insert(cc.clone());
+            }
             if let Some(cn) = e.meta.countries.get(&cc) {
-                for v in cn.values() {
+                for v in countries::indexed_names(&e.meta, &cc, cn).values() {
                     cw.extend(text::words(v));
                 }
             }
@@ -708,14 +715,20 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
             st.execute(params![c as i64, d, encode_postings(&s)]).map_err(sql)?;
         }
     }
-    let countries: BTreeMap<String, Names> =
+    let mut country_words = countries::country_words(&e.meta);
+    country_words.retain(|_, cc| ccs.contains(cc));
+    let country_names: BTreeMap<String, Names> =
         e.meta.countries.iter().map(|(k, v)| (k.clone(), compact_names(v))).collect();
     let meta: Vec<(&str, String)> = vec![
         ("format", FORMAT.to_string()),
         ("region", opts.region.clone()),
         ("bbox", serde_json::to_string(&opts.bbox)?),
         ("languages", serde_json::to_string(&e.meta.languages)?),
-        ("countries", serde_json::to_string(&countries)?),
+        ("countries", serde_json::to_string(&country_names)?),
+        // the app searches by its region's countries' rules
+        ("address_rules", countries::rows(&ccs)),
+        ("place_languages", serde_json::to_string(&e.meta.place_languages)?),
+        ("country_words", serde_json::to_string(&country_words)?),
         ("kv", serde_json::to_string(&kv.list)?),
         ("docs", n.to_string()),
         ("doc_block", DOC_BLOCK.to_string()),

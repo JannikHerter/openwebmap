@@ -94,7 +94,9 @@ impl Params {
 
 fn lang(e: &Engine, p: &Params) -> String {
     match p.get("lang") {
-        Some(l) if l == "default" || e.meta.languages.iter().any(|x| x == l) => l.to_string(),
+        Some(l) if l == "default" || e.meta.languages.iter().chain(&e.meta.place_languages).any(|x| x == l) => {
+            l.to_string()
+        }
         _ => "default".to_string(),
     }
 }

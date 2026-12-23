@@ -1,6 +1,5 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { ROAD_ROUTE_LIMIT_M } from "@openwebmap/shared/region";
 import {
   bearingDeg,
   cumulative,
@@ -11,6 +10,9 @@ import {
 } from "../lib/geo.ts";
 import { REQUEST_TIMEOUT_MS, savesData, slowConnection, withTimeout } from "../lib/http.ts";
 import { speechLocale, tSpeech } from "../lib/i18n.ts";
+import { type CountryAt, loadCountryAt } from "../lib/region.ts";
+import { servedRegion } from "../lib/servedRegion.ts";
+import { loadZones } from "../lib/zone.ts";
 import type { TransitTime } from "../state.tsx";
 import { fetchPlannedAlong } from "../traffic/api.ts";
 import { routeEventMatcher } from "../traffic/routeEvents.ts";
@@ -198,6 +200,8 @@ export interface Route {
   };
   hasToll: boolean;
   crossesBorder: boolean;
+  /** The countries it goes through ("de"), if the router says. */
+  countries?: string[];
   /**
    * Part of the route is closed to cars at the chosen time (a pedestrian zone with delivery
    * hours): this is the route outside those hours.
@@ -416,32 +420,32 @@ function routeSummary(trip: ValhallaTrip) {
   };
 }
 
-type CountryAt = typeof import("../lib/region.ts").countryAt;
-
-/** The country outlines, for trips on which the graph leaves a country blank. They grow with
- * every country, so they aren't in the startup. Without them the route lacks its border note. */
-async function outlinesFor(trips: (ValhallaTrip | undefined)[]): Promise<CountryAt | undefined> {
+/** The countries' borders, for trips on which the graph leaves a country blank. Without them the
+ * route lacks its border note. */
+async function bordersFor(trips: (ValhallaTrip | undefined)[]): Promise<CountryAt | undefined> {
   const blank = trips.some((trip) =>
     // `toRoute` reports an answer without legs
     trip?.legs?.some((leg) => leg.summary?.admins?.some((a) => !a.country_code)),
   );
-  if (!blank) return;
-  return import("../lib/region.ts").then(
-    (region) => region.countryAt,
-    () => undefined,
-  );
+  return blank ? loadCountryAt() : undefined;
 }
 
-// Some graphs leave a country blank (Austria on Zürich–Bregenz). As on Android,
-// use only the more precise OSM outlines and only on stretches with no country.
-function unnamedStretchAbroad(
+/** Points looked up on a stretch without a country. */
+const STRETCH_SAMPLES = 40;
+
+/**
+ * Some graphs leave a country blank (Austria on Zürich–Bregenz): the countries of the stretches
+ * without one, from the borders. A stretch is in one country, so the one most of it is in:
+ * right at a border a few points can come out on the wrong side.
+ */
+function unnamedCountries(
   summary: LegSummary | undefined,
   points: LngLat[],
-  known: string,
   countryAt: CountryAt,
-) {
+): string[] {
   const admins = summary?.admins;
-  if (!admins?.some((a) => !a.country_code)) return false;
+  if (!admins?.some((a) => !a.country_code)) return [];
+  const found: string[] = [];
   const crossings = summary?.admin_crossings ?? [];
   for (let i = 0; i <= crossings.length; i++) {
     const entry = crossings[i - 1];
@@ -451,12 +455,16 @@ function unnamedStretchAbroad(
     const start = entry?.end_shape_index ?? 0;
     const end = exit?.begin_shape_index ?? points.length - 1;
     if (start < 0 || end >= points.length) continue;
-    for (let j = start; j <= end; j++) {
+    const step = Math.max(1, Math.floor((end - start) / STRETCH_SAMPLES));
+    const count = new Map<string, number>();
+    for (let j = start; j <= end; j += step) {
       const code = countryAt(points[j] as LngLat);
-      if (code !== known && (code === "at" || code === "ch" || code === "li")) return true;
+      if (code) count.set(code, (count.get(code) ?? 0) + 1);
     }
+    const [most] = [...count].sort((a, b) => b[1] - a[1]);
+    if (most) found.push(most[0]);
   }
-  return false;
+  return found;
 }
 
 function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: CountryAt): Route {
@@ -469,14 +477,12 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
       .map((a) => a.country_code.toLowerCase())
       .filter(Boolean),
   );
-  const [known] = countries;
-  let crossesBorder = countries.size > 1;
   trip.legs.forEach((leg, legIndex) => {
     const lastLeg = legIndex === trip.legs.length - 1;
     const offset = shape.length > 0 ? shape.length - 1 : 0;
     const points = appendLeg(shape, leg.shape);
-    if (known && countryAt && !crossesBorder)
-      crossesBorder = unnamedStretchAbroad(leg.summary, points, known, countryAt);
+    if (countryAt)
+      for (const code of unnamedCountries(leg.summary, points, countryAt)) countries.add(code);
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
     for (const m of leg.maneuvers) {
       const maneuver: Maneuver = {
@@ -536,7 +542,8 @@ function toRoute(trip: ValhallaTrip, id: string, costing: string, countryAt?: Co
     legTimesS: trip.legs.map(({ summary }) => summary?.time),
     ...(trip.speedIncomplete && { speedIncomplete: true }),
     hasToll: !!trip.summary.has_toll,
-    crossesBorder,
+    crossesBorder: countries.size > 1,
+    ...(countries.size && { countries: [...countries] }),
     hasHighway: !!trip.summary.has_highway,
     hasFerry: !!trip.summary.has_ferry,
     via,
@@ -661,12 +668,12 @@ const NEARBY = {
 };
 
 /**
- * Valhalla reads `date_time` as local time at the start of the route. All countries we
- * cover share one time zone, whatever zone the browser is in.
+ * Valhalla reads `date_time` as local time without a zone: at the start for a departure, at the
+ * destination for an arrival, whatever zone the browser is in.
  */
-export function valhallaDateTime(ms: number): string {
+export function valhallaDateTime(ms: number, timeZone: string): string {
   return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Europe/Berlin",
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -679,17 +686,25 @@ export function valhallaDateTime(ms: number): string {
 }
 
 /** type 0 = leave now (live and time-dependent speeds), 1 = depart at, 2 = arrive by. */
-function dateTime(when: TransitTime | undefined) {
-  if (when?.time === undefined) return { type: 0 };
-  return { type: when.arriveBy ? 2 : 1, value: valhallaDateTime(when.time) };
+function dateTime(when: TransitTime | undefined, waypoints: LngLat[]) {
+  const { time, arriveBy } = when ?? {};
+  if (time === undefined) return { type: 0 };
+  const place = (arriveBy ? waypoints.at(-1) : waypoints[0]) as LngLat;
+  const zones = loadZones([place]);
+  const on = (zoneAt: (p: LngLat) => string) => ({
+    type: arriveBy ? 2 : 1,
+    value: valhallaDateTime(time, zoneAt(place)),
+  });
+  return zones instanceof Promise ? zones.then(on) : on(zones);
 }
 
 /**
  * From this far on (straight line) a bike or walking search can need longer than the usual
  * deadline: Valhalla has no road hierarchy for either, so the work grows with the area. One
  * ride at a time on openwebmap.org (2026-12-21): 3 s for 130 km, 7 to 13 s for 150 to 255 km,
- * 13 to 16 s for 294 km (the router's limit is 300 km), and longer while others search. The
- * usual deadline ended those rides with "Try again", or left the Bike tab without its time.
+ * 13 to 16 s for 294 km, and longer while others search. The usual deadline ended those rides
+ * with "Try again", or left the Bike tab without its time. With the router's lower bounds
+ * (ADR 0023) a ride takes a fraction of that, but may be three times as far.
  */
 const SLOW_SEARCH_M = 100_000;
 /** The longest ride took 16 s alone: nearly three times that. */
@@ -739,6 +754,9 @@ async function request(
       ...extra.weights,
       ...(extra.throughClosures && { ignore_closures: true }),
     };
+  const time = mode === "auto" && timed ? dateTime(when, waypoints) : undefined;
+  // no wait where there is nothing to wait for: the shown route is asked for first
+  const date_time = time instanceof Promise ? await time : time;
   const body = {
     locations: waypoints.map(([lon, lat], i) => ({
       lon,
@@ -766,7 +784,7 @@ async function request(
     (detail === "alternates" || (detail === "summary" && extra.throughClosures))
       ? { alternates: 2 }
       : {}),
-    ...(mode === "auto" && timed ? { date_time: dateTime(when) } : {}),
+    ...(date_time ? { date_time } : {}),
     // hills matter for bikes and on foot: elevation profile in the route details
     ...(mode !== "auto" && (detail === "alternates" || extra.elevation)
       ? { elevation_interval: ELEVATION_INTERVAL_M }
@@ -1062,7 +1080,7 @@ export async function fetchTrackRoute(
   }
   const speed = mode === "auto" && routeSpeed(mode, options);
   if (speed) await adjustMotorwayTime(data.trip, speed, false, signal);
-  return toRoute(data.trip, "track", costingFor(mode, options), await outlinesFor([data.trip]));
+  return toRoute(data.trip, "track", costingFor(mode, options), await bordersFor([data.trip]));
 }
 
 /**
@@ -1258,8 +1276,8 @@ export async function fetchLiveRoute(
     },
   );
   if (!data.trip) throw new RoutingError("no route", true);
-  const outlines = await outlinesFor([data.trip]);
-  const route = toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options), outlines);
+  const borders = await bordersFor([data.trip]);
+  const route = toRoute(data.trip, `live-${Date.now()}`, costingFor(mode, options), borders);
   // only found by ignoring the time of day or a closure: navigation never switches to such a
   // route unasked
   if (data.ignoredTime) route.timeRestricted = true;
@@ -1409,9 +1427,9 @@ export async function fetchRoutes(
     mode === "pedestrian" && options.wheelchair
       ? trips.filter((trip, i) => i === 0 || !tripHasSteps(trip))
       : trips;
-  const outlines = await outlinesFor(usable);
+  const borders = await bordersFor(usable);
   signal?.throwIfAborted();
-  const routes = usable.map((trip, i) => toRoute(trip, `r${i}`, costing, outlines));
+  const routes = usable.map((trip, i) => toRoute(trip, `r${i}`, costing, borders));
   const marked = (route: Route): Route => {
     if (live.ignoredTime) route.timeRestricted = true;
     if (live.passesClosure) route.passesClosure = true;
@@ -1607,7 +1625,7 @@ async function moreAlternatives(
   incomplete: () => void,
 ): Promise<Array<Route & { trip: ValhallaTrip }>> {
   const best = listed[0];
-  if (!best) return [];
+  if (!best || (mode === "bicycle" && lineLength(waypoints) > FAR_RIDE_M)) return [];
   const wheelchair = mode === "pedestrian" && options.wheelchair;
   // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
   // doesn't avoid them won't either
@@ -1629,7 +1647,7 @@ async function moreAlternatives(
     ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
     ...reweighed(mode).map((weights) => ask([], weights)),
   ]);
-  const outlines = await outlinesFor(answers.map((data) => data?.trip));
+  const borders = await bordersFor(answers.map((data) => data?.trip));
   // Some probes may have finished just before the user changed the trip. Decoding
   // and comparing those long shapes would block the request they actually want.
   if (signal?.aborted) return [];
@@ -1642,7 +1660,7 @@ async function moreAlternatives(
     try {
       // wheelchair: an alternative over steps or an escalator is no alternative
       if (wheelchair && tripHasSteps(data.trip)) return [];
-      const route = toRoute(data.trip, "candidate", costing, outlines);
+      const route = toRoute(data.trip, "candidate", costing, borders);
       if (readable(route)) return [{ ...route, trip: data.trip }];
       incomplete();
       return [];
@@ -1750,21 +1768,28 @@ async function roadsAlong(
 
 /**
  * Valhalla's `max_distance` per costing (scripts/data/valhalla-limits.sh): the sum of the
- * straight-line distances between the waypoints.
+ * straight-line distances between the waypoints. Cars, trucks and motorcycles have the region's.
  */
 const COSTING_LIMIT_M: Record<string, number | undefined> = {
-  auto: ROAD_ROUTE_LIMIT_M,
-  truck: ROAD_ROUTE_LIMIT_M,
-  motorcycle: ROAD_ROUTE_LIMIT_M,
   motor_scooter: 300_000,
-  bicycle: 300_000,
+  bicycle: 1_000_000,
   pedestrian: 300_000,
 };
+/**
+ * A ride beyond this is a search of seconds even with the router's lower bounds (ADR 0023), so
+ * only someone who opens the Bike tab gets one, without the extra searches for alternatives. The
+ * router refuses it when the bounds don't fit (`required_beyond` in valhalla-limits.sh): they
+ * are made for Valhalla's speeds of the four bikes (km/h) and help from 0.85 to 1.4 times that.
+ */
+const FAR_RIDE_M = 300_000;
+const BIKE_KPH: Record<BikeType, number> = { city: 18, ebike: 22, road: 25, mountain: 16 };
 
 /** The router's distance limit for a mode in metres ("at most 300 km as the crow flies"). */
 export function routeLimitM(mode: StreetMode, options: RouteOptions): number {
-  // every costing is listed; an unknown one gets the car's limit
-  return COSTING_LIMIT_M[costingFor(mode, options)] ?? ROAD_ROUTE_LIMIT_M;
+  const usual = BIKE_KPH[options.bikeType] ?? BIKE_KPH.city;
+  const speed = (mode === "bicycle" && routeSpeed(mode, options)) || usual;
+  if (speed < 0.85 * usual || speed > 1.4 * usual) return FAR_RIDE_M;
+  return COSTING_LIMIT_M[costingFor(mode, options)] ?? servedRegion().roadLimitM;
 }
 
 /** One trip leaving now, without alternatives or the traffic comparison. */
@@ -1831,7 +1856,7 @@ export async function fetchDepartureDuration(
 
 /**
  * From this far on (straight line) the router needs a third of a second and more for a ride,
- * up to 16 s on openwebmap.org (`SLOW_SEARCH_M`). Then the Bike tab's time comes with its whole
+ * up to several on openwebmap.org (`SLOW_SEARCH_M`). Then the Bike tab's time comes with its whole
  * route, so opening the tab doesn't search again. Nearer, the search takes about 0.1 s and the
  * 3 to 15 kB more would be spent on every trip across town. Not for walks: with alternatives
  * their search takes up to four times as long, and the tab's time would wait for it.
@@ -1851,6 +1876,7 @@ export async function fetchModeDuration(
   // Beyond the router's limit for this mode it answers 400 anyway.
   const distanceM = lineLength(waypoints);
   if (distanceM > routeLimitM(mode, options)) return null;
+  if (mode === "bicycle" && distanceM > FAR_RIDE_M) return null;
   const ask = (detail: "summary" | "alternates", signal?: AbortSignal) =>
     request(
       waypoints,

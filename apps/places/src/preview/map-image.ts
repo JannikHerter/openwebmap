@@ -262,6 +262,84 @@ const PATHS: Array<{ details: string[]; color: string; dash: number[]; width: nu
   { details: ["bridleway"], color: COLORS.path.bridle, dash: [2, 1.2], width: 1.1 },
 ];
 
+const PEDESTRIAN_AREAS = ["pedestrian", "platform", "dam"];
+const STREETLIKE = ["pedestrian", "living_street", "busway"];
+
+/**
+ * What `drawMap` reads of the basemap's tiles, as MapLibre filters: the tiles we serve leave
+ * out what no reader needs (apps/web/scripts/basemap-keep.ts). Something drawn that isn't in
+ * here is missing in the pictures once the tiles are built again (preview.test.ts compares).
+ */
+export const PREVIEW_READS: Array<{
+  layer: string;
+  zooms: [number, number];
+  filter: unknown;
+  reads: string[];
+}> = (() => {
+  const kind = ["get", "kind"];
+  const detail = ["coalesce", ["get", "kind_detail"], ""];
+  const among = (value: unknown, list: string[]) => ["in", value, ["literal", list]];
+  const type = (name: string) => ["==", ["geometry-type"], name];
+  const roads = ["kind", "kind_detail", "is_tunnel", "is_bridge", "is_link"];
+  const zooms: [number, number] = [MIN_ZOOM, MAX_ZOOM + 1];
+  const paths = ["all", type("LineString"), among(kind, ["path", "other"])];
+  return [
+    {
+      layer: "landuse",
+      zooms,
+      filter: [
+        "all",
+        type("Polygon"),
+        among(kind, [...LANDUSE.flatMap(([kinds]) => kinds), ...PEDESTRIAN_AREAS, "pier"]),
+      ],
+      reads: ["kind"],
+    },
+    { layer: "water", zooms, filter: type("Polygon"), reads: [] },
+    {
+      layer: "water",
+      zooms,
+      filter: [
+        "all",
+        type("LineString"),
+        among(kind, ["stream", "ditch", "drain", "river", "canal"]),
+      ],
+      reads: ["kind"],
+    },
+    {
+      layer: "buildings",
+      zooms,
+      filter: ["all", type("Polygon"), among(kind, ["building", "building_part"])],
+      reads: ["kind"],
+    },
+    {
+      layer: "roads",
+      zooms,
+      filter: [
+        "all",
+        type("LineString"),
+        [
+          "any",
+          among(kind, ["highway", "major_road", "minor_road", "rail"]),
+          among(detail, ["runway", "taxiway"]),
+        ],
+      ],
+      reads: roads,
+    },
+    {
+      layer: "roads",
+      zooms,
+      filter: [...paths, among(detail, [...SERVICE_PATHS, ...STREETLIKE])],
+      reads: roads,
+    },
+    {
+      layer: "roads",
+      zooms: [14, MAX_ZOOM + 1],
+      filter: [...paths, among(detail, ["platform", ...PATHS.flatMap((p) => p.details)])],
+      reads: roads,
+    },
+  ];
+})();
+
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 export interface MapImageOptions {
@@ -305,9 +383,7 @@ export async function drawMap(source: TileSource, o: MapImageOptions): Promise<C
     px(interpolate(zoom, [8, 12, 18], [0.6, 1.5, 8])),
     hex(COLORS.waterLine),
   );
-  const pedestrianAreas = of("landuse", 3, (f) =>
-    ["pedestrian", "platform", "dam"].includes(kind(f)),
-  );
+  const pedestrianAreas = of("landuse", 3, (f) => PEDESTRIAN_AREAS.includes(kind(f)));
   canvas.fill(parts(pedestrianAreas), hex(COLORS.area.pedestrian));
   canvas.fill(parts(of("landuse", 3, (f) => kind(f) === "pier")), hex(COLORS.earth));
 
@@ -317,8 +393,7 @@ export async function drawMap(source: TileSource, o: MapImageOptions): Promise<C
     (["path", "other"].includes(kind(f)) && SERVICE_PATHS.includes(detail(f)));
   const road = (f: Placed) => ["highway", "major_road"].includes(kind(f)) || minor(f);
   const streetlike = (f: Placed) =>
-    ["other", "path"].includes(kind(f)) &&
-    ["pedestrian", "living_street", "busway"].includes(detail(f));
+    ["other", "path"].includes(kind(f)) && STREETLIKE.includes(detail(f));
   const cls = (f: Placed) => roadClass(detail(f));
   const link = (f: Placed) => f.props.is_link !== undefined;
   /** Roads by class and link, thin to wide: each its own width. */

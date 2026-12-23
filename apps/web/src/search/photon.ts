@@ -1,4 +1,5 @@
 import type { ChargeLocation } from "@openwebmap/shared";
+import { streetLine, townLine } from "@openwebmap/shared/addresses";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
@@ -98,8 +99,8 @@ export const isNearStreet = (p: { type?: string; street?: string; housenumber?: 
 export function formatAddress(p: PhotonProperties, includeName = false): string {
   const street = isNearStreet(p)
     ? t("nearStreet", { street: p.street ?? "" })
-    : [p.street, p.housenumber].filter(Boolean).join(" ");
-  const city = [p.postcode, p.city ?? p.locality ?? p.district].filter(Boolean).join(" ");
+    : streetLine(p.countrycode, p.street, p.housenumber);
+  const city = townLine(p.countrycode, p.postcode, p.city ?? p.locality ?? p.district);
   const parts = [includeName ? p.name : undefined, street, city];
   if (!p.city && !p.street) parts.push(p.county, p.state);
   // the own-language query answers "Deutschland" in an English UI
@@ -113,7 +114,7 @@ export const tidyName = (name: string) => name.replace(/\s*;\s*/g, " / ").trim()
 export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   const p = f.properties;
   const name = tidyName(
-    p.name ?? ([p.street, p.housenumber].filter(Boolean).join(" ") || p.city || p.country || "?"),
+    p.name ?? (streetLine(p.countrycode, p.street, p.housenumber) || p.city || p.country || "?"),
   );
   // (an Overture place by its own id: stays the same bookmark when the data is rebuilt)
   const overture = p.extra?.["overture:id"];
@@ -153,8 +154,8 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
   return place;
 }
 
-// languages the search index was built with (scripts/data/import-photon.sh)
-export const photonLang = ["de", "nl", "en", "fr"].includes(language) ? language : "default";
+// (names in a language the index lacks come as in the place's own: the server takes it for "default")
+export const photonLang: string = language;
 
 /** Photon types of places people search for by name from far away. */
 const MAJOR_KINDS = new Set(["city", "state", "country"]);
@@ -603,15 +604,18 @@ export function queryAsAirportCode(query: string): string | undefined {
  * "Alexanderplatz 1", "Damrak 1, Amsterdam": someone typing a house number wants that
  * address, not the station or canal of the street's name that Photon ranks first. Results at
  * exactly that address come first (the address itself before shops in it), near before far.
+ * French ones are "1 Place Bellecour", however they are typed; a name that only starts with a
+ * number ("3 Fonteinen") is no address.
  */
 function addressFirst(places: Place[], query: string, near: (p: Place) => boolean): Place[] {
-  const m = /^(.*\D)\s+(\d+\s?[a-z]?)\s*(?:,.*)?$/i.exec(query.trim());
-  if (!m?.[1] || !m[2]) return places;
-  const target = normalize(`${m[1].trim()} ${m[2].replace(/\s+/g, "")}`);
-  const at = (p: Place) =>
-    normalize(p.name) === target || normalize((p.address ?? "").split(",")[0] ?? "") === target;
-  const rank = (p: Place) =>
-    (p.category === "place=house" || normalize(p.name) === target ? 0 : 1) + (near(p) ? 0 : 2);
+  const key = (s = "") => normalize(s).replace(/\s/g, "");
+  const typed = (query.split(",")[0] ?? "").trim();
+  const m = /^(.*\D)\s+(\d+\s?(?:[a-z]|bis|ter|quater)?)$/i.exec(typed);
+  if (!m && !/^\d+\s?(?:[a-z]|bis|ter|quater)?\s+\D/i.test(typed)) return places;
+  const targets = [key(typed), ...(m ? [key(`${m[2]}${m[1]}`)] : [])];
+  const named = (p: Place) => !!m && targets.includes(key(p.name));
+  const at = (p: Place) => named(p) || targets.includes(key(p.address?.split(",")[0]));
+  const rank = (p: Place) => (p.category === "place=house" || named(p) ? 0 : 1) + (near(p) ? 0 : 2);
   const hits = places.filter(at).sort((a, b) => rank(a) - rank(b));
   return hits.length ? [...hits, ...places.filter((p) => !at(p))] : places;
 }
@@ -755,7 +759,20 @@ function searchRequests(query: string, opts: SearchOptions): { q: string; urls: 
   const length = query.trim().length;
   const urls = {
     local: photonUrl(biased),
-    global: length >= 3 ? photonUrl(new URLSearchParams({ ...base, limit: "5" })) : undefined,
+    // At this zoom the position only says which country we look at: "Freiburg" is the German one
+    // on a map of Germany. To ~10 km, so that a moved map finds the answer in the cache.
+    global:
+      length >= 3
+        ? photonUrl(
+            new URLSearchParams({
+              ...base,
+              limit: "5",
+              lon: opts.near[0].toFixed(1),
+              lat: opts.near[1].toFixed(1),
+              zoom: "4",
+            }),
+          )
+        : undefined,
     // Biased like the local query: far landmarks still come first by their exact name
     // ("Kölner Dom" from Amsterdam), and local places are found by their own name too.
     native:
@@ -1016,7 +1033,12 @@ export async function nearbyStep(
       .slice(0, limit);
   const km = answers[0]?.radiusKm;
   return {
-    answer: places.filter((p) => p.name && !/^-?\d/.test(p.name)),
+    // (a place without a name is called by its address, "12 Rue Haute")
+    answer: places.filter(
+      (p) =>
+        p.name &&
+        (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`)),
+    ),
     km: km === radius || (km !== undefined && widen?.steps.includes(km)) ? km : undefined,
     full: places.length >= limit || answers.some((a) => a.places.length >= limit),
   };

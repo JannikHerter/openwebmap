@@ -31,6 +31,10 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
 apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
                          API (ADR 0011), built from the Photon dumps; eval/ compares it with
                          Photon per category (TypeScript).
+apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives smaller, tile by tile. `slim`
+                         leaves out of the basemap what no app reads, by the rules in keep.json
+                         (docs/map-style.md#slim-tiles), `terrain` coarsens the terrain's height
+                         steps. The data scripts run it in a container (scripts/data/convert-tiles.sh).
 apps/transit             Public transport plans (/api/transit/v6/plan, Node + Hono): walks and
                          shared bikes/scooters/cars (GBFS) to and from the stops, and drives to
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
@@ -70,6 +74,7 @@ pnpm dev:traffic        # traffic service on :8090 with file watching
 pnpm dev:places         # places service on :8091 with file watching
 pnpm dev:transit        # transit service on :8096 (needs Valhalla :8002 and MOTIS :8095)
 pnpm infra:up           # Valhalla, geocoder, MOTIS, transit service, gateway in Docker
+pnpm translations       # what the languages that may miss texts miss (docs/i18n.md)
 pnpm --filter @openwebmap/web test:e2e     # Playwright e2e (needs the running stack)
 pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web speed [<A> <B>] [--only=load]   # is my build slower than main, and where? Counted, right on a busy machine too (docs/development.md#is-my-build-slower)
@@ -78,12 +83,16 @@ pnpm --filter @openwebmap/web bench <urlA> <urlB>   # the same in real time, onl
 scripts/dev/bench-gateway.sh start [--dist <dir>]   # a production gateway for a build, to bench it
 pnpm --filter @openwebmap/web build && pnpm budgets   # bundle sizes, style size/layers vs. their budgets (CI's budgets job)
 scripts/data/update-region.sh   # refresh/extend map data: tiles + search + routing in parallel
+scripts/data/region-update.sh   # the monthly update on the serve host: built on GitHub Actions (region-data.yml), fetched, checked, swapped in (docs/hosting.md)
 scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder/index)
 scripts/data/build-shields.sh   # the road shields' tiles from the basemap (download.sh tiles runs it)
 scripts/data/refresh-transit.sh # public transport timetables: download + import (daily: install-transit-timer.sh)
+node scripts/data/transit-credits.ts   # the publishers the apps credit, after a change of transit-feeds.jsonl or the region's countries
 scripts/data/build-offline.sh   # the regions the Android app downloads for offline use (map, routing, search)
+node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services and Android, when a border or a country's clock changes (docs/data-sources/time-zones.md)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
+pnpm --filter @openwebmap/web basemap-keep          # what the basemap must carry (apps/tiles/keep.json), after a style change
 pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR that changes it)
@@ -117,8 +126,9 @@ build, update-region) only there: through the links they change what the Docker 
 - TypeScript everywhere, strict mode, `noUncheckedIndexedAccess`. Node runs `.ts` files
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
-- The one exception is `apps/geocoder` (Rust, ADR 0011). It builds in Docker
-  (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`), no local toolchain needed. After a
+- The one exception is Rust: `apps/geocoder` (ADR 0011) and `apps/tiles`. They build in Docker
+  (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`, `infra/tiles/Dockerfile`, which also runs
+  the unit tests of `apps/tiles`), no local toolchain needed. After a geocoder
   ranking change, rerun its eval against Photon: every category must stay at least as good
   (Photon's index isn't kept locally: build it first, docs/development.md#search-geocoder).
   The Android app's offline search is a port of `search.rs` (ADR 0014,
@@ -127,7 +137,8 @@ build, update-region) only there: through the links they change what the Docker 
 - The other exception is `apps/android` (Kotlin, ADR 0013). Its `core/` package follows the web
   app's modules file by file (each file names its original): change search ranking,
   navigation rules or the traffic checks in both, and port the test with it. Its lint treats
-  warnings as errors. Strings live in `res/values*/strings.xml` in all four languages.
+  warnings as errors. Strings live in `res/values*/strings.xml`: a new one needs English, German,
+  Dutch and French.
 - Formatting/linting is Biome. Don't add ESLint/Prettier.
 - Keep dependencies few. Every new dependency needs a reason (bundle size matters for the web
   app; the traffic service should stay small).
@@ -150,7 +161,9 @@ build, update-region) only there: through the links they change what the Docker 
 - UI strings go through `t()` (`tn()` for counts) in `apps/web/src/lib/i18n.ts`, with the texts
   in `apps/web/src/lib/locales/<lang>.json` (English, German, Dutch, French, Turkish,
   Arabic) — the `Dictionary` type makes a missing translation a type error, so a new text
-  needs all six (machine translation is fine, docs/i18n.md). The legal pages exist in all six
+  needs all six (machine translation is fine, docs/i18n.md). Leave the other languages (es it pl
+  pt cs da sv, web and Android) alone: a text they miss is English there, and `pnpm translations`
+  lists it (docs/i18n.md#languages-that-may-miss-texts). The legal pages exist in all six
   languages too (`apps/web/public`, German is binding): change them together. New CSS uses
   logical properties (`inset-inline-start`, not `left`): Arabic is right-to-left.
 
@@ -293,6 +306,9 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
   says they may hold speeds, see `TrafficArchive`). A second instance
   (e.g. `pnpm dev:traffic` while the Docker `traffic` container runs) refuses to start —
   stop the other one first. A stale lock is taken over after 90 s.
+- The basemap has only what the styles, the released Android apps and the other readers need. A
+  style change that reads something new needs new tiles on the server **before** its deploy
+  (docs/map-style.md#slim-tiles).
 - Edge ids (GraphIds) are only valid for one build of the routing graph. The match cache
   (`data/traffic/match-cache.sqlite`) is tied to Valhalla's `tileset_last_modified` and is
   cleared automatically after a rebuild.

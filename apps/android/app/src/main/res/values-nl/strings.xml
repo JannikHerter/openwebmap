@@ -36,6 +36,28 @@
         <item>Geoportal Berlin (dl-de/zero-2-0)</item>
         <item>© Österreichisches Adressregister, Stichtagsdaten vom 01.10.2026 (CC BY 4.0)</item>
         <item>©swisstopo</item>
+        <item>Andere Duitse deelstaten en landen van de kaart via Overture Maps, uitgave 2026-12-16.0:</item>
+        <item>Brandenburg: © GeoBasis-DE/LGB (2026), Daten geändert, Georeferenzierte Adresse (dl-de/by-2-0)</item>
+        <item>Bremen: © GeoBasis-DE / Landesamt GeoInformation Bremen, Hauskoordinaten (CC BY 4.0)</item>
+        <item>Hamburg: Freie und Hansestadt Hamburg, Landesbetrieb Geoinformation und Vermessung, ALKIS Adressen (dl-de/by-2-0)</item>
+        <item>Hessen: Hessische Verwaltung für Bodenmanagement und Geoinformation, Hauskoordinaten (dl-de/zero-2-0)</item>
+        <item>Mecklenburg-Vorpommern: ©GeoBasis-DE/MV/CC BY 4.0 (Quelle verändert), Hauskoordinaten (CC BY 4.0)</item>
+        <item>Niedersachsen: © GeoBasis-DE/LGLN 2026, Daten geändert, ALKIS (CC BY 4.0)</item>
+        <item>Saarland: © GeoBasis DE/LVGL-SL (2026), Adressen Hauskoordinaten (dl-de/by-2-0)</item>
+        <item>Sachsen-Anhalt: © GeoBasis-DE / LVermGeo ST, Gebäudereferenzen (dl-de/by-2-0)</item>
+        <item>Schleswig-Holstein: ©GeoBasis-DE/LVermGeo SH/CC BY 4.0 (Quelle verändert), Hauskoordinaten (CC BY 4.0)</item>
+        <item>Thüringen: © GDI-Th, Hauskoordinaten (CC BY 4.0)</item>
+        <item>Maa- ja Ruumiamet, Aadressiandmete süsteem (ADS) (CC0 1.0)</item>
+        <item>Syke, Rakennetun ympäristön tietojärjestelmä (Ryhti), osoitteet (CC BY 4.0)</item>
+        <item>adresse.data.gouv.fr, Base Adresse Nationale (Licence Ouverte 2.0)</item>
+        <item>Byggir á upplýsingum frá HMS, Staðfangaskrá (Leiðbeiningar um endurnot opinberra upplýsinga). Byggt á gögnum frá Byggðastofnun</item>
+        <item>Istat, Agenzia delle Entrate, ANNCSU (CC BY 4.0)</item>
+        <item>Državna geodetska uprava, Adrese INSPIRE (Otvorena dozvola)</item>
+        <item>Główny Urząd Geodezji i Kartografii, Państwowy Rejestr Granic</item>
+        <item>Instituto Nacional de Estatística – Portugal, Base Nacional de Moradas (CC BY 4.0)</item>
+        <item>Geodetska uprava Republike Slovenije (GURS), Register naslovov (CC BY 4.0)</item>
+        <item>Ministerstvo vnútra Slovenskej republiky, Register adries (CC0 1.0)</item>
+        <item>Instituto Geográfico Nacional, Direcciones, Centro de Descargas del CNIG (CC BY 4.0 scne.es)</item>
     </string-array>
     <string name="aboutAddressLicences">In het colofon vind je de datasets en de bijbehorende licenties.</string>
     <string name="aboutOvertureTitle">Plaatsen die nog niet in OpenStreetMap staan</string>
@@ -119,6 +141,7 @@
     <string name="followingLocation">Volgt uw locatie</string>
     <string name="forecast">Weer</string>
     <string name="forecastSource">Verwachting: Deutscher Wetterdienst (CC BY 4.0), station %1$s</string>
+    <string name="forecastSourceMetno">Verwachting: gebaseerd op gegevens van MET Norway (CC BY 4.0)</string>
     <string name="fromPoint">Vertrekpunt</string>
     <string name="fuel">Tankstations</string>
     <string name="gpsDenied">Geen toegang tot de exacte locatie: sta dit toe voor OpenWebMap in de systeeminstellingen.</string>
@@ -254,7 +277,7 @@
     <string name="opensAt">opent om %1$s</string>
     <string name="options">Opties</string>
     <string name="optionsOn">%1$s actief</string>
-    <string name="outsideRegion">Geen route: OpenWebMap dekt Duitsland, Oostenrijk, Zwitserland, Liechtenstein en de Benelux.</string>
+    <string name="outsideRegion">Geen route: OpenWebMap dekt dit land nog niet (%1$s).</string>
     <string name="outsideRoutingArea">Een tussenstop of eindpunt valt buiten het gebied waar OpenWebMap routes kan plannen.</string>
     <string name="parking">Parkeren</string>
     <string name="pharmacy">Apotheken</string>
@@ -376,6 +399,8 @@
     <string name="themeSystem">Zoals het systeem</string>
     <string name="thenLabel">Daarna</string>
     <string name="timetableData">Dienstregelingen:</string>
+    <string name="timetablePublishers">alle uitgevers en licenties</string>
+    <string name="realtimeData">Vertragingen en meldingen:</string>
     <string name="to">Bestemming</string>
     <string name="toilets">Toiletten</string>
     <string name="post">Postkantoren</string>
@@ -596,6 +621,15 @@
     <string name="wxSourceKnmi">Bron: KNMI (CC BY 4.0)</string>
     <string name="wxSourceGeosphere">Bron: GeoSphere Austria (CC BY 4.0)</string>
     <string name="wxSourceMeteolux">Bron: MeteoLux (CC0)</string>
+    <string name="wxSnowIce">sneeuw of gladheid</string>
+    <string name="wxFlood">overstroming</string>
+    <string name="wxCoastal">gevaar aan de kust</string>
+    <string name="wxMarine">gevaar op zee</string>
+    <string name="wxAvalanche">lawines</string>
+    <string name="wxFire">natuurbrandgevaar</string>
+    <string name="wxDrought">droogte</string>
+    <string name="wxIssued">uitgegeven %1$s</string>
+    <string name="wxSourceMeteoalarm">Bron: EUMETNET – MeteoAlarm (voorwaarden gelijkwaardig aan CC BY 4.0)</string>
     <string name="airQuality">Luchtkwaliteit</string>
     <string name="airVeryGood">Zeer goed</string>
     <string name="airGood">Goed</string>
@@ -617,6 +651,7 @@
     <string name="radarFramesLoading">Buienradar wordt geladen…</string>
     <string name="radarNow">Nu</string>
     <string name="radarForecast">verwachting</string>
+    <string name="radarForecastArea">alleen Midden-Europa</string>
     <string name="radarPause">Radar pauzeren</string>
     <string name="radarPlay">Radar afspelen</string>
     <string name="radarTime">Radartijd</string>
@@ -974,11 +1009,8 @@
     <string name="avoidsAClosure">Vermijdt een wegafsluiting</string>
     <string name="avoidsClosure">Vermijdt een afsluiting op %1$s</string>
     <string name="trafficPartlyUnknown">Voor een deel van deze route zijn er geen live verkeersgegevens.</string>
-    <string name="transitNotInBelgium">Openbaar vervoer in België is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
-    <string name="transitPartlyBelgium">Belgische bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende treinen.</string>
-    <string name="transitNotInAustria">Openbaar vervoer in Oostenrijk is nog niet beschikbaar: de dienstregelingen ontbreken in OpenWebMap.</string>
-    <string name="transitPartlyAustria">Oostenrijkse bussen, trams en treinen zijn nog niet opgenomen: hier staan alleen grensoverschrijdende lijnen.</string>
-    <string name="transitTimetablesMissing">Voor deze reis ontbreken lokale dienstregelingen. Sommige internationale verbindingen kunnen wel zichtbaar zijn.</string>
+    <string name="transitNotIn">%1$s: openbaar vervoer is nog niet beschikbaar, de dienstregelingen ontbreken in OpenWebMap.</string>
+    <string name="transitPartlyIn">%1$s: binnenlandse bussen, trams en treinen zijn nog niet opgenomen. Hier staan alleen grensoverschrijdende lijnen.</string>
     <string name="networkInternational">Internationale route</string>
     <string name="networkNational">Landelijke route</string>
     <string name="networkRegional">Regionale route</string>
@@ -1003,6 +1035,8 @@
     <string name="causeObstruction">Obstakel</string>
     <string name="causeWeather">Weer</string>
     <string name="arriveAround">aankomst %1$s</string>
+    <string name="localTime">%1$s plaatselijke tijd</string>
+    <string name="localTimes">Tijden in de plaatselijke tijd van elke halte.</string>
     <string name="chooseCategory">Kies een of meer categorieën.</string>
     <!-- the timeline (docs/research/2026-12-timeline.md) -->
     <string name="timeline">Tijdlijn</string>
@@ -1054,8 +1088,7 @@
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelPrices">Brandstofprijzen</string>
     <string name="fuelMaxPrices">Maximumprijzen</string>
-    <string name="fuelMaxNoteBe">Officiële maximumprijzen in België vanaf %1$s. Tankstations mogen minder vragen.</string>
-    <string name="fuelMaxNoteLu">Officiële maximumprijzen in Luxemburg vanaf %1$s. Tankstations mogen minder vragen.</string>
+    <string name="fuelMaxNote">%1$s: officiële maximumprijzen vanaf %2$s. Tankstations mogen minder vragen.</string>
     <string name="fuelMaxBadge">%1$s maximumprijs %2$s</string>
     <string name="fuelExample">Voorbeeldgegevens, geen echte prijzen</string>
     <string name="fuelReportedFor">Gemeld voor %1$s</string>

@@ -14,9 +14,11 @@
 //!   geocoder brand --index DIR 'q=ikea&lat=48.2&lon=9.5'  (one /brand request)
 //!   geocoder stats --index DIR   (where the text index's bytes are: postings per field and term length)
 
+mod at_least;
 mod brand;
 mod build;
 mod conflate;
+mod countries;
 mod dump;
 #[cfg(test)]
 mod e2e_tests;
@@ -25,12 +27,17 @@ mod extsort;
 mod format;
 mod names;
 mod offline;
+mod query;
 mod rerank;
+mod scratch;
 mod search;
 mod server;
 mod store;
+mod streets;
 mod text;
+mod translit;
 mod venues;
+mod wire;
 
 use std::io::{self, BufReader};
 use std::path::PathBuf;
@@ -83,7 +90,7 @@ fn load_venues(args: &[String], index: &std::path::Path) -> venues::Venues {
 
 fn usage() -> ! {
     eprintln!(
-        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--extra-tags a,b] [--names FILE] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N] [--venues FILE]\n  geocoder health [ADDR]\n  geocoder query|reverse|inside|brand --index DIR [--venues FILE] 'QUERYSTRING'\n  geocoder offline --index DIR --bbox W,S,E,N --region ID --out FILE.sqlite\n  geocoder conflate --index DIR [--threads N] < addresses.jsonl > extra.jsonl\n  geocoder stats --index DIR"
+        "usage:\n  geocoder build --out DIR [--tmp DIR] [--mem-mb N] [--threads N] [--languages de,nl,en,fr] [--place-languages es,tr] [--extra-tags a,b] [--names FILE] [--max-bad-ratio 0.001] < dump.jsonl\n  geocoder serve --index DIR [--listen ADDR] [--workers N] [--deadline-ms N] [--log-slow-ms N] [--venues FILE]\n  geocoder health [ADDR]\n  geocoder query|reverse|inside|brand --index DIR [--venues FILE] 'QUERYSTRING'\n  geocoder offline --index DIR --bbox W,S,E,N --region ID --out FILE.sqlite\n  geocoder conflate --index DIR [--threads N] < addresses.jsonl > extra.jsonl\n  geocoder stats --index DIR"
     );
     std::process::exit(2)
 }
@@ -100,12 +107,13 @@ fn main() -> io::Result<()> {
                 mem_mb: arg(&args, "--mem-mb").and_then(|s| s.parse().ok()).unwrap_or(2048),
                 threads: arg(&args, "--threads").and_then(|s| s.parse().ok()).unwrap_or(2),
                 languages: list(arg(&args, "--languages"), "de,nl,en,fr"),
+                place_languages: list(arg(&args, "--place-languages"), ""),
                 extra_tags: list(arg(&args, "--extra-tags"), ""),
                 max_bad_ratio: arg(&args, "--max-bad-ratio").and_then(|s| s.parse().ok()).unwrap_or(0.001),
                 names: arg(&args, "--names").map(PathBuf::from),
             };
             let stdin = io::stdin();
-            build::build(BufReader::with_capacity(1 << 20, stdin.lock()), &opts)?;
+            build::build(stdin.lock(), &opts)?;
             let _ = std::fs::remove_dir_all(&opts.tmp);
             Ok(())
         }

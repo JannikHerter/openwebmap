@@ -104,7 +104,8 @@ data_age() {
   now=$(date +%s)
   for name in map:tiles/basemap.pmtiles routing:valhalla/valhalla_tiles.tar search:geocoder/index; do
     path="$ROOT/data/${name#*:}"
-    t="$(stat -c %Y "$path" 2>/dev/null)" || { out+=("${name%%:*} missing"); oldest=99999; continue; }
+    # (-L: the graph can be a link to its packed copy)
+    t="$(stat -Lc %Y "$path" 2>/dev/null)" || { out+=("${name%%:*} missing"); oldest=99999; continue; }
     d=$(( (now - t) / 86400 ))
     out+=("${name%%:*} ${d} d")
     (( d > oldest )) && oldest=$d

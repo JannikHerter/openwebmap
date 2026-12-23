@@ -1,16 +1,18 @@
 import type { AirQuality, AirQualityResponse } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import { formatTime } from "../lib/format.ts";
+import { formatTimeAt } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { AIR_LEVELS } from "./air.ts";
 
 /** "Air quality: Good" from the nearest German measuring station (Umweltbundesamt). */
 export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
   const { formatDistance } = useDistances();
+  const zoneAt = useZoneAt();
   const [air, setAir] = useState<AirQuality>();
   const key = `${lngLat[0].toFixed(3)},${lngLat[1].toFixed(3)}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the position
@@ -33,7 +35,7 @@ export function AirQualityInfo({ lngLat }: { lngLat: LngLat }) {
       <summary>
         <span className={`air-dot air-${air.index}`} aria-hidden />
         {t("airQuality")}: <strong>{t(level)}</strong>
-        <span className="muted"> · {formatTime(new Date(air.measuredAt))}</span>
+        <span className="muted"> · {formatTimeAt(Date.parse(air.measuredAt), zoneAt(lngLat))}</span>
       </summary>
       <p className="muted">
         {air.components.map((c) => `${c.code} ${c.value} ${c.unit}`).join(" · ")}

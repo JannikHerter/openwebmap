@@ -76,6 +76,22 @@ def size(path):
     return total
 
 
+def stored(path):
+    """What a file or a folder takes, with its packed files (scripts/data/packed-files.sh: links
+    into the mounted <dir>/packed) counted as what they are packed in: <dir>/packed.erofs."""
+    if os.path.islink(path) and os.readlink(path).startswith("packed/"):
+        return size(os.path.join(os.path.dirname(path), "packed.erofs"))
+    image = os.path.join(path, "packed.erofs")
+    if not os.path.isfile(image):
+        return size(path)
+    return size(image) + sum(
+        size(e.path)
+        for e in os.scandir(path)
+        if e.name not in ("packed", "packed.erofs")
+        and not (e.is_symlink() and os.readlink(e.path).startswith("packed/"))
+    )
+
+
 def measure(data):
     j = lambda *p: os.path.join(data, *p)  # noqa: E731
     c, detail = {}, {}
@@ -83,10 +99,12 @@ def measure(data):
     c["world overview"] = size(j("tiles/world-low.pmtiles"))
     c["terrain"] = size(j("tiles/terrain.pmtiles"))
     c["overlays"] = size(j("tiles/overlays.pmtiles")) + size(j("tiles/boundaries.pmtiles"))
-    c["routing tiles"] = size(j("valhalla/valhalla_tiles.tar"))
-    c["live traffic archive"] = size(j("valhalla/traffic.tar"))
+    c["routing tiles"] = stored(j("valhalla/valhalla_tiles.tar"))
+    # (sparse since the swap digs holes where it is zero: build-routing.sh)
+    traffic = j("valhalla/traffic.tar")
+    c["live traffic archive"] = min(size(traffic), os.stat(traffic).st_blocks * 512) if os.path.isfile(traffic) else 0
     c["search index"] = size(j("geocoder/index"))
-    c["timetable"] = size(j("transit/live"))
+    c["timetable"] = stored(j("transit/live"))
     off = j("tiles/offline")
     kinds = {
         ".pmtiles": "offline: maps",

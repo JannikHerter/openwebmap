@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts the tools that some tests run into data/bin, in the versions the data scripts install:
-# pmtiles (scripts/data/download.sh) and DuckDB's command line tool (scripts/data/build-overture.sh).
+# pmtiles (scripts/data/download.sh) and DuckDB's command line tool (scripts/data/duckdb.sh).
 # For CI: without them those tests are skipped.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -17,10 +17,10 @@ curl -fsSL "https://github.com/protomaps/go-pmtiles/releases/download/v${v}/go-p
   tar -xz -C data/bin pmtiles
 data/bin/pmtiles version
 
-v="$(version DUCKDB_VERSION scripts/data/build-overture.sh)"
+v="$(version DUCKDB_VERSION scripts/data/duckdb.sh)"
 zip="$(mktemp)"
 curl -fsSL -o "$zip" "https://github.com/duckdb/duckdb/releases/download/v${v}/duckdb-cli-linux-${duckdb}.tar.gz"
-echo "$(version "$sha" scripts/data/build-overture.sh)  $zip" | sha256sum -c
+echo "$(version "$sha" scripts/data/duckdb.sh)  $zip" | sha256sum -c
 tar -xzf "$zip" -C data/bin duckdb
 rm "$zip"
 data/bin/duckdb -no-agent --version

@@ -10,12 +10,13 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { crc32 } from "node:zlib";
+import { crc32, zstdDecompressSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPT = resolve(import.meta.dirname, "../download-addresses.sh");
@@ -213,6 +214,90 @@ describe("download-addresses.sh", { timeout: 30_000 }, () => {
     expect(r.out).toContain("only 5 addresses converted");
     expect(r.out).toContain("WARNING: de-be failed, its previous conversion stays in use");
     expect(lines(jsonl())).toBe(1200);
+  });
+});
+
+// Overture's countries: the real SQL and converter on a handful of made-up rows
+const DUCKDB = resolve(import.meta.dirname, "../../../data/bin/duckdb");
+describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }, () => {
+  const out = () => join(root, "addresses/jsonl/ov-hr.jsonl.zst");
+  const rows = () =>
+    zstdDecompressSync(readFileSync(out()))
+      .toString()
+      .trimEnd()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+  /** A parquet file in the theme's layout: n houses in Croatia, one each in Italy and overseas. */
+  function release(n: number): Record<string, string> {
+    mkdirSync(join(root, "addresses/bin"), { recursive: true });
+    if (!existsSync(join(root, "addresses/bin/duckdb")))
+      symlinkSync(DUCKDB, join(root, "addresses/bin/duckdb"));
+    const file = join(root, "addresses.parquet");
+    execFileSync(DUCKDB, ["-no-agent", "-bail"], {
+      input: `COPY (
+        SELECT c AS country, 'Kolodvorska' AS street, num AS number, NULL::VARCHAR AS unit,
+          '10000' AS postcode, NULL::VARCHAR AS postal_city,
+          [{'value': 'Grad Zagreb'}, {'value': 'Zagreb'}] AS address_levels,
+          {'xmin': lon, 'xmax': lon, 'ymin': 45.8, 'ymax': 45.8} AS bbox
+        FROM (SELECT 'HR' AS c, (${n} - i)::VARCHAR AS num, 15.9 + i / 10000 AS lon FROM range(${n}) t(i)
+          UNION ALL SELECT 'HR', '9999', -61.5 UNION ALL SELECT 'IT', '9998', 15.9)
+      ) TO '${file}' (FORMAT parquet);`,
+    });
+    return { OVERTURE_ADDRESSES: file };
+  }
+
+  it("converts one country's rows, sorted by street", async () => {
+    const r = await download(release(1200), "ov-hr");
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("ov-hr: 1200 addresses");
+    expect(rows()).toHaveLength(1200);
+    expect(rows()[0]).toMatchObject({ c: "hr", s: { default: "Kolodvorska" }, src: "ov-hr" });
+    // the same release and converter: nothing to do, without asking for the files
+    const again = await download({ OVERTURE_ADDRESSES: "/none" }, "ov-hr");
+    expect(again.out).toContain("ov-hr: conversion up to date");
+    // a build of some countries (region-data.yml) keeps their registers
+    const some = await download({ OVERTURE_ADDRESSES: "/none", REGION_COUNTRIES: "hr" }, "ov-hr");
+    expect(some.code, some.out).toBe(0);
+    expect(some.out).toContain("ov-hr: conversion up to date");
+  });
+
+  it("takes only the German states whose registers we don't read ourselves", async () => {
+    release(1);
+    const file = join(root, "de.parquet");
+    execFileSync(DUCKDB, ["-no-agent", "-bail"], {
+      input: `COPY (
+        SELECT 'DE' AS country, 'Dorfstr.' AS street, (i + 1)::VARCHAR AS number,
+          NULL::VARCHAR AS unit, NULL::VARCHAR AS postcode, NULL::VARCHAR AS postal_city,
+          [{'value': CASE WHEN i % 2 = 1 THEN 'TH' ELSE 'BW' END}, {'value': 'Uder'}] AS address_levels,
+          {'xmin': 10 + i / 10000, 'xmax': 10.0, 'ymin': 51.3, 'ymax': 51.3} AS bbox
+        FROM range(2400) t(i)
+      ) TO '${file}' (FORMAT parquet);`,
+    });
+    const r = await download({ OVERTURE_ADDRESSES: file }, "ov-de");
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("ov-de: 1200 addresses");
+  });
+
+  it("keeps the previous conversion when the files can't be read or hold too little", async () => {
+    expect((await download(release(1200), "ov-hr")).code).toBe(0);
+    for (const env of [{ OVERTURE_ADDRESSES: join(root, "none.parquet") }, release(5)]) {
+      const r = await download({ ...env, FORCE: "1" }, "ov-hr");
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain("WARNING: ov-hr failed, its previous conversion stays in use");
+      expect(rows()).toHaveLength(1200);
+    }
+  });
+
+  it("fails when the release is gone from the bucket and there is no conversion", async () => {
+    release(1);
+    writeFileSync(
+      join(root, "bin/curl"),
+      "#!/bin/sh\necho '<Prefix>release/2099-01-01.0/</Prefix>'\n",
+    );
+    const r = await download({}, "ov-hr");
+    expect(r.code, r.out).toBe(1);
+    expect(r.out).toMatch(/Overture release \S+ isn't on S3 any more \(there: 2099-01-01\.0 \)/);
+    expect(r.out).toContain("ERROR: no conversion of: ov-hr");
   });
 });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { walkAccess } from "../src/access.ts";
-import { buildSystem, GbfsStore } from "../src/gbfs/store.ts";
+import { packFeed } from "../src/gbfs/packed.ts";
+import { GbfsStore, type GbfsView } from "../src/gbfs/store.ts";
 import type { ParsedFeed, Pickup, ReturnStation, VehicleType } from "../src/gbfs/types.ts";
 import { distanceM, type LatLon } from "../src/geo.ts";
 import { streetLeg } from "../src/plan.ts";
@@ -34,14 +35,14 @@ function pickup(p: LatLon, extra: Partial<Pickup> = {}): Pickup {
   } as Pickup;
 }
 
-/** The GbfsStore methods the planner uses, over fixed lists. */
+/** What the planner asks the systems near its ends, over fixed lists. */
 function fakeStore(
   pickups: Pickup[],
   stations: ReturnStation[] = [],
   noParking: LatLon[] = [],
   noRide: LatLon[] = [],
-): GbfsStore {
-  return {
+): { near: () => Promise<GbfsView> } {
+  const view = {
     pickupsNear: (lat: number, lon: number, r: number) =>
       pickups
         .map((p) => ({ ...p, distanceM: distanceM({ lat, lon }, p) }))
@@ -56,7 +57,8 @@ function fakeStore(
       !noParking.some((z) => distanceM(z, { lat, lon }) < 50),
     rideThroughAllowed: (_f: string, _t: string, lat: number, lon: number) =>
       !noRide.some((z) => distanceM(z, { lat, lon }) < 100),
-  } as unknown as GbfsStore;
+  } as unknown as GbfsView;
+  return { near: async () => view };
 }
 
 describe("choosePickups", () => {
@@ -155,7 +157,7 @@ describe("RentalPlanner", () => {
     const v = new FakeValhalla([...vehicles, X, O]);
     const motis = new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis();
     const store = fakeStore(vehicles);
-    store.rideThroughAllowed = (id) => id !== "blocked";
+    (await store.near()).rideThroughAllowed = (id) => id !== "blocked";
     const walkFrom = await walkAccess(motis, v, O, 900, false);
     const walkTo = await walkAccess(motis, v, X, 900, true);
     const { direct } = await new RentalPlanner(store, motis, v).plan({
@@ -252,12 +254,11 @@ describe("replanning after the duration preview", () => {
     const planner = new RentalPlanner(store, motis, v);
     const walkFrom = await walkAccess(motis, v, O, 900, false);
     const start = async () => (await planner.plan({ ...input, walkFrom })).start;
-    const update = (patch: ParsedFeed) =>
-      store.setSystem(buildSystem("second", { ...feed, ...patch }));
-    store.setSystem(buildSystem("first", feed));
+    const update = (patch: ParsedFeed) => store.update("second", packFeed({ ...feed, ...patch }));
+    store.update("first", packFeed(feed));
     const preview = await start();
     expect(preview?.offsets).toHaveLength(1);
-    store.removeSystem("first");
+    store.update("first", packFeed({ ...feed, vehicleStatus: [] }));
     update({
       vehicleStatus: [{ ...vehicle, id: "v2", rentalUris: { web: "https://example.com/new" } }],
     });
@@ -286,7 +287,7 @@ describe("replanning after the duration preview", () => {
       },
     });
     expect(await start()).toBeUndefined();
-    update({});
+    update({ geofencingZones: { zones: [], globalRules: [] } });
     store.setError("second", "publisher offline");
     now = 960_000; // still the last good status, including its 60 s ttl
     expect((await start())?.offsets).toEqual(preview?.offsets);
@@ -305,8 +306,9 @@ describe("replanning after the duration preview", () => {
     const walkFrom = await walkAccess(motis, v, O, 900, false);
     const start = async () => (await planner.plan({ ...input, walkFrom })).start;
     const docks = (count: number) =>
-      store.setSystem(
-        buildSystem("bike", {
+      store.update(
+        "bike",
+        packFeed({
           ...feed,
           vehicleTypes: [{ ...type, returnConstraint: "ANY_STATION" }],
           stationInformation: [dock],

@@ -2,10 +2,20 @@ import type * as maplibregl from "maplibre-gl";
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
 import { gl, glLoaded, loadGl } from "./gl.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { CAMERA_BOUNDS, PHONE_CAMERA_BOUNDS } from "../config.ts";
+import type { ServedRegion } from "@openwebmap/shared/served-region";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { desktopCameraBounds, phoneCameraBounds } from "../config.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { t } from "../lib/i18n.ts";
+import { onRegionChange, refreshRegion, servedRegion } from "../lib/servedRegion.ts";
 import { useStored } from "../lib/storage.ts";
 import { isDark, useDark } from "../lib/theme.ts";
 import { trackSavedMap } from "../offline/savedMap.ts";
@@ -36,8 +46,8 @@ import { TRANSIT_BADGE, transitBadge } from "./transitLayer.ts";
 // start downloading MapLibre right away, in parallel with the app's first render
 void loadGl().catch(() => {});
 
-/** Where the camera may go (see CAMERA_BOUNDS): wider on phones, for the bottom sheet. */
-const cameraBounds = () => (isMobile() ? PHONE_CAMERA_BOUNDS : CAMERA_BOUNDS);
+/** Where the camera may go: wider on phones, for the bottom sheet. */
+const cameraBounds = () => (isMobile() ? phoneCameraBounds() : desktopCameraBounds());
 
 /** Tilted = 3D: extruded buildings are only drawn when the map is pitched. */
 export const TILT_3D = 10;
@@ -98,14 +108,19 @@ function initialStyleOptions(canvas: HTMLCanvasElement): StyleOptions {
 /** Rebuilds the style when the colour scheme, the chosen layers or the tilt change. */
 function MapStyle({
   map,
+  startRegion,
   directions,
   driving3d,
 }: {
   map: MapLibreMap;
+  /** The region of the map's first style: the server's may have come since. */
+  startRegion: ServedRegion;
   directions: boolean;
   driving3d: boolean;
 }) {
+  const region = useSyncExternalStore(onRegionChange, servedRegion);
   // the world backdrop only while the view reaches beyond the region (see style.ts)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another region, another backdrop
   useEffect(() => {
     const update = () => syncBackdrop(map);
     update();
@@ -113,7 +128,7 @@ function MapStyle({
     return () => {
       map.off("moveend", update);
     };
-  }, [map]);
+  }, [map, region]);
   const [layers] = useMapLayers();
   const [detail] = useMapDetail();
   const lite = isLite(detail, map.getCanvas());
@@ -121,7 +136,7 @@ function MapStyle({
   const [tilted, setTilted] = useState(() => map.getPitch() > TILT_3D);
   const [contoursUrl, setContoursUrl] = useState<string>();
   const applied = useRef<string | undefined>(undefined);
-  applied.current ??= JSON.stringify(initialStyleOptions(map.getCanvas()));
+  applied.current ??= JSON.stringify([initialStyleOptions(map.getCanvas()), startRegion.bounds]);
 
   useEffect(() => {
     // Only after the camera has settled: changing the style (terrain) mid-animation would
@@ -161,7 +176,7 @@ function MapStyle({
       imageryYear: layers.imageryYear,
       globe: layers.globe,
     };
-    const key = JSON.stringify(options);
+    const key = JSON.stringify([options, region.bounds]);
     if (key === applied.current) return;
     applied.current = key;
     // diffed by MapLibre: toggling a layer doesn't reload the whole map
@@ -185,15 +200,17 @@ function MapStyle({
     tilted,
     contoursUrl,
     lite,
+    region,
   ]);
 
   // maxBounds constrains the whole screen, including the part behind the sidebar
   // or sheet. Let fitTrip use that space for padding even on a region-wide trip.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another region, other bounds
   useEffect(() => {
     const wide = layers.globe || directions;
     map.setMaxBounds(wide ? null : cameraBounds());
     map.setMinZoom(wide ? 1 : null);
-  }, [map, layers.globe, directions]);
+  }, [map, layers.globe, directions, region]);
 
   // the globe when zoomed out (MapLibre switches to flat by itself as you zoom in)
   useEffect(() => {
@@ -403,6 +420,7 @@ export function MapView({
   const [slow, setSlow] = useState(false);
   /** Some basemap tiles have drawn (a ref: the timer below reads it). */
   const drawn = useRef(false);
+  const startRegion = useRef(servedRegion());
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), 1500);
     // a hint, not a state to get stuck in: after 20 s without any basemap (a tile server
@@ -476,11 +494,13 @@ export function MapView({
       // Choose the same style and resolution on the map's canvas before the first frame.
       const options = initialStyleOptions(started.getCanvas());
       syncPixelRatio(started, !!options.lite);
+      startRegion.current = servedRegion();
       started.setStyle(buildStyle(options));
     } catch {
       // no WebGL (disabled, blocked or a broken driver): search and directions still work
       started?.remove();
       setFailed(true);
+      void refreshRegion();
       return;
     }
     const instance = started;
@@ -508,6 +528,8 @@ export function MapView({
     instance.once("idle", () => {
       drawn.current = true;
       setTilesLoaded(true);
+      // what the server has data for: only once the first map is drawn
+      void refreshRegion();
     });
     scale.current = new gl.ScaleControl();
     instance.addControl(scale.current, "bottom-left");
@@ -571,7 +593,14 @@ export function MapView({
           {t("mapLoading")}
         </p>
       ) : null}
-      {map ? <MapStyle map={map} directions={directions} driving3d={driving3d} /> : null}
+      {map ? (
+        <MapStyle
+          map={map}
+          startRegion={startRegion.current}
+          directions={directions}
+          driving3d={driving3d}
+        />
+      ) : null}
       {/* Children render immediately (search works before the style has loaded); map-dependent
           components get null from useMap() until then and must handle it. */}
       <FailureContext.Provider value={failure}>{children}</FailureContext.Provider>

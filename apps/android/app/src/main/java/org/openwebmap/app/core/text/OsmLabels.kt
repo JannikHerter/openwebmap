@@ -188,7 +188,9 @@ private val ATTRIBUTES: Map<String, Map<String, String>> = mapOf(
     "noReservation" to mapOf("en" to "No reservations", "de" to "Keine Reservierung", "nl" to "Niet reserveren", "fr" to "Sans réservation"),
 )
 
-private fun lang(language: String) = if (language == "de" || language == "nl" || language == "fr") language else "en"
+/** The label in [language]: from its own table, else from [moreLabels], else in English. */
+internal fun labelIn(language: String, labels: Map<String, String>, key: String): String =
+    labels[language] ?: moreLabels(language)?.get(key) ?: labels.getValue("en")
 
 private fun humanize(value: String): String {
     val text = value.replace("_", " ").trim()
@@ -199,9 +201,9 @@ private fun humanize(value: String): String {
 fun kindLabel(category: String?, language: String): String? {
     val value = category?.split("=")?.getOrNull(1)
     if (value.isNullOrEmpty() || value == "yes") return null
-    KINDS[value]?.get(lang(language))?.let { return it }
+    KINDS[value]?.let { return labelIn(language, it, "kind.$value") }
     // boundary=political, place=… etc. say nothing useful; other languages get no raw English
-    if (lang(language) != "en" || Regex("^(political|administrative|yes|no)$").matches(value)) return null
+    if (language in setOf("de", "nl", "fr") || moreLabels(language) != null || Regex("^(political|administrative|yes|no)$").matches(value)) return null
     return humanize(value)
 }
 
@@ -209,7 +211,7 @@ fun kindLabel(category: String?, language: String): String? {
 fun cuisineLabel(cuisine: String?, language: String): String? {
     if (cuisine.isNullOrEmpty()) return null
     return cuisine.split(";").map { it.trim() }.filter { it.isNotEmpty() }.take(3)
-        .joinToString(", ") { CUISINES[it]?.get(lang(language)) ?: humanize(it) }
+        .joinToString(", ") { c -> CUISINES[c]?.let { labelIn(language, it, "cuisine.$c") } ?: humanize(c) }
         .ifEmpty { null }
 }
 
@@ -220,7 +222,7 @@ data class Attribute(val key: String, val icon: String, val label: String)
 fun placeAttributes(tags: Map<String, String>, language: String, hasReservationLink: Boolean = false): List<Attribute> {
     val out = ArrayList<Attribute>()
     fun add(key: String, icon: String) {
-        out += Attribute(key, icon, ATTRIBUTES.getValue(key).getValue(lang(language)))
+        out += Attribute(key, icon, labelIn(language, ATTRIBUTES.getValue(key), "attribute.$key"))
     }
     fun yes(v: String?) = v == "yes" || v == "limited" || v == "designated"
 

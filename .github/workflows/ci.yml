@@ -110,7 +110,9 @@ jobs:
         run: |
           scripts/ci/skip-unchanged.sh apps/android apps/web/src/search/intent-cases.json \
             apps/web/src/search/fixtures/plus-codes apps/geocoder/testdata/text-vectors.json \
-            scripts/data/pack-routing.py
+            apps/geocoder/testdata/address-vectors.json apps/geocoder/src/countries.json \
+            scripts/data/pack-routing.py scripts/data/regions.sh \
+            packages/shared/src/fixtures/towns.tsv packages/shared/testdata/zones.json
       - uses: actions/setup-java@v6
         if: steps.changed.outputs.skip != 'true'
         with:

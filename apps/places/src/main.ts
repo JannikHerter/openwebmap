@@ -30,13 +30,19 @@ import { OfflineFiles } from "./offline-files.ts";
 import { ParkingStore } from "./parking.ts";
 import { LinkPreviews } from "./preview/service.ts";
 import { ImageCache } from "./proxy.ts";
+import { aroundArea } from "./radar/area.ts";
 import { ForeignRadar } from "./radar/foreign.ts";
+import { OperaRadar } from "./radar/opera.ts";
 import { type RadarOutlines, RadarService } from "./radar.ts";
+import { onRegionChange, region, servedCountries, watchRegion } from "./region.ts";
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
 import { WarningStore } from "./weather/dwd.ts";
+import { MeteoAlarm, OWN_FEEDS } from "./weather/meteoalarm.ts";
+import { MetnoForecasts } from "./weather/metno.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
+import { shapeOf } from "./weather/shapes.ts";
 
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
 void images.prune().catch(() => {});
@@ -84,10 +90,11 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
     occupancy.history.save();
     process.exit(0);
   });
-// fuel prices: official caps (BE: Statbel, LU: STATEC); PLACES_FUEL=0 disables polling.
+// fuel prices: official caps (BE: Statbel, LU: STATEC) and every station's own where the state
+// publishes them (fuel/feeds.ts), in the countries we serve; PLACES_FUEL=0 disables polling.
 // German station prices need the MTS-K approval: until then PLACES_FUEL_EXAMPLE=<dir> loads
 // the hand-written example (apps/places/test/fixtures), marked as such in the UI
-const fuel = new FuelStore(config.userAgent);
+const fuel = new FuelStore(config.userAgent, fetch, servedCountries);
 if (process.env.PLACES_FUEL !== "0")
   fuel.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
 if (process.env.PLACES_FUEL_EXAMPLE)
@@ -99,6 +106,8 @@ if (process.env.PLACES_AIR !== "0") {
   air.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
   airBe.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
 }
+// the countries and the area of the map; the reviews below load what is in it
+watchRegion(config.regionFile, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 // the ground height of a place, for its weather station (ADR 0017)
 const terrain = terrainHeight(config.terrainFile);
 // a copy of the region's open reviews (Mangrove), so place cards and result lists don't each
@@ -111,8 +120,28 @@ const coverage = JSON.parse(
 ) as Coverage;
 // official weather warnings (DE: DWD, NL: KNMI, AT: GeoSphere, LU: MeteoLux, whose two
 // regions divide the country's outline); PLACES_WARNINGS=0 disables polling
-const warnings = new WarningStore(config.userAgent, fetch, coverage.LU ?? []);
-if (process.env.PLACES_WARNINGS !== "0") warnings.start();
+//
+// The region's other countries come from MeteoAlarm; PLACES_METEOALARM=0 leaves them out.
+// PLACES_METEOALARM_AREAS=1 also places the warnings that name their area only by a code, with
+// EUMETNET's outlines: not without its permission (docs/data-sources/licence-requests.md)
+const meteoalarm = new MeteoAlarm(servedCountries(), config.userAgent);
+onRegionChange(() => meteoalarm.serve(servedCountries()));
+const outlines = (own: boolean) =>
+  Object.entries(coverage)
+    .filter(([code]) => OWN_FEEDS.includes(code.slice(0, 2).toLowerCase()) === own)
+    .flatMap(([, rings]) => rings.map((ring) => shapeOf([[Float32Array.from(ring.flat())]])));
+const warnings = new WarningStore(config.userAgent, fetch, coverage.LU ?? [], {
+  store: meteoalarm,
+  own: outlines(true),
+  asked: outlines(false),
+});
+if (process.env.PLACES_WARNINGS !== "0") {
+  warnings.start();
+  if (process.env.PLACES_METEOALARM !== "0")
+    meteoalarm.start(process.env.PLACES_METEOALARM_AREAS === "1", (msg) =>
+      console.log(`${new Date().toISOString()} ${msg}`),
+    );
+}
 const tiles = new TileCache({
   dir: join(config.cacheDir, "imagery"),
   maxBytes: config.imagery.cacheMaxBytes,
@@ -158,12 +187,17 @@ const app = createApp({
           outlines: { CH: coverage.CH, LI: coverage.LI, AT: coverage.AT } as RadarOutlines,
         }
       : undefined,
+    // Europe's radars (EUMETNET OPERA) where those three have nothing; PLACES_RADAR_OPERA=0: not
+    process.env.PLACES_RADAR_OPERA !== "0"
+      ? { radar: new OperaRadar(config.userAgent), around: () => aroundArea(region()) }
+      : undefined,
   ),
   android: new AndroidReleases(config.androidRepo, config.userAgent),
   forecast: new ForecastService(
     config.userAgent,
     fetch,
     firstHeight((lon, lat) => terrain.at(lon, lat), valhallaHeight(config.valhallaUrl)),
+    new MetnoForecasts(config.userAgent),
   ),
   userAgent: config.userAgent,
   secret: config.secret,

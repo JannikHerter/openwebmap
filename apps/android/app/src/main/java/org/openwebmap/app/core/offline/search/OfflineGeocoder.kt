@@ -90,7 +90,7 @@ class OfflineGeocoder(private val regions: SearchEngines) {
 
     private fun lang(engines: List<OfflineSearch>, p: Params): String {
         val l = p.get("lang") ?: return "default"
-        return if (l == "default" || engines.any { l in it.index.languages }) l else "default"
+        return if (l == "default" || engines.any { it.index.hasLanguage(l) }) l else "default"
     }
 
     private fun tags(p: Params): List<TagFilter> =
@@ -124,9 +124,11 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         val q = p.get("q").orEmpty()
         if (q.isBlank()) throw BadRequest("q parameter is required")
         val lang = lang(engines, p)
+        val bias = latLon(p)
         val sp = SearchParams(
             q = q,
-            bias = latLon(p),
+            bias = bias,
+            home = bias?.let { (lon, lat) -> countryAt(engines, lon, lat) },
             zoom = p.float("zoom")?.toInt()?.coerceIn(0, 18) ?: 12,
             scale = p.float("location_bias_scale")?.coerceIn(0.0, 1.0) ?: 0.4,
             limit = (p.int("limit") ?: 15).coerceIn(1, 50),
@@ -148,6 +150,18 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         if (failed == engines.size) throw NoAnswer()
         val typo = begun.values.none { it.strong }
         return answer(begun.keys.toList(), sp.limit, lang) { begun.getValue(it).finish(typo) }
+    }
+
+    /**
+     * The country at a point: that of the nearest place or house of any region, null where none is
+     * within 5 km (search.rs `country_at` looks 25 km far, which would take long on a phone whose
+     * map shows a place outside its regions).
+     */
+    private fun countryAt(engines: List<OfflineSearch>, lon: Double, lat: Double): String? {
+        val at = ReverseParams(lon = lon, lat = lat, radius = 5.0, limit = 1)
+        val nearest = inParallel(engines) { e -> e.reverse(at).firstOrNull()?.let { it.score to e.index.info(it.target.doc)?.countryCode } }
+        // (a region that can't be read is reported by the search itself)
+        return nearest.mapNotNull { it.getOrNull() }.maxByOrNull { it.first }?.second?.lowercase()?.ifEmpty { null }
     }
 
     private fun reverse(engines: List<OfflineSearch>, p: Params): String {

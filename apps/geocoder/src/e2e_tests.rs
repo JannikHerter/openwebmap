@@ -33,6 +33,7 @@ fn options(dir: &TempDir) -> build::Options {
         mem_mb: 256,
         threads: 2,
         languages: vec!["de".into(), "nl".into(), "en".into(), "fr".into()],
+        place_languages: Vec::new(),
         extra_tags: Vec::new(),
         max_bad_ratio: 0.001,
         names: None,
@@ -490,6 +491,61 @@ fn a_named_place_with_the_address_is_osm_having_it() {
     assert!(matches!(c.conflate(&nl), Outcome::Own(_)));
 }
 
+/// In the countries with `streets::rules` a register spells OSM's streets and numbers its own way.
+#[test]
+fn finds_the_osm_street_under_the_registers_spelling() {
+    use crate::conflate::{Conflater, Outcome};
+    let mut dump: Vec<String> = FIXTURE.lines().take(2).map(str::to_owned).collect();
+    let mut add = |id: u64, cc: &str, street: &str, hn: Option<&str>, lon: f64| {
+        let mut p = serde_json::json!({ "place_id": id, "object_type": "W", "object_id": id, "osm_key": "highway",
+            "osm_value": "residential", "address_type": "street", "country_code": cc, "importance": 0.05,
+            "name": { "name": street }, "address": { "city": "Città", "county": "Provincia" }, "centroid": [lon, 45.0] });
+        if let Some(n) = hn {
+            p["osm_key"] = "building".into();
+            p["osm_value"] = "yes".into();
+            p["address_type"] = "house".into();
+            p["housenumber"] = n.into();
+            p["address"]["street"] = street.into();
+            p.as_object_mut().unwrap().remove("name");
+        }
+        dump.push(format!(r#"{{"type":"Place","content":[{p}]}}"#));
+    };
+    add(1, "it", "Via 25 Aprile", None, 10.0);
+    add(2, "it", "Via 25 Aprile", Some("7/E"), 10.0004);
+    // two streets that differ in the kind only, the wrong one nearer
+    add(3, "it", "Piazza Roma", None, 10.1);
+    add(4, "it", "Via Roma", None, 10.102);
+    add(5, "hr", "Kolodvorska ulica", None, 10.2);
+    add(6, "sk", "Letná", None, 10.3);
+    add(7, "sk", "Letná", Some("240/4"), 10.3005);
+    add(8, "de", "Kolodvorska ulica", None, 10.4);
+    let dir = TempDir::new("conflate-spelling");
+    let opts = options(&dir);
+    build::build(dump.join("\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let mut c = Conflater::new(&e);
+    let mut at = |cc: &str, street: &str, n: &str, lon: f64| {
+        let a = serde_json::json!({ "c": cc, "s": { "default": street }, "n": n,
+            "city": { "default": "Città" }, "lon": lon, "lat": 45.0 });
+        c.conflate(&serde_json::from_value(a).unwrap())
+    };
+    let street = |o: Outcome| match o {
+        Outcome::Matched(l) => serde_json::from_str::<Value>(&l).unwrap()["content"][0]["address"]["street"].clone(),
+        o => panic!("{o:?}"),
+    };
+    // the house is there under the other spelling of both (70 m off), and a new one joins its street
+    assert_eq!(at("it", "Via XXV Aprile", "7E", 10.0013), Outcome::DupNear);
+    assert_eq!(street(at("it", "Via XXV Aprile", "9", 10.0013)), "Via 25 Aprile");
+    assert_eq!(street(at("it", "Via Roma", "1", 10.1005)), "Via Roma");
+    assert!(matches!(at("it", "Vicolo Roma", "1", 10.1005), Outcome::Own(_)));
+    assert_eq!(street(at("hr", "Kolodvorska", "1", 10.2)), "Kolodvorska ulica");
+    // either of the two numbers of a Slovak house, not a third
+    assert_eq!(at("sk", "Letná", "4", 10.301), Outcome::DupNear);
+    assert_eq!(street(at("sk", "Letná", "240/6", 10.301)), "Letná");
+    // Germany's register is compared by whole names, as before
+    assert!(matches!(at("de", "Kolodvorska", "1", 10.4), Outcome::Own(_)));
+}
+
 fn first_of(e: &Engine, query: &str) -> Value {
     first(e, query, false)
 }
@@ -652,6 +708,73 @@ fn house_whose_city_is_not_its_streets() {
     }
 }
 
+/// What `countries.json` adds, on one index of four countries: another script, a flat, a street
+/// word written apart, an abbreviation, the country in a language only towns have names in.
+#[test]
+fn addresses_written_other_ways() {
+    let place = |cc: &str, id: u64, json: &str| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"{cc}","centroid":[14.42,50.08]}}]}}"#)
+    };
+    let street = |cc: &str, id: u64, name: &str, city: &str, pc: &str| {
+        let house = format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"12","address":{{"street":"{name}","city":"{city}"}},"postcode":"{pc}""#);
+        let street = format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}},"postcode":"{pc}""#);
+        place(cc, id, &street) + "\n" + &place(cc, id + 1, &house)
+    };
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"gr","name":{"name":"Ελλάς","name:en":"Greece","name:tr":"Yunanistan"}},{"country_code":"dk","name":{"name":"Danmark"}},{"country_code":"de","name":{"name":"Deutschland","name:es":"Alemania"}},{"country_code":"es","name":{"name":"España"}},{"country_code":"sk","name":{"name":"Slovensko"}}]}"#.to_string(),
+        place("gr", 1, r#""osm_key":"place","osm_value":"city","categories":["osm.place.city"],"address_type":"city","importance":0.7,"name":{"name":"Αθήνα","name:en":"Athens","name:tr":"Atina"}"#),
+        street("gr", 10, "Ερμού", "Αθήνα", "105 63"),
+        street("dk", 20, "Vesterbrogade", "København", "1620"),
+        street("es", 30, "Avenida de América", "Madrid", "28028"),
+        street("es", 40, "Avenida de Alemania", "Sevilla", "41012"),
+        street("de", 50, "Avenida de Mafra", "Leimen", "69181"),
+        street("sk", 60, "Kutina", "Hruštín", "029 52").replace(r#""12""#, r#""10/21""#),
+        street("sk", 70, "Kutina", "Hruštín", "029 52").replace(r#""12""#, r#""21/9""#),
+        street("sk", 80, "Dlhá", "Hruštín", "029 52").replace(r#""12""#, r#""5""#),
+        street("sk", 90, "Dlhá", "Hruštín", "029 52").replace(r#""12""#, r#""35-37""#),
+        street("sk", 100, "29. augusta", "Hruštín", "029 52").replace(r#""12""#, r#""29""#),
+        street("sk", 110, "29. augusta", "Hruštín", "029 52").replace(r#""12""#, r#""36""#),
+        street("sk", 150, "Lipová", "Hruštín", "029 52").replace("14.42,50.08", "14.43,50.08"),
+        street("sk", 160, "Lipovany", "Oravská Lesná", "029 57").replace(r#""12""#, r#""12/3""#).replace("14.42,50.08", "15.42,50.08"),
+        street("es", 120, "Carrer de Mercedes", "Barcelona", "08024").replace(r#""12""#, r#""16-14""#),
+        street("es", 130, "Carrer de Mercedes Targa", "Barcelona", "08024").replace(r#""12""#, r#""16""#),
+        street("es", 140, "Avinguda de Pedralbes", "Barcelona", "08034"),
+    ]
+    .join("\n")
+        + "\n";
+    let dir = TempDir::new("europe");
+    let mut opts = options(&dir);
+    opts.place_languages = vec!["tr".into(), "es".into()];
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    for (q, street) in [
+        ("Ερμού+12,+105+63+Αθήνα", "Ερμού"),
+        ("Ermou+12,+105+63+Athina", "Ερμού"),
+        ("Ermou+12,+Athina,+Yunanistan", "Ερμού"),
+        ("Vesterbrogade+12,+2.+tv,+1620+København", "Vesterbrogade"),
+        ("Vesterbro+Gade+12,+København", "Vesterbrogade"),
+        ("Avda.+de+América+12,+3º+B,+28028+Madrid", "Avenida de América"),
+    ] {
+        let p = first(&e, &format!("q={q}"), false);
+        assert_eq!((p["street"].as_str(), p["housenumber"].as_str()), (Some(street), Some("12")), "{q}");
+    }
+    // the whole number before its first half with a flat
+    assert_eq!(first(&e, "q=ul.+Kutina+21/9,+Hruštín", false)["housenumber"], "21/9");
+    // (and not the flat's number: number 35, flat 5)
+    assert_eq!(first(&e, "q=ul.+Dlhá+35/5,+Hruštín", false)["housenumber"], "35-37");
+    assert_eq!(first(&e, "q=ul.+29.+augusta+36/2,+Hruštín", false)["housenumber"], "36");
+    // (a "12/3" elsewhere is no reason not to look for number 12)
+    assert_eq!(first(&e, "q=ul.+Lipová+12/3&lat=50.08&lon=14.43&zoom=14", false)["housenumber"], "12");
+    assert_eq!(first(&e, "q=Calle+de+Mercedes+16-14,+Barcelona", false)["housenumber"], "16-14");
+    // the kind of street in the country's other language
+    assert_eq!(first(&e, "q=Avenida+de+Pedralbes+12,+Barcelona", false)["street"], "Avinguda de Pedralbes");
+    // a street called after a country, not one there
+    assert_eq!(first(&e, "q=Avda.+de+Alemania", false)["name"], "Avenida de Alemania");
+    let town = first(&e, "q=Atina,+Yunanistan&lang=tr", false);
+    assert_eq!((town["name"].as_str(), town["country"].as_str()), (Some("Atina"), Some("Yunanistan")));
+}
+
 /// House numbers that are a range of numbers ("8A-8C", "12-16"): found as typed, and by a
 /// number they cover that the street doesn't have on its own.
 #[test]
@@ -705,9 +828,47 @@ fn house_number_ranges() {
     assert_eq!(hn("Letzebuergerstrooss 13 Frisange").1, None);
 }
 
+/// Czech addresses: two house numbers ("681/18", people type either), postcodes in two halves.
+/// Elsewhere "14/1" is another house than 14.
+#[test]
+fn czech_addresses() {
+    let place = |cc: &str, id: u64, json: String| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"{cc}"}}]}}"#)
+    };
+    let street = |cc: &str, id: u64, name: &str, city: &str, pc: &str| {
+        place(cc, id, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}},"postcode":"{pc}","centroid":[14.42,50.08]"#))
+    };
+    let house = |cc: &str, id: u64, hn: &str, name: &str, city: &str, pc: &str| {
+        place(cc, id, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{name}","city":"{city}"}},"postcode":"{pc}","centroid":[14.42,50.08]"#))
+    };
+    let dump = [
+        r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"cz","name":{"name":"Česko"}},{"country_code":"de","name":{"name":"Deutschland"}}]}"#.to_string(),
+        street("cz", 1, "Vodičkova", "Praha", "116 47"),
+        house("cz", 10, "18/681", "Vodičkova", "Praha", "110 00"),
+        house("cz", 11, "681/18", "Vodičkova", "Praha", "110 00"),
+        street("de", 2, "Schießwasen", "Waldstetten", "73550"),
+        house("de", 20, "14/1", "Schießwasen", "Waldstetten", "73550"),
+    ]
+    .join("\n")
+        + "\n";
+    let dir = TempDir::new("czech");
+    let opts = options(&dir);
+    build::build(dump.as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let hn = |q: &str| first(&e, &format!("q={}", q.replace(' ', "+")), false)["housenumber"].as_str().map(str::to_string);
+    let found = |hn: &str| Some(hn.to_string());
+    assert_eq!(hn("Vodickova 681/18, 110 00 Praha"), found("681/18"));
+    // the number along the street before the one in the town
+    assert_eq!(hn("Vodickova 18 Praha"), found("681/18"));
+    assert_eq!(hn("Vodickova 681, 110 00 Praha"), found("18/681"));
+    assert_eq!(hn("Vodickova 19 Praha"), None);
+    assert_eq!(hn("Schiesswasen 14 Waldstetten"), None);
+}
+
 /// Houses whose street OSM has no way for become a hidden street, made from the address of
 /// the first of them in the dump, also when the parser threads deliver a later one first: they
-/// take 1024 lines each, the first batch here is slow to parse and the second has one line.
+/// take a few MB of whole lines each, and the second house is in the last, short one.
 #[test]
 fn hidden_street_takes_the_first_address_in_the_dump() {
     let house = |id: u64, hn: &str, de: &str| {
@@ -738,6 +899,67 @@ fn hidden_street_takes_the_first_address_in_the_dump() {
     // both houses are found by it
     let p = first(&e, "q=Bahnhofstra%C3%9Fe+2+Wiltz&lang=de", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(2), Some("2")), "{p}");
+}
+
+/// The files of an index but meta.json (the build time, tantivy's random file names).
+fn files(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    for sub in [dir.to_path_buf(), dir.join("tantivy")] {
+        for f in fs::read_dir(&sub).unwrap().map(|f| f.unwrap().path()).filter(|f| f.is_file()) {
+            let name = f.file_name().unwrap().to_string_lossy().into_owned();
+            if !name.ends_with(".json") && !name.ends_with(".lock") {
+                let name =
+                    if sub == dir { name } else { f.extension().unwrap().to_string_lossy().into_owned() };
+                out.push((name, fs::read(&f).unwrap()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The same bytes with any number of threads and any memory (however many sort runs, group
+/// ranges and text segments that gives).
+#[test]
+fn one_index_for_any_threads_and_memory() {
+    let place = |i: u32| {
+        let (street, city) = (i * 7 % 131, i * 13 % 17);
+        let (lon, lat) = (6.0 + city as f64 * 0.1 + (i % 29) as f64 * 1e-4, 50.0 + (i % 31) as f64 * 1e-4);
+        let named = match i % 4 {
+            0 => format!(
+                r#""osm_key":"highway","osm_value":"residential","address_type":"street","name":{{"name":"Straße {street}"}}"#
+            ),
+            1 => format!(
+                r#""osm_key":"amenity","osm_value":"cafe","address_type":"house","housenumber":"{}","name":{{"name":"Café {}","name:fr":"Au {}"}}"#,
+                i % 40,
+                i % 97,
+                i % 53
+            ),
+            _ => format!(
+                r#""osm_key":"building","osm_value":"yes","address_type":"house","housenumber":"{}{}""#,
+                i % 57,
+                ["", "a", "-59 bis"][i as usize % 3]
+            ),
+        };
+        format!(
+            r#"{{"type":"Place","content":[{{"place_id":{i},"object_type":"W","object_id":{i},{named},"importance":{},"address":{{"street":"Straße {street}","city":"Stadt {city}","state":"Land"}},"postcode":"{}","centroid":[{lon},{lat}],"country_code":"de"}}]}}"#,
+            [0.1, 0.00001, 0.3][i as usize % 3],
+            10000 + city
+        )
+    };
+    let dump: String = (1..9000).map(|i| place(i) + "\n").collect();
+    let index = |threads: usize, mem_mb: usize| {
+        let dir = TempDir::new(&format!("same-{threads}-{mem_mb}"));
+        let opts = build::Options { threads, mem_mb, ..options(&dir) };
+        build::build(dump.as_bytes(), &opts).unwrap();
+        files(&opts.out)
+    };
+    let (one, many) = (index(1, 256), index(5, 1));
+    assert!(one.iter().find(|f| f.0 == "hn.bin").is_some_and(|f| f.1.len() > 10_000));
+    for (a, b) in one.iter().zip(&many) {
+        assert!(a == b, "{} and {} differ", a.0, b.0);
+    }
+    assert_eq!(one.len(), many.len());
 }
 
 /// Names from other sources (`--names`): for a chapel the dump has without one, and for one it
@@ -948,4 +1170,103 @@ fn a_former_name_is_no_exact_match() {
     };
     assert_eq!(ids(ulm), [765314227, 11530303329]);
     assert_eq!(ids(tubingen), [11530303329, 765314227]);
+}
+
+/// One place of a dump: country, id, key=value, importance, name, position.
+fn dumped(cc: &str, id: usize, kv: &str, importance: f64, name: &str, at: (f64, f64)) -> String {
+    let (k, v) = kv.split_once('=').unwrap();
+    let c = serde_json::json!({
+        "place_id": id, "object_type": "N", "object_id": id, "osm_key": k, "osm_value": v,
+        "categories": [format!("osm.{k}.{v}")],
+        "address_type": if k == "place" { "city" } else { "other" },
+        "importance": importance, "name": { "name": name }, "country_code": cc, "centroid": [at.0, at.1],
+    });
+    format!(r#"{{"type":"Place","content":[{c}]}}"#)
+}
+
+fn index_of(name: &str, places: Vec<String>) -> (TempDir, Engine) {
+    let dir = TempDir::new(name);
+    let opts = options(&dir);
+    let input: Vec<String> = std::iter::once(FIXTURE.trim_end().to_string()).chain(places).collect();
+    build::build(input.join("\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    (dir, e)
+}
+
+fn ids(e: &Engine, query: &str) -> Vec<u64> {
+    features(e, query, false).iter().filter_map(|f| f["properties"]["osm_id"].as_u64()).collect()
+}
+
+/// More countries in the index don't take a country's own places away from who looks at it.
+#[test]
+fn places_of_other_countries() {
+    let koeln = (6.9578, 50.9384);
+    let mut places = vec![
+        // the same name twice, the one abroad better known; from the map's centre 119 and 128 km
+        dumped("de", 1, "place=village", 0.2, "Altheim", (7.2, 52.0)),
+        dumped("fr", 2, "place=village", 0.45, "Altheim", (6.6, 49.8)),
+        // far away: a village whose name something near starts with, and a famous city
+        dumped("it", 3, "place=village", 0.35, "Ton", (14.0, 41.5)),
+        dumped("de", 4, "highway=residential", 0.05, "Tongasse", (6.97, 50.95)),
+        dumped("pl", 5, "place=city", 0.72, "Krakau", (19.94, 50.06)),
+        // a school in Berlin, less important than those of all others
+        dumped("de", 6, "amenity=school", 0.01, "Europaschule", (13.39, 52.52)),
+    ];
+    // villages with an article in dozens of languages
+    places.extend((0..40).map(|i| {
+        dumped("fr", 100 + i, "place=village", 0.5 + i as f64 * 0.003, &format!("Village {i}"), (2.0 + i as f64 * 0.05, 47.0))
+    }));
+    places.push(dumped("fr", 200, "place=city", 0.75, "Lutèce", (2.35, 48.85)));
+    places.push(dumped("fr", 201, "tourism=museum", 0.5, "Musée", (2.35, 48.85)));
+    places.extend((0..80).map(|i| dumped("fr", 300 + i, "amenity=school", 0.1, "Europaschule", (3.0 + i as f64 * 0.03, 43.5))));
+    // (more than the pre-selection keeps, too far apart to be merged)
+    places.extend((0..120).map(|i| {
+        let (x, y) = ((i % 11) as f64 - 5.0, (i / 11) as f64 - 5.0);
+        dumped("de", 400 + i, "highway=bus_stop", 0.0, "Krakau", (koeln.0 + x * 0.02, koeln.1 + y * 0.015))
+    }));
+    let (_dir, e) = index_of("countries", places);
+
+    // what makes importances comparable
+    let importance = |q: &str| {
+        let f = features(&e, &format!("{q}&debug=1&limit=1"), false);
+        let debug = f[0]["properties"]["_debug"].as_str().unwrap().to_string();
+        debug.split("importance ").nth(1).unwrap().split(' ').next().unwrap().parse::<f64>().unwrap()
+    };
+    assert!((importance("q=Village+19") - 0.37).abs() < 0.001, "the median village");
+    assert!((importance("q=Village+5") - 0.515 * 0.37 / 0.557).abs() < 0.001, "a smaller one");
+    assert!((importance("q=Lutece") - 0.75).abs() < 0.001, "a city keeps its own");
+    assert!((importance("q=Musee") - 0.5).abs() < 0.001, "so does what is no settlement");
+    assert!((importance("q=Altheim&countrycode=de") - 0.2).abs() < 0.001, "and a country with few villages");
+
+    let at = |(lon, lat): (f64, f64), zoom: u8| format!("&lon={lon}&lat={lat}&zoom={zoom}&location_bias_scale=0.3");
+    // zoomed out, the one in the country at the map's centre
+    assert_eq!(ids(&e, &format!("q=Altheim{}", at(koeln, 8)))[0], 1);
+    // at zoom 4 a position says only the country
+    assert_eq!(ids(&e, &format!("q=Altheim{}", at(koeln, 4)))[0], 1);
+    assert_eq!(ids(&e, &format!("q=Altheim{}", at((2.35, 48.85), 4)))[0], 2);
+    assert_eq!(ids(&e, "q=Altheim")[0], 2, "without one, the best known");
+
+    // "Ton" may go on; from the village itself it is the village
+    assert_eq!(ids(&e, &format!("q=Ton{}", at(koeln, 14)))[0], 4);
+    assert_eq!(ids(&e, &format!("q=Ton{}", at((14.0, 41.6), 14)))[0], 3);
+    // a famous place is found whatever is called so near the map
+    assert!(ids(&e, &format!("q=Krakau{}&limit=5", at(koeln, 14))).contains(&5));
+    // the country's own are candidates, though 80 more important ones fill the search's lists
+    assert_eq!(ids(&e, &format!("q=Europaschule{}", at(koeln, 4)))[0], 6);
+}
+
+/// The typo search compares a short last word with the names the other words found, and goes back
+/// to the word list when there are too many of them.
+#[test]
+fn typo_next_to_a_short_word() {
+    let mut places = vec![
+        dumped("de", 1, "tourism=attraction", 0.6, "Brandenburger Tor", (13.3777, 52.5163)),
+        dumped("de", 2, "tourism=attraction", 0.001, "Glockenturm Tor", (13.0, 52.0)),
+    ];
+    places.extend((0..4100).map(|i| dumped("de", 10 + i, "man_made=tower", 0.1, "Glockenturm", (8.0 + i as f64 * 0.001, 50.0))));
+    let (_dir, e) = index_of("typed-word", places);
+    for q in ["Brandenburgr+Tor", "Brandenburgr+Tro", "Brandenburgr+To", "Das+Brandenburgr+Tor"] {
+        assert_eq!(ids(&e, &format!("q={q}")).first(), Some(&1), "{q}");
+    }
+    assert_eq!(ids(&e, "q=Glocknturm+Tor").first(), Some(&2));
 }

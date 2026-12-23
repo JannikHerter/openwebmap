@@ -9,8 +9,9 @@ import { unpackFlowShapes } from "@openwebmap/shared/polyline";
 import type * as maplibregl from "maplibre-gl";
 import type { ExpressionSpecification, GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
-import { formatAgo, formatDateTime } from "../lib/format.ts";
+import { formatAgo, formatDateTimeAt } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { loadZones } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
@@ -60,6 +61,16 @@ const SOURCE_NAMES: Record<string, string> = {
   "hamburg-flow": "Freie und Hansestadt Hamburg (BVM)",
   miv: "Agentschap Wegen en Verkeer (Meten-in-Vlaanderen)",
   "cita-flow": "CITA Luxembourg",
+  dgt: "Dirección General de Tráfico (DGT)",
+  "bison-fute": "Bison Futé (DIR)",
+  "bison-fute-flow": "Bison Futé (DIR)",
+  "bordeaux-flow": "Bordeaux Métropole",
+  "rennes-flow": "Rennes Métropole",
+  digitraffic: "Fintraffic (Digitraffic)",
+  "digitraffic-tms": "Fintraffic (Digitraffic)",
+  eismoinfo: "Via Lietuva (eismoinfo.lt)",
+  "eismoinfo-flow": "Via Lietuva (eismoinfo.lt)",
+  vegagerdin: "Vegagerðin",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };
@@ -313,7 +324,10 @@ function feedEl(tag: string, className: string | undefined, text: string): HTMLE
 }
 
 /** Builds the popup DOM with textContent only (feed texts are untrusted). */
-function eventPopup(p: Omit<TrafficEvent, "geometry" | "description"> & { description: string }) {
+function eventPopup(
+  p: Omit<TrafficEvent, "geometry" | "description"> & { description: string },
+  timeZone: string,
+) {
   const root = el("div", "traffic-popup");
   root.append(el("strong", undefined, eventTitle(p)));
   if (p.direction) root.append(feedEl("div", "muted", p.direction));
@@ -346,8 +360,8 @@ function eventPopup(p: Omit<TrafficEvent, "geometry" | "description"> & { descri
         "div",
         "muted",
         [
-          p.startsAt ? formatDateTime(p.startsAt) : "",
-          p.endsAt ? formatDateTime(p.endsAt) : "",
+          p.startsAt ? formatDateTimeAt(p.startsAt, timeZone) : "",
+          p.endsAt ? formatDateTimeAt(p.endsAt, timeZone) : "",
         ].join(" – "),
       ),
     );
@@ -707,12 +721,13 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
         .setDOMContent(body)
         .addTo(map);
       labelClose(popup);
-      fetchEvent(id, request.signal)
-        .then((full) => {
+      const at = (f.geometry as GeoJSON.Point).coordinates as [number, number];
+      Promise.all([fetchEvent(id, request.signal), loadZones([at])])
+        .then(([full, zoneAt]) => {
           if (request.signal.aborted) return;
           const p = full.properties;
           body.replaceChildren(
-            eventPopup({ ...p, description: JSON.stringify(p.description ?? []) }),
+            eventPopup({ ...p, description: JSON.stringify(p.description ?? []) }, zoneAt(at)),
           );
           // taller now: MapLibre picks the side again (above or below the icon), or the report
           // would grow past the map's top edge

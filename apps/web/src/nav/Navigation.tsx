@@ -1,5 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { routeChoices } from "../directions/alternatives.ts";
 import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
@@ -21,10 +21,11 @@ import {
   type Route,
 } from "../directions/valhalla.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import { formatDuration, formatTime } from "../lib/format.ts";
+import { formatDuration, formatTime, isElsewhere } from "../lib/format.ts";
 import { bboxOf, bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { direction, speechLanguage, t, tSpeech } from "../lib/i18n.ts";
 import { useStored, writeStored } from "../lib/storage.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { BASEMAP_SOURCE, OVERLAY_SOURCE } from "../map/style.ts";
@@ -378,7 +379,7 @@ function NavigationSteps({
   nextIndex,
   distanceToNext,
   eta,
-}: Pick<Route, "maneuvers"> & { nextIndex: number; distanceToNext: number; eta: string }) {
+}: Pick<Route, "maneuvers"> & { nextIndex: number; distanceToNext: number; eta: ReactNode }) {
   const { formatDistance, formatManeuverDistance } = useDistances();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
@@ -1294,8 +1295,20 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   }, [arrived]);
 
   const next = progress?.next;
-  const eta = progress ? formatTime(new Date(Date.now() + progress.remainingS * 1000)) : "";
   const destination = waypoints[waypoints.length - 1];
+  const zoneAt = useZoneAt();
+  // on the clock of the destination: a drive to Finland arrives on Finnish time
+  const etaMs = progress ? Date.now() + progress.remainingS * 1000 : 0;
+  const etaZone = destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
+  const etaTime = progress ? formatTime(etaMs, etaZone) : "";
+  const eta =
+    progress && etaZone && isElsewhere(etaMs, etaZone) ? (
+      <>
+        {etaTime} <small>{t("localTimeLabel")}</small>
+      </>
+    ) : (
+      etaTime
+    );
   // Fit on entry or a new route. Position updates still move the marker and update
   // guidance, without taking the overview away or zooming on every fix.
   useEffect(() => {

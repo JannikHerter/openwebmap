@@ -1,6 +1,6 @@
 import type { RadarFramesResponse } from "@openwebmap/shared";
 import { licenseUrl } from "@openwebmap/shared/licenses";
-import type { ImageSource, ErrorEvent as MapErrorEvent } from "maplibre-gl";
+import type { ImageSource, ErrorEvent as MapErrorEvent, Map as MapLibreMap } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatTime } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
@@ -11,7 +11,8 @@ import { Icon } from "../ui/Icon.tsx";
 import { AGAIN_MS, asksAgain } from "./radar-again.ts";
 
 const SOURCE = "owm-radar";
-const LAYER = "owm-radar";
+/** Europe's rain around DWD's image, a source and a layer of its own. */
+const AROUND = "owm-radar-around";
 const REFRESH_MS = 5 * 60_000;
 /** Shortest time a frame stays on screen while playing. */
 const PLAY_STEP_MS = 1000;
@@ -20,19 +21,59 @@ const MAX_FRAME_WAIT_MS = 8000;
 /**
  * DWD's and GeoSphere Austria's open data are CC BY 4.0, which asks for a link to the licence
  * (`licenses.ts`), and so is MeteoSwiss's (opendatadocs.meteoswiss.ch terms of use). The two
- * are drawn into DWD's frames in Switzerland and Austria (apps/places/src/radar/).
+ * are drawn into DWD's frames in Switzerland and Austria (apps/places/src/radar/), EUMETNET
+ * OPERA's composite (CC BY 4.0 too) where none of the three measures, and around them.
  */
 const attribution = (): string => {
   const cc = `<a href="${licenseUrl("CC BY 4.0")}" target="_blank" rel="license noopener">CC BY 4.0</a>`;
-  return `${t("attrRadar")} Deutscher Wetterdienst (${cc}), MeteoSwiss (${cc}), GeoSphere Austria (${cc})`;
+  return `${t("attrRadar")} Deutscher Wetterdienst (${cc}), MeteoSwiss (${cc}), GeoSphere Austria (${cc}), EUMETNET OPERA (${cc})`;
 };
 
+const radarUrl = (path: string) => `${window.location.origin}/api/places/v1/radar/${path}`;
+
+/** An image of the radar: its source's and layer's id, address and area. */
+interface Picture {
+  id: string;
+  url: string;
+  bounds: [number, number, number, number];
+}
+
 /**
- * One image per frame, covering the whole radar area (apps/places/src/radar.ts). `sources`:
- * the national products this client credits (`attribution`), drawn in only then.
+ * A frame's images (apps/places/src/radar.ts): DWD's area, and the rest of Europe around it,
+ * coarser, when the server has it. `sources`: the products this client credits
+ * (`attribution`), drawn in only then. Around every forecast frame it's the same grey: nobody
+ * forecasts there. `forecast=1` (the server ignores it): a frame measured by now has another
+ * address than its forecast, which the browser and the map still hold.
  */
-const imageOf = (frame: string) =>
-  `${window.location.origin}/api/places/v1/radar/${frame}/image?sources=meteoswiss,geosphere`;
+function picturesOf(frames: RadarFramesResponse, frame: string): Picture[] {
+  const forecast = frames.frames.find((f) => f.id === frame)?.forecast;
+  const main = {
+    id: SOURCE,
+    url: radarUrl(
+      `${frame}/image?${forecast ? "forecast=1&" : ""}sources=meteoswiss,geosphere,opera`,
+    ),
+    bounds: frames.bounds,
+  };
+  if (!frames.around) return [main];
+  const around = {
+    id: AROUND,
+    url: radarUrl(`${forecast ? "forecast" : frame}/around?sources=opera`),
+    bounds: frames.around.bounds,
+  };
+  return [around, main];
+}
+
+const sourceOf = (map: MapLibreMap, id: string) => map.getSource(id) as ImageSource | undefined;
+/** Whether the radar's images on the map are there (or failed). */
+const loaded = (map: MapLibreMap) =>
+  [AROUND, SOURCE].every((id) => !map.getSource(id) || map.isSourceLoaded(id));
+function remove(map: MapLibreMap, id: string) {
+  if (map.getLayer(id)) map.removeLayer(id);
+  if (map.getSource(id)) map.removeSource(id);
+}
+/** Whether the map shows (or loads) these images. One asked for again keeps its address. */
+const shows = (map: MapLibreMap, pictures: Picture[]) =>
+  pictures.every((p) => sourceOf(map, p.id)?.url?.startsWith(p.url));
 
 /** Image corners: top left, top right, bottom right, bottom left. */
 const cornersOf = ([w, s, e, n]: [number, number, number, number]) =>
@@ -75,8 +116,8 @@ function useRadarFrames(on: boolean): [RadarFramesResponse | undefined, () => vo
 }
 
 /**
- * Rain radar overlay (DWD, with MeteoSwiss and GeoSphere Austria drawn in) with a time slider:
- * last hour and two-hour forecast.
+ * Rain radar overlay (DWD, with MeteoSwiss, GeoSphere Austria and OPERA drawn in) with a time
+ * slider: the last hour, and a two-hour forecast in DWD's area.
  */
 export function RadarLayer() {
   const map = useMap();
@@ -89,45 +130,50 @@ export function RadarLayer() {
   useEffect(() => {
     if (layers.radar) onAt.current = Date.now();
   }, [layers.radar]);
-  // (read when a frame is asked for again: a refreshed frame list doesn't cancel that)
-  const bounds = useRef(frames?.bounds);
-  bounds.current = frames?.bounds;
   const list = frames?.frames ?? [];
   const frame = selected && list.some((f) => f.id === selected) ? selected : frames?.now;
+  // (read when a frame is asked for again: a refreshed frame list doesn't cancel that)
+  const pictures = useRef<Picture[]>([]);
+  pictures.current = frames && frame ? picturesOf(frames, frame) : [];
 
   useEffect(() => {
     if (!map || !frames || !frame) return;
+    const wanted = picturesOf(frames, frame);
     const add = () => {
-      if (map.getSource(SOURCE)) return;
-      map.addSource(SOURCE, {
-        type: "image",
-        url: imageOf(frame),
-        coordinates: cornersOf(frames.bounds),
-      });
-      // image sources carry no attribution of their own
-      const source = map.getSource(SOURCE) as (ImageSource & { attribution?: string }) | undefined;
-      if (source) source.attribution = attribution();
-      // under the labels, and under the air quality dots when they are on
-      const labels = map.getLayer("owm-air-stations")
-        ? "owm-air-stations"
-        : map.getStyle().layers.find((l) => l.type === "symbol")?.id;
-      map.addLayer(
-        {
-          id: LAYER,
-          type: "raster",
-          source: SOURCE,
-          minzoom: frames.minZoom,
-          metadata: { "owm:below-labels": true },
-          paint: { "raster-opacity": 0.75, "raster-fade-duration": 0 },
-        },
-        labels,
-      );
+      for (const { id, url, bounds } of wanted) {
+        if (map.getSource(id)) continue;
+        map.addSource(id, { type: "image", url, coordinates: cornersOf(bounds) });
+        // image sources carry no attribution of their own
+        const source = map.getSource(id) as (ImageSource & { attribution?: string }) | undefined;
+        if (source && id === SOURCE) source.attribution = attribution();
+        // under the labels, and under the air quality dots when they are on
+        const labels = map.getLayer("owm-air-stations")
+          ? "owm-air-stations"
+          : map.getStyle().layers.find((l) => l.type === "symbol")?.id;
+        map.addLayer(
+          {
+            id,
+            type: "raster",
+            source: id,
+            minzoom: frames.minZoom,
+            metadata: { "owm:below-labels": true },
+            paint: {
+              "raster-opacity": 0.75,
+              "raster-fade-duration": 0,
+              // (its pixels end exactly at DWD's image: blended, a pale line would show there)
+              ...(id === AROUND ? { "raster-resampling": "nearest" as const } : {}),
+            },
+          },
+          labels,
+        );
+      }
     };
+    if (!frames.around) remove(map, AROUND);
     add();
-    const source = map.getSource(SOURCE) as ImageSource | undefined;
     // (a frame asked for again keeps its address: no plain request at each list refresh)
-    if (source && !source.url?.startsWith(imageOf(frame)))
-      source.updateImage({ url: imageOf(frame), coordinates: cornersOf(frames.bounds) });
+    for (const p of wanted)
+      if (!shows(map, [p]))
+        sourceOf(map, p.id)?.updateImage({ url: p.url, coordinates: cornersOf(p.bounds) });
     map.on("style.load", add);
     return () => {
       map.off("style.load", add);
@@ -139,13 +185,11 @@ export function RadarLayer() {
     if (!map || !layers.radar) return;
     // (not while a frame on screen is asked for again)
     const update = () => {
-      const source = map.getSource(SOURCE) as ImageSource | undefined;
-      setLoading(
-        Boolean(source) && !map.isSourceLoaded(SOURCE) && !source?.url?.includes("&again="),
-      );
+      setLoading(!loaded(map) && !sourceOf(map, SOURCE)?.url?.includes("&again="));
     };
     const onError = (e: MapErrorEvent & { sourceId?: string }) => {
-      if (e.sourceId === SOURCE && (e.error as { status?: number })?.status === 404) reload();
+      const ours = e.sourceId === SOURCE || e.sourceId === AROUND;
+      if (ours && (e.error as { status?: number })?.status === 404) reload();
     };
     map.on("sourcedata", update);
     map.on("idle", update);
@@ -162,24 +206,22 @@ export function RadarLayer() {
   useEffect(() => {
     if (!map || !hasFrames || !frame || playing) return;
     // already there (the frame list refreshed with the same frame): nothing to time
-    const shown = map.getSource(SOURCE) as ImageSource | undefined;
-    if (shown?.url?.startsWith(imageOf(frame)) && map.isSourceLoaded(SOURCE)) return;
+    if (shows(map, pictures.current) && loaded(map)) return;
     const started = Date.now();
     const timers: ReturnType<typeof setTimeout>[] = [];
     const check = () => {
-      if (!map.getSource(SOURCE) || !map.isSourceLoaded(SOURCE)) return;
+      if (!map.getSource(SOURCE) || !loaded(map)) return;
       map.off("sourcedata", check);
       if (!asksAgain(Date.now() - started, Date.now() - onAt.current)) return;
       AGAIN_MS.forEach((ms, i) => {
         timers.push(
           setTimeout(() => {
-            const source = map.getSource(SOURCE) as ImageSource | undefined;
-            if (!bounds.current) return;
             // (another address: the browser keeps the first answer; the server ignores `again`)
-            source?.updateImage({
-              url: `${imageOf(frame)}&again=${i + 1}`,
-              coordinates: cornersOf(bounds.current),
-            });
+            for (const p of pictures.current)
+              sourceOf(map, p.id)?.updateImage({
+                url: `${p.url}&again=${i + 1}`,
+                coordinates: cornersOf(p.bounds),
+              });
           }, ms),
         );
       });
@@ -195,8 +237,8 @@ export function RadarLayer() {
   useEffect(() => {
     if (!map || layers.radar) return;
     setPlaying(false);
-    if (map.getLayer(LAYER)) map.removeLayer(LAYER);
-    if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+    remove(map, AROUND);
+    remove(map, SOURCE);
   }, [map, layers.radar]);
 
   // playing: the next frame only once this one is drawn (or after a while)
@@ -208,7 +250,7 @@ export function RadarLayer() {
     const started = Date.now();
     const step = () => {
       if (cancelled) return;
-      const ready = !map.getSource(SOURCE) || map.isSourceLoaded(SOURCE);
+      const ready = loaded(map);
       const waited = Date.now() - started;
       if (waited >= PLAY_STEP_MS && (ready || waited >= MAX_FRAME_WAIT_MS)) {
         setSelected((current) => {
@@ -250,6 +292,8 @@ export function RadarLayer() {
       ? `${t("radarNow")} · ${formatTime(new Date(current.time))}`
       : `${formatTime(new Date(current.time))}${current.forecast ? ` · ${t("radarForecast")}` : ""}`
     : "";
+  // (without the rest of Europe there's nothing to tell apart)
+  const area = current?.forecast && frames.around ? t("radarForecastArea") : "";
 
   return (
     <div className="radar-bar" aria-busy={loading}>
@@ -269,7 +313,7 @@ export function RadarLayer() {
           max={list.length - 1}
           value={index}
           aria-label={t("radarTime")}
-          aria-valuetext={label}
+          aria-valuetext={area ? `${label}, ${area}` : label}
           onChange={(e) => {
             setPlaying(false);
             setSelected(list[Number(e.target.value)]?.id);
@@ -284,6 +328,7 @@ export function RadarLayer() {
       <span className={`radar-time${current?.forecast ? " forecast" : ""}`}>
         {label}
         {loading ? <span className="radar-loading"> · {t("radarLoading")}</span> : null}
+        {area && !loading ? <span className="radar-area">{area}</span> : null}
       </span>
     </div>
   );

@@ -11,8 +11,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Spacer
-import org.openwebmap.app.core.api.transitCredits
-import org.openwebmap.app.core.api.sharingCredits
+import org.openwebmap.app.core.api.ROUTER_CREDIT
+import org.openwebmap.app.core.api.line
 import org.openwebmap.app.core.api.rentalKind
 import org.openwebmap.app.core.api.RentalKind
 import android.content.Intent
@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,8 +58,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.graphics.toColorInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
+import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.Departure
@@ -74,9 +77,11 @@ import org.openwebmap.app.core.api.TransitStop
 import org.openwebmap.app.core.api.TripCall
 import org.openwebmap.app.core.api.TripStops
 import org.openwebmap.app.core.api.VehicleKind
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.namesOnePlace
 import org.openwebmap.app.core.text.formatDuration
 import java.text.NumberFormat
+import java.time.ZoneId
 import java.util.Currency
 import java.util.Locale
 
@@ -208,15 +213,35 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState) {
 /** How many departures a board shows. */
 private const val MAX_DEPARTURE_ROWS = 8
 
-/** Whose timetables these are: under every plan, connection and departure board. */
+/** Whose timetables these are, as the server says: under every plan, connection and departure board. */
 @Composable
 internal fun TransitAttribution(sharing: Boolean = false, timetable: Boolean = true) {
-    val sources = buildList {
-        if (timetable) add("${stringResource(R.string.timetableData)} ${transitCredits()}")
-        if (sharing) add("${stringResource(R.string.sharingData)} ${sharingCredits()}")
+    val container = (LocalContext.current.applicationContext as OwmApp).container
+    val credits by container.transit.credits.collectAsStateWithLifecycle()
+    val publishers = credits.page?.let { page ->
+        licensed(
+            stringResource(R.string.timetablePublishers),
+            "${container.settings.serverUrl.trimEnd('/')}$page?lang=${container.strings.language}",
+        )
+    }
+    val text = buildAnnotatedString {
+        if (timetable) {
+            append(stringResource(R.string.timetableData) + " ")
+            if (credits.timetables.isNotEmpty()) append(licensed(credits.timetables.line() + " · "))
+            if (publishers != null) {
+                append(publishers)
+                append(" · ")
+            }
+            append(licensed(listOf(ROUTER_CREDIT).line()))
+            if (credits.realtime.isNotEmpty()) append(licensed("\n${stringResource(R.string.realtimeData)} ${credits.realtime.line()}"))
+        }
+        if (sharing) {
+            if (timetable) append("\n")
+            append(licensed("${stringResource(R.string.sharingData)} ${credits.sharing.line()}"))
+        }
     }
     Text(
-        licensed(sources.joinToString("\n")),
+        text,
         Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("transitAttribution"),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -245,7 +270,7 @@ private fun ItineraryCard(
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    clockSpan(context, itinerary.start, itinerary.end),
+                    clockSpan(context, itinerary),
                     Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -318,7 +343,7 @@ private fun DeparturePicker(group: List<TransitItinerary>, selected: TransitItin
             for (leg in preview) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
-                    Text(clockSpan(context, leg.start, now = selected.start), style = MaterialTheme.typography.bodyMedium)
+                    Text(clockSpan(context, leg.start, zoneAt(leg.from.lngLat), now = selected.start), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             for ((_, leg) in options.distinctBy { it.second.line }) {
@@ -346,7 +371,7 @@ private fun DeparturePicker(group: List<TransitItinerary>, selected: TransitItin
                         ) {
                             FlowRow(itemVerticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 LineBadge(leg.vehicle, leg.line, leg.color, leg.textColor)
-                                Text(clockSpan(context, leg.start), fontWeight = FontWeight.SemiBold)
+                                Text(clockSpan(context, leg.start, zoneAt(leg.from.lngLat)), fontWeight = FontWeight.SemiBold)
                                 delayText(leg.departureDelayMin)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                 if (leg.realTime && leg.departureDelayMin == 0) Text(stringResource(R.string.liveTimes), color = MaterialTheme.colorScheme.primary)
                             }
@@ -354,7 +379,7 @@ private fun DeparturePicker(group: List<TransitItinerary>, selected: TransitItin
                             leg.from.track?.let {
                                 Text(platformText(leg.vehicle, it, leg.from.trackChanged), color = if (leg.from.trackChanged) MaterialTheme.colorScheme.error else Color.Unspecified)
                             }
-                            Text(stringResource(R.string.journeyTimes, clockSpan(context, trip.start, trip.end)), style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.journeyTimes, clockSpan(context, trip)), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     HorizontalDivider()
@@ -397,7 +422,7 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary, ui:
     val strings = vm.strings
     val locale = Locale.forLanguageTag(strings.locale)
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("transitTripPanel")) {
-        PanelHeader(clockSpan(context, itinerary.start, itinerary.end), onBack = { vm.back() })
+        PanelHeader(clockSpan(context, itinerary), onBack = { vm.back() })
         Text(
             listOfNotNull(
                 formatDuration(itinerary.durationS, strings),
@@ -406,6 +431,10 @@ internal fun TransitTripPanel(vm: AppViewModel, itinerary: TransitItinerary, ui:
             ).joinToString(" · "),
             Modifier.padding(horizontal = 16.dp),
             color = if (itinerary.cancelled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LocalTimesNote(
+            itinerary.legs.filter { it.kind == LegKind.TRANSIT }
+                .flatMap { listOf(it.start to zoneAt(it.from.lngLat), it.end to zoneAt(it.to.lngLat)) },
         )
         remember(itinerary) { itineraryFare(itinerary) }?.let { fare ->
             Text(
@@ -554,7 +583,7 @@ private fun StopLine(time: Long?, stop: TransitStop, delayMin: Int?, strong: Boo
     val context = LocalContext.current
     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.width(64.dp)) {
-            Text(time?.let { clockTime(context, it) } ?: "", fontWeight = if (strong) FontWeight.SemiBold else null, style = MaterialTheme.typography.bodyMedium)
+            Text(time?.let { clockTime(context, it, zoneAt(stop.lngLat)) } ?: "", fontWeight = if (strong) FontWeight.SemiBold else null, style = MaterialTheme.typography.bodyMedium)
             delayText(delayMin)?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
         }
         Column(Modifier.weight(1f)) {
@@ -575,15 +604,16 @@ private fun StopLine(time: Long?, stop: TransitStop, delayMin: Int?, strong: Boo
     }
 }
 
-/** The next departures of a stop (on its place card, named `cardName`). */
+/** The next departures of a stop (on its place card, named `cardName`), on its clock. */
 @Composable
-internal fun DepartureRows(departures: List<Departure>, cardName: String, onSelect: (Departure) -> Unit) {
+internal fun DepartureRows(departures: List<Departure>, cardName: String, zone: ZoneId, onSelect: (Departure) -> Unit) {
     val context = LocalContext.current
     // a board of a station and its tram stop: where each one leaves from; and a board of a
     // stop nearby (all the card's own stop had none): which one that is
     val shown = departures.take(MAX_DEPARTURE_ROWS)
     val names = shown.map { it.stopName }.filter { it.isNotBlank() }.distinct()
     val stops = names.size > 1 || names.any { cardName.isNotBlank() && !namesOnePlace(cardName, it) }
+    LocalTimesNote(shown.map { it.expected to zone })
     for ((index, d) in shown.withIndex()) {
         Row(
             Modifier.fillMaxWidth().testTag("departure-$index")
@@ -595,7 +625,7 @@ internal fun DepartureRows(departures: List<Departure>, cardName: String, onSele
                 // when it leaves (the expected time, as the web board shows it), and by how much
                 // that is late
                 Text(
-                    clockTime(context, d.expected),
+                    clockTime(context, d.expected, zone),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                     textDecoration = if (d.cancelled) TextDecoration.LineThrough else null,
@@ -677,6 +707,7 @@ internal fun TripStopsDialog(vm: AppViewModel, departure: Departure, server: Str
 private fun TripStopList(trip: TripStops, vehicle: VehicleKind) {
     var earlier by remember { mutableStateOf(false) }
     LazyColumn(Modifier.testTag("tripStops")) {
+        item { LocalTimesNote(trip.calls.mapNotNull { call -> (call.departure.scheduled ?: call.arrival.scheduled)?.let { it to zoneAt(call.stop.lngLat) } }) }
         if (trip.boarding > 0) {
             item {
                 TextButton(onClick = { earlier = !earlier }, modifier = Modifier.fillMaxWidth().testTag("previousStops")) {
@@ -696,6 +727,7 @@ private fun TripStopList(trip: TripStops, vehicle: VehicleKind) {
 @Composable
 private fun TripStopRow(call: TripCall, boarding: Boolean, vehicle: VehicleKind) {
     val stop = call.stop
+    val zone = zoneAt(stop.lngLat)
     val colors = MaterialTheme.colorScheme
     Surface(color = if (boarding) colors.primaryContainer else colors.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -709,21 +741,21 @@ private fun TripStopRow(call: TripCall, boarding: Boolean, vehicle: VehicleKind)
                 }
                 val arr = call.arrival
                 val dep = call.departure
-                TripTimes(stringResource(R.string.actualTime), arr.updated.takeIf { arr.observed }, dep.updated.takeIf { dep.observed })
-                TripTimes(stringResource(R.string.estimatedTime), arr.updated.takeUnless { arr.observed }, dep.updated.takeUnless { dep.observed })
+                TripTimes(stringResource(R.string.actualTime), arr.updated.takeIf { arr.observed }, dep.updated.takeIf { dep.observed }, zone)
+                TripTimes(stringResource(R.string.estimatedTime), arr.updated.takeUnless { arr.observed }, dep.updated.takeUnless { dep.observed }, zone)
             }
-            TripTimes(stringResource(R.string.scheduled), call.arrival.scheduled, call.departure.scheduled)
+            TripTimes(stringResource(R.string.scheduled), call.arrival.scheduled, call.departure.scheduled, zone)
         }
     }
 }
 
 @Composable
-private fun TripTimes(label: String, arrival: Long?, departure: Long?) {
+private fun TripTimes(label: String, arrival: Long?, departure: Long?, zone: ZoneId) {
     if (arrival == null && departure == null) return
     val context = LocalContext.current
     val times = listOfNotNull(
-        arrival?.let { stringResource(R.string.tripArrival, clockTime(context, it)) },
-        departure?.let { stringResource(R.string.tripDeparture, clockTime(context, it)) },
+        arrival?.let { stringResource(R.string.tripArrival, clockTime(context, it, zone)) },
+        departure?.let { stringResource(R.string.tripDeparture, clockTime(context, it, zone)) },
     )
     Text("$label · ${times.joinToString(" · ")}", style = MaterialTheme.typography.bodyMedium)
 }

@@ -314,14 +314,45 @@ export const DARK: Palette = {
   },
 };
 
-/** Shield colours: the same in every look, modelled on the road signs (see shields.ts). */
-export const SHIELD_COLORS = {
+/**
+ * What a shield looks like: the same on every map, modelled on the road signs. Which country uses
+ * which is in shield-table.ts; the sprite builder draws one stretchable image per entry
+ * (scripts/build-sprites.ts), as a rounded box unless it has a `shape`:
+ * - `hex`: a box whose top and bottom edges rise to a flat point in the middle, the motorway number
+ *   of Germany (Zeichen 405) and most of south-east Europe
+ * - `cut`: a box with cut corners, the motorway number of Italy and Albania
+ *
+ * The first six are older than the others. Apps already installed know only those, so the shield
+ * tiles name one of them too (`like`, for looks they don't have).
+ */
+export const SHIELD_LOOKS = {
   blue: { fill: "#1f5fae", text: "#ffffff", border: "#ffffff" },
   yellow: { fill: "#f6cf1a", text: "#111111", border: "#111111" },
+  // neutral: no number sign, or none we have a source for
   white: { fill: "#ffffff", text: "#222222", border: "#8c8c8c" },
+  // a white sign with a black number and border
   outlined: { fill: "#ffffff", text: "#111111", border: "#111111" },
   red: { fill: "#d42a2f", text: "#ffffff", border: "#ffffff" },
   green: { fill: "#24894a", text: "#ffffff", border: "#ffffff" },
-} as const;
+  orange: { fill: "#f28c1e", text: "#111111", border: "#111111", like: "yellow" },
+  // yellow numbers
+  "green-gold": { fill: "#1d7340", text: "#ffd83d", border: "#ffffff", like: "green" },
+  "blue-gold": { fill: "#1f5fae", text: "#ffd83d", border: "#ffd83d", like: "blue" },
+  "blue-hex": { fill: "#1f5fae", text: "#ffffff", border: "#ffffff", shape: "hex", like: "blue" },
+  "red-hex": { fill: "#d42a2f", text: "#ffffff", border: "#ffffff", shape: "hex", like: "red" },
+  "green-hex": { fill: "#24894a", text: "#ffffff", border: "#ffffff", shape: "hex", like: "green" },
+  "gold-hex": { fill: "#1d7340", text: "#ffd83d", border: "#ffd83d", shape: "hex", like: "green" },
+  "orange-hex": {
+    fill: "#f28c1e",
+    text: "#111111",
+    border: "#111111",
+    shape: "hex",
+    like: "yellow",
+  },
+  "green-cut": { fill: "#24894a", text: "#ffffff", border: "#ffffff", shape: "cut", like: "green" },
+} as const satisfies Record<
+  string,
+  { fill: string; text: string; border: string; shape?: "hex" | "cut"; like?: string }
+>;
 
-export type ShieldColor = keyof typeof SHIELD_COLORS;
+export type ShieldLook = keyof typeof SHIELD_LOOKS;

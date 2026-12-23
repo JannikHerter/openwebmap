@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.core.api.FlowSegment
+import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.location.steadied
 import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
 import org.openwebmap.app.map.TrafficFeed
@@ -97,6 +98,15 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
                 // Before the first fix or download, the file is null both online and offline.
                 combine(container.offlineMapChanges, container.offlineActiveChanges) { _, _ -> Unit }
                     .collect { map.applyStyle() }
+            }
+        }
+        // … and so when the server has another region than the app knew
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { servedRegion.collect { map.applyStyle() } }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                container.offlineActiveChanges.collect { offline -> if (!offline) container.region.refresh() }
             }
         }
         map.setDark(carContext.isDarkMode)

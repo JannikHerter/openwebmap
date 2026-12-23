@@ -1,0 +1,571 @@
+diff --git a/scripts/valhalla_build_extract b/scripts/valhalla_build_extract
+index c0e93de..107a067 100755
+--- a/scripts/valhalla_build_extract
++++ b/scripts/valhalla_build_extract
+@@ -7,6 +7,7 @@ from io import BytesIO
+ import json
+ from math import floor
+ import logging
++import os
+ from pathlib import Path
+ import struct
+ import sys
+@@ -101,6 +102,9 @@ class TileResolver:
+                 tar.addfile(tar_member, self._tar_obj.extractfile(tar_member.name))
+             else:
+                 tar.add(str(self.path.joinpath(normalized_path)), arcname=normalized_path)
++                # VALHALLA_EXTRACT_MOVE=1: the disk doesn't have to hold all tiles twice
++                if os.environ.get("VALHALLA_EXTRACT_MOVE") == "1":
++                    os.unlink(self.path.joinpath(normalized_path))
+                 tar_member = tar.getmember(normalized_path)
+ 
+ 
+diff --git a/src/mjolnir/elevationbuilder.cc b/src/mjolnir/elevationbuilder.cc
+index 4d9fc33..a075803 100644
+--- a/src/mjolnir/elevationbuilder.cc
++++ b/src/mjolnir/elevationbuilder.cc
+@@ -487,13 +487,15 @@ void add_elevations_to_multiple_tiles(const boost::property_tree::ptree& pt,
+ std::deque<GraphId> get_tile_ids(const boost::property_tree::ptree& pt) {
+   std::deque<GraphId> tilequeue;
+   GraphReader reader(pt.get_child("mjolnir"));
+-  // Create a randomized queue of tiles (at all levels) to work from
++  // Create a queue of tiles (at all levels) to work from
+   auto tileset = reader.GetTileSet();
+   for (const auto& id : tileset)
+     tilequeue.emplace_back(id);
+ 
+-  std::random_device rd;
+-  std::shuffle(tilequeue.begin(), tilequeue.end(), std::mt19937(rd()));
++  // Work through each level in the order of the map: neighbors use the same elevation tiles
++  std::sort(tilequeue.begin(), tilequeue.end(), [](const GraphId& a, const GraphId& b) {
++    return a.level() == b.level() ? a.tileid() < b.tileid() : a.level() < b.level();
++  });
+ 
+   return tilequeue;
+ }
+diff --git a/src/mjolnir/graphbuilder.cc b/src/mjolnir/graphbuilder.cc
+index cf0e454..abfbe83 100644
+--- a/src/mjolnir/graphbuilder.cc
++++ b/src/mjolnir/graphbuilder.cc
+@@ -176,6 +176,9 @@ void BuildEdgeShapes(const std::string& way_nodes_file,
+   }
+ 
+   // entries are independent, so chunks of them are converted in parallel
++  // the way nodes are not needed anymore: their space goes to the shapes bit by bit
++  const file_range_releaser releaser(way_nodes_file);
++  constexpr size_t kReleaseStep = 64 * 1024 * 1024 / sizeof(OSMWayNode);
+   const size_t thread_count = std::max(1u, concurrency);
+   const size_t chunk_size = (count + thread_count - 1) / thread_count;
+   std::vector<std::thread> threads;
+@@ -191,6 +194,9 @@ void BuildEdgeShapes(const std::string& way_nodes_file,
+           // no OSM object has id 0, so it marks the synthetic nodes to be skipped later on
+           node_ids.get()[i] = node.synthetic() ? 0 : node.osmid_;
+         }
++        if ((i + 1 - begin) % kReleaseStep == 0) {
++          releaser.release((i + 1 - kReleaseStep) * sizeof(OSMWayNode), (i + 1) * sizeof(OSMWayNode));
++        }
+       }
+     });
+   }
+@@ -1437,7 +1443,6 @@ void BuildTileSet(const std::string& ways_file,
+ void BuildLocalTiles(const unsigned int thread_count,
+                      const OSMData& osmdata,
+                      const std::string& ways_file,
+-                     const std::string& way_nodes_file,
+                      const std::string& edge_shapes_file,
+                      const std::string& edge_node_ids_file,
+                      const std::string& nodes_file,
+@@ -1448,14 +1453,13 @@ void BuildLocalTiles(const unsigned int thread_count,
+                      const std::map<GraphId, size_t>& tiles,
+                      const std::string& tile_dir,
+                      DataQuality& stats,
++                     const std::unordered_map<uint64_t, uint32_t>& ferry_speeds,
+                      const boost::property_tree::ptree& pt) {
+   SCOPED_TIMER();
+   auto tz = DateTime::get_tz_db().from_index(DateTime::get_tz_db().to_index("America/New_York"));
+   uint32_t tile_creation_date =
+       DateTime::days_from_pivot_date(DateTime::get_formatted_date(DateTime::iso_date_time(tz)));
+ 
+-  const auto ferry_speeds = ComputeFerrySpeeds(ways_file, way_nodes_file);
+-
+   LOG_INFO("Building " + std::to_string(tiles.size()) + " tiles with " +
+            std::to_string(thread_count) + " threads...");
+ 
+@@ -1563,7 +1567,11 @@ void GraphBuilder::Build(const boost::property_tree::ptree& pt,
+       std::max(1u, pt.get<uint32_t>("mjolnir.concurrency", std::thread::hardware_concurrency()));
+   const bool keep_node_ids = pt.get<bool>("mjolnir.keep_all_osm_node_ids", false) ||
+                              pt.get<bool>("mjolnir.keep_osm_node_ids", false);
++  const auto ferry_speeds = ComputeFerrySpeeds(ways_file, way_nodes_file);
++  // Empties the way nodes, one of the largest temporary files and not read again: that makes room
++  // for the tiles. A repeated build stage needs the stages from parseways on again.
+   BuildEdgeShapes(way_nodes_file, edge_shapes_file, edge_node_ids_file, keep_node_ids, concurrency);
++  std::filesystem::remove(way_nodes_file);
+ 
+   // Reclassify links (ramps). Cannot do this when building tiles since the
+   // edge list needs to be modified. ReclassifyLinks also infers turn channels
+@@ -1594,9 +1602,9 @@ void GraphBuilder::Build(const boost::property_tree::ptree& pt,
+ 
+   auto tile_dir = pt.get<std::string>("mjolnir.tile_dir");
+ 
+-  BuildLocalTiles(threads, osmdata, ways_file, way_nodes_file, edge_shapes_file, edge_node_ids_file,
+-                  nodes_file, edges_file, complex_from_restriction_file, complex_to_restriction_file,
+-                  linguistic_node_file, tiles, tile_dir, stats, pt);
++  BuildLocalTiles(threads, osmdata, ways_file, edge_shapes_file, edge_node_ids_file, nodes_file,
++                  edges_file, complex_from_restriction_file, complex_to_restriction_file,
++                  linguistic_node_file, tiles, tile_dir, stats, ferry_speeds, pt);
+   stats.LogStatistics();
+ }
+ 
+diff --git a/src/mjolnir/graphenhancer.cc b/src/mjolnir/graphenhancer.cc
+index ae768d0..8eb332b 100644
+--- a/src/mjolnir/graphenhancer.cc
++++ b/src/mjolnir/graphenhancer.cc
+@@ -1415,7 +1415,7 @@ void GraphEnhancer::Enhance(const boost::property_tree::ptree& pt,
+   // A place to hold the results of those threads, exceptions or otherwise
+   std::list<std::promise<enhancer_stats>> results;
+ 
+-  // Create a randomized queue of tiles to work from
++  // Create a queue of tiles to work from
+   std::deque<GraphId> tempqueue;
+   boost::property_tree::ptree mjolnir_config = pt.get_child("mjolnir");
+   auto local_level = TileHierarchy::levels().back().level;
+@@ -1424,8 +1424,8 @@ void GraphEnhancer::Enhance(const boost::property_tree::ptree& pt,
+   for (const auto& tile_id : local_tiles) {
+     tempqueue.emplace_back(tile_id);
+   }
+-  std::random_device rd;
+-  std::shuffle(tempqueue.begin(), tempqueue.end(), std::mt19937(rd()));
++  // Work through them in the order of the map, so that a tile's neighbors are still in the page cache
++  std::sort(tempqueue.begin(), tempqueue.end());
+   std::queue<GraphId> tilequeue(tempqueue);
+ 
+   // An atomic object we can use to do the synchronization
+diff --git a/src/mjolnir/graphvalidator.cc b/src/mjolnir/graphvalidator.cc
+index 6a8f825..e9b9a61 100644
+--- a/src/mjolnir/graphvalidator.cc
++++ b/src/mjolnir/graphvalidator.cc
+@@ -581,7 +581,7 @@ void GraphValidator::Validate(const boost::property_tree::ptree& pt) {
+   // finalized
+   bool build_bounding_circles = pt.get<bool>("mjolnir.data_processing.build_bounding_circles", true);
+ 
+-  // Create a randomized queue of tiles (at all levels) to work from
++  // Create a queue of tiles (at all levels) to work from
+   std::deque<GraphId> tilequeue;
+   GraphReader reader(pt.get_child("mjolnir"));
+   auto tileset = reader.GetTileSet();
+@@ -591,8 +591,10 @@ void GraphValidator::Validate(const boost::property_tree::ptree& pt) {
+   // log before creating empty tiles
+   build_stats::get().increment(build_stats::kCountTiles, tilequeue.size());
+ 
+-  // fixed seed for reproducible tile build
+-  std::shuffle(tilequeue.begin(), tilequeue.end(), std::mt19937(3));
++  // Work through each level in the order of the map, so that a tile's neighbors are still in the page cache
++  std::sort(tilequeue.begin(), tilequeue.end(), [](const GraphId& a, const GraphId& b) {
++    return a.level() == b.level() ? a.tileid() < b.tileid() : a.level() < b.level();
++  });
+ 
+   // Remember what the dataset id is in case we have to make some tiles
+   graph_tile_ptr first_tile = GraphTile::Create(tile_dir, *tilequeue.begin());
+diff --git a/src/mjolnir/pbfgraphparser.cc b/src/mjolnir/pbfgraphparser.cc
+index 16464ae..eeb727a 100644
+--- a/src/mjolnir/pbfgraphparser.cc
++++ b/src/mjolnir/pbfgraphparser.cc
+@@ -5,6 +5,7 @@
+ #include "graph_lua_proc.h"
+ #include "midgard/logging.h"
+ #include "midgard/sequence.h"
++#include "mjolnir/hilbert.h"
+ #include "mjolnir/luatagtransform.h"
+ #include "mjolnir/osmaccess.h"
+ #include "mjolnir/osmlinguistic.h"
+@@ -5158,6 +5159,126 @@ struct graph_parser {
+ namespace valhalla {
+ namespace mjolnir {
+ 
++// Renumbers the ways so that they follow the local tiles (row by row) and the Hilbert curve
++// within each tile, which is the order of the graph's nodes. Everything written from the way
++// nodes later (edges, their shapes) then lies next to its neighbors on the map, and building a
++// tile reads a few contiguous ranges of these files instead of a random page per edge.
++// Expects the way nodes to have coordinates. Afterwards way_index of each of them refers to the
++// new order of ways_file, the order of the way nodes themselves is unchanged.
++void OrderWaysSpatially(const std::string& ways_file, const std::string& way_nodes_file) {
++  SCOPED_TIMER();
++  const size_t way_count = std::filesystem::file_size(ways_file) / sizeof(OSMWay);
++  const size_t way_node_count = std::filesystem::file_size(way_nodes_file) / sizeof(OSMWayNode);
++  if (way_count == 0 || way_node_count == 0) {
++    return;
++  }
++  LOG_INFO("Ordering " + std::to_string(way_count) + " ways spatially...");
++
++  // where each way is new, taken from its first node (or any node if that one is missing)
++  constexpr uint32_t kUnset = std::numeric_limits<uint32_t>::max();
++  std::vector<uint32_t> new_index(way_count, kUnset);
++  {
++    mem_map<OSMWayNode> way_nodes;
++    way_nodes.map(way_nodes_file, way_node_count, POSIX_MADV_SEQUENTIAL, true);
++    const auto& tiling = TileHierarchy::levels().back().tiles;
++    // 20 bits for the tile (1440 x 720 of them), the first 12 bits of the position in it
++    static_assert(kHilbertBits == 16);
++    for (size_t i = 0; i < way_node_count; ++i) {
++      const auto& way_node = way_nodes.get()[i];
++      auto& key = new_index[way_node.way_index];
++      if (way_node.way_shape_node_index != 0 && key != kUnset) {
++        continue;
++      }
++      const auto ll = way_node.node.latlng();
++      const auto tile_id = ll.IsValid() ? tiling.TileId(ll) : -1;
++      if (tile_id >= 0) {
++        key = (static_cast<uint32_t>(tile_id) << 12) | (TileHilbertIndex(ll, tiling, tile_id) >> 20);
++      }
++    }
++  }
++  {
++    // the old index breaks ties, so the order is reproducible
++    std::vector<uint64_t> order(way_count);
++    for (size_t i = 0; i < way_count; ++i) {
++      order[i] = (static_cast<uint64_t>(new_index[i]) << 32) | i;
++    }
++    std::sort(order.begin(), order.end());
++    for (size_t i = 0; i < way_count; ++i) {
++      new_index[order[i] & 0xffffffff] = static_cast<uint32_t>(i);
++    }
++  }
++
++  // Move the ways: distribute them to files that each cover a range of the new order and fit
++  // into memory, then put those in order one by one. The input is freed on the way.
++  constexpr size_t kWaysPerPart = 256 * 1024 * 1024 / sizeof(OSMWay);
++  const size_t part_count = 1 + (way_count - 1) / kWaysPerPart;
++  const auto part_name = [&ways_file](size_t part) {
++    return ways_file + ".part" + std::to_string(part);
++  };
++  {
++    std::vector<std::ofstream> parts;
++    std::vector<std::vector<std::pair<uint32_t, OSMWay>>> buffers(part_count);
++    for (size_t part = 0; part < part_count; ++part) {
++      parts.emplace_back(part_name(part), std::ios::binary | std::ios::trunc);
++    }
++    const auto write_buffer = [&](size_t part) {
++      parts[part].write(reinterpret_cast<const char*>(buffers[part].data()),
++                        buffers[part].size() * sizeof(buffers[part][0]));
++      buffers[part].clear();
++    };
++    mem_map<OSMWay> ways;
++    ways.map(ways_file, way_count, POSIX_MADV_SEQUENTIAL, true);
++    file_range_releaser releaser(ways_file);
++    size_t released = 0;
++    for (size_t i = 0; i < way_count; ++i) {
++      const size_t part = new_index[i] / kWaysPerPart;
++      buffers[part].emplace_back(new_index[i], ways.get()[i]);
++      if (buffers[part].size() * sizeof(buffers[part][0]) >= 1024 * 1024) {
++        write_buffer(part);
++      }
++      if ((i + 1 - released) * sizeof(OSMWay) >= 64 * 1024 * 1024) {
++        releaser.release(released * sizeof(OSMWay), (i + 1) * sizeof(OSMWay));
++        released = i + 1;
++      }
++    }
++    for (size_t part = 0; part < part_count; ++part) {
++      write_buffer(part);
++      parts[part].close();
++      if (!parts[part]) {
++        throw std::runtime_error("Could not write " + part_name(part));
++      }
++    }
++  }
++  std::ofstream ordered(ways_file, std::ios::binary | std::ios::trunc);
++  for (size_t part = 0; part < part_count; ++part) {
++    const size_t begin = part * kWaysPerPart;
++    const size_t count = std::min(way_count - begin, kWaysPerPart);
++    std::vector<OSMWay> ways(count, OSMWay{0});
++    {
++      mem_map<std::pair<uint32_t, OSMWay>> unordered;
++      unordered.map(part_name(part), count, POSIX_MADV_SEQUENTIAL, true);
++      for (size_t i = 0; i < count; ++i) {
++        ways[unordered.get()[i].first - begin] = unordered.get()[i].second;
++      }
++    }
++    std::filesystem::remove(part_name(part));
++    ordered.write(reinterpret_cast<const char*>(ways.data()), count * sizeof(OSMWay));
++  }
++  ordered.close();
++  if (!ordered) {
++    throw std::runtime_error("Could not write " + ways_file);
++  }
++
++  // Point the way nodes to them
++  mem_map<OSMWayNode> way_nodes;
++  way_nodes.map(way_nodes_file, way_node_count, POSIX_MADV_SEQUENTIAL);
++  for (size_t i = 0; i < way_node_count; ++i) {
++    auto& way_index = way_nodes.get()[i].way_index;
++    way_index = new_index[way_index];
++  }
++  LOG_INFO("Finished");
++}
++
+ OSMData PBFGraphParser::ParseWays(const boost::property_tree::ptree& pt,
+                                   const std::vector<std::string>& input_files,
+                                   const std::string& ways_file,
+@@ -5437,6 +5558,7 @@ void PBFGraphParser::ParseAreaWays(const boost::property_tree::ptree& pt,
+ 
+ void PBFGraphParser::ParseNodes(const boost::property_tree::ptree& pt,
+                                 const std::vector<std::string>& input_files,
++                                const std::string& ways_file,
+                                 const std::string& way_nodes_file,
+                                 const std::string& bss_nodes_file,
+                                 const std::string& linguistic_node_file,
+@@ -5525,6 +5647,9 @@ void PBFGraphParser::ParseNodes(const boost::property_tree::ptree& pt,
+   LOG_INFO("Finished with " + std::to_string(osmdata.osm_node_count) +
+            " nodes contained in routable ways");
+ 
++  // number the ways in the order of the tiles before the way nodes are sorted by them
++  OrderWaysSpatially(ways_file, way_nodes_file);
++
+   // we need to sort the refs so that we easily iterate over them for building edges
+   // so we line them first by way index then by shape index of the node
+   LOG_INFO("Sorting osm way node references by way index and node shape index...");
+diff --git a/src/mjolnir/restrictionbuilder.cc b/src/mjolnir/restrictionbuilder.cc
+index 292590b..13323e7 100644
+--- a/src/mjolnir/restrictionbuilder.cc
++++ b/src/mjolnir/restrictionbuilder.cc
+@@ -738,14 +738,14 @@ void RestrictionBuilder::Build(const boost::property_tree::ptree& pt,
+   boost::property_tree::ptree hierarchy_properties = pt.get_child("mjolnir");
+   GraphReader reader(hierarchy_properties);
+   for (auto tl = TileHierarchy::levels().rbegin(); tl != TileHierarchy::levels().rend(); ++tl) {
+-    // Create a randomized queue of tiles to work from
++    // Create a queue of tiles to work from
+     std::deque<GraphId> tempqueue;
+     auto level_tiles = reader.GetTileSet(tl->level);
+     for (const auto& tile_id : level_tiles) {
+       tempqueue.emplace_back(tile_id);
+     }
+-    std::random_device rd;
+-    std::shuffle(tempqueue.begin(), tempqueue.end(), std::mt19937(rd()));
++    // Work through them in the order of the map, so that a tile's neighbors are still in the page cache
++    std::sort(tempqueue.begin(), tempqueue.end());
+     std::queue<GraphId> tilequeue(tempqueue);
+ 
+     // An atomic object we can use to do the synchronization
+diff --git a/src/mjolnir/util.cc b/src/mjolnir/util.cc
+index e4878ce..a30c24b 100644
+--- a/src/mjolnir/util.cc
++++ b/src/mjolnir/util.cc
+@@ -24,6 +24,7 @@
+ #include <boost/property_tree/ptree.hpp>
+ #include <cpp-statsd-client/StatsdClient.hpp>
+ 
++#include <cstdlib>
+ #include <filesystem>
+ #include <format>
+ 
+@@ -762,13 +763,21 @@ bool build_tile_set(const boost::property_tree::ptree& original_config,
+   if (start_stage <= BuildStage::kParseNodes && BuildStage::kParseNodes <= end_stage) {
+     // Read the OSM protocol buffer file. Callbacks for nodes
+     // are defined within the PBFParser class
+-    PBFGraphParser::ParseNodes(config.get_child("mjolnir"), input_files, way_nodes_bin, bss_nodes_bin,
+-                               linguistic_node_bin, osm_data);
++    PBFGraphParser::ParseNodes(config.get_child("mjolnir"), input_files, ways_bin, way_nodes_bin,
++                               bss_nodes_bin, linguistic_node_bin, osm_data);
+ 
+     // Write the OSMData to files if the end stage is less than enhancing
+     if (end_stage <= BuildStage::kEnhance) {
+       osm_data.write_to_temp_files(tile_dir);
+     }
++    // VALHALLA_RELEASE_INPUT=1: nothing reads the OSM files after this. Give their disk space back
++    // (also that of other hard links to them) on a disposable machine with a small disk.
++    if (const char* release = std::getenv("VALHALLA_RELEASE_INPUT"); release && release[0] == '1') {
++      for (const auto& file : input_files) {
++        LOG_INFO("Emptying " + file);
++        std::filesystem::resize_file(file, 0);
++      }
++    }
+     log_stage(BuildStage::kParseNodes);
+   }
+ 
+@@ -820,6 +829,10 @@ bool build_tile_set(const boost::property_tree::ptree& original_config,
+     GraphBuilder::Build(config, osm_data, ways_bin, way_nodes_bin, nodes_bin, edges_bin,
+                         edge_shapes_bin, edge_node_ids_bin, cr_from_bin, cr_to_bin,
+                         linguistic_node_bin, tiles);
++    // Only the build stage reads these (way_nodes_bin is gone already)
++    for (const auto& file : {ways_bin, edge_shapes_bin, edge_node_ids_bin, nodes_bin, edges_bin}) {
++      remove_temp_file(file);
++    }
+     log_stage(BuildStage::kBuild);
+   }
+ 
+@@ -862,6 +875,8 @@ bool build_tile_set(const boost::property_tree::ptree& original_config,
+   if (build_hierarchy) {
+     if (start_stage <= BuildStage::kHierarchy && BuildStage::kHierarchy <= end_stage) {
+       HierarchyBuilder::Build(config, new_to_old_bin, old_to_new_bin);
++      remove_temp_file(new_to_old_bin);
++      remove_temp_file(old_to_new_bin);
+       log_stage(BuildStage::kHierarchy);
+     }
+ 
+diff --git a/valhalla/midgard/sequence.h b/valhalla/midgard/sequence.h
+index 972d4c2..53b6929 100644
+--- a/valhalla/midgard/sequence.h
++++ b/valhalla/midgard/sequence.h
+@@ -253,6 +253,42 @@ protected:
+   std::string file_name;
+ };
+ 
++// Gives the disk space (and the page cache) of a file's parts back while the file is still
++// mapped. Reading a released part returns zeros, so only parts that are not needed anymore.
++class file_range_releaser {
++public:
++  explicit file_range_releaser([[maybe_unused]] const std::string& file_name) {
++#ifdef __linux__
++    fd_ = open(file_name.c_str(), O_RDWR | O_CLOEXEC);
++#endif
++  }
++  ~file_range_releaser() {
++#ifdef __linux__
++    if (fd_ != -1) {
++      close(fd_);
++    }
++#endif
++  }
++  file_range_releaser(const file_range_releaser&) = delete;
++  file_range_releaser& operator=(const file_range_releaser&) = delete;
++
++  // Releases the whole pages within [begin, end). Does nothing where it is not supported.
++  void release([[maybe_unused]] size_t begin, [[maybe_unused]] size_t end) const {
++#ifdef __linux__
++    begin = (begin + kPage - 1) / kPage * kPage;
++    end = end / kPage * kPage;
++    if (fd_ != -1 && begin < end) {
++      [[maybe_unused]] auto rc =
++          fallocate(fd_, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, begin, end - begin);
++    }
++#endif
++  }
++
++private:
++  static constexpr size_t kPage = 4096;
++  int fd_ = -1;
++};
++
+ template <class T> class sequence {
+ public:
+   // static_assert(std::is_pod<T>::value, "sequence requires POD types for now");
+@@ -351,6 +387,14 @@ public:
+         threads.emplace_back([this, &predicate, buffer_size, &next_chunk, chunk_count]() {
+           for (size_t chunk = next_chunk++; chunk < chunk_count; chunk = next_chunk++) {
+             const size_t begin = chunk * buffer_size;
++#ifdef __linux__
++            // read the chunk in one go instead of a page fault at a time from both of its ends
++            const auto first = reinterpret_cast<uintptr_t>(static_cast<T*>(memmap) + begin);
++            const auto last = reinterpret_cast<uintptr_t>(
++                static_cast<T*>(memmap) + std::min(memmap.size(), begin + buffer_size));
++            madvise(reinterpret_cast<void*>(first & ~uintptr_t(4095)), last - (first & ~uintptr_t(4095)),
++                    MADV_WILLNEED);
++#endif
+             std::sort(static_cast<T*>(memmap) + begin,
+                       static_cast<T*>(memmap) + std::min(memmap.size(), begin + buffer_size),
+                       predicate);
+@@ -412,6 +456,21 @@ public:
+       mem_map<T> output;
+       output.create(tmp_path.string(), memmap.size());
+ 
++      // Each chunk is read front to back, but many of them at once: that defeats the kernel's
++      // readahead. So ask for the next step of a chunk explicitly, and free the file's last one
++      // (nothing reads it again), else the disk would have to hold the whole file twice.
++      const size_t step = std::max<size_t>(1, 1024 * 1024 / sizeof(T));
++      const file_range_releaser releaser(file_name);
++      const auto will_need = [data](size_t begin, size_t end) {
++#ifdef __linux__
++        const auto address = reinterpret_cast<uintptr_t>(data + begin) & ~uintptr_t(4095);
++        if (begin < end) {
++          madvise(reinterpret_cast<void*>(address), reinterpret_cast<uintptr_t>(data + end) - address,
++                  MADV_WILLNEED);
++        }
++#endif
++      };
++
+       // partitions are disjoint by value so each merges and writes its range without locking
+       auto merge_partition = [&](size_t k) {
+         std::vector<size_t> cursors(chunk_count);
+@@ -422,6 +481,7 @@ public:
+         for (size_t chunk = 0; chunk < chunk_count; ++chunk) {
+           cursors[chunk] = boundaries[chunk][k];
+           if (cursors[chunk] < boundaries[chunk][k + 1]) {
++            will_need(cursors[chunk], std::min(cursors[chunk] + 2 * step, boundaries[chunk][k + 1]));
+             heap.push_back(chunk);
+           }
+         }
+@@ -432,7 +492,15 @@ public:
+           std::pop_heap(heap.begin(), heap.end(), cmp);
+           const size_t chunk = heap.back();
+           *out++ = data[cursors[chunk]];
+-          if (++cursors[chunk] < boundaries[chunk][k + 1]) {
++          const size_t begin = boundaries[chunk][k], end = boundaries[chunk][k + 1];
++          const size_t done = ++cursors[chunk] - begin;
++          if (done % step == 0 || cursors[chunk] == end) {
++            // (the last element released is one that was copied out above)
++            releaser.release((begin + (done - 1) / step * step) * sizeof(T),
++                             cursors[chunk] * sizeof(T));
++            will_need(std::min(cursors[chunk] + step, end), std::min(cursors[chunk] + 2 * step, end));
++          }
++          if (cursors[chunk] < end) {
+             std::push_heap(heap.begin(), heap.end(), cmp);
+           } else {
+             heap.pop_back();
+diff --git a/valhalla/mjolnir/node_expander.h b/valhalla/mjolnir/node_expander.h
+index 3708286..f3eea4d 100644
+--- a/valhalla/mjolnir/node_expander.h
++++ b/valhalla/mjolnir/node_expander.h
+@@ -7,7 +7,9 @@
+ #include <valhalla/mjolnir/osmnode.h>
+ #include <valhalla/mjolnir/osmway.h>
+ 
++#include <limits>
+ #include <map>
++#include <stdexcept>
+ 
+ namespace valhalla {
+ namespace mjolnir {
+@@ -71,6 +73,10 @@ struct Edge {
+   uint16_t fwd_access{};
+   uint16_t rev_access{};
+ 
++  // OSM id of the way. Way nodes are stored in spatial order (PBFGraphParser::ParseNodes),
++  // so llindex_ no longer follows the way ids; ordering edges needs them (operator<).
++  uint32_t wayid_{};
++
+   /**
+    * For now you cant be valid if you dont have any shape
+    * @return true if the edge has at least 1 shape point
+@@ -98,6 +104,10 @@ struct Edge {
+                      way.moped_backward() || way.motorcycle_backward() || way.hov_backward() ||
+                      way.taxi_backward();
+     Edge e{wayindex, llindex};
++    if (way.way_id() > std::numeric_limits<uint32_t>::max()) {
++      throw std::runtime_error("OSM way id does not fit into 32 bits");
++    }
++    e.wayid_ = static_cast<uint32_t>(way.way_id());
+     e.attributes.llcount = 1;
+     e.attributes.importance = static_cast<uint64_t>(way.road_class());
+     e.attributes.link = way.link();
+@@ -191,7 +201,9 @@ struct Edge {
+       if (attributes.importance == other.attributes.importance) {
+         // Equal importance - check presence of names
+         if (attributes.has_names == other.attributes.has_names) {
+-          return llindex_ < other.llindex_;
++          // The order of the ways in the (sorted) input, then the position within the way:
++          // the same as comparing llindex_ of way nodes stored in input order
++          return wayid_ == other.wayid_ ? llindex_ < other.llindex_ : wayid_ < other.wayid_;
+         } else {
+           return attributes.has_names > other.attributes.has_names;
+         }
+diff --git a/valhalla/mjolnir/pbfgraphparser.h b/valhalla/mjolnir/pbfgraphparser.h
+index 8ed9231..18518ba 100644
+--- a/valhalla/mjolnir/pbfgraphparser.h
++++ b/valhalla/mjolnir/pbfgraphparser.h
+@@ -77,6 +77,7 @@ public:
+    */
+   static void ParseNodes(const boost::property_tree::ptree& pt,
+                          const std::vector<std::string>& input_files,
++                         const std::string& ways_file,
+                          const std::string& way_nodes_file,
+                          const std::string& bss_nodes_file,
+                          const std::string& linguistic_node_file,

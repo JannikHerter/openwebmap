@@ -1,0 +1,1561 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [22.162192, 60.48002],
+            [22.162695, 60.480454],
+            [22.163597, 60.481206],
+            [22.164193, 60.48172],
+            [22.164702, 60.482164],
+            [22.166076, 60.483316],
+            [22.167211, 60.484263],
+            [22.167304, 60.484344],
+            [22.168083, 60.484962],
+            [22.168749, 60.485494],
+            [22.169101, 60.485758],
+            [22.169203, 60.485833],
+            [22.169316, 60.485921]
+          ],
+          [
+            [22.162034, 60.480138],
+            [22.163049, 60.480984],
+            [22.163562, 60.481406],
+            [22.163824, 60.481645],
+            [22.164955, 60.482608],
+            [22.165594, 60.483151],
+            [22.16636, 60.483786],
+            [22.16679, 60.484156],
+            [22.167403, 60.484677],
+            [22.167814, 60.485017],
+            [22.168574, 60.485642],
+            [22.168921, 60.485922],
+            [22.169125, 60.486061]
+          ]
+        ]
+      },
+      "properties": {
+        "situationId": "GUID50466953",
+        "situationType": "ROAD_WORK",
+        "trafficAnnouncementType": null,
+        "version": 58,
+        "releaseTime": "2026-07-07T07:19:06.377Z",
+        "versionTime": "2026-12-21T13:37:52.159Z",
+        "announcements": [
+          {
+            "title": "Tie 40, eli Turun kehätie, Raisio. Tietyö. ",
+            "location": {
+              "countryCode": 6,
+              "locationTableNumber": 17,
+              "locationTableVersion": "1.11.45",
+              "description": "Tie 40, eli Turun kehätie, Raisio.\nTarkempi paikka: Paikasta Raisionkaari 600 m, vaikutusalue 800 m, suuntaan Raisiontie."
+            },
+            "locationDetails": {
+              "roadAddressLocation": {
+                "primaryPoint": {
+                  "municipality": "Raisio",
+                  "province": "Varsinais-Suomi",
+                  "country": "Suomi",
+                  "roadAddress": {
+                    "road": 40,
+                    "roadSection": 2,
+                    "distance": 3493
+                  },
+                  "roadName": "Turun kehätie",
+                  "alertCLocation": {
+                    "locationCode": 2667,
+                    "name": "Raisionkaari",
+                    "distance": 586
+                  }
+                },
+                "secondaryPoint": {
+                  "municipality": "Raisio",
+                  "province": "Varsinais-Suomi",
+                  "country": "Suomi",
+                  "roadAddress": {
+                    "road": 40,
+                    "roadSection": 2,
+                    "distance": 4253
+                  },
+                  "roadName": "Turun kehätie",
+                  "alertCLocation": {
+                    "locationCode": 2668,
+                    "name": "Raisiontie",
+                    "distance": 30
+                  }
+                },
+                "direction": "BOTH"
+              }
+            },
+            "locationOpenLr": {
+              "binary": "Cw/CTysB5QoiEwSxA0oKdRk9",
+              "secondaryBinary": "Cw/EfisDcwo1FPs9/LEKYj4Z"
+            },
+            "features": [
+              {
+                "name": "Tie on suljettu liikenteeltä"
+              },
+              {
+                "name": "Tapahtumapaikalla on käytössä kiertotie"
+              },
+              {
+                "name": "Kiertotien kuvaus",
+                "description": "Naantalista Helsingin suuntaan: E18-Raisionkaari- 192, kustavintie-E8 Raumantie-E18\nHelsingistä Naantalin suuntaan: E18-E8 Raumantie-E63 Suikkilantie-185 Naantalintie"
+              },
+              {
+                "name": "Nopeusrajoitus",
+                "quantity": 50.0,
+                "unit": "km/h"
+              },
+              {
+                "name": "Liikenne pysäytetään ajoittain"
+              },
+              {
+                "name": "Tie on suljettu liikenteeltä"
+              },
+              {
+                "name": "Tapahtumapaikalla on käytössä kiertotie"
+              },
+              {
+                "name": "Kiertotien kuvaus",
+                "description": "Naantalista Helsingin suuntaan: E18-Raisionkaari- 192, kustavintie-E8 Raumantie-E18\nHelsingistä Naantalin suuntaan: E18-E8 Raumantie-E63 Suikkilantie-185 Naantalintie"
+              },
+              {
+                "name": "Nopeusrajoitus",
+                "quantity": 30.0,
+                "unit": "km/h"
+              },
+              {
+                "name": "Ajokaista suljettu liikenteeltä"
+              },
+              {
+                "name": "Nopeusrajoitus",
+                "quantity": 30.0,
+                "unit": "km/h"
+              },
+              {
+                "name": "Ajokaista suljettu liikenteeltä"
+              },
+              {
+                "name": "Tie on suljettu liikenteeltä"
+              },
+              {
+                "name": "Tapahtumapaikalla on käytössä kiertotie"
+              },
+              {
+                "name": "Nopeusrajoitus",
+                "quantity": 50.0,
+                "unit": "km/h"
+              },
+              {
+                "name": "Liikenne ohjataan kaksisuuntaisena toiselle ajoradalle"
+              },
+              {
+                "name": "Ajokaista suljettu liikenteeltä"
+              },
+              {
+                "name": "Ajokaista suljettu liikenteeltä"
+              }
+            ],
+            "roadWorkPhases": [
+              {
+                "id": "GUID50469727",
+                "location": {
+                  "countryCode": 6,
+                  "locationTableNumber": 17,
+                  "locationTableVersion": "1.11.45",
+                  "description": "Tie 40, eli Turun kehätie, Raisio.\nTarkempi paikka: Paikasta Raisionkaari 600 m, vaikutusalue 800 m, suuntaan Raisiontie."
+                },
+                "locationDetails": {
+                  "roadAddressLocation": {
+                    "primaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 3493
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2667,
+                        "name": "Raisionkaari",
+                        "distance": 586
+                      }
+                    },
+                    "secondaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 4253
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2668,
+                        "name": "Raisiontie",
+                        "distance": 30
+                      }
+                    },
+                    "direction": "BOTH"
+                  }
+                },
+                "locationOpenLr": {
+                  "binary": "Cw/CTysB5QoiEwSxA0oKdRk9",
+                  "secondaryBinary": "Cw/EfisDcwo1FPs9/LEKYj4Z"
+                },
+                "workingHours": [
+                  {
+                    "weekday": "TUESDAY",
+                    "startTime": "22:00:00",
+                    "endTime": "06:00:00"
+                  },
+                  {
+                    "weekday": "WEDNESDAY",
+                    "startTime": "22:00:00",
+                    "endTime": "06:00:00"
+                  }
+                ],
+                "timeAndDuration": {
+                  "startTime": "2026-07-11T21:00:00Z",
+                  "endTime": "2026-12-30T21:59:59.999Z"
+                },
+                "workTypes": [
+                  {
+                    "type": "ROAD_CONSTRUCTION",
+                    "description": "Tienrakennus"
+                  },
+                  {
+                    "type": "OTHER",
+                    "description": "Liikenteen siirto kiertotielle"
+                  }
+                ],
+                "restrictions": [
+                  {
+                    "type": "ROAD_CLOSED",
+                    "restriction": {
+                      "name": "Tie on suljettu liikenteeltä"
+                    }
+                  },
+                  {
+                    "type": "NARROW_OR_CLOSED_PEDESTRIAN_AND_BICYLE_PATH",
+                    "restriction": {
+                      "name": "Kevyen liikenteen väylä suljettu/kavennettu"
+                    }
+                  },
+                  {
+                    "type": "DETOUR",
+                    "restriction": {
+                      "name": "Kiertotie käytössä"
+                    }
+                  },
+                  {
+                    "type": "DETOUR_USING_ROADWAYS",
+                    "restriction": {
+                      "name": "Katuverkkoa käyttävä kiertotie",
+                      "description": "Naantalista Helsingin suuntaan: E18-Raisionkaari- 192, kustavintie-E8 Raumantie-E18\nHelsingistä Naantalin suuntaan: E18-E8 Raumantie-E63 Suikkilantie-185 Naantalintie"
+                    }
+                  },
+                  {
+                    "type": "SLOW_MOVING_MAINTENANCE_VEHICLE",
+                    "restriction": {
+                      "name": "Työkoneita liikenteen seassa"
+                    }
+                  }
+                ],
+                "restrictionsLiftable": false,
+                "severity": "HIGHEST",
+                "slowTrafficTimes": [],
+                "queuingTrafficTimes": []
+              },
+              {
+                "id": "GUID50472352",
+                "location": {
+                  "countryCode": 6,
+                  "locationTableNumber": 17,
+                  "locationTableVersion": "1.11.45",
+                  "description": "Tie 40, eli Turun kehätie, Raisio.\nTarkempi paikka: Paikasta Raisionkaari 600 m, vaikutusalue 800 m, suuntaan Raisiontie."
+                },
+                "locationDetails": {
+                  "roadAddressLocation": {
+                    "primaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 3493
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2667,
+                        "name": "Raisionkaari",
+                        "distance": 586
+                      }
+                    },
+                    "secondaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 4253
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2668,
+                        "name": "Raisiontie",
+                        "distance": 30
+                      }
+                    },
+                    "direction": "BOTH"
+                  }
+                },
+                "locationOpenLr": {
+                  "binary": "Cw/CTysB5QoiEwSxA0oKdRk9",
+                  "secondaryBinary": "Cw/EfisDcwo1FPs9/LEKYj4Z"
+                },
+                "workingHours": [
+                  {
+                    "weekday": "FRIDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "20:00:00"
+                  },
+                  {
+                    "weekday": "THURSDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "20:00:00"
+                  },
+                  {
+                    "weekday": "TUESDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "20:00:00"
+                  },
+                  {
+                    "weekday": "SATURDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "20:00:00"
+                  },
+                  {
+                    "weekday": "WEDNESDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "20:00:00"
+                  },
+                  {
+                    "weekday": "MONDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "20:00:00"
+                  }
+                ],
+                "timeAndDuration": {
+                  "startTime": "2026-07-12T21:00:00Z",
+                  "endTime": "2026-09-30T20:59:59.999Z"
+                },
+                "workTypes": [
+                  {
+                    "type": "RESURFACING",
+                    "description": "Päällystys- tai paikkaustyö"
+                  },
+                  {
+                    "type": "LIGHTING",
+                    "description": "Valaistustyö"
+                  },
+                  {
+                    "type": "ROAD_CONSTRUCTION",
+                    "description": "Tienrakennus"
+                  },
+                  {
+                    "type": "PEDESTRIAN_AND_BICYCLE_PATH",
+                    "description": "Kevyen liikenteen väylän rakennus"
+                  },
+                  {
+                    "type": "CRASH_BARRIER",
+                    "description": "Kaidetyö"
+                  },
+                  {
+                    "type": "OTHER",
+                    "description": ""
+                  }
+                ],
+                "restrictions": [
+                  {
+                    "type": "INTERMITTENT_SHORT_TERM_STOPS",
+                    "restriction": {
+                      "name": "Liikenne on pysäytetty ajoittain"
+                    }
+                  },
+                  {
+                    "type": "INTERMITTENT_STOPS_AND_CLOSURE_EFFECTIVE",
+                    "restriction": {
+                      "name": "Pysäytykset ja sulut voimassa",
+                      "timeAndDuration": {
+                        "startTime": "2026-09-28T06:00:00Z",
+                        "endTime": "2026-10-31T12:00:00Z"
+                      }
+                    }
+                  },
+                  {
+                    "type": "SLOW_MOVING_MAINTENANCE_VEHICLE",
+                    "restriction": {
+                      "name": "Työkoneita liikenteen seassa"
+                    }
+                  },
+                  {
+                    "type": "SPEED_LIMIT",
+                    "restriction": {
+                      "name": "Nopeusrajoitus",
+                      "quantity": 50.0,
+                      "unit": "km/h"
+                    }
+                  },
+                  {
+                    "type": "SPEED_LIMIT_LENGTH",
+                    "restriction": {
+                      "name": "Matka, jolla nopeusrajoitus voimassa",
+                      "quantity": 900.0,
+                      "unit": "m"
+                    }
+                  }
+                ],
+                "restrictionsLiftable": false,
+                "severity": "HIGHEST",
+                "slowTrafficTimes": [],
+                "queuingTrafficTimes": []
+              },
+              {
+                "id": "GUID50477931",
+                "location": {
+                  "countryCode": 6,
+                  "locationTableNumber": 17,
+                  "locationTableVersion": "1.11.45",
+                  "description": "Tie 40, eli Turun kehätie, Raisio.\nTarkempi paikka: Paikasta Raisio 200 m, vaikutusalue 1,1 km, suuntaan Raisionkaari."
+                },
+                "locationDetails": {
+                  "roadAddressLocation": {
+                    "primaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 4518
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2669,
+                        "name": "Raisio",
+                        "distance": 192
+                      }
+                    },
+                    "secondaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 3392
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2667,
+                        "name": "Raisionkaari",
+                        "distance": 485
+                      }
+                    },
+                    "direction": "BOTH"
+                  }
+                },
+                "locationOpenLr": {
+                  "binary": "Cw/EfisDcwo1FPs9/LEKYgMD",
+                  "secondaryBinary": "Cw/CTysB5QoiEwSxA0oKdQIC"
+                },
+                "workingHours": [
+                  {
+                    "weekday": "WEDNESDAY",
+                    "startTime": "22:00:00",
+                    "endTime": "06:00:00"
+                  },
+                  {
+                    "weekday": "TUESDAY",
+                    "startTime": "22:00:00",
+                    "endTime": "06:00:00"
+                  }
+                ],
+                "timeAndDuration": {
+                  "startTime": "2026-07-12T21:00:00Z",
+                  "endTime": "2026-12-23T21:59:59.999Z"
+                },
+                "workTypes": [
+                  {
+                    "type": "ROAD_CONSTRUCTION",
+                    "description": "Tienrakennus"
+                  },
+                  {
+                    "type": "OTHER",
+                    "description": "Liikenteen siirto kiertotielle"
+                  }
+                ],
+                "restrictions": [
+                  {
+                    "type": "ROAD_CLOSED",
+                    "restriction": {
+                      "name": "Tie on suljettu liikenteeltä"
+                    }
+                  },
+                  {
+                    "type": "NARROW_OR_CLOSED_PEDESTRIAN_AND_BICYLE_PATH",
+                    "restriction": {
+                      "name": "Kevyen liikenteen väylä suljettu/kavennettu"
+                    }
+                  },
+                  {
+                    "type": "DETOUR",
+                    "restriction": {
+                      "name": "Kiertotie käytössä"
+                    }
+                  },
+                  {
+                    "type": "DETOUR_USING_ROADWAYS",
+                    "restriction": {
+                      "name": "Katuverkkoa käyttävä kiertotie",
+                      "description": "Naantalista Helsingin suuntaan: E18-Raisionkaari- 192, kustavintie-E8 Raumantie-E18\nHelsingistä Naantalin suuntaan: E18-E8 Raumantie-E63 Suikkilantie-185 Naantalintie"
+                    }
+                  },
+                  {
+                    "type": "SLOW_MOVING_MAINTENANCE_VEHICLE",
+                    "restriction": {
+                      "name": "Työkoneita liikenteen seassa"
+                    }
+                  }
+                ],
+                "restrictionsLiftable": false,
+                "severity": "HIGHEST",
+                "slowTrafficTimes": [],
+                "queuingTrafficTimes": []
+              },
+              {
+                "id": "GUID50475065",
+                "location": {
+                  "countryCode": 6,
+                  "locationTableNumber": 17,
+                  "locationTableVersion": "1.11.45",
+                  "description": "Tie 40, eli Turun kehätie, Raisio.\nTarkempi paikka: Paikasta Raisionkaari 700 m, vaikutusalue 200 m, suuntaan Raisiontie."
+                },
+                "locationDetails": {
+                  "roadAddressLocation": {
+                    "primaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 3569
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2667,
+                        "name": "Raisionkaari",
+                        "distance": 662
+                      }
+                    },
+                    "secondaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 3729
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2668,
+                        "name": "Raisiontie",
+                        "distance": 554
+                      }
+                    },
+                    "direction": "BOTH"
+                  }
+                },
+                "locationOpenLr": {
+                  "binary": "Cw/CTysB5QoiCwJrAggKckh4",
+                  "secondaryBinary": "Cw/DZisC2woyC/2V/fcKYnZK"
+                },
+                "workingHours": [
+                  {
+                    "weekday": "FRIDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "21:00:00"
+                  },
+                  {
+                    "weekday": "THURSDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "21:00:00"
+                  },
+                  {
+                    "weekday": "MONDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "21:00:00"
+                  },
+                  {
+                    "weekday": "TUESDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "21:00:00"
+                  },
+                  {
+                    "weekday": "WEDNESDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "21:00:00"
+                  }
+                ],
+                "timeAndDuration": {
+                  "startTime": "2026-10-12T21:00:00Z",
+                  "endTime": "2026-10-23T20:59:59.999Z"
+                },
+                "workTypes": [
+                  {
+                    "type": "ROAD_CONSTRUCTION",
+                    "description": "Tienrakennus"
+                  },
+                  {
+                    "type": "OTHER",
+                    "description": "Liikennevalojen siirto"
+                  }
+                ],
+                "restrictions": [
+                  {
+                    "type": "SINGLE_LANE_CLOSED",
+                    "restriction": {
+                      "name": "Yksi ajokaista suljettu"
+                    }
+                  },
+                  {
+                    "type": "NARROW_OR_CLOSED_PEDESTRIAN_AND_BICYLE_PATH",
+                    "restriction": {
+                      "name": "Kevyen liikenteen väylä suljettu/kavennettu"
+                    }
+                  },
+                  {
+                    "type": "SLOW_MOVING_MAINTENANCE_VEHICLE",
+                    "restriction": {
+                      "name": "Työkoneita liikenteen seassa"
+                    }
+                  },
+                  {
+                    "type": "SPEED_LIMIT",
+                    "restriction": {
+                      "name": "Nopeusrajoitus",
+                      "quantity": 30.0,
+                      "unit": "km/h"
+                    }
+                  },
+                  {
+                    "type": "SPEED_LIMIT_LENGTH",
+                    "restriction": {
+                      "name": "Matka, jolla nopeusrajoitus voimassa",
+                      "quantity": 300.0,
+                      "unit": "m"
+                    }
+                  }
+                ],
+                "restrictionsLiftable": true,
+                "severity": "HIGHEST",
+                "slowTrafficTimes": [],
+                "queuingTrafficTimes": []
+              },
+              {
+                "id": "GUID50472855",
+                "location": {
+                  "countryCode": 6,
+                  "locationTableNumber": 17,
+                  "locationTableVersion": "1.11.45",
+                  "description": "Tie 40, eli Turun kehätie, Raisio.\nTarkempi paikka: Paikasta Raisionkaari 600 m, vaikutusalue 300 m, suuntaan Raisiontie."
+                },
+                "locationDetails": {
+                  "roadAddressLocation": {
+                    "primaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 3509
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2667,
+                        "name": "Raisionkaari",
+                        "distance": 602
+                      }
+                    },
+                    "secondaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 3785
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2668,
+                        "name": "Raisiontie",
+                        "distance": 498
+                      }
+                    },
+                    "direction": "BOTH"
+                  }
+                },
+                "locationOpenLr": {
+                  "binary": "Cw/CTysB5QoiCwJrAggKcjFj",
+                  "secondaryBinary": "Cw/DZisC2woyC/2V/fcKYmAz"
+                },
+                "workingHours": [
+                  {
+                    "weekday": "THURSDAY",
+                    "startTime": "09:00:00",
+                    "endTime": "15:00:00"
+                  },
+                  {
+                    "weekday": "FRIDAY",
+                    "startTime": "09:00:00",
+                    "endTime": "15:00:00"
+                  },
+                  {
+                    "weekday": "MONDAY",
+                    "startTime": "09:00:00",
+                    "endTime": "15:00:00"
+                  },
+                  {
+                    "weekday": "TUESDAY",
+                    "startTime": "09:00:00",
+                    "endTime": "15:00:00"
+                  },
+                  {
+                    "weekday": "WEDNESDAY",
+                    "startTime": "09:00:00",
+                    "endTime": "15:00:00"
+                  }
+                ],
+                "timeAndDuration": {
+                  "startTime": "2026-09-06T21:00:00Z",
+                  "endTime": "2026-12-31T21:59:59.999Z"
+                },
+                "workTypes": [
+                  {
+                    "type": "ROAD_CONSTRUCTION",
+                    "description": "Tienrakennus"
+                  },
+                  {
+                    "type": "OTHER",
+                    "description": ""
+                  }
+                ],
+                "restrictions": [
+                  {
+                    "type": "SINGLE_LANE_CLOSED",
+                    "restriction": {
+                      "name": "Yksi ajokaista suljettu"
+                    }
+                  },
+                  {
+                    "type": "NARROW_OR_CLOSED_PEDESTRIAN_AND_BICYLE_PATH",
+                    "restriction": {
+                      "name": "Kevyen liikenteen väylä suljettu/kavennettu"
+                    }
+                  },
+                  {
+                    "type": "SLOW_MOVING_MAINTENANCE_VEHICLE",
+                    "restriction": {
+                      "name": "Työkoneita liikenteen seassa"
+                    }
+                  },
+                  {
+                    "type": "SPEED_LIMIT",
+                    "restriction": {
+                      "name": "Nopeusrajoitus",
+                      "quantity": 30.0,
+                      "unit": "km/h"
+                    }
+                  },
+                  {
+                    "type": "SPEED_LIMIT_LENGTH",
+                    "restriction": {
+                      "name": "Matka, jolla nopeusrajoitus voimassa",
+                      "quantity": 400.0,
+                      "unit": "m"
+                    }
+                  }
+                ],
+                "restrictionsLiftable": true,
+                "severity": "HIGHEST",
+                "slowTrafficTimes": [],
+                "queuingTrafficTimes": []
+              },
+              {
+                "id": "GUID50474898",
+                "location": {
+                  "countryCode": 6,
+                  "locationTableNumber": 17,
+                  "locationTableVersion": "1.11.45",
+                  "description": "Tie 40, eli Turun kehätie, Raisio.\nTarkempi paikka: Paikasta Raisionkaari 700 m, suuntaan Raisiontie. Juhaninkuja."
+                },
+                "locationDetails": {
+                  "roadAddressLocation": {
+                    "primaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 3648
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2667,
+                        "name": "Raisionkaari",
+                        "distance": 741
+                      }
+                    },
+                    "secondaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 3648
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2668,
+                        "name": "Raisiontie",
+                        "distance": 635
+                      }
+                    },
+                    "direction": "UNKNOWN"
+                  }
+                },
+                "locationOpenLr": {
+                  "binary": "Iw/CxCsCRg=="
+                },
+                "workingHours": [],
+                "comment": "Juhaninkujan risteys suljettu.",
+                "timeAndDuration": {
+                  "startTime": "2026-10-11T21:00:00Z",
+                  "endTime": "2026-10-23T20:59:59.999Z"
+                },
+                "workTypes": [
+                  {
+                    "type": "OTHER",
+                    "description": "Muuttuneet liikennejärjestelyt"
+                  }
+                ],
+                "restrictions": [],
+                "restrictionsLiftable": false,
+                "severity": "HIGH",
+                "slowTrafficTimes": [],
+                "queuingTrafficTimes": []
+              },
+              {
+                "id": "GUID50477263",
+                "location": {
+                  "countryCode": 6,
+                  "locationTableNumber": 17,
+                  "locationTableVersion": "1.11.45",
+                  "description": "Tie 40, eli Turun kehätie, Raisio.\nTarkempi paikka: Paikasta Raisiontie 100 m, vaikutusalue 200 m, suuntaan Raisionkaari."
+                },
+                "locationDetails": {
+                  "roadAddressLocation": {
+                    "primaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 4217
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2668,
+                        "name": "Raisiontie",
+                        "distance": 66
+                      }
+                    },
+                    "secondaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 4054
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2667,
+                        "name": "Raisionkaari",
+                        "distance": 1147
+                      }
+                    },
+                    "direction": "BOTH"
+                  }
+                },
+                "locationOpenLr": {
+                  "binary": "Cw/DtysDHgoyA/9R/3AKYgoT",
+                  "secondaryBinary": "Cw/DcCsC1woiAwC1AI8KcgkV"
+                },
+                "workingHours": [],
+                "comment": "Kiertotie Naantalin suuntaan: tie 8 - Suikkilantie - Naantalintie\n\nKiertotie Helsingin suuntaan: Raisionkaari - Kustavintie- tie 8",
+                "timeAndDuration": {
+                  "startTime": "2026-12-09T20:00:00Z",
+                  "endTime": "2026-12-10T04:00:00Z"
+                },
+                "workTypes": [
+                  {
+                    "type": "ROAD_CONSTRUCTION",
+                    "description": "Tienrakennus"
+                  },
+                  {
+                    "type": "OTHER",
+                    "description": "Tekniikkasillakkeen asennus"
+                  }
+                ],
+                "restrictions": [
+                  {
+                    "type": "ROAD_CLOSED",
+                    "restriction": {
+                      "name": "Tie on suljettu liikenteeltä"
+                    }
+                  },
+                  {
+                    "type": "DETOUR",
+                    "restriction": {
+                      "name": "Kiertotie käytössä"
+                    }
+                  }
+                ],
+                "restrictionsLiftable": false,
+                "severity": "HIGHEST",
+                "slowTrafficTimes": [],
+                "queuingTrafficTimes": []
+              },
+              {
+                "id": "GUID50474316",
+                "location": {
+                  "countryCode": 6,
+                  "locationTableNumber": 17,
+                  "locationTableVersion": "1.11.45",
+                  "description": "Tie 40, eli Turun kehätie, Raisio.\nTarkempi paikka: Paikasta Raisionkaari 1,1 km, vaikutusalue 300 m, suuntaan Raisiontie."
+                },
+                "locationDetails": {
+                  "roadAddressLocation": {
+                    "primaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 4015
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2667,
+                        "name": "Raisionkaari",
+                        "distance": 1108
+                      }
+                    },
+                    "secondaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 40,
+                        "roadSection": 2,
+                        "distance": 4281
+                      },
+                      "roadName": "Turun kehätie",
+                      "alertCLocation": {
+                        "locationCode": 2668,
+                        "name": "Raisiontie",
+                        "distance": 2
+                      }
+                    },
+                    "direction": "BOTH"
+                  }
+                },
+                "locationOpenLr": {
+                  "binary": "Cw/CxSsCRgoiDwO1AngKdWlI",
+                  "secondaryBinary": "Cw/EfisDcwo1D/w5/YAKYkhp"
+                },
+                "workingHours": [
+                  {
+                    "weekday": "FRIDAY",
+                    "startTime": "18:00:00",
+                    "endTime": "06:30:00"
+                  },
+                  {
+                    "weekday": "THURSDAY",
+                    "startTime": "18:00:00",
+                    "endTime": "06:30:00"
+                  }
+                ],
+                "timeAndDuration": {
+                  "startTime": "2026-09-30T21:00:00Z",
+                  "endTime": "2026-10-02T20:59:59.999Z"
+                },
+                "workTypes": [
+                  {
+                    "type": "ROAD_CONSTRUCTION",
+                    "description": "Tienrakennus"
+                  },
+                  {
+                    "type": "OTHER",
+                    "description": "Kiertotien tekniikkasillan paalutus"
+                  }
+                ],
+                "restrictions": [
+                  {
+                    "type": "CONTRA_FLOW_TRAFFIC",
+                    "restriction": {
+                      "name": "Liikenne ohjataan kaksisuuntaisena toiselle ajoradalle"
+                    }
+                  },
+                  {
+                    "type": "SINGLE_LANE_CLOSED",
+                    "restriction": {
+                      "name": "Yksi ajokaista suljettu"
+                    }
+                  },
+                  {
+                    "type": "SLOW_MOVING_MAINTENANCE_VEHICLE",
+                    "restriction": {
+                      "name": "Työkoneita liikenteen seassa"
+                    }
+                  },
+                  {
+                    "type": "SPEED_LIMIT",
+                    "restriction": {
+                      "name": "Nopeusrajoitus",
+                      "quantity": 50.0,
+                      "unit": "km/h"
+                    }
+                  },
+                  {
+                    "type": "SPEED_LIMIT_LENGTH",
+                    "restriction": {
+                      "name": "Matka, jolla nopeusrajoitus voimassa",
+                      "quantity": 900.0,
+                      "unit": "m"
+                    }
+                  }
+                ],
+                "restrictionsLiftable": true,
+                "severity": "HIGHEST",
+                "slowTrafficTimes": [],
+                "queuingTrafficTimes": []
+              },
+              {
+                "id": "GUID50473706",
+                "location": {
+                  "countryCode": 6,
+                  "locationTableNumber": 17,
+                  "locationTableVersion": "1.11.45",
+                  "description": "Tie 12150 välillä Raisio - Naantali, Raisio.\nTarkempi paikka: Paikasta Raisiontien tasoristeys 2,6 km, vaikutusalue 300 m, suuntaan Kuloisten risteysilta."
+                },
+                "locationDetails": {
+                  "roadAddressLocation": {
+                    "primaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 12150,
+                        "roadSection": 2,
+                        "distance": 164
+                      },
+                      "alertCLocation": {
+                        "locationCode": 42726,
+                        "name": "Raisiontien tasoristeys",
+                        "distance": 2576
+                      }
+                    },
+                    "secondaryPoint": {
+                      "municipality": "Raisio",
+                      "province": "Varsinais-Suomi",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 12150,
+                        "roadSection": 1,
+                        "distance": 6188
+                      },
+                      "alertCLocation": {
+                        "locationCode": 23877,
+                        "name": "Kuloisten risteysilta",
+                        "distance": 688
+                      }
+                    },
+                    "direction": "BOTH"
+                  }
+                },
+                "locationOpenLr": {
+                  "binary": "Cw/DRCsDMxJIBQIM/3wSegQc",
+                  "secondaryBinary": "Cw/EPisC+xJaBf3nAIQSaBsJ"
+                },
+                "workingHours": [
+                  {
+                    "weekday": "THURSDAY",
+                    "startTime": "07:00:00",
+                    "endTime": "20:00:00"
+                  },
+                  {
+                    "weekday": "WEDNESDAY",
+                    "startTime": "07:00:00",
+                    "endTime": "20:00:00"
+                  },
+                  {
+                    "weekday": "MONDAY",
+                    "startTime": "07:00:00",
+                    "endTime": "20:00:00"
+                  },
+                  {
+                    "weekday": "FRIDAY",
+                    "startTime": "07:00:00",
+                    "endTime": "20:00:00"
+                  },
+                  {
+                    "weekday": "TUESDAY",
+                    "startTime": "07:00:00",
+                    "endTime": "20:00:00"
+                  }
+                ],
+                "timeAndDuration": {
+                  "startTime": "2026-07-12T21:00:00Z",
+                  "endTime": "2026-12-31T21:59:59.999Z"
+                },
+                "workTypes": [
+                  {
+                    "type": "ROAD_CONSTRUCTION",
+                    "description": "Tienrakennus"
+                  },
+                  {
+                    "type": "OTHER",
+                    "description": ""
+                  }
+                ],
+                "restrictions": [
+                  {
+                    "type": "SINGLE_LANE_CLOSED",
+                    "restriction": {
+                      "name": "Yksi ajokaista suljettu"
+                    }
+                  },
+                  {
+                    "type": "NARROW_OR_CLOSED_PEDESTRIAN_AND_BICYLE_PATH",
+                    "restriction": {
+                      "name": "Kevyen liikenteen väylä suljettu/kavennettu"
+                    }
+                  },
+                  {
+                    "type": "SLOW_MOVING_MAINTENANCE_VEHICLE",
+                    "restriction": {
+                      "name": "Työkoneita liikenteen seassa"
+                    }
+                  }
+                ],
+                "restrictionsLiftable": true,
+                "severity": "HIGHEST",
+                "slowTrafficTimes": [],
+                "queuingTrafficTimes": []
+              }
+            ],
+            "timeAndDuration": {
+              "startTime": "2026-07-11T21:00:00Z",
+              "endTime": "2026-12-30T21:59:59.999Z"
+            }
+          }
+        ],
+        "dataUpdatedTime": "2026-12-21T13:38:31Z"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [21.653217, 61.533634],
+            [21.654076, 61.533571],
+            [21.654631, 61.533537],
+            [21.65524, 61.533509],
+            [21.655759, 61.533495],
+            [21.65605, 61.533485],
+            [21.656574, 61.533484],
+            [21.65684, 61.533491],
+            [21.657783, 61.533502],
+            [21.657933, 61.533505]
+          ]
+        ]
+      },
+      "properties": {
+        "situationId": "GUID50469839",
+        "situationType": "ROAD_WORK",
+        "trafficAnnouncementType": null,
+        "version": 9,
+        "releaseTime": "2026-08-30T11:40:14.355Z",
+        "versionTime": "2026-11-03T15:50:17.067Z",
+        "announcements": [
+          {
+            "title": "Tie 13003, eli Metsäkulmanraitti, Pori. Tietyö. ",
+            "location": {
+              "countryCode": 6,
+              "locationTableNumber": 17,
+              "locationTableVersion": "1.11.45",
+              "description": "Tie 13003, eli Metsäkulmanraitti, Pori.\nTarkempi paikka: Paikasta Mooskeri 2,3 km, vaikutusalue 300 m, suuntaan Kyläsaari."
+            },
+            "locationDetails": {
+              "roadAddressLocation": {
+                "primaryPoint": {
+                  "municipality": "Pori",
+                  "province": "Satakunta",
+                  "country": "Suomi",
+                  "roadAddress": {
+                    "road": 13003,
+                    "roadSection": 1,
+                    "distance": 2299
+                  },
+                  "roadName": "Metsäkulmanraitti",
+                  "alertCLocation": {
+                    "locationCode": 25412,
+                    "name": "Mooskeri",
+                    "distance": 2298
+                  }
+                },
+                "secondaryPoint": {
+                  "municipality": "Pori",
+                  "province": "Satakunta",
+                  "country": "Suomi",
+                  "roadAddress": {
+                    "road": 13003,
+                    "roadSection": 1,
+                    "distance": 2550
+                  },
+                  "roadName": "Metsäkulmanraitti",
+                  "alertCLocation": {
+                    "locationCode": 25413,
+                    "name": "Kyläsaari",
+                    "distance": 1224
+                  }
+                },
+                "direction": "BOTH"
+              }
+            },
+            "locationOpenLr": {
+              "binary": "Cw9lQSvB9BtpCgRIAAMbdExJ",
+              "secondaryBinary": "Cw9nPyvB9Rt0Cvu4//0baUlM"
+            },
+            "features": [
+              {
+                "name": "Nopeusrajoitus",
+                "quantity": 40.0,
+                "unit": "km/h"
+              },
+              {
+                "name": "Tapahtumapaikalla on käytössä kiertotie"
+              },
+              {
+                "name": "Kiertotien kuvaus",
+                "description": "Purolantie (viitta Enäjärvi)- Enäjärventie-Pihlavantie (Ajosuunta kohti Kyläsaarta)\nKeskutie- Mörtintie-Kyläsaarentie-Pihlavantie-Enäjärventie-Purolantie_Metsäkulmanraitti\n\nTeiden ja katujen yleiset nopeusrajoitukset"
+              },
+              {
+                "name": "Nopeusrajoitus",
+                "quantity": 40.0,
+                "unit": "km/h"
+              },
+              {
+                "name": "Tie on suljettu liikenteeltä"
+              },
+              {
+                "name": "Tapahtumapaikalla on käytössä kiertotie"
+              },
+              {
+                "name": "Kiertotien kuvaus",
+                "description": "Purolantie (viitta Enäjärvi)- Enäjärventie-Pihlavantie (Ajosuunta kohti Kyläsaarta)\nKeskutie- Mörtintie-Kyläsaarentie-Pihlavantie-Enäjärventie-Purolantie_Metsäkulmanraitti\n\nTeiden ja katujen yleiset nopeusrajoitukset"
+              }
+            ],
+            "roadWorkPhases": [
+              {
+                "id": "GUID50472645",
+                "location": {
+                  "countryCode": 6,
+                  "locationTableNumber": 17,
+                  "locationTableVersion": "1.11.45",
+                  "description": "Tie 13003, eli Metsäkulmanraitti, Pori.\nTarkempi paikka: Paikasta Mooskeri 2,3 km, vaikutusalue 300 m, suuntaan Kyläsaari."
+                },
+                "locationDetails": {
+                  "roadAddressLocation": {
+                    "primaryPoint": {
+                      "municipality": "Pori",
+                      "province": "Satakunta",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 13003,
+                        "roadSection": 1,
+                        "distance": 2299
+                      },
+                      "roadName": "Metsäkulmanraitti",
+                      "alertCLocation": {
+                        "locationCode": 25412,
+                        "name": "Mooskeri",
+                        "distance": 2298
+                      }
+                    },
+                    "secondaryPoint": {
+                      "municipality": "Pori",
+                      "province": "Satakunta",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 13003,
+                        "roadSection": 1,
+                        "distance": 2550
+                      },
+                      "roadName": "Metsäkulmanraitti",
+                      "alertCLocation": {
+                        "locationCode": 25413,
+                        "name": "Kyläsaari",
+                        "distance": 1224
+                      }
+                    },
+                    "direction": "BOTH"
+                  }
+                },
+                "locationOpenLr": {
+                  "binary": "Cw9lQSvB9BtpCgRIAAMbdExJ",
+                  "secondaryBinary": "Cw9nPyvB9Rt0Cvu4//0baUlM"
+                },
+                "workingHours": [
+                  {
+                    "weekday": "THURSDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "19:00:00"
+                  },
+                  {
+                    "weekday": "WEDNESDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "19:00:00"
+                  },
+                  {
+                    "weekday": "TUESDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "19:00:00"
+                  }
+                ],
+                "timeAndDuration": {
+                  "startTime": "2026-08-30T21:00:00Z",
+                  "endTime": "2026-12-31T21:59:59.999Z"
+                },
+                "workTypes": [
+                  {
+                    "type": "STRUCTURAL_IMPROVEMENT",
+                    "description": "Rakenteen parannus"
+                  },
+                  {
+                    "type": "ROAD_CONSTRUCTION",
+                    "description": "Tienrakennus"
+                  },
+                  {
+                    "type": "LIGHTING",
+                    "description": "Valaistustyö"
+                  },
+                  {
+                    "type": "OTHER",
+                    "description": ""
+                  }
+                ],
+                "restrictions": [
+                  {
+                    "type": "DETOUR",
+                    "restriction": {
+                      "name": "Kiertotie käytössä"
+                    }
+                  },
+                  {
+                    "type": "DETOUR_USING_ROADWAYS",
+                    "restriction": {
+                      "name": "Katuverkkoa käyttävä kiertotie",
+                      "description": "Purolantie (viitta Enäjärvi)- Enäjärventie-Pihlavantie (Ajosuunta kohti Kyläsaarta)\nKeskutie- Mörtintie-Kyläsaarentie-Pihlavantie-Enäjärventie-Purolantie_Metsäkulmanraitti\n\nTeiden ja katujen yleiset nopeusrajoitukset"
+                    }
+                  },
+                  {
+                    "type": "SPEED_LIMIT",
+                    "restriction": {
+                      "name": "Nopeusrajoitus",
+                      "quantity": 40.0,
+                      "unit": "km/h"
+                    }
+                  },
+                  {
+                    "type": "SPEED_LIMIT_LENGTH",
+                    "restriction": {
+                      "name": "Matka, jolla nopeusrajoitus voimassa",
+                      "quantity": 1.0,
+                      "unit": "m"
+                    }
+                  }
+                ],
+                "restrictionsLiftable": false,
+                "severity": "HIGH",
+                "slowTrafficTimes": [],
+                "queuingTrafficTimes": []
+              },
+              {
+                "id": "GUID50475508",
+                "location": {
+                  "countryCode": 6,
+                  "locationTableNumber": 17,
+                  "locationTableVersion": "1.11.45",
+                  "description": "Tie 13003, eli Metsäkulmanraitti, Pori.\nTarkempi paikka: Paikasta Mooskeri 2,1 km, vaikutusalue 200 m, suuntaan Kyläsaari."
+                },
+                "locationDetails": {
+                  "roadAddressLocation": {
+                    "primaryPoint": {
+                      "municipality": "Pori",
+                      "province": "Satakunta",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 13003,
+                        "roadSection": 1,
+                        "distance": 2100
+                      },
+                      "roadName": "Metsäkulmanraitti",
+                      "alertCLocation": {
+                        "locationCode": 25412,
+                        "name": "Mooskeri",
+                        "distance": 2099
+                      }
+                    },
+                    "secondaryPoint": {
+                      "municipality": "Pori",
+                      "province": "Satakunta",
+                      "country": "Suomi",
+                      "roadAddress": {
+                        "road": 13003,
+                        "roadSection": 1,
+                        "distance": 2299
+                      },
+                      "roadName": "Metsäkulmanraitti",
+                      "alertCLocation": {
+                        "locationCode": 25413,
+                        "name": "Kyläsaari",
+                        "distance": 1475
+                      }
+                    },
+                    "direction": "BOTH"
+                  }
+                },
+                "locationOpenLr": {
+                  "binary": "Cw9keivCJRtrCgQm/1IbeGVF",
+                  "secondaryBinary": "Cw9maSvB1Bt4CvvaAK4ba0Vl"
+                },
+                "workingHours": [
+                  {
+                    "weekday": "TUESDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "19:00:00"
+                  },
+                  {
+                    "weekday": "THURSDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "19:00:00"
+                  },
+                  {
+                    "weekday": "WEDNESDAY",
+                    "startTime": "06:00:00",
+                    "endTime": "19:00:00"
+                  }
+                ],
+                "timeAndDuration": {
+                  "startTime": "2026-08-30T21:00:00Z",
+                  "endTime": "2026-12-31T21:59:59.999Z"
+                },
+                "workTypes": [
+                  {
+                    "type": "STRUCTURAL_IMPROVEMENT",
+                    "description": "Rakenteen parannus"
+                  },
+                  {
+                    "type": "ROAD_CONSTRUCTION",
+                    "description": "Tienrakennus"
+                  },
+                  {
+                    "type": "LIGHTING",
+                    "description": "Valaistustyö"
+                  },
+                  {
+                    "type": "OTHER",
+                    "description": ""
+                  }
+                ],
+                "restrictions": [
+                  {
+                    "type": "ROAD_CLOSED",
+                    "restriction": {
+                      "name": "Tie on suljettu liikenteeltä"
+                    }
+                  },
+                  {
+                    "type": "DETOUR",
+                    "restriction": {
+                      "name": "Kiertotie käytössä"
+                    }
+                  },
+                  {
+                    "type": "DETOUR_USING_ROADWAYS",
+                    "restriction": {
+                      "name": "Katuverkkoa käyttävä kiertotie",
+                      "description": "Purolantie (viitta Enäjärvi)- Enäjärventie-Pihlavantie (Ajosuunta kohti Kyläsaarta)\nKeskutie- Mörtintie-Kyläsaarentie-Pihlavantie-Enäjärventie-Purolantie_Metsäkulmanraitti\n\nTeiden ja katujen yleiset nopeusrajoitukset"
+                    }
+                  },
+                  {
+                    "type": "SPEED_LIMIT",
+                    "restriction": {
+                      "name": "Nopeusrajoitus",
+                      "quantity": 40.0,
+                      "unit": "km/h"
+                    }
+                  }
+                ],
+                "restrictionsLiftable": false,
+                "severity": "HIGHEST",
+                "slowTrafficTimes": [],
+                "queuingTrafficTimes": []
+              }
+            ],
+            "timeAndDuration": {
+              "startTime": "2026-08-30T21:00:00Z",
+              "endTime": "2026-12-31T21:59:59.999Z"
+            }
+          }
+        ],
+        "dataUpdatedTime": "2026-11-03T15:51:11Z"
+      }
+    }
+  ]
+}

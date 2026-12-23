@@ -96,26 +96,25 @@ impl Names {
     }
 
     /// The objects the dump doesn't have, as places. (One without a town near it stays out.)
-    pub fn missing(self) -> impl Iterator<Item = Place> {
-        self.list.into_iter().filter_map(|(n, found)| {
-            let found = found.into_inner().unwrap();
-            let near = found.nearest.filter(|_| !found.in_dump)?.1;
+    pub fn missing(&self) -> impl Iterator<Item = Place> + '_ {
+        self.list.iter().filter_map(|(n, found)| {
+            let mut found = found.lock().unwrap();
+            let near = found.nearest.take().filter(|_| !found.in_dump)?.1;
             let mut parts = near.parts;
             parts[0] = None; // not the neighbour's street
             Some(Place {
-                osm: n.osm,
+                osm: n.osm.clone(),
                 key: "amenity".into(),
                 value: "place_of_worship".into(),
                 kind: "house".into(),
-                names: [("default".to_string(), n.name)].into(),
+                names: [("default".to_string(), n.name.clone())].into(),
                 parts,
                 context: near.context,
                 postcode: near.postcode,
                 country: near.country,
                 lon: n.lon,
                 lat: n.lat,
-                extra: n.wikidata.map(|q| ("wikidata".to_string(), q)).into_iter().collect(),
-                categories: vec!["osm.amenity.place_of_worship".into()],
+                extra: n.wikidata.clone().map(|q| ("wikidata".to_string(), q)).into_iter().collect(),
                 ..Default::default()
             })
         })

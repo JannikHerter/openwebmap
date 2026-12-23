@@ -2,6 +2,7 @@ package org.openwebmap.app.core.place
 
 import org.openwebmap.app.core.api.PlaceContact
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.text.streetLine
 import java.util.Locale
 
 data class Pronunciation(val locale: Locale, val name: String, val address: String?)
@@ -23,7 +24,7 @@ fun pronunciation(place: Place, contact: PlaceContact?): Pronunciation? {
     // instead of Köln), and a "near …" street is only a guess.
     val addr = place.addr
     val address = when {
-        addr?.street != null && !addr.housenumber.isNullOrBlank() -> "${addr.street} ${addr.housenumber}"
+        addr?.street != null && !addr.housenumber.isNullOrBlank() -> streetLine(place.country, addr.street, addr.housenumber)
         addressIsGuess(place) -> contact?.address?.takeIf { it.isNotBlank() }
         else -> null
     }

@@ -2,6 +2,7 @@ package org.openwebmap.app.core.place
 
 import org.openwebmap.app.core.api.PlaceContact
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.text.townLine
 import java.util.Locale
 
 /*
@@ -45,7 +46,8 @@ fun cardAddress(place: Place, contact: PlaceContact?, language: String): CardAdd
         // "Museumstraat 1" + "1071XX Amsterdam"; "Hachmannplatz 16, 20099 Hamburg" as it is. Not
         // the geocoder's postcode: it is the nearest street's (1071 CZ for the Rijksmuseum)
         val hasPostcode = POSTCODE.containsMatchIn(wikidata)
-        if (!hasPostcode && !(city != null && has(city))) parts += listOfNotNull(contact.postcode, city).joinToString(" ")
+        val full = hasPostcode || contact.postcode?.let(::has) == true || city?.let(::has) == true
+        if (!full) parts += townLine(place.country, contact.postcode, city)
         val code = place.country?.takeIf { it.length == 2 && it.all { c -> c in 'a'..'z' || c in 'A'..'Z' } }?.uppercase(Locale.ROOT)
         val country = code
             ?.let { Locale.Builder().setRegion(it).build().getDisplayCountry(Locale.forLanguageTag(language)) }

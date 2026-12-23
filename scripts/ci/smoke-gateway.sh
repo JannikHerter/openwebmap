@@ -119,6 +119,10 @@ tile_cache() { # url path, expected status and Cache-Control
 }
 tile_cache /tiles/junctions/cycling-10-104.json "200 public, max-age=86400"
 tile_cache /tiles/junctions/cycling-10-105.json "404 public, max-age=300"
+# the region the apps read at every start: a server with older tiles has none, no error
+tile_cache /tiles/region.json "204 no-cache"
+echo '{}' >"$EMPTY/tiles/region.json"
+tile_cache /tiles/region.json "200 no-cache"
 # the regions' list is a file; with a region's layouts it comes from the places service (none here)
 check /tiles/offline/regions.json
 code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/tiles/offline/regions.json?layout=belgie")"

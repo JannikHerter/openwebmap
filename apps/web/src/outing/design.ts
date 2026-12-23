@@ -15,6 +15,7 @@ import {
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
+import { loadZones } from "../lib/zone.ts";
 import type { Place } from "../search/photon.ts";
 import type { TransitTime } from "../state.tsx";
 import {
@@ -23,6 +24,7 @@ import {
   type TransitItinerary,
   type TransitQuery,
 } from "../transit/motis.ts";
+import { fromLocalInput, toLocalInput } from "../transit/time.ts";
 import { bestItinerary, endOfDay, tourDuration } from "./outing.ts";
 
 /** Where a Tour can start or end, and how long the hike from there to the goal takes. */
@@ -66,14 +68,16 @@ const CHECKED = 5;
 const LATE_START_HOUR = 10;
 const EARLY_START_HOUR = 6;
 
-/** When a Tour leaves without a time chosen: now in the morning, else 08:00 (the next day after 10:00). */
-export function hikingDay(now: number): number {
-  const d = new Date(now);
-  const h = d.getHours();
+/**
+ * When a Tour leaves without a time chosen, on the clock at home: now in the morning, else 08:00
+ * (the next day after 10:00).
+ */
+export function hikingDay(now: number, timeZone: string): number {
+  const today = toLocalInput(now, timeZone);
+  const h = Number(today.slice(11, 13));
   if (h >= EARLY_START_HOUR && h < LATE_START_HOUR) return now;
-  if (h >= LATE_START_HOUR) d.setDate(d.getDate() + 1);
-  d.setHours(8, 0, 0, 0);
-  return d.getTime();
+  const day = Date.parse(`${today.slice(0, 10)}T08:00Z`) + (h >= LATE_START_HOUR ? 86_400_000 : 0);
+  return fromLocalInput(new Date(day).toISOString(), timeZone) as number;
 }
 
 export interface StartDto {
@@ -151,7 +155,8 @@ export async function designTour(
   now = Date.now(),
 ): Promise<DesignResult> {
   const found = await deps.starts(input.goal.lngLat, input.options.hikeDifficulty, signal);
-  const time = input.time.time ?? hikingDay(now);
+  const homeZone = (await loadZones([input.home]))(input.home);
+  const time = input.time.time ?? hikingDay(now, homeZone);
   const arriveBy = input.time.arriveBy && input.time.time !== undefined;
   const hikeOptions: RouteOptions = { ...input.options, walkType: "hike", wheelchair: false };
   // DIN 33466 for the hike start → goal → end, else the flat estimate
@@ -242,7 +247,7 @@ export async function designTour(
       down = later.ok;
     }
     // home that day: the Outing plans the Return up to midnight
-    if (down.start > endOfDay(up.start)) return undefined;
+    if (down.start > endOfDay(up.start, homeZone)) return undefined;
     return { start, end, hikeS, totalS: (down.end - up.start) / 1000, leave: up.start };
   };
   // the best few; one that falls out makes room for the next

@@ -16,11 +16,16 @@ COPY apps/transit/src apps/transit/src
 COPY apps/transit/scripts apps/transit/scripts
 
 ENV NODE_ENV=production
-# fewer malloc arenas: freed response buffers go back to the OS sooner
-ENV MALLOC_ARENA_MAX=2
-# Heap cap: ~45 MB for the 62 sharing feeds, plus a few MB per Valhalla tree while a plan with
-# shared vehicles is computed (up to ~16 trees per side). V8 lets the heap grow to near the
-# cap before it collects, so the cap is most of the container's memory. Compose sets it from
+# Freed response buffers go back to the OS sooner: fewer malloc arenas, and large blocks always
+# mapped on their own (glibc otherwise raises that limit up to 32 MB as they are freed). With
+# all of Europe's sharing systems and plans non-stop: ~520 MB most of the time, not ~620.
+ENV MALLOC_ARENA_MAX=2 \
+  MALLOC_MMAP_THRESHOLD_=131072 \
+  MALLOC_TRIM_THRESHOLD_=131072
+# Heap cap, for each of the two threads (the GBFS poller has its own): the sharing systems
+# plans use and the car parks, plus a few MB per Valhalla tree while a plan with shared
+# vehicles is computed (up to ~16 trees per side). With all of Europe's systems the main
+# thread's heap reaches ~150 MB and the poller's ~50 MB. Compose sets it from
 # TRANSIT_HEAP_MB (default 256; GET /health shows heapUsed).
 ENV NODE_OPTIONS=--max-old-space-size=256
 EXPOSE 8096

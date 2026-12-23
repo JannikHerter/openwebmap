@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Terrain (hillshade, 3D terrain, contour lines) for the region: a bbox extract of
 # Mapterhorn's planet.pmtiles (terrarium-encoded 512 px WebP tiles, z0–12) into
-# data/tiles/terrain.pmtiles, served by the gateway's /tiles/* file server.
+# data/tiles/terrain.pmtiles, served by the gateway's /tiles/* file server. Its z12 gets coarser
+# height steps where nobody can tell (convert-tiles.sh, apps/tiles/src/terrain.rs): a fifth less
+# disk, a quarter less to download per z12 tile. Without a converter (no Docker, or a serve host
+# whose version has none yet) the extract stays as it is, which only costs the disk.
 #
 #   scripts/data/download-terrain.sh
 #   TERRAIN_MAXZOOM=11 scripts/data/download-terrain.sh     smaller file
@@ -10,8 +13,8 @@
 #                                 (remote-build.sh on the serve host: data/tiles/.next)
 #   EXTRACT_RESERVE_GB=5 ...      check the extract's size first, keep 5 GB free (regions.sh)
 #
-# Size for DE + NL + BE + LU (bbox in regions.sh):
-#   z10 ~135 MB · z11 ~380 MB · z12 ~1.5 GB (default)
+# Size for the region (bbox in regions.sh):
+#   z10 ~210 MB · z11 ~610 MB · z12 ~1.9 GB (default; ~2.4 GB as Mapterhorn has it)
 # z12 with 512 px tiles is ~12 m per pixel at 51° N — as sharp as hillshade/contours need
 # at street zoom (MapLibre overzooms beyond). Mapterhorn's z13–17 archives (1 m DGM, AHN)
 # would add tens of GB for little visible gain. Licences: docs/data-sources/terrain.md.
@@ -23,7 +26,12 @@ source "$ROOT/scripts/data/regions.sh"
 MAXZOOM="${TERRAIN_MAXZOOM:-12}"
 URL="${TERRAIN_URL:-https://download.mapterhorn.com/planet.pmtiles}"
 OUT="${TILES_OUT:-$DATA/tiles}/terrain.pmtiles"
+# the extract as downloaded, until it is converted: named by its settings, so that a run with
+# others doesn't take it
+RAW="${OUT%/*}/terrain-raw-$(cksum <<<"$URL $MAXZOOM $TILES_BBOX $TILES_REGION" | cut -d' ' -f1).pmtiles"
 MAX_AGE_DAYS="${MAX_AGE_DAYS:-90}"
+# all that a run which was cut short leaves: extracts, and the converter's output so far
+leftovers() { find "${OUT%/*}" -maxdepth 1 \( -name 'terrain-raw-*' -o -name 'terrain.pmtiles.tmp*' \) "$@"; }
 
 # A recent extract can still have last month's smaller region. Check the
 # PMTiles v3 header and declared tile data before reusing or publishing it.
@@ -52,19 +60,48 @@ if [[ ${1:-} == --check ]]; then check_terrain "$2"; exit; fi
 # A box cannot establish coverage of a custom outline. Always recut those.
 if [[ "${FORCE:-0}" != 1 && -z $TILES_REGION && -s "$OUT" && -n "$(find "$OUT" -mtime -"$MAX_AGE_DAYS" 2>/dev/null)" ]] &&
   check_terrain "$OUT"; then
+  leftovers -mtime +7 -delete
   echo "==> terrain.pmtiles is younger than $MAX_AGE_DAYS days (kept; FORCE=1 to refresh)"
   exit 0
 fi
 
 mkdir -p "$(dirname "$OUT")"
 "$ROOT/scripts/data/download.sh" pmtiles
-area="$(tiles_area)"
-echo "==> Terrain extract from $URL (${area#--}, z0–$MAXZOOM)"
-# ~20 min at the ~1.5 MB/s Mapterhorn's server gave us (2026-11-20). pmtiles extract can't
-# resume; on failure just run again. The old file keeps serving until the new one is done.
-extract_fits "$(dirname "$OUT")" "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM"
-"$DATA/bin/pmtiles" extract "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM" \
-  --download-threads=8
-[[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
-mv "$OUT.tmp" "$OUT"
+convert=0 copy=""
+if ((MAXZOOM >= 12)); then
+  if "$ROOT/scripts/data/convert-tiles.sh" --check; then convert=1 copy=85; else
+    echo "==> terrain: no converter here, the extract is kept as it is (about a quarter larger)"
+  fi
+fi
+if [[ -z $TILES_REGION && -n "$(find "$RAW" -mtime -7 2>/dev/null)" ]] && check_terrain "$RAW"; then
+  echo "==> Terrain extract of a run that was cut short (kept)"
+  # the disk may have filled up since (extract_fits checks before a download)
+  part="$(stat -c %s "$OUT.tmp.part" 2>/dev/null || echo 0)"
+  need=$(($(stat -c %s "$RAW") * ${copy:-0} / 100 - part + ${EXTRACT_RESERVE_GB:-0} * 1024 ** 3))
+  if ((convert && need > $(df -B1 --output=avail "${OUT%/*}" | tail -n 1))); then
+    echo "not enough disk to rewrite it (keeping ${EXTRACT_RESERVE_GB:-0} GB)" >&2
+    exit 1
+  fi
+else
+  leftovers -delete
+  area="$(tiles_area)"
+  echo "==> Terrain extract from $URL (${area#--}, z0–$MAXZOOM)"
+  # ~20 min at the ~1.5 MB/s Mapterhorn's server gave us (2026-11-20). pmtiles extract can't
+  # resume; on failure just run again. The old file keeps serving until the new one is done.
+  EXTRACT_COPY_PERCENT=$copy extract_fits "$(dirname "$OUT")" "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM"
+  "$DATA/bin/pmtiles" extract "$URL" "$OUT.tmp" "$area" --maxzoom="$MAXZOOM" \
+    --download-threads=8
+  [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
+  mv "$OUT.tmp" "$RAW"
+fi
+if ((convert)); then
+  echo "==> Terrain: coarser height steps at z12"
+  "$ROOT/scripts/data/convert-tiles.sh" terrain "$RAW" "$OUT.tmp"
+  "$DATA/bin/pmtiles" verify "$OUT.tmp"
+  [[ -n $TILES_REGION ]] || check_terrain "$OUT.tmp"
+  mv "$OUT.tmp" "$OUT"
+else
+  mv "$RAW" "$OUT"
+fi
+leftovers -delete
 echo "Done: $(du -h "$OUT" | cut -f1) $OUT"

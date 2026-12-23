@@ -27,6 +27,17 @@ class OsmLabelsTest {
     }
 
     @Test
+    fun `languages without a column in the tables have their labels elsewhere`() {
+        assertEquals("Farmacia", kindLabel("amenity=pharmacy", "es"))
+        assertEquals("Apteka", kindLabel("amenity=pharmacy", "pl"))
+        // (no raw English for a kind the tables don't have)
+        assertNull(kindLabel("shop=fishing_gear", "it"))
+        assertEquals("Panetteria", labelIn("it", mapOf("en" to "Bakery"), "kind.bakery"))
+        assertEquals("Bakery", labelIn("it", mapOf("en" to "Bakery"), "kind.no_such_kind"))
+        assertEquals("Panadería", MISSING_KINDS.first { it.id == "bakery" }.name("es"))
+    }
+
+    @Test
     fun `picks out what a place offers, most useful first`() {
         val tags = mapOf(
             "diet:vegan" to "only", "outdoor_seating" to "yes", "reservation" to "required",

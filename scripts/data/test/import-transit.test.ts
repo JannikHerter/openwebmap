@@ -1,6 +1,7 @@
-// scripts/data/import-transit.sh: which feeds must not be imported from their zip.
+// scripts/data/import-transit.sh: which feeds must not be imported from their zip, the import
+// container's memory limit, and which feed made an import fail.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -59,5 +60,79 @@ describe("seated_transfers", () => {
     const broken = join(dir, "broken.zip");
     writeFileSync(broken, "not a zip");
     expect(seated(broken)).toBe(false);
+  });
+});
+
+describe("memory_limit", () => {
+  const body = script.match(/^memory_limit\(\) \{[^\n]*\n[\s\S]*?\n\}\n/m)?.[0] ?? "";
+  const limit = (mem: string) =>
+    spawnSync("bash", ["-euc", `${body}memory_limit "$1"`, "_", mem], { encoding: "utf8" });
+
+  it("limits the container, with 12 GB of swap on top", () => {
+    expect(limit("11g")).toMatchObject({ status: 0, stdout: "--memory 11g --memory-swap 23g\n" });
+  });
+
+  it("sets no limit for none", () => {
+    expect(limit("none")).toMatchObject({ status: 0, stdout: "" });
+  });
+
+  it("refuses a value it can't add the swap to", () => {
+    for (const mem of ["", "11000m", "11", "no"]) expect(limit(mem).status).toBe(1);
+  });
+
+  it("starts no import without the limit, also where build() tries it in an `if`", () => {
+    const run = script.match(/^run_import\(\) \{[^\n]*\n[\s\S]*?\n\}\n/m)?.[0] ?? "";
+    mkdirSync(join(dir, "build/data"), { recursive: true });
+    const r = spawnSync(
+      "bash",
+      [
+        "-euc",
+        `T="$1" MEM=11 STREET_GRAPH=0 IMPORT_NAME=x MOTIS_IMAGE=x
+        docker() { [[ $1 != run ]] || echo started >&2; }
+        ${body}${run}if run_import config.yml; then :; fi`,
+        "_",
+        dir,
+      ],
+      { encoding: "utf8" },
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).not.toContain("started");
+    expect(r.stderr).toContain("whole GB like 11g");
+  });
+});
+
+describe("feed_that_failed", () => {
+  const failed = script.match(/^feed_that_failed\(\) \{\n[\s\S]*?\n\}\n/m)?.[0] ?? "";
+  /** What it says for this log of MOTIS (none: the import wrote no log). */
+  const blamed = (log?: string) => {
+    const logs = join(dir, "build/data/logs");
+    mkdirSync(logs, { recursive: true });
+    if (log !== undefined) writeFileSync(join(logs, "tt.txt"), log);
+    return execFileSync("bash", ["-c", `T="$1"; ${failed}feed_that_failed`, "_", dir], {
+      encoding: "utf8",
+    }).trim();
+  };
+  const t = "2026-12-23T13:02:27Z";
+  const loads = (feed: string) => `${t} | [info][x] loading /transit/build/feeds/${feed}\n`;
+  const done = `${t} | [info][gtfs parser] finished gtfs parser 9.603ms\n`;
+
+  it("reads it from MOTIS' log", () => {
+    expect(
+      blamed(
+        `${loads("de")}${done}${loads("fr-x-1")}${t} [VERIFY FAIL] failed to load /transit/build/feeds/fr-x-1: Mars/Phobos not found\n`,
+      ),
+    ).toBe("fr-x-1 failed to load /transit/build/feeds/fr-x-1: Mars/Phobos not found");
+    expect(
+      blamed(
+        `${done}${t} [VERIFY FAIL] unable to open zip at /transit/feeds/dd.gtfs.zip, error=0\n`,
+      ),
+    ).toBe("dd unable to open zip at /transit/feeds/dd.gtfs.zip, error=0");
+    // killed without a word: the feed it was reading
+    expect(blamed(`${loads("de")}${done}${loads("nl")}`)).toBe("nl MOTIS crashed while loading it");
+  });
+
+  it("blames no feed when all were read, or without a log", () => {
+    expect(blamed()).toBe("");
+    expect(blamed(`${loads("de")}${done}${t} [VERIFY FAIL] out of location ids\n`)).toBe("");
   });
 });

@@ -71,6 +71,7 @@ const summary = (over: Partial<TrafficSummaryResponse> = {}): TrafficSummaryResp
 });
 
 const forecast = (tempC: number): ForecastResponse => ({
+  source: "dwd",
   station: { name: "TEST", distanceKm: 5 },
   issued: inHours(0),
   hours: [{ time: inHours(1), tempC, sky: "partly" }],
@@ -274,6 +275,27 @@ test("while a far place's name loads, the last place's doesn't stand over its we
   await slow.release();
   await shows(app, ".area-name", "Schwerin");
   expect(text(app, ".area-weather")).toContain("7°");
+});
+
+test("credits every MeteoAlarm warning with its service and time of issue", async () => {
+  const swiss = (id: string, headline: string) => ({
+    id,
+    source: "meteoalarm" as const,
+    severity: "moderate" as const,
+    group: "AVALANCHE",
+    headline,
+    lang: "en",
+    issuer: "MeteoSwiss",
+    issued: inHours(-1),
+    expires: inHours(9),
+  });
+  const app = await open(at(RIEDLINGEN, 13), {
+    [WARNINGS]: { warnings: [swiss("a", "First"), swiss("b", "Second")] },
+  });
+  await shows(app, ".area-warning summary", /avalanches · MeteoSwiss, issued /);
+  // the original texts of both, the source and disclaimer once
+  expect(text(app, ".area-warning")).toMatch(/First.*avalanches.*MeteoSwiss, issued .*Second/);
+  expect(text(app, ".area-warning")?.match(/Time delays between/g)).toHaveLength(1);
 });
 
 test("a state's name without a district's warning, no card for a whole country", async () => {

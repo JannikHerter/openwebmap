@@ -3,6 +3,7 @@
 - [architecture.md](architecture.md) — components and data flow
 - [development.md](development.md) — local setup, data, troubleshooting
 - [hosting.md](hosting.md) — cheap and scalable public deployment, costs
+- [rollout-europe.md](rollout-europe.md) — putting the changes of 2026-12-23 into service, adding a country, what fits on the server
 - [android.md](android.md) — the Android app and Android Auto: structure, building, tests
 - [accessibility.md](accessibility.md) — the map by keyboard and screen reader (web), what TalkBack would need
 - [i18n.md](i18n.md) — interface languages: dictionaries, plurals, right-to-left, reviewing
@@ -18,6 +19,7 @@
 - [data-sources/places.md](data-sources/places.md) — photos, descriptions, reviews (reading and writing), street photos
 - [data-sources/map-layers.md](data-sources/map-layers.md) — our own hiking, cycling and indoor tiles, outlines of selected places
 - [data-sources/plus-codes.md](data-sources/plus-codes.md) — plus codes (Open Location Code) in search, place cards and shared text
+- [data-sources/time-zones.md](data-sources/time-zones.md) — which clock a place keeps: source, licence, lookup, how exact
 - [data-sources/licence-requests.md](data-sources/licence-requests.md) — open licence questions and who was asked, registrations (Mobilithek)
 - [roadmap.md](roadmap.md)
 - [decisions/](decisions/) — architecture decision records (ADRs)

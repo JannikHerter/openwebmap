@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { formatDateTime, formatDuration, formatTime } from "../lib/format.ts";
+import { formatDateTime, formatDuration, formatTime, isElsewhere, sameDay } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
@@ -9,10 +10,13 @@ import "./departureComparison.css";
 
 type Departure = { at: number; seconds?: number | null };
 
-function clock(date: Date, relativeTo: Date) {
-  return date.toDateString() === relativeTo.toDateString()
-    ? formatTime(date)
-    : formatDateTime(date.toISOString());
+type Clock = [at: number, timeZone?: string];
+
+function clock(time: Clock, relativeTo: Clock) {
+  const [at, timeZone] = time;
+  return sameDay(time, relativeTo)
+    ? formatTime(at, timeZone)
+    : formatDateTime(at, undefined, timeZone);
 }
 
 /** Reuse the selected drive. Only expanding the comparison asks for the other three. */
@@ -20,6 +24,7 @@ export function DepartureComparison({ route }: { route: Route }) {
   const { waypoints, options } = useAppState();
   const [rows, setRows] = useState<Departure[]>([]);
   const controller = useRef<AbortController | null>(null);
+  const zoneAt = useZoneAt();
   useEffect(() => () => controller.current?.abort(), []);
 
   async function compare() {
@@ -43,6 +48,11 @@ export function DepartureComparison({ route }: { route: Route }) {
     }
   }
 
+  // each on the clock of its place: the arrival can be in another zone
+  const start = waypoints[0]?.lngLat;
+  const end = waypoints.at(-1)?.lngLat;
+  const startZone = start && zoneAt(start);
+  const endZone = end && zoneAt(end);
   return (
     <details
       className="departure-comparison"
@@ -61,13 +71,14 @@ export function DepartureComparison({ route }: { route: Route }) {
         {rows.map(({ at, seconds: estimate }, index) => {
           // A different alternative can share the same departure and later estimates.
           const seconds = index === 0 ? route.timeS : estimate;
-          const departure = new Date(at);
+          const departure: Clock = [at, startZone];
+          const arrival: Clock = [at + (seconds ?? 0) * 1000, endZone];
+          const shown = seconds != null ? [departure, arrival] : [departure];
+          const time = shown.map((c, i) => clock(c, i ? departure : [Date.now()])).join(" – ");
+          const elsewhere = shown.some(([ms, zone]) => zone && isElsewhere(ms, zone));
           return (
             <div key={at}>
-              <dt>
-                {clock(departure, new Date())}
-                {seconds != null ? <> – {clock(new Date(at + seconds * 1000), departure)}</> : null}
-              </dt>
+              <dt>{elsewhere ? t("localTime", { time }) : time}</dt>
               <dd>
                 {seconds === undefined
                   ? t("loading")

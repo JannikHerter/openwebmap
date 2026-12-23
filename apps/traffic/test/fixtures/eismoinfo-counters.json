@@ -1,0 +1,207 @@
+[
+  {
+    "id": 1771,
+    "name": "Antakalnis I",
+    "roadNr": "A2",
+    "roadName": "Vilnius–Panevėžys",
+    "x": 55.235537,
+    "y": 24.820577,
+    "km": 70.752,
+    "roadSegments": [
+      {
+        "direction": "FORWARD",
+        "kmFrom": 70.252,
+        "kmTo": 71.252,
+        "winterSpeed": 110,
+        "summerSpeed": 130,
+        "numberOfVehicles": 236,
+        "averageSpeed": 106.67,
+        "trafficType": "heavy",
+        "startX": 552158.0556270492,
+        "startY": 6122016.68669123,
+        "endX": 552221.2761051956,
+        "endY": 6123012.02279001
+      },
+      {
+        "direction": "BACKWARD",
+        "kmFrom": 70.252,
+        "kmTo": 71.252,
+        "winterSpeed": 110,
+        "summerSpeed": 130,
+        "numberOfVehicles": 146,
+        "averageSpeed": 86.57,
+        "trafficType": "heavy",
+        "startX": 552137.4041290801,
+        "startY": 6122014.21642099,
+        "endX": 552201.9142311515,
+        "endY": 6123009.565132328
+      }
+    ],
+    "timeInterval": 15,
+    "date": "2026-12-23T14:00:00+02:00"
+  },
+  {
+    "id": 2074,
+    "name": "Užukampis A16 18 km FLIR VD6",
+    "roadNr": "A16",
+    "roadName": "Vilnius–Prienai–Marijampolė",
+    "x": 54.619905,
+    "y": 25.064886,
+    "km": 18.2,
+    "roadSegments": [
+      {
+        "direction": "BACKWARD",
+        "kmFrom": 18.15,
+        "kmTo": 18.4,
+        "winterSpeed": 70,
+        "summerSpeed": 70,
+        "numberOfVehicles": 95,
+        "averageSpeed": 25.59,
+        "trafficType": "slow",
+        "startX": 568823.6127974577,
+        "startY": 6054221.560392399,
+        "endX": 568575.9199884931,
+        "endY": 6054255.372803446
+      },
+      {
+        "direction": "FORWARD",
+        "kmFrom": 18.15,
+        "kmTo": 18.4,
+        "winterSpeed": 90,
+        "summerSpeed": 90,
+        "numberOfVehicles": 111,
+        "averageSpeed": 50.66,
+        "trafficType": "slow",
+        "startX": 568823.6127974577,
+        "startY": 6054221.560392399,
+        "endX": 568575.9199884931,
+        "endY": 6054255.372803446
+      }
+    ],
+    "timeInterval": 15,
+    "date": "2026-12-23T13:45:00+02:00"
+  },
+  {
+    "id": 1128,
+    "name": "ANAK (FIMA) 128 23.616 km",
+    "roadNr": "128",
+    "roadName": "Naujieji Valkininkai–Daugai–Alytus",
+    "x": 54.368186,
+    "y": 24.368433,
+    "km": 23.62,
+    "roadSegments": [
+      {
+        "direction": "FORWARD",
+        "kmFrom": 23.62,
+        "kmTo": 24.62,
+        "winterSpeed": 90,
+        "summerSpeed": 90,
+        "numberOfVehicles": 57,
+        "averageSpeed": 0.0,
+        "trafficType": "normal",
+        "startX": 523939.3675300614,
+        "startY": 6025762.614022749,
+        "endX": 522950.2337962061,
+        "endY": 6025859.905196508
+      },
+      {
+        "direction": "BACKWARD",
+        "kmFrom": 23.62,
+        "kmTo": 24.62,
+        "winterSpeed": 90,
+        "summerSpeed": 90,
+        "numberOfVehicles": 29,
+        "averageSpeed": 0.0,
+        "trafficType": "normal",
+        "startX": 523939.3675300614,
+        "startY": 6025762.614022749,
+        "endX": 522950.2337962061,
+        "endY": 6025859.905196508
+      }
+    ],
+    "timeInterval": 15,
+    "date": "2026-12-23T14:00:00+02:00"
+  },
+  {
+    "id": 1820,
+    "name": "Garliava A5 17,5",
+    "roadNr": "A5",
+    "roadName": "Kaunas–Marijampolė–Suvalkai*",
+    "x": 54.806858,
+    "y": 23.848734,
+    "km": 17.5,
+    "roadSegments": [
+      {
+        "direction": "BACKWARD",
+        "kmFrom": 17.0,
+        "kmTo": 18.0,
+        "winterSpeed": 90,
+        "summerSpeed": 90,
+        "numberOfVehicles": null,
+        "averageSpeed": null,
+        "trafficType": "normal",
+        "startX": 490725.9140046039,
+        "startY": 6074788.53166613,
+        "endX": 489856.51707197644,
+        "endY": 6074294.547928104
+      },
+      {
+        "direction": "FORWARD",
+        "kmFrom": 17.0,
+        "kmTo": 18.0,
+        "winterSpeed": 90,
+        "summerSpeed": 90,
+        "numberOfVehicles": null,
+        "averageSpeed": null,
+        "trafficType": "normal",
+        "startX": 490710.0936268934,
+        "startY": 6074813.474688027,
+        "endX": 489848.0746260304,
+        "endY": 6074306.50206481
+      }
+    ],
+    "timeInterval": null,
+    "date": null
+  },
+  {
+    "id": 1991,
+    "name": "Parudaminys",
+    "roadNr": "5228",
+    "roadName": "Parudaminys–Rakonys–Tumosai",
+    "x": 54.524398,
+    "y": 25.285789,
+    "km": 1.269,
+    "roadSegments": [
+      {
+        "direction": "BACKWARD",
+        "kmFrom": 0.769,
+        "kmTo": 1.769,
+        "winterSpeed": 70,
+        "summerSpeed": 70,
+        "numberOfVehicles": 5,
+        "averageSpeed": 82.0,
+        "trafficType": "normal",
+        "startX": 582736.3328030538,
+        "startY": 6043875.412153893,
+        "endX": 583734.637723442,
+        "endY": 6043817.20710216
+      },
+      {
+        "direction": "FORWARD",
+        "kmFrom": 0.769,
+        "kmTo": 1.769,
+        "winterSpeed": 70,
+        "summerSpeed": 70,
+        "numberOfVehicles": 9,
+        "averageSpeed": 77.11,
+        "trafficType": "normal",
+        "startX": 582736.3328030538,
+        "startY": 6043875.412153893,
+        "endX": 583734.637723442,
+        "endY": 6043817.20710216
+      }
+    ],
+    "timeInterval": 15,
+    "date": "2026-12-22T07:45:00+02:00"
+  }
+]

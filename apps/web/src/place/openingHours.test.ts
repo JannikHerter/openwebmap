@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { evaluateOpenStates, type OpenState, placeHours } from "./openingHours.ts";
+import { evaluateOpenStates, type OpenState, placeHours, withoutHolidays } from "./openingHours.ts";
 
 const hours = "Mo-Su 09:00-18:00; PH off";
 const amsterdam: [number, number] = [4.9041, 52.3676];
@@ -104,14 +104,29 @@ describe("opening hours on the place's clock", () => {
 describe("the week the clocks change", () => {
   it("offers Sunday 03:00 once in local time and skips the spring gap", () => {
     // Saturday in UTC, already Sunday at the place.
-    const days = placeHours(Date.parse("2026-03-28T23:15Z"));
+    const days = placeHours("Europe/Berlin", Date.parse("2026-03-28T23:15Z"));
     expect(days).toHaveLength(7);
     expect(days[0]?.has(2)).toBe(false);
     expect(days[0]?.get(3)).toBe(Date.parse("2026-03-29T01:00Z"));
     expect(days[1]?.get(2)).toBe(Date.parse("2026-03-30T00:00Z"));
-    const autumn = placeHours(Date.parse("2026-10-25T22:30Z"));
+    const autumn = placeHours("Europe/Berlin", Date.parse("2026-10-25T22:30Z"));
     expect(autumn[0]?.size).toBe(24);
     expect(autumn[0]?.get(3)).toBe(Date.parse("2026-10-25T02:00Z"));
+  });
+
+  it("counts the hours of the place", () => {
+    // both change at 01:00 UTC: Lisbon skips 01:00, Helsinki 03:00
+    const saturday = Date.parse("2027-03-28T00:15Z");
+    const lisbon = placeHours("Europe/Lisbon", saturday)[0];
+    expect([...(lisbon?.keys() ?? [])].slice(0, 3)).toEqual([0, 2, 3]);
+    expect(lisbon?.get(0)).toBe(Date.parse("2027-03-28T00:00Z"));
+    const helsinki = placeHours("Europe/Helsinki", saturday)[0];
+    expect([...(helsinki?.keys() ?? [])].slice(0, 5)).toEqual([0, 1, 2, 4, 5]);
+    expect(helsinki?.get(0)).toBe(Date.parse("2027-03-27T22:00Z"));
+    // the Azores skip midnight: that Sunday starts at 01:00
+    const azores = placeHours("Atlantic/Azores", Date.parse("2027-03-27T12:00Z"));
+    expect([...(azores[1]?.keys() ?? [])].slice(0, 2)).toEqual([1, 2]);
+    expect(azores[1]?.get(1)).toBe(Date.parse("2027-03-28T01:00Z"));
   });
 
   it("lists seven different days", async () => {
@@ -132,4 +147,42 @@ describe("the week the clocks change", () => {
       process.env.TZ = tz;
     }
   });
+
+  it("takes the clock of each place, also in one list", async () => {
+    // Wednesday 08:30 UTC: 08:30 in Lisbon, 09:30 in Cologne, 10:30 in Helsinki
+    const at = new Date("2026-11-25T08:30:00Z");
+    const list = (value: string) =>
+      evaluateOpenStates(
+        [
+          { id: "lisbon", value, lngLat: [-9.14, 38.72] },
+          { id: "cologne", value, lngLat: [6.95, 50.94] },
+          { id: "helsinki", value, lngLat: [24.94, 60.17] },
+        ],
+        at,
+      );
+    const open = async (value: string) =>
+      [...(await list(value))].flatMap(([id, { state }]) => (state === "open" ? [id] : []));
+    expect(await open("Mo-Fr 09:00-10:00")).toEqual(["cologne"]);
+    expect(await open("Mo-Fr 10:00-18:00")).toEqual(["helsinki"]);
+    expect(await open("Mo-Fr 09:00-18:00; PH off")).toEqual(["cologne", "helsinki"]);
+  });
+});
+
+describe("opening hours where the library knows no holidays", () => {
+  it("reads the rest of the value", async () => {
+    const at = "2027-04-27T12:00:00+02:00";
+    const london: [number, number] = [-0.1276, 51.5072];
+    expect(await state(london, at)).toBe("open");
+    // at sea, or without the borders: no country
+    expect(await state([4, 56], at)).toBe("open");
+  });
+  it.each([
+    ["Mo-Fr 08:00-18:00; PH off", "Mo-Fr 08:00-18:00"],
+    ["Mo-Sa,PH 09:00-20:00", "Mo-Sa 09:00-20:00"],
+    ["Mo-Su,PH,SH 10:00-18:00", "Mo-Su 10:00-18:00"],
+    ["PH,Su off; Mo-Sa 10:00-14:00", "Su off; Mo-Sa 10:00-14:00"],
+    ["Mo-Sa 09:00-20:00, PH off", "Mo-Sa 09:00-20:00"],
+    ["Mo-Fr 10:00-18:00; SH Mo-Fr 09:00-20:00; Su off", "Mo-Fr 10:00-18:00; Su off"],
+    ["Mo-Fr 10:00-18:00", "Mo-Fr 10:00-18:00"],
+  ])("%s", (value, rest) => expect(withoutHolidays(value)).toBe(rest));
 });

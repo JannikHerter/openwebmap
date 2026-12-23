@@ -33,6 +33,8 @@ export interface Classified {
    * closed direction its own line); otherwise the way back on the same road is closed too.
    */
   oneWay?: boolean;
+  /** The lines lie on the road without a driving direction (see `closureEdges`). */
+  maxSnapM?: number;
 }
 
 export type Classifier = (record: Datex3Record, now: number) => Classified | undefined;
@@ -111,7 +113,10 @@ export async function applyItems(
     async (item) => {
       try {
         if (item.closure) {
-          const result = await closureEdges(item, ctx.matcher, { oneWay: !!item.oneWay });
+          const result = await closureEdges(item, ctx.matcher, {
+            oneWay: !!item.oneWay,
+            ...(item.maxSnapM === undefined ? {} : { maxSnapM: item.maxSnapM }),
+          });
           errors += result.errors;
           for (const [id, speed] of result.edges) {
             if (snapshot.edgeSpeeds.get(id)?.closed) continue;

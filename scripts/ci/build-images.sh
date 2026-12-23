@@ -31,6 +31,7 @@ IMAGES=( # service, Dockerfile, build context, what else is checked with it
   "places infra/places/Dockerfile ."
   "transit infra/transit/Dockerfile ."
   "valhalla infra/valhalla/Dockerfile infra/valhalla"
+  "tiles infra/tiles/Dockerfile apps/tiles"
   "gateway infra/gateway/Dockerfile . scripts/ci/smoke-gateway.sh"
 )
 labels=(--label "org.opencontainers.image.revision=$TAG")

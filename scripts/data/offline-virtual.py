@@ -3,10 +3,11 @@
 ranges of the main archives, and which few bytes of their own, make up each file. The gateway
 serves them assembled (apps/offline), byte for byte what build-offline.sh used to write:
 
-  <id>.<build>.routing.tar      the region's tiles of data/valhalla/valhalla_tiles.tar, as Python's
-                                tarfile writes them (headers here, the tiles' bytes from there)
-  <id>.<build>.routing.tar.gz   the same packed: gzip members of each tile, packed once per graph
-                                into a shared store, not once per region
+  <id>.<build>.routing.tar.gz   the region's tiles of data/valhalla/valhalla_tiles.tar: gzip members
+                                of each tile, packed once per graph into a shared store, not once
+                                per region
+  <id>.<build>.routing.tar      the same unpacked, as Python's tarfile writes it (apps up to 0.3):
+                                the server unpacks the store's members while it sends them
   <id>.<build>.pmtiles          the region's tiles of data/tiles/basemap.pmtiles up to MAP_MAXZOOM,
                                 as `pmtiles extract --bbox` cuts them (header and directories
                                 here, the tiles' bytes from there)
@@ -17,18 +18,22 @@ A recipe is `<file>.virtual`: one line of JSON, then the bytes of its own (heade
    "size": <bytes>, "mtimeMs": <ms>}, …], "parts": [s, offset, length, s, offset, length, …]}
 
 Each part is `length` bytes from `offset` of source `s` (-1: the recipe's own bytes after the
-JSON line, -2: zeros). A source that no longer has its size and time is another file: the
-server refuses the recipe instead of sending other bytes under the build's name.
+JSON line, -2: zeros). In format 2 a source can say `"gzip": true`: a part of it is the first
+`length` bytes that the gzip members from `offset` on unpack to. A source that no longer has its
+size and time is another file: the server refuses the recipe instead of sending other bytes under
+the build's name.
 
-The sources are the main archives, hard links in `<out>/.sources` named after their size and
-time: the monthly update renames new archives into place, the links keep the old ones as long
-as a listed build needs them (build-offline.sh removes links no recipe names), at no cost while
-they are the live files.
+The sources are in `<out>/.sources`, named after the size and time of the main archive: a hard
+link to each map (the monthly update renames new archives into place, the links keep the old ones
+as long as a listed build needs them, at no cost while they are the live files), and the packed
+store of the routing graph. The graph itself isn't needed there: an old one goes with the swap,
+and it may be on another file system (packed-files.sh). build-offline.sh removes what no recipe
+names.
 
-  offline-virtual.py source <file> <out>/.sources <kind>      → the link's path (made if missing)
-  offline-virtual.py routing <tar> <bbox> <recipe>             → the region's .routing.tar
-  offline-virtual.py store <tar>                               → <tar>.packed + .packed.idx
-  offline-virtual.py packed <tar> <routing recipe> <recipe>    → its .routing.tar.gz
+  offline-virtual.py source <file> <out>/.sources <kind>      → the source's path (a map: linked)
+  offline-virtual.py store <graph> <source>                    → <source>.packed + .packed.idx
+  offline-virtual.py routing <graph or source> <bbox> <recipe> → the region's .routing.tar
+  offline-virtual.py packed <source> <routing recipe> <recipe> → its .routing.tar.gz
   offline-virtual.py map <pmtiles> <bbox> <maxzoom> <recipe>   → the region's .pmtiles
   offline-virtual.py pois <pmtiles> <bbox> <maxzoom> <recipe>  → extra POIs, if any in this area
   offline-virtual.py check-search <file> <id> <bbox>           → check a new search database
@@ -41,6 +46,7 @@ Python's standard library only, like the rest of the build scripts.
 import bisect
 import copy
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -53,7 +59,7 @@ from contextlib import closing
 from multiprocessing import Pool
 from pathlib import Path
 
-FORMAT = 1
+FORMATS = (1, 2)
 OWN, ZEROS = -1, -2
 # gzip members of the packed routing tiles: at most this much of the tar each (pack-routing.py's
 # size: the app resumes a cut-off download at the end of the last whole member)
@@ -70,7 +76,7 @@ class Recipe:
         # what else the recipe says (the server reads only the keys above)
         self.extra = {}
 
-    def source(self, path, recipe_path):
+    def source(self, path, recipe_path, packed=False):
         real = os.path.realpath(path)
         for i, s in enumerate(self.sources):
             if s["_real"] == real:
@@ -81,6 +87,7 @@ class Recipe:
                 "path": os.path.relpath(path, os.path.dirname(os.path.abspath(recipe_path))),
                 "size": st.st_size,
                 "mtimeMs": st.st_mtime_ns // 1_000_000,
+                **({"gzip": True} if packed else {}),
                 "_real": real,
             }
         )
@@ -89,13 +96,15 @@ class Recipe:
     def add(self, s, offset, length):
         if length < 0 or offset < 0:
             raise ValueError("negative byte range in offline recipe")
-        if s >= 0 and offset + length > self.sources[s]["size"]:
+        packed = s >= 0 and self.sources[s].get("gzip")
+        # (of a packed source only the start is known here: its length is that of the unpacked bytes)
+        if s >= 0 and (offset if packed else offset + length) > self.sources[s]["size"]:
             raise ValueError(f"{self.sources[s]['path']} ends before {offset + length}")
         if length == 0:
             return
         last = self.parts[-1] if self.parts else None
         # (one part for what continues the last one)
-        if last and last[0] == s and (s == ZEROS or last[1] + last[2] == offset):
+        if last and last[0] == s and not packed and (s == ZEROS or last[1] + last[2] == offset):
             last[2] += length
         else:
             self.parts.append([s, offset if s != ZEROS else 0, length])
@@ -112,7 +121,8 @@ class Recipe:
 
     def save(self, path):
         head = {
-            "format": FORMAT,
+            # (a service from before packed sources must refuse the recipe, not send packed bytes)
+            "format": 2 if any(s.get("gzip") for s in self.sources) else 1,
             "size": self.size,
             "sources": [{k: v for k, v in s.items() if not k.startswith("_")} for s in self.sources],
             "parts": [v for p in self.parts for v in p],
@@ -129,8 +139,8 @@ def load(path):
     with open(path, "rb") as f:
         head = json.loads(f.readline())
         own = f.read()
-    if head.get("format") != FORMAT:
-        raise ValueError(f"{path}: not a recipe of format {FORMAT}")
+    if head.get("format") not in FORMATS:
+        raise ValueError(f"{path}: not a recipe of a known format")
     return head, own
 
 
@@ -163,6 +173,8 @@ def write(path, out):
                 src = files[s]
                 src.seek(off)
                 left = n
+                if head["sources"][s].get("gzip"):
+                    src = gzip.GzipFile(fileobj=src)
                 while left:
                     chunk = src.read(min(left, 8 << 20))
                     if not chunk:
@@ -178,9 +190,50 @@ def write(path, out):
 # ---- the main archives, linked -----------------------------------------------------------------
 
 
+def graph_source(path, stem):
+    """Where the packed store of the routing graph `path` is, or will be (`<this>.packed`): named
+    after the graph's size and time. Another graph can have both (a transfer preserves them), so the
+    store's index says which one it was packed from."""
+    def of_this_graph(name):
+        try:
+            with open(name + ".packed.idx", encoding="utf-8") as f:
+                known = json.load(f).get("fingerprint")
+        except FileNotFoundError:
+            # not packed yet, or by a run cut short: `store` writes both files anew
+            return True
+        if known:
+            return known == fingerprint(path)
+        # a store from before the fingerprints: of the graph whose hard link is still beside it
+        if not (os.path.exists(name) and os.path.samefile(name, path)):
+            return False
+        with open(name + ".packed.idx", encoding="utf-8") as f:
+            idx = json.load(f)
+        with open(name + ".packed.idx.part", "w", encoding="utf-8") as f:
+            json.dump({**idx, "fingerprint": fingerprint(path)}, f)
+        os.replace(name + ".packed.idx.part", name + ".packed.idx")
+        return True
+
+    name = stem + ".tar"
+    # (a single hexadecimal component: OfflineCorridors finds the stores by it)
+    return name if of_this_graph(name) else f"{stem}{fingerprint(path)}.tar"
+
+
+def fingerprint(tar):
+    """Tells two routing graphs apart, also of one size and time: every tile's name and size and
+    its first bytes (its header and nodes)."""
+    h = hashlib.sha256()
+    with open(tar, "rb") as f:
+        for m in tar_members(tar).values():
+            f.seek(m.offset_data)
+            h.update(f"{m.name} {m.size}\n".encode())
+            h.update(f.read(min(m.size, 4096)))
+    return h.hexdigest()[:16]
+
+
 def source(path, store_dir, kind):
-    """A hard link to `path` in `store_dir`, named after its size and time (the same name for the
-    same file: an existing one is used). Prints its path."""
+    """The path in `store_dir` of the main archive `path`, named after its size and time (the same
+    name for the same file). A map is a hard link there, made if missing; of the routing graph only
+    the packed store is kept (graph_source)."""
     # the archive itself, also when `path` is a symbolic link to it: os.link links the symbolic
     # link itself before Python 3.13 on Linux, and the places container can't follow that one
     path = os.path.realpath(path)
@@ -190,6 +243,10 @@ def source(path, store_dir, kind):
     link = stem + ext
     os.makedirs(store_dir, exist_ok=True)
     files = os.environ.get("OFFLINE_FILES", "0") != "0"
+    if kind == "routing":
+        # files, not recipes: cut from the graph itself, right away
+        print(path if files else graph_source(path, stem))
+        return
     # A transfer can preserve another archive's length and timestamp. Never
     # replace the hard link of a published recipe or reuse its packed tiles.
     # Keep using the distinct link after the older build has been cleaned up.
@@ -253,7 +310,11 @@ def tar_members(tar):
 
 
 def routing(tar, bbox, out):
+    """The region's .routing.tar: of the packed store, or (OFFLINE_FILES=1) of the graph itself."""
     bbox = [float(v) for v in bbox.split(",")]
+    if os.path.exists(tar + ".packed.idx"):
+        routing_of_store(tar, bbox, out)
+        return
     members = tar_members(tar)
     r = Recipe()
     s = r.source(tar, out)
@@ -272,11 +333,34 @@ def routing(tar, bbox, out):
     r.extra["tiles"] = tiles
     if not any(t.startswith("2/") and members[t].size for t in tiles):
         sys.exit(f"no local routing tiles for {bbox}: is the region inside the routing graph?")
-    # the end: two empty blocks, then up to a whole record (TarFile.close)
-    end = r.size + len(pad) + 2 * tarfile.BLOCKSIZE
-    r.literal(pad + bytes(2 * tarfile.BLOCKSIZE) + bytes(-end % tarfile.RECORDSIZE))
+    r.literal(pad)
+    r.literal(tar_end(r.size))
     r.save(out)
     print(f"    {count} routing tiles, {r.size} bytes")
+
+
+def tar_end(size):
+    """What TarFile.close writes after `size` bytes: two empty blocks, then up to a whole record."""
+    end = size + 2 * tarfile.BLOCKSIZE
+    return bytes(2 * tarfile.BLOCKSIZE) + bytes(-end % tarfile.RECORDSIZE)
+
+
+def routing_of_store(tar, bbox, out):
+    with open(tar + ".packed.idx", encoding="utf-8") as f:
+        idx = json.load(f)["tiles"]
+    r = Recipe()
+    s = r.source(tar + ".packed", out, packed=True)
+    tiles = [rel for rel in wanted_tiles(bbox) if rel in idx]
+    # (a tile's members unpack to its header and at least one block of padded bytes)
+    if not any(t.startswith("2/") and idx[t][2] > tarfile.BLOCKSIZE for t in tiles):
+        sys.exit(f"no local routing tiles for {bbox}: is the region inside the routing graph?")
+    for rel in tiles:
+        at, _length, raw = idx[rel]
+        r.add(s, at, raw)
+    r.extra["tiles"] = tiles
+    r.literal(tar_end(r.size))
+    r.save(out)
+    print(f"    {len(tiles)} routing tiles, {r.size} bytes")
 
 
 def _pack(job):
@@ -295,25 +379,28 @@ def _pack(job):
     return member.name, len(piece), b"".join(out)
 
 
-def store(tar):
-    """Packs every tile of the graph once: <tar>.packed (each tile's header, bytes and padding as
-    gzip members of at most MEMBER bytes each) and <tar>.packed.idx (JSON: name → offset,
+def store(tar, out):
+    """Packs every tile of the graph once: <out>.packed (each tile's header, bytes and padding as
+    gzip members of at most MEMBER bytes each) and <out>.packed.idx (JSON: name → offset,
     length in the packed file, length unpacked)."""
+    before = os.stat(tar), fingerprint(tar)
     members = tar_members(tar)
     jobs = [(tar, m) for name, m in sorted(members.items(), key=lambda kv: kv[1].offset) if name.endswith(".gph")]
     workers = int(os.environ.get("PACK_JOBS") or max(1, (os.cpu_count() or 2) // 2))
     idx, at, raw = {}, 0, 0
-    with open(tar + ".packed.part", "wb") as f, Pool(workers) as pool:
+    with open(out + ".packed.part", "wb") as f, Pool(workers) as pool:
         for name, n, packed in pool.imap(_pack, jobs, chunksize=1):
             f.write(packed)
             idx[name] = [at, len(packed), n]
             at += len(packed)
             raw += n
     st = os.stat(tar)
-    with open(tar + ".packed.idx.part", "w", encoding="utf-8") as f:
-        json.dump({"tar": {"size": st.st_size, "mtimeMs": st.st_mtime_ns // 1_000_000}, "level": LEVEL, "member": MEMBER, "tiles": idx}, f)
-    os.replace(tar + ".packed.part", tar + ".packed")
-    os.replace(tar + ".packed.idx.part", tar + ".packed.idx")
+    if (st.st_size, st.st_mtime_ns, fingerprint(tar)) != (before[0].st_size, before[0].st_mtime_ns, before[1]):
+        sys.exit(f"{tar} changed while it was packed")
+    with open(out + ".packed.idx.part", "w", encoding="utf-8") as f:
+        json.dump({"tar": {"size": st.st_size, "mtimeMs": st.st_mtime_ns // 1_000_000}, "fingerprint": before[1], "level": LEVEL, "member": MEMBER, "tiles": idx}, f)
+    os.replace(out + ".packed.part", out + ".packed")
+    os.replace(out + ".packed.idx.part", out + ".packed.idx")
     print(f"    packed {len(idx)} tiles: {raw} → {at} bytes ({at / max(1, raw):.0%})")
 
 
@@ -322,9 +409,6 @@ def packed(tar, routing_recipe, out):
     the tar's end packed here. Unpacks to the bytes of the region's .routing.tar."""
     with open(tar + ".packed.idx", encoding="utf-8") as f:
         idx = json.load(f)
-    st = os.stat(tar)
-    if idx["tar"] != {"size": st.st_size, "mtimeMs": st.st_mtime_ns // 1_000_000}:
-        sys.exit(f"{tar}.packed is of another {tar}: pack it again")
     head, _own = load(routing_recipe)
     r = Recipe()
     s = r.source(tar + ".packed", out)
@@ -690,7 +774,7 @@ def main():
     commands = {
         "source": (3, source),
         "routing": (3, routing),
-        "store": (1, store),
+        "store": (2, store),
         "packed": (3, packed),
         "map": (4, map_recipe),
         "pois": (4, lambda *args: map_recipe(*args, optional=True)),

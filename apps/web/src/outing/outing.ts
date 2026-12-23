@@ -12,6 +12,7 @@ import {
   type StreetMode,
 } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
+import { loadZones } from "../lib/zone.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
 import type { TransitTime } from "../state.tsx";
 import {
@@ -21,6 +22,7 @@ import {
   type TransitItinerary,
   type TransitQuery,
 } from "../transit/motis.ts";
+import { fromLocalInput, toLocalInput } from "../transit/time.ts";
 
 /**
  * How the Approach and the Return go: public transport (and walking), by car, or by car to a
@@ -120,11 +122,9 @@ export function bestItinerary(
   );
 }
 
-/** The end of the local day `ms` falls on (23:59): "the last connection home that day". */
-export function endOfDay(ms: number): number {
-  const d = new Date(ms);
-  d.setHours(23, 59, 0, 0);
-  return d.getTime();
+/** The end of the day `ms` falls on in a zone (23:59): "the last connection home that day". */
+export function endOfDay(ms: number, timeZone: string): number {
+  return fromLocalInput(`${toLocalInput(ms, timeZone).slice(0, 10)}T23:59`, timeZone) as number;
 }
 
 export interface OutingDeps {
@@ -252,6 +252,7 @@ export async function planOuting(
     input.options.wheelchair,
   );
   const time = input.time.time ?? now;
+  const homeZone = (await loadZones([input.home]))(input.home);
   const arriveBy = input.time.arriveBy && input.time.time !== undefined;
   const walking: RouteOptions = { ...DEFAULT_ROUTE_OPTIONS, wheelchair: input.options.wheelchair };
   // a bike Tour: the bike goes along on public transport, and back to the car it is ridden
@@ -264,7 +265,7 @@ export async function planOuting(
   if (input.approach !== "car") {
     const there: RouteOptions = { ...riding, parkRide: input.approach === "parkride" };
     const ridingBack: RouteOptions = { ...riding, parkRide: false };
-    const expectedEnd = endOfDay(time);
+    const expectedEnd = endOfDay(time, homeZone);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stopTimer = () => clearTimeout(timer);
     // On a slow first search the last train can take just as long. Only start its
@@ -313,7 +314,7 @@ export async function planOuting(
       : undefined;
     const backTo = parking?.lngLat ?? input.home;
     // the day of the Outing is the day it starts: a connection the next morning is no way back
-    const dayEnd = endOfDay(approach.start);
+    const dayEnd = endOfDay(approach.start, homeZone);
     if (parking || dayEnd !== expectedEnd) discard();
     const timed = transitLeg(deps, tourTo, backTo, tourEnd, false, ridingBack, signal, {
       latestStart: dayEnd,
@@ -387,7 +388,7 @@ export async function planOuting(
   const tourEnd = tourStart + tourS * 1000;
 
   // back to the car: walk when it is close or quicker, else public transport
-  const dayEnd = endOfDay(start);
+  const dayEnd = endOfDay(start, homeZone);
   let back: OutingLeg | undefined;
   let lastBack: OutingLeg | undefined;
   if (distanceM(tourTo, car) > BACK_TO_CAR_WALK_M) {

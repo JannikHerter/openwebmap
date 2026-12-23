@@ -2,7 +2,8 @@
 
 Reads country/state boundaries exported by build-imagery-coverage.sh (GeoJSON sequence)
 and writes apps/places/src/imagery-coverage.json: {code: [[ [lon, lat], ... ], ...]} with
-outer rings only (holes and islands under ~4 km² are dropped), simplified to ~300 m.
+outer rings only (holes and islands under ~4 km² are dropped), simplified to ~300 m. The
+other areas in that file (whole countries, from imagery-coverage-land.ts) stay as they are.
 """
 import json
 import sys
@@ -19,8 +20,7 @@ TOLERANCE = 0.003  # degrees (~200–330 m here)
 MIN_AREA = 0.0005  # deg² (~4 km²)
 # European part only (the Kingdom of the Netherlands includes Caribbean islands): a polygon
 # not wholly inside is dropped, so this is Europe's box, not the region's (a source of a new
-# country south of 47° N or east of 16° E lost its areas without a word). With the Azores,
-# Madeira and the Canaries: Portugal's and Spain's imagery covers them
+# country south of 47° N or east of 16° E lost its areas without a word)
 CLIP = (-32.0, 27.0, 45.0, 72.0)
 
 
@@ -85,8 +85,10 @@ def main(src, dst):
     missing = set(WANTED) - set(out)
     if missing:
         sys.exit(f"missing boundaries: {sorted(missing)}")
+    with open(dst, encoding="utf-8") as f:
+        areas = {**json.load(f), **out}
     with open(dst, "w", encoding="utf-8") as f:
-        json.dump({k: out[k] for k in sorted(out)}, f, separators=(",", ":"))
+        json.dump({k: areas[k] for k in sorted(areas)}, f, separators=(",", ":"))
         f.write("\n")
     for k in sorted(out):
         print(f"{k:7} {len(out[k]):3} rings {sum(len(r) for r in out[k]):5} points")

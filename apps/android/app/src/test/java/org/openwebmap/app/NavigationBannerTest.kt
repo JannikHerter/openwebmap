@@ -85,6 +85,7 @@ import org.openwebmap.app.uitest.keepPicture
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * What the phone's navigation banner shows of the next turn: with its distance only while
@@ -228,14 +229,16 @@ class NavigationBannerTest {
     fun theFooterIncludesOnlyChargesStillAhead() {
         val drive = 28_480.0
         val total = drive + 58 * 60
+        // on the clock of the destination
         val clock = DateFormat.getTimeInstance(DateFormat.SHORT, Locale.forLanguageTag(container.strings.locale))
+            .apply { timeZone = TimeZone.getTimeZone("Europe/Berlin") }
         fun eta() = clock.format(Date(System.currentTimeMillis() + (total * 1000).toLong()))
         state = driving.copy(progress = driving.progress!!.copy(remainingS = drive), chargingMinutesLeft = 58)
         val before = eta()
         show()
         compose.onNodeWithText(formatDuration(total, container.strings), substring = true).assertIsDisplayed()
         // The minute may have changed while the footer was drawn.
-        compose.onNodeWithTag("navEta").assert(hasText(before) or hasText(eta()))
+        compose.onNodeWithTag("navEta").assert(hasText(before, substring = true) or hasText(eta(), substring = true))
         state = state.copy(chargingMinutesLeft = 9)
         compose.onNodeWithText(formatDuration(drive + 9 * 60, container.strings), substring = true).assertIsDisplayed()
     }

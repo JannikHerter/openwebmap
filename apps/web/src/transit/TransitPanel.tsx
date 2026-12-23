@@ -1,14 +1,22 @@
+import type { Credit } from "@openwebmap/shared/transit-attribution";
+import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
+  formatDate,
   formatDateTime,
   formatDuration,
   formatPrice,
+  formatSpan,
   formatTime,
+  isElsewhere,
+  sameDay,
 } from "../lib/format.ts";
-import { t, tn } from "../lib/i18n.ts";
+import { language, t, tn } from "../lib/i18n.ts";
+import { useCountryAt } from "../lib/region.ts";
 import { writeStored } from "../lib/storage.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import {
   routeRequestKey,
   type TransitTime,
@@ -33,7 +41,7 @@ import {
   type VehicleKind,
 } from "./motis.ts";
 import { MODE_KEY, MODES, usesPreferredMode } from "./preferences.ts";
-import { SHARING_SOURCES, TRANSIT_SOURCES } from "./sources.ts";
+import { transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
 
 export const VEHICLE_ICON: Record<VehicleKind, string> = {
@@ -117,6 +125,12 @@ export function TransitWhen() {
   );
 }
 
+/** The place whose clock the chosen time is on: the start for a departure, else the destination. */
+function useTimedPlace() {
+  const { transitTime, waypoints } = useAppState();
+  return transitTime.arriveBy ? waypoints.at(-1) : waypoints[0];
+}
+
 /** The date and time for "depart at" / "arrive by" (nothing for "leave now"). */
 export function TransitDateTime() {
   const { transitTime, set } = useTransitTime();
@@ -124,6 +138,9 @@ export function TransitDateTime() {
   const ref = useRef<HTMLInputElement>(null);
   const again = useRef(false);
   const shown = transitTime.time !== undefined;
+  const zoneAt = useZoneAt();
+  const place = useTimedPlace();
+  const timeZone = place ? zoneAt(place.lngLat) : undefined;
   /** Shown from the start (a shared link with a time): nothing to bring into view. */
   const fromStart = useRef(shown);
   // chosen "Depart at"/"Arrive by": the new field comes into view (on a phone it can open
@@ -161,16 +178,21 @@ export function TransitDateTime() {
   }, [hasRoute]);
   if (transitTime.time === undefined) return null;
   return (
-    <input
-      ref={ref}
-      type="datetime-local"
-      aria-label={t("transitDateTime")}
-      value={toLocalInput(transitTime.time)}
-      onChange={(e) => {
-        const time = fromLocalInput(e.target.value);
-        if (time !== undefined) set({ arriveBy: transitTime.arriveBy, time });
-      }}
-    />
+    <>
+      <input
+        ref={ref}
+        type="datetime-local"
+        aria-label={t("transitDateTime")}
+        value={toLocalInput(transitTime.time, timeZone)}
+        onChange={(e) => {
+          const time = fromLocalInput(e.target.value, timeZone);
+          if (time !== undefined) set({ arriveBy: transitTime.arriveBy, time });
+        }}
+      />
+      {timeZone && isElsewhere(transitTime.time, timeZone) ? (
+        <span className="muted small">{t("localTimeLabel")}</span>
+      ) : null}
+    </>
   );
 }
 
@@ -181,7 +203,18 @@ function roundedNow(): number {
 }
 
 /** Departure/arrival time, coloured when realtime data says on time / late. */
-function RtTime({ ms, delayMin, realTime }: { ms: number; delayMin?: number; realTime: boolean }) {
+function RtTime({
+  ms,
+  timeZone,
+  delayMin,
+  realTime,
+}: {
+  ms: number;
+  /** The stop's. */
+  timeZone: string;
+  delayMin?: number | undefined;
+  realTime: boolean;
+}) {
   const late = delayMin !== undefined && delayMin >= 2;
   const cls = realTime ? (late ? "rt-time late" : "rt-time on-time") : "rt-time";
   // late: the timetable time struck through, then the expected one
@@ -189,10 +222,10 @@ function RtTime({ ms, delayMin, realTime }: { ms: number; delayMin?: number; rea
     <span className={cls}>
       {late && delayMin !== undefined ? (
         <>
-          <s className="scheduled">{formatTime(new Date(ms - delayMin * 60_000))}</s>{" "}
+          <s className="scheduled">{formatTime(ms - delayMin * 60_000, timeZone)}</s>{" "}
         </>
       ) : null}
-      {formatTime(new Date(ms))}
+      {formatTime(ms, timeZone)}
       {late ? <span className="delay"> +{delayMin}</span> : null}
     </span>
   );
@@ -329,9 +362,10 @@ function ItineraryOption({
   onSelect: () => void;
 }) {
   const { formatDistance } = useDistances();
+  const zoneAt = useZoneAt();
   const first = firstTransit(itinerary);
   const ride = !first && itinerary.legs.find((l) => l.rental);
-  const fare = itineraryFare(itinerary);
+  const fare = itineraryFare(itinerary, useCountryAt(true));
   return (
     <button
       type="button"
@@ -339,9 +373,7 @@ function ItineraryOption({
       aria-pressed={selected}
       onClick={onSelect}
     >
-      <span className="itinerary-times">
-        {formatTime(new Date(itinerary.start))} – {formatTime(new Date(itinerary.end))}
-      </span>
+      <span className="itinerary-times">{formatSpan(...endsOf(itinerary, zoneAt))}</span>
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
       <WalkWarnings itinerary={itinerary} />
@@ -354,7 +386,10 @@ function ItineraryOption({
       ) : null}
       {first ? (
         <span className="itinerary-meta muted">
-          {t("transitFromStop", { time: formatTime(new Date(first.start)), stop: first.from.name })}
+          {t("transitFromStop", {
+            time: formatTime(first.start, zoneAt(first.from.lngLat)),
+            stop: first.from.name,
+          })}
           {first.from.track ? ` · ${trackLabel(first.from.track, first.vehicle)}` : ""}
           {" · "}
           {itinerary.transfers === 0 ? t("noTransfers") : tn("transfers", itinerary.transfers)}
@@ -379,16 +414,36 @@ function ItineraryOption({
   );
 }
 
+type ZoneAt = ReturnType<typeof useZoneAt>;
+/** A moment on the clock of its place. */
+type Clock = [at: number, timeZone: string];
+
+/** When a trip starts and ends, each on the clock there. */
+function endsOf({ start, end, legs }: TransitItinerary, zoneAt: ZoneAt): [Clock, Clock] {
+  const from = legs[0]?.from.lngLat;
+  const to = legs.at(-1)?.to.lngLat;
+  return [
+    [start, from ? zoneAt(from) : REGION_TIME_ZONE],
+    [end, to ? zoneAt(to) : REGION_TIME_ZONE],
+  ];
+}
+
+/** Says so under times that aren't the device's (a timetable has each stop's own). */
+export function LocalTimesNote({ times }: { times: Clock[] }) {
+  return times.some(([at, zone]) => isElsewhere(at, zone)) ? (
+    <p className="muted small">{t("localTimes")}</p>
+  ) : null;
+}
+
 /** Keep overnight departures and later pages distinguishable from the selected day. */
-function journeyTime(ms: number, anchor: number) {
-  const date = new Date(ms);
-  return date.toDateString() === new Date(anchor).toDateString()
-    ? formatTime(date)
-    : formatDateTime(date.toISOString());
+function journeyTime(time: Clock, anchor: Clock) {
+  const [at, timeZone] = time;
+  return sameDay(time, anchor) ? formatTime(at, timeZone) : formatDateTime(at, undefined, timeZone);
 }
 
 function DeparturePreview({ group }: { group: Connection }) {
   const { transitTime } = useAppState();
+  const zoneAt = useZoneAt();
   const { departures, index, trip } = group;
   const pos = departures.findIndex((d) => d.index === index);
   const deadline = transitTime.arriveBy ? transitTime.time : undefined;
@@ -403,7 +458,8 @@ function DeparturePreview({ group }: { group: Connection }) {
     <span className="leg-chips">
       {preview.map((d) => (
         <span className="journey-time" key={d.index}>
-          <LineChip leg={d.ride} /> {journeyTime(d.ride.start, trip.start)}
+          <LineChip leg={d.ride} />{" "}
+          {journeyTime([d.ride.start, zoneAt(d.ride.from.lngLat)], endsOf(trip, zoneAt)[0])}
         </span>
       ))}
       {Array.from(otherLines, ([line, leg]) => (
@@ -424,6 +480,7 @@ function JourneyDepartures({ group, compact }: { group: Connection; compact?: bo
       current.current?.focus();
     }
   }, [open]);
+  const zoneAt = useZoneAt();
   const { departures, index, trip } = group;
   const ride = departures.find((d) => d.index === index)?.ride;
   if (!ride || departures.length < 2) return null;
@@ -477,6 +534,7 @@ function JourneyDepartures({ group, compact }: { group: Connection; compact?: bo
                   <LineChip leg={leg} />
                   <RtTime
                     ms={leg.start}
+                    timeZone={zoneAt(leg.from.lngLat)}
                     realTime={leg.realTime}
                     {...(leg.departureDelayMin !== undefined
                       ? { delayMin: leg.departureDelayMin }
@@ -491,7 +549,9 @@ function JourneyDepartures({ group, compact }: { group: Connection; compact?: bo
                 {leg.headsign ? <bdi>{leg.headsign}</bdi> : null}
                 <span className="muted small">
                   {t("journeyTimes", {
-                    times: `${journeyTime(choice.start, trip.start)} – ${journeyTime(choice.end, trip.start)}`,
+                    times: endsOf(choice, zoneAt)
+                      .map((time) => journeyTime(time, endsOf(trip, zoneAt)[0]))
+                      .join(" – "),
                   })}
                 </span>
               </button>
@@ -510,7 +570,9 @@ function StopRow({
   realTime,
   color,
   vehicle,
+  timeZone,
 }: {
+  timeZone: string;
   stop: TransitStop;
   ms: number;
   delayMin?: number | undefined;
@@ -521,7 +583,7 @@ function StopRow({
   return (
     <div className="leg-stop">
       <span className="leg-stop-time">
-        <RtTime ms={ms} realTime={realTime} {...(delayMin !== undefined ? { delayMin } : {})} />
+        <RtTime ms={ms} timeZone={timeZone} realTime={realTime} delayMin={delayMin} />
       </span>
       <span className="leg-stop-dot" style={color ? { borderColor: color } : undefined} />
       <span className="leg-stop-name">
@@ -541,10 +603,12 @@ function StopRow({
 
 function TransitLegView({ leg }: { leg: TransitLeg }) {
   const n = leg.intermediateStops.length;
+  const zoneAt = useZoneAt();
   return (
     <li className="leg transit-leg" style={{ ["--line" as string]: leg.color }}>
       <StopRow
         stop={leg.from}
+        timeZone={zoneAt(leg.from.lngLat)}
         ms={leg.start}
         delayMin={leg.departureDelayMin}
         realTime={leg.realTime}
@@ -577,7 +641,7 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
               {leg.intermediateStops.map((s) => (
                 <li key={`${s.name}-${s.time ?? ""}`}>
                   <span className="leg-stop-time muted">
-                    {s.time !== undefined ? formatTime(new Date(s.time)) : ""}
+                    {s.time !== undefined ? formatTime(s.time, zoneAt(s.lngLat)) : ""}
                   </span>
                   <span className={s.cancelled ? "cancelled" : undefined}>{s.name}</span>
                 </li>
@@ -588,6 +652,7 @@ function TransitLegView({ leg }: { leg: TransitLeg }) {
       </div>
       <StopRow
         stop={leg.to}
+        timeZone={zoneAt(leg.to.lngLat)}
         ms={leg.end}
         delayMin={leg.arrivalDelayMin}
         realTime={leg.realTime}
@@ -751,37 +816,78 @@ function WalkLegView({ leg }: { leg: TransitLeg }) {
 }
 
 export function ItineraryDetails({ itinerary }: { itinerary: TransitItinerary }) {
+  const zoneAt = useZoneAt();
   return (
-    <ol className="legs">
-      {itinerary.legs.map((leg, i) => {
-        const prev = itinerary.legs[i - 1];
-        // waiting/changing time between two vehicles (no walk leg in between)
-        const transfer =
-          prev && prev.kind === "transit" && leg.kind === "transit" && !leg.stayOn
-            ? minutesBetween(prev.end, leg.start)
-            : undefined;
-        return (
-          <Fragment key={`${leg.start}-${leg.kind}-${leg.line ?? ""}`}>
-            {transfer !== undefined ? (
-              <li className="leg walk-leg">
-                <Icon name="clock" size={18} />
-                <span>{t("transferMin", { min: transfer })}</span>
-              </li>
-            ) : null}
-            {leg.kind === "transit" ? (
-              <TransitLegView leg={leg} />
-            ) : leg.kind === "rental" ? (
-              <RentalLegView leg={leg} />
-            ) : (
-              <WalkLegView leg={leg} />
-            )}
-          </Fragment>
-        );
-      })}
-    </ol>
+    <>
+      <LocalTimesNote
+        times={itinerary.legs.flatMap((l): Clock[] =>
+          l.kind === "transit"
+            ? [
+                [l.start, zoneAt(l.from.lngLat)],
+                [l.end, zoneAt(l.to.lngLat)],
+              ]
+            : [],
+        )}
+      />
+      <ol className="legs">
+        {itinerary.legs.map((leg, i) => {
+          const prev = itinerary.legs[i - 1];
+          // waiting/changing time between two vehicles (no walk leg in between)
+          const transfer =
+            prev && prev.kind === "transit" && leg.kind === "transit" && !leg.stayOn
+              ? minutesBetween(prev.end, leg.start)
+              : undefined;
+          return (
+            <Fragment key={`${leg.start}-${leg.kind}-${leg.line ?? ""}`}>
+              {transfer !== undefined ? (
+                <li className="leg walk-leg">
+                  <Icon name="clock" size={18} />
+                  <span>{t("transferMin", { min: transfer })}</span>
+                </li>
+              ) : null}
+              {leg.kind === "transit" ? (
+                <TransitLegView leg={leg} />
+              ) : leg.kind === "rental" ? (
+                <RentalLegView leg={leg} />
+              ) : (
+                <WalkLegView leg={leg} />
+              )}
+            </Fragment>
+          );
+        })}
+      </ol>
+    </>
   );
 }
 
+function Credits({ credits }: { credits: Credit[] }) {
+  return credits.map((c, i) => (
+    <Fragment key={`${c.name} ${c.licence}`}>
+      {i > 0 ? " · " : ""}
+      {c.url ? (
+        <a href={c.url} target="_blank" rel="noopener noreferrer">
+          {c.name}
+        </a>
+      ) : (
+        c.name
+      )}
+      {c.licence ? (
+        <>
+          {" "}
+          (<LicensedText text={c.licence} />)
+        </>
+      ) : null}
+    </Fragment>
+  ));
+}
+
+const MOTIS = {
+  name: "MOTIS",
+  licence: "MIT",
+  url: "https://github.com/motis-project/motis",
+};
+
+/** Whose timetables and shared vehicles these are, as the server says (CC BY requires it). */
 export function TransitAttribution({
   sharing = false,
   timetable = true,
@@ -789,32 +895,34 @@ export function TransitAttribution({
   sharing?: boolean;
   timetable?: boolean;
 }) {
+  const credits = transitCredits();
   return (
     <p className="transit-attribution muted">
-      {timetable ? t("timetableData") : null}{" "}
-      {timetable &&
-        TRANSIT_SOURCES.map((s, i) => (
-          <Fragment key={s.name}>
-            {i > 0 ? " · " : ""}
-            <a href={s.url} target="_blank" rel="noopener noreferrer">
-              {s.name}
-            </a>{" "}
-            (<LicensedText text={s.licence} />)
-          </Fragment>
-        ))}
+      {timetable ? (
+        <>
+          {t("timetableData")} <Credits credits={credits.timetables} />
+          {credits.timetables.length ? " · " : null}
+          {credits.page ? (
+            <>
+              <a href={`${credits.page}?lang=${language}`} target="_blank" rel="noopener">
+                {t("timetablePublishers")}
+              </a>
+              {" · "}
+            </>
+          ) : null}
+          <Credits credits={[MOTIS]} />
+          {credits.realtime.length ? (
+            <>
+              <br />
+              {t("realtimeData")} <Credits credits={credits.realtime} />
+            </>
+          ) : null}
+        </>
+      ) : null}
       {sharing ? (
         <>
           {timetable ? <br /> : null}
-          {t("sharingData")}{" "}
-          {SHARING_SOURCES.map((src, k) => (
-            <Fragment key={src.name}>
-              {k > 0 ? " · " : ""}
-              <a href={src.url} target="_blank" rel="noopener noreferrer">
-                {src.name}
-              </a>{" "}
-              (<LicensedText text={src.licence} />)
-            </Fragment>
-          ))}
+          {t("sharingData")} <Credits credits={credits.sharing} />
         </>
       ) : null}
     </p>
@@ -928,24 +1036,39 @@ export function RentalResults() {
 /** `actions`: shown after the connections, before the timetable credits (the last line). */
 export function TransitResults({ actions }: { actions?: ReactNode }) {
   const state = useAppState();
-  const { rentals, transitTime, preferredModes } = state;
+  const { rentals, transitTime, transitRequestedAt, preferredModes } = state;
   const { itineraries, selectedRoute } = rentals ?? state;
   const dispatch = useDispatch();
+  const zoneAt = useZoneAt();
   const { busy, load, cursors: pages } = usePaging();
   const cursors = rentals ? undefined : pages;
   const selected = itineraries[selectedRoute];
+  const countryAt = useCountryAt(true);
   const groups = departureGroups(
     rentals ? [...itineraries.entries()] : transitOrder(state),
     selectedRoute,
     transitTime.arriveBy ? transitTime.time : undefined,
+    countryAt,
   );
   const current = groups.find((group) => group.index === selectedRoute);
+  // A search for tomorrow can also find connections that leave tonight: then every day's
+  // connections get its date. Shared vehicles always leave now. A day is the one at the place:
+  // where a connection leaves, and for the search the one the time field shows.
+  const place = useTimedPlace();
+  const searched = transitTime.time ?? transitRequestedAt;
+  const searchZone = place ? zoneAt(place.lngLat) : undefined;
+  const departures = groups.map(({ trip }) => endsOf(trip, zoneAt)[0]);
+  const showDates = !rentals && departures.some((at) => !sameDay(at, [searched, searchZone]));
+  const days = departures.map((at, i) => {
+    const before = departures[i - 1];
+    return showDates && !(before && sameDay(at, before)) ? formatDate(...at) : undefined;
+  });
   const modesMissing =
     !rentals &&
     preferredModes.length > 0 &&
     !itineraries.some((it) => usesPreferredMode(it, state));
   const every = frequencies(itineraries);
-  const fare = selected ? itineraryFare(selected) : undefined;
+  const fare = selected ? itineraryFare(selected, countryAt) : undefined;
   return (
     <div className="transit-results">
       {itineraries.length ? (
@@ -962,8 +1085,9 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
             </button>
           ) : null}
           <ul className="route-list">
-            {groups.map((group) => (
+            {groups.map((group, i) => (
               <li key={group.departures[0]?.trip.id ?? group.trip.id}>
+                {days[i] ? <h3 className="route-date">{days[i]}</h3> : null}
                 <ItineraryOption
                   itinerary={group.trip}
                   everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
@@ -998,7 +1122,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
               <strong>{formatDuration(selected.durationS)}</strong>
               <span className="muted">
                 {" · "}
-                {formatTime(new Date(selected.start))} – {formatTime(new Date(selected.end))}
+                {formatSpan(...endsOf(selected, zoneAt), undefined, showDates)}
               </span>
               <WalkWarnings itinerary={selected} />
             </div>
