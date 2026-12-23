@@ -41,7 +41,7 @@
 # Env: GEOCODER_MEM_MB (sort + indexing buffers, default 2500), GEOCODER_THREADS (default 5),
 #      GEOCODER_BUILD_MEMORY (container limit, default 6g), GEOCODER_MAX_BAD_RATIO (0.001),
 #      GEOCODER_ALLOW_SHRINK=1 (accept a drop below 90 % of an existing count),
-#      HEALTH_QUERY (Berlin), HEALTH_TIMEOUT (120 s), GEOCODER_URL (http://127.0.0.1:2322),
+#      HEALTH_QUERY (Berlin), HEALTH_REVERSE (lat=52.52&lon=13.405), HEALTH_TIMEOUT (120 s), GEOCODER_URL (http://127.0.0.1:2322),
 #      COMPOSE (default: docker compose -f infra/docker-compose.yml),
 #      GEOCODER_ADDRESSES (directory of register *.jsonl, default data/addresses/jsonl; empty:
 #      OSM only), GEOCODER_OVERTURE (the Overture places, default
@@ -247,7 +247,7 @@ log "built in $(($(date +%s) - start)) s: $(du -sh "$NEW" | cut -f1)"
 new_docs="$(python3 -I "$ROOT/scripts/data/check-search-index.py" \
   "$NEW/meta.json" "$LIVE/meta.json" "${OVERTURE_COUNTRIES[@],,}")"
 offline_query query new "q=${HEALTH_QUERY:-Berlin}&limit=1" || fail "new index: test search failed"
-offline_query reverse new "lat=52.52&lon=13.405&limit=1" || fail "new index: test reverse failed"
+offline_query reverse new "${HEALTH_REVERSE:-lat=52.52&lon=13.405}&limit=1" || fail "new index: test reverse failed"
 log "new index: $new_docs documents, test queries ok"
 
 if [[ $STAGE == 1 ]]; then

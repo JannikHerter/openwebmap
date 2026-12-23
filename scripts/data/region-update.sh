@@ -1,0 +1,353 @@
+#!/usr/bin/env bash
+# The monthly data update, run on the serve host itself: GitHub's runners build the map layers,
+# the routing graph and the search index (.github/workflows/region-data.yml), this fetches them
+# from the release they end in, downloads the basemap and the terrain, and swaps everything
+# into service with swap-staged.sh (health checks, and back to the previous data if one fails).
+# docs/hosting.md#region-data-from-github-actions
+#
+#   scripts/data/region-update.sh             start a run, or go on with the one under way
+#   scripts/data/region-update.sh <step …>    only these steps of the one under way
+#   scripts/data/region-update.sh disk        what each step needs, and what is free
+#
+# Steps, in this order. Each fetches right before its swap and frees the disk after it, so only
+# one part is there twice at any time:
+#   start    start the workflow on GitHub (GENERATION=data-…: take that release instead, to
+#            go back to it for example)
+#   wait     until its release is published; failed jobs are started again there, twice
+#   search   the search index (first: its health check must pass before the map changes)
+#   layers   our own map layers and the car park, route and zone lists
+#   terrain  only when the served one is older than 90 days or doesn't cover the region
+#   map      the basemap with its road shields, and the routing graph: live together
+#   offline  the Android app's regions of them (build-offline.sh; it also frees the previous
+#            basemap and graph, which the recipes of the old regions hold)
+#
+# Interrupted (a reboot, a full disk, a failed check)? Run it again: finished steps are kept,
+# downloads resume at the chunk they were at.
+#
+# Settings: ~/.config/openwebmap/region-update.env (mode 600; REGION_UPDATE_CONF: another path):
+#   REGION_UPDATE_TOKEN=github_pat_…  fine-grained, this repository only, Actions: read and
+#                                     write (without: only GENERATION=… works)
+#   REGION_UPDATE_REPO=owner/repo     default: the checkout's origin
+#   REGION_UPDATE_COUNTRIES="de nl"   default: all of regions.sh
+# Env: DISK_MARGIN_GB (10: kept free by every step), ALLOW_SHRINK=1 (accept much smaller layers
+#      or fewer search documents than the live ones: after taking a country out, or going back),
+#      TERRAIN_DAYS (90), REGION_BBOX, WIKI_USER_AGENT (build-offline.sh), WORKFLOW_REF (main),
+#      swap-staged.sh's (HEALTH_QUERY, HEALTH_FROM, HEALTH_TO, COMPOSE, …)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SCRIPTS="$ROOT/scripts/data"
+DATA="$ROOT/data"
+STATE="$DATA/jobs/region-update"
+GB=$((1000 ** 3))
+log() { echo "==> $(date +%H:%M:%S) $*"; }
+fail() { echo "ERROR: $*" >&2; exit 1; }
+
+STEPS=(start wait search layers terrain map offline)
+case "${1:-}" in -h | --help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit ;; esac
+for s in "$@"; do
+  [[ " ${STEPS[*]} disk " == *" $s "* ]] || fail "unknown step: $s (${STEPS[*]}, disk)"
+done
+
+CONF="${REGION_UPDATE_CONF:-$HOME/.config/openwebmap/region-update.env}"
+# shellcheck disable=SC1090
+if [[ -f $CONF ]]; then source "$CONF"; fi
+repo="${REGION_UPDATE_REPO:-}"
+if [[ -z $repo ]]; then
+  origin="$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)"
+  repo="$(sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+/[^/]+)$#\2#p' <<<"$origin")"
+  repo="${repo%.git}"
+fi
+[[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "no repository (REGION_UPDATE_REPO=owner/repo in $CONF)"
+
+mkdir -p "$STATE"
+if [[ ${1:-} != disk ]]; then
+  exec 4>>"$DATA/.region-update.lock"
+  flock -n 4 || fail "an update is already running on this host"
+fi
+
+# the live services first (ionice only works with the bfq I/O scheduler)
+low=(nice -n 19 ionice -c 2 -n 7)
+release() { GITHUB_TOKEN="${REGION_UPDATE_TOKEN:-}" "${low[@]}" python3 -I "$SCRIPTS/region-release.py" "$@"; }
+
+# the run under way: data/jobs/region-update/current names its folder, which has
+# state.json (the workflow run), generation.json (once published), <step>.done
+generation="$(cat "$STATE/current" 2>/dev/null || true)"
+if [[ -n ${GENERATION:-} && $GENERATION != "$generation" ]]; then
+  [[ $GENERATION =~ ^data-[a-z0-9-]{1,80}$ ]] || fail "not a generation: $GENERATION"
+  generation=$GENERATION
+  # (fetched before, a month ago perhaps: all steps again)
+  rm -rf "${STATE:?}/$generation"
+  mkdir -p "$STATE/$generation"
+  touch "$STATE/$generation/start.done"
+  echo "$generation" >"$STATE/current"
+fi
+RUN="$STATE/$generation"
+
+field() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]) or "")' "$RUN/generation.json" "$1"; }
+has_part() { python3 -I -c 'import json, sys; sys.exit(sys.argv[2] not in json.load(open(sys.argv[1]))["parts"])' "$RUN/generation.json" "$1"; }
+free() { df -B1 --output=avail "$DATA" | tail -n 1; }
+size() { if [[ -e $1 ]]; then du -sbL "$1" | cut -f1; else echo 0; fi; }
+gb() { awk -v n="$1" 'BEGIN { printf "%.1f GB", n / 1e9 }'; }
+need() { # <bytes> <what>
+  local margin=$((${DISK_MARGIN_GB:-10} * GB)) free
+  free="$(free)"
+  log "disk: $2 needs $(gb "$1"), $(gb "$free") free (keeping $(gb "$margin"))"
+  ((free >= $1 + margin)) || fail "not enough disk for $2: make room and run this again (docs/hosting.md#disk-during-an-update)"
+}
+# the geocoder image that serves here: it has to read the index
+serving_image() {
+  local id
+  read -r -a compose <<<"${COMPOSE:-docker compose -f $ROOT/infra/docker-compose.yml}"
+  id="$("${compose[@]}" ps -q geocoder 2>/dev/null || true)"
+  [[ -z $id ]] || docker inspect --format '{{.Config.Image}}' "$id"
+}
+
+# fetch_part <part>: → $RUN/<part>, complete and checked
+fetch_part() {
+  local bytes
+  if [[ ! -d $RUN/$1 ]]; then
+    bytes="$(release size "$RUN/generation.json" "$1")"
+    # (what an interrupted fetch left is counted twice here: gone in a moment)
+    rm -rf "$RUN/$1.partial"
+    need "$bytes" "the $1 download"
+  fi
+  release fetch "$RUN/generation.json" "$1" "$RUN/$1"
+}
+
+# What this script puts where swap-staged.sh takes it from is noted in $STATE/staged-*, by its
+# inode, which a rename keeps, and its generation.
+note() { echo "$STATE/staged-${1//\//-}"; }
+# noted <the stage's name> <path below data/> [generation]: is that directory the noted one?
+noted() {
+  local note
+  note="$(note "$1")"
+  [[ -f $note && -e $DATA/$2 && $(<"$note") == "$(stat -c %i "$DATA/$2") ${3:-$generation}" ]]
+}
+# (with any generation)
+ours() { noted "$1" "$2" "$(cut -d' ' -f2 "$(note "$1")" 2>/dev/null)"; }
+# live_already <stage> <live path>: swapped in by a run that was cut right after it
+live_already() { noted "$1" "$2" && [[ ! -e $DATA/$2.swapping ]]; }
+# clear_stage <stage>: before a download. What an earlier generation left there (its health check
+# failed) goes. What isn't from this script stays, and the update stops.
+clear_stage() {
+  [[ -e $DATA/$1 ]] || return 0
+  ours "$1" "$1" || fail "data/$1 is there, and not from this script: swap it in or delete it first"
+  log "data/$1: left from an update that failed, deleting it"
+  rm -rf "${DATA:?}/$1"
+}
+# stage <part> <path in it> <stage>: fetched and renamed to where swap-staged.sh wants it
+stage() {
+  noted "$3" "$3" && return 0
+  clear_stage "$3"
+  # (cut after the rename below, or its stage was deleted: from the start)
+  [[ -e $RUN/$1/$2 ]] || rm -rf "${RUN:?}/$1"
+  fetch_part "$1"
+  mkdir -p "$(dirname "$DATA/$3")"
+  # (noted first: a cut between the two must not leave a stage nobody knows)
+  echo "$(stat -c %i "$RUN/$1/$2") $generation" >"$(note "$3")"
+  mv -T "$RUN/$1/$2" "$DATA/$3"
+  rm -rf "${RUN:?}/$1"
+}
+swap() { env "$@"; }
+
+start() {
+  local image inputs=() new
+  [[ -n ${REGION_UPDATE_TOKEN:-} ]] || fail "no REGION_UPDATE_TOKEN in $CONF (docs/hosting.md#region-data-from-github-actions)"
+  new="data-$(date -u +%Y%m%d-%H%M)"
+  image="$(serving_image)"
+  # (one built here can't be pulled there: the workflow then builds its commit's)
+  [[ $image == ghcr.io/* ]] && inputs+=("geocoder_image=$image")
+  [[ -z ${REGION_UPDATE_COUNTRIES:-} ]] || inputs+=("countries=$REGION_UPDATE_COUNTRIES")
+  [[ -z ${REGION_BBOX:-} ]] || inputs+=("bbox=$REGION_BBOX")
+  mkdir -p "$STATE/$new"
+  release start "$repo" "$new" "$STATE/$new/state.json" "${inputs[@]}"
+  generation=$new RUN="$STATE/$new"
+  echo "$generation" >"$STATE/current"
+}
+
+wait_for_it() {
+  [[ -s $RUN/generation.json ]] || release wait "$repo" "$generation" "$RUN/state.json" "$RUN/generation.json"
+}
+
+search() {
+  has_part search || { log "search: not part of $generation"; return 0; }
+  if ! live_already geocoder/index.next geocoder/index; then
+    # one that failed its health check: this generation's again (the check may have been the
+    # server's fault), an earlier one's only takes room
+    if noted geocoder/index.next geocoder/index.failed && [[ ! -e $DATA/geocoder/index.next ]]; then
+      mv -T "$DATA/geocoder/index.failed" "$DATA/geocoder/index.next"
+    elif ours geocoder/index.next geocoder/index.failed; then
+      rm -rf "$DATA/geocoder/index.failed"
+    fi
+    stage search geocoder/index geocoder/index.next
+    # fewer documents than 90 % of the live index's, in one country or in all: refused
+    GEOCODER_ALLOW_SHRINK="${ALLOW_SHRINK:-0}" python3 -I "$SCRIPTS/check-search-index.py" \
+      "$DATA/geocoder/index.next/meta.json" "$DATA/geocoder/index/meta.json" ${COUNTRIES} >/dev/null
+    # (a leftover of remote-build.sh: which index the serve host built itself)
+    rm -f "$DATA/jobs/search.staged"
+    swap SEARCH_DATA=geocoder/index SEARCH_SERVICE=geocoder REQUIRE_SEARCH=1 STAGED_SEARCH_ON=build \
+      GEOCODER_ALLOW_SHRINK="${ALLOW_SHRINK:-0}" bash "$SCRIPTS/swap-staged.sh" "$ROOT" search
+  fi
+}
+
+# A layer much smaller than the live one is a build gone wrong. (No runner knows the live ones.)
+check_layers() {
+  local f new old bad=()
+  for f in "$1"/*.*; do
+    [[ -s $f ]] || { bad+=("${f##*/} is empty"); continue; }
+    [[ -s $DATA/tiles/${f##*/} ]] || continue
+    new="$(size "$f")" old="$(size "$DATA/tiles/${f##*/}")"
+    ((new * 100 >= old * 80)) || bad+=("${f##*/}: $new bytes, the live one $old")
+  done
+  ((${#bad[@]} == 0)) || {
+    printf '  %s\n' "${bad[@]}" >&2
+    [[ ${ALLOW_SHRINK:-0} == 1 ]] || fail "layers below 80 % of the live ones. Intended? ALLOW_SHRINK=1"
+  }
+}
+
+layers() {
+  has_part layers || { log "layers: not part of $generation"; return 0; }
+  local up="$DATA/tiles/.upload" f
+  if [[ $(cat "$up/.request" 2>/dev/null) != "$generation" || ! -s $up/.done ]]; then
+    # (cut after the rename below: from the start)
+    [[ -d $RUN/layers/tiles ]] || rm -rf "${RUN:?}/layers"
+    fetch_part layers
+    # the shields' builder, for the step "map"
+    mkdir -p "$RUN/tools"
+    cp "$RUN/layers/tools/build-shield-tiles.bundle.mjs" "$RUN/tools/"
+    check_layers "$RUN/layers/tiles"
+    if [[ -d $up ]]; then
+      # remote-build.sh's, or one of a cut run: files another update would need
+      if [[ -f $up/.done && $(cat "$up/.request" 2>/dev/null) != data-* ]] && find "$up" -name '*.*' -type f ! -name '.*' | grep -q .; then
+        fail "data/tiles/.upload has a stage that isn't from this script: swap it in or delete it first"
+      fi
+      rm -rf "$up"
+    fi
+    mv -T "$RUN/layers/tiles" "$up"
+    # swap-staged.sh deletes the junction cells that are older than the full files (the
+    # previous build's): the archive only has whole seconds
+    if [[ -f $up/junctions-hiking.json ]]; then
+      touch -d '5 seconds ago' "$up"/junctions-{cycling,hiking}.json
+      [[ ! -d $up/junctions ]] || find "$up/junctions" -name '*.json' -exec touch {} +
+    fi
+    echo "$generation" >"$up/.request"
+    # (lez.geojson before its Brotli copy: the swap deletes the old copy with the old file)
+    (cd "$up" && { stat -c '%n %i %s' -- *.*; [[ ! -d junctions ]] || find junctions -name '*.json' -printf '%p %i %s\n'; } | sort >.done.tmp &&
+      mv .done.tmp .done)
+  fi
+  swap STAGED_UPLOAD_REQUEST="$generation" bash "$SCRIPTS/swap-staged.sh" "$ROOT" tiles
+  # inputs of a search index built here (import-geocoder.sh)
+  for f in geocoder/venues.geojsonl worship/names/names.jsonl overture/search/places.jsonl overture/stats.csv; do
+    [[ -s $RUN/layers/$f ]] || continue
+    mkdir -p "$DATA/${f%/*}"
+    mv -fT "$RUN/layers/$f" "$DATA/$f"
+  done
+  rm -rf "${RUN:?}/layers"
+}
+
+# tiles_stage <"terrain" | "basemap">: data/tiles/.next, swap-staged.sh's staged-tiles
+STAGE="$DATA/tiles/.next"
+tiles_stage() {
+  local what=$1 files=(terrain.pmtiles) build
+  local -x OWM_DATA="$DATA" TILES_OUT="$STAGE" EXTRACT_RESERVE_GB="${DISK_MARGIN_GB:-10}"
+  # a swap waits until the stage is complete
+  exec 6>>"$DATA/.region-stage.lock"
+  flock -s 6
+  if [[ $(cat "$STAGE/.request" 2>/dev/null) != "$generation-$what" || ! -s $STAGE/.done ]]; then
+    mkdir -p "$STAGE"
+    rm -f "$STAGE"/{.done,.request} "$STAGE"/*.pmtiles "$STAGE"/*.tmp
+    if [[ $what == basemap ]]; then
+      files=(basemap.pmtiles shields.pmtiles world-low.pmtiles)
+      # Protomaps deletes its daily builds after a while: then the newest
+      build="$(BASEMAP_BUILD="$(field basemap_build)" bash "$SCRIPTS/download.sh" basemap-build || bash "$SCRIPTS/download.sh" basemap-build)"
+      mkdir -p "$DATA/transit"
+      BASEMAP_BUILD="$build" SHIELDS_BUNDLE="$RUN/tools/build-shield-tiles.bundle.mjs" \
+        SHIELDS_LOCK="$DATA/transit/.lock" "${low[@]}" bash "$SCRIPTS/download.sh" tiles
+    else
+      FORCE=1 "${low[@]}" bash "$SCRIPTS/download-terrain.sh"
+    fi
+    echo "$generation-$what" >"$STAGE/.request"
+    (cd "$STAGE" && stat -c '%n %i %s' "${files[@]}" >.done.tmp && mv .done.tmp .done)
+  fi
+  exec 6>&-
+}
+
+terrain() {
+  local live="$DATA/tiles/terrain.pmtiles"
+  if [[ -s $live && -n $(find "$live" -mtime -"${TERRAIN_DAYS:-90}") ]] && bash "$SCRIPTS/download-terrain.sh" --check "$live"; then
+    log "terrain: the served one is younger than ${TERRAIN_DAYS:-90} days (kept)"
+    return 0
+  fi
+  need "$(size "$live")" "the terrain (at least the served one's size)"
+  tiles_stage terrain
+  swap STAGED_TILES_REQUEST="$generation-terrain" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
+}
+
+map() {
+  local routing=()
+  if [[ ! -s $RUN/tools/build-shield-tiles.bundle.mjs ]] && ! command -v node >/dev/null; then
+    fail "the road shields need the builder from the part \"layers\": run the step layers first"
+  fi
+  if has_part routing && ! live_already valhalla-next valhalla; then
+    # the graph's size is known, the basemap's before its download (extract_fits)
+    stage routing valhalla-next valhalla-next
+    routing=(routing)
+  fi
+  tiles_stage basemap
+  swap STAGED_TILES_REQUEST="$generation-basemap" STAGED_ROUTING_INPUTS="$(field routing_inputs)" \
+    bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles "${routing[@]}"
+}
+
+offline() {
+  local site
+  site="$(sed -n 's/^OWM_SITE=//p' "$ROOT/infra/.env" 2>/dev/null | tail -n 1 || true)"
+  WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
+    "${low[@]}" bash "$SCRIPTS/build-offline.sh"
+}
+
+disk() {
+  local part old
+  [[ -s $RUN/generation.json ]] || fail "no published generation under way (GENERATION=data-… for one)"
+  echo "$generation, $(gb "$(free)") free, $(gb $((${DISK_MARGIN_GB:-10} * GB))) kept free by every step"
+  for part in search layers routing; do
+    has_part "$part" || continue
+    echo "  $part: $(gb "$(release size "$RUN/generation.json" "$part")") until the swap"
+  done
+  old="$(size "$DATA/tiles/basemap.pmtiles")"
+  echo "  basemap: about the served one's $(gb "$old") (measured before its download)"
+}
+
+if [[ ${1:-} == disk ]]; then disk; exit; fi
+
+steps=("$@")
+((${#steps[@]})) || steps=("${STEPS[@]}")
+log "${generation:-a new generation}: ${steps[*]}"
+for step in "${steps[@]}"; do
+  if [[ -n $generation && -f $RUN/$step.done && $# == 0 ]]; then continue; fi
+  if [[ $step != start ]]; then
+    [[ -n $generation ]] || fail "no update under way: run it without a step, or with GENERATION=data-…"
+    if [[ $step != wait ]]; then
+      [[ -s $RUN/generation.json ]] || fail "$generation isn't published yet (step wait)"
+      # not next to remote-build.sh's fetch, which stages in the same places
+      exec 5>>"$DATA/.region-fetch.lock"
+      flock -n 5 || fail "another update is being staged on this host (data/.region-fetch.lock)"
+      # the region the files were made for, whatever regions.sh says here now
+      COUNTRIES="$(field countries)"
+      export REGION_COUNTRIES="$COUNTRIES"
+      REGION_BBOX="$(field bbox)"
+      export REGION_BBOX
+    fi
+  fi
+  log "$step"
+  case $step in
+    wait) wait_for_it ;;
+    *) "$step" ;;
+  esac
+  touch "$RUN/$step.done"
+done
+for s in "${STEPS[@]}"; do [[ -f $RUN/$s.done ]] || exit 0; done
+log "$generation is in service"
+# (its notes stay until the next one's)
+find "$STATE" -mindepth 1 -maxdepth 1 -type d ! -name "$generation" -exec rm -rf {} +
+rm -f "$STATE/current"

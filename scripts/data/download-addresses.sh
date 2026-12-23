@@ -169,6 +169,8 @@ asked=0 failed=() missing=()
 for s in "${SOURCES[@]}"; do
   IFS='|' read -r id url member args <<<"$s"
   if [[ $# -gt 0 && " $* " != *" $id "* ]]; then continue; fi
+  # (part of the region, regions.sh: only these countries' registers)
+  if [[ -n ${REGION_COUNTRIES:-} && " $REGION_COUNTRIES " != *" ${id%%-*} "* ]]; then continue; fi
   asked=$((asked + 1))
   source_one "$id" "$url" "$member" "$args" && continue
   failed+=("$id")

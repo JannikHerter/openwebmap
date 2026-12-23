@@ -7,9 +7,13 @@
 # Use the complete country relation for Valhalla's admins.sqlite (e.g. NL 2323309,
 # not the European part 47796). Photon sometimes spells a name differently or
 # shares one dump between neighbours. Never import a shared dump twice.
+#
+# REGION_COUNTRIES="be lu" takes only these rows and REGION_BBOX=w,s,e,n another box, without
+# an edit: a trial, or a run of .github/workflows/region-data.yml for part of the region.
 COUNTRY_CODES=() COUNTRY_RELATIONS=() GEOFABRIK_EXTRACTS=() PHOTON_COUNTRIES=()
 country() {
   local photon=${4:-$3}
+  [[ -z ${REGION_COUNTRIES:-} || " $REGION_COUNTRIES " == *" $1 "* ]] || return 0
   COUNTRY_CODES+=("$1")
   COUNTRY_RELATIONS+=("$2")
   [[ " ${GEOFABRIK_EXTRACTS[*]} " == *" $3 "* ]] || GEOFABRIK_EXTRACTS+=("$3")
@@ -23,6 +27,10 @@ country at 16239   europe/austria
 country ch 51701   europe/switzerland  europe/switzerland-liechtenstein
 country li 1155955 europe/liechtenstein europe/switzerland-liechtenstein
 unset -f country
+for code in ${REGION_COUNTRIES:-}; do
+  [[ " ${COUNTRY_CODES[*]} " == *" $code "* ]] || { echo "REGION_COUNTRIES: no $code in regions.sh" >&2; return 1; }
+done
+unset code
 
 # The Overture places use the same list of ISO codes, in upper case.
 # shellcheck disable=SC2034 # read by build-overture.sh after sourcing this file
@@ -31,6 +39,7 @@ OVERTURE_COUNTRIES=("${COUNTRY_CODES[@]^^}")
 # (pass the new graph's admins.sqlite for additional countries) and export-native-style.
 # west,south,east,north — full detail rectangle, including the space between countries
 TILES_BBOX="2.5,45.8,17.2,55.1"
+TILES_BBOX="${REGION_BBOX:-$TILES_BBOX}"
 # Sum of straight-line legs for cars, trucks and motorcycles. Benchmark the longest
 # trips before raising this: ordinary far-apart endpoints can already take seconds.
 # shellcheck disable=SC2034 # valhalla-limits.sh and region-clients.ts

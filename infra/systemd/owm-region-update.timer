@@ -1,0 +1,13 @@
+# Monthly, in the evening: the swaps restart search, routing and traffic for a moment each.
+# Installed by scripts/data/install-region-timer.sh.
+[Unit]
+Description=OpenWebMap: update the map, routing and search data monthly
+
+[Timer]
+OnCalendar=*-*-03 20:00:00 UTC
+RandomizedDelaySec=30min
+# a month missed while the machine was off happens at the next start
+Persistent=true
+
+[Install]
+WantedBy=timers.target
