@@ -35,6 +35,7 @@ import {
 } from "./photon.ts";
 import { lastPosition, PIVOT_POSITION_MAX_AGE_MS, searchPivot } from "./pivot.ts";
 import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
+import { withoutNumber } from "./streetNumber.ts";
 
 interface Props {
   value: Place | null;
@@ -78,6 +79,8 @@ interface Props {
 
 const BRAND_PREFIX = "brand:";
 const INTENT_ID = "intent:nearby";
+/** The "Add street number" row under a street: this and the street's id. */
+const NUMBER_PREFIX = "number:";
 
 /** The user's list a saved place is on (saved places come in as suggestions). */
 const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
@@ -200,6 +203,8 @@ export function PlaceInput({
   const enterPending = useRef(false);
   /** The highlighted row was chosen with the arrow keys since the last key typed. */
   const picked = useRef(false);
+  /** Where the cursor goes in a text the field was given ("Hauptstraße |, 10827 Berlin"). */
+  const caret = useRef<number | undefined>(undefined);
   // read when the field loses focus: by then a chosen result is the value, not the old one
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -236,6 +241,16 @@ export function PlaceInput({
     setQuiet(false);
     onFocusChange?.(true);
   }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once the new text is in the field
+  useLayoutEffect(() => {
+    const at = caret.current;
+    if (at === undefined) return;
+    caret.current = undefined;
+    // (focusing the field selects its text: the cursor after that)
+    inputRef.current?.focus();
+    inputRef.current?.setSelectionRange(at, at);
+  }, [text]);
 
   const wantsIntent = !!onCategory;
   const parsed = useMemo(() => parseQuery(text), [text]);
@@ -454,6 +469,10 @@ export function PlaceInput({
           // a chain's nearest stores before a store the user went to elsewhere
           ...withOwnMatches(shownResults, shownStores, ownMatches),
         ],
+  ).flatMap((p) =>
+    !empty && withoutNumber(p, text)
+      ? [p, { id: `${NUMBER_PREFIX}${p.id}`, name: t("addStreetNumber"), lngLat: p.lngLat }]
+      : [p],
   );
   // "Can't find it?": the last option, after the results of a finished search
   const addMissing =
@@ -526,6 +545,17 @@ export function PlaceInput({
   /** `anchor`: the place a nearby list is around, when it was found after this render. */
   async function choose(place: Place, anchor = anchorPlace) {
     const id = ++choice.current;
+    if (place.id.startsWith(NUMBER_PREFIX)) {
+      const street = options.find((p) => place.id === `${NUMBER_PREFIX}${p.id}`);
+      const next = street && withoutNumber(street, text);
+      if (!next) return;
+      caret.current = next.caret;
+      setText(next.text);
+      setActive(-1);
+      enterPending.current = false;
+      picked.current = false;
+      return;
+    }
     inputRef.current?.blur();
     setFocused(false);
     setLocation(undefined);
@@ -728,7 +758,14 @@ export function PlaceInput({
               role="option"
               tabIndex={-1}
               aria-selected={i === active}
-              className={i === active ? "active" : undefined}
+              className={
+                [
+                  i === active && "active",
+                  place.id.startsWith(NUMBER_PREFIX) && "result-add-number",
+                ]
+                  .filter(Boolean)
+                  .join(" ") || undefined
+              }
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => void choose(place)}
               onKeyDown={() => {}}
@@ -739,7 +776,9 @@ export function PlaceInput({
                     ? "locate"
                     : place.id === INTENT_ID
                       ? intentIcon
-                      : categoryIcon(place.category)
+                      : place.id.startsWith(NUMBER_PREFIX)
+                        ? "plus"
+                        : categoryIcon(place.category)
                 }
               />
               <div>
