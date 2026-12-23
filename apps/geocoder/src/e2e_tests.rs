@@ -676,6 +676,8 @@ fn addresses_written_other_ways() {
         street("de", 50, "Avenida de Mafra", "Leimen", "69181"),
         street("sk", 60, "Kutina", "Hruštín", "029 52").replace(r#""12""#, r#""10/21""#),
         street("sk", 70, "Kutina", "Hruštín", "029 52").replace(r#""12""#, r#""21/9""#),
+        street("sk", 80, "Dlhá", "Hruštín", "029 52").replace(r#""12""#, r#""5""#),
+        street("sk", 90, "Dlhá", "Hruštín", "029 52").replace(r#""12""#, r#""35-37""#),
     ]
     .join("\n")
         + "\n";
@@ -697,6 +699,8 @@ fn addresses_written_other_ways() {
     }
     // the whole number before its first half with a flat
     assert_eq!(first(&e, "q=ul.+Kutina+21/9,+Hruštín", false)["housenumber"], "21/9");
+    // (and not the flat's number: number 35, flat 5)
+    assert_eq!(first(&e, "q=ul.+Dlhá+35/5,+Hruštín", false)["housenumber"], "35-37");
     // a street called after a country, not one there
     assert_eq!(first(&e, "q=Avda.+de+Alemania", false)["name"], "Avenida de Alemania");
     let town = first(&e, "q=Atina,+Yunanistan&lang=tr", false);

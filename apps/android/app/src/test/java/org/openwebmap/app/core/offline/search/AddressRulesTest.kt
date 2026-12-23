@@ -2,6 +2,8 @@ package org.openwebmap.app.core.offline.search
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
@@ -33,12 +35,16 @@ class AddressRulesTest {
             val q = QueryWords.of(input)
             assertEquals(input, text("seps"), q.seps.joinToString(""))
             assertEquals(input, list(v["postcodes"]), rules.postcodes(q).map { q.words.slice(it).joinToString(" ") })
-            val readings = v.getValue("readings").jsonArray.map { it.jsonArray }
+            fun readings(e: JsonElement) = e.jsonArray.map { it.jsonArray }
                 .map { Triple(it[0].jsonPrimitive.int, it[1].jsonPrimitive.contentOrNull, list(it[2])) }
+            val readings = readings(v.getValue("readings"))
             assertEquals(input, readings, hnReadings(q, rules))
             val rewrites = v.getValue("rewrites").jsonArray.map { it.jsonObject }.map { r ->
                 val seps = r.getValue("seps").jsonPrimitive.content.toList()
-                Rewrite(QueryWords(list(r["words"]), seps), r.getValue("same").jsonObject.mapValues { list(it.value) }, r.getValue("country").jsonPrimitive.contentOrNull)
+                val query = QueryWords(list(r["words"]), seps)
+                val whole = r.getValue("whole").takeIf { it != JsonNull }
+                if (whole != null) assertEquals(input, readings(whole), wholeReadings(query, rules))
+                Rewrite(query, r.getValue("same").jsonObject.mapValues { list(it.value) }, r.getValue("country").jsonPrimitive.contentOrNull, whole != null)
             }
             assertEquals(input, rewrites, rules.rewrites(q))
         }
