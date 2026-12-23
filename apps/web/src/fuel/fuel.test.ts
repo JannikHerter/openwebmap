@@ -1,7 +1,14 @@
 import type { FuelMaxPrices, FuelStation } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
 import { parsePumpPrice } from "./FuelComplaintDialog.tsx";
-import { assignStations, maxPricesAt, placeFromStation, sortByPrice } from "./fuel.ts";
+import {
+  assignStations,
+  fuelLabel,
+  maxPricesAt,
+  placeFromStation,
+  reportedAt,
+  sortByPrice,
+} from "./fuel.ts";
 
 const station = (id: string, lngLat: [number, number], extra: Partial<FuelStation> = {}) =>
   ({ id, name: id, lngLat, prices: { e10: 1.7 }, source: "mtsk", ...extra }) as FuelStation;
@@ -24,6 +31,28 @@ describe("fuel", () => {
     const far: [number, number] = [13.39037, 52.49374];
     expect(assignStations([esso], [station("mtsk:a", far, { brand: "ESSO" })]).size).toBe(1);
     expect(assignStations([esso], [station("mtsk:a", far, { brand: "Shell" })]).size).toBe(0);
+  });
+
+  it("reaches 100 m for a feed that names no stations (France)", () => {
+    const at = (m: number) =>
+      station("fuel:fr:1", [13.39037, 52.49275 + m / 111_200], { name: "", source: "fr" });
+    expect(assignStations([esso], [at(95)]).size).toBe(1);
+    expect(assignStations([esso], [at(105)]).size).toBe(0);
+  });
+
+  it("names a fuel and a price's time as at the station", () => {
+    const source = { name: "MIMIT", url: "", names: { e5: "Benzina" }, served: "servito" };
+    const s = station("fuel:it:1", [12.5, 41.9], {
+      updated: "2026-12-22T07:51+01:00",
+      times: { lpg: "2026-07-01T23:05+02:00" },
+      served: ["lpg"],
+    });
+    expect(fuelLabel("e5", s, source)).toBe("Benzina");
+    expect(fuelLabel("lpg", s, source)).toBe("LPG (servito)");
+    expect(fuelLabel("e5", s)).toBe("Super E5");
+    expect(reportedAt(s, "e5")).toBe("Dec 22, 7:51 AM");
+    expect(reportedAt(s, "lpg")).toBe("Jul 1, 11:05 PM");
+    expect(reportedAt(station("mtsk:a", [0, 0]), "e5")).toBe("");
   });
 
   it("gives a feed station to one OSM station only (two forecourts of one station)", () => {
@@ -75,6 +104,10 @@ describe("fuel", () => {
       country: "de",
       address: "Hornstraße 3, 10963 Berlin",
     });
+    // France's have no name, and are in France
+    expect(
+      placeFromStation(station("fuel:fr:1", [7.6, 48.6], { name: "", country: "fr" })),
+    ).toMatchObject({ name: "Gas station", country: "fr" });
   });
 
   it("reads a pump price typed with a comma or a point", () => {

@@ -144,7 +144,7 @@ export function createApp(
     parking?: ParkingStore;
     /** How busy other places are, from their operators' open counts. */
     occupancy?: Pick<OccupancyStore, "snapshot">;
-    /** Fuel prices: official caps (BE, LU) and station prices (DE: MTS-K). */
+    /** Fuel prices: official caps (BE, LU) and station prices (FR, IT, PT; DE: MTS-K). */
     fuel?: Pick<FuelStore, "inBbox" | "sourceOf">;
     /** "Wrong data" reports about the stations' MTS-K data (§ 7 MTSKraftV). */
     fuelComplaints?: { log: Pick<ComplaintLog, "add">; limiter: NoteLimiter };
@@ -561,8 +561,10 @@ export function createApp(
   });
 
   /**
-   * Fuel prices in a bbox of at most a city: the stations' own prices (DE: MTS-K) and every
-   * country's official maximum prices (BE, LU). Answered from memory: no outside request.
+   * Fuel prices in a bbox of at most a city: the stations' own prices (DE: MTS-K; with
+   * `&credits=1`, for clients that credit the publishers in the answer's `sources`, also FR, IT
+   * and PT) and every country's official maximum prices (BE, LU). Answered from memory: no
+   * outside request.
    */
   app.get("/v1/fuel", (c) => {
     const [w, s, e, n] = (c.req.query("bbox") ?? "").split(",").map(Number);
@@ -573,7 +575,7 @@ export function createApp(
       return c.json({ error: "bbox too large" }, 400);
     if (!deps.fuel) return c.json({ stations: [], max: [] });
     c.header("cache-control", "public, max-age=120");
-    return c.json(deps.fuel.inBbox(W, S, E, N));
+    return c.json(deps.fuel.inBbox(W, S, E, N, c.req.query("credits") === "1"));
   });
 
   /** "Wrong data" at a station: kept for MTS-K's weekly complaints upload (fuel/complaints.ts). */

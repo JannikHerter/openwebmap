@@ -574,27 +574,58 @@ export interface VenueOccupancy {
 
 /**
  * e5: Super 95 E5, e10: Super 95 E10, super98: Super Plus 98, diesel: road diesel (B7),
- * lpg: autogas. Germany's market transparency unit (MTS-K) reports e5, e10 and diesel.
+ * lpg: autogas, e85: ethanol (France). Germany's market transparency unit (MTS-K) reports
+ * e5, e10 and diesel.
  */
-export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg";
+export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
 
 /** Prices in €/l including VAT, as published (3 decimals). */
 export type FuelPrices = Partial<Record<FuelKind, number>>;
 
-/** One station's own prices (DE: MTS-K, once we are an approved consumer information service). */
+/**
+ * One station's own prices (FR, IT, PT: the state's open data; DE: MTS-K, once we are an
+ * approved consumer information service).
+ */
 export interface FuelStation {
-  /** "mtsk:<the station's MTS-K UUID>". */
+  /** "mtsk:<the station's MTS-K UUID>", "fuel:<feed>:<the publisher's number>". */
   id: string;
+  /** Empty where the feed names no stations (France). */
   name: string;
   brand?: string;
   /** "Mehringdamm 12, 10961 Berlin": the station's master data, shown with its prices. */
   address?: string;
   lngLat: Position;
   prices: FuelPrices;
-  /** When the station last changed a price (ISO). */
+  /** ISO code in lower case; missing for MTS-K's, all of them German. */
+  country?: string;
+  /**
+   * When the station last changed a price (ISO). The open feeds' times are the station's own
+   * clock with its offset: "2026-12-18T10:08+01:00".
+   */
   updated?: string;
-  /** mtsk: live data; example: the development fixture, never real prices. */
-  source: "mtsk" | "example";
+  /** The prices reported earlier than `updated`, each with its time. */
+  times?: Partial<Record<FuelKind, string>>;
+  /** Fuels only sold with service, at this price (Italy); the others are self-service. */
+  served?: FuelKind[];
+  /**
+   * mtsk: live data; example: the development fixture, never real prices; the others are in
+   * the answer's `sources`.
+   */
+  source: string;
+}
+
+/**
+ * Who publishes a country's station prices, as the apps show it. It comes with the answer, so
+ * a further country needs no update of the apps.
+ */
+export interface FuelSource {
+  /** The publisher, with the licence's name if there is one. */
+  name: string;
+  url: string;
+  /** What the pumps there call the fuels ("Gazole"); FUEL_LABELS where one is missing. */
+  names?: Partial<Record<FuelKind, string>>;
+  /** What they call a price with service ("servito"). */
+  served?: string;
 }
 
 /** A country's official maximum pump prices (BE, LU): stations may sell for less, not more. */
@@ -609,6 +640,11 @@ export interface FuelMaxPrices {
 
 export interface FuelResponse {
   stations: FuelStation[];
+  /**
+   * The publishers of `stations`, by `source`. Those are only sent to a client that says it
+   * credits them from here (`&credits=1`): older apps would name MTS-K.
+   */
+  sources?: Record<string, FuelSource>;
   /** Every country's maximum prices we know (two small entries): the client picks by place. */
   max: FuelMaxPrices[];
 }

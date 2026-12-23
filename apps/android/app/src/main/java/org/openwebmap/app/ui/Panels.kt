@@ -864,7 +864,7 @@ private fun PlacePanel(
         }
         extras?.live?.takeIf { it.fuel?.prices.orEmpty().isNotEmpty() || it.fuelMax != null }?.let { live ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            FuelInfo(vm, live.fuel, live.fuelMax, boardNow, locale)
+            FuelInfo(vm, live.fuel, live.fuelSource, live.fuelMax, boardNow, locale)
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null || it.travel != null }?.let { media ->
             HorizontalDivider(Modifier.padding(top = 12.dp))

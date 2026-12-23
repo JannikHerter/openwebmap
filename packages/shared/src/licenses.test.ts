@@ -12,6 +12,13 @@ describe("licenseParts", () => {
     ]);
   });
 
+  it("knows the fuel prices' licences", () => {
+    expect(licenseUrl("Licence Ouverte 2.0")).toBe(
+      "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
+    );
+    expect(licenseUrl("IODL 2.0")).toBe("https://www.dati.gov.it/iodl/2.0/");
+  });
+
   it("links each of several licences", () => {
     expect(licenseParts("via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)")).toEqual([
       "via MobiData BW (",

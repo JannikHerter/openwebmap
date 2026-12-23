@@ -61,26 +61,35 @@ import org.openwebmap.app.core.api.FUEL_PRICE_COMPLAINTS
 import org.openwebmap.app.core.api.FUEL_TEXT_COMPLAINTS
 import org.openwebmap.app.core.api.FuelMaxPrices
 import org.openwebmap.app.core.api.FuelPrices
+import org.openwebmap.app.core.api.FuelSource
 import org.openwebmap.app.core.api.FuelStation
 import org.openwebmap.app.core.api.MTSK_SOURCE
 import org.openwebmap.app.core.api.formatFuelPrice
+import org.openwebmap.app.core.api.fuelLabel
 import org.openwebmap.app.core.api.parsePumpPrice
+import org.openwebmap.app.core.api.reportedAt
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /*
- * A gas station's prices (DE: MTS-K, once approved) or the official maximum prices of Belgium
- * and Luxembourg on the place card, the price under a row of the list, and "Report wrong
- * data" (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx, CategoryPanel.tsx).
+ * A gas station's prices (FR, IT, PT; DE: MTS-K, once approved) or the official maximum prices
+ * of Belgium and Luxembourg on the place card, the price under a row of the list, and "Report
+ * wrong data" (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx, CategoryPanel.tsx).
  */
 
+/** `station` and `source`: an open feed's, each price with its time. */
 @Composable
-private fun PriceRows(prices: FuelPrices, locale: Locale) {
+private fun PriceRows(prices: FuelPrices, locale: Locale, station: FuelStation? = null, source: FuelSource? = null) {
     for (kind in FUEL_KINDS) {
         val price = prices[kind] ?: continue
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(FUEL_LABELS[kind] ?: kind, Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(fuelLabel(kind, station, source))
+                if (station != null && source != null) reportedAt(station, kind, locale)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             Text(formatFuelPrice(price, locale), fontWeight = FontWeight.SemiBold)
         }
     }
@@ -101,25 +110,29 @@ private fun Note(text: String, color: androidx.compose.ui.graphics.Color = Mater
 private fun formatDay(day: String, locale: Locale): String =
     runCatching { LocalDate.parse(day).format(DateTimeFormatter.ofPattern(if (locale.language == "de") "d. MMM" else "d MMM", locale)) }.getOrDefault(day)
 
-/** The station's own prices, else the country's caps; nothing when neither is known. */
+/**
+ * The station's own prices (`source`: their publisher, none for MTS-K), else the country's caps;
+ * nothing when neither is known.
+ */
 @Composable
-fun FuelInfo(vm: AppViewModel, station: FuelStation?, max: FuelMaxPrices?, nowMs: Long, locale: Locale) {
+fun FuelInfo(vm: AppViewModel, station: FuelStation?, source: FuelSource?, max: FuelMaxPrices?, nowMs: Long, locale: Locale) {
     var reporting by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("fuelInfo")) {
         if (station != null && station.prices.isNotEmpty()) {
             Header(stringResource(R.string.fuelPrices))
             if (station.source == "example") Note(stringResource(R.string.fuelExample), MaterialTheme.colorScheme.error)
-            PriceRows(station.prices, locale)
+            PriceRows(station.prices, locale, station, source)
             // the station's master data, as § 7 MTSKraftV asks: prices go with their station
-            val reported = station.updated?.let { formatAgo(it, nowMs) }?.let { stringResource(R.string.chargingReported, it) }
+            val reported = station.updated?.takeIf { source == null }?.let { formatAgo(it, nowMs) }?.let { stringResource(R.string.chargingReported, it) }
             Note(
                 listOfNotNull(
-                    stringResource(R.string.fuelReportedFor, listOfNotNull(station.name, station.address).joinToString(", ")),
+                    stringResource(R.string.fuelReportedFor, listOfNotNull(station.name.ifEmpty { null }, station.address).joinToString(", ")),
                     reported,
-                    "${stringResource(R.string.chargingSource)}: $MTSK_SOURCE",
+                    "${stringResource(R.string.chargingSource)}: ${source?.name ?: MTSK_SOURCE}",
                 ).joinToString(" · "),
             )
-            TextButton(onClick = { reporting = true }, Modifier.padding(horizontal = 4.dp).testTag("fuelReport")) {
+            // (the reports go to MTS-K)
+            if (source == null) TextButton(onClick = { reporting = true }, Modifier.padding(horizontal = 4.dp).testTag("fuelReport")) {
                 Text(stringResource(R.string.fuelReport))
             }
             if (reporting) FuelReportDialog(vm, station) { reporting = false }
@@ -132,13 +145,17 @@ fun FuelInfo(vm: AppViewModel, station: FuelStation?, max: FuelMaxPrices?, nowMs
     }
 }
 
-/** "Super E10 1.729 €" under a row, or "Super E10 max. price 1.825 €" for a country's cap. */
+/**
+ * "Super E10 1.729 €" under a row (an open feed's with its time: "Gazole 1.899 € · 18 Dec,
+ * 10:08"), or "Super E10 max. price 1.825 €" for a country's cap.
+ */
 @Composable
 fun FuelPriceBadge(badge: FuelBadge, locale: Locale) {
-    val label = FUEL_LABELS[badge.kind] ?: badge.kind
+    val label = fuelLabel(badge.kind, badge.station, badge.feed)
     val price = formatFuelPrice(badge.price, locale)
+    val time = badge.station?.takeIf { badge.feed != null }?.let { reportedAt(it, badge.kind, locale) }
     Text(
-        if (badge.max) stringResource(R.string.fuelMaxBadge, label, price) else "$label $price",
+        if (badge.max) stringResource(R.string.fuelMaxBadge, label, price) else listOfNotNull("$label $price", time).joinToString(" · "),
         Modifier.testTag("fuelPrice"),
         style = MaterialTheme.typography.bodyMedium,
         color = if (badge.max) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,

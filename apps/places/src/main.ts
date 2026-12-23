@@ -32,6 +32,7 @@ import { LinkPreviews } from "./preview/service.ts";
 import { ImageCache } from "./proxy.ts";
 import { ForeignRadar } from "./radar/foreign.ts";
 import { type RadarOutlines, RadarService } from "./radar.ts";
+import { servedCountries } from "./region.ts";
 import { ReviewMirror } from "./reviews.ts";
 import { createApp } from "./server.ts";
 import { refreshPanoramaxInstances } from "./street.ts";
@@ -84,10 +85,11 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
     occupancy.history.save();
     process.exit(0);
   });
-// fuel prices: official caps (BE: Statbel, LU: STATEC); PLACES_FUEL=0 disables polling.
+// fuel prices: official caps (BE: Statbel, LU: STATEC) and every station's own where the state
+// publishes them (fuel/feeds.ts), in the countries we serve; PLACES_FUEL=0 disables polling.
 // German station prices need the MTS-K approval: until then PLACES_FUEL_EXAMPLE=<dir> loads
 // the hand-written example (apps/places/test/fixtures), marked as such in the UI
-const fuel = new FuelStore(config.userAgent);
+const fuel = new FuelStore(config.userAgent, fetch, servedCountries);
 if (process.env.PLACES_FUEL !== "0")
   fuel.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
 if (process.env.PLACES_FUEL_EXAMPLE)

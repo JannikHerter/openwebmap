@@ -66,6 +66,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var reviews: String? = null
 
+    /** What `/v1/fuel` answers instead of the example's prices. */
+    @Volatile
+    var fuelPrices: String? = null
+
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -203,7 +207,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/places/v1/parking/typical" ->
                 """{"id":"rdw:1","week":${List(7) { List(24) { 40 } }},"since":"2026-11-20"}"""
             // prices for the same Total (the example in MTS-K's structure, marked as such)
-            path == "/api/places/v1/fuel" ->
+            path == "/api/places/v1/fuel" -> fuelPrices ?:
                 """{"stations":[{"id":"mtsk:0e2a1c3b-0000-4000-8000-000000000009","name":"TotalEnergies Köln","brand":"TotalEnergies","address":"Luxemburger Str. 1, 50674 Köln","lngLat":[6.96215,50.93139],"prices":{"e5":1.789,"e10":1.729,"diesel":1.659},"source":"example"}],"max":[]}"""
             // Munich, then the same area widened one cell to the east.
             path == "/tiles/offline/corridor/h1xa.json" ->

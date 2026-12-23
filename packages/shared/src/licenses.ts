@@ -75,6 +75,20 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     }),
   },
   {
+    // the French state's open licence, also "Licence Ouverte / Open Licence version 2.0" (Bison Futé's
+    // traffic data, French timetables, IGN's aerial photos, the national address base)
+    re: /\bLicence Ouverte(?: \/ Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?(?![\w.])/gi,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
+    }),
+  },
+  {
+    // the Italian state's (its fuel prices)
+    re: /\bIODL 2\.0(?![\w.])/g,
+    url: (m) => ({ text: m[0], url: "https://www.dati.gov.it/iodl/2.0/" }),
+  },
+  {
     // opendata.swiss's terms "Open use. Must provide the source. Commercial use only with
     // permission" (the Swiss charging data, BFE)
     re: /\bOpendata BY ASK\b/gi,
