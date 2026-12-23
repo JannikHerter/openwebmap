@@ -85,9 +85,8 @@ countries, `TRANSIT_ONLY_FEEDS="fr-star fr-tag"` exactly these files. More in
 
 ## What the ODbL asks
 
-142 files are under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), all published at
-France's national access point, transport.data.gouv.fr. The owner decided on 2026-12-23 that those may be
-used: 140 of French networks, once France's timetables are (`TIMETABLES` in `regions.sh`), of which 33
+We may use 142 files under the [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), all published at
+France's national access point, transport.data.gouv.fr. The owner decided that on 2026-12-23: 140 of French networks, once France's timetables are (`TIMETABLES` in `regions.sh`), of which 33
 [wait for an answer](#files-that-wait-for-an-answer), and those of [FlixBus and BlaBlaCar
 Bus](#coaches-across-borders). This is our reading of the texts, not legal advice.
 
@@ -173,6 +172,9 @@ a decision of its own, because the next daily import then has them.
   1,280 in a small import), but every eighth trip is listed with other stops and would be there twice,
   some under the bare number ("820"). So DELFI's are left out while FlixBus' file is used (`replaces`).
 - **Not said by the files:** which rides can't be booked. Both allow boarding and alighting at every stop.
+- **BlaBlaCar's file ends early:** the one of 2026-12-23 is complete until 3 January and has nothing after the
+  5th. Later dates find its coaches only once a newer file has them, and its averages in the table count the
+  empty days. FlixBus' goes to June 2027.
 - FlixBus also publishes delays there. They aren't used yet.
 
 ## The same trips in two files

@@ -37,8 +37,9 @@ the publisher's page where it was read, credit, realtime addresses and their lic
 to leave out (another feed has them), whether the import needs it (`required`) and how old its
 file may get.
 `transit-feeds.py`'s header explains each field. An import uses the feeds of the countries in
-`TIMETABLES` (`regions.sh`) that have no `off` and don't wait for an answer (`waits_for`). `eu` is an entry
-of its own there, for the [coaches across borders](transit-timetable.md#coaches-across-borders). Today those are the four below. The other
+`TIMETABLES` (`regions.sh`) that have no `off` and don't wait for an answer (`waits_for`). Today
+those are the four below. `eu` is an entry of its own there, for the [coaches across
+borders](transit-timetable.md#coaches-across-borders). The other
 countries' feeds wait in the list: a country can be on the map without its timetables, because
 every feed makes every trip search slower
 ([order for the next ones](../rollout-europe.md#timetables)).

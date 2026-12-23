@@ -121,11 +121,12 @@ it("takes the coaches across borders only where the countries have eu, as coache
 
 it("leaves out the feeds that wait for an answer, until it is a yes", async () => {
   list({ id: "a" }, { id: "b", waits_for: "transfer-times" });
-  expect((await run(["shell"])).out).not.toContain("feed b|");
   const script = join(root, "scripts/data/transit-feeds.py");
   const source = readFileSync(script, "utf8");
-  writeFileSync(script, source.replace(/("transfer-times": )\w+/, "$1True"));
-  expect((await run(["shell"])).out).toContain("feed b|");
+  for (const answer of ["False", "True"]) {
+    writeFileSync(script, source.replace(/("transfer-times": )\w+/, `$1${answer}`));
+    expect((await run(["shell"])).out.includes("feed b|")).toBe(answer === "True");
+  }
   // a typing error doesn't switch a feed on
   list({ id: "b", waits_for: "transfer-time" });
   expect((await run(["shell"])).code).not.toBe(0);
