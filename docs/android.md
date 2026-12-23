@@ -801,7 +801,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0003-vulkan-keep-compiled-shaders-on-disk` | the map appears sooner from the second start on: compiled shaders stay in the app's code cache directory (`code_cache/maplibre-shaders`) |
 | `0004-symbols-match-only-new-labels` | from zoom 16 on, a frame no longer matches all labels of a tile again because one of them is off the screen |
 | `0005-symbols-upload-only-changed-letters` | the letters of hidden labels aren't written and uploaded again in every frame |
-| `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s, takes half the time |
+| `0006-symbols-cheaper-placement` | choosing which labels fit, every 0.3 s while the map moves, takes half the time |
 | `0007-symbols-share-draw-calls-without-overlap` | moving the zoomed-out map (zoom 5–9) is smooth: a tile's place names are one draw call for the halos and one for the letters, not two per name (as in MapLibre GL JS) |
 | `0008-pmtiles-load-each-tile-once` | a map tile is downloaded, unpacked and prepared once instead of twice, and its download stops when the tile isn't needed any more (maplibre/maplibre-native#5192, with the tile loader's cache and network steps kept apart) |
 | `0009-pmtiles-share-directory-requests` | tiles that need the same directory of an archive wait for one download instead of starting one each |

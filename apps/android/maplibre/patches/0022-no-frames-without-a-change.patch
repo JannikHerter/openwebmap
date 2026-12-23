@@ -13,8 +13,62 @@ only for maps without any symbols.
 Transitions: a change of one paint property started a transition for each paint property of the layer,
 from its value to the same value. Now only for those whose value changed.
 
-Map.InvalidUTF8InTile waited for one of these extra frames.
+A new size of the map relied on those extra frames: Vulkan takes it over six frames after the resize. Android
+now asks for them itself. Map.InvalidUTF8InTile waited for one of them too.
 
+Location indicator: its images get smaller close to the camera of a tilted map as symbols do, without a
+lower limit. The app's compass beam was a symbol before.
+
+diff --git a/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp b/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
+index 6fc93a9..f930786 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
++++ b/platform/android/MapLibreAndroid/src/cpp/map_renderer.cpp
+@@ -283,10 +283,17 @@ void MapRenderer::render(JNIEnv&) {
+     if (framebufferSizeChanged) {
+         backend->updateViewPort();
+         framebufferSizeChanged = false;
++        // Vulkan takes over the new size six frames later (Context::requestSurfaceUpdate): without a reason to draw
++        // them, the picture would stay stretched. Two more to draw with the new size.
++        framesAfterResize = 8;
+     }
+ 
+     renderer->render(params);
+ 
++    if (framesAfterResize > 0 && --framesAfterResize > 0) {
++        requestRender();
++    }
++
+     // Deliver the snapshot if requested
+     if (snapshotCallback) {
+         snapshotCallback->operator()(backend->readFramebuffer());
+diff --git a/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp b/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
+index 94c78e6..c363c07 100644
+--- a/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
++++ b/platform/android/MapLibreAndroid/src/cpp/map_renderer.hpp
+@@ -163,6 +163,7 @@ private:
+     std::unique_ptr<SnapshotCallback> snapshotCallback;
+ 
+     bool framebufferSizeChanged = false;
++    int framesAfterResize = 0;
+     bool swapBehaviorFlush = false;
+     bool asyncRendererCleanup = false;
+ 
+diff --git a/src/mln/renderer/layers/render_location_indicator_layer.cpp b/src/mln/renderer/layers/render_location_indicator_layer.cpp
+index d7a8105..46c9fec 100644
+--- a/src/mln/renderer/layers/render_location_indicator_layer.cpp
++++ b/src/mln/renderer/layers/render_location_indicator_layer.cpp
+@@ -709,9 +709,9 @@ protected:
+         Point<double> verticalShift = hatShadowShiftVector(params.puckPosition, params);
+         const float horizontalScaleFactor =
+             (1.0f - params.perspectiveCompensation) +
+-            util::clamp(pixelSizeToWorldSizeH(params.puckPosition, s), 0.8f, 10.1f) *
++            util::clamp(pixelSizeToWorldSizeH(params.puckPosition, s), 0.0f, 10.1f) *
+                 params.perspectiveCompensation; // Compensation factor for the perspective deformation
+-        //     ^ clamping this to 0.8 to avoid growing the puck too much close to the camera.
++        //     ^ no lower limit, as for symbols: with one the puck would be larger than they are close to the camera.
+ 
+ #ifndef MLN_DRAWABLE_LOCATION_INDICATOR
+         const double shadowRadius = (texShadow ? texShadow->width / texShadow->pixelRatio : 0.0) *
 diff --git a/src/mln/renderer/render_orchestrator.cpp b/src/mln/renderer/render_orchestrator.cpp
 index d10660d..77abffe 100644
 --- a/src/mln/renderer/render_orchestrator.cpp
@@ -85,7 +139,7 @@ index 56eda6a..9dd6e92 100644
  private:
      void addRenderTile(const UnwrappedTileID& tileID, Tile& tile);
 diff --git a/src/mln/style/properties.hpp b/src/mln/style/properties.hpp
-index bd82208..47d7670 100644
+index 241d37d..1eae7a2 100644
 --- a/src/mln/style/properties.hpp
 +++ b/src/mln/style/properties.hpp
 @@ -30,7 +30,9 @@ public:
@@ -100,7 +154,7 @@ index bd82208..47d7670 100644
              end = begin + transition.duration.value_or(Duration::zero());
              prior = {std::move(prior_)};
 diff --git a/src/mln/text/placement.cpp b/src/mln/text/placement.cpp
-index 988c434..11ddfe2 100644
+index b2713b1..ed46bcd 100644
 --- a/src/mln/text/placement.cpp
 +++ b/src/mln/text/placement.cpp
 @@ -10,6 +10,7 @@
@@ -169,10 +223,10 @@ index 881d214..11b82cf 100644
  
      style::TransitionOptions transitionOptions;
 diff --git a/test/map/map.test.cpp b/test/map/map.test.cpp
-index 0d6b67a..d4a9c6a 100644
+index 097e490..9c20d1d 100644
 --- a/test/map/map.test.cpp
 +++ b/test/map/map.test.cpp
-@@ -28,6 +28,7 @@
+@@ -29,6 +29,7 @@
  #include <mln/style/image.hpp>
  #include <mln/style/layers/background_layer.hpp>
  #include <mln/style/layers/background_layer.hpp>
@@ -180,7 +234,7 @@ index 0d6b67a..d4a9c6a 100644
  #include <mln/style/layers/fill_layer.hpp>
  #include <mln/style/layers/line_layer.hpp>
  #include <mln/style/layers/location_indicator_layer.hpp>
-@@ -1867,12 +1868,11 @@ TEST(Map, InvalidUTF8InTile) {
+@@ -1868,12 +1869,11 @@ TEST(Map, InvalidUTF8InTile) {
        }]
      })STYLE");
  
@@ -198,7 +252,7 @@ index 0d6b67a..d4a9c6a 100644
      };
  
      test.runLoop.run();
-@@ -2356,6 +2356,70 @@ TEST(Map, LocationIndicatorAccuracyColorsTransition) {
+@@ -2357,6 +2357,70 @@ TEST(Map, LocationIndicatorAccuracyColorsTransition) {
      EXPECT_GT(countGreenPixels(result), 0u) << "The accuracy border should finish transitioning to green";
  }
  
