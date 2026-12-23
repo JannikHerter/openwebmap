@@ -9,12 +9,14 @@ import {
 } from "./directions/valhalla.ts";
 import type { LngLat } from "./lib/geo.ts";
 import type { NavigationLink } from "./lib/incoming.ts";
+import type { TripImport } from "./lib/sharedDirections.ts";
 import { readStored, writeStored } from "./lib/storage.ts";
 import type { OutingSettings } from "./outing/outing.ts";
 import type { DirectoryFilters } from "./place/inside.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
-import type { TransitItinerary } from "./transit/motis.ts";
+import type { TransitItinerary, VehicleKind } from "./transit/motis.ts";
+import { storedModes, usesPreferredMode } from "./transit/preferences.ts";
 import type { FilterKey } from "./ui/nearbyRank.ts";
 
 export type CategoryId =
@@ -135,6 +137,8 @@ export interface AppState {
   categoryOpens?: number;
   /** Cuisine and filters of the nearby list, when a search asked for them. */
   nearbyIntent?: NearbyIntent;
+  /** External directions being confirmed. Kept out of the URL and history. */
+  tripImport?: TripImport;
   waypoints: Array<Place | null>;
   /** Initial search in the destination field of a navigation link. */
   destinationQuery?: string;
@@ -147,6 +151,8 @@ export interface AppState {
   fewerTransfers: boolean;
   /** "Leave now" stays anchored to the initial request when paging. */
   transitRequestedAt: number;
+  /** Also a local display preference: trips using any of these modes come first. */
+  preferredModes: VehicleKind[];
   /** A preview over Bike or Transit. Browser history's Back restores the original selection. */
   rentals?: {
     status: "loading" | "ready" | "error";
@@ -250,6 +256,7 @@ export type Action =
   | { type: "showSettings" }
   | { type: "openDirections"; to?: Place; from?: Place }
   | { type: "openNavigation"; link: NavigationLink }
+  | { type: "importDirections"; trip?: TripImport }
   /** A designed Tour (outing/design.ts): start → goal → end as a hike, with an Outing. */
   /** A designed Tour or a Stage (`track`: the waymarked route it follows) as the trip. */
   | {
@@ -324,6 +331,7 @@ export type Action =
     }
   | { type: "setTransitTime"; time: TransitTime }
   | { type: "setFewerTransfers"; on: boolean }
+  | { type: "setPreferredModes"; modes: VehicleKind[] }
   /** Plan the trip as the Tour of an Outing (unset: a plain trip again). */
   | { type: "setOuting"; outing?: OutingSettings }
   | { type: "selectRoute"; index: number }
@@ -351,6 +359,7 @@ export const initialState: AppState = {
   itineraries: [],
   fewerTransfers: readStored("fewer-transfers", false),
   transitRequestedAt: 0,
+  preferredModes: storedModes(),
   transitTime: { arriveBy: false },
   selectedRoute: 0,
   routeStatus: "idle",
@@ -564,6 +573,24 @@ export function reducer(state: AppState, action: Action): AppState {
         ...(motorcycle
           ? { options: { ...options, vehicle: "motorcycle" }, beforeTour: { options, transitTime } }
           : {}),
+      };
+    }
+    case "importDirections": {
+      const { tripImport: _pending, ...rest } = state;
+      const { trip } = action;
+      if (!trip) return rest;
+      if (
+        trip === "unsupported" ||
+        !trip.stops.every((s): s is Place => !!s && typeof s !== "string")
+      )
+        return { ...rest, tripImport: trip };
+      const { outing: _outing, track: _track, ...base } = home(afterTour(rest));
+      return {
+        ...base,
+        view: "directions",
+        waypoints: trip.stops,
+        mode: trip.mode,
+        transitTime: { arriveBy: false },
       };
     }
     case "openDirections": {
@@ -999,6 +1026,11 @@ export function reducer(state: AppState, action: Action): AppState {
       const next = { ...state, fewerTransfers: action.on };
       return action.on ? selectTransitDefault(next) : next;
     }
+    case "setPreferredModes": {
+      const next = { ...state, preferredModes: action.modes };
+      const found = next.itineraries.some((it) => usesPreferredMode(it, next));
+      return found ? selectTransitDefault(next) : next;
+    }
     case "setTransitTime":
       // a walk or ride doesn't depend on the clock (an Outing's time is only its Approach's)
       return state.mode === "transit" || state.mode === "auto"
@@ -1054,6 +1086,7 @@ export function reducer(state: AppState, action: Action): AppState {
         plannedTransitTime: _plannedTime,
         plannedWaypoints: _plannedStops,
         rentals: _rentals,
+        tripImport: _pending,
         place: _place,
         pendingLabel: _label,
         underLabel: _under,
@@ -1107,40 +1140,41 @@ export function reducer(state: AppState, action: Action): AppState {
   }
 }
 
-/** Keep the original indices for selection, the map and paging. Like Android's TransitSearch,
- * prefer usable public transport within the requested minute before counting transfers. */
-export function transitOrder({
-  itineraries,
-  fewerTransfers,
-  transitTime,
-  transitRequestedAt,
-}: AppState) {
-  const rows = [...itineraries.entries()];
-  if (!fewerTransfers) return rows;
+/**
+ * Keep the original indices for selection, the map and paging. Trips using a preferred mode
+ * come first; "fewer transfers" orders the trips within both groups. Like Android's
+ * TransitSearch.
+ */
+export function transitOrder(state: AppState) {
+  const rows = [...state.itineraries.entries()];
+  if (state.fewerTransfers) rows.sort(byTransfers(state));
+  const preferred = ([, it]: [number, TransitItinerary]) => usesPreferredMode(it, state);
+  return [...rows.filter(preferred), ...rows.filter((row) => !preferred(row))];
+}
+
+/** Prefer usable public transport within the requested minute before counting transfers. */
+function byTransfers({ transitTime, transitRequestedAt }: AppState) {
   const minute = (ms: number) => Math.floor(ms / 60_000);
   const at = minute(transitTime.time ?? transitRequestedAt);
   const outside = (it: TransitItinerary) =>
     transitTime.arriveBy ? minute(it.end) > at : minute(it.start) < at;
   const transit = (it: TransitItinerary) => it.legs.some((leg) => leg.kind === "transit");
-  return rows.sort(
-    ([i, a], [j, b]) =>
-      Number(a.cancelled) - Number(b.cancelled) ||
-      Number(outside(a)) - Number(outside(b)) ||
-      Number(transit(b)) - Number(transit(a)) ||
-      a.transfers - b.transfers ||
-      (transitTime.arriveBy ? j - i : i - j),
-  );
+  return ([i, a]: [number, TransitItinerary], [j, b]: [number, TransitItinerary]) =>
+    Number(a.cancelled) - Number(b.cancelled) ||
+    Number(outside(a)) - Number(outside(b)) ||
+    Number(transit(b)) - Number(transit(a)) ||
+    a.transfers - b.transfers ||
+    (transitTime.arriveBy ? j - i : i - j);
 }
 
 function selectTransitDefault(state: AppState): AppState {
-  // Normally "arrive by" selects the last connection. With the preference on, the
+  const rows = transitOrder(state);
+  const preferred = rows.filter(([, it]) => usesPreferredMode(it, state));
+  const choices = preferred.length ? preferred : rows;
+  // Normally "arrive by" selects the last connection. With "fewer transfers" on, the
   // latest of the equally simple trips is already at the top.
-  const selectedRoute = state.fewerTransfers
-    ? (transitOrder(state)[0]?.[0] ?? 0)
-    : state.transitTime.arriveBy
-      ? Math.max(0, state.itineraries.length - 1)
-      : 0;
-  return { ...state, selectedRoute };
+  const choice = state.transitTime.arriveBy && !state.fewerTransfers ? choices.at(-1) : choices[0];
+  return { ...state, selectedRoute: choice?.[0] ?? 0 };
 }
 
 /** Itineraries of two pages, without duplicates, sorted by departure. */

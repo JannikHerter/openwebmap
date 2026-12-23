@@ -33,7 +33,7 @@ export function straightTrip(stops: LngLat[], options: Straight = {}) {
     const [length, last] = [km(line), line.length - 1];
     return {
       shape: encodePolyline(line, 6),
-      summary: { length },
+      summary: { length, time: (length / speed) * 3600 },
       maneuvers: [
         turn(1, "Head out.", 0, last, length),
         ...turns,

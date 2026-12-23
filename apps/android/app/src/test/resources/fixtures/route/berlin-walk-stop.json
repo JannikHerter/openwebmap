@@ -1,0 +1,76 @@
+{
+  "trip": {
+    "summary": {
+      "length": 6.376,
+      "time": 4612.042
+    },
+    "legs": [
+      {
+        "summary": {
+          "length": 2.906,
+          "time": 2105.733
+        },
+        "shape": "c_udcByouqXLSrBqErBiDtCcF~AyBT[jA_BxBzFTl@|GvQtMf]nHtR?d@~@hCNKtAzCsBfDwA~B`ElInArCxHpPpKoQlDnGtB|Ef@xA_A|AzNx^dHlQp[h{@xIvUxEtMfChHrObb@l@`Bz@xBaBxBiCnDpBzFnJdWl@fBvH~Rb@lArAjDnDrJV|@J\\|BtHpBzGpB`Hl@hB~CbKjIbXrTtq@xApEnSto@pAbE~BlH^lAbLz^hBhG~AhFrHbVbJhZp@xBhBvGz@nElAfGp@~BZhAlC~IlBx@nBzF?dEhF~Q|@tCj@rCJbBI`B]hAs@vA_InK[hDyBxBq@DQRqh@dn@_JbMyM`ReGnHs@z@qB~BRjCh@pNvAfm@JlER`H`Ah_@nCleARxHBx@NlGzAxk@L`FRxHHjD`Bvm@tAxg@J`DHpAF~@PdBXhBf@lCb@lBZbBRnBH|A~@n\\FnB`Ap]dAt_@jApa@BjAPhGNvFH|C~@n]l@dUlAtd@BjATjIThJJlD`Bhn@t@dYnBru@|@l]DdAVrJXlJHzCt@dZ^`NhAzc@R|HBt@NpFLbFD`AXdKDrBRdHp@fVP`GbAv_@bAh^h@xRfA|`@ThK{G~BNpEHvBu@XjAfg@z@Gv@hXFpCHxCtCbdAHrCt@|K\\vMBzA",
+        "maneuvers": [
+          {
+            "type": 1,
+            "instruction": "Walk southeast on the walkway.",
+            "length": 0.019,
+            "time": 12.993,
+            "begin_shape_index": 0,
+            "end_shape_index": 3
+          },
+          {
+            "type": 15,
+            "instruction": "Turn left onto the walkway.",
+            "length": 0.198,
+            "time": 145.816,
+            "begin_shape_index": 163,
+            "end_shape_index": 173
+          },
+          {
+            "type": 4,
+            "instruction": "You have arrived at your destination.",
+            "length": 0,
+            "time": 0,
+            "begin_shape_index": 173,
+            "end_shape_index": 173
+          }
+        ]
+      },
+      {
+        "summary": {
+          "length": 3.469,
+          "time": 2506.308
+        },
+        "shape": "azidcBolooXN|GLbFFvDR`KrFxBNF~Ar@TJPtEHlCB\\Bz@@\\J~CHpB@\\[nGtBuBtGmLjClDxFtHxAxBjKrOnYlc@ELELELCNANALAPAN?N@N@N@NBNBNBLDLDJFJDJFHHFFFHDFBHBH@H@HAHAHAHEHCFGHGFIFIDKviA`jBpb@ly@dE~LvBhKv@~Id@hFjAvQlAd[lAbQrCfQ|@jFdB~HNl@nBfI~A`F|A~En@vCbHhRtOla@`EdKtC`HtThi@~DdMtBhMrA~On@vR`@x{@x@|]HlFp@pIt@dH~BrPjAbF|AnH`BlHjCnIlElJdGjKtAlBbI|N~AtCj^jm@kAxmBMxSAxBuAlbBqApx@D~YT|Rn@bm@x@xTdDvw@zEhKFlAbDm@XdHb@dLvAv^vAb^h@~V?nRO~FWpJVnQVlOTtMb@tSBjABdAJhDR~Fd@hLVhGRzEDt@JnAnA`Q`AzI|@vFdBjInCfJlBrFnAjCt@dAfDtDxCtBxD~AfHbAvE~@nC|@|CbA`EvAhGzDdF`EzHjGxJxJ|GtHvEnGpB~C`B`DuAvFhCxFf@lApGxOlEnMdBzGpApF|AxGfCpO`@hCt@rGrHvo@L~@TrBtAhLR~ANvA~@bIjCxTnCvUhAxJ|XfaCj@~EzAhMi@TyAj@bGji@J~@VxBjEd_@`BjM}@b@qQhHwBv@oBt@yBl@sEyGmW{XiUeVeIoOsEgHmChIcC`HaClCuAvA{AjA_BnAaBt@cCl@wCz@yBh@mBv@mBjAqBpB}BhDaApGu@pGg@lH_ArMUrHT~Cb@fH`ArPlApJ",
+        "maneuvers": [
+          {
+            "type": 1,
+            "instruction": "Walk west on the walkway.",
+            "length": 0.01,
+            "time": 6.494,
+            "begin_shape_index": 0,
+            "end_shape_index": 1
+          },
+          {
+            "type": 24,
+            "instruction": "Keep left to take the walkway.",
+            "length": 0.104,
+            "time": 80.377,
+            "begin_shape_index": 216,
+            "end_shape_index": 225
+          },
+          {
+            "type": 5,
+            "instruction": "Your destination is on the right.",
+            "length": 0,
+            "time": 0,
+            "begin_shape_index": 225,
+            "end_shape_index": 225
+          }
+        ]
+      }
+    ]
+  }
+}

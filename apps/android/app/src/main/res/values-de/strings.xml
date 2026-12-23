@@ -209,6 +209,8 @@
     <string name="offlineGoOnline">Online gehen</string>
     <string name="offlineFailed">Der Download wurde unterbrochen. Zum Fortsetzen erneut auf Herunterladen tippen.</string>
     <string name="offlineInstalled">Auf diesem Gerät</string>
+    <string name="showOfflineCoverage">Kartengebiet anzeigen</string>
+    <string name="offlineCoverageHint">Die Umrandung zeigt das Gebiet, das in diesem Download gespeichert ist.</string>
     <string name="offlineInBackground">Ein Download läuft auch im Hintergrund weiter; ein unterbrochener Download wird dort fortgesetzt, wo er aufgehört hat.</string>
     <string name="offlineDone">Heruntergeladen: auch ohne Verbindung nutzbar.</string>
     <string name="channelDownloads">Downloads von Offline-Karten</string>
@@ -349,6 +351,7 @@
     <string name="noDepartureEstimate">Keine Schätzung</string>
     <string name="stopNavigation">Beenden</string>
     <string name="stopNumber">Zwischenstopp %1$s</string>
+    <string name="legDurationFrom">%1$s ab %2$s</string>
     <string name="stopReached">Zwischenziel erreicht: %1$s</string>
     <string name="stopsBetween">%1$s Halte</string>
     <string name="stopsBetweenOne">1 Halt</string>
@@ -406,6 +409,8 @@
     <string name="transitShort">ÖPNV</string>
     <string name="tripDate">Datum: %1$s</string>
     <string name="tripRunning">Es läuft eine Navigation. Beenden Sie sie, um etwas anderes zu öffnen.</string>
+    <string name="chooseSharedStop">Geteilte Route · Ort %1$d von %2$d auswählen</string>
+    <string name="unsupportedLink">OpenWebMap kann diesen Link nicht öffnen. Teilen Sie Ortsnamen oder Koordinaten.</string>
     <string name="openNextTrip">Navigation beenden und neue Route öffnen?</string>
     <string name="endAndOpen">Beenden und öffnen</string>
     <string name="tryAgain">Erneut versuchen</string>
@@ -730,6 +735,9 @@
     <string name="terrainUnavailable">3D-Gelände nicht verfügbar. Die Karte wird geneigt angezeigt.</string>
     <string name="layerTerrain">Gelände</string>
     <string name="layerTransit">Öffentlicher Verkehr</string>
+    <string name="transitModes">Verkehrsmittel</string>
+    <string name="transitModesNote">Verbindungen mit mindestens einem ausgewählten Verkehrsmittel zuerst anzeigen.</string>
+    <string name="transitModesUnavailable">Keine der gefundenen Verbindungen nutzt deine bevorzugten Verkehrsmittel. Hier sind Alternativen.</string>
     <string name="ptRail">Zug</string>
     <string name="ptSuburban">S-Bahn</string>
     <string name="ptSubway">U-Bahn</string>

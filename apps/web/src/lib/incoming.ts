@@ -3,6 +3,7 @@ import { parseCoordinates } from "../search/coords.ts";
 import type { Place } from "../search/photon.ts";
 import { findPlusCode, plusCodeSpot } from "../search/plusCode.ts";
 import type { LngLat } from "./geo.ts";
+import { sharedDirections, type TripImport } from "./sharedDirections.ts";
 
 /**
  * What another app hands to the installed web app: a `geo:` link (the manifest's protocol
@@ -112,11 +113,19 @@ export function coordinatesInLink(link: string): LngLat | undefined {
   return undefined;
 }
 
-const URL_IN_TEXT = /\bhttps?:\/\/\S+/gi;
+const URL_IN_TEXT = /https?:\/\/\S+/gi;
 
 /** A shared title, text and link, as the share target receives them. */
-export function parseShared(title: string, text: string, link: string): Incoming | undefined {
+export function parseShared(
+  title: string,
+  text: string,
+  link: string,
+): Incoming | { trip: TripImport } | undefined {
   const links = [link, ...(text.match(URL_IN_TEXT) ?? [])].filter(Boolean);
+  for (const url of links) {
+    const trip = sharedDirections(url);
+    if (trip) return { trip };
+  }
   const words = text.replace(URL_IN_TEXT, " ");
   // the first line is the name in what map apps share ("Kölner Dom\nDomkloster 4, …\nhttps://…")
   const firstLine =
@@ -147,16 +156,16 @@ export function parseShared(title: string, text: string, link: string): Incoming
     return { query: line.trim().slice(0, 200) };
   }
   if (/^geo:/i.test(text.trim())) return parseGeoUri(text.trim());
-  // only a link we can't read (a short link): shown in the search box, which says "no
-  // results", rather than an app that opens as if nothing was shared
-  const query = (firstLine || title.trim() || links[0] || "").slice(0, 200);
-  return query ? { query } : undefined;
+  // A caption can be searched. Never send an unreadable link or its fragment to search.
+  const query = (firstLine || title.replace(URL_IN_TEXT, " ").trim()).slice(0, 200);
+  if (query) return { query };
+  return links.length || title.trim() ? { trip: "unsupported" } : undefined;
 }
 
 const SHARE_KEYS = ["share_title", "share_text", "share_url"];
 
 /** A link to this app's page (`origin`) among what was shared: opened as it is. */
-function ownLink(text: string, link: string, origin: string): URL | undefined {
+export function ownLink(text: string, link: string, origin: string): URL | undefined {
   // a link in a sentence ("… (https://…#k=…).") ends before the punctuation: the app's links
   // (ids, keys, packed places) don't end in any
   const inText = (text.match(URL_IN_TEXT) ?? []).map((l) => l.replace(/[)\].,;:!?'"»]+$/, ""));
@@ -182,7 +191,7 @@ function ownLink(text: string, link: string, origin: string): URL | undefined {
  */
 export function addressForShare(
   href: string,
-): { address: string; own: boolean; navigation?: NavigationLink } | undefined {
+): { address: string; own: boolean; navigation?: NavigationLink; trip?: TripImport } | undefined {
   const url = new URL(href);
   const hash = new URLSearchParams(url.hash.slice(1));
   const from = [hash, url.searchParams].find((p) => SHARE_KEYS.some((k) => p.has(k)));
@@ -201,11 +210,15 @@ export function addressForShare(
     const [lon, lat] = shared.lngLat;
     url.searchParams.set("place", `${lon.toFixed(6)},${lat.toFixed(6)}`);
     if (shared.name) url.searchParams.set("name", shared.name);
-  } else if (shared) {
+  } else if (shared && "query" in shared) {
     url.searchParams.set("q", shared.query);
   }
   const rest = hash.toString();
-  return { address: `${url.pathname}${url.search}${rest ? `#${rest}` : ""}`, own: false };
+  return {
+    address: `${url.pathname}${url.search}${rest ? `#${rest}` : ""}`,
+    own: false,
+    ...(shared && "trip" in shared ? shared : {}),
+  };
 }
 
 /** The incoming spot or search of a start URL's query string, if it has one. */

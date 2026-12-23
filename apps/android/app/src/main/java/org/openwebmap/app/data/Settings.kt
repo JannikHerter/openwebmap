@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.BuildConfig
+import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.model.CarFuel
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.MapLayers
@@ -46,6 +47,7 @@ data class Prefs(
     val mode: TravelMode = TravelMode.CAR,
     /** Directions by public transport (the fourth tab beside the three modes of the router). */
     val transit: Boolean = false,
+    val preferredModes: Set<VehicleKind> = emptySet(),
     /** Step-free: walking routes for a wheelchair, and step-free walks in public transport. */
     val wheelchair: Boolean = false,
     /** Public transport: local and regional transport only (no ICE, IC/EC, long-distance buses). */
@@ -167,6 +169,7 @@ class Settings(context: Context) {
     val serverUrl: String get() = _prefs.value.serverUrl
 
     private fun read(): Prefs {
+        val modes = store.getStringSet("preferredModes", null).orEmpty()
         val options = store.getString("routeOptions", null)
             ?.let { runCatching { Json.decodeFromString<RouteOptions>(it) }.getOrNull() }
         val camera = store.getString("camera", null)?.split(',')?.mapNotNull { it.toDoubleOrNull() }
@@ -190,6 +193,7 @@ class Settings(context: Context) {
             distanceUnits = enumOr(store.getString("distanceUnits", null), DistanceUnits.KILOMETRES),
             mode = enumOr(store.getString("mode", null), TravelMode.CAR),
             transit = store.getBoolean("transit", false),
+            preferredModes = VehicleKind.entries.filterTo(mutableSetOf()) { it.name in modes },
             wheelchair = store.getBoolean("wheelchair", false),
             regionalOnly = store.getBoolean("regionalOnly", false),
             fewerTransfers = store.getBoolean("fewerTransfers", false),
@@ -239,6 +243,7 @@ class Settings(context: Context) {
             putString("distanceUnits", p.distanceUnits.name)
             putString("mode", p.mode.name)
             putBoolean("transit", p.transit)
+            putStringSet("preferredModes", p.preferredModes.map { it.name }.toSet())
             putBoolean("wheelchair", p.wheelchair)
             putBoolean("regionalOnly", p.regionalOnly)
             putBoolean("fewerTransfers", p.fewerTransfers)

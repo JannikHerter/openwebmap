@@ -1,7 +1,7 @@
 // @vitest-environment page
 import { cleanup } from "@testing-library/react";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { act, box, button, click, openApp, option, waitFor, within } from "../test/app.tsx";
+import { act, box, button, click, fill, openApp, option, waitFor, within } from "../test/app.tsx";
 import { askedRouter, straightRoutes } from "../test/router.ts";
 
 const params = () => new URLSearchParams(location.search);
@@ -32,6 +32,68 @@ test("shared words are searched for", async () => {
   expect(box(SEARCH).value).toBe("Kölner Dom");
   await waitFor(() => expect(asked("/api/search/api").length).toBeGreaterThan(0));
   expect(asked("/api/search/api")[0]?.searchParams.get("q")).toBe("Kölner Dom");
+});
+
+const DIRECTIONS = "https://www.google.com/maps/dir/?api=1";
+/** Two matches for every name: the second is the one a test picks. */
+const twoMatches = (_: Request, url: URL) => ({
+  features: [1, 2].map((n) => ({
+    geometry: { coordinates: [13.3 + n / 100, 52.5] },
+    properties: { osm_type: "N", osm_id: n, name: `${url.searchParams.get("q")} ${n}` },
+  })),
+});
+
+test("shared directions wait for a match for each stop, then open in order", async () => {
+  const link = `${DIRECTIONS}&origin=Alexanderplatz%2C%20Berlin&destination=Berlin%20Zoo&waypoints=Brandenburg%20Gate%2C%20Berlin&travelmode=walking`;
+  const app = await openApp(`/#share_url=${encodeURIComponent(link)}`, {
+    routes: { ...straightRoutes(), "/api/search/api": twoMatches },
+  });
+  const names = ["Alexanderplatz, Berlin", "Brandenburg Gate, Berlin", "Berlin Zoo"];
+  for (const name of names) {
+    expect(await askedRouter(app)).toEqual([]);
+    await click(await option(new RegExp(`${name} 2`)));
+  }
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  expect(app.$$(".waypoint input").map((field) => (field as HTMLInputElement).value)).toEqual(
+    names.map((name) => `${name} 2`),
+  );
+  expect(params().get("mode")).toBe("pedestrian");
+  const queries = app.asked("/api/search/api").map((url) => url.searchParams.get("q"));
+  expect([...new Set(queries)]).toEqual(names);
+  expect(app.requests.map((r) => r.url).join()).not.toContain("google");
+});
+
+test("pasted directions can be cancelled, and keep a stop's name when the field empties", async () => {
+  const { $ } = await openApp("/", {
+    routes: { ...straightRoutes(), "/api/search/api": twoMatches },
+  });
+  const link = `${DIRECTIONS}&origin=52.51,13.37&destination=Alexanderplatz&travelmode=bicycling`;
+  await fill(box(SEARCH), link);
+  await click(button("Cancel"));
+  expect($("dialog")).toBeNull();
+  expect(box(SEARCH).value).toBe("");
+
+  await fill(box(SEARCH), link);
+  await option(/Alexanderplatz 1/);
+  await act(async () => box("Destination").blur());
+  await waitFor(() => expect(box("Destination").value).toBe(""));
+  expect(box("Destination").placeholder).toBe("Alexanderplatz");
+  await fill(box("Destination"), "Alexa");
+  await click(await option(/Alexa 2/));
+  expect(params().get("mode")).toBe("bicycle");
+  expect(params().get("dir")).toContain("13.370000,52.510000");
+});
+
+test("a pasted link of this app opens it, one it can't read is not searched for", async () => {
+  const { asked, $ } = await openApp();
+  await fill(box(SEARCH), "https://maps.app.goo.gl/AbC");
+  expect($("dialog")?.textContent).toContain("can’t open this link");
+  await click(button("Close"));
+  const reload = vi.spyOn(location, "reload").mockImplementation(() => {});
+  await fill(box(SEARCH), `${location.origin}/?place=6.958,50.941&name=Dom`);
+  expect(reload).toHaveBeenCalledOnce();
+  expect(params().get("name")).toBe("Dom");
+  expect(asked("/api/search/api")).toEqual([]);
 });
 
 test("pasting a driving request after cycling searches only for its destination", async () => {

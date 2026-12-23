@@ -37,6 +37,7 @@ import { optionsQuery, planTransit } from "../transit/motis.ts";
 import {
   RentalResults,
   TransitDateTime,
+  TransitModes,
   TransitOptions,
   TransitResults,
   TransitWhen,
@@ -52,7 +53,7 @@ import { ElevationChart } from "./ElevationChart.tsx";
 import { EnergyLine, EvStops } from "./EvStops.tsx";
 import { EV_USABLE } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
-import { maneuverIcon } from "./maneuvers.ts";
+import { isArrival, maneuverIcon } from "./maneuvers.ts";
 import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
@@ -81,7 +82,7 @@ import {
   truckDimension,
   type Vehicle,
 } from "./valhalla.ts";
-import { Waypoints } from "./Waypoints.tsx";
+import { type LegLabel, Waypoints } from "./Waypoints.tsx";
 
 /** The quickest of a list of connections (seconds), if any. */
 const shortest = (list: Array<{ durationS: number }>) =>
@@ -450,7 +451,7 @@ function MissedStop({
   );
 }
 
-type Extra = "options" | "tools";
+type Extra = "options" | "tools" | "modes";
 
 /**
  * Departure time, Options and Trip tools as one row of buttons under the stops; the one opened
@@ -461,7 +462,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
   const panelId = useId();
   const tools = mode !== "transit";
   const state = useAppState();
-  const { outing, fewerTransfers, waypoints, transitTime } = state;
+  const { outing, fewerTransfers, preferredModes, waypoints, transitTime } = state;
   const dispatch = useDispatch();
   const canRent =
     !options.wheelchair &&
@@ -471,7 +472,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
       (mode === "transit" && !options.bikeOnBoard && transitTime.time === undefined));
   // the clock matters for public transport, for traffic on the road and for an Outing
   const timed = mode === "transit" || mode === "auto" || outing !== undefined;
-  const shown = open === "tools" && !tools ? undefined : open;
+  const shown = (open === "tools" && !tools) || (open === "modes" && tools) ? undefined : open;
   // Trip tools stay mounted once opened: a typed junction list or a running request survives
   // a look at the options
   const [toolsMounted, setToolsMounted] = useState(false);
@@ -510,7 +511,9 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
       <div className="route-toolbar">
         {timed ? <TransitWhen /> : null}
         {chip("options", t("options"), count)}
-        {tools ? chip("tools", t("tripTools")) : null}
+        {tools
+          ? chip("tools", t("tripTools"))
+          : chip("modes", t("transitModes"), preferredModes.length)}
         {canRent ? (
           <button
             type="button"
@@ -528,6 +531,11 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
         <p className="status error" role="alert">
           {t("truckDimensionsInvalid")}
         </p>
+      ) : null}
+      {shown === "modes" ? (
+        <section className="route-extra" id={panelId} aria-label={t("transitModes")}>
+          <TransitModes />
+        </section>
       ) : null}
       {shown === "options" ? (
         <section className="route-extra" id={panelId} aria-label={t("options")}>
@@ -997,6 +1005,21 @@ export function DirectionsPanel() {
   const route = routes[selectedRoute];
   const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
   const fastest = choices?.fastest ?? fastestIndex(routes);
+  const times = route?.legTimesS;
+  const legs = useMemo<LegLabel[]>(() => {
+    if (routeStatus !== "ready" || waypoints.length < 3 || times?.length !== waypoints.length - 1)
+      return [];
+    // Every stop is a break in the request, even on a loop that visits a place twice.
+    return times.map((seconds, i) => {
+      const from = waypoints[i];
+      const destination = waypoints[i + 1]?.name ?? "";
+      if (!from || !seconds) return { destination };
+      return {
+        destination,
+        durationFrom: t("legDurationFrom", { duration: formatDuration(seconds), from: from.name }),
+      };
+    });
+  }, [routeStatus, times, waypoints]);
   const { onRoute: incidents, avoided, planned, plannedFailed } = useRouteIncidents(route);
   const detour = selectedRoute === 0 ? avoided[0] : undefined;
   const simulated = new URLSearchParams(window.location.search).has("simulate");
@@ -1108,7 +1131,7 @@ export function DirectionsPanel() {
         ))}
       </div>
 
-      <Waypoints optimize={<OptimizeStops />} />
+      <Waypoints optimize={<OptimizeStops />} legs={legs} />
 
       <RouteToolbar mode={mode} options={options} />
       {/* a running share can always be stopped here; with a route it sits with the route's
@@ -1422,7 +1445,7 @@ export function DirectionsPanel() {
               }
             />
             <AlongRoute route={route} />
-            <Maneuvers maneuvers={route.maneuvers} shape={route.shape} />
+            <Maneuvers maneuvers={route.maneuvers} shape={route.shape} legs={legs} />
           </div>
         </>
       ) : null}
@@ -1436,11 +1459,24 @@ function topInList(el: Element): number {
   return el.getBoundingClientRect().top - (list?.getBoundingClientRect().top ?? 0);
 }
 
+function Arrival({ leg }: { leg: LegLabel | undefined }) {
+  if (!leg) return null;
+  return (
+    <span className="arrival">
+      <strong>
+        <bdi>{leg.destination}</bdi>
+      </strong>
+      {leg.durationFrom ? <span className="leg-duration">{leg.durationFrom}</span> : null}
+    </span>
+  );
+}
+
 // Road labels, traffic and mode times update separately. The instructions stay the same.
 const Maneuvers = memo(function Maneuvers({
   maneuvers,
   shape,
-}: Pick<Route, "maneuvers" | "shape">) {
+  legs,
+}: Pick<Route, "maneuvers" | "shape"> & { legs: LegLabel[] }) {
   const { formatManeuverDistance } = useDistances();
   const map = useMap();
   const [preview, setPreview] = useState<{
@@ -1472,6 +1508,7 @@ const Maneuvers = memo(function Maneuvers({
                 <bdi lang={speechLanguage}>
                   {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
                 </bdi>
+                {isArrival(m.type) ? <Arrival leg={legs[(m.stop ?? legs.length) - 1]} /> : null}
                 {m.sign?.exitNumber || m.sign?.branch.length ? (
                   <span className="maneuver-sign">
                     {m.sign.exitNumber ? (

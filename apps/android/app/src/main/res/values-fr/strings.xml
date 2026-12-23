@@ -209,6 +209,8 @@
     <string name="offlineGoOnline">Passer en ligne</string>
     <string name="offlineFailed">Le téléchargement s\'est arrêté. Touchez Télécharger pour continuer.</string>
     <string name="offlineInstalled">Sur cet appareil</string>
+    <string name="showOfflineCoverage">Afficher la zone couverte</string>
+    <string name="offlineCoverageHint">Le contour indique la zone enregistrée dans ce téléchargement.</string>
     <string name="offlineInBackground">Le téléchargement continue en arrière-plan ; un téléchargement interrompu reprend là où il s\'était arrêté.</string>
     <string name="offlineDone">Téléchargement terminé : utilisable sans connexion.</string>
     <string name="channelDownloads">Téléchargements de cartes hors ligne</string>
@@ -349,6 +351,7 @@
     <string name="noDepartureEstimate">Indisponible</string>
     <string name="stopNavigation">Terminer</string>
     <string name="stopNumber">Étape %1$s</string>
+    <string name="legDurationFrom">%1$s depuis %2$s</string>
     <string name="stopReached">Étape atteinte : %1$s</string>
     <string name="stopsBetween">%1$s arrêts</string>
     <string name="stopsBetweenOne">1 arrêt</string>
@@ -406,6 +409,8 @@
     <string name="transitShort">Transports</string>
     <string name="tripDate">Date : %1$s</string>
     <string name="tripRunning">Une navigation est en cours. Terminez-la pour ouvrir autre chose.</string>
+    <string name="chooseSharedStop">Trajet partagé · Choisissez le lieu %1$d sur %2$d</string>
+    <string name="unsupportedLink">OpenWebMap ne peut pas ouvrir ce lien. Essayez de partager des noms de lieux ou des coordonnées.</string>
     <string name="openNextTrip">Terminer la navigation et ouvrir le nouvel itinéraire ?</string>
     <string name="endAndOpen">Terminer et ouvrir</string>
     <string name="tryAgain">Réessayer</string>
@@ -730,6 +735,9 @@
     <string name="terrainUnavailable">Relief 3D indisponible. Affichage de la carte inclinée.</string>
     <string name="layerTerrain">Relief</string>
     <string name="layerTransit">Transports en commun</string>
+    <string name="transitModes">Modes</string>
+    <string name="transitModesNote">Afficher en premier les trajets qui utilisent au moins un des modes sélectionnés.</string>
+    <string name="transitModesUnavailable">Aucun de ces trajets n’utilise vos modes préférés. Voici d’autres possibilités.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Train de banlieue</string>
     <string name="ptSubway">Métro</string>

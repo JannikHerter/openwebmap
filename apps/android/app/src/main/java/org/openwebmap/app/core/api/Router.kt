@@ -317,6 +317,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         maneuvers = maneuvers,
         lengthM = trip.summary.length * 1000,
         timeS = trip.summary.time,
+        legTimesS = trip.legs.map { leg -> leg.summary?.time?.takeIf { it.isFinite() && it > 0 } },
         speedIncomplete = trip.speedIncomplete,
         hasToll = trip.summary.has_toll,
         hasHighway = trip.summary.has_highway,
@@ -1931,6 +1932,7 @@ class Router(
                 }
             }
             val turns = leg.maneuvers.toMutableList()
+            var legDelta = 0.0
             var along = 0.0
             var i = 0
             var end = turns.firstOrNull()?.length ?: 0.0
@@ -1946,9 +1948,13 @@ class Router(
                 val delta = (km * 3600 * (1 / speed - 1 / normal)).coerceAtLeast(-(turn?.time ?: time))
                 if (turn != null) turns[i] = turn.copy(time = turn.time + delta)
                 time += delta
+                legDelta += delta
             }
             // When all stretches are limited or have live speeds, keep the decoded line.
-            if (turns == leg.maneuvers) leg else leg.copy(maneuvers = turns)
+            if (turns == leg.maneuvers && legDelta == 0.0) leg else leg.copy(
+                maneuvers = turns,
+                summary = leg.summary?.let { if (it.time > 0) it.copy(time = it.time + legDelta) else it },
+            )
         }
         return trip.copy(legs = legs, summary = trip.summary.copy(time = time), speedIncomplete = incomplete)
     }

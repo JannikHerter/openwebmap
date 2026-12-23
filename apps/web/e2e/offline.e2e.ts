@@ -87,6 +87,22 @@ test("a saved area opens on a stuck connection and without one, finds places by 
     );
     expect(status).toEqual([206, 206]);
     await drawn(page);
+
+    // The preview has its own camera and reads the download even on a fresh offline page.
+    await page.getByRole("button", { name: "Settings" }).click();
+    const show = saved.getByRole("button", { name: /^Show coverage of / });
+    await show.click();
+    const preview = page.getByRole("dialog");
+    await expect(preview.locator(".offline-outline")).toBeVisible();
+    await expect(preview).toContainText("zoom levels 8–15");
+    await expect
+      .poll(async () => (await preview.locator("canvas").screenshot()).length, { timeout: 20_000 })
+      .toBeGreaterThan(40_000);
+    await expect(preview.getByRole("alert")).toHaveCount(0);
+    await preview.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(show).toBeFocused();
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+
     const search = page.getByRole("combobox", { name: "Search places and addresses" });
     const requests: string[] = [];
     page.on("request", (req) => {
