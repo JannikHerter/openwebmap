@@ -74,6 +74,22 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
       url: "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0",
     }),
   },
+  // the timetables' (scripts/data/transit-feeds.py): France's, the UK's and Norway's
+  {
+    re: /\bLicence Ouverte 2\.0(?![\w.])/g,
+    url: (m) => ({ text: m[0], url: "https://www.etalab.gouv.fr/licence-ouverte-open-licence/" }),
+  },
+  {
+    re: /\bOGL 3\.0(?![\w.])/g,
+    url: (m) => ({
+      text: m[0],
+      url: "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+    }),
+  },
+  {
+    re: /\bNLOD 2\.0(?![\w.])/g,
+    url: (m) => ({ text: m[0], url: "https://data.norge.no/nlod/en/2.0" }),
+  },
   {
     // opendata.swiss's terms "Open use. Must provide the source. Commercial use only with
     // permission" (the Swiss charging data, BFE)

@@ -81,6 +81,7 @@ scripts/data/update-region.sh   # refresh/extend map data: tiles + search + rout
 scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder/index)
 scripts/data/build-shields.sh   # the road shields' tiles from the basemap (download.sh tiles runs it)
 scripts/data/refresh-transit.sh # public transport timetables: download + import (daily: install-transit-timer.sh)
+node scripts/data/transit-credits.ts   # the publishers the apps credit, after a change of transit-feeds.jsonl or the region's countries
 scripts/data/build-offline.sh   # the regions the Android app downloads for offline use (map, routing, search)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change

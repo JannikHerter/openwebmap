@@ -1,0 +1,6 @@
+{
+  "gtfs.openov.nl": {
+    "rt_gap_s": 30,
+    "why": "answers faster requests with 429 (docs/data-sources/transit.md#realtime)"
+  }
+}

@@ -1,0 +1,591 @@
+#!/usr/bin/env python3
+"""The public transport feeds: which ones the region has, their download, and what the import
+made of them (docs/data-sources/transit.md#feeds).
+
+    transit-feeds.py shell              the feeds and realtime feeds for transit-feeds.sh
+    transit-feeds.py publishers         who to credit, as JSON (scripts/data/transit-credits.ts)
+    transit-feeds.py download [ID …]    downloads what changed (download-transit.sh)
+    transit-feeds.py broken ID WHY      the import failed on this feed's file: puts the file of
+                                        the last import back, or sets the feed aside
+    transit-feeds.py imported           the import worked: the files of the one before can go
+    transit-feeds.py required           exit 1 when a required feed has no file at all
+    transit-feeds.py report [DIR]       the daily report; exit 1 when somebody should look.
+                                        With DIR also for the box and the apps (see report)
+
+The list is transit-feeds.jsonl, one feed per line:
+    id            the MOTIS dataset (prefix of stop and trip ids) and the file's name. a-z, 0-9, -
+    country       ISO code. The region's feeds are those of the countries in regions.sh, and
+                  those of "eu" (coaches and trains across borders)
+    url           the address, or one that a resolver turns into today's (see resolve)
+    licence, licence_at    its licence, and the publisher's page where it was read
+    credit, credit_url     who to name (/api/transit/v1/credits, the line under every result:
+                  run transit-credits.ts after a change)
+    required      the daily import doesn't run without it, and is reported as failed once its
+                  last confirmed copy is older than max_age_days
+    drop_agencies operators left out of the import: another feed has them
+    rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
+    off           why it isn't used (the licence, an overlap …). A feed without it is used
+
+transit-hosts.json has what one server allows, where that differs from the defaults: `downloads`
+at once (2) and `rt_gap_s`, the seconds between two realtime requests (without it a minute
+shared among the server's feeds, see apps/transit/src/realtime.ts).
+
+Environment:
+    TRANSIT_COUNTRIES         countries instead of those of regions.sh ("de nl")
+    TRANSIT_ONLY_FEEDS        exactly these feeds, also ones that are off (for trials)
+    TRANSIT_FEEDS_FILE        another list
+    TRANSIT_DOWNLOAD_MINUTES  the whole download's time (60); what isn't done by then keeps its
+                              older file
+    FORCE=1                   downloads everything again and takes files that look too small
+
+data/transit/feeds holds one zip per feed and state.json: where each file came from, when the
+publisher last confirmed it, its trips per day, and what went wrong.
+"""
+
+import collections
+import csv
+import datetime as dt
+import hashlib
+import io
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+FEEDS = os.path.join(ROOT, "data/transit/feeds")
+STATE = os.path.join(FEEDS, "state.json")
+UA = "OpenWebMap-data-scripts"
+ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+
+# The licences a feed may have, as the credits name them, with their text. A feed under another
+# one stays off until someone has read it (scripts/data/test/transit-feeds.test.ts).
+LICENCES = {
+    "CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
+    "CC-BY-3.0": ("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
+    "CC0-1.0": ("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"),
+    "etalab-2.0": ("Licence Ouverte 2.0", "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"),
+    "OGL-UK-3.0": ("OGL 3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"),
+    "NLOD-2.0": ("NLOD 2.0", "https://data.norge.no/nlod/en/2.0"),
+    "HR-OD-1.0": ("Otvorena dozvola", "https://data.gov.hr/otvorena-dozvola"),
+    "RS-SODL": ("SODL", "https://data.gov.rs/sr/pages/legal/terms/"),
+    "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
+    "CRTM-open-data": ("CRTM", "https://www.crtm.es/licencia-de-uso"),
+    "opentransportdata.swiss": ("open data", "https://opentransportdata.swiss/en/terms-of-use/"),
+}
+
+# a zip must at least have these
+TABLES = {"stops.txt", "routes.txt", "trips.txt", "stop_times.txt"}
+# days of trips kept per file, from the day it was checked
+HORIZON = 120
+# the days on which a new file is compared with the one before
+COMPARE_DAYS = 14
+# a file that broke the import is tried again after this long (MOTIS may have been updated)
+RETRY_BROKEN_DAYS = 7
+
+
+class Bad(Exception):
+    """Why a feed has no new file today."""
+
+
+def today():
+    return dt.date.fromisoformat(os.environ["OWM_TODAY"]) if os.environ.get("OWM_TODAY") else dt.datetime.now(dt.timezone.utc).date()
+
+
+# --- the list -----------------------------------------------------------------------------
+
+
+def region_countries():
+    if os.environ.get("TRANSIT_COUNTRIES"):
+        return os.environ["TRANSIT_COUNTRIES"].split()
+    # (its own shell: regions.sh sets much more than the countries)
+    return subprocess.run(
+        ["bash", "-ec", 'source "$1"; printf "%s\\n" "${COUNTRY_CODES[@]}"', "bash", os.path.join(HERE, "regions.sh")],
+        check=True, stdout=subprocess.PIPE, text=True).stdout.split()
+
+
+def active():
+    """The feeds in use, in the list's order."""
+    path = os.environ.get("TRANSIT_FEEDS_FILE") or os.path.join(HERE, "transit-feeds.jsonl")
+    with open(path, encoding="utf-8") as f:
+        feeds = [json.loads(line) for line in f if line.strip()]
+    for f in feeds:
+        # (ids become file names and shell words, the shell's lines are split at "|")
+        if not ID.fullmatch(f["id"]) or any("|" in str(v) or "\n" in str(v) for v in f.values()):
+            raise SystemExit(f"{path}: {f['id']!r}: an id or text that can't be used")
+    if len({f["id"] for f in feeds}) != len(feeds):
+        raise SystemExit(f"{path}: an id twice")
+    if os.environ.get("TRANSIT_ONLY_FEEDS"):
+        only = set(os.environ["TRANSIT_ONLY_FEEDS"].split())
+        if only - {f["id"] for f in feeds}:
+            raise SystemExit(f"not on the list: {' '.join(sorted(only - {f['id'] for f in feeds}))}")
+        return [f for f in feeds if f["id"] in only]
+    countries = {*region_countries(), "eu"}
+    return [f for f in feeds if f["country"] in countries and not f.get("off")]
+
+
+def hosts():
+    with open(os.path.join(HERE, "transit-hosts.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def shell():
+    """Lines for transit-feeds.sh: "feed id|url|licence|credit" and "rt id|url|gap"."""
+    known = hosts()
+    feeds = active()
+    for f in feeds:
+        print("feed", "|".join((f["id"], f["url"], f.get("licence", ""), f.get("credit", ""))))
+    for f in feeds:
+        for url in f.get("rt", []):
+            gap = known.get(urllib.parse.urlparse(url).netloc, {}).get("rt_gap_s", "")
+            print("rt", f"{f['id']}|{url}|{gap}")
+    for f in feeds:
+        for name in f.get("drop_agencies", []):
+            print("drop", f"{f['id']}|{name}")
+
+
+def publishers():
+    """[{"name", "licence", "url"}], each publisher once per licence, in the list's order."""
+    found = {}
+    for f in active():
+        name, _ = LICENCES[f["licence"]]
+        found.setdefault((f["credit"], name), {"name": f["credit"], "licence": name, "url": f.get("credit_url") or f["licence_at"]})
+    print(json.dumps(list(found.values()), ensure_ascii=False))
+
+
+# --- state --------------------------------------------------------------------------------
+
+
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def save_state(state):
+    with open(STATE + ".part", "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False, indent=0, sort_keys=True)
+    os.replace(STATE + ".part", STATE)
+
+
+def zip_of(fid):
+    return os.path.join(FEEDS, f"{fid}.gtfs.zip")
+
+
+# --- addresses ----------------------------------------------------------------------------
+
+
+def timetable_year(day):
+    """The European timetable year that runs on `day`: from the day after the second Saturday
+    of December to the second Saturday of the next December."""
+    first = dt.date(day.year, 12, 1)
+    second_saturday = first + dt.timedelta(days=(5 - first.weekday()) % 7 + 7)
+    return day.year + 1 if day > second_saturday else day.year
+
+
+def get(url):
+    r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "30", "--max-time", "60", "-A", UA, url],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if r.returncode:
+        raise Bad(f"address: {r.stderr.decode(errors='replace').strip()[-200:]}")
+    return r.stdout
+
+
+def server(url):
+    """The server a feed is downloaded from (for the limit per server)."""
+    if url.startswith("data.public.lu:"):
+        return "data.public.lu"
+    return urllib.parse.urlparse(re.sub(r"^(index|ckan):", "", url)).netloc
+
+
+def resolve(url):
+    """Today's address of a feed's file.
+
+    {timetable_year}                    in an address: the timetable year that runs today
+    data.public.lu:DATASET              the newest zip of a dataset there
+    ckan:https://PORTAL#DATASET         the newest zip of a dataset on a CKAN portal
+    index:https://…/{year}/{month}/#RE  the last name matching RE in a web server's directory of
+                                        this month, else of the month before
+    """
+    # (the timetable year changes at midnight in Switzerland)
+    now = today() if os.environ.get("OWM_TODAY") else (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=1)).date()
+    try:
+        if url.startswith("data.public.lu:"):
+            files = json.loads(get(f"https://data.public.lu/api/1/datasets/{url.split(':', 1)[1]}/"))["resources"]
+        elif url.startswith("ckan:"):
+            base, dataset = url[5:].split("#", 1)
+            files = json.loads(get(f"{base}/api/3/action/package_show?id={dataset}"))["result"]["resources"]
+        elif url.startswith("index:"):
+            base, name = url[6:].split("#", 1)
+            for day in (now, now.replace(day=1) - dt.timedelta(days=1)):
+                folder = base.replace("{year}", f"{day:%Y}").replace("{month}", f"{day:%m}")
+                try:
+                    names = re.findall(rf'href="({name})"', get(folder).decode(errors="replace"))
+                except Bad:  # (no folder yet on the first of the month)
+                    names = []
+                if names:
+                    return folder + max(names)
+            raise Bad(f"address: nothing named {name} in {base}")
+        else:
+            return url.replace("{timetable_year}", str(timetable_year(now)))
+        files = [r for r in files if (r.get("format") or "").lower() in ("zip", "gtfs") or r["url"].endswith(".zip")]
+        return max(files, key=lambda r: r.get("last_modified") or r.get("created_at") or r.get("created") or "")["url"]
+    except (ValueError, KeyError, TypeError) as e:
+        raise Bad(f"address: no file in the answer for {url} ({e!r})") from e
+
+
+# --- checking a file ----------------------------------------------------------------------
+
+
+def rows(z, name):
+    """A table's rows as dicts (a row is a line, as MOTIS reads it)."""
+    with z.open(name) as raw:
+        lines = io.TextIOWrapper(io.BufferedReader(raw, 1 << 20), encoding="utf-8-sig", errors="replace")
+        head = [h.strip() for h in next(csv.reader([next(lines, "")]), [])]
+        for line in lines:
+            yield dict(zip(head, next(csv.reader([line]), [])))
+
+
+def gtfs_date(s):
+    s = s.strip()
+    return dt.date(int(s[:4]), int(s[4:6]), int(s[6:8]))
+
+
+def check(path, first):
+    """{"from", "trips": trips on each of the next HORIZON days, "last_day"} of a GTFS zip.
+    Reads every byte (a zip's checksums find a damaged file here, not in the import)."""
+    with zipfile.ZipFile(path) as z:
+        names = {i.filename for i in z.infolist()}
+        missing = TABLES - names
+        if missing or not names & {"calendar.txt", "calendar_dates.txt"}:
+            raise Bad(f"no complete timetable: {', '.join(sorted(missing)) or 'calendar.txt'} missing")
+        # each service's days: bit i is the day `first` + i
+        masks, last = collections.defaultdict(int), {}
+        if "calendar.txt" in names:
+            for r in rows(z, "calendar.txt"):
+                if not r.get("service_id"):
+                    continue
+                a, b = gtfs_date(r["start_date"]), gtfs_date(r["end_date"])
+                on = [r.get(d, "0").strip() == "1" for d in
+                      ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")]
+                if a <= b and any(on):
+                    last[r["service_id"]] = b
+                for i in range(max(0, (a - first).days), min(HORIZON, (b - first).days + 1)):
+                    if on[(first + dt.timedelta(days=i)).weekday()]:
+                        masks[r["service_id"]] |= 1 << i
+        if "calendar_dates.txt" in names:
+            dates = {}
+            for r in rows(z, "calendar_dates.txt"):
+                if not r.get("service_id"):
+                    continue
+                d = dates.get(r["date"]) or dates.setdefault(r["date"], gtfs_date(r["date"]))
+                i = (d - first).days
+                if r["exception_type"].strip() == "1":
+                    last[r["service_id"]] = max(d, last.get(r["service_id"], d))
+                    if 0 <= i < HORIZON:
+                        masks[r["service_id"]] |= 1 << i
+                elif 0 <= i < HORIZON:
+                    masks[r["service_id"]] &= ~(1 << i)
+        trips = collections.Counter(r.get("service_id") for r in rows(z, "trips.txt"))
+        if not trips:
+            raise Bad("no trips")
+        for name in names - {"calendar.txt", "calendar_dates.txt", "trips.txt"}:
+            size = 0
+            with z.open(name) as f:
+                while block := f.read(1 << 20):
+                    size += len(block)
+            if name in TABLES and size < 20:
+                raise Bad(f"{name} is empty")
+    days = [0] * HORIZON
+    for service, n in trips.items():
+        mask = masks.get(service, 0)
+        for i in range(HORIZON):
+            if mask >> i & 1:
+                days[i] += n
+    end = max((last[s] for s in trips if s in last), default=None)
+    if end is None:
+        raise Bad("none of its trips has a day")
+    return {"from": first.isoformat(), "trips": days, "last_day": end.isoformat()}
+
+
+def trips_on(stats, day):
+    i = (day - dt.date.fromisoformat(stats["from"])).days
+    return stats["trips"][i] if 0 <= i < len(stats["trips"]) else 0
+
+
+def refuse(new, old, day):
+    """Why a new file (its check's result) mustn't replace the old one, or None."""
+    if new["last_day"] < day.isoformat():
+        return f"expired on {new['last_day']}"
+    if not old or old["last_day"] < day.isoformat() or os.environ.get("FORCE") == "1":
+        return None
+    for d in (day, day + dt.timedelta(days=1)):
+        if trips_on(old, d) and not trips_on(new, d):
+            return f"no trips on {d}, the older file has {trips_on(old, d)}"
+    span = [day + dt.timedelta(days=i) for i in range(COMPARE_DAYS)]
+    was, now = (max(trips_on(s, d) for d in span) for s in (old, new))
+    # (a handful of trips halves easily)
+    if was >= 20 and now < was / 2:
+        return f"collapsed: {now} trips on its busiest day of the next {COMPARE_DAYS}, {was} before"
+    return None
+
+
+# --- downloading --------------------------------------------------------------------------
+
+
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def fetch(feed, old, seconds, checks):
+    """Downloads one feed. Returns (its new state, a line for the log); raises Bad."""
+    fid, path = feed["id"], zip_of(feed["id"])
+    url = resolve(feed["url"])
+    part, head = path + ".part", path + ".head"
+    force = os.environ.get("FORCE") == "1"
+    # Whether to ask only for a newer file: only at the address the file came from. A new one
+    # (the next timetable year, a newer resource) is a new file, whatever its date: on
+    # 10 December 2026, the first Swiss file of 2027 was older than 2026's last.
+    same = os.path.exists(path) and old.get("source") == url and not force
+    # (a server that stops sending fails the feed after 2 min, so its older file is used)
+    args = ["curl", "-fsSL", "--proto", "=http,https", "--retry", "3", "--retry-delay", "10",
+            "--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "120",
+            "--max-time", str(int(seconds)), "--retry-max-time", str(int(seconds)),
+            "-A", UA, "-o", part, "-D", head, "--remote-time", "-w", "%{http_code}"]
+    if same:
+        args += ["-z", path]
+        if old.get("etag"):
+            args += ["-H", f"If-None-Match: {old['etag']}"]
+    try:
+        r = subprocess.run([*args, url], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if r.returncode:
+            raise Bad(f"download: {r.stderr.decode(errors='replace').strip()[-200:] or f'curl {r.returncode}'}")
+        now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        good = {k: v for k, v in old.items() if k != "error"}
+        if not os.path.exists(part) or not os.path.getsize(part):
+            if not same:
+                raise Bad(f"download: HTTP {r.stdout.decode()} without a file")
+            return {**good, "checked": now}, "not modified"
+        # (the last answer's headers: those before it are redirects')
+        with open(head, encoding="latin-1") as f:
+            etags = re.findall(r"^etag:\s*(.*?)\s*$", re.split(r"\r?\n\r?\n", f.read().strip())[-1], re.I | re.M)
+        where = {"source": url, "etag": etags[0] if etags else None, "checked": now}
+        digest = sha256(part)
+        if os.path.exists(path) and digest == old.get("sha256"):
+            return {**good, **where}, "the same file again"
+        broken = old.get("broken")
+        if broken and broken["sha256"] == digest and not force:
+            if (today() - dt.date.fromisoformat(broken["on"])).days < RETRY_BROKEN_DAYS:
+                raise Bad(f"still the file that broke the import on {broken['on']}: {broken['why']}")
+        with checks:
+            c = subprocess.run([sys.executable, "-I", os.path.abspath(__file__), "check", part, today().isoformat()],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if c.returncode:
+            raise Bad(f"file: {c.stderr.strip().splitlines()[-1][:200] if c.stderr.strip() else 'check failed'}")
+        stats = json.loads(c.stdout)
+        why = refuse(stats, old if os.path.exists(path) and old.get("trips") else None, today())
+        if why:
+            raise Bad(f"file: {why}")
+        size = os.path.getsize(part)
+        new = {**stats, **where, "sha256": digest, "bytes": size,
+               "date": dt.datetime.fromtimestamp(os.path.getmtime(part), dt.timezone.utc).date().isoformat()}
+        # the file of the last import stays until the next one has worked (broken, imported)
+        # (a file without a state is one from before state.json)
+        if os.path.exists(path) and (old.get("imported") or not old):
+            os.replace(path, path + ".prev")
+            new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "broken")}
+        elif "prev" in old:
+            new["prev"] = old["prev"]
+        os.replace(part, path)
+        return new, f"new, {size / 1e6:.1f} MB, until {stats['last_day']}"
+    finally:
+        for f in (part, head):
+            if os.path.exists(f):
+                os.remove(f)
+
+
+def download(only):
+    feeds = [f for f in active() if not only or f["id"] in only]
+    if only - {f["id"] for f in feeds}:
+        raise SystemExit(f"not a feed of this region: {' '.join(sorted(only - {f['id'] for f in feeds}))}")
+    os.makedirs(FEEDS, exist_ok=True)
+    state, lock, known = load_state(), threading.Lock(), hosts()
+    end = time.monotonic() + 60 * float(os.environ.get("TRANSIT_DOWNLOAD_MINUTES") or 60)
+    # one queue per server with a few workers each, and 8 downloads at once over all of them:
+    # a server with hundreds of feeds doesn't hold up the others
+    queues = collections.defaultdict(list)
+    # (the required and the big ones first: they matter and take longest)
+    for f in sorted(feeds, key=lambda f: (not f.get("required"), -state.get(f["id"], {}).get("bytes", 0))):
+        queues[server(f["url"])].append(f)
+    slots, checks = threading.BoundedSemaphore(8), threading.BoundedSemaphore(os.cpu_count() or 2)
+
+    def work(queue):
+        while True:
+            with lock:
+                if not queue:
+                    return
+                feed = queue.pop(0)
+                old = state.get(feed["id"], {})
+            started = time.monotonic()
+            try:
+                with slots:
+                    left = end - time.monotonic()
+                    if left < 5:
+                        raise Bad("download: no time left")
+                    new, line = fetch(feed, old, left, checks)
+            except Exception as e:  # noqa: BLE001 (one feed's surprise mustn't end the others)
+                new, line = {**old, "error": str(e) if isinstance(e, Bad) else repr(e)}, None
+            with lock:
+                state[feed["id"]] = new
+                save_state(state)
+                print(f"    {feed['id']}: {line or 'FAILED: ' + new['error']} ({time.monotonic() - started:.0f} s)", flush=True)
+
+    threads = [threading.Thread(target=work, args=(queue,))
+               for name, queue in queues.items()
+               for _ in range(min(len(queue), known.get(name, {}).get("downloads", 2)))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    failed = [f["id"] for f in feeds if state[f["id"]].get("error")]
+    print(f"==> {len(feeds)} feeds: {len(feeds) - len(failed)} up to date, {len(failed)} failed")
+
+
+# --- after the import ---------------------------------------------------------------------
+
+
+def broken(fid, why):
+    feed = next(f for f in active() if f["id"] == fid)
+    state = load_state()
+    st, path = state.get(fid, {}), zip_of(fid)
+    mark = {"sha256": st.get("sha256") or sha256(path), "on": today().isoformat(), "why": why[:300]}
+    if "prev" in st and os.path.exists(path + ".prev"):
+        os.replace(path + ".prev", path)
+        state[fid] = {**st["prev"], "broken": mark, "error": f"import: {mark['why']}"}
+        print(f"==> {fid}: the new file breaks the import ({mark['why']}): back to the file before")
+    elif feed.get("required"):
+        print(f"==> {fid} breaks the import ({mark['why']}), and there is no older file of it. It is required: import stopped",
+              file=sys.stderr)
+        return 1
+    else:
+        os.remove(path)
+        state[fid] = {"broken": mark, "error": f"import: {mark['why']}"}
+        print(f"==> {fid} breaks the import ({mark['why']}): left out")
+    save_state(state)
+    return 0
+
+
+def imported():
+    state = load_state()
+    for f in active():
+        if os.path.exists(zip_of(f["id"])):
+            st = state.setdefault(f["id"], {})
+            st["imported"] = True
+            st.pop("prev", None)
+            if os.path.exists(zip_of(f["id"]) + ".prev"):
+                os.remove(zip_of(f["id"]) + ".prev")
+    save_state(state)
+
+
+def required():
+    missing = [f["id"] for f in active() if f.get("required") and not os.path.exists(zip_of(f["id"]))]
+    if missing:
+        print(f"no file of a required feed: {' '.join(missing)}", file=sys.stderr)
+    return 1 if missing else 0
+
+
+def report(out):
+    """Prints the report (Markdown). Exit 1 when somebody should look: a required feed is
+    missing, has ended, or its last confirmed copy is too old, or more than 5 % of the feeds
+    (at least 4) failed. With `out` also writes, next to the import's data:
+        .stale-feeds   the ids to look at, for the box's monitor (none: no file)
+        feeds.json     the feeds imported, for the credits page (apps/transit/src/credits.ts)
+        report.md      this report, which the box's log repeats
+    """
+    day, state = today(), load_state()
+    feeds, look, failed, credits, table = active(), [], [], [], []
+    for f in feeds:
+        fid = f["id"]
+        st, there = state.get(fid, {}), os.path.exists(zip_of(fid))
+        confirmed = (st.get("checked") or "")[:10] or (
+            dt.date.fromtimestamp(os.path.getmtime(zip_of(fid))).isoformat() if there else "")
+        ended = there and st.get("last_day", "9999") < day.isoformat()
+        if f.get("required") and (
+                not there or ended or (day - dt.date.fromisoformat(confirmed)).days > f.get("max_age_days", 7)):
+            look.append(fid)
+        if st.get("error"):
+            failed.append(fid)
+        if st.get("error") or not there or ended:
+            uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"
+            table.append(f"| {fid} | {uses}{', ended ' + st['last_day'] if ended else ''} | "
+                         f"{(st.get('error') or 'not downloaded').replace('|', '/')} |")
+        if there:
+            name, licence_url = LICENCES.get(f.get("licence"), (f.get("licence"), f.get("licence_at")))
+            credits.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid, "url": f.get("credit_url"),
+                            "licence": name, "licenceUrl": licence_url, "updated": st.get("date") or confirmed})
+    many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
+    if many:
+        look = sorted({*look, *failed})
+    text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
+    if look:
+        text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required)\n")
+    if table:
+        text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
+    print(text, end="")
+    if out:
+        stale = os.path.join(out, ".stale-feeds")
+        if look:
+            with open(stale, "w", encoding="utf-8") as f:
+                f.write("\n".join(look) + "\n")
+        elif os.path.exists(stale):
+            os.remove(stale)
+        with open(os.path.join(out, "feeds.json"), "w", encoding="utf-8") as f:
+            json.dump(credits, f, ensure_ascii=False, indent=0)
+        with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
+            f.write(text)
+    return 1 if look else 0
+
+
+def main(argv):
+    command, args = (argv[0] if argv else ""), argv[1:]
+    if command == "shell":
+        shell()
+    elif command == "publishers":
+        publishers()
+    elif command == "download":
+        download(set(args))
+    elif command == "broken" and len(args) == 2:
+        return broken(*args)
+    elif command == "imported":
+        imported()
+    elif command == "required":
+        return required()
+    elif command == "report" and len(args) <= 1:
+        return report(args[0] if args else None)
+    elif command == "check" and len(args) == 2:  # (its own process per file: see fetch)
+        try:
+            print(json.dumps(check(args[0], dt.date.fromisoformat(args[1]))))
+        except (Bad, OSError, EOFError, ValueError, KeyError, csv.Error, zipfile.BadZipFile, NotImplementedError, RuntimeError) as e:
+            print(e if isinstance(e, Bad) else f"unreadable: {e!r}", file=sys.stderr)
+            return 1
+        except Exception as e:  # noqa: BLE001 (zlib.error and whatever a damaged zip brings)
+            print(f"unreadable: {e!r}", file=sys.stderr)
+            return 1
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

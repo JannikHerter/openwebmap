@@ -33,7 +33,7 @@ import {
   type VehicleKind,
 } from "./motis.ts";
 import { MODE_KEY, MODES, usesPreferredMode } from "./preferences.ts";
-import { SHARING_SOURCES, TRANSIT_SOURCES } from "./sources.ts";
+import { SHARING_SOURCES, timetableSources } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
 
 export const VEHICLE_ICON: Record<VehicleKind, string> = {
@@ -793,13 +793,18 @@ export function TransitAttribution({
     <p className="transit-attribution muted">
       {timetable ? t("timetableData") : null}{" "}
       {timetable &&
-        TRANSIT_SOURCES.map((s, i) => (
+        timetableSources().map((s, i) => (
           <Fragment key={s.name}>
             {i > 0 ? " · " : ""}
             <a href={s.url} target="_blank" rel="noopener noreferrer">
               {s.name}
-            </a>{" "}
-            (<LicensedText text={s.licence} />)
+            </a>
+            {s.licence ? (
+              <>
+                {" "}
+                (<LicensedText text={s.licence} />)
+              </>
+            ) : null}
           </Fragment>
         ))}
       {sharing ? (

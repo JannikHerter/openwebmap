@@ -4,8 +4,10 @@ name: Transit import
 # that changed, imports them and uploads the result to the box, which checks it and swaps it
 # in (TRANSIT_REFRESH=upload, docs/hosting.md#updating-data). A failed import uploads nothing:
 # yesterday's data stays live, and the box's refresh monitor reports the missing run. A feed
-# whose download fails is imported from its older file (the cache's): the other countries are
-# fresh, the box reports the run as failed after swapping it in, and so does this run.
+# whose new file can't be downloaded or breaks the import comes from its last good file (kept in
+# a draft release: scripts/data/transit-store.py), or is left out: the run's summary and the
+# box's log name it. Only when a required feed's file is too old, or many feeds fail at once,
+# does the box report the run as failed after swapping it in, and so does this run.
 #
 # Setup (docs/hosting.md#updating-data): the repository variables TRANSIT_UPLOAD_TARGET
 # (user@host) and TRANSIT_UPLOAD_KNOWN_HOSTS (the box's host key line), and the secret
@@ -42,11 +44,16 @@ on:
       - scripts/data/import-transit.sh
       - scripts/data/refresh-transit.sh
       - scripts/data/transit-exits.py
+      - scripts/data/regions.sh
+      - scripts/data/transit-feeds.jsonl
+      - scripts/data/transit-feeds.py
       - scripts/data/transit-feeds.sh
+      - scripts/data/transit-hosts.json
       - scripts/data/transit-lock.sh
       - scripts/data/transit-motis/*.patch
       - scripts/data/transit-prepare-feed.py
       - scripts/data/transit-occupancy.py
+      - scripts/data/transit-store.py
       - scripts/data/upload-transit.sh
 
 permissions:
@@ -111,9 +118,9 @@ jobs:
     # Allow for a C++ build when the MOTIS image is missing from the cache.
     timeout-minutes: 180
     permissions:
-      contents: read
-      # deletes the older feed caches (one copy of the feeds is enough)
-      actions: write
+      # the store of the feeds' last good files is a draft release (transit-store.py), which
+      # can't be read with less. Only its two steps get the token
+      contents: write
     # the upload key is only there for runs from main (the environment allows no other branch)
     environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'transit-upload' || '' }}
     env:
@@ -149,46 +156,19 @@ jobs:
         with:
           path: motis.tar
           key: ${{ steps.motis.outputs.cache-primary-key }}
-      # the feed files of the last run, with the publishers' file times: download-transit.sh
-      # asks for them with If-Modified-Since, so an unchanged feed isn't downloaded again
-      - id: feeds
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: data/transit/feeds
-          key: transit-feeds-${{ github.run_id }}
-          restore-keys: transit-feeds-
-      - id: download
-        continue-on-error: true
-        env:
-          TRANSIT_FAILED_FILE: ${{ runner.temp }}/download-failed
-        run: scripts/data/download-transit.sh
-      - id: key
-        run: |
-          # every listed feed must be there (an older file is fine, a missing one isn't:
-          # the import would leave its country out)
-          source scripts/data/transit-feeds.sh
-          for line in "${TRANSIT_FEEDS[@]}"; do
-            [[ -s data/transit/feeds/${line%%|*}.gtfs.zip ]] || { echo "::error::no ${line%%|*} feed"; exit 1; }
-          done
-          echo "key=transit-feeds-$(cd data/transit/feeds && stat -c '%n %s %Y' -- *.gtfs.zip | sha1sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
-      # (pull requests only restore: main's cache is the one that matters, and a fork's token
-      # may not delete)
-      - if: github.event_name != 'pull_request' && steps.key.outputs.key != steps.feeds.outputs.cache-matched-key
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: data/transit/feeds
-          key: ${{ steps.key.outputs.key }}
-      - if: github.event_name != 'pull_request' && steps.key.outputs.key != steps.feeds.outputs.cache-matched-key
+      # the feeds' last good files and what is known about them (ETags, trips per day), so an
+      # unchanged feed isn't downloaded again. Not on pull requests (a fork's token can't see
+      # drafts): they download every feed. Without the store so does this run
+      - name: Restore the last good feeds
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          KEY: ${{ steps.key.outputs.key }}
+        run: python3 -I scripts/data/transit-store.py restore || echo "::warning::the store of the feeds could not be read"
+      - name: Download the feeds
         run: |
-          # only once the new entry is there (a failed save is just a warning)
-          gh cache list --ref "$GITHUB_REF" --key "$KEY" --json key --jq '.[].key' | grep -qxF "$KEY" ||
-            { echo "::warning::the new feed cache isn't listed: the older ones stay"; exit 0; }
-          gh cache list --ref "$GITHUB_REF" --key transit-feeds- --limit 100 --json id,key \
-            --jq ".[] | select(.key != \"$KEY\") | .id" | xargs -r -n1 gh cache delete ||
-            echo "::warning::older feed caches not deleted"
+          scripts/data/download-transit.sh
+          # (an older file is fine, none isn't: the import would leave its country out)
+          python3 -I scripts/data/transit-feeds.py required
       - name: Import
         run: |
           # (without MOTIS' progress bars, as on the box)
@@ -199,18 +179,15 @@ jobs:
       # the box's own checks on what an upload may name (refresh-transit.sh check)
       - name: Check as the box will
         run: scripts/data/refresh-transit.sh check data/transit/build/data
-      # a feed that failed is in this import with its older file (the step "key" made sure
-      # there is one): uploaded all the same, so one publisher's outage doesn't hold the other
-      # countries back. The box reports a run with .stale-feeds as failed once it has swapped
-      # it in (its monitor alerts), and this run fails after the upload
-      - id: stale
-        if: steps.download.outcome == 'failure'
-        env:
-          FAILED: ${{ runner.temp }}/download-failed
+      # the report on this run's page. When somebody should look, the data is uploaded all the
+      # same, so one publisher's outage doesn't hold the other countries back: the box reports a
+      # run with .stale-feeds as failed once it has swapped it in (its monitor alerts), and this
+      # run fails at its end
+      - id: report
         run: |
-          [[ -s $FAILED ]] || { echo "::error::the download failed, but names no feed: not uploaded"; exit 1; }
-          cp "$FAILED" data/transit/build/data/.stale-feeds
-          echo "feeds=$(paste -sd ' ' "$FAILED")" >>"$GITHUB_OUTPUT"
+          rc=0
+          python3 -I scripts/data/transit-feeds.py report >>"$GITHUB_STEP_SUMMARY" || rc=$?
+          echo "look=$rc" >>"$GITHUB_OUTPUT"
       # (the job "due" looks for this step by its name: scripts/data/transit-uploaded-since.sh)
       - name: Upload to the box
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -226,9 +203,13 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" >"$d/known_hosts"
           UPLOAD_SOURCE="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
             scripts/data/upload-transit.sh "$TARGET" "$d/key" "$d/known_hosts"
-      - if: steps.download.outcome == 'failure'
+      # after the upload, so it doesn't wait; also when that failed: the feeds are good
+      - name: Keep the feeds for the next run
+        if: ${{ !cancelled() && steps.report.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         env:
-          FEEDS: ${{ steps.stale.outputs.feeds }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/data/transit-store.py save
+      - if: steps.report.outputs.look != '0'
         run: |
-          echo "::error::not downloaded today, imported with their older files: $FEEDS"
+          echo "::error::feeds need a look (too old, or many failed at once), see the summary: $(paste -sd ' ' data/transit/build/data/.stale-feeds)"
           exit 1

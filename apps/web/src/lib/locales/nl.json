@@ -980,6 +980,7 @@
   "driveTo": "{duration} rijden naar {place}",
   "transferMin": "Overstap: {min} min",
   "timetableData": "Dienstregelingen:",
+  "timetablePublishers": "alle uitgevers en licenties",
   "transitNoStops": "OV-reizen gaan van start naar bestemming; tussenstops worden overgeslagen.",
   "earlierConnections": "Eerdere reizen",
   "laterConnections": "Latere reizen",

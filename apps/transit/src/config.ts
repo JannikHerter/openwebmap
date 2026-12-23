@@ -40,6 +40,8 @@ export const config = {
     resolve(repoRoot, "data/transit/live/station-exits.json"),
   ),
   occupancy: env("TRANSIT_OCCUPANCY_FILE", resolve(repoRoot, "data/transit/live/occupancy.sqlite")),
+  /** The import's timetables and their publishers (credits.ts), written by import-transit.sh. */
+  credits: env("TRANSIT_CREDITS_FILE", resolve(repoRoot, "data/transit/live/feeds.json")),
   /** Park-and-ride and hiking car parks written by scripts/data/build-overlays.sh. */
   carParks: env("TRANSIT_CARPARKS_FILE", resolve(repoRoot, "data/tiles/carparks.json")),
   /** The waymarked hiking routes written by scripts/data/build-overlays.sh (hikes.ts). */
@@ -59,7 +61,10 @@ export const config = {
    * (pnpm dev:transit, a comparison run next to the container) mustn't ask the publishers too.
    */
   rtFeeds: env("TRANSIT_RT_FEEDS_FILE", ""),
-  /** Seconds between two requests to one realtime publisher (more after errors); ≥ 5. */
+  /**
+   * Seconds between two requests to one realtime publisher (more after errors), at most: one
+   * with many feeds is asked more often, one in transit-hosts.json as said there; ≥ 5.
+   */
   rtHostGapS: atLeast(Number(env("TRANSIT_RT_HOST_GAP_S", "30")), 5, 30),
   /** A saved GBFS snapshot directory (scripts/gbfs-snapshot.ts --save) instead of polling. */
   gbfsSnapshot: env("TRANSIT_GBFS_SNAPSHOT", ""),

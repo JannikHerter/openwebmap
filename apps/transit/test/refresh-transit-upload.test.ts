@@ -23,7 +23,15 @@ const T = () => join(root, "data/transit");
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "owm-refresh-"));
   mkdirSync(join(root, "scripts/data"), { recursive: true });
-  for (const f of ["refresh-transit.sh", "transit-lock.sh", "transit-feeds.sh"]) {
+  for (const f of [
+    "refresh-transit.sh",
+    "transit-lock.sh",
+    "transit-feeds.sh",
+    "transit-feeds.py",
+    "transit-feeds.jsonl",
+    "transit-hosts.json",
+    "regions.sh",
+  ]) {
     copyFileSync(join(SCRIPTS, f), join(root, "scripts/data", f));
   }
   // the swap: what swap-staged.sh does when the check passes, without docker
@@ -92,16 +100,16 @@ describe("refresh-transit.sh upload", { timeout: 60_000 }, () => {
     const r = await refresh();
     expect(r.code, r.out).toBe(0);
     expect(swapped()).toBe(true);
-    expect(r.out).not.toContain("older files");
+    expect(r.out).not.toContain("need a look");
   });
 
-  it("swaps an upload with feeds that weren't downloaded in, then fails naming them", async () => {
+  it("swaps an upload with feeds to look at in, then fails naming them", async () => {
     await upload({ ".stale-feeds": "lu\nch-sbb\n" });
     const r = await refresh();
     expect(r.code, r.out).toBe(1);
     expect(swapped()).toBe(true);
     expect(readFileSync(join(T(), "live/.stale-feeds"), "utf8")).toBe("lu\nch-sbb\n");
-    expect(r.out).toContain("imported with their older files: lu ch-sbb");
+    expect(r.out).toContain("(too old, or many failed at once): lu ch-sbb");
   });
 
   it.each([

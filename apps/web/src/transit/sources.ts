@@ -1,22 +1,28 @@
+import { TIMETABLE_PUBLISHERS } from "@openwebmap/shared/transit-credits";
+import { language, t } from "../lib/i18n.ts";
+
+interface Source {
+  name: string;
+  /** None for the page that names all publishers and their licences. */
+  licence?: string;
+  url: string;
+}
+
 /**
- * Timetable sources shown as attribution with every transit result (CC BY requires it).
- * Keep in sync with scripts/data/transit-feeds.sh and docs/data-sources/transit.md.
+ * Timetable sources shown as attribution with every transit result (CC BY requires it): the
+ * publishers, or when they are too many for a line (scripts/data/transit-credits.ts) the page
+ * that names them (apps/transit/src/credits.ts).
  */
-export const TRANSIT_SOURCES: Array<{ name: string; licence: string; url: string }> = [
-  { name: "DELFI e.V.", licence: "CC BY 4.0", url: "https://www.opendata-oepnv.de" },
-  { name: "OpenOV", licence: "CC0", url: "https://gtfs.openov.nl" },
-  {
-    name: "ATP Luxembourg",
-    licence: "CC BY 4.0",
-    url: "https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/",
-  },
-  {
-    name: "opentransportdata.swiss",
-    licence: "open data",
-    url: "https://opentransportdata.swiss/en/terms-of-use/",
-  },
-  { name: "MOTIS", licence: "MIT", url: "https://github.com/motis-project/motis" },
-];
+export function timetableSources(publishers: Source[] = TIMETABLE_PUBLISHERS): Source[] {
+  const all = {
+    name: t("timetablePublishers"),
+    url: `/api/transit/v1/credits?lang=${language}`,
+  };
+  return [
+    ...(publishers.length ? publishers : [all]),
+    { name: "MOTIS", licence: "MIT", url: "https://github.com/motis-project/motis" },
+  ];
+}
 
 /** Shared bikes and scooters (GBFS), shown when a connection uses one. */
 export const SHARING_SOURCES: Array<{ name: string; licence: string; url: string }> = [

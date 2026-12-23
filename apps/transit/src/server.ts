@@ -1,5 +1,6 @@
 import { clientKey, RateLimiter } from "@openwebmap/shared/limits";
 import { type Context, Hono } from "hono";
+import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { MotisError, type MotisPlan } from "./motis.ts";
@@ -14,6 +15,8 @@ export interface AppDeps extends PlanDeps {
   sharingStatus?: () => unknown;
   /** The realtime feeds MOTIS fetches from here (realtime.ts), and their status for /health. */
   realtime?: { get: (id: string) => RtAnswer; status: () => unknown };
+  /** Who publishes the running import's timetables (credits.ts). */
+  credits?: CreditedFeed[];
   /** Plans computed at once, and waiting beyond that (more: 503). */
   maxPlans?: number;
   maxQueued?: number;
@@ -139,6 +142,18 @@ export function createApp(deps: AppDeps): Hono {
       },
     );
   });
+
+  // Whose timetables these are, for people (credits.ts)
+  app.get("/api/v1/credits", (c) =>
+    c.html(
+      creditsPage(
+        deps.credits ?? [],
+        `${c.req.query("lang") ?? ""},${c.req.header("accept-language") ?? ""}`,
+      ),
+      200,
+      { "cache-control": "public, max-age=3600", vary: "Accept-Language" },
+    ),
+  );
 
   // Where a Tour to a goal can start and end, with hiking times (tourstarts.ts)
   app.get("/api/v1/tour-starts", async (c) => {

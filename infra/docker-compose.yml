@@ -271,6 +271,7 @@ services:
       TRANSIT_GBFS_FEEDS_FILE: "/transit/live/gbfs-feeds.json"
       TRANSIT_STATION_EXITS_FILE: "/transit/live/station-exits.json"
       TRANSIT_OCCUPANCY_FILE: "/transit/live/occupancy.sqlite"
+      TRANSIT_CREDITS_FILE: "/transit/live/feeds.json"
       # park-and-ride and hiking car parks (import-transit.sh)
       # from the region build with the overlays (build-overlays.sh), reloaded when it changes
       TRANSIT_CARPARKS_FILE: "/tiles/carparks.json"

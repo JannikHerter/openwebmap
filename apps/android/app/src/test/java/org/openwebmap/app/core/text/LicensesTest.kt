@@ -41,6 +41,14 @@ class LicensesTest {
         assertEquals(listOf("CC BY-SA 2.5 nl" to "https://creativecommons.org/licenses/by-sa/2.5/nl/"), urls("CC BY-SA 2.5 nl"))
         assertEquals(listOf("CC-BY 4.0" to by4), urls("Creative Commons Namensnennung - 4.0 International (CC-BY 4.0)"))
         assertEquals(listOf("CC 0 1.0" to "https://creativecommons.org/publicdomain/zero/1.0/"), urls("CC 0 1.0"))
+        assertEquals(
+            listOf(
+                "Licence Ouverte 2.0" to "https://www.etalab.gouv.fr/licence-ouverte-open-licence/",
+                "OGL 3.0" to "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+                "NLOD 2.0" to "https://data.norge.no/nlod/en/2.0",
+            ),
+            urls("Naolib (Licence Ouverte 2.0) · DfT (OGL 3.0) · Entur (NLOD 2.0)"),
+        )
         assertEquals(listOf("dl-de/by-2-0" to "https://www.govdata.de/dl-de/by-2-0"), urls("dl-de/by-2-0"))
         assertEquals("https://www.govdata.de/dl-de/by-2-0", urls("Datenlizenz Deutschland – Namensnennung – 2.0").single().second)
         assertEquals("https://www.govdata.de/dl-de/zero-2-0", urls("dl-de/zero-2-0").single().second)

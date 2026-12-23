@@ -564,19 +564,19 @@ internal fun tripStops(trip: MotisItinerary, departure: Departure): TripStops? {
 fun upcoming(departures: List<Departure>, nowMs: Long): List<Departure> = departures.filter { it.expected >= nowMs - 60_000 }
 
 /**
- * Timetable sources, named with every transit result and departure board (CC BY requires it).
- * Port of apps/web/src/transit/sources.ts: keep in sync with it (and the feed list).
+ * The timetables' publishers, named with every transit result and departure board (CC BY requires
+ * it): "DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · …". Null when they are too many for a line
+ * (scripts/data/transit-credits.ts): then the line links to the server's page that names them,
+ * [TRANSIT_CREDITS_PATH]. Port of apps/web/src/transit/sources.ts.
  */
-val TRANSIT_SOURCES: List<Pair<String, String>> = listOf(
-    "DELFI e.V." to "CC BY 4.0",
-    "OpenOV" to "CC0",
-    "ATP Luxembourg" to "CC BY 4.0",
-    "opentransportdata.swiss" to "open data",
-    "MOTIS" to "MIT",
-)
+fun timetableCredits(publishers: List<Pair<String, String>> = TIMETABLE_PUBLISHERS): String? =
+    publishers.ifEmpty { null }?.joinToString(" · ") { (name, licence) -> "$name ($licence)" }
 
-/** "DELFI e.V. (CC BY 4.0) · OpenOV (CC0) · …" */
-fun transitCredits(): String = TRANSIT_SOURCES.joinToString(" · ") { (name, licence) -> "$name ($licence)" }
+/** The page naming all publishers and their licences, in the language appended to it. */
+const val TRANSIT_CREDITS_PATH = "/api/transit/v1/credits?lang="
+
+/** The router, named after the timetables. */
+const val ROUTER_CREDIT = "MOTIS (MIT)"
 
 /** The shared vehicles' feeds (GBFS) of the transit service (web: transit/sources.ts `SHARING_SOURCES`). */
 val SHARING_SOURCES: List<Pair<String, String>> = listOf(

@@ -49,6 +49,10 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> LicensePart.Licence>> = 
     Regex("""\bModellicentie Gratis Hergebruik(?: v?1\.0)?(?![\w.])""", I) to { m ->
         LicensePart.Licence(m.value, "https://data.vlaanderen.be/id/licentie/modellicentie-gratis-hergebruik/v1.0")
     },
+    // the timetables' (scripts/data/transit-feeds.py): France's, the UK's and Norway's
+    Regex("""\bLicence Ouverte 2\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://www.etalab.gouv.fr/licence-ouverte-open-licence/") },
+    Regex("""\bOGL 3\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/") },
+    Regex("""\bNLOD 2\.0(?![\w.])""") to { m -> LicensePart.Licence(m.value, "https://data.norge.no/nlod/en/2.0") },
     // opendata.swiss's terms (the Swiss charging data, BFE)
     Regex("""\bOpendata BY ASK\b""", I) to { m -> LicensePart.Licence(m.value, "https://opendata.swiss/en/terms-of-use#terms_by_ask") },
     // not a licence: a dataset whose terms ask for its title linked (BFE)

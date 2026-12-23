@@ -980,6 +980,7 @@
   "driveTo": "{duration} en voiture jusqu’à {place}",
   "transferMin": "Correspondance : {min} min",
   "timetableData": "Horaires :",
+  "timetablePublishers": "tous les producteurs et licences",
   "transitNoStops": "Les itinéraires en transports en commun vont du départ à la destination ; les étapes sont ignorées.",
   "earlierConnections": "Correspondances plus tôt",
   "laterConnections": "Correspondances plus tard",

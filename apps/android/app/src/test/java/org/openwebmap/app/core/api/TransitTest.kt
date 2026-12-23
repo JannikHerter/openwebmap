@@ -567,6 +567,13 @@ class TransitTest {
     }
 
     @Test
+    fun `the timetables' publishers are named while they fit into a line`() {
+        assertEquals("A (CC0) · B (CC BY 4.0)", timetableCredits(listOf("A" to "CC0", "B" to "CC BY 4.0")))
+        // (then the line links to the page that names them)
+        assertNull(timetableCredits(emptyList()))
+    }
+
+    @Test
     fun `the departures of a stop come with its name`() = runTest {
         val http = FakeHttp()
         http.on("/api/transit/v6/stoptimes") { ok(fixture("transit/stoptimes-koeln-hbf.json")) }

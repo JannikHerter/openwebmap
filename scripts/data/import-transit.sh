@@ -19,8 +19,13 @@
 # data/transit/build/data/meta), so re-running after a crash only redoes what changed. The
 # timetable takes ~1 min (plus ~10 min for the street graph with TRANSIT_STREET_GRAPH=1).
 #
+# One feed's broken file doesn't stop the day: when MOTIS (or the unpacking) fails on a feed,
+# its file of the last import comes back, or the feed is left out, and the import runs again
+# (transit-feeds.py broken). Only a `required` feed without an older file stops it.
+#
 # Environment:
 #   TRANSIT_IMPORT_MEM  memory limit of the import container (default 11g, + 12g swap)
+#   TRANSIT_MAX_BROKEN  give up after this many feeds that break the import (default 10)
 #   TRANSIT_RT=0        leave realtime (GTFS-RT) feeds out of the config
 #   TRANSIT_RT_RELAY=0  MOTIS fetches the realtime feeds itself instead of from the transit
 #                       service (always so with TRANSIT_STREET_GRAPH=1, which stops it)
@@ -101,9 +106,19 @@ print()' >"$out"
 }
 
 # The realtime feeds the transit service relays to MOTIS: [{id, url}], ids "<feed>-<n>" as
-# in the MOTIS config (write_config). Empty when MOTIS fetches them itself.
+# in the MOTIS config (write_config). Empty when MOTIS fetches them itself. And next to it the
+# publishers with a gap of their own between two requests (gtfsrt-hosts.json: {host: seconds}).
 write_rt_feeds() { # file
   local out=$1
+  printf '%s\n' "${TRANSIT_RT_FEEDS[@]}" | python3 -I -c '
+import json, sys, urllib.parse
+gaps = {}
+for l in sys.stdin:
+    _, url, gap, *_ = [*l.rstrip("\n").split("|"), "", ""]
+    if gap:
+        gaps[urllib.parse.urlparse(url).netloc] = float(gap) if "." in gap else int(gap)
+json.dump(gaps, sys.stdout, indent=1)
+print()' >"${out%/*}/gtfsrt-hosts.json"
   if [[ "${TRANSIT_RT:-1}" == 0 || $RT_RELAY == 0 ]]; then
     echo "[]" >"$out"
     return
@@ -134,11 +149,11 @@ print()' >"$out"
 # cache the kernel can drop). The folder only has the trips that run in the imported days,
 # and long-distance trains coded as plain rail get their class (NS International's ICE,
 # Eurostar …, CFL's TGV: "local and regional transport only" kept them otherwise).
-# docs/data-sources/transit.md#import-memory. Prints the path to import (the zip itself if the
-# feed can't be unpacked: that import needs more memory, but works). Fails when a feed with
-# stay-seated transfers can't be unpacked: from the zip MOTIS gets the groups it can't unroll
-# too (the Swiss feed: an hour and 10 GB instead of a minute), so the import stops and the
-# live data stays the last day's.
+# docs/data-sources/transit.md#import-memory. Leaves the path to import in <folder>.path (the
+# zip itself if the feed can't be unpacked: that import needs more memory, but works). Fails when
+# a feed with stay-seated transfers can't be unpacked: from the zip MOTIS gets the groups it
+# can't unroll too (the Swiss feed: an hour and 10 GB instead of a minute). Likewise one with
+# operators to leave out. Then the feed counts as broken (prepare_feeds).
 FIRST_DAY="$(date -u +%F)"
 # Whether a feed's zip has stay-seated transfers (transfer_type 4 in transfers.txt).
 seated_transfers() { # zip
@@ -167,22 +182,19 @@ prepare_feed() { # feed id
   # on the same day reuses it)
   stamp="$(stat -c '%s %Y' "$src") $(sha1sum <"$ROOT/scripts/data/transit-prepare-feed.py" | cut -c1-12)"
   if [[ ${TRANSIT_FEED_WINDOW:-1} != 0 ]]; then stamp+=" $FIRST_DAY $DAYS"; fi
-  if [[ -d $out && -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then
-    echo "/transit/build/feeds/$id"
-    return
-  fi
+  local options=(--first-day "$FIRST_DAY" --days "$DAYS") drop=() line
+  if [[ ${TRANSIT_FEED_WINDOW:-1} == 0 ]]; then options=(); fi
+  for line in "${TRANSIT_DROP_AGENCIES[@]}"; do
+    if [[ ${line%%|*} == "$id" ]]; then drop+=(--drop-agency "${line#*|}"); fi
+  done
+  stamp+="${drop[*]}"
+  echo "/transit/build/feeds/$id" >"$out.path"
+  if [[ -d $out && -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then return; fi
   rm -rf "$out" "$out.from"
-  local window=(--first-day "$FIRST_DAY" --days "$DAYS")
-  if [[ ${TRANSIT_FEED_WINDOW:-1} == 0 ]]; then window=(); fi
-  # (errexit doesn't reach into the $(…) this runs in: the status is checked here)
-  if python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${window[@]}" >&2; then
+  if python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${options[@]}" "${drop[@]}" >&2; then
     echo "$stamp" >"$out.from"
-    echo "/transit/build/feeds/$id"
-  elif seated_transfers "$src"; then
-    echo "    could not unpack $id, and its stay-seated transfers must not be imported from the zip: import stopped" >&2
-    if [[ -n ${GITHUB_ACTIONS:-} ]]; then
-      echo "::error::timetable feed $id could not be unpacked (stay-seated transfers: not imported from the zip)" >&2
-    fi
+  elif [[ ${#drop[@]} -gt 0 ]] || seated_transfers "$src"; then
+    echo "    could not unpack $id, and it must not be imported from the zip (stay-seated transfers, or operators to leave out)" >&2
     return 1
   else
     echo "    could not unpack $id: imported from the zip as it is" >&2
@@ -190,8 +202,69 @@ prepare_feed() { # feed id
     if [[ -n ${GITHUB_ACTIONS:-} ]]; then
       echo "::warning::timetable feed $id could not be unpacked: imported from the zip" >&2
     fi
-    echo "/transit/feeds/$id.gtfs.zip"
+    echo "/transit/feeds/$id.gtfs.zip" >"$out.path"
   fi
+}
+
+# Unpacks the feeds, as many at once as there are cores (a core and up to 0.4 GB each), each
+# with its log in one piece. A feed that fails is broken (transit-feeds.py): its older file is
+# unpacked instead, or it is left out. Fails when a required one can't be replaced.
+prepare_feeds() {
+  local line id ids=() again
+  for line in "${TRANSIT_FEEDS[@]}"; do
+    id="${line%%|*}"
+    if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then ids+=("$id"); else echo "    (feed $id not downloaded, left out)" >&2; fi
+  done
+  mkdir -p "$T/build/feeds"
+  while [[ ${#ids[@]} -gt 0 ]]; do
+    rm -f "$T"/build/feeds/*.failed
+    for id in "${ids[@]}"; do
+      while (($(jobs -rp | wc -l) >= $(nproc))); do wait -n || true; done
+      {
+        prepare_feed "$id" 2>"$T/build/feeds/$id.log" || echo >"$T/build/feeds/$id.failed"
+        [[ ! -s "$T/build/feeds/$id.log" ]] || { echo "    $id:"; sed 's/^/  /' "$T/build/feeds/$id.log"; } >&2
+        rm -f "$T/build/feeds/$id.log"
+      } &
+    done
+    wait
+    again=()
+    for id in "${ids[@]}"; do
+      [[ -e "$T/build/feeds/$id.failed" ]] || continue
+      feed_broken "$id" "could not be unpacked" || return 1
+      if [[ -s "$T/feeds/$id.gtfs.zip" ]]; then again+=("$id"); fi
+    done
+    ids=("${again[@]}")
+  done
+}
+
+# feed_broken <id> <why>: its older file comes back, or it is left out (also on the import
+# workflow's page). Fails when it is required and has none.
+feed_broken() {
+  local said rc=0
+  said="$(python3 -I "$ROOT/scripts/data/transit-feeds.py" broken "$1" "$2" 2>&1)" || rc=$?
+  echo "$said" >&2
+  if [[ -n ${GITHUB_ACTIONS:-} ]]; then
+    echo "::$([[ $rc == 0 ]] && echo warning || echo error)::${said#==> }" >&2
+  fi
+  return "$rc"
+}
+
+# The feed whose file made the last import fail, and why: "<id> <why>" (nothing when it didn't
+# fail in a feed). MOTIS' log of the step names the feed it couldn't load, and when it died
+# without a word, the one it was loading.
+feed_that_failed() {
+  python3 -I - "$T/build/data/logs/tt.txt" <<'PY'
+import re, sys
+try:
+    log = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+except FileNotFoundError:
+    sys.exit()
+feed = r"/transit/(?:build/)?feeds/([a-z0-9-]+)(?:\.gtfs\.zip)?"
+if m := re.search(rf"\[VERIFY FAIL\] (.*{feed}.*)", log):  # "failed to load …", "unable to open zip at …"
+    print(m[2], m[1])
+elif (m := list(re.finditer(rf"loading {feed}\s*$", log, re.M))) and "finished gtfs parser" not in log[m[-1].end():]:
+    print(m[-1][1], "MOTIS crashed while loading it")
+PY
 }
 
 # The classes of transport (MOTIS' clasz) that take bikes when a feed doesn't say.
@@ -253,16 +326,14 @@ timetable:
   max_footpath_length: 15
   datasets:
 YAML
-    local line id url licence publisher rt rt_id rt_url rt_licence n path
+    local line id url licence publisher rt rt_id rt_url rt_gap n
     CONFIG_DATASETS=()
     for line in "${TRANSIT_FEEDS[@]}"; do
       IFS='|' read -r id url licence publisher <<<"$line"
-      [[ -s "$T/feeds/$id.gtfs.zip" ]] || { echo "    (feed $id not downloaded, left out)" >&2; continue; }
+      [[ -s "$T/feeds/$id.gtfs.zip" ]] || continue
       CONFIG_DATASETS+=("$id")
       echo "    $id:"
-      # (a failure exits: errexit doesn't reach into "$(…)" in an echo)
-      path="$(prepare_feed "$id")" || exit 1
-      echo "      path: $path"
+      echo "      path: $(cat "$T/build/feeds/$id.path")"
       # bikes on board where the feed says nothing (GTFS bikes_allowed 0, nearly all of DELFI):
       # regional trains, S-Bahn, U-Bahn, trams and ferries take them, long-distance trains and buses don't
       # (docs/data-sources/transit.md#bikes). A feed's own yes or no wins.
@@ -272,7 +343,7 @@ YAML
       n=0
       if [[ "${TRANSIT_RT:-1}" != 0 ]]; then
         for rt_line in "${TRANSIT_RT_FEEDS[@]}"; do
-          IFS='|' read -r rt_id rt_url rt_licence <<<"$rt_line"
+          IFS='|' read -r rt_id rt_url rt_gap <<<"$rt_line"
           [[ $rt_id == "$id" ]] || continue
           n=$((n + 1))
           # the same ids as write_rt_feeds
@@ -378,6 +449,7 @@ run_import() { # config file name (in data/transit/build), extra args...
   local logs=$!
   local code
   code="$(docker wait "$IMPORT_NAME")"
+  OUT_OF_MEMORY="$(docker inspect -f '{{.State.OOMKilled}}' "$IMPORT_NAME")"
   kill $logs $sampler 2>/dev/null || true
   docker rm "$IMPORT_NAME" >/dev/null
   local peak anon
@@ -404,11 +476,32 @@ build() {
   # taken before anything reads them: a feed replaced after this (a remote-build.sh fetch
   # doesn't take the lock) makes the record older than the import, never newer, so the next
   # refresh imports again instead of skipping
-  local feeds_used
-  feeds_used="$(cd "$T/feeds" && stat -c '%n %s %Y' -- *.gtfs.zip 2>/dev/null || true)"
-  write_config "$T/build/config.yml" 1
-  grep -E '^    [a-z]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
-  run_import config.yml
+  local feeds_used failed id new tries=0
+  while true; do
+    feeds_used="$(cd "$T/feeds" && stat -c '%n %s %Y' -- *.gtfs.zip 2>/dev/null || true)"
+    prepare_feeds
+    write_config "$T/build/config.yml" 1
+    grep -E '^    [a-z0-9-]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
+    rm -f "$T/build/data/logs/tt.txt"
+    if run_import config.yml; then break; fi
+    # (out of memory isn't the fault of the feed being read)
+    [[ $OUT_OF_MEMORY != true ]] || { echo "the import ran out of memory ($MEM)" >&2; exit 1; }
+    failed="$(feed_that_failed)"
+    id="${failed%% *}"
+    if [[ -z $id ]]; then
+      # not in one feed (e.g. while joining them): once more with every file of the last import
+      new=("$T"/feeds/*.gtfs.zip.prev)
+      [[ -e ${new[0]} ]] || { echo "the import failed, and not in a feed" >&2; exit 1; }
+      for id in "${new[@]}"; do
+        id="${id##*/}"
+        feed_broken "${id%.gtfs.zip.prev}" "the import failed after loading the feeds" || exit 1
+      done
+      continue
+    fi
+    ((++tries <= ${TRANSIT_MAX_BROKEN:-10})) || { echo "$tries feeds broke the import: giving up" >&2; exit 1; }
+    feed_broken "$id" "${failed#* }" || exit 1
+  done
+  python3 -I "$ROOT/scripts/data/transit-feeds.py" imported
   echo "$feeds_used" >"$T/build/data/.feeds"
   write_gbfs_feeds "$T/build/data/gbfs-feeds.json"
   write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
@@ -444,6 +537,8 @@ build() {
   # the unpacked feeds (~6 GB for DE + NL + LU, 1.6–2.6 GB more for CH) aren't needed after the import: the server
   # doesn't read them, and tomorrow's window differs
   rm -rf "$T/build/feeds"
+  # the day's report, the credits page's feeds and what the monitor should alert about
+  python3 -I "$ROOT/scripts/data/transit-feeds.py" report "$T/build/data" || true
   date -Is >"$T/build/data/.import-done"
 }
 
