@@ -2,19 +2,23 @@ import type { FilterSpecification } from "maplibre-gl";
 import { useEffect } from "react";
 import { type AppState, useAppState } from "../state.tsx";
 import { CATEGORIES } from "../ui/categories.ts";
-import { LANDMARK_KINDS, POI_LAYERS } from "./basemap/pois.ts";
+import { kindsUpTo, POI_LAYERS } from "./basemap/pois.ts";
 import { useMapLayers } from "./layers.ts";
 import { useMap } from "./MapView.tsx";
 import { withPart } from "./poiFilter.ts";
 import { TRANSIT_POIS } from "./transitLayer.ts";
 
+const LANDMARKS = kindsUpTo(1);
+const WELL_KNOWN = [...kindsUpTo(2), ...TRANSIT_POIS];
+
 /**
- * The POIs left on the map while someone looks for something: landmarks to find their way
- * by, and the stops with the public transport layer on. Undefined: all of them.
+ * The POIs left on the map while someone looks for something: with a list landmarks to find
+ * their way by (and the stops with the public transport layer on), around a place of the
+ * search also the well-known ones and the stops. Undefined: all of them.
  */
 function quietPois(state: AppState, transit: boolean): unknown {
   const { view, categories, brand, place, nearbyList, searched } = state;
-  const kinds = transit ? [...LANDMARK_KINDS, ...TRANSIT_POIS] : LANDMARK_KINDS;
+  const kinds = transit ? [...LANDMARKS, ...TRANSIT_POIS] : LANDMARKS;
   if (view === "category" && (categories.length || brand)) {
     // the list has its own pins with names: not the same place twice
     const listed = CATEGORIES.filter((c) => categories.includes(c.id)).flatMap((c) => c.kinds);
@@ -26,7 +30,7 @@ function quietPois(state: AppState, transit: boolean): unknown {
   if (view === "place" && place && (nearbyList || (searched && single)))
     return [
       "any",
-      ["in", ["get", "kind"], ["literal", kinds]],
+      ["in", ["get", "kind"], ["literal", nearbyList ? kinds : WELL_KNOWN]],
       // the pin has no name of its own
       ["==", ["get", "name"], place.localName ?? place.name],
     ];

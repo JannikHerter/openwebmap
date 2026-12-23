@@ -143,7 +143,7 @@ test("a list or a place found by searching quiets the basemap's own POIs on ever
   const quiet = () =>
     ["pois", "pois_extra"].map(
       (id) =>
-        /\["in",\["get","kind"\],\["literal",(\["hospital"[^\]]*\])\]\]/.exec(
+        /\["in",\["get","kind"\],\["literal",(\["(?:hospital|supermarket)"[^\]]*\])\]\]/.exec(
           JSON.stringify(map.getFilter(id)),
         )?.[1],
     );
@@ -154,7 +154,7 @@ test("a list or a place found by searching quiets the basemap's own POIs on ever
   await click(button("Restaurants"));
   await waitFor(() => expect($(".category .list-item")).not.toBeNull());
   expect(quiet()).toEqual(landmarks);
-  expect(quiet()[0]).not.toContain("bus_stop");
+  expect(quiet()[0]).not.toMatch(/bus_stop|museum/);
 
   // the transit map's style has its own POI filter: ours goes in again, and leaves the stops
   await click(button("Map layers"));
@@ -182,6 +182,8 @@ test("a list or a place found by searching quiets the basemap's own POIs on ever
   await fill(box(search), "Früh");
   await click(await option(/^Früh Restaurant/));
   await waitFor(() => expect(quiet()).toEqual(landmarks));
+  expect(quiet()[0]).toContain('"museum"'); // more than with a list
+  expect(quiet()[0]).not.toContain('"restaurant"');
   await fill(box(search), "Köln");
   await click(await option(/^Köln Restaurant/));
   await waitFor(() => expect(quiet()).toEqual(all));

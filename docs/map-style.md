@@ -71,10 +71,11 @@ and the shops, doctors and offices only Overture Maps knows (ADR 0020,
 - Look: a white icon on a coloured circle with a thin ring, the label beside it in the same
   colour (`text-variable-anchor`: right, left, below, above). Kinds without an icon (forests,
   nature reserves) are a label only.
-- While a list of places is open (a category, a chain), or a card of one of its results or of a
-  single place found by searching, the web app leaves only landmarks (tier 1) and that place's
-  name (`src/map/QuietPois.tsx`), with the public transport layer on the stops too. A town or
-  street found by searching keeps all POIs. The Android app doesn't do this yet.
+- While a list of places is open (a category, a chain) or the card of one of its results, the
+  web app leaves only landmarks (tier 1), with the public transport layer on the stops too.
+  Around a single place found by searching it leaves tiers 1 and 2 and the stops. The open
+  place keeps its name (`src/map/QuietPois.tsx`). A town, street or park found by searching
+  keeps all POIs. The Android app doesn't do this yet.
 
 ## Road shields
 
