@@ -16,6 +16,11 @@ lu
 at
 ch
 li
+fr
+mc
+dk
+cz
+si
 "
 # Every country of Europe that Geofabrik and Photon have, one per line:
 #
