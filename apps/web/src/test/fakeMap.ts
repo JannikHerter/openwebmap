@@ -5,6 +5,8 @@
  * and whether a click hits what is drawn, only the e2e tests can tell.
  */
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import keep from "../../../tiles/keep.json" with { type: "json" };
+import { BASEMAP_SOURCE } from "../map/style.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: stands in for MapLibre's many types
 type Any = any;
@@ -38,6 +40,16 @@ class Evented {
     for (const listener of [...(this.listeners.get(type) ?? [])]) listener.call(this, full);
     return this;
   }
+}
+
+/** Our basemap has only the attributes that somebody reads: a test must not rely on others. */
+function inTheTiles(f: FakeFeature, layer?: string) {
+  const rules: { reads: string[] }[] = keep.rules.filter((r) => r.layer === layer);
+  for (const name of Object.keys(f.properties ?? {}))
+    if (!rules.some((r) => r.reads.includes(name)))
+      throw new Error(
+        `no "${name}" in the basemap's ${layer}: see scripts/basemap-keep.ts CLICKED`,
+      );
 }
 
 const EMPTY = { type: "FeatureCollection", features: [] };
@@ -410,14 +422,21 @@ export class FakeMap extends Evented {
   // what the tiles hold, as the test said
   queryRenderedFeatures(geometry?: Any, options?: Any) {
     const { layers } = options ?? (geometry?.layers ? geometry : {});
-    return this.features.filter((f) => !layers || (f.layer && layers.includes(f.layer.id)));
+    const found = this.features.filter((f) => !layers || (f.layer && layers.includes(f.layer.id)));
+    for (const f of found) {
+      const layer = this.style.layers?.find((l: Any) => l.id === f.layer?.id);
+      if (layer?.source === BASEMAP_SOURCE) inTheTiles(f, layer["source-layer"]);
+    }
+    return found;
   }
   querySourceFeatures(source: string, options?: Any) {
-    return this.features.filter(
+    const found = this.features.filter(
       (f) =>
         (f.source ?? source) === source &&
         (!options?.sourceLayer || f.sourceLayer === options.sourceLayer),
     );
+    if (source === BASEMAP_SOURCE) for (const f of found) inTheTiles(f, f.sourceLayer);
+    return found;
   }
 
   // camera (`data`: what the app adds to its events)

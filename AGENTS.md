@@ -31,6 +31,8 @@ apps/places              Places service (Node + Hono): photos (Commons, Panorama
 apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy with Photon's HTTP
                          API (ADR 0011), built from the Photon dumps; eval/ compares it with
                          Photon per category (TypeScript).
+apps/tiles               `owm-tiles` (Rust): leaves out of the downloaded basemap what no app reads, by the
+                         rules in keep.json (docs/map-style.md#slim-tiles). Run by download.sh tiles.
 apps/transit             Public transport plans (/api/transit/v6/plan, Node + Hono): walks and
                          shared bikes/scooters/cars (GBFS) to and from the stops, and drives to
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
@@ -86,6 +88,7 @@ scripts/data/build-offline.sh   # the regions the Android app downloads for offl
 node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services and Android, when a border or a country's clock changes (docs/data-sources/time-zones.md)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
+pnpm --filter @openwebmap/web basemap-keep          # what the basemap must carry (apps/tiles/keep.json), after a style change
 pnpm --filter @openwebmap/web build-sprites         # POI icons + shields sprite, after a POI/shield/colour change
 pnpm --filter @openwebmap/web reference-views <label> [--only=a,b]   # map style screenshots (docs/map-style.md)
 (cd apps/android && ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug)   # Android app (CI runs it on every PR that changes it)
@@ -119,8 +122,9 @@ build, update-region) only there: through the links they change what the Docker 
 - TypeScript everywhere, strict mode, `noUncheckedIndexedAccess`. Node runs `.ts` files
   directly (type stripping), so **only erasable syntax**: no `enum`, no `namespace`, no
   constructor parameter properties. Import local files with the `.ts`/`.tsx` extension.
-- The one exception is `apps/geocoder` (Rust, ADR 0011). It builds in Docker
-  (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`), no local toolchain needed. After a
+- `apps/geocoder` (ADR 0011) and `apps/tiles` are Rust. They build in Docker
+  (`rust:1-slim-bookworm`, `infra/geocoder/Dockerfile`, `infra/tiles/Dockerfile`), no local
+  toolchain needed. After a geocoder
   ranking change, rerun its eval against Photon: every category must stay at least as good
   (Photon's index isn't kept locally: build it first, docs/development.md#search-geocoder).
   The Android app's offline search is a port of `search.rs` (ADR 0014,
@@ -295,6 +299,9 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
   says they may hold speeds, see `TrafficArchive`). A second instance
   (e.g. `pnpm dev:traffic` while the Docker `traffic` container runs) refuses to start —
   stop the other one first. A stale lock is taken over after 90 s.
+- The basemap has only what the styles, the released Android apps and the other readers need. A
+  style change that reads something new needs new tiles on the server **before** its deploy
+  (docs/map-style.md#slim-tiles).
 - Edge ids (GraphIds) are only valid for one build of the routing graph. The match cache
   (`data/traffic/match-cache.sqlite`) is tied to Valhalla's `tileset_last_modified` and is
   cleared automatically after a rebuild.

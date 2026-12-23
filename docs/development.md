@@ -19,6 +19,8 @@ pnpm install
 #    ~20 GB (incl. 1.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
 #    The road shields' own tiles are built from the basemap right after it (build-shields.sh,
 #    ~14 CPU minutes); a data/tiles from before 2026-12-10 gets them with scripts/data/build-shields.sh.
+#    Then what no app reads is left out of the basemap (convert-tiles.sh, map-style.md#slim-tiles;
+#    ~25 CPU minutes, the tool is built in Docker the first time). SLIM_BASEMAP=0 keeps all of it.
 scripts/data/download.sh
 
 # 2. Build the search index (our geocoder, apps/geocoder) from the Photon dumps, plus the

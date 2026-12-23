@@ -18,6 +18,7 @@
 # of this script on the serve host), TILES_OUT (where the basemap and the world overview go,
 # default data/tiles; remote-build.sh stages them in data/tiles/.next), EXTRACT_RESERVE_GB
 # (check each extract's size first and keep that much disk free: extract_fits in regions.sh).
+# SLIM_BASEMAP=0: keep the whole basemap, with what no app reads (docs/map-style.md#slim-tiles).
 # OSM_KEEP_EXTRACTS=0: release this run's country downloads after merging them. Keeps the
 # merged file and any pre-existing cache. Re-run "osm" to resume an interrupted update.
 # OSM_BOUNDARY_OVERPASS: complete the local country outlines with one historical query
@@ -318,23 +319,32 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
   fi
   area="$(tiles_area)"
   mkdir -p "$TILES_OUT"
-  # the road shields are built from the extract below: fail now rather than after it
+  # what is made from the extract below: fail now rather than after it
   "$ROOT/scripts/data/build-shields.sh" --check
-  echo "==> Basemap extract from Protomaps build $build (${area#--})"
-  extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$TILES_OUT/basemap.pmtiles.tmp" "$area"
-  "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$TILES_OUT/basemap.pmtiles.tmp" \
-    "$area" --download-threads=8
-  # and what the extract says itself, in case the list was wrong
-  schema="$("$DATA/bin/pmtiles" show "$TILES_OUT/basemap.pmtiles.tmp" | awk '$1 == "version" { print $2 }')"
-  if [[ "${schema%%.*}" != "$TILE_SCHEMA_MAJOR" ]]; then
-    rm -f "$TILES_OUT/basemap.pmtiles.tmp"
-    echo "Protomaps build $build has tile schema ${schema:-unknown}, the map style is written for v$TILE_SCHEMA_MAJOR: check docs/map-style.md first" >&2
+  if [[ ${SLIM_BASEMAP:-1} != 0 ]] && ! "$ROOT/scripts/data/convert-tiles.sh" --check; then
+    echo "nothing here makes the basemap smaller: deploy a version that has it first, name an image (TILES_IMAGE), or keep the whole basemap (SLIM_BASEMAP=0)" >&2
     exit 1
   fi
-  # the road shields' own tiles, from this extract: they sit on its road pieces
-  echo "==> Road shields (build-shields.sh)"
-  "$ROOT/scripts/data/build-shields.sh" "$TILES_OUT/basemap.pmtiles.tmp" "$TILES_OUT/shields.pmtiles"
-  mv "$TILES_OUT/basemap.pmtiles.tmp" "$TILES_OUT/basemap.pmtiles"
+  # The whole extract and the shields built from it wait as *.full.* until the slim one is done:
+  # a run cut short goes on from there, and shields and basemap are swapped in together.
+  local full="$TILES_OUT/basemap.full.pmtiles" made="$TILES_OUT/basemap.full.txt"
+  local shields="$TILES_OUT/shields.full.pmtiles" tmp="$TILES_OUT/basemap.pmtiles.tmp"
+  if fresh "$full" && [[ -s $shields && $(sed 1d "$made" 2>/dev/null) == "$area" ]]; then
+    build="$(head -n 1 "$made")"
+    echo "==> Basemap extract from Protomaps build $build (kept from a run cut short)"
+  else
+    extract_basemap
+  fi
+  if [[ ${SLIM_BASEMAP:-1} == 0 ]]; then
+    mv "$full" "$tmp"
+  else
+    echo "==> Basemap without what no app reads (convert-tiles.sh slim)"
+    "$ROOT/scripts/data/convert-tiles.sh" slim "$full" "$tmp"
+    "$DATA/bin/pmtiles" verify "$tmp"
+  fi
+  mv "$shields" "$TILES_OUT/shields.pmtiles"
+  mv "$tmp" "$TILES_OUT/basemap.pmtiles"
+  rm -f "$full" "$made" "$tmp".*
   # the whole world at zoom 0–8 (~560 MB: towns, main roads, rivers): drawn beyond the region
   # and on the globe. Zoom 9 would be 1.6 GB, 7 190 MB; the browser only loads tiles in view.
   echo "==> World overview (zoom 0–8)"
@@ -345,6 +355,29 @@ print(builds[-1]["key"] if builds else "")' "$TILE_SCHEMA_MAJOR")"
   # last: the apps open the map this far once it says so
   region_json "${build%.pmtiles}" >"$TILES_OUT/region.json.tmp"
   mv "$TILES_OUT/region.json.tmp" "$TILES_OUT/region.json"
+}
+
+# download_tiles' $build of $area as $full, and the road shields from it as $shields
+extract_basemap() {
+  rm -f "$full" "$made" "$shields" "$tmp" "$tmp".*
+  echo "==> Basemap extract from Protomaps build $build (${area#--})"
+  # (with room for the slim one next to it)
+  EXTRACT_COPY_PERCENT=$([[ ${SLIM_BASEMAP:-1} == 0 ]] || echo 90) \
+    extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
+  "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$tmp" \
+    "$area" --download-threads=8
+  # and what the extract says itself, in case the list was wrong
+  schema="$("$DATA/bin/pmtiles" show "$tmp" | awk '$1 == "version" { print $2 }')"
+  if [[ "${schema%%.*}" != "$TILE_SCHEMA_MAJOR" ]]; then
+    rm -f "$tmp"
+    echo "Protomaps build $build has tile schema ${schema:-unknown}, the map style is written for v$TILE_SCHEMA_MAJOR: check docs/map-style.md first" >&2
+    exit 1
+  fi
+  # the road shields' own tiles, from this extract: they sit on its road pieces
+  echo "==> Road shields (build-shields.sh)"
+  "$ROOT/scripts/data/build-shields.sh" "$tmp" "$shields"
+  printf '%s\n' "$build" "$area" >"$made"
+  mv "$tmp" "$full"
 }
 
 # Low-emission zones for route warnings: OSM boundary=low_emission_zone (DE/BE/LU, ODbL) from
