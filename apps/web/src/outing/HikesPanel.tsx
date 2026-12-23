@@ -1,3 +1,4 @@
+import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import type { FeatureCollection } from "geojson";
 import type { GeoJSONSource } from "maplibre-gl";
 import { useEffect, useMemo, useState } from "react";
@@ -105,8 +106,8 @@ export function HikesPanel() {
   // the day of the hike: the time chosen for trips, else this morning or the next
   const at = route ? hikes?.at : homeAt;
   const [opened] = useState(() => ({ at: Date.now(), time: transitTime.time }));
-  const timeZone = useZoneAt()(at ?? [0, 0]);
-  const time = opened.time ?? hikingDay(opened.at, timeZone);
+  const zoneAt = useZoneAt();
+  const time = opened.time ?? hikingDay(opened.at, at ? zoneAt(at) : REGION_TIME_ZONE);
   const range = STAGE_LENGTHS[length] ?? STAGE_LENGTHS[1];
   useEffect(() => {
     if (!at) return;

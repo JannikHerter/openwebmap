@@ -1549,7 +1549,7 @@ class RouterTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
         val tampere = LngLat(23.76, 61.5)
         val coimbra = LngLat(-8.42, 40.21)
-        suspend fun sent(from: LngLat, to: LngLat, arriveBy: Boolean): Pair<String, String> {
+        suspend fun sent(from: LngLat, to: LngLat, arriveBy: Boolean): Pair<String?, String?> {
             router.routes(listOf(from, to), TravelMode.CAR, RouteOptions(), PlannedTime(ten, arriveBy))
             val body = routeRequests().last().json
             return body.at("date_time", "type").text to body.at("date_time", "value").text
@@ -2354,12 +2354,13 @@ class RouterTest {
 
     @Test
     fun `a piece departs now within the first half minute, else the minute the car gets there`() {
-        assertEquals("""{"type":0}""", departure(eight, 0.0).toString())
-        assertEquals("""{"type":0}""", departure(eight, 29.0).toString())
-        assertEquals("""{"type":1,"value":"2026-12-03T08:01"}""", departure(eight, 30.0).toString())
-        assertEquals("""{"type":1,"value":"2026-12-03T08:01"}""", departure(eight, 89.0).toString())
+        fun after(s: Double) = departure(eight, s, ehrenfeld).toString()
+        assertEquals("""{"type":0}""", after(0.0))
+        assertEquals("""{"type":0}""", after(29.0))
+        assertEquals("""{"type":1,"value":"2026-12-03T08:01"}""", after(30.0))
+        assertEquals("""{"type":1,"value":"2026-12-03T08:01"}""", after(89.0))
         // German local time, also across midnight
-        assertEquals("""{"type":1,"value":"2026-12-04T01:00"}""", departure(eight, 17 * 3600.0).toString())
+        assertEquals("""{"type":1,"value":"2026-12-04T01:00"}""", after(17 * 3600.0))
     }
 
     @Test

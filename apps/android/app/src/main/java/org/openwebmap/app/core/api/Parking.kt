@@ -199,7 +199,7 @@ private const val UNUSUAL_POINTS = 15
 /** Right now against the usual for this hour (web: `nowVsUsual`); null without both. */
 fun nowVsUsual(site: ParkingSite, typical: ParkingTypical, nowMs: Long): NowVsUsual? {
     val live = percentTaken(site) ?: return null
-    val (day, hour) = weekHour(nowMs, zoneAt(site.lngLat))
+    val (day, hour) = weekHour(nowMs, zoneAt(site.at))
     val usual = typical.week.getOrNull(day)?.getOrNull(hour) ?: return null
     val diff = live - usual
     val verdict = when {
