@@ -118,7 +118,7 @@ case "$*" in
     source "$OWM_DATA/jobs/search-scripts/scripts/data/regions.sh"
     printf -v codes '"%s",' "\${OVERTURE_COUNTRIES[@],,}"
     mkdir -p "$g/$out"; printf '{"docs": 100, "country_codes": [%s], "build": "new"}\\n' "\${codes%,}" >"$g/$out/meta.json" ;;
-  *" conflate "*) cat >/dev/null ;;
+  *" conflate "*) ;;
   *) echo '{"features":[{"type":"Feature"}]}' ;;
 esac
 `,
@@ -493,7 +493,7 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
       /--memory 3g .* node:24-bookworm ionice -c 3 bash \/owm\/scripts\/data\/download-addresses.sh/,
     );
     expect(c).toMatch(
-      /--memory 6g --cpu-shares 128 .* ionice sha256:served -c 3 geocoder conflate --index \/data\/index/,
+      /--memory 6g --cpu-shares 128 .* sha256:served -c .*ionice -c 3 geocoder conflate --index \/data\/index/s,
     );
     expect(c).toMatch(
       /docker run --rm --name \S+ --memory 6g --cpu-shares 128 .* sha256:served -c .*ionice -c 3 geocoder build/s,
@@ -616,6 +616,18 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
     };
     expect(await needs(2)).toEqual(["400", "3600"]);
     expect(await needs(3)).toEqual(["400", "1000"]);
+    expect(build("index")).toBe("old");
+  });
+
+  it("checks the disk once more with the addresses of Overture", async () => {
+    // a sparse 30 GiB country: 3x it is more than the disk (64)
+    const jsonl = join(serveData(), "addresses/jsonl");
+    mkdirSync(jsonl, { recursive: true });
+    execFileSync("truncate", ["-s", "30G", join(jsonl, "ov-it.jsonl.zst")]);
+    const r = await remoteBuild({}, ["search"]);
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("not enough disk on the serve host for these addresses");
+    expect(calls()).not.toContain("geocoder build");
     expect(build("index")).toBe("old");
   });
 

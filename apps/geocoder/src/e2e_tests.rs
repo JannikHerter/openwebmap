@@ -491,6 +491,61 @@ fn a_named_place_with_the_address_is_osm_having_it() {
     assert!(matches!(c.conflate(&nl), Outcome::Own(_)));
 }
 
+/// In the countries with `streets::rules` a register spells OSM's streets and numbers its own way.
+#[test]
+fn finds_the_osm_street_under_the_registers_spelling() {
+    use crate::conflate::{Conflater, Outcome};
+    let mut dump: Vec<String> = FIXTURE.lines().take(2).map(str::to_owned).collect();
+    let mut add = |id: u64, cc: &str, street: &str, hn: Option<&str>, lon: f64| {
+        let mut p = serde_json::json!({ "place_id": id, "object_type": "W", "object_id": id, "osm_key": "highway",
+            "osm_value": "residential", "address_type": "street", "country_code": cc, "importance": 0.05,
+            "name": { "name": street }, "address": { "city": "Città", "county": "Provincia" }, "centroid": [lon, 45.0] });
+        if let Some(n) = hn {
+            p["osm_key"] = "building".into();
+            p["osm_value"] = "yes".into();
+            p["address_type"] = "house".into();
+            p["housenumber"] = n.into();
+            p["address"]["street"] = street.into();
+            p.as_object_mut().unwrap().remove("name");
+        }
+        dump.push(format!(r#"{{"type":"Place","content":[{p}]}}"#));
+    };
+    add(1, "it", "Via 25 Aprile", None, 10.0);
+    add(2, "it", "Via 25 Aprile", Some("7/E"), 10.0004);
+    // two streets that differ in the kind only, the wrong one nearer
+    add(3, "it", "Piazza Roma", None, 10.1);
+    add(4, "it", "Via Roma", None, 10.102);
+    add(5, "hr", "Kolodvorska ulica", None, 10.2);
+    add(6, "sk", "Letná", None, 10.3);
+    add(7, "sk", "Letná", Some("240/4"), 10.3005);
+    add(8, "de", "Kolodvorska ulica", None, 10.4);
+    let dir = TempDir::new("conflate-spelling");
+    let opts = options(&dir);
+    build::build(dump.join("\n").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let mut c = Conflater::new(&e);
+    let mut at = |cc: &str, street: &str, n: &str, lon: f64| {
+        let a = serde_json::json!({ "c": cc, "s": { "default": street }, "n": n,
+            "city": { "default": "Città" }, "lon": lon, "lat": 45.0 });
+        c.conflate(&serde_json::from_value(a).unwrap())
+    };
+    let street = |o: Outcome| match o {
+        Outcome::Matched(l) => serde_json::from_str::<Value>(&l).unwrap()["content"][0]["address"]["street"].clone(),
+        o => panic!("{o:?}"),
+    };
+    // the house is there under the other spelling of both (70 m off), and a new one joins its street
+    assert_eq!(at("it", "Via XXV Aprile", "7E", 10.0013), Outcome::DupNear);
+    assert_eq!(street(at("it", "Via XXV Aprile", "9", 10.0013)), "Via 25 Aprile");
+    assert_eq!(street(at("it", "Via Roma", "1", 10.1005)), "Via Roma");
+    assert!(matches!(at("it", "Vicolo Roma", "1", 10.1005), Outcome::Own(_)));
+    assert_eq!(street(at("hr", "Kolodvorska", "1", 10.2)), "Kolodvorska ulica");
+    // either of the two numbers of a Slovak house, not a third
+    assert_eq!(at("sk", "Letná", "4", 10.301), Outcome::DupNear);
+    assert_eq!(street(at("sk", "Letná", "240/6", 10.301)), "Letná");
+    // Germany's register is compared by whole names, as before
+    assert!(matches!(at("de", "Kolodvorska", "1", 10.4), Outcome::Own(_)));
+}
+
 fn first_of(e: &Engine, query: &str) -> Value {
     first(e, query, false)
 }

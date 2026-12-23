@@ -43,8 +43,8 @@
 #      GEOCODER_ALLOW_SHRINK=1 (accept a drop below 90 % of an existing count),
 #      HEALTH_QUERY (Berlin), HEALTH_REVERSE (lat=52.52&lon=13.405), HEALTH_TIMEOUT (120 s), GEOCODER_URL (http://127.0.0.1:2322),
 #      COMPOSE (default: docker compose -f infra/docker-compose.yml),
-#      GEOCODER_ADDRESSES (directory of register *.jsonl, default data/addresses/jsonl; empty:
-#      OSM only), GEOCODER_OVERTURE (the Overture places, default
+#      GEOCODER_ADDRESSES (directory of register *.jsonl and ov-*.jsonl.zst, default
+#      data/addresses/jsonl; empty: OSM only), GEOCODER_OVERTURE (the Overture places, default
 #      data/overture/search/places.jsonl; empty: none), GEOCODER_NAMES (the church names,
 #      default data/worship/names/names.jsonl; empty: none). For a test build next to the live
 #      one: GEOCODER_DIR (default data/geocoder; the running geocoder is left alone then, and
@@ -80,15 +80,10 @@ STAGE="${GEOCODER_STAGE:-0}"
 # low priority: a CPU weight for the container (nice on this script wouldn't reach it, Docker
 # starts its processes) and the idle I/O class inside (mq-deadline and BFQ serve it last,
 # with an aging limit so that it isn't starved)
-LOW=() IDLE="" IDLE_ENTRY=()
+LOW=() IDLE=""
 if [[ ${GEOCODER_NICE:-0} == 1 ]]; then
-  LOW=(--cpu-shares 128) IDLE="ionice -c 3" IDLE_ENTRY=(--entrypoint ionice)
+  LOW=(--cpu-shares 128) IDLE="ionice -c 3"
 fi
-# geocoder_cmd <command>: the image and its arguments for a `geocoder <command>` container
-geocoder_cmd() {
-  if [[ -n $IDLE ]]; then echo "${IDLE_ENTRY[*]} $IMAGE -c 3 geocoder $1"; else echo "$IMAGE $1"; fi
-}
-
 DUMPS="${GEOCODER_DUMPS:-$DATA/photon}"
 files=()
 for country in "${PHOTON_COUNTRIES[@]}"; do
@@ -99,7 +94,7 @@ done
 
 GEO="${GEOCODER_DIR:-$DATA/geocoder}"
 NEW="$GEO/new" TMP="$GEO/tmp" LIVE="$GEO/index" OLD="$GEO/index.old"
-BASE="$GEO/base" EXTRA="$GEO/registers.jsonl"
+BASE="$GEO/base" EXTRA="$GEO/registers.jsonl.zst"
 URL="${GEOCODER_URL:-http://127.0.0.1:2322}"
 NAME="owm-geocoder-import-$$"
 log() { echo "==> $(date +%H:%M:%S) $*"; }
@@ -137,7 +132,7 @@ trap cleanup EXIT
 build_index() {
   local extra="" overture=() names=() names_arg=""
   # (each with || exit 1: the group's status is only its last command's)
-  [[ ${2:-} == with-registers ]] && extra="cat /data/$(basename "$EXTRA") || exit 1;"
+  [[ ${2:-} == with-registers ]] && extra="zstd -dc /data/$(basename "$EXTRA") || exit 1;"
   if [[ $1 != base && -n $OVERTURE && -s $OVERTURE ]]; then
     log "with $(wc -l <"$OVERTURE") Overture places ($OVERTURE)"
     overture=(-v "$OVERTURE:/overture.jsonl:ro")
@@ -183,40 +178,58 @@ if [[ $STAGE != 1 && ! -e $LIVE && -d $OLD ]]; then
 fi
 rm -rf "$NEW" "$TMP" "$BASE" "$EXTRA"
 : >"$GEO/import.log"
+# the registers: *.jsonl, and Overture's countries (ov-<country>.jsonl.zst) as far as the
+# region has them (a file of a country it had once, or of another region's build, stays out)
+registers=()
+if [[ -n $ADDR && -d $ADDR ]]; then
+  ADDR="$(realpath "$ADDR")" # (for docker's -v)
+  for f in "$ADDR"/*.jsonl "$ADDR"/ov-*.jsonl.zst; do
+    [[ -s $f ]] || continue
+    cc=$(basename "$f" .jsonl.zst)
+    [[ $f != *.zst || " ${OVERTURE_COUNTRIES[*],,} " == *" ${cc#ov-} "* ]] || continue
+    registers+=("$(basename "$f")")
+  done
+fi
 # an image from before the register house numbers can't compare them with the index: say so
 # now, not after an ~18 min build
 # (its usage text lists the commands; --help exits with 2)
-if [[ -n $ADDR ]] && compgen -G "$ADDR/*.jsonl" >/dev/null &&
+if ((${#registers[@]} > 0)) &&
   [[ "$(docker run --rm --entrypoint geocoder "$IMAGE" --help 2>&1 || true)" != *conflate* ]]; then
   fail "$IMAGE has no \`geocoder conflate\` (older than the register house numbers): use a newer GEOCODER_IMAGE, or GEOCODER_ADDRESSES= for OSM's house numbers only"
 fi
 start=$(date +%s)
 
 # ---- address registers: what OSM lacks, compared with the live index ----
-registers=()
-[[ -n $ADDR ]] && for f in "$ADDR"/*.jsonl; do [[ -s $f ]] && registers+=("$f"); done
 if ((${#registers[@]} == 0)); then
   log "no address registers${ADDR:+ in $ADDR} (scripts/data/download-addresses.sh): OSM house numbers only"
   build_index new
 else
+  # a shell command in the geocoder's image with the registers in /registers, their files as
+  # its arguments. (Read in there: the host needs no zstd.)
+  with_registers() { # script
+    docker run --rm --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
+      --user "$(id -u):$(id -g)" -v "$ADDR:/registers:ro" -v "$GEO:/data:ro" -w /registers \
+      --entrypoint bash "$IMAGE" -c "set -o pipefail
+        show() { case \$1 in *.zst) $IDLE zstd -dc -- \"\$1\" ;; *) $IDLE cat -- \"\$1\" ;; esac; }
+        $1" geocoder "${registers[@]}"
+  }
   conflate() { # index dir below $GEO
     log "conflating ${#registers[@]} address registers with the $1 index"
-    # shellcheck disable=SC2046 # the image and its command, several words
-    cat "${registers[@]}" | docker run --rm -i --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
-      --user "$(id -u):$(id -g)" -v "$GEO:/data:ro" $(geocoder_cmd conflate) --index "/data/$1" --threads "$THREADS" >"$EXTRA.part" 2> >(tee -a "$GEO/import.log" >&2)
+    with_registers "for f; do show \"\$f\" || exit 1; done |
+      $IDLE geocoder conflate --index /data/$1 --threads $THREADS |
+      zstd -q -T2" >"$EXTRA.part" 2> >(tee -a "$GEO/import.log" >&2)
   }
-  # Whether the live index has each register's country: the first 2,000 addresses of each
-  # register, conflated with it, must have some OSM house nearby. A country it lacks (an
+  # Whether the live index has each register's country: 2,000 addresses from all over each
+  # register, conflated with it, must have some OSM house nearby (its first 2,000 can be one
+  # village that OSM has no houses of). A country it lacks (an
   # index from before the dumps of AT and CH) would add all of its addresses as new, next to
   # the OSM houses of the next import: then the registers are compared with an index of the
   # dumps built now.
   covers_registers() {
-    local f sample="$GEO/registers-sample.jsonl" c n w out
-    for f in "${registers[@]}"; do head -n 2000 "$f"; done >"$sample"
-    # shellcheck disable=SC2046 # the image and its command, several words
-    out="$(docker run --rm -i --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
-      --user "$(id -u):$(id -g)" -v "$GEO:/data:ro" $(geocoder_cmd conflate) --index /data/index \
-      --threads "$THREADS" <"$sample" 2>/dev/null)" || { rm -f "$sample"; return 1; }
+    local sample="$GEO/registers-sample.jsonl" c n w out
+    with_registers "for f; do show \"\$f\" | shuf -n 2000 || exit 1; done" >"$sample" 2>/dev/null || { rm -f "$sample"; return 1; }
+    out="$(with_registers "$IDLE geocoder conflate --index /data/index --threads $THREADS \
+      </data/registers-sample.jsonl" 2>/dev/null)" || { rm -f "$sample"; return 1; }
     # (written lines per country: the addresses that are no OSM house)
     out="$(grep -o '"country_code":"[a-z]*"' <<<"$out" | sort | uniq -c || true)"
     for c in $(grep -o '"c":"[a-z]*"' "$sample" | cut -d'"' -f4 | sort -u); do

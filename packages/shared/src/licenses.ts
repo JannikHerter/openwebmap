@@ -87,8 +87,9 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     url: (m) => ({ text: m[0], url: "https://data.norge.no/nlod/en/2.0" }),
   },
   {
-    // the French state's open licence (Bison Futé's traffic data, French timetables, IGN's aerial photos)
-    re: /\bLicence Ouverte(?: v?2\.0)?(?![\w.])/gi,
+    // the French state's open licence, also "Licence Ouverte / Open Licence version 2.0" (Bison Futé's
+    // traffic data, French timetables, IGN's aerial photos, the national address base)
+    re: /\bLicence Ouverte(?: \/ Open Licence)?(?: (?:v(?:ersion )?)?2\.0)?(?![\w.])/gi,
     url: (m) => ({
       text: m[0],
       url: "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf",
@@ -98,6 +99,11 @@ const PATTERNS: Array<{ re: RegExp; url: (m: RegExpExecArray) => LicensePart }> 
     // the Estonian land board's (its aerial photos)
     re: /\bEstonian open data licence\b/gi,
     url: (m) => ({ text: m[0], url: "https://geoportaal.maaruum.ee/opendata-licence" }),
+  },
+  {
+    // Croatia's open licence: its address register
+    re: /\bOtvorena dozvola\b/gi,
+    url: (m) => ({ text: m[0], url: "https://data.gov.hr/otvorena-dozvola" }),
   },
   {
     // opendata.swiss's terms "Open use. Must provide the source. Commercial use only with

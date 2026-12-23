@@ -94,6 +94,14 @@ describe("licenseParts", () => {
     );
   });
 
+  it("knows the address registers' licences", () => {
+    const url =
+      "https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf";
+    for (const name of ["Licence Ouverte 2.0", "Licence Ouverte / Open Licence version 2.0"])
+      expect(licenseParts(`adresse.data.gouv.fr (${name})`)[1]).toEqual({ text: name, url });
+    expect(licenseUrl("Otvorena dozvola")).toBe("https://data.gov.hr/otvorena-dozvola");
+  });
+
   it("knows the Overture places' licences", () => {
     expect(licenseParts("Overture Maps Foundation, Foursquare (Apache-2.0)")).toEqual([
       "Overture Maps Foundation, Foursquare (",
