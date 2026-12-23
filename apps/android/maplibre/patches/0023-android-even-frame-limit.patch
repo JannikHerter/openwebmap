@@ -102,7 +102,7 @@ index fba65c7..6121223 100644
      virtual void setSwapBehavior(gfx::Renderable::SwapBehaviour swapBehaviour);
  
 diff --git a/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.cpp b/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.cpp
-index 802e16f..9700cb4 100644
+index 802e16f..63a81fe 100644
 --- a/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.cpp
 +++ b/platform/android/MapLibreAndroid/src/cpp/android_renderer_frontend.cpp
 @@ -4,6 +4,7 @@
@@ -161,11 +161,12 @@ index 802e16f..9700cb4 100644
                      }
                  } catch (const std::exception& exception) {
                      Log::Error(Event::Android,
-@@ -151,21 +157,102 @@ void AndroidRendererFrontend::init(jni::JNIEnv& env, const jni::Object<MapRender
+@@ -151,21 +157,105 @@ void AndroidRendererFrontend::init(jni::JNIEnv& env, const jni::Object<MapRender
  
  AndroidRendererFrontend::~AndroidRendererFrontend() = default;
  
 +void AndroidRendererFrontend::flushUpdate(jni::JNIEnv& env, jni::Local<jni::Object<MapRenderer>>& mapRendererRef) {
++    frameTime.reset();
 +    // a tick may have sent it already
 +    if (updateParams) {
 +        mapRenderer.update(std::move(updateParams));
@@ -226,14 +227,16 @@ index 802e16f..9700cb4 100644
 +        // asked for between two ticks: the camera has moved on since
 +        observer->onInvalidate();
 +    }
-+    frameTime.reset();
 +
 +    if (updateParams) {
 +        drawing = true;
++        // (sent after this refresh's other callbacks: a camera the app sets in one of them still belongs to it)
 +        updateAsyncTask->send();
 +        if (mapRenderer.getFrameInterval() > Duration::zero()) {
 +            requestTick();
 +        }
++    } else {
++        frameTime.reset();
 +    }
 +}
 +
@@ -259,7 +262,7 @@ index 802e16f..9700cb4 100644
      updateParams = std::move(params);
 -    updateAsyncTask->send();
 +    if (mapRenderer.getFrameInterval() > Duration::zero()) {
-+        // inside a tick it is sent at the tick's end
++        // a tick's own update is about to be sent
 +        if (!frameTime) requestTick();
 +    } else {
 +        updateAsyncTask->send();
