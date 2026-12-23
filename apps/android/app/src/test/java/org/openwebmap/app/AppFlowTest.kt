@@ -410,6 +410,7 @@ open class AppFlowTest : AppTest() {
         // one street alone
         enterText("searchField", "Marie")
         waitForTag("addStreetNumber")
+        saveScreen("street-number")
         tap("addStreetNumber")
         val field = compose.onNodeWithTag("searchField")
         field.assertIsFocused().assertTextContains("Marie-Luise-Nikuta-Platz , 50667 Cologne")

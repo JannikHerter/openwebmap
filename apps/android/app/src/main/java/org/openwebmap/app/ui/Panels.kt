@@ -540,23 +540,22 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         onClick = { choose(place) },
                         // (from the place searched around, if it was)
                         trailing = (ui.near?.lngLat ?: fix?.lngLat)?.let { displayDistance(distanceM(it, place.lngLat), locale) },
-                        extra = withoutNumber(place, ui.query)?.let { next ->
-                            {
-                                AssistChip(
-                                    onClick = {
-                                        editor.value = TextFieldValue(next.text, TextRange(next.caret))
-                                        vm.onQueryChange(next.text)
-                                        focus.requestFocus()
-                                        keyboard?.show()
-                                    },
-                                    label = { Text(stringResource(R.string.addStreetNumber)) },
-                                    leadingIcon = { OwmIcon(R.drawable.ic_plus, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary) },
-                                    shape = CircleShape,
-                                    modifier = Modifier.testTag("addStreetNumber"),
-                                )
-                            }
-                        },
                     )
+                    // below the row, not in it: a tap in the middle of the row opens the street
+                    withoutNumber(place, ui.query)?.let { next ->
+                        AssistChip(
+                            onClick = {
+                                editor.value = TextFieldValue(next.text, TextRange(next.caret))
+                                vm.onQueryChange(next.text)
+                                focus.requestFocus()
+                                keyboard?.show()
+                            },
+                            label = { Text(stringResource(R.string.addStreetNumber)) },
+                            leadingIcon = { OwmIcon(R.drawable.ic_plus, null, size = 18.dp, tint = MaterialTheme.colorScheme.primary) },
+                            shape = CircleShape,
+                            modifier = Modifier.padding(start = 56.dp).testTag("addStreetNumber"),
+                        )
+                    }
                 }
                 // the one searched for may be missing from the map: easy to tell OpenStreetMap
                 // (also below results: it may not be among them; web: PlaceInput's last row)
