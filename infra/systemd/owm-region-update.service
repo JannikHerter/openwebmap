@@ -1,0 +1,16 @@
+# The monthly data update (scripts/data/region-update.sh): GitHub's runners build it, this
+# host fetches it and swaps it in. Installed by scripts/data/install-region-timer.sh, which
+# fills in @ROOT@. Stopped or cut by a reboot, it goes on where it was when started again.
+[Unit]
+Description=OpenWebMap: monthly update of the map, routing and search data
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+ExecStart=@ROOT@/scripts/data/region-update.sh
+# it waits for the workflow (hours), then cuts the offline regions (1-3 h)
+TimeoutStartSec=infinity
+Nice=10
+IOSchedulingClass=idle

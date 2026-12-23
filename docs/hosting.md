@@ -800,6 +800,9 @@ of the static files is the answer.
 
 ### The monthly update
 
+(There is also a way without your own machine, not in use yet:
+[region data from GitHub Actions](#region-data-from-github-actions).)
+
 On openwebmap.org (since 2026-12-05) the routing graph and map overlays are built on your
 own machine and pushed to the box; the box downloads the basemap and terrain itself, builds
 the search index itself and cuts the offline regions. One command, from your checkout:
@@ -833,6 +836,142 @@ scripts/data/monthly-update.sh owm@62.83.174.116
    rest with `nice`, so the live services come first. It uses the geocoder image the box
    serves with (from `infra/.env`). Phones offer "Update" for each region once its new
    build is listed. Only this step again: `... monthly-update.sh owm@62.83.174.116 offline`.
+
+#### Region data from GitHub Actions
+
+The same update without your own machine: GitHub's free runners build the map layers, the
+routing graph and the search index, and the box fetches the finished files, checks them and
+swaps them in. Nothing goes through your PC or its upload, and GitHub gets no key to the box:
+the box starts the run and downloads the result like anybody could.
+
+```
+box: region-update.sh ──start──► GitHub: region-data.yml
+                                   plan ─► extracts (a job per group of countries) ─► layer-data
+                                            ├─► layer: places, routes, transit, boundaries, small ─► layers
+                                            ├─► routing                      (all from one day's OSM data)
+                                            └─► search (with the job "places")
+                                   publish ─► release data-… (chunks + generation.json)
+box: fetch, check, swap  ◄──https──┘
+     search → layers → terrain → basemap + graph → offline regions
+```
+
+- **One generation.** The job `plan` picks the newest day of which Geofabrik has every
+  country (it keeps dated files for a week), and every job takes that day's files. The
+  release's `generation.json` names the day, the commit, the countries, the Protomaps build
+  for the basemap, and every file with its size and SHA-256.
+- **Each part by itself.** What a job made is kept, so a failed one runs again alone. The box
+  does that twice, by hand it is "Re-run failed jobs". The release stays a draft until every
+  part is in it. The next one deletes all but the newest two.
+- **On the box** `region-update.sh` takes one part after the other: check the disk, download
+  (in chunks of 1.9 GB, a dropped connection resumes), check every file, swap with `swap-staged.sh` and
+  its health checks, delete the previous version. A failed check puts the previous version back
+  and stops the update there. Running it again goes on at that part. It refuses layers below
+  80 % of the live ones and an index with less than 90 % of a country's documents
+  (`ALLOW_SHRINK=1` accepts them).
+- **The basemap and the terrain** come straight from Protomaps and Mapterhorn, as in
+  [the tiles phase](#the-tiles-phase). The road shields are built on the box from the new
+  basemap (a container without network, with the script from the release).
+
+**Setup** (once, as `owm` on the box):
+
+1. A fine-grained token (GitHub → Settings → Developer settings → Fine-grained tokens) for this
+   repository only, with the one permission "Actions: Read and write" and an expiry date you
+   put in your calendar. The one from the [transit imports](#transit-imports-from-github-actions)
+   (step 6) has exactly that and works here too. In `~/.config/openwebmap/region-update.env`:
+
+   ```
+   REGION_UPDATE_TOKEN=github_pat_…
+   ```
+
+2. `scripts/data/install-region-timer.sh` (a systemd user unit; needs `python3`, `zstd` and
+   `curl`, which the box has).
+3. The first run by hand, in the evening: `systemctl --user start --no-block owm-region-update`.
+   Follow it with `journalctl --user -fu owm-region-update`. The run on GitHub is in the
+   repository's Actions tab.
+4. When that went well: `scripts/data/install-region-timer.sh enable` runs it on the 3rd of
+   every month. Leave this out to start each update yourself.
+
+The checkout on the box must know the countries (`regions.sh`): deploy first, then update.
+
+**Interrupted?** Start the unit again: finished parts are kept, the one it was at is downloaded
+again unless it was complete, and a swap that was cut before its health check is taken back and
+done again. Do it soon after a reboot, the timer doesn't by itself: a cut in the middle of the
+graph's swap can leave Valhalla stopped until then. When the run on GitHub failed for good
+(after two restarts of its failed jobs), the update stops and the next start begins a new run.
+
+**Back to the previous data.** While a part's health check runs, `swap-staged.sh` goes back by
+itself. Later, fetch the release before (they are at `/releases` on GitHub):
+
+```bash
+GENERATION=data-20261203-2004 ALLOW_SHRINK=1 scripts/data/region-update.sh
+```
+
+**What the token can do**: start, cancel and delete this repository's workflow runs and
+caches and turn workflows off. No code, no secrets. The run it starts is main's workflow.
+Whoever can push to `main` decides what the box fetches, as with its service images. The
+release jobs run with write access to the repository's contents, on files the other jobs made;
+those jobs can only read.
+
+**GitHub's limits and terms** (docs.github.com, read on 2026-12-23):
+
+| | Limit | What we use |
+|---|---|---|
+| [Release files](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases) | "Each file included in a release must be under 2 GiB." "Up to 1000 release assets may be associated with a single release." "There is no limit on the total size of a release, nor bandwidth usage." | chunks of 1.9 GB |
+| [Jobs](https://docs.github.com/en/actions/reference/limits) | "Each job in a workflow can run for up to 6 hours of execution time." 20 jobs at once for the account, CI included | at most 3 at once (`max-parallel`); Belgium and Luxembourg: 64 job minutes, the longest job 19 min |
+| Runner | 4 vCPU, 16 GB of RAM; "Use of the standard GitHub-hosted runners is free and unlimited on public repositories." | the same |
+
+**A risk to decide on.** The
+[terms for Actions](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features#actions)
+don't clearly allow this, nor the daily timetable import. They rule out "any activity that
+places a burden on our servers, where that burden is disproportionate to the benefits provided
+to users (for example, don't use Actions as a content delivery network or as part of a
+serverless application)" and "any other activity unrelated to the production, testing,
+deployment, or publication of the software project associated with the repository". And they
+say: "You may only access and use GitHub Actions to develop and test your application(s)."
+Building the data this project publishes with its own scripts, once a month, and fetching it
+once can be read as production and deployment of the project. GitHub may read it otherwise,
+and names the consequences: "termination of jobs, restrictions in your ability to use GitHub
+Actions, disabling of repositories …, or in some cases, suspension or termination of your
+GitHub account". For release files, the
+[acceptable use policies](https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies#9-excessive-service-use)
+allow it to "throttle your file hosting, or otherwise limit your activity" when usage is
+"significantly excessive in relation to other users of similar features".
+
+So keep it small: monthly, not daily, one server fetching, never phones or other servers. The
+way back is `monthly-update.sh`, which needs nothing of this. To be sure, ask GitHub's
+support before a run for all of Europe.
+
+**Geofabrik refuses some runners.** A part of GitHub's x86 runners is on AWS (`Region: us-west-2`
+in the log's "Set up job"), and Geofabrik refuses every connection from there (6 of 6 jobs on
+2026-12-23, none on Azure). The jobs that only filter run on arm64 runners, which were all on
+Azure so far. The routing job needs an x86 one: refused, it ends within a minute and runs
+again on another.
+
+##### Disk during an update
+
+Every part exists twice only from its download to its swap, and `region-update.sh` checks the
+space before each (`DISK_MARGIN_GB=10` stays free). `region-update.sh disk` prints it for the
+generation under way.
+
+| Step | Downloaded before the swap | Seven countries | Europe _(estimate)_ |
+|---|---|---|---|
+| `search` | the index | 4 GB | 24 GB |
+| `layers` | our layers | 1 GB | 6 GB |
+| `terrain` | every 90 days | 2 GB | 18 GB |
+| `map` | basemap (whole and [slim](#the-tiles-phase) for a while), overview and shields; the graph with its traffic archive and [lower bounds](#long-routes) | 22 + 14 GB | 85 + 58 GB |
+| `offline` | the regions' new recipes and search files | 7 GB | 30 GB |
+
+(Seven countries: the box on 2026-12-23. Europe: the sizes of
+[scale-limits](research/2026-12-scale-limits.md) in today's formats.)
+
+The peak is at the end of `map`: the Android app's offline regions are recipes that read the
+basemap and the graph they were made from through hard links, so the previous ones stay until
+`offline` has listed the new regions. For Europe, with ~155 GB of data in service and ~20 GB for
+the system, images and timetables, that is 155 + 20 + 83 + 30 = ~290 of the 314 GB: it fits,
+with little to spare. Taken all at once, as `remote-build.sh` stages them, it would be ~340 GB.
+If it gets too tight, delete the offline regions before the update
+(`data/tiles/offline`, phones keep what they have): the previous basemap and graph then go with
+their swap, and the peak is ~230 GB.
 
 #### Packed data files
 

@@ -410,6 +410,7 @@ checked_graph=""
 prepare_routing() {
   read -r -a routing_swap <<<"${ROUTING_SWAP:-scripts/data/build-routing.sh swap}"
   read -r -a routing_rollback <<<"${ROUTING_ROLLBACK:-scripts/data/build-routing.sh rollback}"
+  run drop "$DATA/valhalla-old.deleted"
   if [[ ! -e $DATA/valhalla && -d $DATA/valhalla-old ]]; then
     log "data/valhalla missing, data/valhalla-old present: rolling back (interrupted swap)"
     run "${routing_rollback[@]}" || return 1
@@ -442,8 +443,10 @@ swap_routing() {
   fi
   log "routing graph: ${routing_swap[*]}"
   if run "${routing_swap[@]}" && healthy valhalla; then
-    # the previous graph (~10 GB) is only needed until the new one has proved itself
-    run drop "$DATA/valhalla-old"
+    # the previous graph (~10 GB) is only needed until the new one has proved itself (renamed
+    # first: a cut must not leave half of it under the name a rollback takes)
+    [[ ! -d $DATA/valhalla-old ]] || run mv -T "$DATA/valhalla-old" "$DATA/valhalla-old.deleted" || return 1
+    run drop "$DATA/valhalla-old.deleted"
     return 0
   fi
   # A failed compose stop can leave all three directories untouched. Rolling

@@ -83,6 +83,7 @@ pnpm --filter @openwebmap/web bench <urlA> <urlB>   # the same in real time, onl
 scripts/dev/bench-gateway.sh start [--dist <dir>]   # a production gateway for a build, to bench it
 pnpm --filter @openwebmap/web build && pnpm budgets   # bundle sizes, style size/layers vs. their budgets (CI's budgets job)
 scripts/data/update-region.sh   # refresh/extend map data: tiles + search + routing in parallel
+scripts/data/region-update.sh   # the monthly update on the serve host: built on GitHub Actions (region-data.yml), fetched, checked, swapped in (docs/hosting.md)
 scripts/data/import-geocoder.sh # (re)build only the search index (data/geocoder/index)
 scripts/data/build-shields.sh   # the road shields' tiles from the basemap (download.sh tiles runs it)
 scripts/data/refresh-transit.sh # public transport timetables: download + import (daily: install-transit-timer.sh)

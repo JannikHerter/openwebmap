@@ -16,14 +16,15 @@
 # build-shield-tiles.bundle.mjs: apps/web/scripts/bundle-shield-builder.ts, which
 # remote-build.sh sends along) in a Node container (SHIELDS_IMAGE, default node:24-bookworm-slim).
 # SHIELDS_THREADS: worker threads (default: the cores less two, at most 8). SHIELDS_MEMORY: the
-# container's memory cap (default 1 GB + 320 MB per thread). SHIELDS_LOCK: see below.
+# container's memory cap (default 1 GB + 320 MB per thread). SHIELDS_BUNDLE: the bundled script
+# somewhere else. SHIELDS_LOCK: see below.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="${OWM_DATA:-$ROOT/data}"
 threads="${SHIELDS_THREADS:-$(($(nproc) > 10 ? 8 : $(nproc) > 2 ? $(nproc) - 2 : 1))}"
 image="${SHIELDS_IMAGE:-node:24-bookworm-slim}"
 script="$ROOT/apps/web/scripts/build-shield-tiles.ts"
-bundle="$ROOT/apps/web/scripts/build-shield-tiles.bundle.mjs"
+bundle="${SHIELDS_BUNDLE:-$ROOT/apps/web/scripts/build-shield-tiles.bundle.mjs}"
 
 # How it runs here: this checkout's Node with the script's packages resolvable, else the bundle
 # in a container. `--check` (download.sh, before the ~20 min extract) only checks that one of
@@ -73,7 +74,7 @@ else
   # serve host the live services come first. The cap also covers the filesystem cache.
   container="owm-shields-$$"
   trap 'docker rm -f "$container" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
-  docker run --rm --name "$container" --cpu-shares 128 \
+  docker run --rm --name "$container" --network none --cpu-shares 128 \
     --memory "${SHIELDS_MEMORY:-$((1024 + 320 * threads))m}" --user "$(id -u):$(id -g)" \
     -v "$bundle:/owm/build-shield-tiles.mjs:ro" -v "$in:/in/basemap.pmtiles:ro" -v "$work:/out" \
     "$image" node /owm/build-shield-tiles.mjs /in/basemap.pmtiles /out/shields.mbtiles --threads="$threads"

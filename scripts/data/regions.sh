@@ -92,7 +92,10 @@ xk 2088990 kosovo                       kosovo                    20.0,41.8,21.8
 "
 # Everything the other scripts read. OWM_COUNTRIES="de fr" (or "all") previews another set
 # without editing the list, for tests and checks: set it for every script of a build or for none.
-eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-$SERVED}" '
+# REGION_COUNTRIES="be lu" does the same for a run of .github/workflows/region-data.yml and the
+# update that fetches it (region-update.sh), and REGION_BBOX=w,s,e,n takes another box than the
+# countries' own.
+eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" '
   function once(list, item) { return index(" " list " ", " " item " ") ? list : list " " item }
   NF == 5 { table[$1] = $0; every = every " " $1 }
   END {
@@ -116,6 +119,7 @@ eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-$SERVED}" '
     # west,south,east,north: the full detail rectangle, including the space between countries
     printf "TILES_BBOX=%.1f,%.1f,%.1f,%.1f\n", w, s, e, north
   }' <<<"$EUROPE_TABLE")"
+TILES_BBOX="${REGION_BBOX:-$TILES_BBOX}"
 
 # The Overture places use the same list of ISO codes, in upper case.
 # shellcheck disable=SC2034 # read by build-overture.sh after sourcing this file
