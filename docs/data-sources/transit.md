@@ -360,6 +360,10 @@ downloaded daily. Brno's reaches four months ahead, Plzeň's six.
   trips that one waits for the other. MOTIS takes such a row for everybody at the stop: 0 min to change
   at 231 of Prague's stops and 394 of Brno's. So the import leaves out these rows (6,207 and 91,966).
   The apps don't promise the connection the publisher guarantees, but show it when the time is enough.
+- **A few trains are there twice.** At Praha hl.n. it was about a dozen of 600 departures on 2026-12-29: DELFI has the
+  trains to Bayerisch Eisenstein, some to Mladá Boleslav and Mělník, and two railjets to and from Dresden, and
+  Prague's file has the part in its tariff area. The two copies end at different stations, so MOTIS doesn't
+  merge them. DELFI's can't be left out: they are the ones that go on.
 - **Plzeň's file** has no headsigns (MOTIS shows the last stop), no line colours and no platforms.
 
 ### Occupancy forecasts at departure
