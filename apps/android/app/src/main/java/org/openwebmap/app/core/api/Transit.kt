@@ -583,6 +583,8 @@ data class Credit(val name: String, val licence: String)
  */
 data class TransitCredits(
     val timetables: List<Credit>,
+    /** Their delays and alerts (GTFS-RT), whose licence can be another one (DELFI's alerts: CC BY-SA). */
+    val realtime: List<Credit>,
     /** Shared bikes and scooters (GBFS), named when a connection uses one. */
     val sharing: List<Credit>,
     /** A page of the server that names all publishers, when they are too many for a line. */
@@ -592,6 +594,7 @@ data class TransitCredits(
 /** For a server that doesn't send its credits yet (web: `TRANSIT_CREDITS`). */
 val TRANSIT_CREDITS = TransitCredits(
     timetables = TIMETABLE_PUBLISHERS.map { (name, licence) -> Credit(name, licence) },
+    realtime = REALTIME_PUBLISHERS.map { (name, licence) -> Credit(name, licence) },
     sharing = listOf(
         Credit("MobiData BW", "DL-DE-BY-2.0"),
         Credit("nextbike", "CC0"),
@@ -621,7 +624,9 @@ internal fun creditsOf(sent: JsonElement?): TransitCredits {
     val page = credits.text("page")?.takeIf { Regex("/[\\w.-][\\w/.-]*").matches(it) }
     val timetables = credits.credits("timetables")
     if (timetables.isEmpty() && page == null) return TRANSIT_CREDITS
-    return TransitCredits(timetables, credits.credits("sharing").ifEmpty { TRANSIT_CREDITS.sharing }, page)
+    // (a server from before this list relays the same feeds)
+    val realtime = if ("realtime" in credits) credits.credits("realtime") else TRANSIT_CREDITS.realtime
+    return TransitCredits(timetables, realtime, credits.credits("sharing").ifEmpty { TRANSIT_CREDITS.sharing }, page)
 }
 
 /** What kind of shared vehicle a rental leg rides (web: TransitPanel's RentalLegView). */

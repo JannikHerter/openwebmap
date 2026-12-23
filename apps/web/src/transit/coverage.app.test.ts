@@ -27,6 +27,7 @@ test("the server names the timetables' publishers, also ones the app wasn't buil
       { name: "SNCF", licence: "CC BY 4.0", url: "https://sncf.example/" },
       { name: "No address", licence: "CC0", url: "javascript:alert(1)" },
     ],
+    realtime: [{ name: "DELFI e.V.", licence: "CC BY-SA 4.0", url: "https://delfi.example/" }],
     sharing: [],
     page: "/api/transit/v1/credits",
   };
@@ -35,7 +36,12 @@ test("the server names the timetables' publishers, also ones the app wasn't buil
   });
   const line = (await screen.findByRole("link", { name: "SNCF" })).closest("p");
   expect(line?.textContent).toBe(
-    "Timetables: SNCF (CC BY 4.0) · No address (CC0) · all publishers and licences · MOTIS (MIT)",
+    "Timetables: SNCF (CC BY 4.0) · No address (CC0) · all publishers and licences · MOTIS (MIT)" +
+      "Delays and alerts: DELFI e.V. (CC BY-SA 4.0)",
+  );
+  // the alerts' licence isn't the timetable's
+  expect(screen.getByRole<HTMLAnchorElement>("link", { name: "CC BY-SA 4.0" }).href).toBe(
+    "https://creativecommons.org/licenses/by-sa/4.0/",
   );
   expect(
     screen.getByRole<HTMLAnchorElement>("link", { name: "all publishers and licences" }).href,

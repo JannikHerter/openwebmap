@@ -3034,6 +3034,9 @@ open class AppFlowTest : AppTest() {
         val timetables = licenceLinks("DELFI e.V. (CC BY 4.0) · SNCF (ODbL)")
         assertTrue(timetables.contains("https://creativecommons.org/licenses/by/4.0/"))
         assertTrue("$timetables", timetables.any { it.endsWith("/api/transit/v1/credits?lang=en") })
+        // the alerts' licence isn't the timetable's
+        val alerts = licenceLinks("${app.getString(R.string.realtimeData)} DELFI e.V. (CC BY-SA 4.0)")
+        assertTrue("$alerts", alerts.contains("https://creativecommons.org/licenses/by-sa/4.0/"))
         assertTrue(licenceLinks("Deutscher Wetterdienst (CC BY 4.0)").contains("https://creativecommons.org/licenses/by/4.0/"))
         assertTrue(licenceLinks("CC BY-SA 4.0").contains("https://creativecommons.org/licenses/by-sa/4.0/"))
         // The imported review links to this review and its licence, even in a mixed list.

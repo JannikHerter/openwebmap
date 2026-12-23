@@ -25,6 +25,8 @@ The list is transit-feeds.jsonl, one feed per line:
                   last confirmed copy is older than max_age_days
     drop_agencies operators left out of the import: another feed has them
     rt            its realtime feeds (GTFS-RT), fetched by apps/transit/src/realtime.ts
+    rt_licence, rt_licence_at    their licence, which can be another one than the timetable's,
+                  and its page if that isn't licence_at. Without it they aren't used
     off           why it isn't used (the licence, an overlap …). A feed without it is used
 
 transit-hosts.json has what one server allows, where that differs from the defaults: `downloads`
@@ -71,6 +73,7 @@ ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 LICENCES = {
     "CC-BY-4.0": ("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
     "CC-BY-3.0": ("CC BY 3.0", "https://creativecommons.org/licenses/by/3.0/"),
+    "CC-BY-SA-4.0": ("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
     "CC0-1.0": ("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"),
     "etalab-2.0": ("Licence Ouverte 2.0", "https://www.etalab.gouv.fr/licence-ouverte-open-licence/"),
     "OGL-UK-3.0": ("OGL 3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"),
@@ -132,6 +135,11 @@ def active():
     return [f for f in feeds if f["country"] in countries and not f.get("off")]
 
 
+def realtime(f):
+    """A feed's realtime addresses, if their licence was read."""
+    return f.get("rt", []) if f.get("rt_licence") in LICENCES else []
+
+
 def hosts():
     with open(os.path.join(HERE, "transit-hosts.json"), encoding="utf-8") as f:
         return json.load(f)
@@ -144,7 +152,7 @@ def shell():
     for f in feeds:
         print("feed", "|".join((f["id"], f["url"], f.get("licence", ""), f.get("credit", ""))))
     for f in feeds:
-        for url in f.get("rt", []):
+        for url in realtime(f):
             gap = known.get(urllib.parse.urlparse(url).netloc, {}).get("rt_gap_s", "")
             print("rt", f"{f['id']}|{url}|{gap}")
     for f in feeds:
@@ -153,12 +161,16 @@ def shell():
 
 
 def publishers():
-    """[{"name", "licence", "url"}], each publisher once per licence, in the list's order."""
-    found = {}
+    """{"timetables", "realtime"}: [{"name", "licence", "url"}], each publisher once per licence, in the
+    list's order."""
+    timetables, live = {}, {}
     for f in active():
         name, _ = LICENCES[f["licence"]]
-        found.setdefault((f["credit"], name), {"name": f["credit"], "licence": name, "url": f.get("credit_url") or f["licence_at"]})
-    print(json.dumps(list(found.values()), ensure_ascii=False))
+        timetables.setdefault((f["credit"], name), {"name": f["credit"], "licence": name, "url": f.get("credit_url") or f["licence_at"]})
+        if realtime(f):
+            name, _ = LICENCES[f["rt_licence"]]
+            live.setdefault((f["credit"], name), {"name": f["credit"], "licence": name, "url": f.get("rt_licence_at") or f["licence_at"]})
+    print(json.dumps({"timetables": list(timetables.values()), "realtime": list(live.values())}, ensure_ascii=False))
 
 
 # --- state --------------------------------------------------------------------------------
@@ -514,11 +526,11 @@ def report(out):
     missing, has ended, or its last confirmed copy is too old, or more than 5 % of the feeds
     (at least 4) failed. With `out` also writes, next to the import's data:
         .stale-feeds   the ids to look at, for the box's monitor (none: no file)
-        feeds.json     the feeds imported, for the credits page (apps/transit/src/credits.ts)
+        feeds.json     the feeds imported and their realtime, for the credits page (apps/transit/src/credits.ts)
         report.md      this report, which the box's log repeats
     """
     day, state = today(), load_state()
-    feeds, look, failed, credits, table = active(), [], [], [], []
+    feeds, look, failed, credits, live, table = active(), [], [], [], [], []
     for f in feeds:
         fid = f["id"]
         st, there = state.get(fid, {}), os.path.exists(zip_of(fid))
@@ -538,6 +550,11 @@ def report(out):
             name, licence_url = LICENCES.get(f.get("licence"), (f.get("licence"), f.get("licence_at")))
             credits.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid, "url": f.get("credit_url"),
                             "licence": name, "licenceUrl": licence_url, "updated": st.get("date") or confirmed})
+        if there and realtime(f):
+            name, licence_url = LICENCES[f["rt_licence"]]
+            live.append({"id": fid, "country": f["country"], "credit": f.get("credit") or fid,
+                         "url": f.get("rt_licence_at") or f.get("licence_at"), "licence": name, "licenceUrl": licence_url,
+                         "realtime": True})
     many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
     if many:
         look = sorted({*look, *failed})
@@ -555,7 +572,7 @@ def report(out):
         elif os.path.exists(stale):
             os.remove(stale)
         with open(os.path.join(out, "feeds.json"), "w", encoding="utf-8") as f:
-            json.dump(credits, f, ensure_ascii=False, indent=0)
+            json.dump(credits + live, f, ensure_ascii=False, indent=0)
         with open(os.path.join(out, "report.md"), "w", encoding="utf-8") as f:
             f.write(text)
     return 1 if look else 0
