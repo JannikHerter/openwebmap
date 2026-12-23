@@ -20,9 +20,13 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with: { path: motis.tar, key: transit-motis-670beb3ca1f79cf0f8daa4ef9f553bdc5093471f8324a050f5a64be41c8bdb26, fail-on-cache-miss: true }
       - run: docker load -i motis.tar && trial/setup.sh
-      - run: NAME=base MEM=14g SWAP=46g FEEDS_DIR=/feeds OUT="$W/run" trial/import.sh
+      - run: |
+          NAME=base MEM=14g SWAP=46g FEEDS_DIR=/feeds OUT="$W/run" trial/import.sh && exit 0
+          tail -45 "$W/run/dmesg.txt"; mkdir -p "$W/logs/first"; mv "$W"/run/{log.txt,mem.tsv,summary.txt,dmesg.txt} "$W/logs/first/"; rm -rf "$W/run/data"
+          sudo sysctl vm.swappiness=150
+          NAME=nolimit MEM=0 SWAP=0 FEEDS_DIR=/feeds OUT="$W/run" trial/import.sh
       - if: always()
-        run: df -h /; free -m; tail -40 "$W/run/log.txt" | cut -c1-300; mkdir -p "$W/logs"; cp "$W"/run/{log.txt,mem.tsv,summary.txt,config.yml,feeds.tsv} "$W"/run/data/{timing.txt,timetable_metrics.json} "$W/logs/" || true
+        run: df -h /; free -m; tail -40 "$W/run/log.txt" | cut -c1-300; mkdir -p "$W/logs"; cp "$W"/run/{log.txt,mem.tsv,summary.txt,config.yml,feeds.tsv,dmesg.txt} "$W"/run/data/{timing.txt,timetable_metrics.json} "$W/logs/" || true
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: logs, path: "${{ env.W }}/logs", retention-days: 3 }

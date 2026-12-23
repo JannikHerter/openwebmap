@@ -38,11 +38,11 @@ docker run -d --name "$c" -u "$(id -u):$(id -g)" --memory "$MEM" --memory-swap "
   -v "$W:/w" -v "$FEEDS_DIR:/feeds:ro" -w /w "$IMAGE" /motis import -c config.yml -d data ${IMPORT_ARGS:-} >/dev/null
 cg=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$c").scope
 (
-  echo -e "t\theap\tanon\tswap\tfile" >"$W/mem.tsv"
+  echo -e "t\theap\tanon\tswap\tfile\tdirty\twriteback\tzswap" >"$W/mem.tsv"
   while [[ -r $cg/memory.stat ]]; do
     s=$(cat "$cg/memory.swap.current" 2>/dev/null || echo 0)
-    awk -v t="$((($(date +%s%N) - start) / 100000000))" -v s="$s" '$1=="anon"{a=$2} $1=="file"{f=$2}
-      END{printf "%.1f\t%d\t%d\t%d\t%d\n", t/10, (a+s)/1048576, a/1048576, s/1048576, f/1048576}' "$cg/memory.stat" >>"$W/mem.tsv" 2>/dev/null || break
+    awk -v t="$((($(date +%s%N) - start) / 100000000))" -v s="$s" '{v[$1]=$2/1048576}
+      END{printf "%.1f\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", t/10, v["anon"]+s/1048576, v["anon"], s/1048576, v["file"], v["file_dirty"], v["file_writeback"], v["zswap"]}' "$cg/memory.stat" >>"$W/mem.tsv" 2>/dev/null || break
     cp "$cg/memory.events" "$W/.events" 2>/dev/null || true
     sleep 1
   done
@@ -52,6 +52,7 @@ secs=$((($(date +%s%N) - start) / 1000000000))
 docker logs -t "$c" 2>&1 | tr '\r' '\n' | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -v '^\S* *$' >"$W/log.txt" || true
 echo "== $NAME exit=$code oom=$(docker inspect -f '{{.State.OOMKilled}}' "$c") secs=$secs mem=$MEM swap=$SWAP" | tee "$W/summary.txt"
 docker rm "$c" >/dev/null; wait || true
+[[ $code == 0 ]] || sudo dmesg | tail -60 >"$W/dmesg.txt" || true
 awk -F'\t' 'NR>1&&NF>4{if($2>h){h=$2;t=$1} if($3>a)a=$3; if($4>s)s=$4} END{printf "heap max %d MiB at %ss (resident anon max %d, swap max %d)\n",h,t,a,s}' "$W/mem.tsv" | tee -a "$W/summary.txt"
 find "$W/data" -maxdepth 1 -type f -size +1M -printf '%s %f\n' | sort -rn | tee -a "$W/summary.txt"
 grep -aiE 'error|what|terminate|exception|verif' "$W/log.txt" | cut -c1-300 | sort | uniq -c | sort -rn | head -20 || true
