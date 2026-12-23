@@ -174,9 +174,13 @@ export function classifyIncident(node: XmlNode, now: number): Classified | undef
 
 export function createVegagerdinSource(): TrafficSource {
   let table: { at: number; stretches: Map<string, RoadStretch> } | undefined;
+  let triedAt = Number.NEGATIVE_INFINITY;
 
   async function loadStretches(ctx: SourceContext, ttlMs = LOCATIONS_TTL_MS) {
-    if (table && ctx.now() - table.at < ttlMs) return table.stretches;
+    const now = ctx.now();
+    if (table && (now - table.at < ttlMs || now - triedAt < LOCATIONS_RETRY_MS))
+      return table.stretches;
+    triedAt = now;
     const stretches = new Map<string, RoadStretch>();
     try {
       const stream = await fetchStream(LOCATIONS, { userAgent: ctx.userAgent });
@@ -188,7 +192,6 @@ export function createVegagerdinSource(): TrafficSource {
     } catch (err) {
       if (!table) throw new Error(`Vegagerðin locations: ${(err as Error).message}`);
       ctx.log(`vegagerdin: keeping the old locations: ${(err as Error).message}`);
-      table.at = ctx.now() - LOCATIONS_TTL_MS + LOCATIONS_RETRY_MS;
       return table.stretches;
     }
     ctx.log(`vegagerdin: ${stretches.size} stretches of road loaded`);

@@ -144,13 +144,14 @@ function stretchOf(details: LocationDetails | undefined) {
   return { section: `${a.road}/${a.roadSection}`, from: a.distance, to: b.distance };
 }
 
+/** The same road address. Never true for streets: theirs is `{}`, whichever street it is. */
 const samePlace = (a: LocationDetails | undefined, b: LocationDetails | undefined) => {
   const key = (d: LocationDetails | undefined) =>
     JSON.stringify([
       d?.roadAddressLocation?.primaryPoint?.roadAddress ?? null,
       d?.roadAddressLocation?.secondaryPoint?.roadAddress ?? null,
     ]);
-  return key(a) === key(b);
+  return !!roadOf(a) && key(a) === key(b);
 };
 
 /** The ends of parallel carriageways' lines lie this close together. */
@@ -285,17 +286,22 @@ function setPeriod(event: TrafficEvent, t: TimeAndDuration | undefined): void {
 }
 
 /**
- * Which way a closure of one direction runs: POS follows the road address, NEG goes against it.
- * Undefined when the lines can't be turned (both directions, or no addresses to compare).
+ * The lines the way a closure of one direction runs: POS follows the road address, NEG goes
+ * against it. `drawn` is the place the lines were drawn for: a phase may give its ends the other
+ * way round. Empty when the report doesn't tell which way or which carriageway is closed.
  */
-function directed(lines: Position[][], details: LocationDetails | undefined): Position[][] | null {
-  const direction = details?.roadAddressLocation?.direction;
+function directed(
+  lines: Position[][],
+  drawn: LocationDetails | undefined,
+  direction: string | null | undefined,
+): Position[][] {
+  if (direction === "UNKNOWN" && lines.length > 1) return [];
   if (direction !== "POS" && direction !== "NEG") return lines;
-  const a = details?.roadAddressLocation?.primaryPoint?.roadAddress;
-  const b = details?.roadAddressLocation?.secondaryPoint?.roadAddress;
+  const a = drawn?.roadAddressLocation?.primaryPoint?.roadAddress;
+  const b = drawn?.roadAddressLocation?.secondaryPoint?.roadAddress;
   const order =
     (b?.roadSection ?? 0) - (a?.roadSection ?? 0) || (b?.distance ?? 0) - (a?.distance ?? 0);
-  if (!order) return null;
+  if (!order) return [];
   return order > 0 === (direction === "POS") ? lines : lines.map((l) => l.toReversed());
 }
 
@@ -323,26 +329,39 @@ export function parseDigitraffic(f: DigitrafficFeature, now: number): Digitraffi
   }
   event.kind = "closure";
   event.measure = "roadClosed";
-  return [closure(event, lines, a.locationDetails, event.active ? "hard" : undefined, true)];
+  const place = a.locationDetails;
+  return [closure(event, lines, place, place, event.active ? "hard" : undefined, true)];
 }
 
+/**
+ * Closes the road for `event`. `lines` are drawn for the place `drawn`, `closed` is the stretch that
+ * is closed (a phase's own).
+ */
 function closure(
   event: TrafficEvent,
   lines: Position[][],
-  details: LocationDetails | undefined,
+  drawn: LocationDetails | undefined,
+  closed: LocationDetails | undefined,
   trust: "hard" | "soft" | undefined,
-  routable: boolean,
+  allDay: boolean,
 ): DigitrafficItem {
-  const ways = directed(lines, details);
-  const oneWay = ONE_WAY.has(details?.roadAddressLocation?.direction ?? "");
-  const road = roadOf(details);
-  const point = event.geometry.type === "Point" && road && !oneWay ? event.geometry : undefined;
+  const direction = closed?.roadAddressLocation?.direction;
+  const ways = directed(lines, drawn, direction);
+  const oneWay = ONE_WAY.has(direction ?? "");
+  const road = roadOf(closed);
+  const point =
+    event.geometry.type === "Point" && !oneWay && samePlace(drawn, closed)
+      ? event.geometry
+      : undefined;
+  // planned trips and the reports along a route read the driving direction from it
+  if (ways[0]) event.geometry = { type: "LineString", coordinates: ways[0] };
   event.blocking = trust === "hard";
   if (trust === "soft") event.penalized = true;
-  if (routable && (ways?.length || point)) event.routable = true;
+  // without an end time a trip planned for July would avoid today's accident
+  if (allDay && event.endsAt && (ways.length || point)) event.routable = true;
   return {
     event,
-    lines: trust ? (ways ?? []) : [],
+    lines: trust ? ways : [],
     rampOnly: false,
     oneWay,
     maxSnapM: LINE_SNAP_M,
@@ -379,12 +398,10 @@ function roadwork(
       geometry: stretch[0] ? { type: "LineString", coordinates: stretch[0] } : event.geometry,
     };
     setPeriod(closing, phase.timeAndDuration);
-    const details = phase.locationDetails ?? a.locationDetails;
     // a trip planned for a day must not avoid a road that is only closed at night
-    const item = closure(closing, stretch, details, trust, !hours.length);
-    // the roadwork's point is not the phase's
-    if (!samePlace(a.locationDetails, phase.locationDetails)) delete item.at;
-    out.push(item);
+    out.push(
+      closure(closing, stretch, a.locationDetails, phase.locationDetails, trust, !hours.length),
+    );
   }
   // the works themselves, when there is more to them than the closures
   if (phases.length > out.length || !out.length) out.push({ event, lines: [], rampOnly: false });

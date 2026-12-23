@@ -485,6 +485,9 @@ Rules (`src/sources/digitraffic.ts`):
 - A roadwork has phases with their own time, working hours, restrictions **and stretch**, but only the
   whole roadwork has a line. The phase's stretch is cut out of it by its road address. If it lies
   outside the line, the closure is shown and not applied.
+- Streets have an empty road address (`{}`), so a phase on a street can't be compared with its roadwork
+  and is shown only. A closure without a direction (`UNKNOWN`) isn't applied to two carriageways.
+- A closure without an end time (an accident) counts for trips now, not for trips planned ahead.
 - Night-time working hours mean open by day. Outside daytime hours the road is avoided, not closed: a
   bridge that is being rebuilt isn't there in the evening either.
 - Lines don't tell the driving direction: the two carriageways are drawn the same way. See

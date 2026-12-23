@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Position } from "@openwebmap/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { lineLengthM } from "../src/polyline.ts";
 import {
   createDigitrafficSource,
   type DigitrafficFeature,
@@ -112,6 +111,8 @@ describe("Digitraffic announcements", () => {
     expect(parseDigitraffic(f, NOW)[0]).toMatchObject({
       oneWay: true,
       lines: [line.toReversed()],
+      // trips planned ahead read the direction from here
+      event: { geometry: { coordinates: line.toReversed() } },
     });
     // without a way to tell the line's direction nothing is closed
     location.secondaryPoint = location.primaryPoint;
@@ -141,15 +142,34 @@ describe("Digitraffic roadworks", () => {
       ]);
   });
 
-  it("cuts a phase's stretch out of the roadwork's line", () => {
-    const night = Date.parse("2026-12-22T21:30:00Z");
-    const f = byId(E18_NIGHTS);
-    const lines = f.geometry?.coordinates;
-    if (!Array.isArray(lines)) throw new Error("no lines");
-    const whole = (lines as Position[][]).map((l) => lineLengthM(l));
-    const [first] = closures(E18_NIGHTS, night);
-    expect(first?.lines.length).toBe(whole.length);
-    expect(lineLengthM(first?.lines[0] ?? [])).toBeLessThanOrEqual((whole[0] ?? 0) + 1);
+  it("closes a phase's direction when the phase gives its ends the other way round", () => {
+    const f = byId(PORI);
+    const a = announcement(f);
+    const at = (distance: number) => ({ roadAddress: { road: 9, roadSection: 1, distance } });
+    const stretch = (from: number, to: number) => ({
+      roadAddressLocation: {
+        primaryPoint: at(from),
+        secondaryPoint: at(to),
+        direction: "POS",
+      },
+    });
+    f.geometry = {
+      type: "LineString",
+      coordinates: [
+        [25, 60],
+        [25, 60.01],
+      ],
+    };
+    a.locationDetails = stretch(1000, 2000);
+    for (const [from, to] of [
+      [1200, 1800],
+      [1800, 1200],
+    ] as const) {
+      for (const p of a.roadWorkPhases ?? []) p.locationDetails = stretch(from, to);
+      const line = parseDigitraffic(f, NOW)[0]?.lines[0];
+      expect(line?.[0]?.[1]).toBeCloseTo(60.002, 5);
+      expect(line?.at(-1)?.[1]).toBeCloseTo(60.008, 5);
+    }
   });
 
   it("doesn't place a phase that lies outside the roadwork's line", () => {
@@ -197,6 +217,9 @@ describe("phaseLines", () => {
   it("gives nothing for a stretch elsewhere", () => {
     expect(phaseLines([line], at(1000, 2000), at(2500, 3000))).toEqual([]);
     expect(phaseLines([line], at(1000, 2000), at(1250, 1500, 2))).toEqual([]);
+    // streets have an empty address, whichever street it is
+    const street = { roadAddressLocation: { primaryPoint: { roadAddress: {} } } };
+    expect(phaseLines([line], street, structuredClone(street))).toEqual([]);
   });
 
   it("gives nothing when the lines are pieces of road one after the other", () => {
@@ -241,6 +264,8 @@ describe("closures at a point", () => {
   it("closes an accident's road at its point, or counts it as not placed", async () => {
     const items = parseDigitraffic(byId(ACCIDENT), NOW);
     expect(items[0]).toMatchObject({ at: { road: "12" }, event: { cause: "accident" } });
+    // no end time: trips planned for another day don't avoid it
+    expect(items[0]?.event.routable).toBeUndefined();
     const { ctx } = pollContext("2026-12-23T12:14:00Z");
     const withEdges = (edges: LocatedEdge[]) =>
       ({

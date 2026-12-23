@@ -101,6 +101,16 @@ describe("Vegagerðin", () => {
     advance(3600_000);
     await source.poll(ctx);
     expect(asked()).toBe(2);
+    // nor when the locations fail
+    advance(3600_000);
+    const failing = serve({
+      conditions: files.conditions.replaceAll("segments_911340037", "segments_new"),
+      locations: undefined,
+    });
+    await source.poll(ctx);
+    advance(300_000);
+    await source.poll(ctx);
+    expect(failing.filter((u) => u.includes("PredefinedLocations")).length).toBe(1);
   });
 
   it("fails without any locations instead of clearing the closures", async () => {

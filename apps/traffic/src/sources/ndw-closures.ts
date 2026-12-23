@@ -2,7 +2,7 @@ import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { LineIndex } from "../along.ts";
 import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
-import type { MatchedEdge, MatchOptions, MatchResult } from "../valhalla.ts";
+import type { MatchedEdge, MatchResult } from "../valhalla.ts";
 import {
   child,
   childrenNamed,
@@ -226,7 +226,7 @@ export async function closureEdges(
     ? { speedKph: 0, closed: true, origin: closure.event.id }
     : { speedKph: closure.penaltyKph ?? PENALTY_SPEED_KPH, origin: closure.event.id };
   const keep = (e: MatchedEdge) => !closure.rampOnly || isRamp(e);
-  const { maxSnapM, match: options } = opts;
+  const { maxSnapM } = opts;
   const close = (edges: readonly MatchedEdge[]) => {
     for (const edge of edges) {
       if (!keep(edge)) continue;
@@ -241,7 +241,6 @@ export async function closureEdges(
     const request = (c: Position[]): MatchRequest => ({
       coords: c,
       expectedLengthM,
-      ...(options ? { options } : {}),
     });
     const road = maxSnapM === undefined ? undefined : new LineIndex(line, maxSnapM);
     let forward: MatchResult | undefined;
@@ -277,7 +276,6 @@ export async function closureEdges(
 export interface ClosureMatchOptions {
   oneWay?: boolean;
   maxSnapM?: number;
-  match?: MatchOptions;
 }
 
 /**

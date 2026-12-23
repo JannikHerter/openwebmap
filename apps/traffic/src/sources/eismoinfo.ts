@@ -131,7 +131,8 @@ export function parseEismoinfo(r: EismoinfoRestriction, now: number): Classified
   // one direction only, and the record doesn't say which: shown, not closed
   const both = r.location?.direction === "BOTH_DIRECTIONS";
   if (!closed || !both || line.length < 2) return { event, lines: [], rampOnly: false };
-  event.routable = true;
+  // without an end time every trip planned ahead would avoid it
+  if (event.endsAt) event.routable = true;
   event.blocking = active;
   return {
     event,
