@@ -66,11 +66,14 @@ const SOURCE_NAMES: Record<string, string> = {
   "bison-fute-flow": "Bison Futé (DIR)",
   "bordeaux-flow": "Bordeaux Métropole",
   "rennes-flow": "Rennes Métropole",
+  "strasbourg-flow": "Ville et Eurométropole de Strasbourg",
   digitraffic: "Fintraffic (Digitraffic)",
   "digitraffic-tms": "Fintraffic (Digitraffic)",
   eismoinfo: "Via Lietuva (eismoinfo.lt)",
   "eismoinfo-flow": "Via Lietuva (eismoinfo.lt)",
   vegagerdin: "Vegagerðin",
+  a22: "Autostrada del Brennero (A22)",
+  "barcelona-flow": "Ajuntament de Barcelona",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };

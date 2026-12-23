@@ -15,7 +15,7 @@ import {
 } from "./types.ts";
 
 /**
- * The traffic state of the streets of two French cities, as GeoJSON lines from their open data
+ * The traffic state of the streets of three French cities, as GeoJSON lines from their open data
  * portals (Opendatasoft, no registration). Same idea as Verkehrslage Hamburg, so the matching
  * and the rules for what slows the router are the same (`hamburgSnapshot`).
  *
@@ -25,12 +25,14 @@ import {
  * - **Bordeaux** (`bordeaux-flow`): 687 segments with a state only: the ring road and the main streets.
  * - **Rennes** (`rennes-flow`): 2,859 segments with km/h from floating cars (Autoroutes Trafic),
  *   the number of cars and the state, 3 minutes old.
+ * - **Strasbourg** (`strasbourg-flow`): about 390 segments of the city's traffic control (SIRAC) with
+ *   a state, the vehicles counted and how long the detectors were occupied.
  */
 
 const exportUrl = (portal: string, dataset: string) =>
   `https://${portal}/api/explore/v2.1/catalog/datasets/${dataset}/exports/geojson`;
 
-/** Both are updated within minutes; what is older is a sensor that stopped. */
+/** All are updated within minutes; what is older is a sensor that stopped. */
 const MAX_AGE_MS = 20 * 60_000;
 /**
  * Rennes: one car at full speed shows that a road is free, one slow car may be parking. Half of
@@ -67,6 +69,30 @@ export function rennesReading(p: Properties): Reading | undefined {
   if (state !== "fliessend" && !(Number(p.vehicleprobemeasurement) >= MIN_CARS_FOR_JAM))
     return undefined;
   return state && { state, speedKph, at: p.datetime };
+}
+
+/**
+ * Vehicles an hour below which Strasbourg's detectors don't tell a jam: someone parked on one, or
+ * waits on it for a green light.
+ */
+const MIN_FLOW_FOR_JAM = 100;
+
+/**
+ * One of Strasbourg's features; undefined for
+ * - a detector that sends nothing: its rate is -1, whatever its state says;
+ * - a cycle path: "Cyclistes …" or "Cyc. …", and some without a telling name. They have no speed
+ *   (`vitessebrp`), which every road with a count has;
+ * - a slow-down where hardly anything drives: nothing in the last minutes, or too little over
+ *   the last half hour (`debitlisse`, vehicles an hour). A detector that hangs looks like that.
+ */
+export function strasbourgReading(p: Properties): Reading | undefined {
+  const states: Record<string, HamburgClass> = { 1: "fliessend", 2: "dicht", 3: "zäh" };
+  const state = states[String(p.etat)];
+  const flow = Number(p.debitlisse);
+  if (!state || !(Number(p.taux ?? -1) >= 0)) return undefined;
+  if (/^cy[cl]/i.test(String(p.name)) || !(Number(p.vitessebrp) > 0)) return undefined;
+  if (state !== "fliessend" && !(Number(p.debit) > 0 && flow >= MIN_FLOW_FOR_JAM)) return undefined;
+  return { state, at: p.ts };
 }
 
 const isPosition = (p: unknown): p is Position =>
@@ -205,4 +231,19 @@ export const createRennesFlowSource = () =>
     exportUrl("data.rennesmetropole.fr", "etat-du-trafic-en-temps-reel"),
     rennesReading,
     "predefinedlocationreference",
+  );
+
+export const createStrasbourgFlowSource = () =>
+  cityFlowSource(
+    {
+      id: "strasbourg-flow",
+      name: "Strasbourg – SIRAC, trafic en temps réel",
+      publisher: "Ville et Eurométropole de Strasbourg",
+      license: "Licence Ouverte",
+      attribution: "Ville et Eurométropole de Strasbourg (Licence Ouverte)",
+      homepage: "https://data.strasbourg.eu/explore/dataset/sirac_flux_trafic/",
+    },
+    exportUrl("data.strasbourg.eu", "sirac_flux_trafic"),
+    strasbourgReading,
+    "ident",
   );
