@@ -3,11 +3,13 @@ import { distanceM, type LatLon } from "./geo.ts";
 /** Fields of a MOTIS stop time used to recognise two listings of one train. */
 export interface StopTime {
   mode: string;
+  /** Starts with the first departure: "20261229_05:00_de_…". */
+  tripId?: string;
   headsign?: string;
   routeColor?: string;
   routeShortName?: string;
   tripShortName?: string;
-  tripFrom?: { stopId?: string };
+  tripFrom?: { stopId?: string; lat?: number; lon?: number };
   tripTo?: { stopId?: string; lat?: number; lon?: number };
   place: {
     parentId?: string;
@@ -88,79 +90,45 @@ const SAME_STATION_M = 500;
 /** Last stops this near each other are one station. */
 const SAME_END_M = 1000;
 
-/** Buses, trams …: no train number, so their line, the minute and the last stop have to do. */
-const LOCAL = new Set(["BUS", "COACH", "TRAM", "SUBWAY", "FERRY", "FUNICULAR", "AERIAL_LIFT"]);
-/** Two files' positions of one local stop: 438 of 439 pairs at 16 places were under 80 m apart. */
-const SAME_STOP_M = 150;
-/** The same line's last stops: under 200 m apart in two files, another branch's over 1 km. */
-const SAME_LOCAL_END_M = 500;
-
 interface Listing {
   row: StopTime;
   /** The timetable file it is from: MOTIS puts the feed's id before the stop's. */
   feed: string;
-  /** Class and number of a train, mode and line of a bus or tram. */
-  name: string;
+  train: string;
   leaves: number;
   at: LatLon;
-  /** Only of a bus or tram: its last stop. */
-  end?: LatLon;
-}
-
-function trainName(row: StopTime): string | undefined {
-  // "009561" in DELFI's file, "9561" in SNCF's
-  const number = row.tripShortName?.match(/(?:^|\D)0*([1-9]\d*)$/)?.[1];
-  if (!number) return;
-  if (LONG_DISTANCE.has(row.mode)) return `far ${number}`;
-  // a regional train's number has more digits: "3" is a line's
-  if (REGIONAL.has(row.mode) && number.length > 2) return `regional ${number}`;
-}
-
-function lineName(row: StopTime): string | undefined {
-  // "T3" in one file, "3" in the other
-  const line = row.routeShortName?.replace(/^\D*0*(?=\d)/, "").toLowerCase();
-  if (line && LOCAL.has(row.mode)) return `${row.mode} ${line}`;
-}
-
-function point(p?: { lat?: number; lon?: number }): LatLon | undefined {
-  return p?.lat === undefined || p.lon === undefined ? undefined : { lat: p.lat, lon: p.lon };
 }
 
 function listing(row: StopTime): Listing | undefined {
-  const train = trainName(row);
-  const name = train ?? lineName(row);
-  const feed = row.place.stopId?.match(/^([^_]+)_/)?.[1];
-  const at = point(row.place);
-  const end = point(row.tripTo);
-  if (!name || !feed || !at || !row.place.scheduledDeparture || !(train || end)) return;
-  const leaves = Date.parse(row.place.scheduledDeparture);
-  return { row, feed, name, leaves, at, ...(train ? {} : { end }) };
-}
-
-/** Whether two listings with the same name can be one train or bus. */
-function alike(a: Listing, b: Listing): boolean {
-  if (Math.abs(a.leaves - b.leaves) > SAME_TRAIN_MS) return false;
-  if (!a.end || !b.end) return distanceM(a.at, b.at) <= SAME_STATION_M;
-  return (
-    a.feed !== b.feed &&
-    distanceM(a.at, b.at) <= SAME_STOP_M &&
-    distanceM(a.end, b.end) <= SAME_LOCAL_END_M
-  );
+  // "009561" in DELFI's file, "9561" in SNCF's
+  const number = row.tripShortName?.match(/(?:^|\D)0*([1-9]\d*)$/)?.[1];
+  const far = LONG_DISTANCE.has(row.mode);
+  // a regional train's number has more digits: "3" is a line's
+  if (!number || !(far || (REGIONAL.has(row.mode) && number.length > 2))) return;
+  const p = row.place;
+  const feed = p.stopId?.match(/^([^_]+)_/)?.[1];
+  if (!feed || !p.scheduledDeparture || p.lat === undefined || p.lon === undefined) return;
+  return {
+    row,
+    feed,
+    train: `${far ? "far" : "regional"} ${number}`,
+    leaves: Date.parse(p.scheduledDeparture),
+    at: { lat: p.lat, lon: p.lon },
+  };
 }
 
 /** How far away the train's last stop is. */
 function reach({ row, at }: Listing): number {
-  const end = point(row.tripTo);
-  return end ? distanceM(at, end) : 0;
+  const { lat, lon } = row.tripTo ?? {};
+  return lat === undefined || lon === undefined ? 0 : distanceM(at, { lat, lon });
 }
 
-/** The listing that goes furthest, else the one of the file with most of the board, else with a colour. */
+/** The listing that goes furthest, else the one of the file with most of the board's trains. */
 function furthest(group: Listing[], size: Map<string, number>): Listing {
   return group.reduce((a, b) => {
     const further = reach(b) - reach(a);
     if (Math.abs(further) > SAME_END_M) return further > 0 ? b : a;
-    const more = (size.get(b.feed) ?? 0) - (size.get(a.feed) ?? 0);
-    return more > 0 || (!more && b.row.routeColor && !a.row.routeColor) ? b : a;
+    return (size.get(b.feed) ?? 0) > (size.get(a.feed) ?? 0) ? b : a;
   });
 }
 
@@ -185,52 +153,161 @@ function merged(kept: Listing, goal: Listing, group: Listing[]): StopTime {
   return row;
 }
 
+function replace(
+  instead: Map<StopTime, StopTime | undefined>,
+  group: Listing[],
+  kept: Listing,
+  goal: Listing,
+) {
+  for (const l of group) instead.set(l.row, undefined);
+  instead.set(kept.row, merged(kept, goal, group));
+}
+
 /**
  * A train across a border is in the files of both countries, often only as far as the border in
  * one of them ("ICE 76 to Basel Bad Bf" and "to Hamburg"): MOTIS can't tell that they are one.
  * Two files' trains of one class with the same number that leave the same station at the same
  * time are. Kept is the listing with a delay or cancellation, else the one that goes further,
- * else the one from the file with most of this board's departures (the country's own, with the line
+ * else the one from the file with most of this board's trains (the country's own, with the line
  * names people know there). It gets the others' further destination, alerts and platform.
  * With two live reports all listings stay: nobody knows which one is right.
- *
- * Likewise buses and trams near a border (Annemasse's are in the Swiss file too): the same line
- * to the same last stop, leaving the same stop at the same time.
  */
 function oncePerTrain(rows: StopTime[]): StopTime[] {
-  const groups = new Map<string, Listing[][]>();
+  const trains = new Map<string, Listing[][]>();
   const size = new Map<string, number>();
   for (const row of rows) {
     const l = listing(row);
     if (!l) continue;
     size.set(l.feed, (size.get(l.feed) ?? 0) + 1);
-    const known = groups.get(l.name) ?? [];
-    groups.set(l.name, known);
-    // trams follow each other every few minutes: the nearest in time
-    const wait = (group: Listing[]) => Math.abs((group[0]?.leaves ?? 0) - l.leaves);
-    const same = known
-      .filter((group) => group.every((o) => alike(o, l)))
-      .reduce<Listing[] | undefined>((a, b) => (a && wait(a) <= wait(b) ? a : b), undefined);
+    const known = trains.get(l.train) ?? [];
+    trains.set(l.train, known);
+    const same = known.find((group) =>
+      group.every(
+        (o) =>
+          Math.abs(o.leaves - l.leaves) <= SAME_TRAIN_MS && distanceM(o.at, l.at) <= SAME_STATION_M,
+      ),
+    );
     if (same) same.push(l);
     else known.push([l]);
   }
   const instead = new Map<StopTime, StopTime | undefined>();
-  for (const group of [...groups.values()].flat()) {
+  for (const group of [...trains.values()].flat()) {
     // (a file with the number twice: which of its two trains the other file's is, nobody knows)
     if (group.length < 2 || new Set(group.map((l) => l.feed)).size < group.length) continue;
     const live = group.filter((l) => reported(l.row));
     if (live.length > 1) continue;
     const goal = furthest(group, size);
-    for (const l of group) instead.set(l.row, undefined);
-    const kept = live[0] ?? goal;
-    instead.set(kept.row, merged(kept, goal, group));
+    replace(instead, group, live[0] ?? goal, goal);
   }
   return rows.flatMap((row) => (instead.has(row) ? (instead.get(row) ?? []) : row));
 }
 
-/** A departure board as people expect it: each train and bus once. */
+const LOCAL = new Set(["BUS", "COACH", "TRAM", "SUBWAY", "FERRY", "FUNICULAR", "AERIAL_LIFT"]);
+/** Two files' positions of one local stop: under 80 m apart in 438 of 439 pairs (transit.md). */
+const SAME_STOP_M = 150;
+/** First and last stops: under 200 m apart for one bus, over 1 km for another branch of its line. */
+const SAME_TERMINUS_M = 500;
+
+interface Ride extends Listing {
+  starts: number;
+  from: LatLon;
+  to: LatLon;
+}
+
+function point(p?: { lat?: number; lon?: number }): LatLon | undefined {
+  return p?.lat === undefined || p.lon === undefined ? undefined : { lat: p.lat, lon: p.lon };
+}
+
+function ride(row: StopTime): Ride | undefined {
+  // "T3" in one file, "3" in the other
+  const line = row.routeShortName?.replace(/^\D*0*(?=\d)/, "").toLowerCase();
+  const { scheduledDeparture: leaves, stopId } = row.place;
+  const feed = stopId?.match(/^([^_]+)_/)?.[1];
+  const [, y, m, d, time] = row.tripId?.match(/^(\d{4})(\d\d)(\d\d)_(\d\d:\d\d)_/) ?? [];
+  const at = point(row.place);
+  const from = point(row.tripFrom);
+  const to = point(row.tripTo);
+  if (!LOCAL.has(row.mode) || !line || !leaves || !feed || !time || !at || !from || !to) return;
+  // a loop runs both ways from the same stop at the same time: nothing here tells them apart
+  if (distanceM(from, to) <= SAME_TERMINUS_M) return;
+  const starts = Date.parse(`${y}-${m}-${d}T${time}Z`);
+  return {
+    row,
+    feed,
+    train: `${row.mode} ${line}`,
+    leaves: Date.parse(leaves),
+    at,
+    starts,
+    from,
+    to,
+  };
+}
+
+function sameRide(a: Ride, b: Ride): boolean {
+  return (
+    a.feed !== b.feed &&
+    Math.abs(a.leaves - b.leaves) <= SAME_TRAIN_MS &&
+    Math.abs(a.starts - b.starts) <= SAME_TRAIN_MS &&
+    distanceM(a.at, b.at) <= SAME_STOP_M &&
+    distanceM(a.from, b.from) <= SAME_TERMINUS_M &&
+    distanceM(a.to, b.to) <= SAME_TERMINUS_M
+  );
+}
+
+/**
+ * Buses and trams near a border can be in both countries' files too (Annemasse's are in the
+ * Swiss one). They have no number, so the line, the first and last stop and the time at the
+ * first stop and at this one have to be the same. Kept is the listing with a delay or
+ * cancellation, else the one from the file with most of this board's buses and trams, else one
+ * with the line's colour. With two live reports all stay.
+ */
+function oncePerRide(rows: StopTime[]): StopTime[] {
+  const lines = new Map<string, Ride[]>();
+  const size = new Map<string, number>();
+  for (const row of rows) {
+    const l = ride(row);
+    if (!l) continue;
+    size.set(l.feed, (size.get(l.feed) ?? 0) + 1);
+    const line = lines.get(l.train);
+    if (line) line.push(l);
+    else lines.set(l.train, [l]);
+  }
+  const instead = new Map<StopTime, StopTime | undefined>();
+  for (const line of lines.values()) {
+    const pairs = line.flatMap((a, i) =>
+      line
+        .slice(i + 1)
+        .filter((b) => sameRide(a, b))
+        .map((b) => ({ a, b, apart: Math.abs(a.leaves - b.leaves) })),
+    );
+    // the closest first: trams can follow each other every minute
+    pairs.sort((x, y) => x.apart - y.apart);
+    const groups = new Map<Ride, Ride[]>(line.map((l) => [l, [l]]));
+    for (const { a, b } of pairs) {
+      const x = groups.get(a) ?? [];
+      const y = groups.get(b) ?? [];
+      if (x === y || !x.every((l) => y.every((o) => sameRide(l, o)))) continue;
+      x.push(...y);
+      for (const l of y) groups.set(l, x);
+    }
+    for (const group of new Set(groups.values())) {
+      const live = group.filter((l) => reported(l.row));
+      if (group.length < 2 || live.length > 1) continue;
+      const kept =
+        live[0] ??
+        group.reduce((a, b) => {
+          const more = (size.get(b.feed) ?? 0) - (size.get(a.feed) ?? 0);
+          return more > 0 || (!more && b.row.routeColor && !a.row.routeColor) ? b : a;
+        });
+      replace(instead, group, kept, kept);
+    }
+  }
+  return rows.flatMap((row) => (instead.has(row) ? (instead.get(row) ?? []) : row));
+}
+
+/** A departure board as people expect it: each train, bus and tram once. */
 export function departures(rows: StopTime[]): StopTime[] {
-  return oncePerTrain(oncePerFeed(rows));
+  return oncePerRide(oncePerTrain(oncePerFeed(rows)));
 }
 
 /** A delay, a cancellation or "on time". */
