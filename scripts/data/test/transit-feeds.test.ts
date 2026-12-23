@@ -36,6 +36,8 @@ interface Feed {
   required?: boolean;
   max_age_days?: number;
   drop_agencies?: string[];
+  only_agencies?: string[];
+  rail_class?: string;
   rt?: string[];
   rt_licence?: string;
   rt_licence_at?: string;
@@ -83,13 +85,13 @@ describe("transit-feeds.jsonl", () => {
       "bash",
       [
         "-c",
-        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "drop \${#TRANSIT_DROP_AGENCIES[@]}"`,
+        `source "$1/transit-feeds.sh"; printf '%s\\n' "\${TRANSIT_FEEDS[@]%%|*}" "\${TRANSIT_RT_FEEDS[@]%%|*}" "prepare \${#TRANSIT_PREPARE[@]}"`,
         "_",
         SCRIPTS,
       ],
       { encoding: "utf8", env: { PATH: process.env.PATH } },
     );
-    expect(sh.trim().split("\n")).toEqual("de nl lu ch de nl nl nl".split(" ").concat("drop 0"));
+    expect(sh.trim().split("\n")).toEqual("de nl lu ch de nl nl nl".split(" ").concat("prepare 0"));
     for (const id of ["de", "nl", "lu", "ch"]) {
       expect(feeds.find((f) => f.id === id)?.required, id).toBe(true);
     }
@@ -339,7 +341,20 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     list(
       { id: "a", url: `ckan:${host}#set` },
       { id: "b", url: `index:${host}/{year}/{month}/#b_[0-9]+\\.zip` },
+      { id: "c", url: `saved:${host}/api/datasets/set#7` },
     );
+    const copy = (resource_id: number, day: string) => ({
+      resource_id,
+      payload: { download_datetime: day, permanent_url: `${host}/${resource_id}.${day}.zip` },
+    });
+    files["/api/datasets/set"] = {
+      body: Buffer.from(
+        JSON.stringify({
+          history: [copy(8, "2026-12-22"), copy(7, "2026-12-20"), copy(7, "2026-12-21")],
+        }),
+      ),
+    };
+    files["/7.2026-12-21.zip"] = { body: gtfs(3) };
     const resources = [
       { url: `${host}/new.zip`, format: "GTFS", last_modified: "2026-12-02" },
       { url: `${host}/old.zip`, format: "GTFS", last_modified: "2026-11-02" },
@@ -353,7 +368,7 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       body: Buffer.from('<a href="b_1.zip"><a href="b_3.zip"><a href="b_2.zip"><a href="c_9.zip">'),
     };
     files["/new.zip"] = files["/2026/11/b_3.zip"] = { body: gtfs(3) };
-    expect((await run(["download"])).out).toContain("2 up to date, 0 failed");
+    expect((await run(["download"])).out).toContain("3 up to date, 0 failed");
   });
 });
 

@@ -11,8 +11,9 @@
 #                        gap: seconds between two requests, empty for its default) and MOTIS
 #                        reads them from it every minute. TRANSIT_RT=0 when importing leaves
 #                        realtime out.
-# TRANSIT_DROP_AGENCIES  "id|agency name" to leave out of a feed: another one has them
-TRANSIT_FEEDS=() TRANSIT_RT_FEEDS=() TRANSIT_DROP_AGENCIES=()
+# TRANSIT_PREPARE        "id|option|value": options of transit-prepare-feed.py for a feed
+#                        (operators to leave out, the class of its trains)
+TRANSIT_FEEDS=() TRANSIT_RT_FEEDS=() TRANSIT_PREPARE=()
 transit_feeds() {
   local lines kind rest
   lines="$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/transit-feeds.py" shell)" || return 1
@@ -20,7 +21,7 @@ transit_feeds() {
     case "$kind" in
       feed) TRANSIT_FEEDS+=("$rest") ;;
       rt) TRANSIT_RT_FEEDS+=("$rest") ;;
-      drop) TRANSIT_DROP_AGENCIES+=("$rest") ;;
+      prepare) TRANSIT_PREPARE+=("$rest") ;;
     esac
   done <<<"$lines"
 }

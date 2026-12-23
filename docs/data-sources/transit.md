@@ -60,21 +60,25 @@ is broken at the publisher.
 
 42 searches in and between French cities all found trips. Of 42 in today's countries 38 gave the same
 answer with France. The other 4 got another connection in the list or SNCF's name for the same train,
-and no slower first ones. The 10 across the border found trips too, but Mulhouse–Basel lost a TGV
-(below). Before France is added:
+and no slower first ones. The 10 across the border found trips too, but Mulhouse–Basel lost a TGV.
+What that trial found, and what became of it:
 
-- **Trains' classes.** SNCF, Eurostar and Trenitalia call their long-distance trains plain rail, under
-  line numbers `transit-prepare-feed.py` doesn't know ("661A" for Paris–Stuttgart). They show as
-  regional trains that take bikes. Where MOTIS keeps SNCF's copy of such a train, "Local and regional
-  transport only" lets it through, between two German stations too. SNCF's stop ids name the product
-  (`StopPoint:OCETGV INOUI-…`).
-- **Boarding rules in joined trips.** The Swiss file lets people board a TGV in Mulhouse for Basel on a day
-  (2027-01-16) when SNCF's doesn't. With both files that trip was gone: probably MOTIS joined the two
-  and kept SNCF's.
-- **Arrivals in Basel.** SNCF's regional trains from Mulhouse arrive 5 min earlier than the Swiss file's copies
-  (08:38, 08:43). Find out which is right: changes there depend on it.
-- **Five files didn't load** on the runner: Le Puy's three and Montluçon's timed out there, twice, and
-  answer elsewhere; Moulins' connection was reset once.
+- **Trains' classes.** SNCF, Eurostar, Trenitalia and Renfe call their long-distance trains plain rail,
+  which MOTIS takes for regional. The list's `rail_class` says what they are: high-speed for all of
+  Eurostar's, Trenitalia France's and Renfe's, and `sncf` for SNCF's file, whose stop ids name the
+  product (`StopPoint:OCETGV INOUI-…`). TGV INOUI, Ouigo, Lyria and ICE are high-speed, Intercités and
+  Ouigo's slower trains long-distance, the coaches buses. TER stay regional.
+- **The TGV that was gone.** The Swiss file lets people board the 15:06 in Mulhouse for Basel on
+  2027-01-16, SNCF's doesn't. MOTIS joined the two and kept the copy with more days, SNCF's. Our build
+  keeps the copy that allows more (`nigiri-merge.patch`,
+  [README](../../scripts/data/transit-motis/README.md#the-same-train-in-two-feeds)).
+- **Basel 5 min early** was not the timetable: SNCF's trains arrive at the same minute as in the
+  Swiss file (111 of 112 compared). But SNCF has one point for the whole station, 370 m from the
+  platforms the Swiss file gives these trains, so the walk at the end differs. Where MOTIS keeps
+  SNCF's copy, the walk to or from the train in Basel is that much too short.
+- **Files that time out on GitHub's runners**: Le Puy's three and Montluçon's answer elsewhere within a second.
+  They come from the access point's own copies now (`saved:`, below). Moulins' connection was
+  reset only once.
 
 **Realtime has its own licence** (`rt_licence`, `rt_licence_at`): DELFI's timetable is CC BY 4.0, its
 service alerts are CC BY-SA 4.0. Addresses without one aren't used. On 2026-12-23 it was read for all
@@ -92,6 +96,8 @@ publishers the apps name under every result (a test compares them). A new licenc
 **Addresses that change.** `{timetable_year}` in an address is the European timetable year that
 runs today. `data.public.lu:DATASET` and `ckan:https://PORTAL#DATASET` take a dataset's newest
 zip, `index:https://…/{year}/{month}/#REGEX` the last matching name in a web directory.
+`saved:https://transport.data.gouv.fr/api/datasets/DATASET#RESOURCE` takes the last copy France's
+access point saved of a file. It looks for a new one four times a day.
 
 **Download** (`download-transit.sh`): 8 files at once, 2 per server (`transit-hosts.json` for a
 server that allows less or more), at most 60 min in all. It asks with ETag and
