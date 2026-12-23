@@ -1,6 +1,10 @@
 # The serving load test (run.sh): the stack as on the serve host, but no service polls a public
 # feed. run.sh also blocks the containers' way out, for whatever this list misses.
 services:
+  valhalla:
+    environment:
+      # a file only the build needs, not in the artifacts: it would be downloaded, and the graph changed
+      use_default_speeds_config: "False"
   places:
     environment:
       PLACES_CHARGING: "0"

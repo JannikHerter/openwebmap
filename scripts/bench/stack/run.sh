@@ -87,6 +87,17 @@ anon_mb() { # service…: what their processes hold together
   echo "$sum"
 }
 
+answers() { # service url started: waits for it and says how long it took
+  if scripts/dev/wait-http.sh "$2" --timeout "${START_TIMEOUT:-300}" --interval 1 >/dev/null 2>&1; then
+    echo "    $1 answers after $((SECONDS - $3)) s"
+  else
+    # (a result too: the others are measured without it)
+    echo "::error::$1 doesn't answer after ${START_TIMEOUT:-300} s
+$(compose ps -a "$1")
+$(compose logs --tail 30 "$1")"
+  fi
+}
+
 # The stack with nothing in the page cache, as after a reboot
 start() {
   compose down --timeout 20 >/dev/null 2>&1 || true
@@ -95,21 +106,12 @@ start() {
   echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null
   local t0=$SECONDS
   compose up -d --no-build --quiet-pull --no-deps "${services[@]}" 2>&1 | tail -3
-  # (motis reads its whole timetable first)
-  local s url
+  local s
   for s in valhalla=8002/status transit=8096/health traffic=8090/health places=8091/health \
     gateway=8080/ geocoder=2322/status motis=8095/api/v1/health; do
-    [[ " ${services[*]} " == *" ${s%%=*} "* ]] || continue
-    url="http://127.0.0.1:${s#*=}"
-    if scripts/dev/wait-http.sh "$url" --timeout "${START_TIMEOUT:-300}" --interval 1 >/dev/null 2>&1; then
-      echo "    ${s%%=*} answers after $((SECONDS - t0)) s"
-    else
-      # (a result too: the others are measured without it)
-      echo "::error::${s%%=*} doesn't answer after ${START_TIMEOUT:-300} s"
-      compose ps -a
-      compose logs --tail 30 "${s%%=*}"
-    fi
+    [[ " ${services[*]} " == *" ${s%%=*} "* ]] && answers "${s%%=*}" "http://127.0.0.1:${s#*=}" "$t0" &
   done
+  wait
   # What the Node services hold in production with their feeds polled (measured 2026-12-23:
   # traffic 583, places 485, transit 239 MB), and don't here: held by a process that does nothing
   local idle missing
