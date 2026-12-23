@@ -10,6 +10,7 @@ use tantivy::directory::error::{DeleteError, LockError, OpenReadError, OpenWrite
 use tantivy::directory::{
     Directory, DirectoryLock, FileHandle, Lock, MmapDirectory, WatchCallback, WatchHandle, WritePtr,
 };
+use tantivy::fastfield::Column;
 use tantivy::query::{EnableScoring, Query};
 use tantivy::{DocSet, Index, IndexReader, ReloadPolicy, Searcher, TERMINATED};
 
@@ -32,6 +33,10 @@ thread_local! {
 pub struct Engine {
     pub fields: Fields,
     reader: IndexReader,
+    /// The ids of each segment's documents. Kept open: opening the column decodes a header per 512
+    /// documents of the index, which was most of the work of a search on a large one (it reads
+    /// candidates with 8 to 25 queries).
+    ids: Vec<Column<u64>>,
     docs: Mmap,
     info: Mmap,
     /// info.bin's dictionary (None: compressed without one, e.g. a tiny index)
@@ -157,9 +162,17 @@ impl Engine {
         if indexed != meta.docs {
             return Err(bad(format!("the text index has {indexed} documents, docs.bin {}", meta.docs)));
         }
+        let ids = reader
+            .searcher()
+            .segment_readers()
+            .iter()
+            .map(|s| s.fast_fields().u64("id"))
+            .collect::<tantivy::Result<_>>()
+            .map_err(io::Error::other)?;
         Ok(Engine {
             fields,
             reader,
+            ids,
             hn,
             hn_blocks,
             hn_streets,
@@ -424,9 +437,8 @@ impl Engine {
             return out;
         };
         let segs = searcher.segment_readers();
-        for seg in segs {
+        for (seg, ids) in segs.iter().zip(&self.ids) {
             let Ok(mut scorer) = weight.scorer(seg, 1.0) else { continue };
-            let Ok(ids) = seg.fast_fields().u64("id") else { continue };
             let mut n = 0;
             let mut doc = scorer.doc();
             while doc != TERMINATED && n < k {
