@@ -667,17 +667,13 @@ fn addresses_written_other_ways() {
     };
     let dump = [
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
-        r#"{"type":"CountryInfo","content":[{"country_code":"gr","name":{"name":"Ελλάς","name:en":"Greece","name:tr":"Yunanistan"}},{"country_code":"dk","name":{"name":"Danmark"}},{"country_code":"de","name":{"name":"Deutschland","name:es":"Alemania"}},{"country_code":"es","name":{"name":"España"}},{"country_code":"sk","name":{"name":"Slovensko"}}]}"#.to_string(),
+        r#"{"type":"CountryInfo","content":[{"country_code":"gr","name":{"name":"Ελλάς","name:en":"Greece","name:tr":"Yunanistan"}},{"country_code":"dk","name":{"name":"Danmark"}},{"country_code":"de","name":{"name":"Deutschland","name:es":"Alemania"}},{"country_code":"es","name":{"name":"España"}}]}"#.to_string(),
         place("gr", 1, r#""osm_key":"place","osm_value":"city","categories":["osm.place.city"],"address_type":"city","importance":0.7,"name":{"name":"Αθήνα","name:en":"Athens","name:tr":"Atina"}"#),
         street("gr", 10, "Ερμού", "Αθήνα", "105 63"),
         street("dk", 20, "Vesterbrogade", "København", "1620"),
         street("es", 30, "Avenida de América", "Madrid", "28028"),
         street("es", 40, "Avenida de Alemania", "Sevilla", "41012"),
         street("de", 50, "Avenida de Mafra", "Leimen", "69181"),
-        street("sk", 60, "Kutina", "Hruštín", "029 52").replace(r#""12""#, r#""10/21""#),
-        street("sk", 70, "Kutina", "Hruštín", "029 52").replace(r#""12""#, r#""21/9""#),
-        street("sk", 80, "Dlhá", "Hruštín", "029 52").replace(r#""12""#, r#""5""#),
-        street("sk", 90, "Dlhá", "Hruštín", "029 52").replace(r#""12""#, r#""35-37""#),
     ]
     .join("\n")
         + "\n";
@@ -697,10 +693,6 @@ fn addresses_written_other_ways() {
         let p = first(&e, &format!("q={q}"), false);
         assert_eq!((p["street"].as_str(), p["housenumber"].as_str()), (Some(street), Some("12")), "{q}");
     }
-    // the whole number before its first half with a flat
-    assert_eq!(first(&e, "q=ul.+Kutina+21/9,+Hruštín", false)["housenumber"], "21/9");
-    // (and not the flat's number: number 35, flat 5)
-    assert_eq!(first(&e, "q=ul.+Dlhá+35/5,+Hruštín", false)["housenumber"], "35-37");
     // a street called after a country, not one there
     assert_eq!(first(&e, "q=Avda.+de+Alemania", false)["name"], "Avenida de Alemania");
     let town = first(&e, "q=Atina,+Yunanistan&lang=tr", false);

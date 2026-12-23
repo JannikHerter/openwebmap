@@ -117,15 +117,8 @@ internal val NUMBER_SUFFIXES = setOf("bis", "ter", "quater")
 /** Other ways to write some words, each with its alternatives. */
 internal typealias SameWords = Map<String, List<String>>
 
-/**
- * A query rewritten for a second search; [country]: only in this one, which the query named
- * ("Lizbon, Portekiz"); [whole]: "35/5" is one house's number, not number 35 (or 5) with a flat.
- */
-data class Rewrite(val query: QueryWords, val same: Map<String, List<String>>, val country: String? = null, val whole: Boolean = false)
-
-/** Whether word [i] is the second half of a number written with a slash ("35/5"). */
-internal fun isSlashPair(q: QueryWords, i: Int) =
-    i > 0 && i < q.words.size && q.seps[i] == '/' && isHnWord(q.words[i - 1]) && isHnWord(q.words[i])
+/** A query rewritten for a second search; [country]: only in this one, which the query named ("Lizbon, Portekiz"). */
+data class Rewrite(val query: QueryWords, val same: Map<String, List<String>>, val country: String? = null)
 
 /**
  * The rules of a region's countries together. [countryWords]: the countries' names that their
@@ -212,38 +205,31 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
     }
 
     private fun rewritesIn(typed: QueryWords, q: QueryWords, country: String?, out: ArrayList<Rewrite>) {
-        fun add(w: QueryWords, whole: Boolean) {
+        val plain = withoutExtras(q)
+        fun add(w: QueryWords) {
             val others = LinkedHashMap<String, List<String>>()
             for (x in w.words) same[x]?.let { others.putIfAbsent(x, it) }
             val new = w.words != typed.words || others.isNotEmpty()
-            if (new && out.none { it.query.words == w.words && it.country == country && it.whole == whole }) out += Rewrite(w, others, country, whole)
+            if (new && out.none { it.query.words == w.words && it.country == country }) out += Rewrite(w, others, country)
         }
-        // "ul. Kutina 21/9": a house of that number before number 21, flat 9
-        val slash = q.words.indices.any { isSlashPair(q, it) }
-        for (whole in if (slash) listOf(true, false) else listOf(false)) {
-            val plain = withoutExtras(q, whole)
-            add(plain, whole)
-            val short = plain.filter { plain.words[it] !in omit }
-            if (short.words.any { it.codePointCount(0, it.length) > 1 && isLetters(it) }) add(short, whole)
-            val words = ArrayList<String>()
-            val seps = ArrayList<Char>()
-            for ((i, w) in plain.words.withIndex()) {
-                if (i > 0 && isLetters(plain.words[i - 1]) && plain.seps[i] == ' ' && w in glued) {
-                    words[words.size - 1] += w
-                } else {
-                    words += w
-                    seps += plain.seps[i]
-                }
+        add(plain)
+        val short = plain.filter { plain.words[it] !in omit }
+        if (short.words.any { it.codePointCount(0, it.length) > 1 && isLetters(it) }) add(short)
+        val words = ArrayList<String>()
+        val seps = ArrayList<Char>()
+        for ((i, w) in plain.words.withIndex()) {
+            if (i > 0 && isLetters(plain.words[i - 1]) && plain.seps[i] == ' ' && w in glued) {
+                words[words.size - 1] += w
+            } else {
+                words += w
+                seps += plain.seps[i]
             }
-            add(QueryWords(words, seps), whole)
         }
+        add(QueryWords(words, seps))
     }
 
-    /**
-     * Without what an address says besides street, house number, postcode and town; with
-     * [whole], "12/3" stays the house's number.
-     */
-    private fun withoutExtras(q: QueryWords, whole: Boolean): QueryWords {
+    /** Without what an address says besides street, house number, postcode and town. */
+    private fun withoutExtras(q: QueryWords): QueryWords {
         // abbreviations split at a dot, dash or slash in one: "P.za", "b-dul", "s/n"
         val words = ArrayList<String>()
         val seps = ArrayList<Char>()
@@ -277,8 +263,6 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
                 i++
             } else if (x in NUMBER_WORDS && i > 0 && (numberNext || (next != null && isBlock(next)))) {
                 keep[i] = false
-            } else if (whole && isSlashPair(w, i + 1)) {
-                // (what is behind the number's second half)
             } else if (isHnWord(x) && i > 0 && !flat) {
                 // the floor and door behind it: "12, 2. tv", "1, 3º B", "5 m. 3"
                 val end = (i + 1 until words.size).firstOrNull { j ->

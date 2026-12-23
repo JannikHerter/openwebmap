@@ -270,10 +270,6 @@ internal fun hnOneOfTwo(hn: String, want: String): Int? {
     }
 }
 
-/** The readings of a rewrite whose "35/5" is one house's number: none of 35 or 5 alone. */
-internal fun wholeReadings(q: QueryWords, rules: AddressRules): List<Triple<Int, String, List<String>>> =
-    hnReadings(q, rules).filter { (i, hn, _) -> !isSlashPair(q, i) && (!isSlashPair(q, i + 1) || '/' in hn || '-' in hn) }
-
 /**
  * Ways to read a query with house numbers: (index of the number word, the number, the other
  * words). [rules]: the postcodes and house numbers of the region's countries. (search.rs `hn_readings`)
@@ -687,7 +683,7 @@ class OfflineSearch(val index: RegionIndex) {
                 val rraw = r.query.words.joinToString(" ") + if (lastPartial) "" else " "
                 // "5 m. 3," without the flat: the number isn't being typed any more
                 val partial = lastPartial && r.query.words.lastOrNull() == words.last()
-                val rctx = Ctx(r.query, partial, if (partial) 1 else 0, emptyList(), Sets(r.same), r.same, r.country, r.whole)
+                val rctx = Ctx(r.query, partial, if (partial) 1 else 0, emptyList(), Sets(r.same), r.same, r.country)
                 val (rfound, rreadings) = gather(p, rctx, false, includes, hasBias, cells)
                 val rq = RerankQuery((if (q.multiTerm) "," else "") + rraw)
                 val scored = score(p, rctx, rq, rfound, rreadings, bias, false, false)
@@ -766,7 +762,7 @@ class OfflineSearch(val index: RegionIndex) {
             addFound(found, pool(ids, false), 5, 3, false)
         }
         // streets for "street number" readings (hidden streets too)
-        val readings = if (ctx.whole) wholeReadings(ctx.query, index.rules) else hnReadings(ctx.query, index.rules)
+        val readings = hnReadings(ctx.query, index.rules)
         val asked = HashSet<Pair<Int, List<String>>>()
         for ((i, _, rest) in readings) {
             // ("18/2" and "18-2" are numbers of the same streets)
@@ -875,8 +871,6 @@ class OfflineSearch(val index: RegionIndex) {
         val same: SameWords = emptyMap(),
         /** only places in this country, which the query named */
         val country: String? = null,
-        /** `Rewrite.whole` */
-        val whole: Boolean = false,
     ) {
         val words: List<String> get() = query.words
 

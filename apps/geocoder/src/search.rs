@@ -13,7 +13,7 @@ use tantivy::Term;
 use tantivy::query::{BooleanQuery, FuzzyTermQuery, Occur, Query, TermQuery};
 use tantivy::schema::{Field, IndexRecordOption};
 
-use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_slash_pair};
+use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word};
 use crate::dump::Names;
 use crate::engine::Engine;
 use crate::rerank::{self, View};
@@ -376,13 +376,6 @@ fn hn_one_of_two(hn: &str, want: &str) -> Option<u8> {
     if second == want { Some(0) } else { (first == want).then_some(1) }
 }
 
-/// The readings of a rewrite whose "35/5" is one house's number: none of 35 or 5 alone.
-fn whole_readings(q: &Words, rules: &Rules) -> Vec<(usize, String, Vec<String>)> {
-    let mut r = hn_readings(q, rules);
-    r.retain(|(i, hn, _)| !is_slash_pair(q, *i) && (!is_slash_pair(q, i + 1) || hn.contains(['/', '-'])));
-    r
-}
-
 /// Ways to read a query with house numbers: (index of the house number word, its
 /// normalized form, the other words). `rules`: the postcodes and house numbers of the index's
 /// countries.
@@ -501,8 +494,6 @@ struct Ctx<'a> {
     seps: Vec<char>,
     /// other ways to write some of the words ("bd": "boulevard"), in a query's second search
     same: Vec<(String, Vec<String>)>,
-    /// `Rewrite.whole`
-    whole: bool,
     last_partial: bool,
     /// words at the end still being typed: the last one, or both halves of a last word
     /// written apart; they count as prefixes in the final text score
@@ -756,7 +747,7 @@ fn gather(
         add(&mut found, e.first_k(searcher, q.as_ref(), 5), 3, false);
     }
     // streets for "street number" readings
-    let readings = if ctx.whole { whole_readings(&query, &e.rules) } else { hn_readings(&query, &e.rules) };
+    let readings = hn_readings(&query, &e.rules);
     let mut asked: HashSet<(usize, &Vec<String>)> = HashSet::new();
     for (i, _, rest) in &readings {
         // ("18/2" and "18-2" are numbers of the same streets)
@@ -849,7 +840,6 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
         words: words.clone(),
         seps: typed.seps.clone(),
         same: Vec::new(),
-        whole: false,
         last_partial,
         typing: usize::from(last_partial),
         phrases: Vec::new(),
@@ -886,7 +876,6 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
             seps: vec![' '; split.len()],
             words: split,
             same: Vec::new(),
-            whole: false,
             last_partial: ctx.last_partial,
             // the stem of a word being typed isn't complete either ("rastatter" of
             // "rastatterstraße"): as typed, the same name would score the same
@@ -928,7 +917,7 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
     if missing(&hits, strong) {
         let mut others = e.rules.rewrites(&typed);
         if let Some(l) = translit::latin(raw, "") {
-            others.insert(0, Rewrite { words: Words::new(&l), same: Vec::new(), country: None, whole: false });
+            others.insert(0, Rewrite { words: Words::new(&l), same: Vec::new(), country: None });
         }
         for r in others {
             if !missing(&hits, strong) || past_deadline() {
@@ -943,7 +932,6 @@ pub fn search(e: &Engine, p: &SearchParams) -> Vec<Hit> {
                 words: r.words.words,
                 seps: r.words.seps,
                 same: r.same,
-                whole: r.whole,
                 last_partial,
                 typing: usize::from(last_partial),
                 phrases: Vec::new(),
@@ -2731,7 +2719,7 @@ mod address_vectors {
             "cz sk pl hu ro bg gr",
             &[
                 "Vinohradská 1234/12, 110 00 Praha 1", "ulice Vinohradská 12, 11000 Praha", "Hlavná č. 12, 811 01 Bratislava",
-                "Lhota č.ev. 681", "Masarykova 5 602 00 Brno", "ul. Długa 5 m. 3, 31-000 Kraków", "ul. Kutina 21/9, Hruštín", "ul. Polna 35/1 m. 2", "Fő u. 84/B, 1011 Budapest", "Str. Lungă nr. 12, ap. 5, Brașov",
+                "Lhota č.ev. 681", "Masarykova 5 602 00 Brno", "ul. Długa 5 m. 3, 31-000 Kraków", "Fő u. 84/B, 1011 Budapest", "Str. Lungă nr. 12, ap. 5, Brașov",
                 "Младост бл. 62, София", "ул. Витоша 10, 1000 София", "Ερμού 10, 104 31 Αθήνα", "b-dul Unirii 3",
             ],
         ),
@@ -2763,9 +2751,8 @@ mod address_vectors {
                 let w = Words::new(q);
                 let mut words = |r: crate::countries::Rewrite| {
                     let same: std::collections::BTreeMap<_, _> = r.same.into_iter().collect();
-                    let whole = r.whole.then(|| whole_readings(&r.words, &rules));
                     serde_json::json!({
-                        "whole": whole, "words": r.words.words, "seps": r.words.seps.iter().collect::<String>(), "same": same,
+                        "words": r.words.words, "seps": r.words.seps.iter().collect::<String>(), "same": same,
                         "country": r.country,
                     })
                 };
