@@ -436,7 +436,6 @@ export function buildFollowUps(
   return out;
 }
 
-/** The traffic service's map matching of a feed's road stretch (apps/traffic/src/valhalla.ts). */
 /** 10–40 vertices somewhere along the shape */
 export function stretch(shape: LngLat[], rand: () => number): LngLat[] {
   const n = Math.min(shape.length - 1, 10 + Math.floor(rand() * 30));
@@ -444,6 +443,7 @@ export function stretch(shape: LngLat[], rand: () => number): LngLat[] {
   return shape.slice(start, start + n);
 }
 
+/** The traffic service's map matching of a feed's road stretch (apps/traffic/src/valhalla.ts). */
 export function trafficMatch(shape: LngLat[]): BenchRequest {
   return {
     kind: "traffic-match",

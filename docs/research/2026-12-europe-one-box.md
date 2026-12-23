@@ -75,11 +75,11 @@ boards and refused 862 searches; in run B the runner's 4 cores were full with to
 busy), so its 10× says nothing about Europe.
 
 The two failures in B are one trip in Antwerp, with and without a jam, and not the data's or the images' fault: its start can only be
-left at certain hours, the requests say "now", and this was the first phase after 18:00. The same requests sent to
+left at certain hours, the requests say "now", and this was the first phase after 18:00 that sent it. The same requests sent to
 main's Valhalla and to the combined branch's (#730, #744) on one machine
 ([51395778935](https://github.com/JannikHerter/openwebmap/actions/runs/51395778935)) gave the same answer
 1,497 of 1,497 times, these refusals included, and took equally long (112 s in all, one at a time). Another car route
-"round a jam" never exists; it is the one failure in most other columns of the runs.
+"round a jam" never exists; it is the one HTTP 400 in the cold and warm phases of A and B, and the two at 10×.
 
 CPU seconds for the same requests in run B, today → Europe:
 
