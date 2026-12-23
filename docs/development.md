@@ -886,15 +886,17 @@ for each run. Most checked requests and texts, and nearly all of the failures in
 slow answers of real services or a changed button name. Those tests are app tests now, and the
 suite has 52. A branch that adds to a spec that is gone: port the test to an app test when you merge main.
 
-The e2e tests run in both layouts, desktop and phone, except those tagged `@desktop`
+The e2e tests run in both layouts, desktop and phone, except those tagged `@desktop` or `@phone`
 (`test("…", { tag: "@desktop" }, async …)`). Leave a test untagged only when it is about where
-something is in both layouts; one about the phone alone starts with `test.skip(!isMobile, …)`.
+something is in both layouts. Tag one about the phone alone, don't `test.skip(!isMobile, …)` it:
+that starts a browser for the desktop layout only to skip there.
 
 The e2e tests import `test` and `expect` from `apps/web/e2e/fixtures.ts`, not from
 `@playwright/test`. After each `page.goto()`/`reload()` it waits until the dev build has
 loaded all of its lazily loaded code, so an assertion's 5 s only wait for the app, however
-busy the machine is. Wait for a condition, never for time: `mapIdle(page)` before reading or
-clicking the map, `waitForResponse`, a count of events. A failure the environment caused is
+busy the machine is. In the test bundle (the default on Linux), where a view is a file or two, it
+waits for MapLibre, and once per test process for all views, so that one that can't be loaded
+fails. Wait for a condition, never for time: `mapIdle(page)` before reading or clicking the map, `waitForResponse`, a count of events. A failure the environment caused is
 tagged `environment` in the report: Chrome aborted requests with `ERR_NETWORK_CHANGED` (only
 outside a network of its own, below), or a service's rate limit answered 429.
 
@@ -930,9 +932,42 @@ and their collisions, clicks, events and thrown errors are real.
 - **Screenshots and traces** of the other tests show an empty map. `OWM_E2E_DRAW=1` draws it in
   every test, for a look at a failure here.
 - The 360° street photos (WebGL 1) are always drawn.
+- **The map has one worker** in a test without `@draws` or `@workers`: the page sees a machine with
+  two cores (`oneMapWorker`), where the app itself takes one instead of up to four. Each worker
+  compiles MapLibre and the style again, a fifth of a test's CPU work. What a worker does is the
+  same code. A bug that needs several (one of them doesn't get a message) only shows in the
+  tests with those tags: tag a test about what is spread over the workers `@workers`.
 - Main draws no more than a pull request: with the map's canvas hidden or its layers transparent,
   the other tests passed with drawing too (2026-12-22). They would only notice a shader that
   doesn't compile, which `drawing.e2e.ts` does for each kind of layer.
+
+### What makes an e2e test expensive
+
+Loading the app once more: most of a test's CPU work is V8 compiling and MapLibre's worker
+preparing tiles. Beyond that, two mistakes that no failure shows:
+
+- **`page.evaluate(() => map.stop())` returns the map**, as most of MapLibre's methods do, and
+  Playwright serializes all of it. Two such lines cost a third of `layers.e2e.ts`. Use braces
+  (`() => { map.stop(); }`) or `jumpTo` from the fixtures.
+- **`page.route(url => …, …)` with a function** sends every request of the page through the test
+  process, each script and map tile. A string or an expression is matched before that.
+
+What this section and the one above saved, in billions (G) of user instructions of the whole
+process tree (2026-12-23, `OWM_E2E_WORKERS=1`, openwebmap.org as the gateway). They depend far
+less on the machine's load and heat than seconds do, but a page on a quiet machine draws more
+frames: compare two versions in turns.
+
+| Job | Before | After | |
+| --- | --- | --- | --- |
+| `smoke` | 240 G | 144 G | 1.7 × |
+| `routing -g "a route from a shared place"` | 72 G | 53 G | 1.4 × |
+| `features -g "short landscape screens"` | 64 G | 44 G | 1.4 × |
+| `layers` | 362 G | 178 G | 2.0 × |
+| `transit` | 73 G | 42 G | 1.8 × |
+
+Medians of five runs each. Left out: V8 without its optimizing compiler (0 to 6 % less) and
+Node's compile cache (1 G). Not tried: keeping the page from one test to the next, since tests
+could then affect each other.
 
 ### E2e and Docker
 
