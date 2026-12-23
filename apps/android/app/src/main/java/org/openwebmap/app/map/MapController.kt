@@ -1481,6 +1481,7 @@ class MapController(
             }
             stopRiding()
         }
+        drawTraveled(driven.second)
         drawMe()
     }
 
