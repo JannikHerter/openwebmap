@@ -60,6 +60,9 @@ const SOURCE_NAMES: Record<string, string> = {
   "hamburg-flow": "Freie und Hansestadt Hamburg (BVM)",
   miv: "Agentschap Wegen en Verkeer (Meten-in-Vlaanderen)",
   "cita-flow": "CITA Luxembourg",
+  dgt: "Dirección General de Tráfico (DGT)",
+  "bison-fute": "Bison Futé (DIR)",
+  "bison-fute-flow": "Bison Futé (DIR)",
 } satisfies Record<SourceId, string>;
 
 const below = { "owm:below-labels": true };

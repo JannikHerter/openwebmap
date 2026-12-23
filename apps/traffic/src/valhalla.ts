@@ -23,6 +23,21 @@ export interface MatchResult {
   lengthM: number;
 }
 
+/** A matched edge with what placing a stretch checks (`stretch.ts`). */
+export interface TracedEdge extends MatchedEdge {
+  /** Road names and numbers. */
+  names: string[];
+  /** The part of the edge the trace covers, 0 = its start, 1 = its end (`lengthM` is its length). */
+  fromAlong: number;
+  toAlong: number;
+  /** One road for both directions, not a carriageway or a one-way street. */
+  twoWay: boolean;
+}
+
+export interface TraceResult extends Omit<MatchResult, "edges"> {
+  edges: TracedEdge[];
+}
+
 export interface MatchOptions {
   /** Max distance (m) between an input point and the road. */
   searchRadiusM?: number;
@@ -41,6 +56,10 @@ interface TraceAttributesEdge {
   use?: string;
   begin_shape_index?: number;
   end_shape_index?: number;
+  names?: string[];
+  source_percent_along?: number;
+  target_percent_along?: number;
+  traversability?: string;
 }
 
 interface TraceAttributesResponse {
@@ -78,6 +97,26 @@ interface LocateEdge {
   edge_info?: { way_id?: number; names?: string[] };
 }
 
+const EDGE_ATTRIBUTES = [
+  "edge.id",
+  "edge.way_id",
+  "edge.length",
+  "edge.speed",
+  "edge.speed_limit",
+  "edge.road_class",
+  "edge.use",
+  "edge.begin_shape_index",
+  "edge.end_shape_index",
+  "shape",
+];
+const TRACED_ATTRIBUTES = [
+  ...EDGE_ATTRIBUTES,
+  "edge.names",
+  "edge.source_percent_along",
+  "edge.target_percent_along",
+  "edge.traversability",
+];
+
 export class ValhallaClient {
   readonly baseUrl: string;
   private readonly userAgent: string;
@@ -98,6 +137,25 @@ export class ValhallaClient {
    * the directed edges it runs over. Returns undefined if no match was found.
    */
   async match(coords: Position[], options: MatchOptions = {}): Promise<MatchResult | undefined> {
+    return this.traceAttributes(coords, options, EDGE_ATTRIBUTES, () => ({}));
+  }
+
+  /** Like `match`, with what `placeStretch` checks: names, the covered part, two-way or not. */
+  async trace(coords: Position[], options: MatchOptions = {}): Promise<TraceResult | undefined> {
+    return this.traceAttributes(coords, options, TRACED_ATTRIBUTES, (e) => ({
+      names: e.names ?? [],
+      fromAlong: e.source_percent_along ?? 0,
+      toAlong: e.target_percent_along ?? 1,
+      twoWay: e.traversability === "both",
+    }));
+  }
+
+  private async traceAttributes<T extends object>(
+    coords: Position[],
+    options: MatchOptions,
+    attributes: readonly string[],
+    more: (edge: TraceAttributesEdge) => T,
+  ): Promise<(Omit<MatchResult, "edges"> & { edges: Array<MatchedEdge & T> }) | undefined> {
     const body = {
       shape: coords.map(([lon, lat]) => ({ lat, lon })),
       costing: options.costing ?? "auto",
@@ -107,21 +165,7 @@ export class ValhallaClient {
         breakage_distance: options.breakageDistanceM ?? 6000,
         interpolation_distance: 10,
       },
-      filters: {
-        attributes: [
-          "edge.id",
-          "edge.way_id",
-          "edge.length",
-          "edge.speed",
-          "edge.speed_limit",
-          "edge.road_class",
-          "edge.use",
-          "edge.begin_shape_index",
-          "edge.end_shape_index",
-          "shape",
-        ],
-        action: "include",
-      },
+      filters: { attributes, action: "include" },
     };
 
     const res = await fetch(`${this.baseUrl}/trace_attributes`, {
@@ -138,7 +182,7 @@ export class ValhallaClient {
     }
     if (!json.edges?.length || !json.shape) return undefined;
 
-    const edges: MatchedEdge[] = [];
+    const edges: Array<MatchedEdge & T> = [];
     let lengthM = 0;
     for (const e of json.edges) {
       if (typeof e.id !== "number") continue;
@@ -155,6 +199,7 @@ export class ValhallaClient {
         ...(e.use ? { use: e.use } : {}),
         beginShapeIndex: e.begin_shape_index ?? 0,
         endShapeIndex: e.end_shape_index ?? 0,
+        ...more(e),
       });
     }
     return { edges, shape: decodePolyline(json.shape, 6), lengthM };

@@ -31,7 +31,10 @@ export type SourceId =
   | "hamburg"
   | "hamburg-flow"
   | "miv"
-  | "cita-flow";
+  | "cita-flow"
+  | "dgt"
+  | "bison-fute"
+  | "bison-fute-flow";
 
 export type TrafficEventKind =
   | "closure"

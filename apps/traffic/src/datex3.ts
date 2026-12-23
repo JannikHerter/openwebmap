@@ -1,5 +1,6 @@
 import type { Position } from "@openwebmap/shared";
 import { lambert72ToWgs84 } from "./lambert72.ts";
+import { linkName, parseTpegStretch, type TpegStretch } from "./tpeg.ts";
 import {
   child,
   childrenNamed,
@@ -13,8 +14,9 @@ import {
 
 /**
  * Generic reader for DATEX II v3 `SituationPublication` records with coordinate geometry
- * (GML LineStrings and/or point coordinates). Used by the Luxembourg (CITA) and Flanders
- * (Verkeerscentrum) sources; NDW closures has its own, older parser.
+ * (GML LineStrings, TPEG stretches given by their two ends, and/or point coordinates). Used by
+ * the Luxembourg (CITA), Flanders (Verkeerscentrum) and Spanish (DGT) sources, and for France
+ * (Bison Futé), whose v2 records use the same names; NDW closures has its own, older parser.
  *
  * It only extracts fields — deciding what closes a road is up to each source, because
  * publishers fill the same fields with very different meanings (see the sources).
@@ -46,12 +48,27 @@ export interface Datex3Record {
   queueLengthM?: number;
   /** Linear locations in WGS84 [lon, lat], each at least two points. */
   lines: Position[][];
+  /** A stretch given by its two ends only (`tpegLinearLocation`): no line, not in `lines`. */
+  stretch?: TpegStretch;
   /** First point location, if any (WGS84). */
   point?: Position;
   /** probabilityOfOccurrence, e.g. "certain" or "riskOf". */
   probability?: string;
   /** operatorActionStatus of network management records, e.g. "implemented". */
   actionStatus?: string;
+  /** Why (`causeType`), e.g. "roadMaintenance". */
+  cause?: string;
+  /** Vehicle types it applies to; empty when the record names none. */
+  vehicles: string[];
+  /** Only for vehicles above some weight, width, height or length. */
+  vehicleLimits?: true;
+  /**
+   * Not in force all the time, in words only ("Uniquement de nuit"), or with exceptions:
+   * `active` doesn't know when.
+   */
+  partTime?: true;
+  /** The publisher ended or cancelled it, but still sends it (`lifeCycleManagement`). */
+  ended?: true;
 }
 
 export const SUBTYPE_FIELDS = [
@@ -141,7 +158,7 @@ export function parseDatex3Record(
   const active =
     validityStatus !== "suspended" && validityStatus !== "planned" && inPeriods(spec, now);
 
-  const location = child(record, "locationReference");
+  const location = child(record, "locationReference") ?? child(record, "groupOfLocations");
   const lines = descendants(location, "gmlLineString")
     .map((gml) => parsePosList(textOf(child(gml, "posList")), crsOf(gml.attrs.srsName, defaultCrs)))
     .filter((l) => l.length >= 2);
@@ -171,7 +188,15 @@ export function parseDatex3Record(
     carriageways: [...new Set(carriageways)],
     comments,
     lines,
+    vehicles: descendants(child(record, "forVehiclesWithCharacteristicsOf"), "vehicleType")
+      .map(textOf)
+      .filter((v): v is string => !!v),
   };
+  const applies = child(record, "forVehiclesWithCharacteristicsOf");
+  if (applies?.children.some((c) => c.name.endsWith("Characteristic"))) out.vehicleLimits = true;
+  const vague = (p: XmlNode) => !child(p, "startOfPeriod") && !child(p, "endOfPeriod");
+  if (childrenNamed(spec, "validPeriod").some(vague) || child(spec, "exceptionPeriod"))
+    out.partTime = true;
   if (subtype) out.subtype = subtype;
   if (validityStatus) out.validityStatus = validityStatus;
   const versionAt = textOf(child(record, "situationRecordVersionTime"));
@@ -188,7 +213,11 @@ export function parseDatex3Record(
   if (restricted !== undefined) out.lanesRestricted = restricted;
   const constriction = textOf(child(record, "trafficConstrictionType"));
   if (constriction) out.constriction = constriction;
-  const roadName = textOf(child(roadInfo, "roadName"));
+  const roadName =
+    textOf(child(roadInfo, "roadName")) ??
+    linkName(
+      descendants(location, "tpegPointLocation").flatMap((n) => childrenNamed(n, "point"))[0],
+    );
   const destination = textOf(child(roadInfo, "roadDestination"));
   if (roadName) out.roadName = roadName;
   if (destination) out.destination = destination;
@@ -199,5 +228,14 @@ export function parseDatex3Record(
   if (probability) out.probability = probability;
   const actionStatus = textOf(child(record, "operatorActionStatus"));
   if (actionStatus) out.actionStatus = actionStatus;
+  const cause = textOf(path(record, "cause", "causeType"));
+  if (cause) out.cause = cause;
+  const lifeCycle = descendants(child(record, "management"), "lifeCycleManagement")[0];
+  if (["end", "cancel"].some((n) => textOf(child(lifeCycle, n)) === "true")) out.ended = true;
+  const stretch = parseTpegStretch(location);
+  if (stretch) {
+    out.stretch = stretch;
+    if (!out.roadName && stretch.road) out.roadName = stretch.road;
+  }
   return out;
 }

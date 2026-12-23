@@ -69,6 +69,8 @@ export type SourceInfo = Omit<
 >;
 
 export interface TrafficSource {
+  /** Only polled when `TRAFFIC_SOURCES` names it (its licence isn't confirmed), see `enabled.ts`. */
+  optIn?: true;
   info: SourceInfo;
   poll(ctx: SourceContext): Promise<SourceSnapshot>;
 }
