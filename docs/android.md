@@ -813,8 +813,9 @@ show their letters, as in the web app. In plain MapLibre the outline of the uppe
 
 With `0008` and `0009`, opening the map over Cologne, panning and zooming (empty cache) takes about 3 MB instead
 of 5 and 93 requests instead of 119 on a 20 Mbit/s connection, and the tile workers 2.0 s of CPU time instead of
-5.6 s (Galaxy A52s, medians of three). Lower zoom levels are no longer downloaded just in case: zooming out over a slow
-connection (3 Mbit/s, 300 ms) shows less of the map in the first seconds, but all of it after 6 instead of 12.
+5.6 s (Galaxy A52s, medians of three). Of the lower zoom levels only the one four below is still downloaded just in
+case, not those in between: zooming out over a slow connection (3 Mbit/s, 300 ms) shows less of the map in the
+first seconds, but all of it after 6 instead of 12.
 
 With `0010`, dragging the map over southern Germany on the same phone went from 111 to 120 frames per second at
 zoom 5 (the screen's maximum), from 91 to 97 at zoom 7 and from 95 to 109 at zoom 9.
