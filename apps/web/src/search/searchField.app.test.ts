@@ -142,3 +142,20 @@ test("Escape dismisses suggestions without clearing a confirmed destination", as
   await waitFor(() => expect($(".route-summary")).toBeNull());
   expect(destination.value).toBe("");
 });
+
+test("the home page opens ready to type, with the suggestions closed until asked for", async () => {
+  const stored = { recent: [{ id: "dom", name: "Kölner Dom", lngLat: [6.958, 50.941] }] };
+  await openApp("/", { stored });
+  expect(document.activeElement).toBe(searchBox());
+  expect(results()).toEqual([]);
+  // Enter opens the list. It mustn't choose a row nobody has seen.
+  await press("Enter");
+  expect(results()).toEqual(["Kölner Dom"]);
+  expect(screen.queryByRole("article")).toBeNull();
+
+  await openApp("/", { stored });
+  await type("d");
+  await type("o");
+  expect(searchBox().value).toBe("do");
+  expect(results()).toEqual(["Kölner Dom"]);
+});
