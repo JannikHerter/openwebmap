@@ -101,9 +101,15 @@ private fun Header(text: String) {
 }
 
 @Composable
-private fun Note(text: String, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant) {
-    // the sources' lines name their licences, linked (LicensedText.kt)
-    Text(licensed(text), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = color)
+private fun Note(
+    text: String,
+    color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    source: FuelSource? = null,
+) {
+    // the sources' lines name their licences, linked (LicensedText.kt), an open feed's its page too
+    val line = licensed(text)
+    val publisher = source?.let { licensed(it.name, it.url) }
+    Text(if (publisher == null) line else line + publisher, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = color)
 }
 
 /** "2026-12-05" → "5 Dec" / "5. Dez." (web: FuelInfo.tsx `formatDay`). */
@@ -128,8 +134,9 @@ fun FuelInfo(vm: AppViewModel, station: FuelStation?, source: FuelSource?, max: 
                 listOfNotNull(
                     stringResource(R.string.fuelReportedFor, listOfNotNull(station.name.ifEmpty { null }, station.address).joinToString(", ")),
                     reported,
-                    "${stringResource(R.string.chargingSource)}: ${source?.name ?: MTSK_SOURCE}",
+                    "${stringResource(R.string.chargingSource)}: ${if (source == null) MTSK_SOURCE else ""}",
                 ).joinToString(" · "),
+                source = source,
             )
             // (the reports go to MTS-K)
             if (source == null) TextButton(onClick = { reporting = true }, Modifier.padding(horizontal = 4.dp).testTag("fuelReport")) {

@@ -47,8 +47,8 @@ dropped when the country leaves the region.
   dados, bem como a indicação da data-hora da última atualização dos preços e a reprodução fiel
   de toda a informação."
 
-So every price has its own time next to it, and the publisher is named and linked on the card
-and under the list.
+So every price has its own time next to it, and the publisher is linked on the card and named
+under the list.
 
 | | Asked every | File | Quirks |
 |---|---|---|---|
@@ -89,7 +89,12 @@ A station without a match is still in the list, as a place of its own. France ca
 of those (1.1 %) got another station's prices. Its rate is the lowest because many of its
 positions are more than 100 m off; 150 m would find 7 % more and get a third more wrong. The
 numbers would settle it (Italy has them as `ref:mise`), but the search index doesn't carry
-these tags.
+these tags. The card matches its place alone, so it also shows prices at 277 French places
+whose station the list gives to a closer one: often one station mapped twice, but of the 141 with
+a number 31 are a neighbour.
+
+Italy's feed calls two brands "Agip Eni" and "Api-Ip", OSM "Eni" and "IP": not the same brand
+to the apps, which costs about 100 matches.
 
 ### Memory
 

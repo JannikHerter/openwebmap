@@ -1724,7 +1724,8 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText("SP95-E10").assertExists()
         compose.onNodeWithText("Gazole").assertExists()
         compose.onNodeWithText("09:34", substring = true).assertExists()
-        compose.onNodeWithText("prix-carburants.gouv.fr", substring = true).assertExists()
+        val links = licenceLinks("prix-carburants.gouv.fr")
+        assertTrue("$links", "https://www.prix-carburants.gouv.fr" in links && links.any { it.endsWith("Licence-Ouverte-v2.0.pdf") })
         // the reports are for MTS-K's stations
         compose.onNodeWithTag("fuelReport").assertDoesNotExist()
     }
