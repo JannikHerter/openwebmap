@@ -2734,7 +2734,7 @@ mod address_vectors {
         (
             "es pt it fr ad mt ee lv lt ua",
             &[
-                "C/ Mayor 1, 3º B, 28013 Madrid", "Calle Mayor s/n, Madrid", "Rua Augusta 24, 1100-053 Lisboa", "Rua 17 de Setembro 2, 1º Esq., Amadora", "P.za Roma 3, 00184 Roma",
+                "C/ Mayor 1, 3º B, 28013 Madrid", "Avda. de Francia", "Ermou 10, Atina, Yunanistan", "5 Rue du Lac 1003 Lausanne", "Calle Mayor s/n, Madrid", "Rua Augusta 24, 1100-053 Lisboa", "Rua 17 de Setembro 2, 1º Esq., Amadora", "P.za Roma 3, 00184 Roma",
                 "12 bis rue de la Paix, 75002 Paris", "Carrer Major 1, AD500 Andorra la Vella", "Triq ir-Repubblika 1, Valletta VLT 1117",
                 "Sõpruse 19h/5, Tallinn", "Brīvības iela 49 k-2, Rīga, LV-1050", "Gedimino pr. 1, LT-01103 Vilnius",
                 "вул. Хрещатик 1, Київ, 01001",
@@ -2745,13 +2745,15 @@ mod address_vectors {
     fn vectors() -> serde_json::Value {
         let mut all = Vec::new();
         for (countries, queries) in INPUTS {
-            let rules = Rules::of(&countries.split(' ').collect::<Vec<_>>());
+            let words = [("francia", "fr"), ("yunanistan", "gr")].map(|(n, cc)| (n.to_string(), cc.to_string()));
+            let rules = Rules::of(&countries.split(' ').collect::<Vec<_>>()).with_country_words(words.into());
             for q in *queries {
                 let w = Words::new(q);
                 let mut words = |r: crate::countries::Rewrite| {
                     let same: std::collections::BTreeMap<_, _> = r.same.into_iter().collect();
                     serde_json::json!({
                         "words": r.words.words, "seps": r.words.seps.iter().collect::<String>(), "same": same,
+                        "country": r.country,
                     })
                 };
                 all.push(serde_json::json!({

@@ -130,6 +130,11 @@ impl Pattern {
         fits.then_some(n)
     }
 
+    /// Malta's "VLT 1117": any word before a number looks like one ("Rue du Lac 1003 Lausanne").
+    fn any_word(&self) -> bool {
+        self.parts.len() > 1 && self.parts[0].bytes().all(|b| b == b'a')
+    }
+
     fn digits_only(&self) -> bool {
         self.parts.iter().all(|p| p.bytes().all(|b| b == b'9'))
     }
@@ -194,10 +199,11 @@ impl Rules {
             let fold = |w: &String| text::fold(w);
             r.glued.extend(c.glued.iter().map(fold));
             r.blocks.extend(c.blocks.iter().map(fold));
-            r.omit.extend(c.omit.iter().map(fold));
+            let omit: Vec<String> = c.omit.iter().map(fold).collect();
+            r.omit.extend(omit.iter().cloned());
             for group in &c.same {
                 let words: Vec<String> = group.split(' ').map(text::fold).collect();
-                if words.iter().any(|w| r.omit.contains(w)) {
+                if words.iter().any(|w| omit.contains(w)) {
                     r.omit.extend(words.iter().cloned());
                 }
                 for w in &words {
@@ -241,6 +247,9 @@ impl Rules {
                 if w.seps[i] == '/' || w.seps.get(i + n) == Some(&'/') {
                     return None;
                 }
+                if p.any_word() && w.seps.get(i + n).is_some_and(|s| *s != ',') {
+                    return None;
+                }
                 // three digits (Iceland, Faroe Islands) are a house number as well: a postcode
                 // only behind one and before the town ("Laugavegur 1, 101 Reykjavík")
                 let short = p.digits_only() && p.parts.concat().len() < 4;
@@ -268,13 +277,18 @@ impl Rules {
     /// besides street, house number and town left out (the flat, "no.", "s/n"), abbreviations
     /// written out and the other way round; then without the generic street words OSM's names
     /// don't have; then with a street word written in one with the name before it. A country
-    /// named in a language its places aren't found in ("Almanya") is taken off and looked in.
+    /// named in a language its places aren't found in ("Almanya") is taken off and looked in first; it
+    /// may be the street's name ("Avda. de Francia").
     pub fn rewrites(&self, typed: &Words) -> Vec<Rewrite> {
-        let (q, country) = match self.without_country(typed) {
-            Some((q, cc)) => (q, Some(cc)),
-            None => (typed.clone(), None),
-        };
-        let q = &q;
+        let mut out = Vec::new();
+        if let Some((q, cc)) = self.without_country(typed) {
+            self.rewrites_in(typed, &q, Some(cc), &mut out);
+        }
+        self.rewrites_in(typed, typed, None, &mut out);
+        out
+    }
+
+    fn rewrites_in(&self, typed: &Words, q: &Words, country: Option<String>, out: &mut Vec<Rewrite>) {
         let plain = self.without_extras(q);
         let same = |w: &Words| -> Vec<(String, Vec<String>)> {
             let mut out: Vec<(String, Vec<String>)> = Vec::new();
@@ -285,11 +299,10 @@ impl Rules {
             }
             out
         };
-        let mut out: Vec<Rewrite> = Vec::new();
         let mut add = |w: Words| {
             let r = Rewrite { same: same(&w), words: w, country: country.clone() };
             let new = r.words.words != typed.words || !r.same.is_empty();
-            if new && !out.iter().any(|x| x.words.words == r.words.words) {
+            if new && !out.iter().any(|x| x.words.words == r.words.words && x.country == r.country) {
                 out.push(r);
             }
         };
@@ -310,7 +323,6 @@ impl Rules {
             }
         }
         add(glued);
-        out
     }
 
     /// Without what an address says besides street, house number, postcode and town.
@@ -477,6 +489,10 @@ mod tests {
         let r = rules.rewrites(&Words::new("Hauptstraße 5, Heidelberg, Almanya"));
         assert_eq!((r[0].words.words.join(" ").as_str(), r[0].country.as_deref()), ("hauptstrasse 5 heidelberg", Some("de")));
         assert_eq!(rules.rewrites(&Words::new("Londra Birleşik Krallık"))[0].country.as_deref(), Some("gb"));
+        // … or the street's name
+        let spain = Rules::of(&["es"]).with_country_words([("francia".to_string(), "fr".to_string())].into());
+        let r = spain.rewrites(&Words::new("Avda. de Francia"));
+        assert!(r.iter().any(|r| r.words.words == ["avda", "de", "francia"] && r.country.is_none() && !r.same.is_empty()));
         // the country itself, and a name with the word in it
         assert!(rules.rewrites(&Words::new("Almanya")).iter().all(|r| r.country.is_none()));
         assert!(rules.rewrites(&Words::new("Almanya Caddesi")).iter().all(|r| r.country.is_none()));
@@ -518,6 +534,8 @@ mod tests {
         assert!(found(&all(), "Długa 12 101").is_empty());
         assert!(found(&all(), "Laugavegur 101").is_empty());
         assert!(found(&all(), "101 Reykjavík").is_empty());
+        // Malta's "VLT 1117" and a street's last word
+        assert_eq!(found(&["mt", "ch"], "5 Rue du Lac 1003 Lausanne"), ["1003"]);
         // Ireland's A99 and a word
         assert!(found(&all(), "A99 Nord").is_empty());
         // only the rules of the index's countries
@@ -540,6 +558,9 @@ mod tests {
         assert_eq!(rewritten("Hlavná č. 12")[0], "hlavna 12");
         assert_eq!(rewritten("P.za Roma 3")[0], "pza roma 3");
         assert!(rewritten("Vesterbro Gade 12").contains(&text::fold("vesterbrogade 12")));
+        // a row's words are its own: Cyprus leaves out "street", Malta's "St." isn't it
+        let r = Rules::of(&["cy", "mt", "se"]);
+        assert!(r.omit.contains("street") && !r.omit.contains("sankt"), "{:?}", r.omit);
         // a short town stays
         assert_eq!(rewritten("Storgata 12, Bø").first().map(String::as_str), None);
         assert!(rewritten("Berlin").is_empty());

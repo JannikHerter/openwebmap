@@ -146,6 +146,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {},
         "seps": "    ",
         "words": [
@@ -495,6 +496,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {},
         "seps": "   ",
         "words": [
@@ -579,6 +581,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "bd": [
             "boulevard",
@@ -814,6 +817,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {},
         "seps": "   , ",
         "words": [
@@ -825,6 +829,7 @@
         ]
       },
       {
+        "country": null,
         "same": {},
         "seps": "  , ",
         "words": [
@@ -868,6 +873,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {},
         "seps": "  ",
         "words": [
@@ -903,6 +909,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {},
         "seps": "   ",
         "words": [
@@ -921,6 +928,7 @@
     "readings": [],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "st": [
             "sankt",
@@ -1107,6 +1115,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {},
         "seps": "  ,   ",
         "words": [
@@ -1160,6 +1169,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "ulice": [
             "ul"
@@ -1175,6 +1185,7 @@
         ]
       },
       {
+        "country": null,
         "same": {},
         "seps": "  , ",
         "words": [
@@ -1217,6 +1228,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {},
         "seps": "  ,  ",
         "words": [
@@ -1255,6 +1267,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {},
         "seps": " . ",
         "words": [
@@ -1375,6 +1388,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "ul": [
             "ulitsa",
@@ -1393,6 +1407,7 @@
         ]
       },
       {
+        "country": null,
         "same": {},
         "seps": "  ,- ",
         "words": [
@@ -1505,6 +1520,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "u": [
             "utca"
@@ -1555,6 +1571,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "str": [
             "strada"
@@ -1569,6 +1586,7 @@
         ]
       },
       {
+        "country": null,
         "same": {},
         "seps": "  ,",
         "words": [
@@ -1645,6 +1663,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "ул": [
             "улица"
@@ -1660,6 +1679,7 @@
         ]
       },
       {
+        "country": null,
         "same": {},
         "seps": "  , ",
         "words": [
@@ -1718,6 +1738,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "bdul": [
             "bulevardul",
@@ -1838,6 +1859,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {},
         "seps": ",  ,  ",
         "words": [
@@ -1879,6 +1901,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "st": [
             "saint",
@@ -2037,6 +2060,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {},
         "seps": "   , ",
         "words": [
@@ -2048,6 +2072,7 @@
         ]
       },
       {
+        "country": null,
         "same": {},
         "seps": "  , ",
         "words": [
@@ -2174,6 +2199,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "gl": [
             "gammel"
@@ -2316,6 +2342,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "c": [
             "carrer",
@@ -2333,6 +2360,7 @@
         ]
       },
       {
+        "country": null,
         "same": {},
         "seps": "  , ",
         "words": [
@@ -2347,11 +2375,124 @@
   },
   {
     "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Avda. de Francia",
+    "postcodes": [],
+    "readings": [],
+    "rewrites": [
+      {
+        "country": "fr",
+        "same": {
+          "avda": [
+            "avinguda",
+            "avenida",
+            "avd"
+          ]
+        },
+        "seps": "  ",
+        "words": [
+          "avda",
+          "de"
+        ]
+      },
+      {
+        "country": null,
+        "same": {
+          "avda": [
+            "avinguda",
+            "avenida",
+            "avd"
+          ]
+        },
+        "seps": "   ",
+        "words": [
+          "avda",
+          "de",
+          "francia"
+        ]
+      }
+    ],
+    "seps": "   "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "Ermou 10, Atina, Yunanistan",
+    "postcodes": [],
+    "readings": [
+      [
+        1,
+        "10",
+        [
+          "ermou",
+          "atina",
+          "yunanistan"
+        ]
+      ]
+    ],
+    "rewrites": [
+      {
+        "country": "gr",
+        "same": {},
+        "seps": "  ,",
+        "words": [
+          "ermou",
+          "10",
+          "atina"
+        ]
+      }
+    ],
+    "seps": "  ,,"
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
+    "in": "5 Rue du Lac 1003 Lausanne",
+    "postcodes": [
+      "1003"
+    ],
+    "readings": [
+      [
+        0,
+        "5",
+        [
+          "ru",
+          "du",
+          "lac",
+          "1003",
+          "lausanne"
+        ]
+      ],
+      [
+        0,
+        "5",
+        [
+          "ru",
+          "du",
+          "lac",
+          "lausanne"
+        ]
+      ],
+      [
+        4,
+        "1003",
+        [
+          "5",
+          "ru",
+          "du",
+          "lac",
+          "lausanne"
+        ]
+      ]
+    ],
+    "rewrites": [],
+    "seps": "      "
+  },
+  {
+    "countries": "es pt it fr ad mt ee lv lt ua",
     "in": "Calle Mayor s/n, Madrid",
     "postcodes": [],
     "readings": [],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "calle": [
             "c",
@@ -2366,6 +2507,7 @@
         ]
       },
       {
+        "country": null,
         "same": {},
         "seps": " ,",
         "words": [
@@ -2406,6 +2548,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "rua": [
             "r"
@@ -2483,6 +2626,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "rua": [
             "r"
@@ -2543,6 +2687,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "pza": [
             "plaza",
@@ -2668,6 +2813,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "carrer": [
             "c"
@@ -2685,6 +2831,7 @@
         ]
       },
       {
+        "country": null,
         "same": {},
         "seps": "  ,   ",
         "words": [
@@ -2731,6 +2878,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "triq": [
             "tr"
@@ -2800,6 +2948,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {},
         "seps": "  ,",
         "words": [
@@ -2911,6 +3060,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "iela": [
             "i"
@@ -2959,6 +3109,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "pr": [
             "prospektas",
@@ -3017,6 +3168,7 @@
     ],
     "rewrites": [
       {
+        "country": null,
         "same": {
           "вул": [
             "вулиця"
@@ -3032,6 +3184,7 @@
         ]
       },
       {
+        "country": null,
         "same": {},
         "seps": "  ,,",
         "words": [

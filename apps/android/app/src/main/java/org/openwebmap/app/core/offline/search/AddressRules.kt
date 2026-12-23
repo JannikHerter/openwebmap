@@ -66,6 +66,9 @@ internal fun isLetters(w: String) = w.codePoints().allMatch { Character.isAlphab
 private data class PostcodePattern(val parts: List<String>, val sep: Char) {
     private val whole = parts.joinToString("")
 
+    /** Malta's "VLT 1117": any word before a number looks like one ("Rue du Lac 1003 Lausanne"). */
+    val anyWord = parts.size > 1 && parts[0].all { it == 'a' }
+
     /** Fewer than four digits (Iceland, Faroe Islands). */
     val short = whole.length < 4 && whole.all { it == '9' }
 
@@ -135,10 +138,11 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
             c.postcodes.mapTo(all, PostcodePattern::of)
             c.glued.mapTo(glued, ::fold)
             c.blocks.mapTo(blocks, ::fold)
-            c.omit.mapTo(omit, ::fold)
+            val own = c.omit.map(::fold)
+            omit += own
             for (group in c.same) {
                 val words = group.split(' ').map(::fold)
-                if (words.any { it in omit }) omit += words
+                if (words.any { it in own }) omit += words
                 for (w in words) {
                     val others = same.getOrPut(w) { ArrayList() }
                     for (o in words) if (o != w && o !in others) others += o
@@ -172,7 +176,8 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
             val n = patterns.firstNotNullOfOrNull { p ->
                 val n = p.matches(q, i)
                 // "1234/12" is a house number
-                val slash = q.seps[i] == '/' || q.seps.getOrNull(i + n) == '/'
+                val after = q.seps.getOrNull(i + n)
+                val slash = q.seps[i] == '/' || after == '/' || (p.anyWord && after != null && after != ',')
                 // three digits (Iceland, Faroe Islands) are a house number as well: a postcode
                 // only behind one and before the town ("Laugavegur 1, 101 Reykjavík")
                 val ok = !p.short || (q.words.subList(0, i).any(::isHnWord) && q.words.getOrNull(i + 1)?.let(::isLetters) == true)
@@ -189,17 +194,23 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
      * besides street, house number and town left out (the flat, "no.", "s/n"), abbreviations
      * written out and the other way round; then without the generic street words OSM's names
      * don't have; then with a street word written in one with the name before it. A country named
-     * in a language its places aren't found in ("Almanya") is taken off and looked in.
+     * in a language its places aren't found in ("Almanya") is taken off and looked in first; it
+     * may be the street's name ("Avda. de Francia").
      */
     fun rewrites(typed: QueryWords): List<Rewrite> {
-        val (q, country) = withoutCountry(typed) ?: (typed to null)
-        val plain = withoutExtras(q)
         val out = ArrayList<Rewrite>()
+        withoutCountry(typed)?.let { (q, country) -> rewritesIn(typed, q, country, out) }
+        rewritesIn(typed, typed, null, out)
+        return out
+    }
+
+    private fun rewritesIn(typed: QueryWords, q: QueryWords, country: String?, out: ArrayList<Rewrite>) {
+        val plain = withoutExtras(q)
         fun add(w: QueryWords) {
             val others = LinkedHashMap<String, List<String>>()
             for (x in w.words) same[x]?.let { others.putIfAbsent(x, it) }
             val new = w.words != typed.words || others.isNotEmpty()
-            if (new && out.none { it.query.words == w.words }) out += Rewrite(w, others, country)
+            if (new && out.none { it.query.words == w.words && it.country == country }) out += Rewrite(w, others, country)
         }
         add(plain)
         val short = plain.filter { plain.words[it] !in omit }
@@ -215,7 +226,6 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
             }
         }
         add(QueryWords(words, seps))
-        return out
     }
 
     /** Without what an address says besides street, house number, postcode and town. */

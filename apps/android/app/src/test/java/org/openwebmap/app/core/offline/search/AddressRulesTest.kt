@@ -17,7 +17,8 @@ class AddressRulesTest {
     private val table = Json.parseToJsonElement(File("../../geocoder/src/countries.json").readText()).jsonObject
 
     /** What an index of these countries has in its meta table. */
-    private fun rules(countries: String) = AddressRules.parse(JsonObject(table.filterKeys { it in countries.split(' ') }).toString())
+    private fun rules(countries: String) =
+        AddressRules.parse(JsonObject(table.filterKeys { it in countries.split(' ') }).toString(), """{"francia":"fr","yunanistan":"gr"}""")
 
     /** The geocoder's own outputs (apps/geocoder/src/search.rs writes them): the same here. */
     @Test
@@ -37,7 +38,7 @@ class AddressRulesTest {
             assertEquals(input, readings, hnReadings(q, rules))
             val rewrites = v.getValue("rewrites").jsonArray.map { it.jsonObject }.map { r ->
                 val seps = r.getValue("seps").jsonPrimitive.content.toList()
-                Rewrite(QueryWords(list(r["words"]), seps), r.getValue("same").jsonObject.mapValues { list(it.value) })
+                Rewrite(QueryWords(list(r["words"]), seps), r.getValue("same").jsonObject.mapValues { list(it.value) }, r.getValue("country").jsonPrimitive.contentOrNull)
             }
             assertEquals(input, rewrites, rules.rewrites(q))
         }
@@ -47,8 +48,8 @@ class AddressRulesTest {
     fun `a country named in another language`() {
         val rules = AddressRules.parse("{}", """{"almanya":"de","birlesik krallik":"gb"}""")
         assertEquals(
-            listOf(Rewrite(QueryWords.of("Hauptstraße 5, Heidelberg"), emptyMap(), "de")),
-            rules.rewrites(QueryWords.of("Hauptstraße 5, Heidelberg, Almanya")),
+            Rewrite(QueryWords.of("Hauptstraße 5, Heidelberg"), emptyMap(), "de"),
+            rules.rewrites(QueryWords.of("Hauptstraße 5, Heidelberg, Almanya")).single(),
         )
         assertEquals("gb", rules.rewrites(QueryWords.of("Londra Birleşik Krallık")).single().country)
         // the country itself, and a name with the word in it
