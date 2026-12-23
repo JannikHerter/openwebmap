@@ -17,7 +17,6 @@ import android.widget.ImageView
 class VehicleView(context: Context) : ImageView(context) {
     private var icon: NavigationIcon? = null
     private var turned = 0f
-    private val linear = LinearInterpolator()
 
     init {
         visibility = GONE
@@ -38,13 +37,10 @@ class VehicleView(context: Context) : ImageView(context) {
         visibility = GONE
     }
 
-    /** Puts it this far from the map's middle, at once or as evenly as the camera's padding changes. */
-    fun place(x: Float, y: Float, durationMs: Long) {
-        if (durationMs <= 0 || visibility != VISIBLE) {
-            animate().cancel()
-            translationX = x
-            translationY = y
-        } else animate().translationX(x).translationY(y).setInterpolator(linear).setDuration(durationMs).start()
+    /** Puts it this far from the map's middle, where the camera's padding has the vehicle. */
+    fun place(x: Float, y: Float) {
+        translationX = x
+        translationY = y
     }
 
     /** Turns it to these degrees on the screen, the short way round. */
@@ -53,6 +49,6 @@ class VehicleView(context: Context) : ImageView(context) {
         if (by == 0.0) return
         turned += by.toFloat()
         if (durationMs <= 0 || visibility != VISIBLE) rotation = turned
-        else animate().rotation(turned).setInterpolator(linear).setDuration(durationMs).start()
+        else animate().rotation(turned).setInterpolator(LinearInterpolator()).setDuration(durationMs).start()
     }
 }

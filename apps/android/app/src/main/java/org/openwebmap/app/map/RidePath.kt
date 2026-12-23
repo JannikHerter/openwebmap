@@ -46,8 +46,10 @@ internal class RidePath(start: RideView, private var shape: List<LngLat>) {
         lengthMs = (everyMs * 1.1).toLong()
     }
 
-    fun at(ms: Long): RideView {
-        val left = if (lengthMs == 0L) 0.0 else ((endMs - ms).toDouble() / lengthMs).coerceIn(0.0, 1.0)
+    fun at(ms: Long) = at(ms.toDouble())
+
+    fun at(ms: Double): RideView {
+        val left = if (lengthMs == 0L) 0.0 else ((endMs - ms) / lengthMs).coerceIn(0.0, 1.0)
         if (left == 0.0) return to
         val snap = aheadM?.let { to.snap?.back(shape, it * left) }
         val back = from.bearing

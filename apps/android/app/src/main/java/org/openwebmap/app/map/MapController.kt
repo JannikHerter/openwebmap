@@ -102,6 +102,7 @@ import org.maplibre.geojson.MultiPolygon
 import android.os.Looper
 import android.os.Handler
 import android.os.SystemClock
+import android.view.Choreographer
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
@@ -225,9 +226,9 @@ private const val IMG_CONE = "owm-me-cone"
 /** The way to the vehicle before the camera rides along with it: over before the next position comes. */
 private const val CATCH_UP_MS = 600
 
-/** The camera rides in short straight moves. Each is planned a little longer than it gets, so it never stops. */
-private const val LEG_MS = 200L
-private const val LEG_PLANNED_MS = 250L
+/** While riding the driven line grows this often (it is laid out anew each time), and new padding takes this long. */
+private const val DRIVEN_EVERY_MS = 200L
+private const val PADDING_MS = 250.0
 private const val IMG_SIGNAL = "owm-sketch-signal"
 /**
  * The transit layer's badge (the style's `owm-pt-badge`): pixel ratio 2, the SDF falling over
@@ -418,7 +419,7 @@ class MapController(
         archives.removeListener(onArchiveChange)
         scope.cancel()
         path = null
-        mainHandler.removeCallbacks(leadOn)
+        frames.removeFrameCallback(onFrame)
         restyle = null
         styleKey = null
         styleRequest++
@@ -1500,7 +1501,12 @@ class MapController(
     private var rodeAtMs = 0L
     private var restDue = false
     private var driven: Pair<List<LngLat>?, Snap?> = null to null
-    private val leadOn = Runnable { lead() }
+    private var drivenAtMs = 0.0
+    private var paddingBefore = doubleArrayOf(0.0, 0.0, 0.0, 0.0)
+    private var paddingAtMs = 0L
+    private var shownPadding = paddingBefore
+    private val frames = Choreographer.getInstance()
+    private val onFrame = Choreographer.FrameCallback { lead(it / 1e6) }
     private val hideVehicle = Runnable { vehicle?.hide() }
 
     /** Follow a vehicle at an even pace along the [shape] of its route, without a stop at each position ([RidePath]). */
@@ -1514,9 +1520,9 @@ class MapController(
         else {
             path.step(to, shape, now, since)
             restDue = true
-            lead()
+            leadOn()
         }
-        intent = { if (this.path == null) ride(to, shape) else lead() }
+        intent = { if (this.path == null) ride(to, shape) else leadOn() }
         followed = intent
     }
 
@@ -1524,28 +1530,44 @@ class MapController(
         val icon = me?.icon
         if (path != null || icon == null || !me.rides()) return
         path = RidePath(at, shape)
+        paddingBefore = padding
+        shownPadding = padding
         mainHandler.removeCallbacks(hideVehicle)
         vehicle?.hide()
         vehicle?.show(icon)
-        placeVehicle(0)
+        leadOn()
         turnVehicle()
         drawMe()
     }
 
-    /** Moves the camera to where the vehicle is a moment from now, and so on until it has arrived. */
-    private fun lead() {
+    /**
+     * Puts the camera where the vehicle is at this refresh of the screen, and so on until it has
+     * arrived. MapLibre's own moves can't be joined without a jerk: the next one starts a frame late.
+     */
+    private fun lead(ms: Double) {
         val path = path ?: return
-        mainHandler.removeCallbacks(leadOn)
-        val now = SystemClock.uptimeMillis()
-        val next = path.at(now + LEG_PLANNED_MS)
-        val position = CameraPosition.Builder().target(LatLng(next.at.lat, next.at.lon)).zoom(next.zoom).tilt(next.tilt).padding(padding)
-        next.bearing?.let { position.bearing(it) }
-        map.easeCamera(CameraUpdateFactory.newCameraPosition(position.build()), LEG_PLANNED_MS.toInt(), false)
-        drawTraveled(path.at(now + LEG_MS / 2).snap ?: driven.second)
-        if (now < path.endMs) mainHandler.postDelayed(leadOn, LEG_MS)
+        val view = path.at(ms)
+        val share = ((ms - paddingAtMs) / PADDING_MS).coerceIn(0.0, 1.0)
+        val room = DoubleArray(4) { paddingBefore[it] + (padding[it] - paddingBefore[it]) * share }
+        shownPadding = room
+        val position = CameraPosition.Builder().target(LatLng(view.at.lat, view.at.lon)).zoom(view.zoom).tilt(view.tilt).padding(room)
+        view.bearing?.let { position.bearing(it) }
+        map.moveCamera(CameraUpdateFactory.newCameraPosition(position.build()))
+        vehicle?.place(((room[0] - room[2]) / 2).toFloat(), ((room[1] - room[3]) / 2).toFloat())
+        val on = ms < path.endMs || share < 1
+        if (!on || ms - drivenAtMs >= DRIVEN_EVERY_MS) {
+            drivenAtMs = ms
+            drawTraveled(view.snap ?: driven.second)
+        }
+        if (on) leadOn()
     }
 
-    /** Whether a camera that came to rest is news: while riding it does between any two moves, so once per position. */
+    private fun leadOn() {
+        frames.removeFrameCallback(onFrame)
+        frames.postFrameCallback(onFrame)
+    }
+
+    /** Whether a camera that came to rest is news: while riding it does in every frame, so once per position. */
     fun restCounts(): Boolean {
         val path = path ?: return true
         return (restDue || SystemClock.uptimeMillis() >= path.endMs).also { restDue = false }
@@ -1555,17 +1577,12 @@ class MapController(
     fun stopRiding() {
         val at = path?.at(SystemClock.uptimeMillis())?.at ?: return
         path = null
-        mainHandler.removeCallbacks(leadOn)
+        frames.removeFrameCallback(onFrame)
         val puck = me
         if (puck?.icon != null) me = puck.copy(at = at)
         drawMe()
         // (the symbol is on the map a few frames later)
         mainHandler.postDelayed(hideVehicle, 80)
-    }
-
-    private fun placeVehicle(durationMs: Long) {
-        val (l, t, r, b) = padding.map { it.toFloat() }
-        vehicle?.place((l - r) / 2, (t - b) / 2, durationMs)
     }
 
     /** Which way it points on the screen: up, unless the map keeps north up. */
@@ -1639,11 +1656,12 @@ class MapController(
     fun setPadding(left: Int, top: Int, right: Int, bottom: Int) {
         val next = doubleArrayOf(left.toDouble(), top.toDouble(), right.toDouble(), bottom.toDouble())
         if (next.contentEquals(padding)) return
+        paddingBefore = if (path == null) padding else shownPadding
+        paddingAtMs = SystemClock.uptimeMillis()
         padding = next
         val again = intent
         if (again != null) again(false)
-        if (path != null) placeVehicle(LEG_PLANNED_MS)
-        if (again == null) map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().padding(padding).build()))
+        else map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().padding(padding).build()))
     }
 
     /**
@@ -1776,8 +1794,7 @@ class MapController(
 
     /** MapLibre stops the camera on every tap: on to the position it was following. */
     fun onTapped() {
-        if (path != null) lead()
-        else if (intent === followed && SystemClock.uptimeMillis() < followedUntilMs) intent?.invoke(true)
+        if (path == null && intent === followed && SystemClock.uptimeMillis() < followedUntilMs) intent?.invoke(true)
     }
 
     fun resetNorth() {

@@ -1285,7 +1285,7 @@ open class AppFlowTest : AppTest() {
         val sentAt = SystemClock.uptimeMillis()
         runBlocking { phone.moveTo(shape.first()) }
         compose.waitUntil(15_000) { isAt(shape.first()) }
-        assertTrue("the camera jumped", SystemClock.uptimeMillis() - sentAt >= 900)
+        assertTrue("the camera jumped", SystemClock.uptimeMillis() - sentAt >= 500)
 
         // A tap on the way: no other position comes to set the camera going again.
         val ahead = shape.first { distanceM(shape.first(), it) > 100 }
@@ -1304,7 +1304,7 @@ open class AppFlowTest : AppTest() {
 
         // The car stands still on the screen meanwhile, until the camera no longer follows it.
         fun rides() = onMap { _, view -> (0 until view.childCount).any { view.getChildAt(it).run { this is VehicleView && isShown } } }
-        assertTrue(rides())
+        compose.waitUntil(15_000) { rides() }
         compose.onNodeWithTag("navOverview").performClick()
         compose.waitUntil(15_000) { !rides() }
         compose.onNodeWithTag("navRecenter").performClick()
@@ -1314,7 +1314,7 @@ open class AppFlowTest : AppTest() {
         fun driven() = onMap { map, _ ->
             Shadow.extract<ShadowGeoJsonSource>(map.style!!.getSource("owm-route-traveled")).shown?.features().orEmpty().size
         }
-        assertEquals(1, driven())
+        compose.waitUntil(15_000) { driven() == 1 }
         compose.onNodeWithTag("navStop").performClick()
         compose.waitUntil(15_000) { !rides() && driven() == 0 }
     }

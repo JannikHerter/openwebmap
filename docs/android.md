@@ -54,9 +54,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   Moving the map pauses following. Recentring resumes it with the saved orientation.
   3D in the Layers menu changes the phone's tilt for the rest of the trip.
 - **The map moves at an even pace** (`map/RidePath.kt`). Positions come about once a second. The
-  camera drives along the route from one to the next without a stop at each, in short straight
-  moves of 200 ms (`MapController.ride`), planned a tenth longer than positions take to come, so
-  a late one doesn't stop it. That shows the vehicle about a second behind its latest position.
+  camera drives along the route from one to the next without a stop at each, and each
+  step takes a tenth longer than positions take to come, so a late one doesn't stop it. That shows
+  the vehicle about a second behind its latest position. The camera is set at every refresh of the
+  screen (`MapController.lead`): MapLibre's own moves can't be joined without a jerk.
   The vehicle stands still on the screen, as a view over the map (`map/VehicleView.kt`): drawn on
   the map it would have to be laid out anew for every frame. When the camera no longer follows,
   it is a symbol on the map again, as always on Android Auto and for a walk with the compass beam.
