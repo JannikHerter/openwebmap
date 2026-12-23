@@ -42,6 +42,7 @@ in the list: adding a country to the region adds its timetables.
 `off` says why a feed isn't used. Only feeds whose licence was read at the publisher and allows
 our use are on. Off are, for the owner to decide: share-alike licences, Paris (IDFM's "compatible
 use" clause), feeds without a licence or with an unclear one, and conversions by third parties.
+Feeds whose file is broken at the publisher are off too.
 `at-oebb` and `be-tec` are usable but off, so that today's region imports the same as before.
 
 **After a change of the list** run `node scripts/data/transit-credits.ts`: it writes the
@@ -70,6 +71,14 @@ It ends up on the workflow run's page and in the box's log. It calls for a look 
 monitor alerts) only when a `required` feed is missing, has ended or was last confirmed longer
 ago than its `max_age_days` (the Dutch 1, the other three 3), or when more than 5 % of the feeds
 and more than three failed at once. Until December 2026 any failed download alerted.
+
+**Measured on a GitHub runner** (2026-12-23, 4 vCPU, 16 GB, the unchanged MOTIS with a 13 GB
+limit): all 363 feeds that were on, 23 countries, 5.9 GB zipped. Downloaded in 6:45 min (353 of
+them), a second time right after in 4:39 min, stored in 2:16 min and restored in 24 s. 352 were
+imported in 6 min with 6.3 GB of heap, after one that MOTIS can't read had been left out. Some
+publishers don't answer GitHub's machines though they answer elsewhere: Latvia's (HTTP 403),
+Piedmont's and Le Puy's (timeouts). Such a feed must not be `required`: without a first file the
+import would never run.
 
 **Between the runs** the workflow keeps the last good files in a draft release
 (`transit-store.py`, [hosting.md](../hosting.md#transit-imports-from-github-actions)).
