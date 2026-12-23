@@ -219,7 +219,7 @@ async function transitPlan(route: Route): Promise<void> {
  * have a limit of their own.
  */
 const PLACES_LIMITED =
-  /^https?:\/\/[^/]+\/api\/places\/v1\/(media|reviews(\/summary)?|street(\/(?!tiles\/)[^/?]+\/[^/?]+)?|parking|forecast|charging\/along)(\?|$)/;
+  /^https?:\/\/[^/]+\/api\/places\/v1\/(media|reviews(\/summary)?|street(\/viewpoints|\/(?!tiles\/)[^/?]+\/[^/?]+)?|parking|forecast|charging\/along)(\?|$)/;
 
 /**
  * The traffic service: every request counts against a client's limit (apps/traffic/src/server.ts:

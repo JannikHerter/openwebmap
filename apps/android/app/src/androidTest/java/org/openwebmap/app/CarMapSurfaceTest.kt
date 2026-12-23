@@ -270,8 +270,12 @@ class CarMapSurfaceTest {
         val ahead = viewAfter("a hard fling") { renderer.onFling(0f, 8_000f) }
         assertTrue("$ahead isn't north of $tilted", ahead.south > tilted.south && ahead.north > tilted.north)
 
-        instrumentation.runOnMainSync { renderer.destroy() }
-        reader.close()
+        instrumentation.runOnMainSync {
+            renderer.destroy()
+            // here, where the listener runs: closed from the test's thread while the listener
+            // closes a frame, that frame's close() throws and takes the process down
+            reader.close()
+        }
         app.containerOverride = null
     }
 }

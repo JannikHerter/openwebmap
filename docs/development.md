@@ -302,9 +302,9 @@ memory after a job releases its slot.
   (`pnpm exec vitest run <file>`) 1 s, `pnpm typecheck` 7 s, even the whole `pnpm check`
   (~45 s, about one core: most of `pnpm test` is tests that wait).
 - Run [Android core tests](android.md#core-tests-without-gradle) directly with
-  `apps/android/scripts/core-test.sh`. A cached jar skips the queue. On a cache miss the
-  script takes an Android slot automatically. Different worktrees can each need a Kotlin
-  compiler with over 1 GiB of resident memory, even for a single test.
+  `apps/android/scripts/core-test.sh`. After an edit it compiles only what changed and needs
+  no slot (up to 0.5 GB). It takes an Android slot by itself for a full compile, for
+  example after a Kotlin update.
 - **Leave to CI what CI runs.** `./gradlew :app:lintDebug :app:testDebugUnitTest
   :app:assembleDebug` is CI's `android` job, on every PR that changes the app: push (a draft PR when the change
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
@@ -368,8 +368,8 @@ it finds the stack's containers by their compose project.
 
 ## Merging
 
-Main's ruleset ("Protect main") requires the `check`, `geocoder`, `android` and `images` jobs
-of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs on the
+Main's ruleset ("Protect main") requires the `check`, `geocoder`, `android`, `images` and
+`budgets` jobs of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs on the
 branch merged with main as it was at the push: a push while main is red goes red too, but a
 pull request that passed earlier stays mergeable.
 
@@ -382,14 +382,14 @@ finishes.
 The branch doesn't have to be up to date with main. With ~40 merges a day that would mean an
 update and another CI run for most pull requests, often several. So two pull requests that
 each pass against an older main can still break it together (#40 and #55 broke `pnpm check`,
-#84 fixed it). Main's own CI shows that a few minutes after the merge:
+#84 fixed it), or go over a size budget together. Main's own CI shows that a few minutes after the merge:
 
 - Merging a pull request whose CI is older than main's last change to the same code (a type,
   a helper, a test fixture both use): `gh pr update-branch <n>` first, then wait for CI.
 - If main is red, don't merge anything but its fix, and check the fix against the current
   main. If your merge turned it red, the fix is yours.
 
-Never `--admin`. Renaming or removing one of the four jobs needs the ruleset changed with
+Never `--admin`. Renaming or removing one of the five jobs needs the ruleset changed with
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
 for that reason: they run only when `apps/android` or their workflow changes, and like the web

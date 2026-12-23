@@ -444,10 +444,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   measuring, drag the map to preview the total distance to the target. "Add point" fixes
   that point on the dashed line. Tapping the map adds a point directly. Undo removes the
   last point and Done returns to the pin.
-- **Street photos** (Panoramax, through the places service; the web app's `street/`): the
-  layers menu's "Street photos" draws blue lines where there are photos (from zoom 10, the
-  photos as dots from 17; not offline), and every card has a "Street photos" chip. A tap on a
-  line, or the chip, opens the nearest photo full screen (`PlacesApi.streetPicture`): a
+- **Street photos** (Panoramax and Wikimedia Commons through the places service, online):
+  the layer shows Panoramax sequences as blue lines from zoom 10. From zoom 16, dots
+  near the map centre open individual photos and rings open panoramas, even without
+  a sequence. The [search limits](data-sources/places.md) can hide some photos in dense
+  areas. Guidance pauses these searches. Only the chosen image is downloaded. A tap on a
+  line or the place card's "Street photos" chip opens the nearest photo full screen (`PlacesApi.streetPicture`): a
   panorama scrolls sideways, prev/next walk along the sequence, the author, licence and a link
   to the photo below. The invisible wide line that takes the taps is drawn with a tiny alpha:
   MapLibre Native doesn't render a line of alpha 0, and doesn't find it in
@@ -934,12 +936,33 @@ apps/android/scripts/core-test.sh app/src/test/java/org/openwebmap/app/core/nav 
 apps/android/scripts/core-test.sh                                # every core test that runs here
 ```
 
-Run the script directly. On a cache miss it queues for an [Android slot](development.md#shared-machine)
-and checks the cache again when the slot opens. A cold compile takes about 20–30 s on an
-idle machine. Cache hits skip the queue. Worktrees of one clone share compiled
-jars in the common Git directory under `owm-cache/core-test`. The key includes the source
-files, compiler and libraries, options, script and Java version. JUnit always runs against
-the current checkout's resources. The script
+Run the script directly, also in several worktrees at once. After an edit it compiles only
+what the edit affects, without queueing: about 10 s of CPU time and up to 0.5 GB with the
+tests of a class.
+
+- **What it continues from.** Worktrees of one clone share compiled classes in the common Git
+  directory under `owm-cache/core-test-classes`, one folder per set of sources. When yours
+  aren't there, the script starts from a copy of the one that differs least (in a new
+  worktree that is mostly main's) and compiles only the difference on top, through Kotlin's
+  Build Tools API as Gradle does (`scripts/core-test/CoreCompile.java`). A finished folder is
+  never written to again, and a failed compile keeps nothing. A folder holds two archives,
+  about 5 MB. Unpacked they are 2500 small files, too many to keep for each set of sources
+  (they fill up btrfs' metadata), so the script unpacks them in `/tmp` while it compiles.
+- **What it never mixes.** Compiler, libraries, options, Java version and the script itself
+  are part of the folder's name. After a change to one of them the first run compiles
+  everything.
+- **When it queues.** Compiling everything (about 60 s of CPU time, 1 GB) takes an
+  [Android slot](development.md#shared-machine). That happens when there is nothing to
+  continue from, or when more than a quarter of the code differs. A waiting run looks again
+  when it gets its slot.
+- **In doubt**, `OWM_CORE_TEST_FULL=1` compiles everything from scratch and replaces the kept
+  classes. `OWM_CORE_TEST_DEBUG=1` prints why the compiler looks at which file.
+- The 60 folders used last are kept, those of an older compiler or script for a week.
+
+On CI (`CI` is set) and without `kotlin-build-tools-impl` in Gradle's cache or a `javac`, it
+compiles everything with the plain compiler.
+
+JUnit always runs, against the current checkout's resources. The script
 compiles the test packages the chosen tests are in and `testing/`. Files
 that import Android (Robolectric tests such as `OfflineSearchTest`) or the app's other
 packages (`ui`, `data`, …) are left out, and the script names them: those run only with

@@ -15,6 +15,28 @@ class StreetPhotosTest {
     private val api = PlacesApi(http) { "en" }
 
     @Test
+    fun `close map views share a coarse search and only draw credited proxy images with a position`() = runTest {
+        val at = LngLat(11.57549, 48.13715)
+        assertEquals(null, streetArea(at, 15.9))
+        val area = checkNotNull(streetArea(at, 16.0))
+        assertEquals(area, streetArea(LngLat(11.5754, 48.1371), 17.0))
+        assertTrue(checkNotNull(streetArea(at, 18.0)).close)
+        val path = "/api/places/v1/street/viewpoints"
+        val photo = """{"id":"7","collection":"commons","panorama":true,"source":"Wikimedia Commons","license":"CC BY-SA 4.0","lngLat":[11.5755,48.13647],"url":"/api/places/v1/image/x","sourceUrl":"https://commons.wikimedia.org/wiki/File:x.jpg"}"""
+        http.on(path) {
+            ok("""{"pictures":[$photo,${photo.replace("/api/places/v1/image/x", "https://example.com/x")},${photo.replace("48.13647", "100")},${photo.replace("CC BY-SA 4.0", "")}]}""")
+        }
+        val picture = checkNotNull(api.streetViewpoints(area, "https://first.example")).single()
+        assertEquals("7", picture.id)
+        assertTrue(picture.panorama)
+        val request = http.to(path).single()
+        assertEquals("https://first.example", request.server)
+        assertEquals(mapOf("lon" to "11.5750", "lat" to "48.1370", "close" to "0"), request.query.toMap())
+        http.on(path) { HttpResponse(502, "") }
+        assertEquals(null, api.streetViewpoints(area, "https://first.example"))
+    }
+
+    @Test
     fun `the nearest photo, through our proxy, with its neighbour in the sequence`() = runTest {
         http.on("/api/places/v1/street") { ok(fixture("places/street-koeln.json")) }
         val found = api.streetPicture(LngLat(6.9583, 50.9413)) as StreetResult.Found

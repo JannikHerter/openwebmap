@@ -1619,7 +1619,13 @@ describe("image cache downloads", () => {
     const { ImageCache } = await import("../src/proxy.ts");
     const dir = mkdtempSync(join(tmpdir(), "owm-img-"));
     const real = globalThis.fetch;
+    const ign = "https://panoramax.ign.fr/api/pictures/1/sd.jpg";
+    const storage =
+      "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/1/sd.jpg";
     const answers = new Map<string, () => Response>([
+      [ign, () => Response.redirect(storage)],
+      [storage, () => png(12)],
+      ["https://upload.wikimedia.org/other.png", () => Response.redirect(storage)],
       ["https://upload.wikimedia.org/a.png", () => png(10)],
       [
         "https://upload.wikimedia.org/moved.png",
@@ -1635,6 +1641,9 @@ describe("image cache downloads", () => {
       answers.get(String(url))?.() ?? new Response(null, { status: 404 })) as typeof fetch;
     try {
       const cache = new ImageCache(dir, 1e9, "test");
+      expect((await cache.get(ign))?.body.length).toBe(12);
+      expect(await cache.get(storage)).toBeUndefined();
+      expect(await cache.get("https://upload.wikimedia.org/other.png")).toBeUndefined();
       expect((await cache.get("https://upload.wikimedia.org/a.png"))?.body.length).toBe(10);
       expect(await cache.get("https://upload.wikimedia.org/moved.png")).toBeUndefined();
       expect((await cache.get("https://upload.wikimedia.org/hop.png"))?.body.length).toBe(10);

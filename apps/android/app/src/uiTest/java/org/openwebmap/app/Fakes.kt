@@ -53,8 +53,9 @@ class FakeHttp(private val context: Context) : Http {
     }
 
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? {
-        if (galleryHeld == null || pathAndQuery != "/api/places/v1/image/def?src=y") return null
-        val image = android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.RGB_565)
+        val gallery = galleryHeld != null && pathAndQuery == "/api/places/v1/image/def?src=y"
+        if (!gallery && pathAndQuery != "/api/places/v1/image/panorama") return null
+        val image = android.graphics.Bitmap.createBitmap(64, 32, android.graphics.Bitmap.Config.RGB_565)
         val bytes = java.io.ByteArrayOutputStream()
         image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
         return bytes.toByteArray()
@@ -183,6 +184,12 @@ class FakeHttp(private val context: Context) : Http {
                    {"rating":75,"license":"CC BY 4.0"}],"count":2,"average":75,"source":"Mangrove Reviews","license":"CC BY-SA 3.0, CC BY 4.0"}"""
             path == "/api/places/v1/reviews" -> reviews ?: return HttpResponse(404, "")
             path == "/api/places/v1/street" -> """{"picture":null}"""
+            path == "/api/places/v1/street/viewpoints" -> """
+                {"pictures":[
+                  {"id":"7","collection":"commons","lngLat":[6.9603,50.9413],"panorama":true,"url":"/api/places/v1/image/panorama","source":"Wikimedia Commons","sourceUrl":"https://commons.wikimedia.org/wiki/File:x.jpg","author":"Test photographer","license":"CC BY-SA 4.0"},
+                  {"id":"8","collection":"sequence","lngLat":[6.96041,50.9413],"url":"/api/places/v1/image/flat","sourceUrl":"https://api.panoramax.xyz/","license":"CC BY 4.0"}
+                ]}
+            """.trimIndent()
             path == "/api/places/v1/forecast" -> fixture("forecast.json")
             // A measurement and forecast so the map shows the radar controls.
             path == "/api/places/v1/radar/frames" ->
